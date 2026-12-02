@@ -1,0 +1,434 @@
+diff --git a/drivers/QcomDwc3Host/QcomDwc3Host.cpp b/drivers/QcomDwc3Host/QcomDwc3Host.cpp
+index 6e6a8e9c5be258eedd14aba65a015130636ea010..7a2ea6a9ea513e8df71bed9d09645d19aea0a39c 100644
+--- a/drivers/QcomDwc3Host/QcomDwc3Host.cpp
++++ b/drivers/QcomDwc3Host/QcomDwc3Host.cpp
+@@ -7,7 +7,7 @@
+ #include <libkern/c++/OSSharedPtr.h>
+ #include <stdarg.h>
+ 
+-#include "../../package/ElishAppsSmmu.h"
++#include "../../package/ElishPeripherals.h"
+ 
+ extern "C" void elish_ramoops_log(const char *text);
+ extern "C" int vsnprintf(char *buffer, size_t size, const char *format, va_list args);
+@@ -24,12 +24,8 @@ constexpr size_t kGccSize = 0x1f0000;
+ constexpr uintptr_t kPhyBase = 0x088e4000;
+ constexpr size_t kPhySize = 0x1000;
+ 
+-constexpr uintptr_t kSmmuBase = 0x15000000;
+-constexpr size_t kSmmuSize = 0x100000;
+-
+-// elish DTS: iommus = <&apps_smmu 0x20 0>; interrupts = <0 0x8a 4>.
+-constexpr uint32_t kSid = 0x20;
+-constexpr uint32_t kGicSpi = 138;
++// Elish USB1 core interrupt: GIC SPI 138, level high.
++constexpr uint32_t kGicIntid = 32 + 138;
+ 
+ // gcc-sm8250.c USB30_SEC and QUSB2PHY_SEC register offsets.
+ constexpr uint32_t kGccUsb30SecBcr = 0x10000;
+@@ -88,29 +84,6 @@ constexpr uint32_t kXhciStsEint = 1u << 3;
+ OSSharedPtr<IOMemoryMap> gCore;
+ OSSharedPtr<IOMemoryMap> gGcc;
+ OSSharedPtr<IOMemoryMap> gPhy;
+-OSSharedPtr<IOMemoryMap> gSmmu;
+-
+-struct SmmuRoute {
+-    bool active;
+-    bool reused;
+-    bool bankOwned;
+-    bool s2crOwned;
+-    bool smrOwned;
+-    uint32_t slot;
+-    uint32_t bank;
+-    uint32_t shift;
+-    uint32_t pages;
+-    uint32_t oldSctlr;
+-    uint32_t oldCba2r;
+-    uint32_t oldCbar;
+-    uint32_t oldS2cr;
+-    uint32_t oldSmr;
+-};
+-
+-SmmuRoute gRoute = {
+-    false, false, false, false, false,
+-    elish_smmu::kInvalid, elish_smmu::kInvalid, 0, 0, 0, 0, 0, 0, 0
+-};
+ 
+ bool gControllerClocked;
+ bool gControllerReady;
+@@ -352,230 +325,17 @@ bool findUsb2Ports(uint32_t maxPorts, uint32_t *firstPort, uint32_t *portCount)
+     return false;
+ }
+ 
+-// ---- Apps SMMU bypass emulation for SID 0x20 ----
+-
+-uint32_t smmuRead(uint64_t offset) { return readMap(gSmmu, offset); }
+-void smmuWrite(uint64_t offset, uint32_t value) { writeMap(gSmmu, offset, value); }
+-
+-uint64_t smmuBankOffset(uint32_t bank)
+-{
+-    return (static_cast<uint64_t>(gRoute.pages) + bank) << gRoute.shift;
+-}
+-
+-bool restoreOwnedRoute()
+-{
+-    bool restored = true;
+-
+-    if (gRoute.smrOwned) {
+-        smmuWrite(elish_smmu::smr(gRoute.slot), gRoute.oldSmr);
+-        if (smmuRead(elish_smmu::smr(gRoute.slot)) == gRoute.oldSmr) {
+-            gRoute.smrOwned = false;
+-        } else {
+-            restored = false;
+-        }
+-    }
+-
+-    if (gRoute.s2crOwned) {
+-        smmuWrite(elish_smmu::s2cr(gRoute.slot), gRoute.oldS2cr);
+-        if (smmuRead(elish_smmu::s2cr(gRoute.slot)) == gRoute.oldS2cr) {
+-            gRoute.s2crOwned = false;
+-        } else {
+-            restored = false;
+-        }
+-    }
+-
+-    if (gRoute.bankOwned) {
+-        const uint64_t bankOffset = smmuBankOffset(gRoute.bank);
+-        const uint64_t attrOffset = (1ull << gRoute.shift) +
+-            4u * gRoute.bank;
+-        const uint64_t attr2Offset = (1ull << gRoute.shift) +
+-            0x800u + 4u * gRoute.bank;
+-
+-        smmuWrite(attrOffset, gRoute.oldCbar);
+-        smmuWrite(attr2Offset, gRoute.oldCba2r);
+-        smmuWrite(bankOffset, gRoute.oldSctlr);
+-        if (smmuRead(attrOffset) == gRoute.oldCbar &&
+-            smmuRead(attr2Offset) == gRoute.oldCba2r &&
+-            smmuRead(bankOffset) == gRoute.oldSctlr) {
+-            gRoute.bankOwned = false;
+-        } else {
+-            restored = false;
+-        }
+-    }
+-
+-    return restored;
+-}
+-
+-int routeSmmuBypass(uint32_t sid)
+-{
+-    if (!gSmmu) return ELISH_POGO_HOST_NO_SMMU;
+-
+-    elish_smmu::Guard guard;
+-    const uint32_t cr0 = smmuRead(0x0);
+-    const uint32_t idr0 = smmuRead(0x20);
+-    const uint32_t idr1 = smmuRead(0x24);
+-    const uint32_t streams = idr0 & 0xffu;
+-    const uint32_t banks = idr1 & 0xffu;
+-    const uint32_t secureBanks = (idr1 >> 16) & 0xffu;
+-    gRoute.shift = (idr1 >> 31) ? 16u : 12u;
+-    gRoute.pages = 2u << ((idr1 >> 28) & 7u);
+-
+-    if ((cr0 & (1u << 3)) || !streams || streams > 128u || !banks ||
+-        banks > 128u || secureBanks >= banks ||
+-        ((static_cast<uint64_t>(gRoute.pages) + banks) << gRoute.shift) >
+-            kSmmuSize) {
+-        return ELISH_POGO_HOST_NO_SMMU;
+-    }
+-
+-    const uint64_t gr1 = 1ull << gRoute.shift;
+-
+-    // Reject every overlap with this SID before touching a register. A single
+-    // exact hit may be reused only when its bank is a clean bypass. A masked
+-    // nonblank SMR that covers the SID, or a repeated valid match, is a
+-    // conflict and is never overwritten.
+-    unsigned validOverlaps = 0;
+-    for (uint32_t slot = 0; slot < streams; ++slot) {
+-        const uint32_t match = smmuRead(elish_smmu::smr(slot));
+-        if (!elish_smmu::overlaps(match, sid)) continue;
+-        if (match & elish_smmu::kValid) {
+-            ++validOverlaps;
+-        } else if (match & ~elish_smmu::kValid) {
+-            hostLog("[pogo-host] inactive SMR %u overlaps SID 0x%x",
+-                slot, sid);
+-            return ELISH_POGO_HOST_CONFLICT;
+-        }
+-    }
+-    if (validOverlaps > 1u) {
+-        hostLog("[pogo-host] duplicate SMR matches for SID 0x%x", sid);
+-        return ELISH_POGO_HOST_CONFLICT;
+-    }
+-    if (validOverlaps == 1u) {
+-        const int existing = elish_smmu::reuseBypass(
+-            smmuRead, smmuBankOffset, streams, banks, sid, gr1);
+-        if (existing <= 0) return ELISH_POGO_HOST_CONFLICT;
+-        gRoute.active = true;
+-        gRoute.reused = true;
+-        gRoute.slot = static_cast<uint32_t>((existing >> 8) & 0xff);
+-        gRoute.bank = static_cast<uint32_t>((existing >> 16) & 0xff);
+-        return ELISH_POGO_HOST_OK;
+-    }
+-
+-    uint32_t slot = elish_smmu::kInvalid;
+-    uint32_t bank = elish_smmu::kInvalid;
+-    const int result = elish_smmu::findFree(
+-        smmuRead, smmuBankOffset, streams, banks, secureBanks,
+-        &sid, &slot, 1, bank, false, gr1);
+-    if (result == -4) return ELISH_POGO_HOST_CONFLICT;
+-    if (result != 0 || bank == elish_smmu::kInvalid ||
+-        slot == elish_smmu::kInvalid) {
+-        return ELISH_POGO_HOST_NO_SMMU;
+-    }
+-
+-    const uint64_t bankOffset = smmuBankOffset(bank);
+-    const uint64_t attrOffset = gr1 + 4u * bank;
+-    const uint64_t attr2Offset = gr1 + 0x800u + 4u * bank;
+-
+-    gRoute.slot = slot;
+-    gRoute.bank = bank;
+-    gRoute.oldSctlr = smmuRead(bankOffset);
+-    gRoute.oldCba2r = smmuRead(attr2Offset);
+-    gRoute.oldCbar = smmuRead(attrOffset);
+-    gRoute.oldS2cr = smmuRead(elish_smmu::s2cr(slot));
+-    gRoute.oldSmr = smmuRead(elish_smmu::smr(slot));
+-
+-    gRoute.bankOwned = true;
+-    smmuWrite(bankOffset, 0);
+-    smmuWrite(attr2Offset, 1);
+-    smmuWrite(attrOffset, 0x10000);
+-    if (smmuRead(bankOffset) != 0 ||
+-        smmuRead(attr2Offset) != 1 ||
+-        smmuRead(attrOffset) != 0x10000) {
+-        if (restoreOwnedRoute()) {
+-            gRoute = {};
+-            gRoute.slot = elish_smmu::kInvalid;
+-            gRoute.bank = elish_smmu::kInvalid;
+-        } else {
+-            hostLog("[pogo-host] bank rollback failed slot=%u bank=%u",
+-                slot, bank);
+-        }
+-        return ELISH_POGO_HOST_IO_ERROR;
+-    }
+-
+-    gRoute.s2crOwned = true;
+-    smmuWrite(elish_smmu::s2cr(slot), bank);
+-    if ((smmuRead(elish_smmu::s2cr(slot)) & 0x300ffu) != bank) {
+-        if (restoreOwnedRoute()) {
+-            gRoute = {};
+-            gRoute.slot = elish_smmu::kInvalid;
+-            gRoute.bank = elish_smmu::kInvalid;
+-        } else {
+-            hostLog("[pogo-host] S2CR rollback failed slot=%u bank=%u",
+-                slot, bank);
+-        }
+-        return ELISH_POGO_HOST_IO_ERROR;
+-    }
+-
+-    gRoute.smrOwned = true;
+-    const uint32_t exact = elish_smmu::kValid | sid;
+-    smmuWrite(elish_smmu::smr(slot), exact);
+-    if (smmuRead(elish_smmu::smr(slot)) != exact) {
+-        if (restoreOwnedRoute()) {
+-            gRoute = {};
+-            gRoute.slot = elish_smmu::kInvalid;
+-            gRoute.bank = elish_smmu::kInvalid;
+-        } else {
+-            hostLog("[pogo-host] SMR rollback failed slot=%u bank=%u",
+-                slot, bank);
+-        }
+-        return ELISH_POGO_HOST_IO_ERROR;
+-    }
+-
+-    gRoute.active = true;
+-    return ELISH_POGO_HOST_OK;
+-}
+-
+-int releaseSmmuRoute()
+-{
+-    if (!gRoute.active && !gRoute.smrOwned && !gRoute.s2crOwned &&
+-        !gRoute.bankOwned) {
+-        return ELISH_POGO_HOST_OK;
+-    }
+-    if (!gSmmu) return ELISH_POGO_HOST_NO_SMMU;
+-
+-    elish_smmu::Guard guard;
+-    if (gRoute.active && gRoute.reused) {
+-        gRoute = {};
+-        gRoute.slot = elish_smmu::kInvalid;
+-        gRoute.bank = elish_smmu::kInvalid;
+-        return ELISH_POGO_HOST_OK;
+-    }
+-    if (!restoreOwnedRoute()) {
+-        hostLog("[pogo-host] SMMU route release incomplete slot=%u bank=%u",
+-            gRoute.slot, gRoute.bank);
+-        return ELISH_POGO_HOST_IO_ERROR;
+-    }
+-
+-    gRoute = {};
+-    gRoute.slot = elish_smmu::kInvalid;
+-    gRoute.bank = elish_smmu::kInvalid;
+-    return ELISH_POGO_HOST_OK;
+-}
+-
+ int releaseAll()
+ {
+     if (gControllerClocked && gControllerReady && !haltXhci()) {
+-        hostLog("[pogo-host] xHCI did not halt; retaining SMMU route");
++        hostLog("[pogo-host] xHCI did not halt; retaining controller mappings");
+         return ELISH_POGO_HOST_TIMED_OUT;
+     }
+ 
+-    const int routeResult = releaseSmmuRoute();
+-    if (routeResult != ELISH_POGO_HOST_OK) return routeResult;
+-
+     if (gControllerClocked && gCore) {
+         coreWrite(kDctl, coreRead(kDctl) | kDctlCsftrst);
+     }
+ 
+-    gSmmu.reset();
+     gPhy.reset();
+     gGcc.reset();
+     gCore.reset();
+@@ -590,6 +350,10 @@ int releaseAll()
+ 
+ extern "C" int elish_pogo_host_start(void)
+ {
++    if (!(elish_peripheral_flags() & kElishPeripheralPogo)) {
++        return ELISH_POGO_HOST_DISABLED;
++    }
++
+     Guard guard;
+     if (gStarted || gHostOwned) return ELISH_POGO_HOST_BUSY;
+     gHostOwned = true;
+@@ -597,8 +361,7 @@ extern "C" int elish_pogo_host_start(void)
+     gCore = mapRegisters(kCoreBase, kCoreSize);
+     gGcc = mapRegisters(kGccBase, kGccSize);
+     gPhy = mapRegisters(kPhyBase, kPhySize);
+-    gSmmu = mapRegisters(kSmmuBase, kSmmuSize);
+-    if (!gCore || !gGcc || !gPhy || !gSmmu) {
++    if (!gCore || !gGcc || !gPhy) {
+         hostLog("[pogo-host] register mapping failed");
+         const int cleanup = releaseAll();
+         return cleanup == ELISH_POGO_HOST_OK ? ELISH_POGO_HOST_IO_ERROR : cleanup;
+@@ -650,19 +413,16 @@ extern "C" int elish_pogo_host_start(void)
+     }
+     gControllerReady = true;
+ 
+-    const int routeResult = routeSmmuBypass(kSid);
+-    if (routeResult != ELISH_POGO_HOST_OK) {
+-        hostLog("[pogo-host] SID 0x%x SMMU bypass failed rc=%d",
+-            kSid, routeResult);
++    if (!haltXhci()) {
++        hostLog("[pogo-host] USB1 probe requires a halted xHCI controller");
+         const int cleanup = releaseAll();
+-        return cleanup == ELISH_POGO_HOST_OK ? routeResult : cleanup;
++        return cleanup == ELISH_POGO_HOST_OK ? ELISH_POGO_HOST_TIMED_OUT : cleanup;
+     }
+ 
+     gStarted = true;
+-    hostLog("[pogo-host] USB1 up snps=%04x gctl=%08x caps=%02x rev=%04x "
+-            "smmu=%u/%u irq=%u provider=deferred",
+-        snps, coreRead(kGctl), caplength, hciversion,
+-        gRoute.slot, gRoute.bank, kGicSpi);
++    hostLog("[pogo-host] USB1 register probe snps=%04x gctl=%08x caps=%02x "
++            "rev=%04x irq-intid=%u xhci=halted",
++        snps, coreRead(kGctl), caplength, hciversion, kGicIntid);
+     return ELISH_POGO_HOST_OK;
+ }
+ 
+diff --git a/drivers/QcomDwc3Host/QcomDwc3Host.h b/drivers/QcomDwc3Host/QcomDwc3Host.h
+index 811859f688afac97d7ada310e710ea18157353cb..da44486e0c688f2b745f5dc902b82b2533512497 100644
+--- a/drivers/QcomDwc3Host/QcomDwc3Host.h
++++ b/drivers/QcomDwc3Host/QcomDwc3Host.h
+@@ -7,32 +7,28 @@ extern "C" {
+ 
+ /*
+  * USB1 is the second SM8250 DWC3 wrapper at 0x0a800000. It owns USB30_SEC
+- * clocks, the QUSB2PHY_SEC reset, the femto USB2 PHY at 0x088e4000 and SMMU
+- * stream 0x20. It is independent of the USB0 device controller.
++ * clocks, the QUSB2PHY_SEC reset and the femto USB2 PHY at 0x088e4000.
++ * Its APPS SMMU stream is 0x20.
+  */
+ enum {
+     ELISH_POGO_HOST_OK = 0,
+     ELISH_POGO_HOST_BUSY = -1,
+     ELISH_POGO_HOST_IO_ERROR = -2,
+     ELISH_POGO_HOST_TIMED_OUT = -3,
+-    ELISH_POGO_HOST_NO_SMMU = -4,
+-    ELISH_POGO_HOST_CONFLICT = -5,
++    ELISH_POGO_HOST_DISABLED = -4,
+ };
+ 
+ /*
+  * Call after ElishPogo has enabled the HS PHY rails, driven GPIO 127 high,
+- * then driven GPIO 141 high. The GPIO 83 edge remains a hint. The function
+- * brings up the USB1 controller and its SID 0x20 bypass route. It publishes no
+- * xHCI provider, because the only donor personality (AppleNubT8011USBXHCI,
+- * provider class AppleEmbeddedUSBNub, name usb-xhci,t8011) needs a verified
+- * provider-base ABI that this build does not have.
++ * then driven GPIO 141 high. The Pogo flag authorizes a register probe with
++ * xHCI halted. The probe uses CPU MMIO and leaves SID 0x20 untouched.
+  */
+ int elish_pogo_host_start(void);
+ 
+ /*
+- * Stop the controller. xHCI is halted before the SID 0x20 bypass route is
+- * restored. Safe to call when already stopped, and used as the release path
+- * whenever the caller owns claimed state.
++ * Halt xHCI before releasing the controller mappings. A halt timeout retains
++ * the mappings and GPIO power for another stop attempt. Safe to call when
++ * already stopped.
+  */
+ int elish_pogo_host_stop(void);
+ 
+diff --git a/package/ElishPogo.cpp b/package/ElishPogo.cpp
+index 2b53accb2a65ef1cd58cade9711a642e22a0a570..14b5b11199f621bee93b7a400e0401d5523fe6c6 100644
+--- a/package/ElishPogo.cpp
++++ b/package/ElishPogo.cpp
+@@ -181,7 +181,10 @@ void keyboardWorker(void *, wait_result_t)
+     }
+     const elish_pogo::PowerOps ops = {&pins, pinOutput, pinIrq, pinPull, powerDelay};
+     elish_pogo::setPower(ops, false);
+-    auto *notifier = registerSleepWakeInterest(powerMessage, nullptr);
++    if (!registerSleepWakeInterest(powerMessage, nullptr)) {
++        elish_power_log("[elish-pogo] sleep/wake notifier registration failed");
++        return;
++    }
+     bool powered = false;
+     bool attempted = false;
+     bool connected = false;
+@@ -189,9 +192,13 @@ void keyboardWorker(void *, wait_result_t)
+         if (__atomic_load_n(&gSleeping, __ATOMIC_ACQUIRE)) {
+             if (powered) {
+                 elish_pogo_keyboard_detached();
+-                elish_pogo::setPower(ops, false);
+                 const int status = elish_pogo_host_stop();
+-                if (status != 0) elish_power_log("[elish-pogo] USB1 stop failed rc=%d", status);
++                if (status != ELISH_POGO_HOST_OK) {
++                    elish_power_log("[elish-pogo] USB1 stop failed rc=%d", status);
++                    IOSleep(20);
++                    continue;
++                }
++                elish_pogo::setPower(ops, false);
+                 powered = false;
+                 connected = false;
+             }
+@@ -203,15 +210,15 @@ void keyboardWorker(void *, wait_result_t)
+             if (enableUsb2PhyRails()) {
+                 elish_pogo::setPower(ops, true);
+                 const int status = elish_pogo_host_start();
+-                powered = status == 0;
+-                if (!powered) {
+-                    elish_pogo::setPower(ops, false);
++                powered = status == ELISH_POGO_HOST_OK;
++                if (status != ELISH_POGO_HOST_OK) {
++                    powered = elish_pogo_host_stop() != ELISH_POGO_HOST_OK;
++                    if (!powered) elish_pogo::setPower(ops, false);
+                     elish_power_log("[elish-pogo] USB1 host start failed rc=%d", status);
+                 }
+             } else {
+                 elish_power_log("[elish-pogo] USB2 PHY rail vote failed");
+             }
+-            if (!notifier && !powered) return;
+         }
+         // Consume the TLMM rising-edge latch. USB1 supplies attachment state.
+         if (powered && (pins.irq.regs[3] & 1u)) {

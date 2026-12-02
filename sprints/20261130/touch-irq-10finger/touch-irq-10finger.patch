@@ -1,0 +1,1382 @@
+diff --git a/drivers/ElishUfs/ElishUfs.cpp b/drivers/ElishUfs/ElishUfs.cpp
+index 9c944a0311edf49718c4b392dd037cea11047622..b4c375e56ee990d2fea390a1ba9e3accbbc6571e 100644
+--- a/drivers/ElishUfs/ElishUfs.cpp
++++ b/drivers/ElishUfs/ElishUfs.cpp
+@@ -3,6 +3,8 @@
+ #include <IOKit/IOBufferMemoryDescriptor.h>
+ #include <IOKit/IOLib.h>
+ #include <IOKit/IOLocks.h>
++#include <IOKit/IOMessage.h>
++#include <IOKit/pwr_mgt/RootDomain.h>
+ #include <IOKit/storage/IOBlockStorageDevice.h>
+ #include <kern/clock.h>
+ #include <kern/debug.h>
+@@ -23,6 +25,7 @@
+ #include "TransferPoll.h"
+ #include "verified_root.h"
+ #include "PersistOverlay.h"
++#include "../NovatekNT36523/NovatekNT36523.h"
+ 
+ extern "C" const struct vr_crypto vr_xnu_crypto;
+ extern "C" const uint8_t verified_root_key[VR_KEY_BYTES];
+@@ -1035,9 +1038,8 @@ static void elishUsbLogWorker(void *, wait_result_t)
+ }
+ 
+ 
+-extern "C" int elishTouchStart(unsigned sourceHz, unsigned sourceIndex);
+-extern "C" void elishTouchStop();
+-extern "C" int elishTouchRefresh();
++extern "C" IOReturn armcpu_spi_attach(uint32_t, bool, void (*)(void *), void *, uint32_t *, uint64_t *);
++extern "C" IOReturn armcpu_spi_share(uint32_t, void (*)(void *), void *);
+ 
+ extern "C" void native_legacy_display_probe(void);
+ extern "C" void native_legacy_display_late_probe(void);
+@@ -1077,7 +1079,6 @@ static void runLegacyDisplayProbe()
+ }
+ 
+ extern "C" volatile uint32_t native_touch_seq;
+-extern "C" volatile uint32_t native_touch_count;
+ extern "C" volatile uint32_t native_touch_hid_reports;
+ extern "C" uint32_t native_owner_cache_stage;
+ extern "C" uint32_t native_owner_data_stage;
+@@ -1582,51 +1583,206 @@ static void elishGuiProbeWorker(void *, wait_result_t)
+   }
+ }
+ 
+-static void elishTouchWorker(void *, wait_result_t)
++namespace {
++constexpr unsigned kTouchIntid = 32 + 208;
++constexpr unsigned kGpioControl = 0, kGpioInput = 4, kGpioIrqConfig = 8, kGpioIrqStatus = 12;
++constexpr uint32_t kGpioIrqEnable = 1, kGpioRawRising = 0x16, kGpioAppsTarget = 3U << 5;
++constexpr unsigned kTouchQuietMs = 25, kTouchSafetyMs = 500;
++constexpr unsigned kTouchErrorMs = 100;
++enum TouchIrqFault : unsigned { kIrqHealthy, kIrqStuck, kIrqBurst, kIrqMissed, kIrqSilent, kIrqConfig };
++
++// ArmCpu registrations live for the platform lifetime. Keep the callback
++// context and GPIO mapping alive even after switching to polling.
++OSSharedPtr<IOMemoryMap> gTouchGpioMap;
++uintptr_t gTouchGpio;
++IOSimpleLock *gTouchIrqLock;
++IOLock *gTouchPowerLock;
++IONotifier *gTouchPowerNotifier;
++bool gTouchStarted, gTouchSleeping, gTouchResume;
++bool gTouchIrqActive;
++TouchIrqFault gTouchIrqFault;
++uint32_t gTouchGeneration, gTouchPowerGeneration;
++uint64_t gTouchIrqTime, gTouchRawDeadline;
++uint64_t gTouchWindowStart, gTouchWindowTicks;
++unsigned gTouchWindowCount, gTouchAckAgain;
++uint64_t gTouchGaps, gTouchReadErrors;
++unsigned gTouchFallbackReason;
++
++void setGpioSummaryLocked(bool enable)
+ {
+-  ramoopsWriteLine("[c2] elishTouchWorker enter");
+-  const int startRc = elishTouchStart(19200000U, 0U);
+-  {
+-    char b[96];
+-    snprintf(b, sizeof(b), "[c2] elishTouchStart rc=%d", startRc);
+-    ramoopsWriteLine(b);
++  gTouchIrqActive = false;
++  if (!gTouchGpio) return;
++  const uint32_t config = read32(gTouchGpio, kGpioIrqConfig) & ~kGpioIrqEnable;
++  write32(gTouchGpio, kGpioIrqConfig, config | (enable ? kGpioIrqEnable : 0));
++  __asm__ volatile("dsb sy" ::: "memory");
++  if (enable) {
++    const uint32_t expected = kGpioAppsTarget | kGpioRawRising | kGpioIrqEnable;
++    gTouchIrqActive = (read32(gTouchGpio, kGpioIrqConfig) & 0xff) == expected;
++    if (!gTouchIrqActive) {
++      gTouchIrqFault = kIrqConfig;
++      write32(gTouchGpio, kGpioIrqConfig, config);
++      __asm__ volatile("dsb sy" ::: "memory");
++    }
+   }
+-  if (startRc != 0) return;
+-  ramoopsWriteLine("[c2] elishTouchWorker started");
+-
+-  OSSharedPtr<IOMemoryMap> gpioMap;
+-  const uintptr_t gpio = mapRegisters(0x0f527000ULL, 0x1000, gpioMap);
+-  volatile uint32_t *regs = gpio ? reinterpret_cast<volatile uint32_t *>(gpio) : nullptr;
+-  auto armGpio39 = [&]() {
+-    if (!regs) return;
+-    regs[2] = (1U << 4) | (1U << 2) | (1U << 1);
+-    regs[3] = 0U;
++}
++
++void configureTouchGpio(bool enable)
++{
++  const auto state = IOSimpleLockLockDisableInterrupt(gTouchIrqLock);
++  setGpioSummaryLocked(false);
++  if (gTouchGpio) {
++    const uint32_t control = read32(gTouchGpio, kGpioControl);
++    // Run 3 used GPIO input with bias disabled. Preserve the drive field.
++    write32(gTouchGpio, kGpioControl, control & ~(0x3fU | (1U << 9)));
++    const uint32_t config = read32(gTouchGpio, kGpioIrqConfig);
++    write32(gTouchGpio, kGpioIrqConfig, (config & ~0xffU) | kGpioAppsTarget | kGpioRawRising);
++    write32(gTouchGpio, kGpioIrqStatus, 0); // SM8250 TLMM status is write-zero to clear.
+     __asm__ volatile("dsb sy" ::: "memory");
+-  };
+-  armGpio39();
+-  if (regs) {
+-    char b[128];
+-    snprintf(b, sizeof(b), "[c2] g39 armed cfg=0x%x g39s=0x%x in=%u",
+-             regs[2], regs[3], static_cast<unsigned>(read32(gpio, 0x4) & 1U));
+-    ramoopsWriteLine(b);
+   }
++  gTouchWindowCount = gTouchAckAgain = 0;
++  gTouchWindowStart = 0;
++  gTouchRawDeadline = 0;
++  if (enable && gTouchIrqFault == kIrqHealthy) setGpioSummaryLocked(true);
++  IOSimpleLockUnlockEnableInterrupt(gTouchIrqLock, state);
++}
+ 
+-  // Wait briefly for firmware first scan frame after reset_state=0xa3 before initial report poll.
+-  IOSleep(50);
++void touchGpioIrq(void *)
++{
++  const auto state = IOSimpleLockLockDisableInterrupt(gTouchIrqLock);
++  const bool handled = gTouchIrqActive && (read32(gTouchGpio, kGpioIrqStatus) & 1U);
++  if (handled) {
++    gTouchIrqTime = mach_absolute_time();
++    write32(gTouchGpio, kGpioIrqStatus, 0);
++    __asm__ volatile("dsb sy" ::: "memory");
++    if (read32(gTouchGpio, kGpioIrqStatus) & 1U) ++gTouchAckAgain;
++    else gTouchAckAgain = 0;
++    if (gTouchIrqTime - gTouchWindowStart >= gTouchWindowTicks) {
++      gTouchWindowStart = gTouchIrqTime;
++      gTouchWindowCount = 0;
++    }
++    if (gTouchAckAgain >= 3 || ++gTouchWindowCount >= 64) {
++      gTouchIrqFault = gTouchAckAgain >= 3 ? kIrqStuck : kIrqBurst;
++      setGpioSummaryLocked(false);
++    }
++    __atomic_add_fetch(&gTouchGeneration, 1, __ATOMIC_RELEASE);
++  }
++  IOSimpleLockUnlockEnableInterrupt(gTouchIrqLock, state);
++  if (handled) thread_wakeup(reinterpret_cast<event_t>(&gTouchGeneration));
++}
+ 
+-  uint32_t previous = regs ? (read32(gpio, 0x4) & 1U) : 0U;
+-  unsigned fallback = 250;
+-  unsigned consecutiveWdt = 0;
+-  unsigned recoveries = 0;
+-  unsigned logBudget = 80;
+-  int lastRc = 0x7fffffff;
+-  uint32_t lastSeq = native_touch_seq;
+-  unsigned hbTicks = 0;
+-  unsigned hbCount = 0;
+-  for (;;) {
+-    if (gTouchDiag == 1 && (gGuiProbeSeconds || hbCount < 100U) && ++hbTicks >= 1500U) {
+-      hbTicks = 0;
+-      ++hbCount;
++IOReturn touchPowerMessage(void *, void *, UInt32 message, IOService *, void *argument, vm_size_t)
++{
++  if (message == kIOMessageSystemWillSleep || message == kIOMessageSystemHasPoweredOn) {
++    IOLockLock(gTouchPowerLock);
++    if (message == kIOMessageSystemWillSleep) {
++      const auto state = IOSimpleLockLockDisableInterrupt(gTouchIrqLock);
++      setGpioSummaryLocked(false);
++      IOSimpleLockUnlockEnableInterrupt(gTouchIrqLock, state);
++      gTouchSleeping = true;
++      gTouchResume = false;
++      elishTouchReleaseContacts();
++    } else if (gTouchSleeping) {
++      gTouchSleeping = false;
++      gTouchResume = true;
++    }
++    __atomic_add_fetch(&gTouchPowerGeneration, 1, __ATOMIC_RELEASE);
++    IOLockUnlock(gTouchPowerLock);
++    thread_wakeup(reinterpret_cast<event_t>(&gTouchGeneration));
++  }
++  if (message == kIOMessageCanSystemSleep || message == kIOMessageSystemWillSleep) {
++    auto *note = static_cast<sleepWakeNote *>(argument);
++    note->returnValue = 0;
++    return acknowledgeSleepWakeNotification(note->powerRef);
++  }
++  return kIOReturnSuccess;
++}
++
++bool attachTouchIrq()
++{
++  uint32_t readback = 0;
++  uint64_t router = 0;
++  bool shared = false;
++  IOReturn result = kIOReturnNotReady;
++  for (unsigned attempt = 0; attempt < 25 && result == kIOReturnNotReady; ++attempt) {
++    result = armcpu_spi_attach(kTouchIntid, false, touchGpioIrq, nullptr, &readback, &router);
++    if (result == kIOReturnNotReady) IOSleep(20);
++  }
++  if (result == kIOReturnExclusiveAccess) {
++    shared = true;
++    result = armcpu_spi_share(kTouchIntid, touchGpioIrq, nullptr);
++  }
++  // The non-secure GIC view can read IGROUPR as zero. Run 3 delivered
++  // the GPU IRQ on this GIC with 0xa002 and router 0.
++  const bool usable = result == kIOReturnSuccess &&
++    (shared || ((readback & ~1U) == 0xa002 && router == 0));
++  char line[160];
++  snprintf(line, sizeof(line), "[touch-irq] intid=%u attach=%#x shared=%u readback=%#x router=%#llx usable=%u",
++           kTouchIntid, static_cast<unsigned>(result), shared, readback, (unsigned long long)router, usable);
++  ramoopsWriteLine(line);
++  return usable;
++}
++
++struct TouchSignal {
++  uint32_t generation;
++  uint64_t time;
++  bool irq, poll;
++  TouchIrqFault fault;
++};
++
++TouchSignal sampleTouchGpio(uint32_t consumed, bool &previous)
++{
++  const auto state = IOSimpleLockLockDisableInterrupt(gTouchIrqLock);
++  const uint32_t generation = __atomic_load_n(&gTouchGeneration, __ATOMIC_RELAXED);
++  const bool raw = gTouchGpio && (read32(gTouchGpio, kGpioIrqStatus) & 1U);
++  const bool input = gTouchGpio && (read32(gTouchGpio, kGpioInput) & 1U);
++  if (gTouchIrqActive && raw && generation == consumed) {
++    if (!gTouchRawDeadline) clock_interval_to_deadline(kTouchQuietMs, NSEC_PER_MSEC, &gTouchRawDeadline);
++    else if (mach_absolute_time() >= gTouchRawDeadline) {
++      gTouchIrqFault = kIrqMissed;
++      setGpioSummaryLocked(false);
++    }
++  } else gTouchRawDeadline = 0;
++  if (!gTouchIrqActive && raw) {
++    write32(gTouchGpio, kGpioIrqStatus, 0);
++    __asm__ volatile("dsb sy" ::: "memory");
++  }
++  const TouchSignal signal = {generation, gTouchIrqTime, gTouchIrqActive,
++                              !gTouchIrqActive && (raw || input != previous), gTouchIrqFault};
++  previous = input;
++  IOSimpleLockUnlockEnableInterrupt(gTouchIrqLock, state);
++  return signal;
++}
++
++void touchWait(uint32_t generation, uint32_t powerGeneration, unsigned ms)
++{
++  const auto event = reinterpret_cast<event_t>(&gTouchGeneration);
++  assert_wait_timeout(event, THREAD_UNINT, ms, NSEC_PER_MSEC);
++  if (elishTouchIrqGeneration() != generation ||
++      __atomic_load_n(&gTouchPowerGeneration, __ATOMIC_ACQUIRE) != powerGeneration)
++    clear_wait(current_thread(), THREAD_AWAKENED);
++  else thread_block(THREAD_CONTINUE_NULL);
++}
++
++void elishTouchDiagWorker(void *, wait_result_t)
++{
++  const unsigned seconds = gGuiProbeSeconds ? gGuiProbeSeconds : 320;
++  for (unsigned elapsed = 1; elapsed <= seconds; ++elapsed) {
++    IOSleep(1000);
++    if (elapsed % 5 == 0 && elapsed <= 320) {
++      char stats[256];
++      const bool activity = elishTouchFormatStats(stats, sizeof(stats));
++      const auto generation = elishTouchIrqGeneration();
++      const auto errors = __atomic_load_n(&gTouchReadErrors, __ATOMIC_RELAXED);
++      const auto gaps = __atomic_load_n(&gTouchGaps, __ATOMIC_RELAXED);
++      const auto fault = __atomic_load_n(&gTouchFallbackReason, __ATOMIC_RELAXED);
++      if (activity || generation || errors || fault) {
++        char line[448];
++        snprintf(line, sizeof(line), "[touch-latency] irq=%u gaps=%llu read_err=%llu fallback=%u %s",
++                 generation, (unsigned long long)gaps, (unsigned long long)errors, fault, stats);
++        ramoopsWriteLine(line);
++      }
++    }
++    if (gTouchDiag == 1 && elapsed % 3 == 0 && (gGuiProbeSeconds || elapsed <= 300)) {
+       char plist[240];
+       size_t poff = 0;
+       unsigned pcount = 0;
+@@ -1645,7 +1801,7 @@ static void elishTouchWorker(void *, wait_result_t)
+       }
+       char hb[384];
+       snprintf(hb, sizeof(hb), "[c3-hb] #%u cache=%u data=%u/%d ufs=%llu/%llu disp_cli=%u disp_copy=%llu hid_rep=%u seq=%u nproc=%u [%s]",
+-               hbCount, native_owner_cache_stage, native_owner_data_stage, native_owner_data_status,
++               elapsed / 3, native_owner_cache_stage, native_owner_data_stage, native_owner_data_status,
+                static_cast<unsigned long long>(gUfsReadBlocks), static_cast<unsigned long long>(gUfsReadErrs),
+                native_legacy_client_calls, static_cast<unsigned long long>(native_legacy_copy_n),
+                static_cast<unsigned>(native_touch_hid_reports), static_cast<unsigned>(native_touch_seq),
+@@ -1653,57 +1809,149 @@ static void elishTouchWorker(void *, wait_result_t)
+       ramoopsWriteLine(hb);
+       dumpMsgBufToRamoops();
+     }
+-    const uint32_t status = regs ? read32(gpio, 0xc) : 0U;
+-    const uint32_t input = regs ? (read32(gpio, 0x4) & 1U) : previous;
+-    uint32_t statusAfterClr = status;
+-    if (status & 1U) {
+-      regs[3] = 0U;
+-      __asm__ volatile("dsb sy" ::: "memory");
+-      statusAfterClr = read32(gpio, 0xc);
++  }
++}
++
++int restartTouch()
++{
++  elishTouchStop();
++  IOSleep(20);
++  const int result = elishTouchStart(19200000U, 0U);
++  char line[96];
++  snprintf(line, sizeof(line), "[touch-irq] firmware restart=%d", result);
++  ramoopsWriteLine(line);
++  if (!result) IOSleep(50);
++  return result;
++}
++}
++
++uint32_t elishTouchIrqGeneration()
++{
++  return __atomic_load_n(&gTouchGeneration, __ATOMIC_ACQUIRE);
++}
++
++static void elishTouchWorker(void *, wait_result_t)
++{
++  gTouchIrqLock = IOSimpleLockAlloc();
++  gTouchPowerLock = IOLockAlloc();
++  if (!gTouchIrqLock || !gTouchPowerLock) {
++    if (gTouchIrqLock) IOSimpleLockFree(gTouchIrqLock);
++    if (gTouchPowerLock) IOLockFree(gTouchPowerLock);
++    ramoopsWriteLine("[touch-irq] lock allocation failed");
++    return;
++  }
++  gTouchGpio = mapRegisters(0x0f527000ULL, 0x1000, gTouchGpioMap);
++  configureTouchGpio(false);
++  const int startRc = elishTouchStart(19200000U, 0U);
++  char line[144];
++  snprintf(line, sizeof(line), "[c2] elishTouchStart rc=%d", startRc);
++  ramoopsWriteLine(line);
++  if (startRc != 0) return;
++  IOSleep(50);
++
++  if (IOService::getPMRootDomain())
++    gTouchPowerNotifier = registerSleepWakeInterest(touchPowerMessage, nullptr);
++  unsigned enable = 1;
++  PE_parse_boot_argn("elish-touch-irq", &enable, sizeof(enable));
++  clock_interval_to_absolutetime_interval(kTouchQuietMs, NSEC_PER_MSEC, &gTouchWindowTicks);
++  const bool attached = enable == 1 && gTouchGpio && gTouchPowerNotifier && attachTouchIrq();
++  thread_t diag = nullptr;
++  if (kernel_thread_start(elishTouchDiagWorker, nullptr, &diag) == KERN_SUCCESS)
++    thread_deallocate(diag);
++  else ramoopsWriteLine("[touch-irq] diagnostics thread unavailable");
++
++  IOLockLock(gTouchPowerLock);
++  if (!gTouchSleeping && !gTouchResume) configureTouchGpio(attached);
++  bool previous = false;
++  const bool irqActive = !gTouchSleeping && sampleTouchGpio(0, previous).irq;
++  snprintf(line, sizeof(line), "[touch-irq] mode=%s arg=%u gpio=%u power=%u cfg=%#x",
++           irqActive ? "irq" : "poll", enable, gTouchGpio != 0, gTouchPowerNotifier != nullptr,
++           gTouchGpio && !gTouchSleeping ? read32(gTouchGpio, kGpioIrqConfig) : 0);
++  IOLockUnlock(gTouchPowerLock);
++  ramoopsWriteLine(line);
++
++  uint32_t consumed = 0;
++  uint64_t nextSafety = 0, errorDeadline = 0;
++  unsigned consecutiveWdt = 0, recoveries = 0, burst = 0, silentReads = 0;
++  const unsigned safetyMs = gTouchGpio ? kTouchSafetyMs : 8;
++  for (;;) {
++    IOLockLock(gTouchPowerLock);
++    const uint32_t powerGeneration = __atomic_load_n(&gTouchPowerGeneration, __ATOMIC_RELAXED);
++    if (gTouchSleeping) {
++      consumed = elishTouchIrqGeneration();
++      IOLockUnlock(gTouchPowerLock);
++      touchWait(consumed, powerGeneration, 1000);
++      continue;
+     }
+-    if ((status & 1U) || input != previous || ++fallback >= 250U) {
+-      const int rc = elishTouchRefresh();
+-      const uint32_t seq = native_touch_seq;
+-      if (logBudget > 0 && (rc != lastRc || seq != lastSeq || (status & 1U))) {
+-        const unsigned cnt = static_cast<unsigned>(native_touch_count);
+-        const unsigned hidReps = static_cast<unsigned>(native_touch_hid_reports);
+-        const int hx = cnt ? native_touch_xs[0] : -1;
+-        const int hy = cnt ? native_touch_ys[0] : -1;
+-        const int hid = cnt ? native_touch_ids[0] : -1;
+-        char b[200];
+-        snprintf(b, sizeof(b),
+-                 "[c2] touch refresh rc=%d seq=%u cnt=%u hid_rep=%u pt0=(id=%d,hx=%d,hy=%d) st=(0x%x->0x%x) in=%u",
+-                 rc, seq, cnt, hidReps, hid, hx, hy,
+-                 status, statusAfterClr, input);
+-        ramoopsWriteLine(b);
+-        --logBudget;
+-        lastRc = rc;
+-        lastSeq = seq;
++    if (gTouchResume) {
++      gTouchResume = false;
++      if (elishTouchCheckReady() != 0 && restartTouch() != 0) {
++        IOLockUnlock(gTouchPowerLock);
++        return;
+       }
+-      fallback = 0;
+-      if (rc == -104) {
+-        if (++consecutiveWdt >= 10 && recoveries < 3) {
++      consumed = elishTouchIrqGeneration();
++      configureTouchGpio(attached);
++      nextSafety = errorDeadline = 0;
++      silentReads = consecutiveWdt = 0;
++    }
++
++    const TouchSignal signal = sampleTouchGpio(consumed, previous);
++    const uint32_t pending = signal.generation - consumed;
++    consumed = signal.generation;
++    if (pending > 1) __atomic_fetch_add(&gTouchGaps, pending - 1, __ATOMIC_RELAXED);
++    if (signal.fault && !__atomic_load_n(&gTouchFallbackReason, __ATOMIC_RELAXED)) {
++      __atomic_store_n(&gTouchFallbackReason, signal.fault, __ATOMIC_RELAXED);
++      ramoopsWriteLine("[touch-irq] GPIO39 masked; polling enabled");
++      nextSafety = 0;
++    }
++
++    if (pending || signal.poll || mach_absolute_time() >= nextSafety) {
++      const bool safety = nextSafety && !pending && !signal.poll;
++      const int rc = elishTouchRefresh(consumed, pending == 1 && signal.irq ? signal.time : 0);
++      if (pending) silentReads = 0;
++      if (signal.irq && safety && rc == 0 && elishTouchIrqGeneration() == consumed &&
++          ++silentReads >= 2) {
++        const auto state = IOSimpleLockLockDisableInterrupt(gTouchIrqLock);
++        if (elishTouchIrqGeneration() == consumed) {
++          gTouchIrqFault = kIrqSilent;
++          setGpioSummaryLocked(false);
++        }
++        IOSimpleLockUnlockEnableInterrupt(gTouchIrqLock, state);
++      }
++      unsigned interval = safetyMs;
++      if (rc < 0) {
++        __atomic_fetch_add(&gTouchReadErrors, 1, __ATOMIC_RELAXED);
++        if (!errorDeadline) clock_interval_to_deadline(kTouchErrorMs, NSEC_PER_MSEC, &errorDeadline);
++        else if (mach_absolute_time() >= errorDeadline) elishTouchReleaseContacts();
++        interval = kTouchQuietMs;
++        consecutiveWdt = rc == kElishTouchFirmwareReset ? consecutiveWdt + 1 : 0;
++        if (consecutiveWdt == 10 && recoveries < 3) {
+           ++recoveries;
++          configureTouchGpio(false);
+           consecutiveWdt = 0;
+-          char b[96];
+-          snprintf(b, sizeof(b), "[c2] touch watchdog recovery #%u", recoveries);
+-          ramoopsWriteLine(b);
+-          elishTouchStop();
+-          IOSleep(20);
+-          const int recRc = elishTouchStart(19200000U, 0U);
+-          snprintf(b, sizeof(b), "[c2] touch recovery restart rc=%d", recRc);
+-          ramoopsWriteLine(b);
+-          if (recRc != 0) return;
+-          armGpio39();
+-          IOSleep(50);
+-          previous = regs ? (read32(gpio, 0x4) & 1U) : 0U;
++          if (restartTouch() != 0) {
++            IOLockUnlock(gTouchPowerLock);
++            return;
++          }
++          consumed = elishTouchIrqGeneration();
++          configureTouchGpio(attached);
++          errorDeadline = nextSafety = 0;
++          IOLockUnlock(gTouchPowerLock);
++          continue;
+         }
+       } else {
++        errorDeadline = 0;
+         consecutiveWdt = 0;
+       }
++      clock_interval_to_deadline(interval, NSEC_PER_MSEC, &nextSafety);
+     }
+-    previous = input;
+-    IOSleep(2);
++    IOLockUnlock(gTouchPowerLock);
++    if (elishTouchIrqGeneration() != consumed) {
++      if (++burst >= 8) { IOSleep(1); burst = 0; }
++      continue;
++    }
++    burst = 0;
++    touchWait(consumed, powerGeneration, signal.irq ? kTouchQuietMs : 2);
+   }
+ }
+ 
+@@ -1711,8 +1959,10 @@ extern "C" void elish_touch_start_thread(void)
+ {
+   unsigned enabled = 0;
+   if (!PE_parse_boot_argn("elish-touch", &enabled, sizeof(enabled)) || enabled != 1U) return;
++  if (__atomic_exchange_n(&gTouchStarted, true, __ATOMIC_ACQ_REL)) return;
+   thread_t thread = nullptr;
+   if (kernel_thread_start(elishTouchWorker, nullptr, &thread) == KERN_SUCCESS) { ramoopsWriteLine("[c2] elish_touch_start_thread spawned"); thread_deallocate(thread); }
++  else __atomic_store_n(&gTouchStarted, false, __ATOMIC_RELEASE);
+ }
+ 
+ 
+diff --git a/drivers/NovatekNT36523/ElishTouchBridge.cpp b/drivers/NovatekNT36523/ElishTouchBridge.cpp
+index ec01e53e46fc44cbf88be3824bc2b957af645930..1af2f7daff796673bafaab3f6339f7ee5bfbad05 100644
+--- a/drivers/NovatekNT36523/ElishTouchBridge.cpp
++++ b/drivers/NovatekNT36523/ElishTouchBridge.cpp
+@@ -6,7 +6,6 @@ extern volatile uint32_t native_touch_count;
+ extern volatile int native_touch_xs[12];
+ extern volatile int native_touch_ys[12];
+ extern volatile int native_touch_ids[12];
+-void native_touch_published(void);
+ }
+ 
+ extern "C" void elishTouchMapCoordinate(unsigned x, unsigned y,
+@@ -30,5 +29,5 @@ extern "C" void elishTouchPublishFrame(const ElishTouchFrame &frame)
+     }
+     __asm__ volatile("dmb ish" ::: "memory");
+     native_touch_seq = native_touch_seq + 1;
+-    native_touch_published();
++    elishTouchQueueFrame(frame);
+ }
+diff --git a/drivers/NovatekNT36523/NovatekNT36523.cpp b/drivers/NovatekNT36523/NovatekNT36523.cpp
+index 419002d8aec4dd1301b1e7035298a5331450f247..dde374af3c9992650b98fa01fce5cca72b2c2629 100755
+--- a/drivers/NovatekNT36523/NovatekNT36523.cpp
++++ b/drivers/NovatekNT36523/NovatekNT36523.cpp
+@@ -12,11 +12,6 @@ extern "C" const uint32_t elish_touch_firmware_size;
+ 
+ extern "C" {
+ #include "GeniSpi.h"
+-extern volatile uint32_t native_touch_seq;
+-extern volatile uint32_t native_touch_count;
+-extern volatile int native_touch_xs[12];
+-extern volatile int native_touch_ys[12];
+-extern volatile int native_touch_ids[12];
+ }
+ 
+ namespace {
+@@ -76,10 +71,8 @@ bool gReady;
+ bool gHasFrame;
+ bool gPublishedActive;
+ bool gEngineConfigured;
+-uint64_t gTouchStartTick;
+-unsigned gRefreshCount;
+-unsigned gRefreshLogCount;
+-int gLastLoggedRefreshRc = 0x7fffffff;
++bool gHasReport;
++uint8_t gLastReport[kElishTouchReportBytes];
+ 
+ LCK_GRP_DECLARE(gTouchLockGroup, "ElishTouch");
+ LCK_MTX_DECLARE(gTouchLock, &gTouchLockGroup);
+@@ -724,6 +717,7 @@ int decodeReport(const uint8_t *report, ElishTouchFrame &frame)
+         contact.x = x;
+         contact.y = y;
+         contact.id = id;
++        contact.state = state;
+         contact.width = point[4] ? point[4] : 1;
+         contact.pressure = pressure == 0 ? 1 :
+             (pressure > kMaxPressure ? kMaxPressure : pressure);
+@@ -743,6 +737,7 @@ void releaseBus()
+     gSpi = {};
+     gReady = false;
+     gPublishedActive = false;
++    gHasReport = false;
+ }
+ 
+ void enableQup0S4Clocks()
+@@ -820,15 +815,13 @@ void configureQup0S4Pinmux()
+ {
+     auto northMap = mapRegisters(0x0F908000, 0x4000);
+     auto gpio33Map = mapRegisters(0x0F521000, 0x1000);
+-    auto gpio39Map = mapRegisters(0x0F527000, 0x1000);
+     auto gpio69Map = mapRegisters(0x0F545000, 0x1000);
+-    if (!northMap || !gpio33Map || !gpio39Map || !gpio69Map) {
++    if (!northMap || !gpio33Map || !gpio69Map) {
+         elish_ramoops_log("[touch-pin] map failed");
+         return;
+     }
+     void *nb = reinterpret_cast<void *>(northMap->getVirtualAddress());
+     void *g33b = reinterpret_cast<void *>(gpio33Map->getVirtualAddress());
+-    void *g39b = reinterpret_cast<void *>(gpio39Map->getVirtualAddress());
+     void *g69b = reinterpret_cast<void *>(gpio69Map->getVirtualAddress());
+ 
+     const uint32_t g8  = readRegister(nb, 0x0000);
+@@ -839,15 +832,11 @@ void configureQup0S4Pinmux()
+     const uint32_t g33i = readRegister(g33b, 0x0004);
+     const uint32_t g69c = readRegister(g69b, 0x0000);
+     const uint32_t g69i = readRegister(g69b, 0x0004);
+-    const uint32_t g39c = readRegister(g39b, 0x0000);
+-    const uint32_t g39i = readRegister(g39b, 0x0004);
+-    const uint32_t g39cfg = readRegister(g39b, 0x0008);
+-    const uint32_t g39s = readRegister(g39b, 0x000c);
+ 
+     char b[224];
+     snprintf(b, sizeof(b),
+-        "[touch-pin] before g8..11=(0x%x,0x%x,0x%x,0x%x) g33=(0x%x,0x%x) g69=(0x%x,0x%x) g39=(0x%x,0x%x,0x%x,0x%x)",
+-        g8, g9, g10, g11, g33c, g33i, g69c, g69i, g39c, g39i, g39cfg, g39s);
++        "[touch-pin] before g8..11=(0x%x,0x%x,0x%x,0x%x) g33=(0x%x,0x%x) g69=(0x%x,0x%x)",
++        g8, g9, g10, g11, g33c, g33i, g69c, g69i);
+     elish_ramoops_log(b);
+ 
+     // SPI GPIO 8..11: func=1 (qup4), drv=6mA (2<<6), bias-disable (0)
+@@ -857,12 +846,6 @@ void configureQup0S4Pinmux()
+     writeRegister(nb, 0x2000, spiCfg);
+     writeRegister(nb, 0x3000, spiCfg);
+ 
+-    // GPIO39 IRQ: bias-disable (ctl=0x0 per pmx_ts_active), edge-rising latch in INTR_CFG (+0x08).
+-    // TLMM INTR_STATUS (+0x0c) clears by writing 0 (pinctrl-msm / TouchProbe.cpp), NOT 1.
+-    writeRegister(g39b, 0x0000, 0x0u);
+-    writeRegister(g39b, 0x0008, (1u << 4) | (1u << 2) | (1u << 1));
+-    writeRegister(g39b, 0x000c, 0u);
+-
+     const uint32_t a8  = readRegister(nb, 0x0000);
+     const uint32_t a9  = readRegister(nb, 0x1000);
+     const uint32_t a10 = readRegister(nb, 0x2000);
+@@ -871,13 +854,9 @@ void configureQup0S4Pinmux()
+     const uint32_t a33i = readRegister(g33b, 0x0004);
+     const uint32_t a69c = readRegister(g69b, 0x0000);
+     const uint32_t a69i = readRegister(g69b, 0x0004);
+-    const uint32_t a39c = readRegister(g39b, 0x0000);
+-    const uint32_t a39i = readRegister(g39b, 0x0004);
+-    const uint32_t a39cfg = readRegister(g39b, 0x0008);
+-    const uint32_t a39s = readRegister(g39b, 0x000c);
+     snprintf(b, sizeof(b),
+-        "[touch-pin] after  g8..11=(0x%x,0x%x,0x%x,0x%x) g33=(0x%x,0x%x) g69=(0x%x,0x%x) g39=(0x%x,0x%x,0x%x,0x%x)",
+-        a8, a9, a10, a11, a33c, a33i, a69c, a69i, a39c, a39i, a39cfg, a39s);
++        "[touch-pin] after  g8..11=(0x%x,0x%x,0x%x,0x%x) g33=(0x%x,0x%x) g69=(0x%x,0x%x)",
++        a8, a9, a10, a11, a33c, a33i, a69c, a69i);
+     elish_ramoops_log(b);
+ }
+ 
+@@ -933,10 +912,32 @@ int configureBus(unsigned sourceHz, unsigned sourceIndex)
+ void publish(ElishTouchFrame &frame)
+ {
+     frame.generation = gFrame.generation + 1;
++    for (unsigned index = 0; index < frame.count; ++index) {
++        auto &contact = frame.contacts[index];
++        contact.lifetime = frame.generation;
++        for (unsigned previous = 0; previous < gFrame.count; ++previous) {
++            const auto &old = gFrame.contacts[previous];
++            if (old.id != contact.id) continue;
++            // A new enter after moving identifies controller ID reuse. Repeated
++            // enter states alone cannot distinguish reuse from a held contact.
++            if (old.state != 2 || contact.state != 1)
++                contact.lifetime = old.lifetime;
++            break;
++        }
++    }
+     gFrame = frame;
+     gHasFrame = true;
++    gPublishedActive = frame.count != 0;
+     elishTouchPublishFrame(frame);
+ }
++
++void releaseContacts()
++{
++    if (gPublishedActive) {
++        ElishTouchFrame empty = {};
++        publish(empty);
++    }
++}
+ }
+ 
+ int elishTouchStart(unsigned sourceHz, unsigned sourceIndex)
+@@ -951,13 +952,7 @@ int elishTouchStart(unsigned sourceHz, unsigned sourceIndex)
+             snprintf(b, sizeof(b), "[touch-fw] check/download failed rc=%d", result);
+             elish_ramoops_log(b);
+             releaseBus();
+-        } else {
+-            gReady = true;
+-            gTouchStartTick = readCntpct();
+-            gRefreshCount = 0;
+-            gRefreshLogCount = 0;
+-            gLastLoggedRefreshRc = 0x7fffffff;
+-        }
++        } else gReady = true;
+     }
+     lck_mtx_unlock(&gTouchLock);
+     return result;
+@@ -966,15 +961,32 @@ int elishTouchStart(unsigned sourceHz, unsigned sourceIndex)
+ void elishTouchStop()
+ {
+     lck_mtx_lock(&gTouchLock);
+-    if (gReady && gPublishedActive) {
+-        ElishTouchFrame empty = {};
+-        publish(empty);
+-    }
++    releaseContacts();
+     releaseBus();
+     lck_mtx_unlock(&gTouchLock);
+ }
+ 
+-int elishTouchRefresh()
++int elishTouchCheckReady()
++{
++    lck_mtx_lock(&gTouchLock);
++    uint8_t state = 0;
++    int result = gReady ? readSensor(kResetState, &state, 1) : GENI_ERR_NODEV;
++    if (result == 0 && (state < 0xa2 || state > 0xaf))
++        result = kElishTouchFirmwareNotReady;
++    if (result == 0) gHasReport = false;
++    lck_mtx_unlock(&gTouchLock);
++    return result;
++}
++
++void elishTouchReleaseContacts()
++{
++    lck_mtx_lock(&gTouchLock);
++    releaseContacts();
++    gHasReport = false;
++    lck_mtx_unlock(&gTouchLock);
++}
++
++int elishTouchRefresh(uint32_t irqGeneration, uint64_t irqTime)
+ {
+     lck_mtx_lock(&gTouchLock);
+     int result = GENI_ERR_NODEV;
+@@ -982,42 +994,23 @@ int elishTouchRefresh()
+         uint8_t report[kElishTouchReportBytes] = {};
+         ElishTouchFrame next = {};
+         result = readSensor(kEventBuffer, report, sizeof(report));
++        const bool timeValid = irqTime && irqGeneration == elishTouchIrqGeneration();
++        if (result == 0) result = decodeReport(report, next);
+         if (result == 0) {
+-            result = decodeReport(report, next);
+-        }
+-        ++gRefreshCount;
+-        const bool shouldLog = gRefreshLogCount < 40 &&
+-            (gRefreshCount <= 5 || result != gLastLoggedRefreshRc ||
+-             (result == 0 && next.count > 0));
+-        if (shouldLog) {
+-            uint8_t rst = 0xff;
+-            int rstRc = -999;
+-            if (result == kElishTouchFirmwareReset || result == kElishTouchBadReport || gRefreshCount <= 3) {
+-                rstRc = readSensor(kResetState, &rst, 1);
+-            }
+-            const uint64_t tMs = gTouchStartTick ? elapsedMsSince(gTouchStartTick, readCntfrq()) : 0ULL;
+-            char b[224];
+-            snprintf(b, sizeof(b),
+-                "[touch-rx] rd=%u t=%llums rc=%d n=%u b0..5=%02x%02x%02x%02x%02x%02x b64=%02x rst=(%d,0x%02x) seq=%u",
+-                gRefreshCount, static_cast<unsigned long long>(tMs), result, next.count,
+-                report[0], report[1], report[2], report[3], report[4], report[5],
+-                report[64], rstRc, rst, static_cast<unsigned>(native_touch_seq));
+-            elish_ramoops_log(b);
+-            ++gRefreshLogCount;
+-            gLastLoggedRefreshRc = result;
+-        }
+-        if (result == 0) {
+-            if (next.count > 0) {
+-                publish(next);
+-                gPublishedActive = true;
+-            } else if (gPublishedActive) {
+-                publish(next);
+-                gPublishedActive = false;
++            if (gHasReport && memcmp(gLastReport, report, sizeof(report)) == 0) {
++                result = kElishTouchNoFrame;
++            } else {
++                memcpy(gLastReport, report, sizeof(report));
++                gHasReport = true;
++                if (next.count || gPublishedActive) {
++                    next.irqGeneration = irqGeneration;
++                    next.irqTime = timeValid ? irqTime : 0;
++                    publish(next);
++                } else result = kElishTouchNoFrame;
+             }
+-        } else if (result == kElishTouchFirmwareReset && gPublishedActive) {
+-            ElishTouchFrame empty = {};
+-            publish(empty);
+-            gPublishedActive = false;
++        } else if (result == kElishTouchFirmwareReset) {
++            releaseContacts();
++            gHasReport = false;
+         }
+     }
+     lck_mtx_unlock(&gTouchLock);
+diff --git a/drivers/NovatekNT36523/NovatekNT36523.h b/drivers/NovatekNT36523/NovatekNT36523.h
+index b384939476ae80137d6e32ca60ac3bd7bd032be3..51e8abf7a2caa96cbe4c27fb93570ce454a0a182 100755
+--- a/drivers/NovatekNT36523/NovatekNT36523.h
++++ b/drivers/NovatekNT36523/NovatekNT36523.h
+@@ -8,6 +8,7 @@ constexpr unsigned kElishTouchWidth = 1600;
+ constexpr unsigned kElishTouchHeight = 2560;
+ constexpr unsigned kElishTouchContacts = 10;
+ constexpr unsigned kElishTouchReportBytes = 65;
++constexpr unsigned kElishPenContact = 11;
+ 
+ struct ElishTouchContact {
+     uint16_t x;
+@@ -15,9 +16,13 @@ struct ElishTouchContact {
+     uint16_t pressure;
+     uint8_t width;
+     uint8_t id;
++    uint8_t state;
++    uint32_t lifetime;
+ };
+ 
+ struct ElishTouchFrame {
++    uint64_t irqTime;
++    uint32_t irqGeneration;
+     uint32_t generation;
+     unsigned count;
+     ElishTouchContact contacts[kElishTouchContacts];
+@@ -35,14 +40,23 @@ enum ElishTouchStatus {
+ // before calling Start. Keep those resources active until Stop returns.
+ extern "C" int elishTouchStart(unsigned sourceHz, unsigned sourceIndex);
+ extern "C" void elishTouchStop();
++int elishTouchCheckReady();
++void elishTouchReleaseContacts();
+ 
+-// The board calls Refresh from its GPIO 39 interrupt worker. CopyFrame reads a
+-// coherent snapshot; a missing ID in a newer frame means the contact lifted.
+-extern "C" int elishTouchRefresh();
++// A zero timestamp denotes a polling read.
++int elishTouchRefresh(uint32_t irqGeneration, uint64_t irqTime);
++uint32_t elishTouchIrqGeneration();
+ extern "C" int elishTouchCopyFrame(ElishTouchFrame *frame);
+ 
+ extern "C" void elishTouchMapCoordinate(unsigned x, unsigned y,
+     unsigned *hidX, unsigned *hidY);
+ extern "C" void elishTouchPublishFrame(const ElishTouchFrame &frame);
+ 
++void elishTouchQueueFrame(const ElishTouchFrame &frame);
++void elishTouchSetSink(void (*signal)(void *), void *context);
++bool elishTouchTakeFrame(void *context, ElishTouchFrame &frame, uint64_t &epoch, bool pending);
++void elishTouchRecordDelivery(uint64_t irqTime, uint64_t deliveredAt);
++void elishTouchRecordFailure();
++bool elishTouchFormatStats(char *line, size_t size);
++
+ #endif
+diff --git a/drivers/NovatekNT36523/TouchState.cpp b/drivers/NovatekNT36523/TouchState.cpp
+index 4a93f1325f859b272312eb04de75180f7da6fe6c..d9c771a76916d4876801efbf4eaf4d25dd12a50a 100644
+--- a/drivers/NovatekNT36523/TouchState.cpp
++++ b/drivers/NovatekNT36523/TouchState.cpp
+@@ -1,44 +1,126 @@
+ // SPDX-License-Identifier: BSD-2-Clause-Patent
+-// The finger set NativeHidInput reports as its touch screen, published under a sequence lock: the producer makes
+-// native_touch_seq odd, writes count, identifiers and positions (x 0..30480, y 0..20320), then makes it even again.
+-// On sheng the touch panel probe (TouchProbe.cpp) defines and writes them; on UniXNU-qemu (where this file comes from)
+-// VirtioInput.cpp writes them from QEMU's tablet. The TB128FU has no touch panel driver yet, so nothing writes them and
+-// NativeHidInput reports no fingers.
+-//
+-// NativeHidInput sends a report when told a frame is out, not on a timer: it registers its sink here
+-// (native_touch_set_sink), and the producer calls native_touch_published once it has made the sequence even.
+-#include <stdint.h>
++#include "NovatekNT36523.h"
++
++#include <kern/clock.h>
++#include <kern/locks.h>
++#include <libkern/libkern.h>
+ 
+ extern "C" {
+ volatile uint32_t native_touch_seq, native_touch_count, native_touch_hid_reports;
+ volatile int native_touch_xs[12], native_touch_ys[12], native_touch_ids[12];
+-void native_touch_set_sink(void (*sink)(void *), void *context);
+-void native_touch_published(void);
+ }
+ 
+ namespace {
+-void (*volatile gSink)(void *);
+-void *volatile gSinkContext;
++constexpr unsigned kQueueCapacity = 32;
++LCK_GRP_DECLARE(gQueueGroup, "ElishTouchQueue");
++LCK_MTX_DECLARE(gQueueLock, &gQueueGroup);
++ElishTouchFrame gQueue[kQueueCapacity];
++ElishTouchFrame gLatest;
++unsigned gHead, gCount;
++void (*gSignal)(void *);
++void *gContext;
++uint64_t gOverflow, gHidErrors, gSamples, gMaxUs;
++uint64_t gLatency[8];
++
++void append(const ElishTouchFrame &frame)
++{
++    gQueue[(gHead + gCount) % kQueueCapacity] = frame;
++    ++gCount;
++}
++}
++
++void elishTouchQueueFrame(const ElishTouchFrame &frame)
++{
++    lck_mtx_lock(&gQueueLock);
++    gLatest = frame;
++    if (gSignal) {
++        const bool signal = gCount == 0;
++        if (gCount == kQueueCapacity) {
++            ++gOverflow;
++            gHead = gCount = 0;
++            // The new epoch supersedes a pending retry. Release all accepted
++            // contacts before applying the latest controller state.
++            append({});
++        }
++        append(frame);
++        if (signal) gSignal(gContext);
++    }
++    lck_mtx_unlock(&gQueueLock);
++}
++
++void elishTouchSetSink(void (*signal)(void *), void *context)
++{
++    lck_mtx_lock(&gQueueLock);
++    if (signal || gContext == context) {
++        gSignal = signal;
++        gContext = signal ? context : nullptr;
++        gHead = gCount = 0;
++        if (gSignal && gLatest.count) {
++            ElishTouchFrame initial = gLatest;
++            initial.irqTime = 0;
++            initial.irqGeneration = 0;
++            append(initial);
++            gSignal(gContext);
++        }
++    }
++    lck_mtx_unlock(&gQueueLock);
+ }
+ 
+-void native_touch_set_sink(void (*sink)(void *), void *context) {
+-    gSink = nullptr;
+-    __asm__ volatile("dmb ish" ::: "memory");
+-    gSinkContext = context;
+-    __asm__ volatile("dmb ish" ::: "memory");
+-    gSink = sink;
++bool elishTouchTakeFrame(void *context, ElishTouchFrame &frame, uint64_t &epoch, bool pending)
++{
++    lck_mtx_lock(&gQueueLock);
++    const bool available = gContext == context && gCount != 0 && (!pending || epoch != gOverflow);
++    if (available) {
++        epoch = gOverflow;
++        frame = gQueue[gHead];
++        gHead = (gHead + 1) % kQueueCapacity;
++        --gCount;
++    }
++    lck_mtx_unlock(&gQueueLock);
++    return available;
+ }
+ 
+-extern "C" int native_touch_sink_ready(void);
++void elishTouchRecordDelivery(uint64_t irqTime, uint64_t deliveredAt)
++{
++    if (!irqTime) return;
++    uint64_t ns;
++    absolutetime_to_nanoseconds(deliveredAt - irqTime, &ns);
++    const uint64_t us = (ns + 999) / 1000;
++    constexpr unsigned limits[] = { 125, 250, 500, 1000, 2000, 4000, 8000 };
++    unsigned bin = 0;
++    while (bin < sizeof(limits) / sizeof(*limits) && us > limits[bin]) ++bin;
++    lck_mtx_lock(&gQueueLock);
++    ++gSamples;
++    ++gLatency[bin];
++    if (us > gMaxUs) gMaxUs = us;
++    lck_mtx_unlock(&gQueueLock);
++}
+ 
+-int native_touch_sink_ready(void) {
+-    void (*sink)(void *) = gSink;
+-    __asm__ volatile("dmb ish" ::: "memory");
+-    return sink && gSinkContext;
++void elishTouchRecordFailure()
++{
++    lck_mtx_lock(&gQueueLock);
++    ++gHidErrors;
++    lck_mtx_unlock(&gQueueLock);
+ }
+ 
+-void native_touch_published(void) {
+-    void (*sink)(void *) = gSink;
+-    __asm__ volatile("dmb ish" ::: "memory");
+-    if (sink) sink(gSinkContext);
++bool elishTouchFormatStats(char *line, size_t size)
++{
++    uint64_t samples, overflow, failures, maximum;
++    uint64_t bins[8];
++    lck_mtx_lock(&gQueueLock);
++    samples = gSamples;
++    overflow = gOverflow;
++    failures = gHidErrors;
++    maximum = gMaxUs;
++    memcpy(bins, gLatency, sizeof(bins));
++    lck_mtx_unlock(&gQueueLock);
++    snprintf(line, size,
++             "n=%llu max_us=%llu bins=%llu/%llu/%llu/%llu/%llu/%llu/%llu/%llu overflow=%llu hid_err=%llu",
++             (unsigned long long)samples, (unsigned long long)maximum,
++             (unsigned long long)bins[0], (unsigned long long)bins[1],
++             (unsigned long long)bins[2], (unsigned long long)bins[3],
++             (unsigned long long)bins[4], (unsigned long long)bins[5],
++             (unsigned long long)bins[6], (unsigned long long)bins[7],
++             (unsigned long long)overflow, (unsigned long long)failures);
++    return samples || overflow || failures;
+ }
+diff --git a/drivers/ShengHidInput/NativeHidInput.cpp b/drivers/ShengHidInput/NativeHidInput.cpp
+index e4e450dd090427769d0b770495fe0ce24bad9cb6..3ac97c694b849813ce0c3e69f23e45289755909a 100644
+--- a/drivers/ShengHidInput/NativeHidInput.cpp
++++ b/drivers/ShengHidInput/NativeHidInput.cpp
+@@ -2,7 +2,9 @@
+ // Explicit offline keyboard/consumer input source. Uses the unchanged original
+ // HID parser and event dispatch; no user-client entitlement is substituted.
+ #include "OriginalHidDeviceABI.h"
++#include "../NovatekNT36523/NovatekNT36523.h"
+ #include <IOKit/IOBufferMemoryDescriptor.h>
++#include <IOKit/IOInterruptEventSource.h>
+ #include <IOKit/IOWorkLoop.h>
+ #include <IOKit/IOTimerEventSource.h>
+ #include <libkern/c++/OSString.h>
+@@ -10,16 +12,11 @@
+ extern "C" void native_hid_input_observed(unsigned,int);
+ extern "C" void native_hid_live_checkpoint(IOService *);
+ extern "C" bool native_hid_input_requested(void);
+-extern "C" void native_touch_set_sink(void (*)(void *), void *) __attribute__((weak_import));
+ // Optional hardware buttons fed by the board button driver: a mask of report 2 bits, sent on every change.
+ extern "C" void native_buttons_set_sink(void (*)(void *, uint32_t), void *) __attribute__((weak_import));
+ extern "C" void elish_hall_set_sink(void (*)(void *, uint32_t, uint32_t), void *);
+ void elish_power_log(const char *format, ...) __attribute__((format(printf, 1, 2)));
+-// Optional touch digitizer fed by the board touch probe (kits/sheng/TouchProbe.cpp): finger set published with a seqlock.
+-extern "C" {
+-extern volatile uint32_t native_touch_seq, native_touch_count, native_touch_hid_reports;
+-extern volatile int native_touch_xs[12], native_touch_ys[12], native_touch_ids[12];
+-}
++extern "C" volatile uint32_t native_touch_hid_reports;
+ // Keyboard Application collection ensures the original generic keyboard
+ // personality can match. Report 2 carries the Consumer buttons, bit 0 Menu (Home),
+ // bit 1 Power, bit 2 Volume Increment, bit 3 Volume Decrement. Report 1 is an
+@@ -55,7 +52,7 @@ static const unsigned char touchDescriptor[]={
+     FINGER_DESC FINGER_DESC FINGER_DESC FINGER_DESC FINGER_DESC
+     0x09,0x54,0x75,0x08,0x95,0x01,0x15,0x00,0x26,0xff,0x00,0x81,0x02,0xc0
+ };
+-#define TOUCH_FINGERS 10
++static constexpr unsigned TOUCH_FINGERS = kElishTouchContacts;
+ // gts7xlwifi: the motion sensors (package/T970Sensors.cpp) as two devices of their own, in the form the original IOHIDEventDriver
+ // takes them. Its "HID SensorEvent Driver" personality (IOHIDFamily 2031, iPadOS 17) matches the Sensor page application collections
+ // 0x20/0x73 (Accelerometer 3D) and 0x20/0x8a (Device Orientation), among others; nothing matches Apple vendor page 0xff00/3, which is
+@@ -140,8 +137,8 @@ static const unsigned char penTouchDescriptor[]={
+ //   collection event as the fingers. It sits in the same report rather than a report of its own: in collection dispatch every
+ //   transducer without an element in the report logs "generates null event", which at ~225 pen packets/s would be ten log lines
+ //   each. Out of range and not touching it makes no event (the driver drops repeated untouch), so touch reports carry it for free.
+-//   Contact Identifier kPenContact (10, below backboardd's path index limit 31) keeps it apart from the fingers' 0..9.
+-// - fallback (bit 8): the tip as one more finger (contact kPenContact = 10) in report 3; the descriptor is unchanged.
++//   Contact identifier 11 is reserved for the pen.
++// - fallback (bit 8): the tip as one more finger in report 3; the descriptor is unchanged.
+ static const unsigned char stylusCollection[]={
+     0x09,0x20,0xa1,0x00,
+     0x09,0x42,0x09,0x44,0x09,0x3c,0x09,0x45,0x09,0x32,0x15,0x00,0x25,0x01,0x75,0x01,0x95,0x05,0x81,0x02,
+@@ -155,8 +152,8 @@ static const unsigned char stylusCollection[]={
+ };
+ // kPenContact: the pen's contact identifier, which becomes the event's index and backboardd's touch path index. backboardd
+ // (-[... addContact:]) drops any path index >= 31 ("addContact: pathIndex out of bounds"), so combo25's 0xfe made both the stylus
+-// (t970-pen=23) and the pen finger (t970-pen=31) vanish. The touch controller's fingers are 0..9 (T970FtsTouch kFingers), so 10.
+-enum {kPenContact=10,kTouchReport=1+TOUCH_FINGERS*6+1,kStylusBytes=10,kTouchReportStylus=kTouchReport+kStylusBytes};
++// (t970-pen=23) and the pen finger (t970-pen=31) vanish.
++enum {kPenContact=kElishPenContact,kTouchReport=1+TOUCH_FINGERS*6+1,kStylusBytes=10,kTouchReportStylus=kTouchReport+kStylusBytes};
+ // The pen driver hands every coordinate packet over packed (T970Pen.cpp pack()): x 0..14, y 15..29, pressure 30..41, tilt x 42..48,
+ // tilt y 49..55 (7-bit signed), 56 tip, 57 barrel, 58 in range, 59 eraser end.
+ extern "C" void native_pen_set_sink(void (*)(void *, uint64_t), void *) __attribute__((weak_import));
+@@ -297,6 +294,8 @@ class NativeHidInput : public IOHIDDevice {
+     OSDeclareDefaultStructors(NativeHidInput)
+     IOWorkLoop *inputLoop=nullptr;
+     IOTimerEventSource *timer=nullptr;
++    IOInterruptEventSource *touchEvent=nullptr;
++    IOTimerEventSource *touchTimer=nullptr;
+     bool down=false;
+     uint8_t buttons=0;   // report 2 bits held by the hardware buttons
+     bool touchEnabled=false;
+@@ -342,80 +341,172 @@ class NativeHidInput : public IOHIDDevice {
+     uint64_t lastOrient=0;
+     bool orientDelivered=false;
+     bool eventDriverFound=false;
+-    uint32_t lastSeq=0;
+-    // Fingers sent as down in the previous report; a vanished identifier gets one explicit tip-up report.
+-    int prevIds[TOUCH_FINGERS]={-1,-1,-1,-1,-1,-1,-1,-1,-1,-1};
+-    int prevX[TOUCH_FINGERS]={},prevY[TOUCH_FINGERS]={};
++    struct Finger {
++        uint32_t lifetime;
++        uint16_t x, y;
++        uint8_t rawId, hidId;
++    };
++    struct FingerSet {
++        unsigned count;
++        Finger fingers[TOUCH_FINGERS];
++
++        bool hasId(unsigned id) const {
++            for (unsigned i = 0; i < count; ++i)
++                if (fingers[i].hidId == id) return true;
++            return false;
++        }
++    };
++    FingerSet deliveredFingers{}, nextFingers{};
++    ElishTouchFrame pendingTouch{};
++    bool touchPending=false, touchPrepared=false, touchStopping=false;
++    uint64_t touchEpoch=0;
++    unsigned nextHidId=0;
+     static unsigned transformCoordinate(int value,int maximum) {
+         if(value<0)value=0;if(value>=maximum)value=maximum-1;
+         return (unsigned)((long long)value*32767/(maximum-1));
+     }
+-    // One finger set to the event driver. The touch thread (kits/sheng/TouchProbe.cpp) calls touchNotify after it publishes a frame; there is no timer
+-    // watching the seqlock any more (it woke the work loop every 8 ms for nothing).
+     static void touchNotify(void *context) {
+-        NativeHidInput *self=static_cast<NativeHidInput *>(context);
+-        if(self && self->inputLoop)self->inputLoop->runAction(&NativeHidInput::touchAction,self);
++        auto *self = static_cast<NativeHidInput *>(context);
++        self->touchEvent->interruptOccurred(nullptr, nullptr, 0);
+     }
+-    static IOReturn touchAction(OSObject *owner,void *,void *,void *,void *) {
+-        NativeHidInput *self=OSDynamicCast(NativeHidInput,owner);if(!self)return kIOReturnSuccess;
+-        self->touchSend();
+-        return kIOReturnSuccess;
++
++    static void putFinger(unsigned char *report, unsigned slot, const Finger &finger, bool tip) {
++        unsigned char *f = report + 1 + slot * 6;
++        f[0] = tip ? 3 : 2;
++        f[1] = finger.hidId;
++        f[2] = finger.x;
++        f[3] = finger.x >> 8;
++        f[4] = finger.y;
++        f[5] = finger.y >> 8;
+     }
+-    void touchSend() {
+-        NativeHidInput *self=this;
+-        if(!self->hasEventDriverCached())return;
+-        uint32_t before=native_touch_seq;
+-        if((before&1) || before==self->lastSeq)return;
+-        __asm__ volatile("dmb ish":::"memory");
+-        unsigned count=native_touch_count;if(count>TOUCH_FINGERS)count=TOUCH_FINGERS;
+-        int ids[TOUCH_FINGERS],xs[TOUCH_FINGERS],ys[TOUCH_FINGERS];
+-        for(unsigned i=0;i<count;++i){ids[i]=native_touch_ids[i];xs[i]=native_touch_xs[i];ys[i]=native_touch_ys[i];}
+-        __asm__ volatile("dmb ish":::"memory");
+-        if(native_touch_seq!=before)return;      // torn read: retry on the next tick
+-        // Sizes follow the axis maxima of the touch core: 30480 long, 20320 short, mapped to the same 0..32767 range.
+-        unsigned char report[kTouchReportStylus]={3};
+-        unsigned slot=0;
+-        int nextIds[TOUCH_FINGERS],nextX[TOUCH_FINGERS],nextY[TOUCH_FINGERS];
+-        for(unsigned i=0;i<count && slot<TOUCH_FINGERS;++i,++slot) {
+-            unsigned x=transformCoordinate(xs[i],30480),y=transformCoordinate(ys[i],20320);
+-            unsigned char *f=report+1+slot*6;
+-            f[0]=3;f[1]=(unsigned char)(ids[i]&0xff);f[2]=(unsigned char)x;f[3]=(unsigned char)(x>>8);f[4]=(unsigned char)y;f[5]=(unsigned char)(y>>8);   // tip, valid
+-            nextIds[slot]=ids[i];nextX[slot]=(int)x;nextY[slot]=(int)y;
+-        }
+-        const unsigned downCount=slot;
+-        if(downCount>=2)edge::native_touch_hid_multi[0]=edge::native_touch_hid_multi[0]+1;
+-        if(downCount>edge::native_touch_hid_multi[1])edge::native_touch_hid_multi[1]=downCount;
+-        // Identifiers that were down and are gone: tip up at the last known position. They are matched by identifier, not by slot:
+-        // the producer packs its fingers, so when one lifts the others move down a slot and a slot match would lift a finger still
+-        // down and leave the lifted one stuck.
+-        for(unsigned j=0;j<TOUCH_FINGERS;++j) {
+-            const int id=self->prevIds[j];
+-            if(id<0)continue;
+-            bool kept=false;
+-            for(unsigned i=0;i<downCount && !kept;++i)kept=(ids[i]&0xff)==(id&0xff);
+-            if(kept || slot>=TOUCH_FINGERS)continue;
+-            unsigned char *f=report+1+slot*6;
+-            f[0]=2;f[1]=(unsigned char)(id&0xff);   // tip up, valid
+-            f[2]=(unsigned char)self->prevX[j];f[3]=(unsigned char)(self->prevX[j]>>8);
+-            f[4]=(unsigned char)self->prevY[j];f[5]=(unsigned char)(self->prevY[j]>>8);
+-            ++slot;edge::native_touch_hid_multi[2]=edge::native_touch_hid_multi[2]+1;
+-        }
+-        if(!slot)return;
+-        // The S Pen in the same report: as a finger while its tip is down, or its stylus fields (no event while it is out of range).
+-        if(self->penAsFinger && self->penTip && slot<TOUCH_FINGERS){self->putPenFinger(report+1+slot*6,true);++slot;}
+-        if(self->penStylus())self->putStylus(report+kTouchReport);
+-        report[1+TOUCH_FINGERS*6]=(unsigned char)slot;
+-        IOBufferMemoryDescriptor *buffer=IOBufferMemoryDescriptor::withBytes(report,self->penStylus()?kTouchReportStylus:kTouchReport,kIODirectionNone);
+-        IOReturn result=buffer?self->handleReport(buffer,0,0):kIOReturnNoMemory;
++
++    void prepareTouch() {
++        nextFingers.count = 0;
++        for (unsigned i = 0; i < pendingTouch.count; ++i) {
++            const auto &point = pendingTouch.contacts[i];
++            unsigned id = 0;
++            for (unsigned j = 0; j < deliveredFingers.count; ++j) {
++                const auto &old = deliveredFingers.fingers[j];
++                if (old.rawId == point.id && old.lifetime == point.lifetime) {
++                    id = old.hidId;
++                    break;
++                }
++            }
++            if (!id) {
++                // backboardd accepts path indices below 31. At most 19 finger
++                // IDs are occupied by the old and new sets at this point.
++                do {
++                    nextHidId = nextHidId % 30 + 1;
++                } while (nextHidId == kPenContact || deliveredFingers.hasId(nextHidId) ||
++                         nextFingers.hasId(nextHidId));
++                id = nextHidId;
++            }
++            unsigned x, y;
++            elishTouchMapCoordinate(point.x, point.y, &x, &y);
++            nextFingers.fingers[nextFingers.count++] = {
++                point.lifetime, static_cast<uint16_t>(transformCoordinate(x, 30480)),
++                static_cast<uint16_t>(transformCoordinate(y, 20320)), point.id,
++                static_cast<uint8_t>(id)
++            };
++        }
++        touchPrepared = true;
++    }
++
++    bool sendTouchReport(const FingerSet &downSet, bool nextPenTip, uint64_t &sentAt) {
++        unsigned char report[kTouchReportStylus] = {3};
++        unsigned slot = 0, lifts = 0;
++        for (unsigned i = 0; i < downSet.count; ++i)
++            putFinger(report, slot++, downSet.fingers[i], true);
++        for (unsigned i = 0; i < deliveredFingers.count; ++i) {
++            const auto &old = deliveredFingers.fingers[i];
++            if (!downSet.hasId(old.hidId)) {
++                putFinger(report, slot++, old, false);
++                ++lifts;
++            }
++        }
++        if (penAsFinger && (penTip || nextPenTip))
++            putPenFinger(report + 1 + slot++ * 6, nextPenTip);
++        if (!slot && !(penStylus() && penRange)) return true;
++        if (penStylus()) putStylus(report + kTouchReport);
++        report[1 + TOUCH_FINGERS * 6] = slot;
++        const unsigned size = penStylus() ? kTouchReportStylus : kTouchReport;
++        auto *buffer = IOBufferMemoryDescriptor::withBytes(report, size, kIODirectionNone);
++        const IOReturn result = buffer ? handleReport(buffer, 0, 0) : kIOReturnNoMemory;
++        if (result == kIOReturnSuccess) sentAt = mach_absolute_time();
+         OSSafeReleaseNULL(buffer);
+         native_hid_input_observed(6,result);
+-        native_touch_hid_reports=native_touch_hid_reports+1;
+-        if(result!=kIOReturnSuccess)return;
+-        self->lastSeq=before;
+-        for(unsigned j=0;j<TOUCH_FINGERS;++j) {
+-            self->prevIds[j]=j<downCount?nextIds[j]:-1;
+-            if(j<downCount){self->prevX[j]=nextX[j];self->prevY[j]=nextY[j];}
++        if (result != kIOReturnSuccess) {
++            elishTouchRecordFailure();
++            return false;
+         }
++        native_touch_hid_reports = native_touch_hid_reports + 1;
++        edge::native_touch_hid_multi[2] = edge::native_touch_hid_multi[2] + lifts;
++        if (downSet.count >= 2)
++            edge::native_touch_hid_multi[0] = edge::native_touch_hid_multi[0] + 1;
++        if (downSet.count > edge::native_touch_hid_multi[1])
++            edge::native_touch_hid_multi[1] = downSet.count;
++        if (penStylus()) penRange = (penState >> 58) & 1;
++        if (penAsFinger) penTip = nextPenTip;
++        deliveredFingers = downSet;
++        return true;
++    }
++
++    bool deliverTouch() {
++        FingerSet retained{};
++        for (unsigned i = 0; i < deliveredFingers.count; ++i) {
++            const auto &old = deliveredFingers.fingers[i];
++            if (nextFingers.hasId(old.hidId)) retained.fingers[retained.count++] = old;
++        }
++        const bool nextPenTip = penAsFinger && ((penState >> 56) & 1) &&
++            nextFingers.count < TOUCH_FINGERS;
++        const unsigned lifts = deliveredFingers.count - retained.count;
++        uint64_t sentAt = 0;
++        if (nextFingers.count + lifts + (penAsFinger && (penTip || nextPenTip)) > TOUCH_FINGERS) {
++            if (!sendTouchReport(retained, penTip && nextPenTip, sentAt)) return false;
++        }
++        if (!sendTouchReport(nextFingers, nextPenTip, sentAt)) return false;
++        if (sentAt) elishTouchRecordDelivery(pendingTouch.irqTime, sentAt);
++        return true;
++    }
++
++    static void touchDrain(OSObject *owner, IOTimerEventSource *source) {
++        auto *self = static_cast<NativeHidInput *>(owner);
++        if (self->touchStopping) return;
++        for (unsigned i = 0; i < 8; ++i) {
++            if (elishTouchTakeFrame(self, self->pendingTouch, self->touchEpoch, self->touchPending)) {
++                self->touchPending = true;
++                self->touchPrepared = false;
++            }
++            if (!self->touchPending) return;
++            if (!self->hasEventDriverCached()) {
++                source->setTimeoutMS(50);
++                return;
++            }
++            if (!self->touchPrepared) self->prepareTouch();
++            if (!self->deliverTouch()) {
++                source->setTimeoutMS(10);
++                return;
++            }
++            self->touchPending = false;
++        }
++        source->setTimeoutMS(1);
++    }
++
++    static void touchEventAction(OSObject *owner, IOInterruptEventSource *, int) {
++        auto *self = static_cast<NativeHidInput *>(owner);
++        touchDrain(self, self->touchTimer);
++    }
++
++    static IOReturn touchStop(OSObject *owner, void *, void *, void *, void *) {
++        auto *self = static_cast<NativeHidInput *>(owner);
++        self->touchStopping = true;
++        if (self->eventDriverFound) {
++            self->penState = 0;
++            uint64_t sentAt = 0;
++            self->sendTouchReport({}, false, sentAt);
++        }
++        self->touchPending = self->touchPrepared = false;
++        return kIOReturnSuccess;
+     }
+     // The button driver's thread calls buttonsNotify on every change of the pressed set.
+     static void buttonsNotify(void *context,uint32_t mask) {
+@@ -519,36 +610,34 @@ class NativeHidInput : public IOHIDDevice {
+         native_pen_hid[4]=(uint32_t)result;
+         return kIOReturnSuccess;
+     }
+-    // One pen packet into the touch device's report 3, with the fingers last sent as down (still down: touchSend lifts them), so the
++    // One pen packet into the touch device's report 3, with the fingers last accepted as down, so the
+     // event driver sees the whole contact set, as it does in every touch report. Nothing while the pen stays away (fallback: tip up;
+     // stylus: out of range), one report when it leaves.
+     IOReturn penMergedSend(uint64_t v) {
++        if (touchStopping) return kIOReturnSuccess;
+         penState=v;
+         const bool tip=(v>>56)&1,range=(v>>58)&1;
+         if(penAsFinger ? (!tip && !penTip) : (!range && !penRange))return kIOReturnSuccess;
+         unsigned char report[kTouchReportStylus]={3};
+         unsigned slot=0;
+-        for(unsigned j=0;j<TOUCH_FINGERS && slot<TOUCH_FINGERS;++j) {
+-            if(prevIds[j]<0)continue;
+-            unsigned char *f=report+1+slot*6;
+-            f[0]=3;f[1]=(unsigned char)(prevIds[j]&0xff);
+-            f[2]=(unsigned char)prevX[j];f[3]=(unsigned char)(prevX[j]>>8);f[4]=(unsigned char)prevY[j];f[5]=(unsigned char)(prevY[j]>>8);
+-            ++slot;
+-        }
++        for (unsigned i = 0; i < deliveredFingers.count; ++i)
++            putFinger(report, slot++, deliveredFingers.fingers[i], true);
+         if(penAsFinger) {
+-            if(slot>=TOUCH_FINGERS){penTip=false;native_pen_hid[3]=native_pen_hid[3]+1;return kIOReturnSuccess;}   // ten fingers down
++            if(slot>=TOUCH_FINGERS){native_pen_hid[3]=native_pen_hid[3]+1;return kIOReturnSuccess;}
+             putPenFinger(report+1+slot*6,tip);++slot;
+-            penTip=tip;
+         } else {
+             putStylus(report+kTouchReport);
+-            penRange=range;
+         }
+         report[1+TOUCH_FINGERS*6]=(unsigned char)slot;
+         IOBufferMemoryDescriptor *buffer=IOBufferMemoryDescriptor::withBytes(report,penAsFinger?kTouchReport:kTouchReportStylus,kIODirectionNone);
+         IOReturn result=buffer?handleReport(buffer,0,0):kIOReturnNoMemory;
+         OSSafeReleaseNULL(buffer);
+         native_hid_input_observed(8,result);
+-        if(result==kIOReturnSuccess)native_pen_hid[1]=native_pen_hid[1]+1;else native_pen_hid[2]=native_pen_hid[2]+1;
++        if (result == kIOReturnSuccess) {
++            if (penAsFinger) penTip = tip;
++            else penRange = range;
++            native_pen_hid[1] = native_pen_hid[1] + 1;
++        } else native_pen_hid[2] = native_pen_hid[2] + 1;
+         native_pen_hid[4]=(uint32_t)result;
+         return kIOReturnSuccess;
+     }
+@@ -839,7 +928,23 @@ public:
+             OSSafeReleaseNULL(timer);IOHIDDevice::stop(provider);return false;
+         }
+         if(touchOnly||touchEnabled) {
+-            if(&native_touch_set_sink)native_touch_set_sink(&NativeHidInput::touchNotify,this);
++            touchEvent = IOInterruptEventSource::interruptEventSource(this, touchEventAction);
++            touchTimer = IOTimerEventSource::timerEventSource(this, touchDrain);
++            const bool timerAdded = touchTimer && inputLoop->addEventSource(touchTimer) == kIOReturnSuccess;
++            if (!timerAdded || !touchEvent || inputLoop->addEventSource(touchEvent) != kIOReturnSuccess) {
++                if (timerAdded) inputLoop->removeEventSource(touchTimer);
++                OSSafeReleaseNULL(touchEvent);
++                OSSafeReleaseNULL(touchTimer);
++                inputLoop->removeEventSource(timer);
++                OSSafeReleaseNULL(timer);
++                IOHIDDevice::stop(provider);
++                return false;
++            }
++            touchStopping = false;
++            deliveredFingers = {};
++            penTip = penRange = false;
++            penState = 0;
++            elishTouchSetSink(touchNotify, this);
+             if(penMerged){native_pen_set_sink(&NativeHidInput::penNotify,this);native_pen_hid[0]=penAsFinger?4:3;}
+         }
+         if(accelOnly){if(&native_accel_set_sink)native_accel_set_sink(&NativeHidInput::accelNotify,this);native_accel_hid[0]=1;}
+@@ -853,8 +958,16 @@ public:
+         timer->setTimeoutMS(1000);return true;
+     }
+     void stop(IOService *provider) override {
+-        if((touchOnly||touchEnabled) && &native_touch_set_sink)native_touch_set_sink(nullptr,nullptr);
+         if(penMerged && &native_pen_set_sink)native_pen_set_sink(nullptr,nullptr);
++        if (touchTimer) {
++            elishTouchSetSink(nullptr, this);
++            inputLoop->runAction(touchStop, this);
++            touchTimer->cancelTimeout();
++            inputLoop->removeEventSource(touchEvent);
++            OSSafeReleaseNULL(touchEvent);
++            inputLoop->removeEventSource(touchTimer);
++            OSSafeReleaseNULL(touchTimer);
++        }
+         if(accelOnly){if(&native_accel_set_sink)native_accel_set_sink(nullptr,nullptr);}
+         else if(orientOnly){if(&native_orient_set_sink)native_orient_set_sink(nullptr,nullptr);}
+         else if(gyroOnly){if(&native_gyro_set_sink)native_gyro_set_sink(nullptr,nullptr);}

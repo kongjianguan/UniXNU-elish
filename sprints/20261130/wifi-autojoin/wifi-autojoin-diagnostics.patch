@@ -1,0 +1,294 @@
+--- a/package/KeyStoreProbe.cpp
++++ b/package/KeyStoreProbe.cpp
+@@ -9,6 +9,7 @@
+ #include <pexpert/pexpert.h>
+ #include <mach/kmod.h>
+ #include <libkern/libkern.h>
++#include <sys/proc.h>
+ extern kmod_info_t g_kernel_kmod_info;
+ extern "C" void native_keyevents_static_init(void) __asm__("__GLOBAL__sub_I_NativeKeyStoreEvents.cpp");
+ extern "C" IOService *native_keyevents_allocate(void);
+@@ -28,6 +29,43 @@
+ volatile uint32_t native_aks_opens, native_aks_calls;
+ static volatile uint32_t aks_count[96];
+ static volatile int32_t aks_rc[96];
++void elish_ramoops_log(const char *text);
++
++bool elish_wifi_autojoin_trace_enabled(void) {
++    static int enabled = -1;
++    int value = __atomic_load_n(&enabled, __ATOMIC_RELAXED);
++    if (value < 0) {
++        unsigned argument = 0;
++        value = PE_parse_boot_argn("t970-wifi-ajtrace", &argument, sizeof(argument)) && argument == 1;
++        __atomic_store_n(&enabled, value, __ATOMIC_RELAXED);
++    }
++    return value != 0;
++}
++
++static void trace_wifi_aks(uint32_t selector, int32_t result) {
++    if ((selector != 7 && selector != 17 && selector != 35 && selector != 11) ||
++        !elish_wifi_autojoin_trace_enabled())
++        return;
++
++    char caller[MAXCOMLEN + 1];
++    proc_selfname(caller, sizeof(caller));
++    unsigned process;
++    if (!strcmp(caller, "wifid")) process = 0;
++    else if (!strcmp(caller, "keybagd")) process = 1;
++    else if (!strcmp(caller, "securityd")) process = 2;
++    else return;
++
++    static unsigned counts[3][4];
++    const unsigned operation = selector == 7 ? 0 : selector == 17 ? 1 : selector == 35 ? 2 : 3;
++    if (__atomic_fetch_add(&counts[process][operation], 1u, __ATOMIC_RELAXED) >= 12)
++        return;
++
++    char line[112];
++    snprintf(line, sizeof(line), "[wifi-ajtrace] aks %s sel=%u rc=%#x",
++             caller, selector, static_cast<unsigned>(result));
++    elish_ramoops_log(line);
++}
++
+ bool native_aks_state_enabled(void) {
+     static int cached = -1;
+     if (cached < 0) {
+@@ -94,6 +132,7 @@
+     native_aks_calls = native_aks_calls + 1;
+     if (selector < 96) { aks_count[selector] = aks_count[selector] + 1; aks_rc[selector] = result; }
+     aks_publish();
++    trace_wifi_aks(selector, result);
+     /* The counters above only reach the diagnostic page's extension rows, and a boot with the
+      * page off carries no AKS line at all -- usb180's log showed the two rows empty, which is not
+      * the same as "the queries completed". The component's acceptance is that the required state
+--- a/package/T970WifiNet.cpp
++++ b/package/T970WifiNet.cpp
+@@ -23,6 +23,7 @@
+ #include <net/if_types.h>
+ #include <netinet/in.h>
+ #include <sys/kpi_mbuf.h>
++#include <sys/proc.h>
+ #include <kern/locks.h>
+ #include <kern/thread.h>
+ #include <kern/thread_call.h>
+@@ -34,6 +35,8 @@
+ extern "C" void native_wifi_logf(int level, const char *fmt, ...);
+ extern "C" int t970_wifi_file(const char *name, const uint8_t **data, size_t *size);
+ extern "C" void t970_wifi_wake(void);
++extern "C" bool elish_wifi_autojoin_trace_enabled(void);
++extern "C" void elish_ramoops_log(const char *text);
+ 
+ #define SIOCSA80211 0x802869c8UL
+ #define SIOCGA80211 0xc02869c9UL
+@@ -439,7 +442,38 @@
+   r.beacon_interval = b.beacon_int; r.capability = b.caps; memcpy(r.bssid, b.bssid, 6); r.ssid_length = b.ssid_len; memcpy(r.ssid, b.ssid, 32);
+   r.age_ms = b.age_ms; r.elements_length = b.ie_len > sizeof r.elements ? sizeof r.elements : b.ie_len; memcpy(r.elements, b.ie, r.elements_length);
+   r.rate_count = 0;
++}
++
++bool trace_wifid() {
++  char caller[MAXCOMLEN + 1];
++  proc_selfname(caller, sizeof(caller));
++  return !strcmp(caller, "wifid");
++}
++
++void trace_scan_result(const scan_result &result, int error) {
++  if (!elish_wifi_autojoin_trace_enabled()) return;
++  static constexpr char target5[] = "CMCC-Zkgy-5G";
++  static constexpr char target24[] = "CMCC-Zkgy";
++  unsigned target = 0;
++  if (result.ssid_length == sizeof(target5) - 1 && !memcmp(result.ssid, target5, sizeof(target5) - 1))
++    target = 5;
++  else if (result.ssid_length == sizeof(target24) - 1 && !memcmp(result.ssid, target24, sizeof(target24) - 1))
++    target = 24;
++  if (!target || !trace_wifid()) return;
++  static unsigned seen[2];
++  if (__atomic_fetch_add(&seen[target == 5], 1u, __ATOMIC_RELAXED) >= 8) return;
++
++  const uint8_t *mac = result.bssid;
++  const bool validBssid = !(mac[0] & 1) && (mac[0] | mac[1] | mac[2] | mac[3] | mac[4] | mac[5]);
++  char line[160];
++  snprintf(line, sizeof(line),
++           "[wifi-ajtrace] scan-result band=%u rc=%d ch=%u flags=%#x rssi=%d caps=%#x ie_len=%u bssid_valid=%u age_ms=%u",
++           target, error, result.ch.channel, result.ch.flags, result.rssi,
++           static_cast<unsigned>(result.capability), static_cast<unsigned>(result.elements_length),
++           static_cast<unsigned>(validBssid), result.age_ms);
++  elish_ramoops_log(line);
+ }
++
+ int copy_out(const apple80211req &rq, const void *src, size_t size) {
+   if (rq.req_len == 0 || !rq.req_data) return EINVAL;
+   return copyout(src, rq.req_data, rq.req_len < size ? rq.req_len : size);
+@@ -613,7 +647,9 @@
+     nw_bss_info b; const int count = nw_wifi_bss_count();
+     if (gScanCursor >= static_cast<unsigned>(count) || nw_wifi_bss_get(static_cast<int>(gScanCursor), &b)) { gScanCursor = 0; return EIO; }
+     gScanCursor++; fill_result(out.res, b);
+-    return copy_out(rq, &out.res, sizeof out.res); }
++    const int error = copy_out(rq, &out.res, sizeof out.res);
++    trace_scan_result(out.res, error);
++    return error; }
+   case kCurrentNetwork: {
+     if (st.state < NW_STA_ASSOC) return ENOENT;
+     nw_bss_info b; const int count = nw_wifi_bss_count();
+@@ -867,6 +903,8 @@
+ 
+ extern "C" void t970_wifi_net_start(const uint8_t mac[6]) {
+   if (gIf) return;
++  if (elish_wifi_autojoin_trace_enabled())
++    elish_ramoops_log("[wifi-ajtrace] enabled");
+   memcpy(gMac, mac, 6);
+   gGrp = lck_grp_alloc_init("t970-qca6390-wifi-net", LCK_GRP_ATTR_NULL); gLock = lck_mtx_alloc_init(gGrp, LCK_ATTR_NULL);
+   gTapLock = lck_spin_alloc_init(gGrp, LCK_ATTR_NULL); gTapCall = thread_call_allocate(tap_drain, nullptr);
+--- a/patches/xnu/series
++++ b/patches/xnu/series
+@@ -13,3 +13,4 @@
+ t970-wifi-service-mount.patch
+ t970-audio-addon-mount.patch
+ elish-bluetooth-launchd.patch
++t970-wifi-autojoin-trace.patch
+--- /dev/null
++++ b/patches/xnu/t970-wifi-autojoin-trace.patch
+@@ -0,0 +1,144 @@
++--- a/bsd/net/if.c
+++++ b/bsd/net/if.c
++@@ -3686,6 +3686,28 @@
++ 		ifnet_decr_iorefcnt(ifp);
++ 	}
++ 	return error;
+++}
+++
+++extern bool elish_wifi_autojoin_trace_enabled(void);
+++extern void elish_ramoops_log(const char *text);
+++
+++static void
+++elish_wifi_trace_ifflags(struct proc *p, const struct ifreq *ifr, int error)
+++{
+++	if (!p || strncmp(ifr->ifr_name, "en0", sizeof(ifr->ifr_name)) ||
+++	    !elish_wifi_autojoin_trace_enabled() ||
+++	    strcmp(proc_name_address(p), "wifid")) {
+++		return;
+++	}
+++	static unsigned seen;
+++	if (os_atomic_inc_orig(&seen, relaxed) >= 20) {
+++		return;
+++	}
+++	char line[100];
+++	snprintf(line, sizeof(line), "[wifi-ajtrace] ifflags pid=%d rc=%d up=%u running=%u",
+++	    proc_pid(p), error, (unsigned)(!error && (ifr->ifr_flags & IFF_UP)),
+++	    (unsigned)(!error && (ifr->ifr_flags & IFF_RUNNING)));
+++	elish_ramoops_log(line);
++ }
++ 
++ static __attribute__((noinline)) int
++@@ -3726,6 +3748,9 @@
++ 	dlil_if_unlock();
++ 
++ 	if (ifp == NULL) {
+++		if (cmd == SIOCGIFFLAGS) {
+++			elish_wifi_trace_ifflags(p, ifr, ENXIO);
+++		}
++ 		return ENXIO;
++ 	}
++ 
++@@ -3734,6 +3759,7 @@
++ 		ifnet_lock_shared(ifp);
++ 		ifr->ifr_flags = ifp->if_flags;
++ 		ifnet_lock_done(ifp);
+++		elish_wifi_trace_ifflags(p, ifr, 0);
++ 		break;
++ 
++ 	case SIOCGIFEFLAGS:
++--- a/bsd/net/dlil.c
+++++ b/bsd/net/dlil.c
++@@ -6684,6 +6684,9 @@
++ 	return kev_post_msg(event);
++ }
++ 
+++extern bool elish_wifi_autojoin_trace_enabled(void);
+++extern void elish_ramoops_log(const char *text);
+++
++ __private_extern__ void
++ dlil_post_sifflags_msg(struct ifnet * ifp)
++ {
++@@ -6702,7 +6705,17 @@
++ 	ev_msg.dv[0].data_length = sizeof(struct net_event_data);
++ 	ev_msg.dv[0].data_ptr = &ev_data;
++ 	ev_msg.dv[1].data_length = 0;
++-	dlil_post_complete_msg(ifp, &ev_msg);
+++	const int error = dlil_post_complete_msg(ifp, &ev_msg);
+++	if (ifp->if_unit == 0 && !strcmp(ifp->if_name, "en") &&
+++	    elish_wifi_autojoin_trace_enabled()) {
+++		static unsigned seen;
+++		if (os_atomic_inc_orig(&seen, relaxed) < 20) {
+++			char line[100];
+++			snprintf(line, sizeof(line), "[wifi-ajtrace] sifflags en0 rc=%d up=%u",
+++			    error, (unsigned)((ifnet_flags(ifp) & IFF_UP) != 0));
+++			elish_ramoops_log(line);
+++		}
+++	}
++ }
++ 
++ #define TMP_IF_PROTO_ARR_SIZE   10
++--- a/bsd/vfs/vfs_syscalls.c
+++++ b/bsd/vfs/vfs_syscalls.c
++@@ -4580,6 +4580,50 @@
++ 	kfree_data(fvdata->fv_buf, fvdata->fv_bufallocsiz);
++ 	lck_mtx_destroy(&fvdata->fv_lock, &fd_vn_lck_grp);
++ 	kfree_type(struct fd_vn_data, fvdata);
+++}
+++
+++extern bool elish_wifi_autojoin_trace_enabled(void);
+++extern void elish_ramoops_log(const char *text);
+++extern volatile int native_owner_data_stage;
+++
+++static void
+++elish_wifi_trace_open(proc_t p, const struct nameidata *ndp, int flags, int error)
+++{
+++	if (!p || !elish_wifi_autojoin_trace_enabled() ||
+++	    !UIO_SEG_IS_USER_SPACE(ndp->ni_segflg)) {
+++		return;
+++	}
+++	char caller[MAXCOMLEN + 1];
+++	proc_selfname(caller, sizeof(caller));
+++	const bool keychain = !strcmp(caller, "securityd");
+++	if (!keychain && strcmp(caller, "wifid") && strcmp(caller, "configd") &&
+++	    strcmp(caller, "cfprefsd")) {
+++		return;
+++	}
+++	char path[256];
+++	if (copyinstr(ndp->ni_dirp, path, sizeof(path), NULL)) {
+++		return;
+++	}
+++	const char *leaf = strrchr(path, '/');
+++	leaf = leaf ? leaf + 1 : path;
+++	unsigned file;
+++	if (keychain && !strcmp(leaf, "keychain-2.db")) {
+++		file = 0;
+++	} else if (!keychain && !strcmp(leaf, "com.apple.wifi-networks.plist")) {
+++		file = 1;
+++	} else if (!keychain && !strcmp(leaf, "com.apple.wifi.plist")) {
+++		file = 2;
+++	} else {
+++		return;
+++	}
+++	static unsigned seen[3];
+++	if (os_atomic_inc_orig(&seen[file], relaxed) >= 16) {
+++		return;
+++	}
+++	char line[128];
+++	snprintf(line, sizeof(line), "[wifi-ajtrace] vn_open %s pid=%d file=%u flags=%#x rc=%d data_stage=%d",
+++	    caller, proc_pid(p), file, (unsigned)flags, error, native_owner_data_stage);
+++	elish_ramoops_log(line);
++ }
++ 
++ /*
++@@ -4661,7 +4705,9 @@
++ 		}
++ 	}
++ 
++-	if ((error = vn_open_auth(ndp, &flags, vap, authvp))) {
+++	error = vn_open_auth(ndp, &flags, vap, authvp);
+++	elish_wifi_trace_open(p, ndp, oflags, error);
+++	if (error) {
++ 		if (authvp != NULLVP) {
++ 			vnode_put(authvp);
++ 		}

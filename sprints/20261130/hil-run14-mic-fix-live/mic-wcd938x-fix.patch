@@ -1,0 +1,204 @@
+--- a/package/T970MicBoard.inc
++++ b/package/T970MicBoard.inc
+@@ -6,22 +6,50 @@
+ constexpr uint64_t kWcdReset = kTlmm + kSouth + 32 * 0x1000;
+ constexpr uint64_t kWcdTxId = 0x000d01170223;
+ constexpr uint32_t kSwrVersion = 0x01050001;
+-constexpr uint32_t kSwrStatus = 0x200, kSwrClear = 0x208, kSwrFifo = 0x30c, kSwrErrors = 0x3f8;
++constexpr uint32_t kSwrStatus = 0x200, kSwrMask = 0x204, kSwrClear = 0x208, kSwrFifo = 0x30c, kSwrErrors = 0x3f8;
+ constexpr uint32_t kMicClockIds[] = {0x30c, 0x30d};
+ constexpr uint32_t kMicVoteBlocks[] = {AFE_HW_BLOCK_MACRO, AFE_HW_BLOCK_DCODEC};
+ constexpr uint32_t kMicClockHz = 19200000;
+ 
+ struct MicBoard {
+     Window tx, va, swr, lpi, slew, reset;
+-    unsigned writes, slave, commandId;
+-    uint32_t votes[2];
++    unsigned writes, slave, commandId, failStep;
++    uint32_t votes[2], failDetail;
+     bool clocks[2], voteHeld[2], resetReleased, swrOwned;
+     struct SavedRegister {
+         volatile uint32_t *addr;
+         uint32_t value;
+-    } saved[40];
++    } saved[48];
+ } gMicBoard;
+ 
++bool micFail(unsigned step, uint32_t detail = 0) {
++    gMicBoard.failStep = step;
++    gMicBoard.failDetail = detail;
++    return false;
++}
++
++void micSleep(unsigned ms) {
++    if (!gRunning) {
++        IOSleep(ms);
++        return;
++    }
++    const uint64_t end = mach_absolute_time() + uint64_t(ms) * kHostClockHz / 1000;
++    AprAnswer a;
++    int kind = 0;
++    uint64_t received;
++    while (mach_absolute_time() < end) {
++        const uint64_t now = mach_absolute_time();
++        const uint64_t step = now + kHostClockHz / 1000;
++        const uint64_t deadline = step < end ? step : end;
++        if (nextAnswer(a, kind, deadline, &received)) {
++            if (kind == AprWriteDone) handleWriteDone(a, received);
++            else if (kind == AprReadDone) captureDone(a);
++            else t970_audio_stats[15] = t970_audio_stats[15] + 1;
++        }
++        if (gRunning) pumpOutput();
++    }
++}
++
+ uint32_t micReg(const Window &w, unsigned reg) {return w.va[reg / 4];}
+ 
+ void micRegWrite(const Window &w, unsigned reg, uint32_t value) {
+@@ -99,28 +127,29 @@
+                 return true;
+             }
+         }
+-        IOSleep(1);
++        micSleep(1);
+     }
+-    return false;
++    return micFail(5, micReg(gMicBoard.swr, 0x1090));
+ }
+ 
+ bool enableWcdMainMic() {
+-    if (!swrUpdate(0x3103, 0x8e, 0x8e)) return false;               // SLEEP_CTL
+-    IOSleep(1);
+-    if (!swrUpdate(0x3103, 0x40, 0x40)) return false;
+-    IOSleep(1);
++    if (!swrUpdate(0x3103, 0x0e, 0x0e)) return micFail(6, 0x3103);   // SLEEP_CTL trim
++    if (!swrUpdate(0x3103, 0x80, 0x80)) return micFail(6, 0x3103);   // SLEEP_CTL wake
++    micSleep(1);
++    if (!swrUpdate(0x3103, 0x40, 0x40)) return micFail(6, 0x3103);
++    micSleep(1);
+     if (!swrUpdate(0x312a, 0x10, 0) || !swrUpdate(0x3029, 0xf0, 0x80) ||
+-        !swrUpdate(0x3001, 0xc0, 0xc0)) return false;               // LDO, bandgap, analog bias
+-    IOSleep(10);
++        !swrUpdate(0x3001, 0xc0, 0xc0)) return micFail(6, 0x3001);   // LDO, bandgap, analog bias
++    micSleep(10);
+     uint8_t trim;
+     if (!swrRead(0x34ce, trim) || !swrUpdate(0x3103, 0x0e, uint8_t((trim & 7) << 1)) ||
+         !swrUpdate(0x3001, 0x40, 0) ||
+         !swrUpdate(0x306b, 0xe0, 0xe0) || !swrUpdate(0x306c, 1, 1) ||
+         !swrUpdate(0x3408, 0x18, 0x18) || !swrUpdate(0x3409, 0xf0, 0xf0) ||
+-        !swrUpdate(0x3417, 1, 1) || !swrUpdate(0x3022, 0xff, 0x40 | 35)) return false; // MICBIAS1 2.75 V
++        !swrUpdate(0x3417, 1, 1) || !swrUpdate(0x3022, 0xff, 0x40 | 35)) return micFail(6, 0x3022); // MICBIAS1 2.75 V
+     if (!swrUpdate(0x300e, 0x1f, 20) || !swrUpdate(0x300f, 0x40, 0x40) ||
+         !swrUpdate(0x3410, 0x0f, 3) || !swrUpdate(0x300f, 0x40, 0) ||
+-        !swrUpdate(0x3457, 3, 2) || !swrUpdate(0x3405, 0xff, 0)) return false;
++        !swrUpdate(0x3457, 3, 2) || !swrUpdate(0x3405, 0xff, 0)) return micFail(6, 0x3410);
+     return true;
+ }
+ 
+@@ -133,17 +162,21 @@
+         const unsigned b = bank ^ n;
+         const uint16_t slavePort = uint16_t(0x120 + b * 0x10);
+         const unsigned masterPort = 0x1224 + b * 0x40;
++        if (!n && !swrSend(0x300, 15, swrCommandId(), uint16_t(0xe0 + b * 0x10), 1))
++            return micFail(7, uint32_t(0xe0 + b * 0x10));            // SWRS_SCP_HOST_CLK_DIV2_CTL_BANK(b)
+         if (!swrUpdate(slavePort, 0xff, 1) || !swrUpdate(slavePort + 2, 0xff, 1) ||
+             !swrUpdate(slavePort + 4, 0xff, 1) || !swrUpdate(slavePort + 5, 0xff, 0) ||
+-            !swrUpdate(slavePort + 8, 0xff, 0)) return false;
++            !swrUpdate(slavePort + 8, 0xff, 0)) return micFail(7, slavePort);
+         micRegSet(swr, masterPort, UINT32_MAX, (1u << 24) | (1u << 8) | 1u);
+         micRegSet(swr, masterPort + 4, UINT32_MAX, 0);
+         micRegSet(swr, masterPort + 0x10, UINT32_MAX, 0xf0);
+         if (!n) {
+             micRegSet(swr, 0x101c + b * 0x40, 0x00ff07ff, (5u << 16) | 0x0f);
+-            if (!swrSend(0x300, 15, 15, uint16_t(0x60 + b), 0x0f)) return false;
+-            IOSleep(10);
+-            if (!swrWait(0x104c, 1, b, 10000)) return false;
++            // SWRS_SCP_FRAME_CTRL_BANK(b) = 0x60 + 0x10 * b (Bank 0: 0x60, Bank 1: 0x70).
++            if (!swrSend(0x300, 15, 15, uint16_t(0x60 + b * 0x10), 0x0f))
++                return micFail(7, uint32_t(0x60 + b * 0x10));
++            micSleep(10);
++            if (!swrWait(0x104c, 1, b, 10000)) return micFail(7, 0x104c0000u | (micReg(swr, 0x104c) & 0xffffu));
+         }
+     }
+     return true;
+@@ -155,16 +188,19 @@
+     for (unsigned i = 0; i < 2; ++i) {
+         AprAnswer a;
+         if (micCommand(p, apr_afe_hw_vote(p, ++gMic.commandToken, kMicVoteBlocks[i], "ELMIC"),
+-                       AFE_CMD_HW_VOTE, AprVote, &a) || !a.status || a.status == UINT32_MAX) return false;
++                       AFE_CMD_HW_VOTE, AprVote, &a) || !a.status || a.status == UINT32_MAX)
++            return micFail(1, a.status);
+         m.votes[i] = a.status;
+         m.voteHeld[i] = true;
+         m.clocks[i] = true;
+         if (micCommand(p, apr_afe_clock(p, ++gMic.commandToken, 0, kMicClockIds[i], kMicClockHz, 1),
+-                       AFE_SVC_CMD_SET_PARAM)) return false;
++                       AFE_SVC_CMD_SET_PARAM))
++            return micFail(2, kMicClockIds[i]);
+     }
+     if (!mapWindow(m.tx, kMicTxBase, 0x1000) || !mapWindow(m.va, kMicVaBase, 0x1000) ||
+         !mapWindow(m.swr, kMicSwrBase, 0x2000) || !mapWindow(m.lpi, kMicLpiBase, 0x3000) ||
+-        !mapWindow(m.slew, kMicLpiSlew, 0x1000) || !mapWindow(m.reset, kWcdReset, 0x1000)) return false;
++        !mapWindow(m.slew, kMicLpiSlew, 0x1000) || !mapWindow(m.reset, kWcdReset, 0x1000))
++        return micFail(3, 0);
+ 
+     // Bolero frame-sync sequence from DTS, followed by TX MCLK and SoundWire clock.
+     micRegSet(m.va, 0x00, 1, 1);
+@@ -174,14 +210,19 @@
+     micRegSet(m.tx, 0x00, 1, 1);
+     micRegSet(m.tx, 0x04, 1, 1);
+     micRegSet(m.tx, 0x08, 1, 1);
+-    if (micReg(m.swr, 0) != kSwrVersion || (micReg(m.swr, 4) & 1)) return false;
++    const uint32_t swrVer = micReg(m.swr, 0);
++    const uint32_t swrCfg = micReg(m.swr, 4);
++    if (swrVer != kSwrVersion) return micFail(4, swrVer);
++    if (swrCfg & 1) return micFail(4, 0x80000000u | swrCfg);
+ 
+     micRegSet(m.lpi, 0x0000, 0x3ff, 4);           // GPIO 0, function 1, 2 mA, bias off
+     micRegSet(m.lpi, 0x1000, 0x3ff, 6);           // GPIO 1 and 2, bus hold
+     micRegSet(m.lpi, 0x2000, 0x3ff, 6);
+     micRegSet(m.slew, 0, 0x3f, 0x15);
++    // SM8250 TLMM SOUTH GPIO 32: FUNC_SEL=0 (GPIO), 16 mA, bias off, GPIO_OE=1.
++    // Function 2 is unconnected on GPIO 32 and disconnects TLMM_GPIO_IN_OUT from the pad.
+     micRegSet(m.reset, 4, 2, 0);
+-    micRegSet(m.reset, 0, 0x3ff, (1u << 9) | (7u << 6) | (2u << 2));
++    micRegSet(m.reset, 0, 0x3ff, (1u << 9) | (7u << 6));
+     IODelay(25);
+     micRegSet(m.reset, 4, 2, 2);
+     m.resetReleased = true;
+@@ -193,8 +234,12 @@
+     micRegSet(m.swr, 0x1048, 0x3e0000, 0x3e0000);
+     micRegSet(m.swr, 0x314, 7, 3);
+     micRegSet(m.swr, 0x1044, 2, 2);
++    micRegSet(m.swr, 4, 3, 2);                      // IRQ pulse before enable
++    micRegWrite(m.swr, kSwrClear, UINT32_MAX);
++    micRegSet(m.swr, kSwrMask, 0x1ffffu, 0x1ffffu);
+     micRegSet(m.swr, 0x210, UINT32_MAX, 0);         // this driver polls the FIFO and enumerator
+     micRegSet(m.swr, 4, 3, 3);
++    micRegSet(m.swr, 0x314, 0x80000000u, 0x80000000u); // SWRM v1.5.1: continue execute on cmd ignore
+     if (!findWcdTx() || !enableWcdMainMic() || !enableWcdPdmPort()) return false;
+ 
+     micRegSet(m.tx, 0x100, 0x0f, 1);               // TX SMIC MUX0 = ADC0
+@@ -207,14 +252,19 @@
+     micRegSet(m.tx, 0x418, 0x03, 0);
+     micRegSet(m.tx, 0x418, 0x03, 1);
+     micRegSet(m.tx, 0x40c, 0xff, 0);               // DEC0 unity gain
+-    IOSleep(6);
++    micSleep(6);
+     micRegSet(m.tx, 0x400, 0x10, 0);
+-    return (micReg(m.tx, 0x400) & 0x3f) == 0x24;
++    const uint32_t decCtl = micReg(m.tx, 0x400);
++    if ((decCtl & 0x3f) != 0x24) return micFail(8, decCtl);
++    return true;
+ }
+ 
+ bool startMicBoard() {
+     if (configureMicBoard()) return true;
+-    elish_ramoops_log("[c3-audio-mic] WCD938x ADC1 board setup failed");
++    char line[128];
++    snprintf(line, sizeof(line), "[c3-audio-mic] WCD938x ADC1 board setup failed step=%u detail=0x%x",
++             gMicBoard.failStep, gMicBoard.failDetail);
++    elish_ramoops_log(line);
+     return false;
+ }
+ 

@@ -1,0 +1,629 @@
+diff --git a/package/ElishBacklight.cpp b/package/ElishBacklight.cpp
+index 7bcbe7f..1437941 100644
+--- a/package/ElishBacklight.cpp
++++ b/package/ElishBacklight.cpp
+@@ -26,6 +26,9 @@ constexpr uint32_t kMaxBrightness = 2047;
+ IOLock *gBrightnessLock;
+ uint32_t gCurrentBrightness = kMinBrightness;
+ uint8_t gBlEnable;
++bool gBacklightReady;
++bool gDisplayBlank;
++bool gBrightnessVerified = true;
+ 
+ uint32_t clampBrightness(uint32_t value) {
+     if (value < kMinBrightness) return kMinBrightness;
+@@ -38,7 +41,6 @@ bool readRegister(uint8_t reg, uint8_t *value) {
+ }
+ 
+ bool writeBrightness(uint32_t value) {
+-    value = clampBrightness(value);
+     const uint8_t lsb = static_cast<uint8_t>(value & 0x07);
+     const uint8_t msb = static_cast<uint8_t>((value >> 3) & 0xff);
+     if (!elish_power_i2c_write(kSe11, kKtzAddress, kRegBlLsb, &lsb, 1)) return false;
+@@ -47,9 +49,7 @@ bool writeBrightness(uint32_t value) {
+     uint8_t readLsb = 0, readMsb = 0;
+     if (!readRegister(kRegBlLsb, &readLsb) || !readRegister(kRegBlMsb, &readMsb)) return false;
+     const uint32_t actual = (static_cast<uint32_t>(readMsb) << 3) | (readLsb & 0x07);
+-    if (actual != value) return false;
+-    gCurrentBrightness = actual;
+-    return true;
++    return actual == value;
+ }
+ }  // namespace
+ 
+@@ -114,7 +114,7 @@ public:
+     void verifyBrightnessRegisterWrite() {
+         IOLockLock(gBrightnessLock);
+         const unsigned original = gCurrentBrightness;
+-        if (original < 8 || original == kMaxBrightness || !(gBlEnable & 0x40) || !(gBlEnable & 0x3f)) {
++        if (gDisplayBlank || original < 8 || original == kMaxBrightness || !(gBlEnable & 0x40) || !(gBlEnable & 0x3f)) {
+             IOLockUnlock(gBrightnessLock);
+             elish_power_log("[c3-backlight] adjustment skipped level=%u en=0x%02x", original, gBlEnable);
+             return;
+@@ -122,7 +122,8 @@ public:
+         const unsigned testLevel = original + (original < kMaxBrightness - 32 ? 32 : 1);
+         const bool adjusted = writeBrightness(testLevel);
+         const bool restored = writeBrightness(original);
+-        publishBrightness(gCurrentBrightness);
++        gBrightnessVerified = restored;
++        publishBrightness(original);
+         IOLockUnlock(gBrightnessLock);
+         elish_power_log("[c3-backlight] adjustment initial=%u requested=%u verified=%u restored=%u",
+                         original, testLevel, adjusted, restored);
+@@ -137,13 +138,19 @@ public:
+         const uint32_t rawRequest = brightness->unsigned32BitValue();
+         const uint32_t requested = (rawRequest & 0x80000000u) ? kMinBrightness : clampBrightness(rawRequest);
+         IOLockLock(gBrightnessLock);
+-        const bool written = requested == gCurrentBrightness || writeBrightness(requested);
+-        const unsigned current = gCurrentBrightness;
+-        if (written) publishBrightness(current);
++        const bool blank = gDisplayBlank;
++        if (!blank && (!gBrightnessVerified || requested != gCurrentBrightness)) {
++            gBrightnessVerified = writeBrightness(requested);
++        }
++        const bool accepted = blank || gBrightnessVerified;
++        if (accepted) {
++            gCurrentBrightness = requested;
++            publishBrightness(requested);
++        }
+         IOLockUnlock(gBrightnessLock);
+-        if (!written) return kIOReturnIOError;
++        if (!accepted) return kIOReturnIOError;
+ 
+-        elish_power_log("[c3-backlight] brightness=%u verified", current);
++        elish_power_log("[c3-backlight] brightness=%u %s", requested, blank ? "deferred" : "verified");
+         return kIOReturnSuccess;
+     }
+ };
+@@ -192,6 +199,7 @@ void elishBacklightThread(void *, wait_result_t) {
+         elish_power_log("[c3-backlight] service start failed");
+         return;
+     }
++    __atomic_store_n(&gBacklightReady, true, __ATOMIC_RELEASE);
+     unsigned test = 0;
+     if (PE_parse_boot_argn("elish-backlight-test", &test, sizeof(test)) && test == 1) {
+         service->verifyBrightnessRegisterWrite();
+@@ -200,6 +208,23 @@ void elishBacklightThread(void *, wait_result_t) {
+ }
+ }  // namespace
+ 
++extern "C" bool elish_backlight_set_blank(bool blank) {
++    if (!__atomic_load_n(&gBacklightReady, __ATOMIC_ACQUIRE) ||
++        !(gBlEnable & 0x40) || !(gBlEnable & 0x3f)) return false;
++
++    IOLockLock(gBrightnessLock);
++    if (blank != gDisplayBlank || !gBrightnessVerified) {
++        gDisplayBlank = blank;
++        // KTZ8866 latches the 11-bit code on the MSB write. Zero disables the backlight boost and sinks.
++        gBrightnessVerified = writeBrightness(blank ? 0 : gCurrentBrightness);
++    }
++    const bool verified = gBrightnessVerified;
++    const unsigned saved = gCurrentBrightness;
++    IOLockUnlock(gBrightnessLock);
++    elish_power_log("[c3-backlight] display blank=%d saved=%u verified=%d", int(blank), saved, int(verified));
++    return verified;
++}
++
+ extern "C" void elish_backlight_start(void) {
+     unsigned enabled = 0;
+     PE_parse_boot_argn("elish-backlight", &enabled, sizeof(enabled));
+diff --git a/package/T970Bluetooth.cpp b/package/T970Bluetooth.cpp
+index 0b1a074..04fd449 100644
+--- a/package/T970Bluetooth.cpp
++++ b/package/T970Bluetooth.cpp
+@@ -143,11 +143,10 @@ struct Bt {
+     uint64_t pa[3];   // TX page, RX pages 0/1 (two 2048-byte buffers each)
+     struct qbt_geni geni;
+     struct qbt *core;
++    uint64_t serviceSession;
+     unsigned mode, delay;
+     uint8_t address[6];
+     bool powered, engineAccessible, loopback, serving, service, addressDone, addressStable;
+-    uint32_t powerRequest;   // 1 on, 2 off: from the UART.SK pipe, taken by the worker
+-    int startFailure;
+     uint8_t loop_rx[16]; unsigned loop_length;
+ } bt;
+ 
+@@ -336,7 +335,7 @@ void trace(H4Parser &p, const uint8_t *bytes, size_t n, bool fromHost) {
+ }
+ size_t hostRx(void *, const uint8_t *bytes, size_t n) {
+     if (!bt.serving) return n;
+-    const uint32_t taken = qbt_transport_receive(bytes, uint32_t(n));
++    const uint32_t taken = qbt_transport_receive(bt.serviceSession, bytes, uint32_t(n));
+     trace(gC2h, bytes, taken, false);
+     return taken;
+ }
+@@ -737,12 +736,6 @@ int bringUp() {
+ 
+ // ---- serve mode (bit 256): the UART.SK pipe to bluetoothd ----
+ void transportWake(void *) {}                               // polled worker: it looks at the pipe every millisecond anyway
+-int requestPower(void *, bool enabled) {
+-    const int failure = __atomic_load_n(&bt.startFailure, __ATOMIC_ACQUIRE);
+-    if (failure) return failure;
+-    uint32_t expected = 0;
+-    return __atomic_compare_exchange_n(&bt.powerRequest, &expected, enabled ? 1u : 2u, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE) ? 0 : EBUSY;
+-}
+ void skStats() {
+     for (unsigned i = 0; i < 4; ++i) t970_bt_sk[2 + i] = qbt_transport_activity[i];
+     struct qbt_stats s; qbt_get_stats(bt.core, &s);
+@@ -758,8 +751,7 @@ void powerResult(bool enabled, int e) {
+ }
+ 
+ void failTransport(int error) {
+-    __atomic_store_n(&bt.startFailure, error, __ATOMIC_RELEASE);
+-    qbt_transport_power_result(false, error, "", 115200);
++    qbt_transport_power_result(true, error, "", 115200);
+     t970_bt_sk[0] = 3;
+     t970_bt_sk[1] = uint32_t(error);
+     note("uart.sk startup failed: %d", error);
+@@ -795,61 +787,63 @@ void logServiceHealth(unsigned seconds) {
+ 
+ void serve() {
+     bt.serving = true; gQuiet = true;
+-    __atomic_exchange_n(&bt.powerRequest, 0u, __ATOMIC_ACQ_REL);
+     powerResult(true, 0);                                   // registers com.apple.uart.sk.bluetooth and answers kern.qbt_boot
+     const uint64_t start = nowNs(nullptr);
+-    uint64_t health = start, closeAt = 0;
+-    int e;
++    uint64_t health = start, closeAt = 0, session = 0, attemptedSession = 0;
++    bool wasAttached = false;
+     for (;;) {
+-        const uint32_t command = __atomic_exchange_n(&bt.powerRequest, 0u, __ATOMIC_ACQ_REL);
+-        if (command == 1) {
+-            // combo26: bluetoothd exited (reason 718), launchd restarted it at once, and its BlueTool "boot" arrived inside the
+-            // 500 ms close grace of the old session. The controller was still on, so this answered "on", then the pending close
+-            // powered it off: the new daemon's writes failed with EIO ("os_channel_sync tx failed"), HCI Reset failed, and the
+-            // stack never started (Settings: can't turn on). A power-on request cancels any pending close.
++        const auto host = qbt_transport_snapshot();
++        const bool newSession = host.id != session;
++        if (newSession || wasAttached != host.attached) {
++            if (bt.service) {
++                qbt_set_service(bt.core, false);
++                bt.service = false;
++                bt.serviceSession = 0;
++                traceSnapshot();
++            }
++            closeAt = host.attached ? 0 : nowNs(nullptr) + 500000000ULL;
++            session = host.id;
++            wasAttached = host.attached;
++            note("uart.sk %s session=%llu ready=%d", host.attached ? "attached" : "closed", session, int(host.controller_ready));
++        }
++        if (host.power_requested || (!bt.powered && host.attached && attemptedSession != session)) {
+             closeAt = 0;
+-            e = bt.powered ? 0 : bringUp();                 // a running controller is kept as it is (upstream)
++            if (host.attached) attemptedSession = session;
++            int e = bt.powered ? 0 : bringUp();
+             if (e == 1) e = -EIO;
++            note("uart.sk on trigger=%s session=%llu result=%d stage=%d",
++                 host.power_requested ? "sysctl" : "connect", session, e, t970_bt[0]);
+             powerResult(true, e);
+-        } else if (command == 2) {
+-            if (bt.powered) {powerOff(); stage(kStageOff);}
+-            bt.service = false; closeAt = 0;
+-            powerResult(false, 0);
+-        }
+-        // A host on the pipe with the controller off (it closed, or failed, between that host's power-on and its connect): start it,
+-        // as connecting to UART.SK does upstream. Once per connection, so a controller that fails to start is not retried in a loop.
+-        static bool autoOnTried;
+-        if (!bt.powered) {
+-            const bool active = qbt_transport_active();
+-            if (active && !autoOnTried) {
+-                autoOnTried = true;
+-                e = bringUp(); if (e == 1) e = -EIO;
+-                note("uart.sk host connected while off: start %d", e);
+-                powerResult(true, e);
+-            } else if (!active) autoOnTried = false;
+         }
+         if (bt.powered) {
+             pump(nullptr);
+-            const bool active = qbt_transport_active();
++            const auto io = qbt_transport_snapshot();
++            const bool active = io.id == session && io.active;
+             if (active != bt.service) {
+                 qbt_set_service(bt.core, active); bt.service = active;
+-                if (!active) traceSnapshot();               // the session that just ended: its last commands and events
+-                closeAt = active ? 0 : nowNs(nullptr) + 500000000ULL;
+-                note("uart.sk %s", active ? "connected" : "closed");
++                bt.serviceSession = active ? session : 0;
++                if (!active) traceSnapshot();
++                note("uart.sk io=%d session=%llu", int(active), session);
+             }
+             uint8_t tx[2048];
+             size_t room = qbt_transmit_capacity(bt.core); if (room > sizeof tx) room = sizeof tx;
+-            if (room) {
+-                const uint32_t n = qbt_transport_tx_take(tx, uint32_t(room));
++            if (room && active) {
++                const uint32_t n = qbt_transport_tx_take(session, tx, uint32_t(room));
+                 if (n) trace(gH2c, tx, n, true);
+                 if (n && qbt_transmit(bt.core, tx, n)) note("uart.sk tx %u dropped", n);
+             }
+             qbt_step(bt.core);
+             struct qbt_info info; qbt_get_info(bt.core, &info);
+-            if (info.state == 3 || bt.geni.state == QBT_GENI_FAILED || (closeAt && nowNs(nullptr) >= closeAt)) {
+-                const int error = info.state == 3 ? info.error : bt.geni.state == QBT_GENI_FAILED ? bt.geni.error : 0;
++            const int error = info.state == 3 ? info.error : bt.geni.state == QBT_GENI_FAILED ? bt.geni.error : 0;
++            const bool idleOff = !error && closeAt && nowNs(nullptr) >= closeAt && qbt_transport_begin_idle_off(session);
++            if (error || idleOff) {
++                note("uart.sk off trigger=%s session=%llu result=%d stage=%d",
++                     idleOff ? "grace" : "fault", session, error, t970_bt[0]);
++                bt.serviceSession = 0;
+                 powerOff(); stage(kStageOff); bt.service = false; closeAt = 0;
+                 powerResult(false, error);
++            } else if (host.attached) {
++                attemptedSession = session;
+             }
+         }
+         const uint64_t t = nowNs(nullptr);
+@@ -884,7 +878,7 @@ void worker(void *, wait_result_t) {
+     stage(kStageArgs);
+     const bool service = bt.mode & 256;
+     if (service) {
+-        struct qbt_transport_ops transport = {nullptr, transportWake, requestPower};
++        struct qbt_transport_ops transport = {nullptr, transportWake};
+         const int error = qbt_transport_init(&transport);
+         if (error) {
+             note("uart.sk init %d", error);
+diff --git a/patches/inputs/elish-sleep-gop.patch b/patches/inputs/elish-sleep-gop.patch
+new file mode 100644
+index 0000000..9ebbc94
+--- /dev/null
++++ b/patches/inputs/elish-sleep-gop.patch
+@@ -0,0 +1,70 @@
++diff --git a/NativeLegacyDisplay.cpp b/NativeLegacyDisplay.cpp
++index 38c5843..42cfafe 100644
++--- a/NativeLegacyDisplay.cpp
+++++ b/NativeLegacyDisplay.cpp
++@@ -6,0 +7,2 @@
+++#pragma clang diagnostic push
+++#pragma clang diagnostic ignored "-Wmissing-designated-field-initializers"
++@@ -27,0 +30 @@
+++#pragma clang diagnostic pop
++@@ -84,0 +88 @@ extern "C" void elish_ramoops_log(const char *text);
+++extern "C" bool elish_backlight_set_blank(bool blank);
++@@ -283,0 +288,3 @@ class NativeLegacyDisplay : public IOMobileFramebufferLegacy {
+++    bool sleepEnabled=false;
+++    bool sleepRequested=false;
+++    bool blankAttempted=false;
++@@ -489,0 +497 @@ class NativeLegacyDisplay : public IOMobileFramebufferLegacy {
+++        blankAfterTransfer();
++@@ -510 +518 @@ class NativeLegacyDisplay : public IOMobileFramebufferLegacy {
++-        if(!vsyncTimer || vsyncArmed || !vsyncWanted())return;
+++        if(sleepRequested || !vsyncTimer || vsyncArmed || !vsyncWanted())return;
++@@ -517 +525 @@ class NativeLegacyDisplay : public IOMobileFramebufferLegacy {
++-        if(!vsyncTimer)return;
+++        if(sleepRequested || !vsyncTimer)return;
++@@ -524 +532 @@ class NativeLegacyDisplay : public IOMobileFramebufferLegacy {
++-        vsyncArmed=true;vsyncTimer->wakeAtTime(vsyncNext);
+++        if(!sleepRequested){vsyncArmed=true;vsyncTimer->wakeAtTime(vsyncNext);}
++@@ -546,0 +555,20 @@ class NativeLegacyDisplay : public IOMobileFramebufferLegacy {
+++    void blankAfterTransfer() {
+++        if(!sleepRequested || blankAttempted || latchRequest || gpuRequest)return;
+++        blankAttempted=true;
+++        if(!elish_backlight_set_blank(true))elish_ramoops_log("[c3-display] backlight blank unavailable");
+++    }
+++    void setDisplaySleep(bool sleep) {
+++        if(sleepRequested==sleep)return;
+++        sleepRequested=sleep;
+++        if(sleep) {
+++            if(vsyncTimer)vsyncTimer->cancelTimeout();
+++            vsyncArmed=false;
+++            blankAfterTransfer();
+++            return;
+++        }
+++        // The firmware's scanout stays live with its last programmed frame and pinned backing.
+++        if(blankAttempted && !elish_backlight_set_blank(false))
+++            elish_ramoops_log("[c3-display] backlight restore unavailable");
+++        blankAttempted=false;
+++        kickSwapQueue();
+++    }
++@@ -609,0 +638,2 @@ public:
+++        unsigned sleep=0;PE_parse_boot_argn("elish-display-sleep",&sleep,sizeof(sleep));
+++        sleepEnabled=sleep==1;
++@@ -622,0 +653,9 @@ public:
+++        if(sleepEnabled && status>=0) {
+++            if(IOWorkLoop *loop=getWorkLoop()) {
+++                bool sleep=ordinal==0;
+++                loop->runAction([](OSObject *owner,void *value,void *,void *,void *)->IOReturn {
+++                    static_cast<NativeLegacyDisplay *>(owner)->setDisplaySleep(*static_cast<bool *>(value));
+++                    return kIOReturnSuccess;
+++                },this,&sleep);
+++            }
+++        }
++@@ -658,0 +698 @@ public:
+++        if(sleepRequested){blankAfterTransfer();return;}
++@@ -856 +896 @@ public:
++-            finishTransfer(request,true);return;
+++            finishTransfer(request,true);blankAfterTransfer();return;
++@@ -1295,0 +1336,2 @@ public:
+++#pragma clang diagnostic push
+++#pragma clang diagnostic ignored "-Wmissing-designated-field-initializers"
++@@ -1296,0 +1339 @@ OSDefineMetaClassAndStructors(NativeLegacyDisplay,IOMobileFramebufferLegacy)
+++#pragma clang diagnostic pop
+diff --git a/patches/inputs/elish-sleep-uart-sk.patch b/patches/inputs/elish-sleep-uart-sk.patch
+new file mode 100644
+index 0000000..eb801ba
+--- /dev/null
++++ b/patches/inputs/elish-sleep-uart-sk.patch
+@@ -0,0 +1,139 @@
++diff --git a/include/qbt_transport.h b/include/qbt_transport.h
++index 4a2128f..96b3915 100644
++--- a/include/qbt_transport.h
+++++ b/include/qbt_transport.h
++@@ -12,2 +12,7 @@ struct qbt_transport_ops {
++-    /* Queue power transition on the UART worker; never call back inline. */
++-    int (*power)(void *, bool);
+++};
+++struct qbt_transport_session {
+++    uint64_t id;
+++    bool attached;
+++    bool controller_ready;
+++    bool active;
+++    bool power_requested;
++@@ -17 +21,0 @@ int qbt_transport_init(const struct qbt_transport_ops *);
++-void qbt_transport_boot_result(int error, const char *firmware, uint32_t baud);
++@@ -19,4 +23,4 @@ void qbt_transport_power_result(bool enabled, int error, const char *firmware, u
++-uint32_t qbt_transport_receive(const uint8_t *, uint32_t);
++-uint32_t qbt_transport_tx_pending(void);
++-uint32_t qbt_transport_tx_take(uint8_t *, uint32_t);
++-bool qbt_transport_active(void);
+++uint32_t qbt_transport_receive(uint64_t session, const uint8_t *, uint32_t);
+++uint32_t qbt_transport_tx_take(uint64_t session, uint8_t *, uint32_t);
+++struct qbt_transport_session qbt_transport_snapshot(void);
+++bool qbt_transport_begin_idle_off(uint64_t session);
++diff --git a/src/qbt_transport.c b/src/qbt_transport.c
++index ca5ab16..dcec401 100644
++--- a/src/qbt_transport.c
+++++ b/src/qbt_transport.c
++@@ -23 +22,0 @@ static uint32_t bt_sk_speed=115200;
++-static uint64_t bt_sk_kicks_tx,bt_sk_kicks_rx;
++@@ -38,0 +38 @@ static struct {
+++    uint64_t session;
++@@ -50 +50 @@ static struct {
++-    bool power_pending;
+++    bool power_pending,power_waiter,startup_failed;
++@@ -100 +100 @@ static errno_t bt_sk_io_status(void)
++-uint32_t qbt_transport_receive(const uint8_t *data,uint32_t n)
+++uint32_t qbt_transport_receive(uint64_t session,const uint8_t *data,uint32_t n)
++@@ -104 +104 @@ uint32_t qbt_transport_receive(const uint8_t *data,uint32_t n)
++-    if(!bt_sk.rxring || bt_sk.closing || bt_sk.boot) {
+++    if(!session || session!=bt_sk.session || !bt_sk.rxring || bt_sk_io_status()) {
++@@ -113,8 +113 @@ uint32_t qbt_transport_receive(const uint8_t *data,uint32_t n)
++-uint32_t qbt_transport_tx_pending(void)
++-{
++-    lck_mtx_lock(&bt_sk_lock);
++-    uint32_t n=bt_sk.tx_len;
++-    lck_mtx_unlock(&bt_sk_lock);
++-    return n;
++-}
++-uint32_t qbt_transport_tx_take(uint8_t *data,uint32_t max)
+++uint32_t qbt_transport_tx_take(uint64_t session,uint8_t *data,uint32_t max)
++@@ -122,0 +116,3 @@ uint32_t qbt_transport_tx_take(uint8_t *data,uint32_t max)
+++    if(!session || session!=bt_sk.session || bt_sk_io_status()) {
+++        lck_mtx_unlock(&bt_sk_lock);return 0;
+++    }
++@@ -129 +125 @@ uint32_t qbt_transport_tx_take(uint8_t *data,uint32_t max)
++-bool qbt_transport_active(void)
+++struct qbt_transport_session qbt_transport_snapshot(void)
++@@ -132,2 +128,16 @@ bool qbt_transport_active(void)
++-    bool active=bt_sk.connected && !bt_sk.closing && bt_sk.rxring && bt_sk.txring && !bt_sk.boot;
++-    lck_mtx_unlock(&bt_sk_lock);return active;
+++    bool attached=bt_sk.connected && !bt_sk.closing;
+++    bool ready=!bt_sk.boot;
+++    struct qbt_transport_session snapshot={
+++        bt_sk.session,attached,ready,attached && ready && bt_sk.rxring && bt_sk.txring,bt_sk.power_pending,
+++    };
+++    lck_mtx_unlock(&bt_sk_lock);
+++    return snapshot;
+++}
+++
+++bool qbt_transport_begin_idle_off(uint64_t session)
+++{
+++    lck_mtx_lock(&bt_sk_lock);
+++    bool off=bt_sk.session==session && (!bt_sk.connected || bt_sk.closing) && !bt_sk.power_pending;
+++    if(off) bt_sk.boot=-1;
+++    lck_mtx_unlock(&bt_sk_lock);
+++    return off;
++@@ -200 +209,0 @@ static errno_t bt_sk_sync_tx(kern_nexus_provider_t prov __unused,kern_nexus_t ne
++-    if(prev) ++bt_sk_kicks_tx;
++@@ -232 +241 @@ static errno_t bt_sk_sync_rx(kern_nexus_provider_t prov __unused,kern_nexus_t ne
++-    if(prev) {kern_channel_advance_slot(ring,prev);++bt_sk_kicks_rx;}
+++    if(prev) kern_channel_advance_slot(ring,prev);
++@@ -290,0 +300,3 @@ static errno_t bt_sk_connect(kern_ctl_ref ref __unused,struct sockaddr_ctl *sac,
+++    if(!++bt_sk.session) ++bt_sk.session;
+++    const uint64_t session=bt_sk.session;
+++    if(bt_sk.boot>0) bt_sk.boot=-1;
++@@ -294,3 +306,2 @@ static errno_t bt_sk_connect(kern_ctl_ref ref __unused,struct sockaddr_ctl *sac,
++-    printf("[bluetooth sk] connect unit=%u pid=%d\n",sac->sc_unit,proc_pid(current_proc()));
++-    /* A client on a stopped controller restarts it; failures reach the client through I/O status. */
++-    if(bt_sk.boot>0 && bt_ops.power)(void)bt_ops.power(bt_ops.context,true);
+++    printf("[bluetooth sk] connect unit=%u pid=%d session=%llu\n",sac->sc_unit,proc_pid(current_proc()),session);
+++    bt_kick();
++@@ -409 +420,7 @@ static int bt_sk_power_on_sysctl SYSCTL_HANDLER_ARGS
++-    if(bt_sk.power_pending || !bt_ops.power){lck_mtx_unlock(&bt_sk_lock);return EBUSY;}
+++    if(bt_sk.power_pending || bt_sk.power_waiter || !bt_ops.wake){lck_mtx_unlock(&bt_sk_lock);return EBUSY;}
+++    if(bt_sk.startup_failed) {
+++        result=bt_sk.boot;
+++        lck_mtx_unlock(&bt_sk_lock);
+++        return SYSCTL_OUT(req,&result,sizeof(result));
+++    }
+++    bt_sk.power_waiter=true;
++@@ -410,0 +428 @@ static int bt_sk_power_on_sysctl SYSCTL_HANDLER_ARGS
+++    if(bt_sk.boot>0) bt_sk.boot=-1;
++@@ -412 +430 @@ static int bt_sk_power_on_sysctl SYSCTL_HANDLER_ARGS
++-    error=bt_ops.power(bt_ops.context,true);
+++    bt_kick();
++@@ -414 +431,0 @@ static int bt_sk_power_on_sysctl SYSCTL_HANDLER_ARGS
++-    if(error){bt_sk.power_pending=false;bt_sk.power_result=error;}
++@@ -417 +434 @@ static int bt_sk_power_on_sysctl SYSCTL_HANDLER_ARGS
++-    result=bt_sk.power_result;lck_mtx_unlock(&bt_sk_lock);
+++    result=bt_sk.power_result;bt_sk.power_waiter=false;lck_mtx_unlock(&bt_sk_lock);
++@@ -424 +441 @@ int qbt_transport_init(const struct qbt_transport_ops *ops)
++-    if(!ops || !ops->wake || !ops->power)return EINVAL;
+++    if(!ops || !ops->wake)return EINVAL;
++@@ -446 +463,4 @@ void qbt_transport_power_result(bool enabled,int error,const char *firmware,uint
++-    bt_sk.boot=error?error:enabled?0:ENETDOWN;
+++    const int previous_boot=bt_sk.boot;
+++    const bool attached=bt_sk.connected && !bt_sk.closing;
+++    if(enabled && error && !bt_sk.ctl) bt_sk.startup_failed=true;
+++    bt_sk.boot=error?error:enabled?0:attached || bt_sk.power_pending?-1:ENETDOWN;
++@@ -448 +468,4 @@ void qbt_transport_power_result(bool enabled,int error,const char *firmware,uint
++-    bt_sk.power_pending=false;bt_sk.power_result=error;
+++    if(enabled && bt_sk.power_pending) {
+++        bt_sk.power_pending=false;bt_sk.power_result=error;
+++        wakeup(&bt_sk.power_pending);
+++    }
++@@ -450 +473 @@ void qbt_transport_power_result(bool enabled,int error,const char *firmware,uint
++-    if(bt_sk.boot && bt_sk.connected && !bt_sk.closing) {
+++    if(bt_sk.boot>=0 && (bt_sk.boot || previous_boot) && attached) {
++@@ -456,2 +479 @@ void qbt_transport_power_result(bool enabled,int error,const char *firmware,uint
++-    wakeup(&bt_sk.power_pending);
++-    /* Wake blocked channel users so their next sync observes the error. The
+++    /* Wake blocked channel users so their next sync sees ready or an error. The
++@@ -468,4 +489,0 @@ void qbt_transport_power_result(bool enabled,int error,const char *firmware,uint
++-void qbt_transport_boot_result(int error,const char *firmware,uint32_t speed)
++-{
++-    qbt_transport_power_result(true,error,firmware,speed);
++-}
+diff --git a/release-recipe.toml b/release-recipe.toml
+index e22eee6..59fdc41 100644
+--- a/release-recipe.toml
++++ b/release-recipe.toml
+@@ -55,6 +55,7 @@ patches = [
+   "t970-sandbox-grant-entitlement", "t970-memory-outside", "t970-shutdown-failsafe",
+   "t970-union-statfs-fsid", "t970-union-ro-create", "t970-wifi-service-mount",
+   "t970-audio-addon-mount", "elish-bluetooth-launchd", "dpu-gop-guard", "dpu-cache-clean",
++  "elish-sleep-gop", "elish-sleep-uart-sk",
+ ]
+ scripts = [
+   "build-kernel", "prepare-kernel", "core-patch-plan", "core-prepare-xnu", "core-kernel",
+@@ -180,6 +181,7 @@ elish-gui-probe-seconds = { binary = "kernel", evidence = "ElishUfs.cpp and CpuF
+ elish-hil-run = { binary = "kernel", evidence = "GpuProbe.cpp", pattern = "elish-hil-run=[0-9a-f]{16}" }
+ elish-buttons = { binary = "kernel", evidence = "ButtonProbe.cpp" }
+ elish-backlight = { binary = "kernel", evidence = "ElishBacklight.cpp" }
++elish-display-sleep = { binary = "kernel", evidence = "NativeLegacyDisplay.cpp", pattern = "elish-display-sleep=1" }
+ elish-battery = { binary = "kernel", evidence = "ElishBattery.cpp" }
+ elish-hall = { binary = "kernel", evidence = "NativeHidInput.cpp and ButtonProbe.cpp" }
+ elish-haptics = { binary = "kernel", evidence = "ElishHaptics.cpp" }
+@@ -499,6 +501,8 @@ turnip-darwin-kmd = { path = "patches/metal/turnip-darwin-kmd.patch", sha256 = "
+ supplicant-tkip = { path = "patches/wifi/elish-supplicant-tkip.patch", sha256 = "9f0b69dd9743d8d5fd8edda7c70eb362ec5ad032481a648ea9d838dc7a8ed86b" }
+ dpu-gop-guard = { path = "patches/0001-elish-dpu-scanout-gop-guard.patch", sha256 = "13d61b2535ae5898e19165fbbfd189d1f0c37aa6a5ebaca58b27064f15cbc9f8" }
+ dpu-cache-clean = { path = "patches/0002-elish-dpu-scanout-cache-clean.patch", sha256 = "2689407a0f071a99b8345702caf57c5b324c540f9ce520df299edaf0107b4a24" }
++elish-sleep-gop = { path = "patches/inputs/elish-sleep-gop.patch", sha256 = "128a100e96aed80180d4235065794ef42d4d27abc682156db953ea98e01d21d5" }
++elish-sleep-uart-sk = { path = "patches/inputs/elish-sleep-uart-sk.patch", sha256 = "3c6266a2832220732b55aef32dc19d9bddd3c0547b4503c57a6f19240adf58ac" }
+ darwinboot-watchdog = { path = "patches/firmware/elish-darwinboot-watchdog.patch", sha256 = "e40612ac83311493b9a953f2e33dd7261db824f133909024e54941381cfd2ecd" }
+ elish-no-dit = { path = "patches/xnu/elish-no-dit.patch", sha256 = "305fc8eda6e7c3cc65213f0276ccfd432d7bd1d925a24f646d75740c599c9387" }
+ elish-prng-random = { path = "patches/xnu/elish-prng-random.patch", sha256 = "8c31d248afe4204330818bec1bdf3360b9473b380ad88932aab705a762a1e8d0" }
+@@ -515,7 +519,7 @@ t970-union-ro-create = { path = "patches/xnu/t970-union-ro-create.patch", sha256
+ t970-wifi-service-mount = { path = "patches/xnu/t970-wifi-service-mount.patch", sha256 = "8325fdc955672dbd0e8d7a63993e2afcef9dfbc97de664f50657c5a4645a0cc9" }
+ t970-audio-addon-mount = { path = "patches/xnu/t970-audio-addon-mount.patch", sha256 = "4e5f10581f62ac350f7bdffe4da6946de97f188cfb1f5e2a78147beeac09b441" }
+ elish-bluetooth-launchd = { path = "patches/xnu/elish-bluetooth-launchd.patch", sha256 = "299155261cc1b41e9fcd6cfffe5f4ced931c56a112eb884d683057fcd0344605" }
+-build-kernel = { path = "scripts/build-b2-persist-kernel.sh", sha256 = "27cec79050f1a90dd95160b8ae8ad1067acf8092bc55e05abf231456a79c61c1" }
++build-kernel = { path = "scripts/build-b2-persist-kernel.sh", sha256 = "4a38d2ecb65afb69431833943a18c421a2590d0904dbab2bf89e76cb529d0a1f" }
+ prepare-kernel = { path = "patches/inputs/prepare-kernel-offline.py", sha256 = "fccc2c59440efc3426bd949f5077525736a9238c16362213feade8091999a931" }
+ build-ufs = { path = "scripts/build-elish-ufs.py", sha256 = "a004cac86de98568ed5c541998af0e4028b0b8fffb01e85786d04e9d7e495bef" }
+ build-storage-bindings = { path = "scripts/build-storage-bindings.py", sha256 = "202c80badbf04b19c9dec83ebc4ab6ef29b2a8c573532a043776bcc1c93feff5" }
+@@ -530,12 +534,12 @@ build-adreno = { path = "scripts/build-adreno650.py", sha256 = "48999bec2e41e479
+ build-wifi-probe = { path = "scripts/build-elish-wifi-probe.py", sha256 = "5e3c9b4eec21db7dedfcd2789e579b86536bf13e449c0d17a8389921319ebbaa" }
+ build-wifi = { path = "scripts/build-t970-wifi.py", sha256 = "fd48b83aef6e9d5b763a002507c5156a20ed7403968e3366c3dcbe79cfbe50ff" }
+ build-audio = { path = "scripts/build-elish-audio.py", sha256 = "0ed3b89be1e87b59be3891939cbf43b0e3c65bf5d6ed7edfee6d73ba446391d4" }
+-build-bt = { path = "scripts/build-elish-bluetooth.py", sha256 = "a5e4ac869414672fe171e92a710cabe984d93b8c02899bd9b887b72f006855f7" }
++build-bt = { path = "scripts/build-elish-bluetooth.py", sha256 = "a0644ec4018d8bb327ca098211706da4c64d9b7c7f9d339876a5d4821b32d9c7" }
+ build-hal = { path = "scripts/build-t970-audio-hal.py", sha256 = "485bfebb3852cdf437f28a45ca62870ddaf34f008986e751b68b43fbf312905c" }
+ audio-pack = { path = "scripts/t970-audio-pack.py", sha256 = "0e357ebf7acca9385cf2a0789a2cbfe9835c9f77a9e42b2ba73eca2e13019d3d" }
+ pack-daily-addon = { path = "scripts/pack-b2-daily-addon.py", sha256 = "686cd56dd7e005aa10941c920ae57b81eece0c10ce38960b351e9fbd45caf067" }
+ build-loader = { path = "scripts/build-b2-daily-loader.py", sha256 = "e10bf7acc30d6a2b2fc8ab3967e1d1e1fcaaa3d4429091005d2cfd800b55b35e" }
+-pack-persist = { path = "scripts/pack-b2-persist.sh", sha256 = "f820395b61930be9ae26032be9e8e84fd6722788944008f0d64f3d17d05bd628" }
++pack-persist = { path = "scripts/pack-b2-persist.sh", sha256 = "a2f4070797ecb0be30cd4f8615cb048282ece8366eaae65c1e9df2461fbe83a4" }
+ pack-image-verify = { path = "scripts/verify-b2-persist.py", sha256 = "4c29a4712e0c98f9a2427438c8396a385b58e8e68f9ce4d0208d355c4746a12d" }
+ prepare-supplicant = { path = "patches/inputs/prepare-supplicant.py", sha256 = "5f1866c09d5c747983dc55e6b3af9f4fa03ca4326c4acf7a188f1f737d3d7d70" }
+ build-turnip = { path = "patches/inputs/build-turnip-darwin.py", sha256 = "97ae7fcf7ff3475bb5bee481c1bc3cd3d564927821a21a6472c459a46cf5e294" }
+diff --git a/scripts/build-b2-persist-kernel.sh b/scripts/build-b2-persist-kernel.sh
+index 3aaf74c..77a3fd1 100644
+--- a/scripts/build-b2-persist-kernel.sh
++++ b/scripts/build-b2-persist-kernel.sh
+@@ -33,7 +33,14 @@ UNIXNU_DEVICE="$PWD" UNIXNU_OUT="$PWD/build" flock "$PWD/build/unixnu-kernel-bui
+     if ! git -C "$T970_ATH12K_WIFI_DIR" apply --reverse --check "$wifi_patch"; then
+         git -C "$T970_ATH12K_WIFI_DIR" apply "$wifi_patch"
+     fi
+-    gop="driver:GopFramebuffer=$PWD/build/gop/b14/GopFramebuffer"
++    gop_source="$PWD/build/gop/b14/GopFramebuffer"
++    gop_stage="$TMPDIR/gop-b14-display-sleep"
++    mkdir -p "$gop_stage"
++    cp -aL "$gop_source/." "$gop_stage/"
++    printf "%s  %s\n" 6a1d8186ac483d8e7323b28a8e152a5b6ca83b709bc426848bce6561f2ac6277 \
++        "$gop_stage/NativeLegacyDisplay.cpp" | sha256sum -c
++    patch -f -F 0 -d "$gop_stage" -p1 -i "$PWD/patches/inputs/elish-sleep-gop.patch"
++    gop="driver:GopFramebuffer=$gop_stage"
+     "$core" defconfig --local-module "$gop" elish-v2_defconfig
+     cmp "$PWD/patches/inputs/prepare-kernel-offline.py" "$PWD/build/prepare-kernel-offline.py"
+     python3 "$PWD/build/prepare-kernel-offline.py" build kernel --local-module "$gop" \
+diff --git a/scripts/build-elish-bluetooth.py b/scripts/build-elish-bluetooth.py
+index 9b0ec9e..1b24904 100644
+--- a/scripts/build-elish-bluetooth.py
++++ b/scripts/build-elish-bluetooth.py
+@@ -2,6 +2,7 @@ import json
+ import os
+ from pathlib import Path
+ import runpy
++import shutil
+ import subprocess
+ import sys
+ 
+@@ -19,6 +20,16 @@ if revision != QBT_REVISION:
+ subprocess.run([sys.executable, QBT / "tools/prepare-linux.py"], check=True)
+ 
+ OUT.mkdir(parents=True, exist_ok=True)
++uart_sk_files = ("include/qbt_transport.h", "src/qbt_transport.c")
++subprocess.run(["git", "-C", QBT, "diff", "--quiet", "HEAD", "--", *uart_sk_files], check=True)
++uart_sk = OUT / "uart-sk"
++for name in uart_sk_files:
++    destination = uart_sk / name
++    destination.parent.mkdir(parents=True, exist_ok=True)
++    shutil.copyfile(QBT / name, destination)
++uart_sk_patch = ROOT / "patches/inputs/elish-sleep-uart-sk.patch"
++subprocess.run(["patch", "-f", "-F", "0", "-p1", "-i", uart_sk_patch], cwd=uart_sk, check=True)
++
+ compile_command = runpy.run_path(str(ROOT / "scripts/build-sheng-source-drivers.py"))["compile_command"]
+ recipes = {
+     ".c": OBJECTS / "bsd/DEVELOPMENT/vfs_vnops.o.json",
+@@ -27,7 +38,7 @@ recipes = {
+ records = {suffix: json.loads(path.read_text().strip().rstrip(",")) for suffix, path in recipes.items()}
+ includes = [
+     arg
+-    for directory in (PACKAGE, QBT / "include", QBT / "src", QBT / "shim", QBT / "out/linux")
++    for directory in (PACKAGE, uart_sk / "include", QBT / "include", QBT / "src", QBT / "shim", QBT / "out/linux")
+     for arg in ("-I", str(directory))
+ ]
+ sources = (
+@@ -36,7 +47,7 @@ sources = (
+     PACKAGE / "ElishQcaLinux.c",
+     QBT / "src/qbt_core.c",
+     QBT / "src/qbt_geni.c",
+-    QBT / "src/qbt_transport.c",
++    uart_sk / "src/qbt_transport.c",
+     QBT / "out/linux/btqca.c",
+ )
+ objects = []
+@@ -44,6 +55,8 @@ for source in sources:
+     record = records[source.suffix]
+     output = OUT / (source.stem + ".o")
+     suppressions = ["-Wno-sign-compare"]
++    if source.suffix == ".cpp":
++        suppressions.append("-Wno-missing-designated-field-initializers")
+     command = compile_command(record, source, output, includes, suppressions)
+     subprocess.run(command, cwd=record["directory"], check=True)
+     objects.append(output)
+diff --git a/scripts/pack-b2-persist.sh b/scripts/pack-b2-persist.sh
+index 0472b28..8e8b52b 100644
+--- a/scripts/pack-b2-persist.sh
++++ b/scripts/pack-b2-persist.sh
+@@ -18,7 +18,8 @@ jetsam_policy="$stock/System/Library/LaunchDaemons/com.apple.jetsamproperties.J1
+ supplicant="$PWD/build/offline/v2/supplicant"
+ metal="$output/metal/NativeAdrenoMetal.bundle"
+ seed="$PWD/package/data/skip-setup-21H461-85GiB.dbr"
+-gop="driver:GopFramebuffer=$PWD/build/gop/b14/GopFramebuffer"
++gop="driver:GopFramebuffer=$TMPDIR/gop-b14-display-sleep"
++test -f "${gop#*=}/NativeLegacyDisplay.cpp"
+ mkdir -p "$output"
+ test "$(sha256sum "$seed" | cut -d' ' -f1)" = 5b220d2a15a1b21a945b00fc2513ed4e01f3386e6b58007457548d8d98298bb6
+ test "$(sha256sum "$baseline/EFI/UniXNU/Payloads/scratch-data.img" | cut -d' ' -f1)" = c8c2cfd04475c18191cfea930b0588fbc24e758b8610382e2398a06b342af465

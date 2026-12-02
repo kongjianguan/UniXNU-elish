@@ -1,0 +1,1149 @@
+diff --git a/package/ElishHaptics.cpp b/package/ElishHaptics.cpp
+index 1be8178..a766a73 100644
+--- a/package/ElishHaptics.cpp
++++ b/package/ElishHaptics.cpp
+@@ -1,8 +1,11 @@
+ // SPDX-License-Identifier: BSD-2-Clause-Patent
++#include "ElishHaptics.h"
++#include "ElishPeripherals.h"
++
++#include <IOKit/IODeviceMemory.h>
+ #include <IOKit/IOLib.h>
+ #include <IOKit/IOLocks.h>
+ #include <IOKit/IOMemoryDescriptor.h>
+-#include <IOKit/IODeviceMemory.h>
+ #include <kern/thread.h>
+ #include <pexpert/pexpert.h>
+ #include <stdint.h>
+@@ -10,35 +13,44 @@
+ extern "C" void elish_ramoops_log(const char *text);
+ 
+ namespace {
++using elish_haptics::Controller;
++using elish_haptics::Operations;
++using elish_haptics::Snapshot;
++using elish_haptics::TickResult;
++using elish_haptics::ValidationError;
++
+ constexpr uint32_t kSpmiCore = 0x0c440000;
++constexpr uint32_t kSpmiChannels = 0x0c600000;
+ constexpr uint32_t kSpmiObserver = 0x0e600000;
+ constexpr uint32_t kSpmiConfig = 0x0c40a000;
+-constexpr uint32_t kHapticsPpid = 0x03c0; // SID 3, peripheral 0xc0, base 0xc000.
+ constexpr uint32_t kApidMap = 0x900;
++constexpr uint32_t kChannelStride = 0x10000;
+ constexpr uint32_t kObserverStride = 0x80;
+ constexpr uint32_t kObserverLimit = 512;
+ constexpr uint32_t kCommandOffset = 0x00;
+ constexpr uint32_t kStatusOffset = 0x08;
++constexpr uint32_t kWriteDataOffset = 0x10;
+ constexpr uint32_t kReadDataOffset = 0x18;
+ constexpr uint32_t kSpmiOk = 0;
+-constexpr uint8_t kTypeRegister = 0x04;
+-constexpr uint8_t kSubtypeRegister = 0x05;
+-constexpr uint8_t kHapticsStatusRegister = 0x0a;
+-constexpr uint8_t kHapticsBusy = 1u << 1;
+-constexpr uint8_t kShortCircuit = 1u << 3;
+-constexpr uint8_t kAutoResError = 1u << 4;
++constexpr uint32_t kShutdownWaitMs = 200;
+ 
+ struct Window {
+     IOMemoryMap *map = nullptr;
+     volatile uint32_t *va = nullptr;
+ };
+ 
+-Window gCore, gConfig, gObserver;
+-IOLock *gObserverLock;
++Window gCore, gConfig, gObserver, gChannels;
++IOLock *gSpmiLock;
++IOLock *gActuationLock;
+ uint32_t gApidCount;
+-int gHapticsApid = -1;
++int gHapticsObserverApid = -1;
++int gHapticsWriteApid = -1;
+ bool gArbiterReady;
+ uint32_t gStarted;
++uint32_t gDiagTickEnabled;
++uint32_t gShutdownRequested;
++uint32_t gWorkerRunning;
++uint32_t gActuationAttempted;
+ 
+ bool mapWindow(Window &window, uint64_t base, uint64_t size) {
+     IODeviceMemory *memory = IODeviceMemory::withRange(base, size);
+@@ -51,106 +63,248 @@ bool mapWindow(Window &window, uint64_t base, uint64_t size) {
+     return window.va != nullptr;
+ }
+ 
+-int findHapticsApid() {
+-    int selected = -1;
++void findHapticsApids(int *observerApid, int *writeApid) {
++    int obs = -1;
++    int wr = -1;
+     for (uint32_t apid = 0; apid < gApidCount; ++apid) {
+-        const uint32_t entry = gCore.va[(kApidMap + 4 * apid) / sizeof(uint32_t)];
+-        if (((entry >> 8) & 0xfffu) != kHapticsPpid) continue;
+-        const bool ownsChannel = (gConfig.va[(0x700 + 4 * apid) / sizeof(uint32_t)] & 7u) == 0;
+-        if (selected < 0 || ownsChannel) selected = static_cast<int>(apid);
++        const uint32_t entry = gCore.va[(kApidMap + 4u * apid) / sizeof(uint32_t)];
++        if (((entry >> 8) & 0xfffu) != elish_haptics::kHapticsPpid) continue;
++        const bool ownsChannel = (gConfig.va[(0x700u + 4u * apid) / sizeof(uint32_t)] & 7u) == 0;
++        if (obs < 0 || ownsChannel) obs = static_cast<int>(apid);
++        if (ownsChannel && wr < 0) wr = static_cast<int>(apid);
+     }
+-    return selected;
++    *observerApid = obs;
++    *writeApid = wr;
+ }
+ 
+-bool initializeSpmiReader() {
++bool initializeSpmiArbiter() {
+     if (gArbiterReady) return true;
+     if (!mapWindow(gCore, kSpmiCore, 0x1100) ||
+         !mapWindow(gConfig, kSpmiConfig, 0x4000)) return false;
+ 
+     const uint32_t version = gCore.va[0];
+     gApidCount = gCore.va[1] & 0x7ffu;
+-    char line[128];
++    char line[160];
+     snprintf(line, sizeof(line), "[c3-haptics] SPMI v=0x%x APIDs=%u", version, gApidCount);
+     elish_ramoops_log(line);
+     if (version < 0x50000000u || version >= 0x60000000u ||
+         !gApidCount || gApidCount > kObserverLimit ||
+-        !mapWindow(gObserver, kSpmiObserver, kObserverStride * gApidCount)) {
++        !mapWindow(gObserver, kSpmiObserver, kObserverStride * gApidCount) ||
++        !mapWindow(gChannels, kSpmiChannels, static_cast<uint64_t>(kChannelStride) * gApidCount)) {
+         return false;
+     }
+ 
+-    gObserverLock = IOLockAlloc();
+-    if (!gObserverLock) return false;
+-    gHapticsApid = findHapticsApid();
+-    if (gHapticsApid < 0) return false;
++    gSpmiLock = IOLockAlloc();
++    gActuationLock = IOLockAlloc();
++    if (!gSpmiLock || !gActuationLock) return false;
++    findHapticsApids(&gHapticsObserverApid, &gHapticsWriteApid);
++    if (gHapticsObserverApid < 0) return false;
+     gArbiterReady = true;
+-    snprintf(line, sizeof(line), "[c3-haptics] SID=3 PPID=0x%03x APID=%d",
+-             kHapticsPpid, gHapticsApid);
++    snprintf(line, sizeof(line),
++             "[c3-haptics] SID=3 PPID=0x%03x obs-APID=%d wr-APID=%d",
++             elish_haptics::kHapticsPpid, gHapticsObserverApid, gHapticsWriteApid);
+     elish_ramoops_log(line);
+     return true;
+ }
+ 
+-int readSpmiByte(uint8_t reg, uint8_t *value) {
+-    if (!gArbiterReady || !value || gHapticsApid < 0) return -1;
+-    volatile uint32_t *channel = gObserver.va +
+-        (kObserverStride * static_cast<uint32_t>(gHapticsApid)) / sizeof(uint32_t);
+-    IOLockLock(gObserverLock);
+-    channel[kCommandOffset / sizeof(uint32_t)] = (1u << 27) | (uint32_t(reg) << 4);
++int transferSpmiByte(int apid, uint8_t reg, uint8_t *value, bool write) {
++    if (!gArbiterReady || !value || apid < 0) return -1;
++    volatile uint32_t *channel = write
++        ? gChannels.va + (static_cast<uint64_t>(kChannelStride) * static_cast<uint32_t>(apid)) / sizeof(uint32_t)
++        : gObserver.va + (kObserverStride * static_cast<uint32_t>(apid)) / sizeof(uint32_t);
++    IOLockLock(gSpmiLock);
++    if (write) channel[kWriteDataOffset / sizeof(uint32_t)] = *value;
++    channel[kCommandOffset / sizeof(uint32_t)] =
++        ((write ? 0u : 1u) << 27) | (static_cast<uint32_t>(reg) << 4);
+     __asm__ volatile("dsb sy" ::: "memory");
+     int result = -2;
+     for (uint32_t attempt = 0; attempt < 100000; ++attempt) {
+         const uint32_t status = channel[kStatusOffset / sizeof(uint32_t)];
+         if (!(status & 1u)) continue;
+-        if (status & 0xeu) result = static_cast<int>(status & 0xeu);
+-        else {
+-            *value = static_cast<uint8_t>(channel[kReadDataOffset / sizeof(uint32_t)]);
++        if (status & 0xeu) {
++            result = static_cast<int>(status & 0xeu);
++        } else {
++            if (!write) *value = static_cast<uint8_t>(channel[kReadDataOffset / sizeof(uint32_t)]);
+             result = kSpmiOk;
+         }
+         break;
+     }
+-    IOLockUnlock(gObserverLock);
++    IOLockUnlock(gSpmiLock);
+     return result;
+ }
+ 
++bool spmiRead(void *, uint8_t reg, uint8_t *value) {
++    return transferSpmiByte(gHapticsObserverApid, reg, value, false) == kSpmiOk;
++}
++
++bool spmiWrite(void *, uint8_t reg, uint8_t value) {
++    if (gHapticsWriteApid < 0) return false;
++    return transferSpmiByte(gHapticsWriteApid, reg, &value, true) == kSpmiOk;
++}
++
++void delayMs(void *, uint32_t milliseconds) {
++    IOSleep(milliseconds);
++}
++
++bool shouldAbort(void *) {
++    return __atomic_load_n(&gShutdownRequested, __ATOMIC_ACQUIRE) != 0;
++}
++
++const char *validationName(ValidationError error) {
++    switch (error) {
++    case ValidationError::None: return "ok";
++    case ValidationError::ReadFailed: return "read-failed";
++    case ValidationError::BadType: return "bad-type";
++    case ValidationError::BadSubtype: return "bad-subtype";
++    case ValidationError::NotLra: return "not-lra";
++    case ValidationError::ShortCircuitLatched: return "short-circuit";
++    case ValidationError::AlreadyBusy: return "busy";
++    case ValidationError::VmaxOverdriveSet: return "vmax-ovd";
++    case ValidationError::VmaxOutOfRange: return "vmax-range";
++    case ValidationError::ScDebOutOfRange: return "sc-deb-range";
++    case ValidationError::RateOutOfRange: return "rate-range";
++    case ValidationError::WriteChannelUnavailable: return "no-write-apid";
++    case ValidationError::ShutdownRequested: return "shutdown";
++    }
++    return "unknown";
++}
++
+ void probeWorker(void *, wait_result_t) {
+     thread_set_thread_name(current_thread(), "elish-haptics-probe");
+-    if (!initializeSpmiReader()) {
+-        elish_ramoops_log("[c3-haptics] SPMI SID=3 reader initialization failed");
++    if (__atomic_load_n(&gShutdownRequested, __ATOMIC_ACQUIRE)) {
++        __atomic_store_n(&gWorkerRunning, 0u, __ATOMIC_RELEASE);
+         return;
+     }
+-    const uint8_t registers[] = {kTypeRegister, kSubtypeRegister, kHapticsStatusRegister};
+-    char line[128];
+-    for (uint32_t i = 0; i < sizeof(registers); ++i) {
+-        uint8_t value = 0;
+-        const uint8_t reg = registers[i];
+-        const int result = readSpmiByte(reg, &value);
+-        if (result) {
+-            snprintf(line, sizeof(line), "[c3-haptics] SID=3 reg=0x%02x read rc=%d", reg, result);
+-            elish_ramoops_log(line);
+-            return;
+-        }
+-        if (reg == kHapticsStatusRegister) {
+-            snprintf(line, sizeof(line),
+-                     "[c3-haptics] SID=3 status=0x%02x busy=%u short=%u autores=%u",
+-                     value, !!(value & kHapticsBusy), !!(value & kShortCircuit),
+-                     !!(value & kAutoResError));
+-        } else {
+-            snprintf(line, sizeof(line), "[c3-haptics] SID=3 reg=0x%02x value=0x%02x", reg, value);
+-        }
++    if (!initializeSpmiArbiter()) {
++        elish_ramoops_log("[c3-haptics] SPMI SID=3 arbiter initialization failed");
++        __atomic_store_n(&gWorkerRunning, 0u, __ATOMIC_RELEASE);
++        return;
++    }
++
++    const Operations ops = {
++        nullptr,
++        spmiRead,
++        spmiWrite,
++        delayMs,
++        shouldAbort,
++        gHapticsWriteApid >= 0,
++    };
++    Controller controller(ops);
++    Snapshot snap{};
++    const bool valid = controller.probeReadOnly(&snap);
++
++    char line[224];
++    snprintf(line, sizeof(line),
++             "[c3-haptics] rev=%u.%u.%u.%u type=0x%02x sub=0x%02x status=0x%02x busy=%u short=%u autores=%u",
++             snap.rev[3], snap.rev[2], snap.rev[1], snap.rev[0],
++             snap.perphType, snap.perphSubtype, snap.status1,
++             !!(snap.status1 & elish_haptics::kStatusBusyBit),
++             !!(snap.status1 & elish_haptics::kStatusScDetBit),
++             !!(snap.status1 & elish_haptics::kStatusAutoResErrBit));
++    elish_ramoops_log(line);
++
++    snprintf(line, sizeof(line),
++             "[c3-haptics] cfg lra=%u sine=%u qwd=%u vmax=%umV(0x%02x) sc_deb=%u(0x%02x) rate=%uus en=0x%02x play=0x%02x check=%s",
++             snap.isLra, snap.isSine, snap.autoResQwd,
++             snap.vmaxMv, snap.vmaxCfg, snap.scDebCode, snap.scDebCfg,
++             snap.playRateUs, snap.enCtl1, snap.playReg, validationName(snap.error));
++    elish_ramoops_log(line);
++
++    const bool wantTick = __atomic_load_n(&gDiagTickEnabled, __ATOMIC_ACQUIRE) != 0;
++    if (!wantTick || __atomic_load_n(&gShutdownRequested, __ATOMIC_ACQUIRE)) {
++        elish_ramoops_log("[c3-haptics] read-only probe complete; peripheral unchanged");
++        __atomic_store_n(&gWorkerRunning, 0u, __ATOMIC_RELEASE);
++        return;
++    }
++    if (!valid || !snap.safeToActuate) {
++        snprintf(line, sizeof(line),
++                 "[c3-haptics] diag-tick refused fail-closed reason=%s",
++                 validationName(snap.error));
+         elish_ramoops_log(line);
++        __atomic_store_n(&gWorkerRunning, 0u, __ATOMIC_RELEASE);
++        return;
++    }
++
++    TickResult tick{};
++    IOLockLock(gActuationLock);
++    if (!__atomic_load_n(&gShutdownRequested, __ATOMIC_ACQUIRE)) {
++        __atomic_store_n(&gActuationAttempted, 1u, __ATOMIC_RELEASE);
++        (void)controller.runDiagnosticTick(
++            snap, elish_haptics::kDiagTickDefaultMs,
++            elish_haptics::kDiagVmaxDefaultMv, &tick);
++    } else {
++        tick.shutdownAborted = true;
++        tick.error = ValidationError::ShutdownRequested;
+     }
+-    elish_ramoops_log("[c3-haptics] read-only probe complete; peripheral unchanged");
++    IOLockUnlock(gActuationLock);
++    snprintf(line, sizeof(line),
++             "[c3-haptics] diag-tick done=%u sc=%u shut=%u samples=%u vmax=%umV ms=%u teardown=%u play=0x%02x en=0x%02x st=0x%02x err=%s",
++             tick.completed, tick.shortCircuitAborted, tick.shutdownAborted,
++             tick.activeSamples, tick.appliedVmaxMv, tick.elapsedMs,
++             tick.teardownVerified, tick.finalPlayReg, tick.finalEnCtl1,
++             tick.finalStatus1, validationName(tick.error));
++    elish_ramoops_log(line);
++    __atomic_store_n(&gWorkerRunning, 0u, __ATOMIC_RELEASE);
+ }
+ } // namespace
+ 
+ extern "C" void elish_haptics_start(void) {
+-    unsigned enabled = 0;
+-    if (!PE_parse_boot_argn("elish-haptics", &enabled, sizeof(enabled)) || enabled != 1) return;
++    if (__atomic_load_n(&gShutdownRequested, __ATOMIC_ACQUIRE)) return;
++    const uint32_t periph = elish_peripheral_flags();
++    unsigned bootArg = 0;
++    const bool haveBootArg = PE_parse_boot_argn("elish-haptics", &bootArg, sizeof(bootArg));
++    const bool enableProbe =
++        ((periph & kElishPeripheralHaptics) != 0) ||
++        (haveBootArg && (bootArg == 1u || bootArg == 2u));
++    if (!enableProbe) return;
++
++    const bool enableTick =
++        ((periph & (kElishPeripheralHaptics | kElishPeripheralHapticsTick)) ==
++         (kElishPeripheralHaptics | kElishPeripheralHapticsTick)) ||
++        (haveBootArg && bootArg == 2u);
+     if (__atomic_exchange_n(&gStarted, 1u, __ATOMIC_ACQ_REL)) return;
++    __atomic_store_n(&gDiagTickEnabled, enableTick ? 1u : 0u, __ATOMIC_RELEASE);
++    __atomic_store_n(&gWorkerRunning, 1u, __ATOMIC_RELEASE);
+ 
+     thread_t thread = nullptr;
+     if (kernel_thread_start(probeWorker, nullptr, &thread) == KERN_SUCCESS) {
+         thread_deallocate(thread);
+     } else {
++        __atomic_store_n(&gWorkerRunning, 0u, __ATOMIC_RELEASE);
+         elish_ramoops_log("[c3-haptics] probe worker start failed");
+     }
+ }
++
++extern "C" void elish_haptics_shutdown(void) {
++    __atomic_store_n(&gShutdownRequested, 1u, __ATOMIC_RELEASE);
++    for (uint32_t waited = 0;
++         waited < kShutdownWaitMs && __atomic_load_n(&gWorkerRunning, __ATOMIC_ACQUIRE);
++         waited += 5u) {
++        IOSleep(5u);
++    }
++    if (!gArbiterReady || gHapticsWriteApid < 0 || !gActuationLock) return;
++    IOLockLock(gActuationLock);
++    const bool attempted = __atomic_load_n(&gActuationAttempted, __ATOMIC_ACQUIRE) != 0;
++    if (!attempted) {
++        IOLockUnlock(gActuationLock);
++        return;
++    }
++    const Operations ops = {
++        nullptr,
++        spmiRead,
++        spmiWrite,
++        delayMs,
++        shouldAbort,
++        true,
++    };
++    Controller controller(ops);
++    TickResult stopResult{};
++    (void)controller.forceStopAndVerify(&stopResult);
++    IOLockUnlock(gActuationLock);
++    char line[128];
++    snprintf(line, sizeof(line),
++             "[c3-haptics] shutdown teardown=%u play=0x%02x en=0x%02x st=0x%02x",
++             stopResult.teardownVerified, stopResult.finalPlayReg,
++             stopResult.finalEnCtl1, stopResult.finalStatus1);
++    elish_ramoops_log(line);
++}
+diff --git a/package/ElishHaptics.h b/package/ElishHaptics.h
+new file mode 100644
+index 0000000..ee635ea
+--- /dev/null
++++ b/package/ElishHaptics.h
+@@ -0,0 +1,442 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#pragma once
++
++#include <stddef.h>
++#include <stdint.h>
++
++namespace elish_haptics {
++
++// PM8150B Haptics (SID=3, PPID=0x3c0, base=0xc000) register offsets verified
++// against Xiaomi elish-r-oss drivers/input/misc/qti-haptics.c and elish-active.dts.
++enum Register : uint8_t {
++    kRegRev1 = 0x00,
++    kRegRev2 = 0x01,
++    kRegRev3 = 0x02,
++    kRegRev4 = 0x03,
++    kRegPerphType = 0x04,
++    kRegPerphSubtype = 0x05,
++    kRegStatus1 = 0x0a,
++    kRegEnCtl1 = 0x46,
++    kRegEnCtl2 = 0x48,
++    kRegAutoResCtrl = 0x4b,
++    kRegCfg1 = 0x4c,
++    kRegCfg2 = 0x4d,
++    kRegSel = 0x4e,
++    kRegAutoResCfg = 0x4f,
++    kRegVmaxCfg = 0x51,
++    kRegIlimCfg = 0x52,
++    kRegScDebCfg = 0x53,
++    kRegRateCfg1 = 0x54,
++    kRegRateCfg2 = 0x55,
++    kRegWfRepeat = 0x5e,
++    kRegWfS1 = 0x60,
++    kRegPlay = 0x70,
++};
++
++constexpr uint16_t kHapticsPpid = 0x03c0;
++constexpr uint8_t kExpectedPerphType = 0x15;
++constexpr uint8_t kExpectedPerphSubtype = 0x09;
++
++// STATUS1 (0x0A) bits.
++constexpr uint8_t kStatusBusyBit = 1u << 1;
++constexpr uint8_t kStatusScDetBit = 1u << 3;
++constexpr uint8_t kStatusAutoResErrBit = 1u << 4;
++
++// EN_CTL1 (0x46), EN_CTL2 (0x48), AUTO_RES_CTRL (0x4B), PLAY (0x70).
++constexpr uint8_t kEnBit = 1u << 7;
++constexpr uint8_t kBrakeEnBit = 1u << 0;
++constexpr uint8_t kAutoStandbyEnBit = 1u << 1;
++constexpr uint8_t kAutoResEnBit = 1u << 7;
++constexpr uint8_t kPlayBit = 1u << 7;
++
++// CFG1 (0x4C), CFG2 (0x4D), SEL (0x4E), AUTO_RES_CFG (0x4F).
++constexpr uint8_t kActuatorErmBit = 1u << 0;
++constexpr uint8_t kLraSquareBit = 1u << 0;
++constexpr uint8_t kWfSrcMask = 0x30u;
++constexpr uint8_t kWfSrcVmax = 0x00u;
++constexpr uint8_t kWfSrcBuffer = 0x10u;
++constexpr uint8_t kAutoResModeQwdBit = 1u << 7;
++
++// VMAX_CFG (0x51): bits [5:1], 116 mV/LSB, max 3596 mV; bit 6 = OVD.
++constexpr uint8_t kVmaxMask = 0x3eu;
++constexpr uint8_t kVmaxShift = 1u;
++constexpr uint8_t kVmaxOvdBit = 1u << 6;
++constexpr uint16_t kVmaxLsbMv = 116u;
++constexpr uint16_t kVmaxHwMaxMv = 3596u;
++
++// SC_DEB_CFG (0x53): bits [2:0], short-circuit debounce cycles (1..7 safe).
++constexpr uint8_t kScDebMask = 0x07u;
++constexpr uint8_t kScDebMinSafe = 1u;
++constexpr uint8_t kScDebMaxSafe = 7u;
++
++// RATE_CFG1/2 (0x54..0x55): 12-bit code, 5 us/LSB. elish DTS = 0x1a0b (6667 us).
++constexpr uint16_t kRateLsbUs = 5u;
++constexpr uint16_t kRateMinUs = 1000u;
++constexpr uint16_t kRateMaxUs = 20475u;
++constexpr uint16_t kElishPlayRateUs = 6667u;
++
++// Conservative diagnostic tick bounds (never leave actuator energized).
++constexpr uint16_t kDiagVmaxMinMv = 580u;      // code 5
++constexpr uint16_t kDiagVmaxDefaultMv = 1160u; // code 10 (well below 3596 mV)
++constexpr uint16_t kDiagVmaxMaxMv = 1856u;     // code 16
++constexpr uint32_t kDiagTickMinMs = 15u;
++constexpr uint32_t kDiagTickDefaultMs = 25u;
++constexpr uint32_t kDiagTickMaxMs = 50u;
++constexpr uint32_t kDiagPollStepMs = 5u;
++constexpr unsigned kWfBufferLen = 8u;
++constexpr unsigned kDiagMaxActiveSamples = 4u; // 4 * 6.665 ms = 26.66 ms max HW playback
++
++enum class ValidationError : uint8_t {
++    None = 0,
++    ReadFailed,
++    BadType,
++    BadSubtype,
++    NotLra,
++    ShortCircuitLatched,
++    AlreadyBusy,
++    VmaxOverdriveSet,
++    VmaxOutOfRange,
++    ScDebOutOfRange,
++    RateOutOfRange,
++    WriteChannelUnavailable,
++    ShutdownRequested,
++};
++
++struct Snapshot {
++    bool valid;
++    bool safeToActuate;
++    ValidationError error;
++    uint8_t rev[4];
++    uint8_t perphType;
++    uint8_t perphSubtype;
++    uint8_t status1;
++    uint8_t enCtl1;
++    uint8_t enCtl2;
++    uint8_t cfg1;
++    uint8_t cfg2;
++    uint8_t sel;
++    uint8_t autoResCfg;
++    uint8_t vmaxCfg;
++    uint8_t ilimCfg;
++    uint8_t scDebCfg;
++    uint8_t rateCfg1;
++    uint8_t rateCfg2;
++    uint8_t playReg;
++    uint16_t vmaxMv;
++    uint16_t playRateUs;
++    uint8_t scDebCode;
++    bool isLra;
++    bool isSine;
++    bool autoResQwd;
++};
++
++struct TickResult {
++    bool attempted;
++    bool completed;
++    bool shortCircuitAborted;
++    bool shutdownAborted;
++    bool teardownVerified;
++    bool fallbackVmaxZeroed;
++    uint16_t appliedVmaxMv;
++    uint32_t elapsedMs;
++    uint8_t activeSamples;
++    uint8_t finalPlayReg;
++    uint8_t finalEnCtl1;
++    uint8_t finalStatus1;
++    ValidationError error;
++};
++
++struct Operations {
++    void *context;
++    bool (*read)(void *context, uint8_t reg, uint8_t *value);
++    bool (*write)(void *context, uint8_t reg, uint8_t value);
++    void (*delayMs)(void *context, uint32_t milliseconds);
++    bool (*shouldAbort)(void *context);
++    bool canWrite;
++};
++
++inline uint16_t decodeVmaxMv(uint8_t vmaxCfg)
++{
++    return static_cast<uint16_t>(((vmaxCfg & kVmaxMask) >> kVmaxShift) * kVmaxLsbMv);
++}
++
++inline uint8_t encodeVmaxCode(uint16_t mv)
++{
++    if (mv > kVmaxHwMaxMv) mv = kVmaxHwMaxMv;
++    return static_cast<uint8_t>(mv / kVmaxLsbMv);
++}
++
++inline uint16_t decodePlayRateUs(uint8_t cfg1, uint8_t cfg2)
++{
++    const uint16_t raw = static_cast<uint16_t>(cfg1) |
++                         (static_cast<uint16_t>(cfg2 & 0x0fu) << 8);
++    return static_cast<uint16_t>(raw * kRateLsbUs);
++}
++
++inline uint16_t clampDiagVmaxMv(uint16_t mv)
++{
++    if (mv < kDiagVmaxMinMv) return kDiagVmaxMinMv;
++    if (mv > kDiagVmaxMaxMv) return kDiagVmaxMaxMv;
++    return mv;
++}
++
++inline uint32_t clampDiagTickMs(uint32_t ms)
++{
++    if (ms < kDiagTickMinMs) return kDiagTickMinMs;
++    if (ms > kDiagTickMaxMs) return kDiagTickMaxMs;
++    return ms;
++}
++
++inline uint8_t diagActiveSamplesForMs(uint32_t durationMs)
++{
++    const uint32_t clamped = clampDiagTickMs(durationMs);
++    uint32_t samples = (clamped * 1000u) / kElishPlayRateUs;
++    if (samples < 1u) samples = 1u;
++    if (samples > kDiagMaxActiveSamples) samples = kDiagMaxActiveSamples;
++    return static_cast<uint8_t>(samples);
++}
++
++class Controller {
++public:
++    explicit Controller(const Operations &ops) : ops_(ops) {}
++
++    bool probeReadOnly(Snapshot *out) const
++    {
++        if (!out) return false;
++        *out = Snapshot{};
++        if (!ops_.read) {
++            out->error = ValidationError::ReadFailed;
++            return false;
++        }
++
++        const bool ok =
++            ops_.read(ops_.context, kRegRev1, &out->rev[0]) &&
++            ops_.read(ops_.context, kRegRev2, &out->rev[1]) &&
++            ops_.read(ops_.context, kRegRev3, &out->rev[2]) &&
++            ops_.read(ops_.context, kRegRev4, &out->rev[3]) &&
++            ops_.read(ops_.context, kRegPerphType, &out->perphType) &&
++            ops_.read(ops_.context, kRegPerphSubtype, &out->perphSubtype) &&
++            ops_.read(ops_.context, kRegStatus1, &out->status1) &&
++            ops_.read(ops_.context, kRegEnCtl1, &out->enCtl1) &&
++            ops_.read(ops_.context, kRegEnCtl2, &out->enCtl2) &&
++            ops_.read(ops_.context, kRegCfg1, &out->cfg1) &&
++            ops_.read(ops_.context, kRegCfg2, &out->cfg2) &&
++            ops_.read(ops_.context, kRegSel, &out->sel) &&
++            ops_.read(ops_.context, kRegAutoResCfg, &out->autoResCfg) &&
++            ops_.read(ops_.context, kRegVmaxCfg, &out->vmaxCfg) &&
++            ops_.read(ops_.context, kRegIlimCfg, &out->ilimCfg) &&
++            ops_.read(ops_.context, kRegScDebCfg, &out->scDebCfg) &&
++            ops_.read(ops_.context, kRegRateCfg1, &out->rateCfg1) &&
++            ops_.read(ops_.context, kRegRateCfg2, &out->rateCfg2) &&
++            ops_.read(ops_.context, kRegPlay, &out->playReg);
++        if (!ok) {
++            out->error = ValidationError::ReadFailed;
++            return false;
++        }
++
++        out->vmaxMv = decodeVmaxMv(out->vmaxCfg);
++        out->playRateUs = decodePlayRateUs(out->rateCfg1, out->rateCfg2);
++        out->scDebCode = out->scDebCfg & kScDebMask;
++        out->isLra = (out->cfg1 & kActuatorErmBit) == 0;
++        out->isSine = (out->cfg2 & kLraSquareBit) == 0;
++        out->autoResQwd = (out->autoResCfg & kAutoResModeQwdBit) != 0;
++        out->valid = true;
++
++        if (out->perphType != kExpectedPerphType) {
++            out->error = ValidationError::BadType;
++            return false;
++        }
++        if (out->perphSubtype != kExpectedPerphSubtype) {
++            out->error = ValidationError::BadSubtype;
++            return false;
++        }
++        if (!out->isLra) {
++            out->error = ValidationError::NotLra;
++            return false;
++        }
++        if (out->status1 & kStatusScDetBit) {
++            out->error = ValidationError::ShortCircuitLatched;
++            return false;
++        }
++        if (out->status1 & kStatusBusyBit) {
++            out->error = ValidationError::AlreadyBusy;
++            return false;
++        }
++        if (out->vmaxCfg & kVmaxOvdBit) {
++            out->error = ValidationError::VmaxOverdriveSet;
++            return false;
++        }
++        if (out->vmaxMv > kVmaxHwMaxMv) {
++            out->error = ValidationError::VmaxOutOfRange;
++            return false;
++        }
++        if (out->scDebCode < kScDebMinSafe || out->scDebCode > kScDebMaxSafe) {
++            out->error = ValidationError::ScDebOutOfRange;
++            return false;
++        }
++        if (out->playRateUs < kRateMinUs || out->playRateUs > kRateMaxUs) {
++            out->error = ValidationError::RateOutOfRange;
++            return false;
++        }
++
++        out->safeToActuate = true;
++        out->error = ValidationError::None;
++        return true;
++    }
++
++    bool forceStopAndVerify(TickResult *result) const
++    {
++        if (!ops_.write || !ops_.read) return false;
++        const bool wPlay = ops_.write(ops_.context, kRegPlay, 0x00u);
++        if (ops_.delayMs) ops_.delayMs(ops_.context, 2u);
++        const bool wEn = ops_.write(ops_.context, kRegEnCtl1, 0x00u);
++
++        uint8_t playVal = 0xffu;
++        uint8_t enVal = 0xffu;
++        uint8_t statusVal = 0xffu;
++        const bool rOk =
++            ops_.read(ops_.context, kRegPlay, &playVal) &&
++            ops_.read(ops_.context, kRegEnCtl1, &enVal) &&
++            ops_.read(ops_.context, kRegStatus1, &statusVal);
++        const bool verified = wPlay && wEn && rOk &&
++            (playVal == 0x00u) &&
++            (enVal == 0x00u) &&
++            ((statusVal & kStatusBusyBit) == 0);
++        if (result) {
++            result->finalPlayReg = playVal;
++            result->finalEnCtl1 = enVal;
++            result->finalStatus1 = statusVal;
++            result->teardownVerified = verified;
++        }
++        return verified;
++    }
++
++    // Executes one bounded, hardware-self-terminating buffer-mode LRA tick with
++    // unconditional stop and readback teardown verification. Original VMAX/SEL
++    // are restored ONLY when teardown readback proves PLAY=0, EN=0, BUSY=0.
++    bool runDiagnosticTick(const Snapshot &snap, uint32_t requestedMs,
++                           uint16_t requestedVmaxMv, TickResult *out) const
++    {
++        if (!out) return false;
++        *out = TickResult{};
++        if (!snap.valid || !snap.safeToActuate) {
++            out->error = snap.error != ValidationError::None
++                ? snap.error : ValidationError::ReadFailed;
++            return false;
++        }
++        if (!ops_.canWrite || !ops_.write || !ops_.read || !ops_.delayMs) {
++            out->error = ValidationError::WriteChannelUnavailable;
++            return false;
++        }
++        if (ops_.shouldAbort && ops_.shouldAbort(ops_.context)) {
++            out->shutdownAborted = true;
++            out->error = ValidationError::ShutdownRequested;
++            return false;
++        }
++
++        const uint32_t durationMs = clampDiagTickMs(requestedMs);
++        const uint8_t activeSamples = diagActiveSamplesForMs(durationMs);
++        const uint16_t vmaxMv = clampDiagVmaxMv(requestedVmaxMv);
++        const uint8_t vmaxCode = encodeVmaxCode(vmaxMv);
++        const uint8_t vmaxReg = static_cast<uint8_t>((vmaxCode << kVmaxShift) & kVmaxMask);
++        const uint16_t rateCode = static_cast<uint16_t>(kElishPlayRateUs / kRateLsbUs);
++        const uint8_t sampleByte = static_cast<uint8_t>((vmaxCode << kVmaxShift) & kVmaxMask);
++        const uint8_t selVal = static_cast<uint8_t>((snap.sel & ~kWfSrcMask) | kWfSrcBuffer);
++        const uint8_t enCtl2Val = static_cast<uint8_t>(snap.enCtl2 | kBrakeEnBit);
++
++        out->attempted = true;
++        out->appliedVmaxMv = static_cast<uint16_t>(vmaxCode * kVmaxLsbMv);
++        out->activeSamples = activeSamples;
++
++        // Configure safe buffer-mode LRA tick (1..4 active samples <= durationMs,
++        // BRAKE_EN=1 terminates immediately on the first 0x00 sample in WF_Sx).
++        bool ok =
++            ops_.write(ops_.context, kRegPlay, 0x00u) &&
++            ops_.write(ops_.context, kRegEnCtl1, 0x00u) &&
++            ops_.write(ops_.context, kRegVmaxCfg, vmaxReg) &&
++            ops_.write(ops_.context, kRegRateCfg1, static_cast<uint8_t>(rateCode & 0xffu)) &&
++            ops_.write(ops_.context, kRegRateCfg2, static_cast<uint8_t>((rateCode >> 8) & 0x0fu)) &&
++            ops_.write(ops_.context, kRegSel, selVal) &&
++            ops_.write(ops_.context, kRegEnCtl2, enCtl2Val) &&
++            ops_.write(ops_.context, kRegAutoResCtrl, 0x00u) &&
++            ops_.write(ops_.context, kRegWfRepeat, 0x00u);
++
++        for (unsigned i = 0; ok && i < kWfBufferLen; ++i) {
++            const uint8_t sample = (i < activeSamples) ? sampleByte : 0x00u;
++            ok = ops_.write(ops_.context, static_cast<uint8_t>(kRegWfS1 + i), sample);
++        }
++
++        if (ok && ops_.shouldAbort && ops_.shouldAbort(ops_.context)) {
++            out->shutdownAborted = true;
++            out->error = ValidationError::ShutdownRequested;
++            ok = false;
++        }
++
++        if (ok) {
++            ok = ops_.write(ops_.context, kRegEnCtl1, kEnBit);
++            if (ok) {
++                ops_.delayMs(ops_.context, 1u);
++                if (ops_.shouldAbort && ops_.shouldAbort(ops_.context)) {
++                    out->shutdownAborted = true;
++                    out->error = ValidationError::ShutdownRequested;
++                    ok = false;
++                } else {
++                    ok = ops_.write(ops_.context, kRegPlay, kPlayBit);
++                }
++            }
++        }
++
++        if (ok) {
++            for (uint32_t elapsed = 0; elapsed < durationMs; elapsed += kDiagPollStepMs) {
++                ops_.delayMs(ops_.context, kDiagPollStepMs);
++                out->elapsedMs = elapsed + kDiagPollStepMs;
++                if (ops_.shouldAbort && ops_.shouldAbort(ops_.context)) {
++                    out->shutdownAborted = true;
++                    out->error = ValidationError::ShutdownRequested;
++                    ok = false;
++                    break;
++                }
++                uint8_t st = 0;
++                if (!ops_.read(ops_.context, kRegStatus1, &st)) {
++                    ok = false;
++                    break;
++                }
++                if (st & kStatusScDetBit) {
++                    out->shortCircuitAborted = true;
++                    out->error = ValidationError::ShortCircuitLatched;
++                    ok = false;
++                    break;
++                }
++                if (!(st & kStatusBusyBit)) {
++                    break;
++                }
++            }
++        }
++
++        // UNCONDITIONAL TEARDOWN: never leave actuator energized on any exit path.
++        const bool stopped = forceStopAndVerify(out);
++        if (stopped) {
++            // Safe to restore original VMAX_CFG and SEL only after verified disable.
++            (void)ops_.write(ops_.context, kRegVmaxCfg, snap.vmaxCfg);
++            (void)ops_.write(ops_.context, kRegSel, snap.sel);
++        } else {
++            // Teardown verification failed: drive VMAX to 0x00, read back to verify,
++            // and NEVER restore a higher voltage.
++            uint8_t vmaxRb = 0xffu;
++            const bool zeroW = ops_.write(ops_.context, kRegVmaxCfg, 0x00u);
++            const bool zeroR = ops_.read(ops_.context, kRegVmaxCfg, &vmaxRb);
++            out->fallbackVmaxZeroed = zeroW && zeroR && (vmaxRb == 0x00u);
++        }
++
++        out->completed = ok && stopped && !out->shortCircuitAborted && !out->shutdownAborted;
++        return out->completed;
++    }
++
++private:
++    Operations ops_;
++};
++
++} // namespace elish_haptics
++
++extern "C" void elish_haptics_start(void);
++extern "C" void elish_haptics_shutdown(void);
+diff --git a/package/ElishPenCharger.cpp b/package/ElishPenCharger.cpp
+index c90076c..17f0fd0 100644
+--- a/package/ElishPenCharger.cpp
++++ b/package/ElishPenCharger.cpp
+@@ -191,6 +191,7 @@ void worker(void *, wait_result_t) {
+     thread_set_thread_name(current_thread(), "elish-pen-power");
+     Phase previousPhase = Phase::Detached;
+     Fault previousFault = Fault::None;
++    bool loggedTelemetry = false;
+     for (;;) {
+         if (__atomic_load_n(&gStopRequested, __ATOMIC_ACQUIRE)) {
+             IOLockLock(gStateLock);
+@@ -205,11 +206,23 @@ void worker(void *, wait_result_t) {
+ 
+         const Snapshot snapshot = gMachine->poll();
+         publish(snapshot);
++        if (snapshot.telemetryValid && !loggedTelemetry) {
++            elish_power_log(
++                "[b27-pen] telemetry chip=0x%04x rev=0x%02x cust=0x%02x otp=%02x.%02x.%02x.%02x eep=%02x.%02x.%02x.%02x",
++                snapshot.chipId, snapshot.chipRev, snapshot.custId,
++                snapshot.otpFwVer[0], snapshot.otpFwVer[1], snapshot.otpFwVer[2], snapshot.otpFwVer[3],
++                snapshot.eepromFwVer[0], snapshot.eepromFwVer[1], snapshot.eepromFwVer[2], snapshot.eepromFwVer[3]);
++            loggedTelemetry = true;
++        } else if (!snapshot.telemetryValid) {
++            loggedTelemetry = false;
++        }
+         if (snapshot.phase != previousPhase || snapshot.fault != previousFault) {
+-            elish_power_log("[b27-pen] phase=%s fault=%u docked=%u wpc=%u soc=%d tx=%u attempts=%u",
+-                            phaseName(snapshot.phase), static_cast<unsigned>(snapshot.fault),
+-                            snapshot.docked, snapshot.wirelessDetected,
+-                            snapshot.stateOfCharge, snapshot.transmitting, snapshot.txAttempts);
++            elish_power_log(
++                "[b27-pen] phase=%s fault=%u docked=%u wpc=%u soc=%d tx=%u attempts=%u mode=0x%02x txdata=0x%02x work=0x%02x ept=0x%04x",
++                phaseName(snapshot.phase), static_cast<unsigned>(snapshot.fault),
++                snapshot.docked, snapshot.wirelessDetected,
++                snapshot.stateOfCharge, snapshot.transmitting, snapshot.txAttempts,
++                snapshot.wpcMode, snapshot.txData, snapshot.workMode, snapshot.eptType);
+             previousPhase = snapshot.phase;
+             previousFault = snapshot.fault;
+         }
+@@ -276,16 +289,31 @@ extern "C" void elish_pen_charger_start(void) {
+     __atomic_store_n(&gStopRequested, 0, __ATOMIC_RELEASE);
+     __atomic_store_n(&gWorkerRunning, true, __ATOMIC_RELEASE);
+ 
+-    uint8_t chipLow = 0, chipHigh = 0;
+-    elish_power_log("[b27-pen] SE8=0x00a80000 addr=0x3b irq=113 hall=136/138 wpc=145 boost=22 reverse=47");
++    bool wpcHigh = false;
++    (void)readPin(nullptr, Pin::WirelessDetect, &wpcHigh);
++    elish_power_log("[b27-pen] SE8=0x00a80000 addr=0x3b irq=113 hall=136/138 wpc=145(%u) boost=22 reverse=47",
++                    wpcHigh);
+     elish_power_log("[b27-pen] limits timeout=%llu tx=%u confirm=%u full=%u",
+                    static_cast<unsigned long long>(elish_pen_charger::kChargeTimeoutMs),
+                    elish_pen_charger::kTxAttemptLimit,
+                    elish_pen_charger::kTxConfirmDelayMs,
+                    elish_pen_charger::kFullSamplesToStop);
+-    elish_power_log("[b27-pen] chip probe=%u/%u",
+-                   elish_p9418_read(0x0000, &chipLow, 1) && elish_p9418_read(0x0001, &chipHigh, 1),
+-                   static_cast<unsigned>(chipLow) | (static_cast<unsigned>(chipHigh) << 8));
++    if (wpcHigh) {
++        uint8_t idBlock[8] = {};
++        uint8_t eepVer[4] = {};
++        const bool okId = elish_p9418_read(0x0000, idBlock, sizeof(idBlock));
++        const bool okEep = okId && elish_p9418_read(0x001c, eepVer, sizeof(eepVer));
++        const uint16_t chipId = okId
++            ? static_cast<uint16_t>(idBlock[0]) | (static_cast<uint16_t>(idBlock[1]) << 8)
++            : 0u;
++        elish_power_log(
++            "[b27-pen] boot-probe ok=%u chip=0x%04x rev=0x%02x cust=0x%02x otp=%02x.%02x.%02x.%02x eep=%02x.%02x.%02x.%02x",
++            okEep, chipId, idBlock[2], idBlock[3],
++            idBlock[4], idBlock[5], idBlock[6], idBlock[7],
++            eepVer[0], eepVer[1], eepVer[2], eepVer[3]);
++    } else {
++        elish_power_log("[b27-pen] boot-probe skipped-unpowered (deferred until dock/WPC)");
++    }
+ 
+     thread_t thread = nullptr;
+     if (kernel_thread_start(worker, nullptr, &thread) != KERN_SUCCESS) {
+@@ -325,8 +353,23 @@ extern "C" bool elish_pen_charger_get_status(ElishPenChargerStatus *status) {
+     status->docked = snapshot.docked;
+     status->wirelessDetected = snapshot.wirelessDetected;
+     status->transmitting = snapshot.transmitting;
++    status->telemetryValid = snapshot.telemetryValid;
+     status->stateOfCharge = snapshot.stateOfCharge;
+     status->phase = static_cast<unsigned>(snapshot.phase);
+     status->fault = static_cast<unsigned>(snapshot.fault);
++    status->chipId = snapshot.chipId;
++    status->chipRev = snapshot.chipRev;
++    status->custId = snapshot.custId;
++    for (unsigned i = 0; i < 4; ++i) {
++        status->otpFwVer[i] = snapshot.otpFwVer[i];
++        status->eepromFwVer[i] = snapshot.eepromFwVer[i];
++    }
++    status->wpcMode = snapshot.wpcMode;
++    status->txData = snapshot.txData;
++    status->workMode = snapshot.workMode;
++    status->eptType = snapshot.eptType;
++    status->reverseVinMv = snapshot.reverseVinMv;
++    status->reverseIinMa = snapshot.reverseIinMa;
++    status->reverseTemp = snapshot.reverseTemp;
+     return true;
+ }
+diff --git a/package/ElishPenCharger.h b/package/ElishPenCharger.h
+index ef21b97..86cfb55 100644
+--- a/package/ElishPenCharger.h
++++ b/package/ElishPenCharger.h
+@@ -95,7 +95,20 @@ struct Snapshot {
+     bool reverseEnabled;
+     bool boostEnabled;
+     bool transmitting;
++    bool telemetryValid;
+     int16_t stateOfCharge;
++    uint16_t chipId;
++    uint8_t chipRev;
++    uint8_t custId;
++    uint8_t otpFwVer[4];
++    uint8_t eepromFwVer[4];
++    uint8_t wpcMode;
++    uint8_t txData;
++    uint8_t workMode;
++    uint16_t eptType;
++    uint16_t reverseVinMv;
++    uint16_t reverseIinMa;
++    uint8_t reverseTemp;
+     uint8_t txAttempts;
+     uint8_t fullSamples;
+     uint8_t transportFailures;
+@@ -216,11 +229,22 @@ public:
+ 
+ private:
+     enum : uint16_t {
++        kRegChipIdLow = 0x0000,
++        kRegChipIdHigh = 0x0001,
++        kRegChipRev = 0x0002,
++        kRegCustId = 0x0003,
++        kRegOtpFwVer = 0x0004,
++        kRegEepromFwVer = 0x001c,
++        kRegStatusLow = 0x0034,
+         kRegChargeStatus = 0x003a,
+         kRegWpcMode = 0x004d,
++        kRegReverseIinLow = 0x006e,
++        kRegReverseVinLow = 0x0070,
+         kRegEptType = 0x0074,
+         kRegTxCommand = 0x0076,
+         kRegTxData = 0x0078,
++        kRegReverseTemp = 0x007a,
++        kRegWorkMode = 0x007b,
+         kRegFodLow = 0x0092,
+         kRegFodHigh = 0x0093,
+     };
+@@ -283,13 +307,63 @@ private:
+         snapshot_.phase = Phase::Preparing;
+     }
+ 
++    bool readIdentityAndFw() {
++        uint8_t idBlock[8] = {};
++        uint8_t eepVer[4] = {};
++        if (!operations_.read(operations_.context, kRegChipIdLow, idBlock, sizeof(idBlock)) ||
++            !operations_.read(operations_.context, kRegEepromFwVer, eepVer, sizeof(eepVer))) {
++            transportFailure();
++            return false;
++        }
++        const uint16_t chipId = static_cast<uint16_t>(idBlock[0]) |
++            (static_cast<uint16_t>(idBlock[1]) << 8);
++        if (chipId == 0x0000u || chipId == 0xffffu) {
++            transportFailure();
++            return false;
++        }
++        snapshot_.transportFailures = 0;
++        snapshot_.chipId = chipId;
++        snapshot_.chipRev = idBlock[2];
++        snapshot_.custId = idBlock[3];
++        for (unsigned i = 0; i < 4; ++i) {
++            snapshot_.otpFwVer[i] = idBlock[4 + i];
++            snapshot_.eepromFwVer[i] = eepVer[i];
++        }
++        snapshot_.telemetryValid = true;
++        return true;
++    }
++
++    void readCoilTelemetryBestEffort() {
++        uint8_t iinBytes[2] = {};
++        uint8_t vinBytes[2] = {};
++        uint8_t temp = 0;
++        uint8_t work = 0;
++        if (operations_.read(operations_.context, kRegReverseIinLow, iinBytes, 2)) {
++            snapshot_.reverseIinMa = static_cast<uint16_t>(iinBytes[0]) |
++                (static_cast<uint16_t>(iinBytes[1]) << 8);
++        }
++        if (operations_.read(operations_.context, kRegReverseVinLow, vinBytes, 2)) {
++            snapshot_.reverseVinMv = static_cast<uint16_t>(vinBytes[0]) |
++                (static_cast<uint16_t>(vinBytes[1]) << 8);
++        }
++        if (operations_.read(operations_.context, kRegReverseTemp, &temp, 1)) {
++            snapshot_.reverseTemp = temp;
++        }
++        if (operations_.read(operations_.context, kRegWorkMode, &work, 1)) {
++            snapshot_.workMode = work;
++        }
++    }
++
+     void checkRxMode() {
++        if (!snapshot_.telemetryValid && !readIdentityAndFw()) return;
+         uint8_t mode = 0;
+         if (!readRegister(kRegWpcMode, &mode)) return;
++        snapshot_.wpcMode = mode;
+         if (mode & 1u) {
+             latch(Fault::RxMode);
+             return;
+         }
++        readCoilTelemetryBestEffort();
+         snapshot_.phase = Phase::CheckingRxMode;
+     }
+ 
+@@ -309,6 +383,7 @@ private:
+     void confirmTx() {
+         uint8_t data = 0;
+         if (!readRegister(kRegTxData, &data)) return;
++        snapshot_.txData = data;
+         if (data & 1u) {
+             snapshot_.transmitting = true;
+             snapshot_.chargingSinceMs = operations_.nowMs(operations_.context);
+@@ -331,6 +406,7 @@ private:
+         if (!readBytes(kRegEptType, eptBytes, 2)) return;
+         const uint16_t ept = static_cast<uint16_t>(eptBytes[0]) |
+             (static_cast<uint16_t>(eptBytes[1]) << 8);
++        snapshot_.eptType = ept;
+         const Fault eptFault = eptFaultFor(ept);
+         if (eptFault != Fault::None) {
+             latch(eptFault);
+@@ -339,6 +415,7 @@ private:
+ 
+         uint8_t txData = 0;
+         if (!readRegister(kRegTxData, &txData)) return;
++        snapshot_.txData = txData;
+         if (!(txData & kTxActiveBit)) {
+             latch(Fault::TxStopped);
+             return;
+@@ -358,6 +435,7 @@ private:
+             return;
+         }
+ 
++        readCoilTelemetryBestEffort();
+         if (snapshot_.fullSamples >= kFullSamplesToStop) {
+             snapshot_.stopReason = StopReason::FullyCharged;
+             snapshot_.phase = Phase::Stopping;
+@@ -416,6 +494,17 @@ private:
+             snapshot_.phase = Phase::Detached;
+             snapshot_.fault = Fault::None;
+             snapshot_.stopReason = StopReason::None;
++            snapshot_.telemetryValid = false;
++            snapshot_.chipId = 0;
++            snapshot_.chipRev = 0;
++            snapshot_.custId = 0;
++            snapshot_.wpcMode = 0;
++            snapshot_.txData = 0;
++            snapshot_.workMode = 0;
++            snapshot_.eptType = 0;
++            snapshot_.reverseVinMv = 0;
++            snapshot_.reverseIinMa = 0;
++            snapshot_.reverseTemp = 0;
+             snapshot_.stateOfCharge = -1;
+             snapshot_.txAttempts = 0;
+             snapshot_.fullSamples = 0;
+@@ -482,9 +571,22 @@ struct ElishPenChargerStatus {
+     bool docked;
+     bool wirelessDetected;
+     bool transmitting;
++    bool telemetryValid;
+     int stateOfCharge;
+     unsigned phase;
+     unsigned fault;
++    uint16_t chipId;
++    uint8_t chipRev;
++    uint8_t custId;
++    uint8_t otpFwVer[4];
++    uint8_t eepromFwVer[4];
++    uint8_t wpcMode;
++    uint8_t txData;
++    uint8_t workMode;
++    uint16_t eptType;
++    uint16_t reverseVinMv;
++    uint16_t reverseIinMa;
++    uint8_t reverseTemp;
+ };
+ 
+ // Board-provided wireless power-path hook. It must synchronously disable the
+diff --git a/package/ElishPeripherals.h b/package/ElishPeripherals.h
+index 84809d1..63436d4 100644
+--- a/package/ElishPeripherals.h
++++ b/package/ElishPeripherals.h
+@@ -6,13 +6,18 @@
+ 
+ constexpr uint32_t kElishPeripheralStylus = 1u << 0;
+ constexpr uint32_t kElishPeripheralPogo = 1u << 1;
++constexpr uint32_t kElishPeripheralHaptics = 1u << 2;
++constexpr uint32_t kElishPeripheralHapticsTick = 1u << 3;
++constexpr uint32_t kElishPeripheralKnownMask =
++    kElishPeripheralStylus | kElishPeripheralPogo |
++    kElishPeripheralHaptics | kElishPeripheralHapticsTick;
+ 
+ // ADT u32 properties use little-endian byte order.
+ inline uint32_t elish_decode_peripheral_flags(const void *bytes, size_t length)
+ {
+     if (!bytes || length != sizeof(uint32_t)) return 0;
+     const auto *value = static_cast<const uint8_t *>(bytes);
+-    return uint32_t(value[0]) & (kElishPeripheralStylus | kElishPeripheralPogo);
++    return uint32_t(value[0]) & kElishPeripheralKnownMask;
+ }
+ 
+ extern "C" uint32_t elish_peripheral_flags(void);
+diff --git a/package/ShengPlatformPower.cpp b/package/ShengPlatformPower.cpp
+index ea8b046..c1f46be 100644
+--- a/package/ShengPlatformPower.cpp
++++ b/package/ShengPlatformPower.cpp
+@@ -3,6 +3,7 @@
+ // unpublished objects, 2 publishes the original nub, 3 tests power refusal.
+ // No clocks, sleep, reset or secondary-CPU success is advertised.
+ #include "OriginalPMGRABI.h"
++#include "ElishHaptics.h"
+ #include "ElishPenCharger.h"
+ #include <IOKit/IOLib.h>
+ #include <IOKit/IOPlatformExpert.h>
+@@ -50,6 +51,7 @@ static int t970_halt_restart(unsigned type)
+   }
+   t970_halt_restart_seen[0] = type;
+   if (type != kPEPanicRestartCPU) {
++    elish_haptics_shutdown();
+     elish_pen_charger_shutdown();
+     if (t970_audio_quiesce) t970_audio_quiesce();
+   }

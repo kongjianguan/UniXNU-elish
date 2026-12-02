@@ -1,0 +1,122 @@
+diff --git a/ElishD5500Abi.h b/ElishD5500Abi.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..00daad20f4b9bb3a2fd7c0464324c5205119afcd
+--- /dev/null
++++ b/ElishD5500Abi.h
+@@ -0,0 +1,51 @@
++#pragma once
++
++#include <stddef.h>
++#include <stdint.h>
++
++namespace elish::venus::d5500 {
++
++// 来源为 21H461 iPad7,1 的原版分发表和 VXD 设备树。
++inline constexpr char kService[] = "AppleD5500";
++inline constexpr char kUserClient[] = "AppleD5500UserClient";
++inline constexpr char kProviderNode[] = "/arm-io/vxd";
++inline constexpr char kProviderCompatible[] = "vxd,t8011";
++inline constexpr char kProviderLegacyCompatible[] = "vxd,s5l8920x";
++inline constexpr char kVersionProperty[] = "vxd-version";
++inline constexpr uint32_t kVxdVersion = 10;
++inline constexpr uint32_t kDeviceType = 0x0a;
++inline constexpr uint32_t kConnectionType = 1;
++
++enum class Selector : uint32_t {
++    createDecoder, destroyDecoder, decodeFrame, mapPixelBuffer, unmapPixelBuffer,
++    setCryptSession, getDeviceType, setCallback,
++};
++
++struct MethodShape {
++    uint16_t structureIn;
++    uint16_t structureOut;
++};
++
++inline constexpr MethodShape kMethodShapes[] = {
++    {0x110, 0x48}, {0x04, 0x84}, {0x858, 0x410}, {0x08, 0x04},
++    {0x04, 0x04}, {0x18, 0x04}, {0x04, 0x04}, {0x10, 0x04},
++};
++inline constexpr uint32_t kMethodCount = sizeof(kMethodShapes) / sizeof(kMethodShapes[0]);
++static_assert(kMethodCount == uint32_t(Selector::setCallback) + 1);
++
++inline constexpr size_t kCreateDecoderTypeOffset = 0x08;
++inline constexpr size_t kGetDeviceTypeOffset = 0x00;
++
++inline bool writeDeviceType(Selector selector, void *output, size_t bytes)
++{
++    if (selector != Selector::createDecoder && selector != Selector::getDeviceType)
++        return false;
++    if (!output || bytes != kMethodShapes[uint32_t(selector)].structureOut)
++        return false;
++    const size_t offset = selector == Selector::createDecoder
++        ? kCreateDecoderTypeOffset : kGetDeviceTypeOffset;
++    __builtin_memcpy(static_cast<uint8_t *>(output) + offset, &kDeviceType, sizeof(kDeviceType));
++    return true;
++}
++
++} // namespace elish::venus::d5500
+diff --git a/ElishVenusProto.cpp b/ElishVenusProto.cpp
+index 9874057b4ce1be7abc1d68d7033b70bd1b049bf4..47c12ec7bd0f0bcde60b1e90b5d413e8e8a15b3b 100644
+--- a/ElishVenusProto.cpp
++++ b/ElishVenusProto.cpp
+@@ -197,6 +197,7 @@ Result ElishVenusProto::boot()
+         return Result::badState;
+     hardwareVersion_ = 0;
+     firmwareError_ = 0;
++    firmwareImageVersion_[0] = '\0';
+     if (const auto result = platform_.enableVideoPower(); result != Result::ok)
+         return result;
+     power_ = true;
+@@ -367,8 +368,22 @@ Result ElishVenusProto::handle(const hfi::Packet &packet)
+         core_ = Core::ready;
+         return Result::ok;
+     }
+-    if (type == Msg::sysProperty)
+-        return packet.count >= 4 ? Result::ok : Result::badPacket;
++    if (type == Msg::sysProperty) {
++        constexpr uint32_t propertyHeaderWords = 4;
++        constexpr uint32_t imageVersionProperty = 6;
++        if (packet.count < propertyHeaderWords)
++            return Result::badPacket;
++        if (p[3] != imageVersionProperty)
++            return Result::ok;
++        if (p[2] != 1 ||
++            packet.count < propertyHeaderWords + hfi::kImageVersionBytes / sizeof(uint32_t))
++            return Result::badPacket;
++        const char *version = reinterpret_cast<const char *>(p + propertyHeaderWords);
++        if (!version[0])
++            return Result::badPacket;
++        __builtin_memcpy(firmwareImageVersion_, version, hfi::kImageVersionBytes);
++        return Result::ok;
++    }
+     if (type == Msg::event && packet.count >= 6 && p[3] == kSystemError) {
+         firmwareError_ = p[4];
+         return Result::firmwareError;
+diff --git a/ElishVenusProto.h b/ElishVenusProto.h
+index dd11e993221aef22d88d3c6e794e4fc8803d2245..3d81acc9bb2bceccab2a1bd4bc3da69bac352615 100644
+--- a/ElishVenusProto.h
++++ b/ElishVenusProto.h
+@@ -39,6 +39,7 @@ inline constexpr uint32_t kPacketWords = 12 * 1024 / 4;
+ inline constexpr uint32_t kRingWords = 1024 * 50 * 16 / 4;
+ inline constexpr uint32_t kRegionBytes = 0x300000;
+ inline constexpr uint32_t kSfrBytes = 4096;
++inline constexpr uint32_t kImageVersionBytes = 128;
+ 
+ enum class MessageType : uint32_t {
+     sysInit = 0x20001, sessionInit = 0x20006, sessionEnd = 0x20007,
+@@ -165,6 +166,7 @@ public:
+     Result poll(hfi::Packet &);
+     uint32_t hardwareVersion() const { return hardwareVersion_; }
+     uint32_t lastFirmwareError() const { return firmwareError_; }
++    const char *firmwareImageVersion() const { return firmwareImageVersion_; }
+     bool ready() const;
+ 
+     Result open(uint32_t sessionToken, Codec);
+@@ -204,6 +206,7 @@ private:
+     uint32_t sessionToken_ = 0;
+     uint32_t hardwareVersion_ = 0;
+     uint32_t firmwareError_ = 0;
++    char firmwareImageVersion_[hfi::kImageVersionBytes + 1]{};
+     bool power_ = false;
+     bool streams_ = false;
+     bool pas_ = false;

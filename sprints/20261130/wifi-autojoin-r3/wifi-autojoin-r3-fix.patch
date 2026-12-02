@@ -1,0 +1,62 @@
+--- a/package/T970WifiNet.cpp
++++ b/package/T970WifiNet.cpp
+@@ -95,9 +95,11 @@
+   assoc_parameters network; uint8_t rest[0x358 - 0x88];
+ };
+ struct link_event { uint8_t down, unused0[3]; int32_t rssi; uint16_t snr, noise; uint8_t unused1[4]; uint8_t involuntary, unused2[3]; uint32_t reason, subreason; uint8_t unused3[4]; };
+-static_assert(sizeof(scan_result) == 1164 && __builtin_offsetof(scan_result, rate_count) == 0x22 &&
++static_assert(sizeof(scan_result) == 1164 && __builtin_offsetof(scan_result, capability) == 0x1a &&
++              __builtin_offsetof(scan_result, rate_count) == 0x22 &&
+               __builtin_offsetof(scan_result, rates) == 0x24 &&
+               __builtin_offsetof(scan_result, ssid_length) == 0x60 && __builtin_offsetof(scan_result, age_ms) == 0x84 &&
++              __builtin_offsetof(scan_result, flags) == 0x88 && __builtin_offsetof(scan_result, elements_length) == 0x8a &&
+               __builtin_offsetof(scan_result, elements) == 0x8c, "scan result layout");
+ static_assert(sizeof(nw_bss_info::ie) == sizeof(scan_result::elements) && sizeof(nw_bss_info) <= 1152,
+               "BSS snapshot capacity and kernel local storage");
+@@ -489,12 +491,17 @@
+ 
+   const uint8_t *mac = result.bssid;
+   const bool validBssid = !(mac[0] & 1) && (mac[0] | mac[1] | mac[2] | mac[3] | mac[4] | mac[5]);
+-  char line[160];
++  static constexpr uint8_t wpaOuiType[] = {0x00, 0x50, 0xf2, 0x01};
++  const bool hasRsn = t970w_cfg80211_find_elem_match(48, result.elements, result.elements_length, nullptr, 0, 0);
++  const bool hasWpa = t970w_cfg80211_find_elem_match(221, result.elements, result.elements_length,
++                                                   wpaOuiType, sizeof wpaOuiType, 0);
++  char line[192];
+   snprintf(line, sizeof(line),
+-           "[wifi-ajtrace] scan-result band=%u rc=%d ch=%u flags=%#x rssi=%d caps=%#x ie_len=%u bssid_valid=%u age_ms=%u",
++           "[wifi-ajtrace] scan-result band=%u rc=%d ch=%u flags=%#x rssi=%d caps=%#x ie_len=%u bssid_valid=%u age_ms=%u rates=%u net_flags=%#x rsn=%u wpa=%u",
+            target, error, result.ch.channel, result.ch.flags, result.rssi,
+            static_cast<unsigned>(result.capability), static_cast<unsigned>(result.elements_length),
+-           static_cast<unsigned>(validBssid), result.age_ms);
++           static_cast<unsigned>(validBssid), result.age_ms, static_cast<unsigned>(result.rate_count),
++           static_cast<unsigned>(result.flags), static_cast<unsigned>(hasRsn), static_cast<unsigned>(hasWpa));
+   elish_ramoops_log(line);
+ }
+ 
+@@ -680,10 +687,22 @@
+     for (uint16_t f : known) { fill_channel(*reinterpret_cast<channel *>(&out.chans.list[n]), f); out.chans.list[n].flags |= 0x80; n++; }
+     out.chans.count = n; return copy_out(rq, &out.chans, sizeof out.chans); }
+   case kScanResult: {
+-    nw_bss_info b; const int count = nw_wifi_bss_count();
++    constexpr size_t ieOffset = __builtin_offsetof(scan_result, elements);
++    if (rq.req_len < ieOffset || !rq.req_data) return EINVAL;
++    nw_bss_info b;
++    const int count = nw_wifi_bss_count();
+     if (gScanCursor >= static_cast<unsigned>(count) || nw_wifi_bss_get(static_cast<int>(gScanCursor), &b)) { gScanCursor = 0; return EIO; }
+-    gScanCursor++; fill_result(out.res, b);
+-    const int error = copy_out(rq, &out.res, sizeof out.res);
++    // 21H461 在 IE 长度字段中传入容量，驱动在返回时写入实际长度。
++    uint16_t ieCapacity;
++    const int inputError = copyin(rq.req_data + __builtin_offsetof(scan_result, elements_length),
++                                  &ieCapacity, sizeof ieCapacity);
++    if (inputError) return inputError;
++    fill_result(out.res, b);
++    if (out.res.elements_length > ieCapacity || out.res.elements_length > rq.req_len - ieOffset)
++      return EMSGSIZE;
++    const size_t ieBytes = ieCapacity < sizeof out.res.elements ? ieCapacity : sizeof out.res.elements;
++    gScanCursor++;
++    const int error = copy_out(rq, &out.res, ieOffset + ieBytes);
+     trace_scan_result(out.res, error);
+     return error; }
+   case kCurrentNetwork: {

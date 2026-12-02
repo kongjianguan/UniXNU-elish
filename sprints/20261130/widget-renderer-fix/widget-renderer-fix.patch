@@ -1,0 +1,60 @@
+--- a/drivers/AdrenoMetal/NativeAdrenoMetalPlugin.mm
++++ b/drivers/AdrenoMetal/NativeAdrenoMetalPlugin.mm
+@@ -110,8 +110,6 @@
+ }
+ static std::string gCacheDirectory;   // the runtime's cache directory (the one that opened the device), exported by CacheExport.h
+ static bool gFillsSystemCache;        // the render server opened its device in the system shader cache's directory (SharedShaderCache.h)
+-// Progress markers 0x68xx (GPU6): 6800 entered, 6801 Turnip found, 6802 device made, 6803 returned to the discovery, 68f1 no Turnip, 68f2 no device.
+-static unsigned gDiagBits;
+ // Reads of the render server's own state for the framebuffer-format question (diagnostic only, for the exact QuartzCore of the target image; a read
+ // that fails or a build that differs reports zeros). Each value is one marker, 0x7Kvv: K picks the item, vv the value.
+ static bool readTask(uintptr_t address, void *out, size_t size) {
+@@ -273,24 +271,35 @@
+         return native_bridge_metal_open(turnip, root.c_str(), registryID, nullptr);
+     }
+ #endif
+-    char candidates[3][512] = {};
++    char candidates[4][512] = {};
+     if (!confstr(_CS_DARWIN_USER_CACHE_DIR, candidates[0], sizeof candidates[0] - 16)) candidates[0][0] = 0;
+     if (!confstr(_CS_DARWIN_USER_TEMP_DIR, candidates[1], sizeof candidates[1] - 16)) candidates[1][0] = 0;
+-    strlcpy(candidates[2], sharedShaderCacheDirectory().c_str(), sizeof candidates[2]);
++#if TARGET_OS_IOS
++    if ([NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.apple.chrono.WidgetRenderer-Default"]) {
++        // WidgetRenderer's signed sandbox allows writes under Library/Caches/com.apple.chrono.
++        NSString *caches = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject;
++        NSString *cache = [caches stringByAppendingPathComponent:@"com.apple.chrono/org.unixnu.metal.t970"];
++        if (![cache getFileSystemRepresentation:candidates[3] maxLength:sizeof candidates[3]] ||
++            ![NSFileManager.defaultManager createDirectoryAtPath:cache withIntermediateDirectories:YES
++                                                      attributes:@{NSFilePosixPermissions: @0700} error:nullptr])
++            candidates[3][0] = 0;
++    }
++#endif
+     id device = nil;
+     const char *lastError = "";
+     unsigned usable = 0;
+     char selected[512] = {};
+-    for (unsigned i : {2u, 0u, 1u}) {
++    for (unsigned i : {3u, 2u, 0u, 1u}) {
+         if (device) break;
++        if (i == 2) strlcpy(candidates[i], sharedShaderCacheDirectory().c_str(), sizeof candidates[i]);
+         if (!candidates[i][0]) continue;
+         // In the user cache directory the cache sits inside Metal's own shader cache directory (com.apple.metal): a sandboxed process may
+         // write there whenever its profile lets Metal cache shaders at all (macOS iconservicesagent: its profile allows METAL_CACHE_PATH
+         // and denied every write to <cache>/m2v, so each of its launches compiled every pipeline again and it was killed at its memory
+         // limit within seconds).
+         if (i == 0) {strlcat(candidates[i], "com.apple.metal", sizeof candidates[i]); mkdir(candidates[i], 0700); strlcat(candidates[i], "/", sizeof candidates[i]);}
+-        if (i != 2) strlcat(candidates[i], "m2v", sizeof candidates[i]);
+-        mkdir(candidates[i], 0700);
++        if (i < 2) strlcat(candidates[i], "m2v", sizeof candidates[i]);
++        if (i != 3) mkdir(candidates[i], 0700);
+         if (access(candidates[i], W_OK) != 0) continue;
+         ++usable;
+         @try {
+@@ -546,7 +555,6 @@
+                 if (CFTypeRef caps = copyAnswer(CFSTR("AoKnINTLPoKML3ctoP0AZg"))) {bits |= 16; CFRelease(caps);}
+             }
+             if (getuid() != 0) bits |= 32;
+-            gDiagBits = bits;
+             gpu->mark(0x6A00 | bits);
+         }
+         // The render server compresses its framebuffer (an Apple/AGX layout this GPU does not write) unless told not to; the display driver takes plain rows.

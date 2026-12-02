@@ -1,0 +1,12 @@
+diff --git a/package/T970Audio.cpp b/package/T970Audio.cpp
+--- a/package/T970Audio.cpp
++++ b/package/T970Audio.cpp
+@@ -950,0 +951 @@
++constexpr uint32_t kRingFrames = T970_AUDIO_RING_FRAMES;
+@@ -1214 +1215 @@
+-            if (nextAnswer(a, kind, nowMs() + 20) && kind == AprReadDone) captureDone(a);
++            if (nextAnswer(a, kind, mach_absolute_time() + kHostClockHz / 50) && kind == AprReadDone) captureDone(a);
+@@ -2081,2 +2082,3 @@
+             if (kind == AprWriteDone) streamDone(a, received);
++            else if (kind == AprReadDone) captureDone(a);
+             else t970_audio_stats[15] = t970_audio_stats[15] + 1;

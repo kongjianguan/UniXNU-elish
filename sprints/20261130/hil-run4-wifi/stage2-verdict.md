@@ -1,0 +1,12 @@
+PASS (0 BLOCKs) — Offline qualification of the Run 4 Wi-Fi kernel changes for iPadOS 17.7.11 (21H461).
+
+| Artifact | Recomputed SHA-256 |
+|---|---|
+| Run 4 boot image | `41a64efedd4eabe1cb2bfde7d8b24985db2653d51b8406b4eab682a3567b4a2c` |
+| Run 3 boot image | `77fc0b1e65043829509a37a58661468e7905a8439b25773aca7fdc123a999bda` |
+| Run 4 recipe | `12053a084cb17ff4988e506ce2df420839bbcbd341400dc169077dc0a5543ac8` |
+| Run 4 linked kernel | `7a3a59c555f9253c145d9f680ec28e10561d9a01088e1e293f62fa799d59e67a` |
+
+- **Release integrity.** Both packed kernels match the supplied Mach-O files. The hashes agree with the Stage 1 report, pack receipt, and build provenance. The boot transport, ADT, Data seed, graphics assets, 44 SLPI assets, and launchd policy match Run 3. The protected-core assertion is recorded in Stage 1. All 11 packed text fixups match the ordered ledger and have recorded donor-byte checks. The forbidden Bluetooth HAL fixup is absent. The retained inputs cover thermal 90/95/84, APR and asynchronous amplifier handling, guarded SMB5 1500 mA, the four graphics/widget fixes, and all four sensor/haptics inputs.
+- **Boot and linked Wi-Fi.** All 55 ordered arguments match byte for byte, including `elish-gui-probe-seconds=300`, `data-persist=2`, `elish-smb5-icl=1`, `t970-wifi-ajtrace=1`, `t970-sensors=20`, and `elish-haptics=1`. Fresh disassembly confirms `IFF_RUNNING` follows power and `IFF_UP` at attachment, `SIOCSIFFLAGS`, and power transitions. Media and link events retain their semantics. Scan and current-network `RATES` use bounded IEs 1 and 50, with count at `0x22`, entries at `0x24`, a 15-entry limit, and filtering after masking the basic-rate bit. Both changed fingerprints reconcile with the linked code. The 1024-byte IE clamp, 12-byte op 12 capabilities, and bounded trace are preserved.
+- **Native diagnostics.** The only added addon files are `wifi-bin/wifi-prefs-summary` and `diagnostics/com.apple.MobileWiFi.debug.plist`. The CLI’s ad hoc signature verifies and its CDHash `c09c62d2f1026e40442576e97e3373b11a764f7c` is the sole trust addition. Its output is limited to states, counts, and errors. **There is no automatic 300-second `[wifi-ajprefs]` execution path.** The packed launchd policy has no diagnostic job, and the debug plist ships as a template. Guest execution, autojoin, and hardware behavior remain unverified.

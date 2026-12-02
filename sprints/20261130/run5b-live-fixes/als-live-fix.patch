@@ -1,0 +1,360 @@
+diff --git a/drivers/ShengHidInput/NativeHidInput.cpp b/drivers/ShengHidInput/NativeHidInput.cpp
+index 797be4a97ef87df3225809262c18c69cfc4d2b75..21f5e5ed86e5c7c94d335b73998e86a63c932ea6 100644
+--- a/drivers/ShengHidInput/NativeHidInput.cpp
++++ b/drivers/ShengHidInput/NativeHidInput.cpp
+@@ -889,6 +889,7 @@ class ElishAmbientLight final : public IOHIDEventService {
+     OSArray *usagePairs = nullptr;
+     UInt32 lastLux = 0;
+     uint64_t lastTimestamp = 0;
++    unsigned copyReportsRemaining = 4;
+     bool registered = false;
+ 
+     static IOHIDEvent *newEvent(UInt32 lux, uint64_t timestamp) {
+@@ -912,8 +913,17 @@ class ElishAmbientLight final : public IOHIDEventService {
+         IOLockLock(sampleLock);
+         const uint64_t timestamp = lastTimestamp;
+         const UInt32 lux = lastLux;
++        const bool logCopy = copyReportsRemaining != 0;
++        if (logCopy) --copyReportsRemaining;
+         IOLockUnlock(sampleLock);
+-        return timestamp ? newEvent(lux, timestamp) : nullptr;
++        IOHIDEvent *event = timestamp ? newEvent(lux, timestamp) : nullptr;
++        if (logCopy) {
++            char line[96];
++            snprintf(line, sizeof line, "[c3-sensors] HID ALS front copyEvent sample=%u returned=%u lux=%u",
++                unsigned(timestamp != 0), unsigned(event != nullptr), lux);
++            elish_ramoops_log(line);
++        }
++        return event;
+     }
+ 
+     void free() override {
+@@ -924,7 +934,7 @@ class ElishAmbientLight final : public IOHIDEventService {
+     }
+ 
+ public:
+-    bool prepare(unsigned placement) {
++    bool prepare() {
+         workLoop = IOWorkLoop::workLoop();
+         sampleLock = IOLockAlloc();
+         usagePairs = OSArray::withCapacity(1);
+@@ -939,10 +949,10 @@ public:
+         OSSafeReleaseNULL(pair);
+         return ready && setProperty("RegisterService", kOSBooleanFalse) &&
+             setProperty("Built-In", kOSBooleanTrue) &&
+-            setProperty("Product", placement == 1 ? "Elish Front Ambient Light" : "Elish Rear Ambient Light") &&
++            setProperty("Product", "Elish Front Ambient Light") &&
+             setProperty("DeviceUsagePairs", usagePairs) &&
+             setProperty("PrimaryUsagePage", kUsagePage, 32) && setProperty("PrimaryUsage", kUsage, 32) &&
+-            setProperty("Placement", placement, 32) && setProperty("Orientation", 0ULL, 32);
++            setProperty("Placement", 1ULL, 32) && setProperty("Orientation", 0ULL, 32);
+     }
+ 
+     void invalidate() {
+@@ -963,7 +973,7 @@ public:
+         if (!registered) {
+             registered = true;
+             registerService();
+-            elish_ramoops_log("[c3-sensors] HID ALS service registered");
++            elish_ramoops_log("[c3-sensors] HID ALS front service registered");
+         }
+         dispatchEvent(event, 0);
+         reinterpret_cast<OSObject *>(event)->release();
+@@ -972,38 +982,34 @@ public:
+ };
+ OSDefineMetaClassAndStructors(ElishAmbientLight, IOHIDEventService)
+ 
+-// 服务由板级启动路径持有到内核关闭。SSC 线程只更新对应位置的已启动服务。
+-static ElishAmbientLight *ambientLights[2];
++// 板级启动路径持有前置传感器服务，SSC 线程更新其照度。
++static ElishAmbientLight *frontAmbientLight;
+ 
+-extern "C" unsigned native_hid_als_start(IOService *resource) {
++extern "C" bool native_hid_als_start(IOService *resource) {
+     const OSSymbol *name = OSSymbol::withCString("IOHIDEventService");
+-    if (!name) return 0;
++    if (!name) return false;
+     const OSMetaClass *meta = OSMetaClass::getMetaClassWithName(name);
+     name->release();
+-    if (!meta || meta->getClassSize() != sizeof(IOHIDEventService)) return 0;
+-    unsigned started = 0;
+-    for (unsigned i = 0; i < 2; ++i) {
+-        auto *device = new ElishAmbientLight;
+-        if (!device) continue;
+-        if (device->init() && device->prepare(i + 1) && device->attach(resource)) {
+-            if (device->start(resource)) {
+-                __atomic_store_n(&ambientLights[i], device, __ATOMIC_RELEASE);
+-                started |= 1u << i;
+-                continue;
+-            }
+-            device->detach(resource);
++    if (!meta || meta->getClassSize() != sizeof(IOHIDEventService)) return false;
++    auto *device = new ElishAmbientLight;
++    if (!device) return false;
++    if (device->init() && device->prepare() && device->attach(resource)) {
++        if (device->start(resource)) {
++            __atomic_store_n(&frontAmbientLight, device, __ATOMIC_RELEASE);
++            return true;
+         }
+-        device->release();
++        device->detach(resource);
+     }
+-    return started;
++    device->release();
++    return false;
+ }
+ 
+-extern "C" bool native_hid_als_sample(unsigned placement, uint32_t lux, uint64_t timestamp) {
+-    auto *device = __atomic_load_n(&ambientLights[placement - 1], __ATOMIC_ACQUIRE);
++extern "C" bool native_hid_als_sample(uint32_t lux, uint64_t timestamp) {
++    auto *device = __atomic_load_n(&frontAmbientLight, __ATOMIC_ACQUIRE);
+     return device && device->publish(lux, timestamp);
+ }
+ 
+-extern "C" void native_hid_als_invalidate(unsigned placement) {
+-    auto *device = __atomic_load_n(&ambientLights[placement - 1], __ATOMIC_ACQUIRE);
++extern "C" void native_hid_als_invalidate() {
++    auto *device = __atomic_load_n(&frontAmbientLight, __ATOMIC_ACQUIRE);
+     if (device) device->invalidate();
+ }
+diff --git a/package/ElishBacklight.cpp b/package/ElishBacklight.cpp
+index 7bcbe7fd3676cfa93851e16c98fd5f892151d527..e3f57f55fc5cd71e63b308b2635f52b22ede7c57 100644
+--- a/package/ElishBacklight.cpp
++++ b/package/ElishBacklight.cpp
+@@ -25,6 +25,7 @@ constexpr uint32_t kMaxBrightness = 2047;
+ 
+ IOLock *gBrightnessLock;
+ uint32_t gCurrentBrightness = kMinBrightness;
++bool gBrightnessVerified;
+ uint8_t gBlEnable;
+ 
+ uint32_t clampBrightness(uint32_t value) {
+@@ -39,16 +40,31 @@ bool readRegister(uint8_t reg, uint8_t *value) {
+ 
+ bool writeBrightness(uint32_t value) {
+     value = clampBrightness(value);
++    // 两个寄存器分别写入。中途失败时，下次请求需要重新写入并读回。
++    gBrightnessVerified = false;
+     const uint8_t lsb = static_cast<uint8_t>(value & 0x07);
+     const uint8_t msb = static_cast<uint8_t>((value >> 3) & 0xff);
+-    if (!elish_power_i2c_write(kSe11, kKtzAddress, kRegBlLsb, &lsb, 1)) return false;
+-    if (!elish_power_i2c_write(kSe11, kKtzAddress, kRegBlMsb, &msb, 1)) return false;
++    if (!elish_power_i2c_write(kSe11, kKtzAddress, kRegBlLsb, &lsb, 1)) {
++        elish_power_log("[c3-backlight] KTZ8866 write LSB failed requested=%u", value);
++        return false;
++    }
++    if (!elish_power_i2c_write(kSe11, kKtzAddress, kRegBlMsb, &msb, 1)) {
++        elish_power_log("[c3-backlight] KTZ8866 write MSB failed requested=%u", value);
++        return false;
++    }
+ 
+     uint8_t readLsb = 0, readMsb = 0;
+-    if (!readRegister(kRegBlLsb, &readLsb) || !readRegister(kRegBlMsb, &readMsb)) return false;
++    if (!readRegister(kRegBlLsb, &readLsb) || !readRegister(kRegBlMsb, &readMsb)) {
++        elish_power_log("[c3-backlight] KTZ8866 readback failed requested=%u", value);
++        return false;
++    }
+     const uint32_t actual = (static_cast<uint32_t>(readMsb) << 3) | (readLsb & 0x07);
+-    if (actual != value) return false;
++    if (actual != value) {
++        elish_power_log("[c3-backlight] KTZ8866 readback mismatch requested=%u actual=%u", value, actual);
++        return false;
++    }
+     gCurrentBrightness = actual;
++    gBrightnessVerified = true;
+     return true;
+ }
+ }  // namespace
+@@ -79,32 +95,28 @@ class ElishBacklight : public IOService {
+         return true;
+     }
+ 
+-    void publishBrightness(uint32_t value) {
++    bool publishBrightness(uint32_t value) {
+         OSDictionary *brightness = OSDictionary::withCapacity(3);
+         OSDictionary *parameters = OSDictionary::withCapacity(1);
+         OSNumber *minimum = OSNumber::withNumber(kMinBrightness, 32);
+         OSNumber *maximum = OSNumber::withNumber(kMaxBrightness, 32);
+         OSNumber *current = OSNumber::withNumber(value, 32);
+-        if (brightness && parameters && minimum && maximum && current) {
+-            brightness->setObject("min", minimum);
+-            brightness->setObject("max", maximum);
+-            brightness->setObject("value", current);
+-            parameters->setObject("brightness", brightness);
++        const bool published = brightness && parameters && minimum && maximum && current &&
++            brightness->setObject("min", minimum) && brightness->setObject("max", maximum) &&
++            brightness->setObject("value", current) && parameters->setObject("brightness", brightness) &&
+             setProperty("IODisplayParameters", parameters);
+-        }
+         OSSafeReleaseNULL(minimum);
+         OSSafeReleaseNULL(maximum);
+         OSSafeReleaseNULL(current);
+         OSSafeReleaseNULL(brightness);
+         OSSafeReleaseNULL(parameters);
++        return published;
+     }
+ 
+ public:
+     bool startService() {
+-        if (!presentAsAppleARMBacklight()) return false;
+-        setProperty("NativeSandboxGrantProcess", "backboardd");
+-        setProperty("backlight-control", true);
+-        publishBrightness(gCurrentBrightness);
++        if (!setProperty("NativeSandboxGrantProcess", "backboardd") || !setProperty("backlight-control", true) ||
++            !publishBrightness(gCurrentBrightness) || !presentAsAppleARMBacklight()) return false;
+         registerService();
+         elish_power_log("[c3-backlight] AppleARMBacklight published bus=SE11 addr=0x11 level=%u en=0x%02x",
+               gCurrentBrightness, gBlEnable);
+@@ -130,20 +142,37 @@ public:
+ 
+     IOReturn setProperties(OSObject *properties) override {
+         OSDictionary *dictionary = OSDynamicCast(OSDictionary, properties);
+-        if (!dictionary) return kIOReturnBadArgument;
+-        OSNumber *brightness = OSDynamicCast(OSNumber, dictionary->getObject("brightness"));
+-        if (!brightness) return kIOReturnSuccess;
++        if (!dictionary) {
++            elish_power_log("[c3-backlight] setProperties expected a dictionary");
++            return kIOReturnBadArgument;
++        }
++        OSObject *value = dictionary->getObject("brightness");
++        OSNumber *brightness = OSDynamicCast(OSNumber, value);
++        if (!brightness) {
++            elish_power_log("[c3-backlight] setProperties brightness=%s backlight-level=%u FadePeriod=%u",
++                value ? "invalid" : "missing", unsigned(dictionary->getObject("backlight-level") != nullptr),
++                unsigned(dictionary->getObject("FadePeriod") != nullptr));
++            return value ? kIOReturnBadArgument : IOService::setProperties(properties);
++        }
+ 
+         const uint32_t rawRequest = brightness->unsigned32BitValue();
+         const uint32_t requested = (rawRequest & 0x80000000u) ? kMinBrightness : clampBrightness(rawRequest);
+         IOLockLock(gBrightnessLock);
+-        const bool written = requested == gCurrentBrightness || writeBrightness(requested);
++        const bool cached = gBrightnessVerified && requested == gCurrentBrightness;
++        if (!cached && (requested <= 8 || gCurrentBrightness <= 8))
++            elish_power_log("[c3-backlight] setProperties raw=%u requested=%u previous=%u",
++                            rawRequest, requested, gCurrentBrightness);
++        const bool verified = cached || writeBrightness(requested);
+         const unsigned current = gCurrentBrightness;
+-        if (written) publishBrightness(current);
++        const bool published = verified && publishBrightness(current);
+         IOLockUnlock(gBrightnessLock);
+-        if (!written) return kIOReturnIOError;
++        if (!verified) return kIOReturnIOError;
++        if (!published) {
++            elish_power_log("[c3-backlight] brightness=%u verified, IODisplayParameters update failed", current);
++            return kIOReturnNoResources;
++        }
+ 
+-        elish_power_log("[c3-backlight] brightness=%u verified", current);
++        elish_power_log("[c3-backlight] brightness=%u %s", current, cached ? "unchanged" : "verified");
+         return kIOReturnSuccess;
+     }
+ };
+@@ -165,6 +194,7 @@ void elishBacklightThread(void *, wait_result_t) {
+     gBlEnable = enable;
+     const uint32_t bootBrightness = (static_cast<uint32_t>(msb) << 3) | (lsb & 0x07);
+     gCurrentBrightness = bootBrightness < kMinBrightness ? kMinBrightness : bootBrightness;
++    gBrightnessVerified = bootBrightness >= kMinBrightness;
+     elish_power_log("[c3-backlight] KTZ8866 id=0x%02x cfg1=0x%02x lsb=0x%02x msb=0x%02x en=0x%02x boot=%u",
+           deviceId, config1, lsb, msb, enable, bootBrightness);
+ 
+diff --git a/package/HidInputProbe.cpp b/package/HidInputProbe.cpp
+index 282f5a8a7dfb4bf45fc86d14333425039720ecce..956d368a0a511044d9ccac4b6077c4737898880f 100644
+--- a/package/HidInputProbe.cpp
++++ b/package/HidInputProbe.cpp
+@@ -33,7 +33,7 @@ extern "C" IOService *native_hid_touch_allocate(void);
+ extern "C" IOService *native_hid_accel_allocate(void);
+ extern "C" IOService *native_hid_orient_allocate(void);
+ extern "C" IOService *native_hid_gyro_allocate(void);
+-extern "C" unsigned native_hid_als_start(IOService *);
++extern "C" bool native_hid_als_start(IOService *);
+ extern "C" IOService *native_hid_pen_allocate(void);
+ extern "C" kern_return_t OSKextLoadKextWithIdentifier(const char *);
+ extern "C" void elish_ramoops_log(const char *);
+@@ -153,9 +153,9 @@ extern "C" int native_hid_input_probe(void) {
+   unsigned sensors = 0;
+   PE_parse_boot_argn("t970-sensors", &sensors, sizeof sensors);
+   if ((sensors & 0xf) >= 4) {
+-    const unsigned als = native_hid_als_start(resource);
++    const bool started = native_hid_als_start(resource);
+     char line[80];
+-    snprintf(line, sizeof line, "[c3-sensors] HID ALS providers started front=%u rear=%u", als & 1, (als >> 1) & 1);
++    snprintf(line, sizeof line, "[c3-sensors] HID ALS front provider started=%u", unsigned(started));
+     elish_ramoops_log(line);
+   }
+   if (sensors & 0x10) {
+diff --git a/package/T970Sensors.cpp b/package/T970Sensors.cpp
+index d85f0b8c1ecb53af72eaa53af5c32273e598aaba..0046ee5718adbee536e4ae135a415ddfee3cdbe5 100644
+--- a/package/T970Sensors.cpp
++++ b/package/T970Sensors.cpp
+@@ -346,19 +346,18 @@ enum class AlsState {NoSuid, RequestAttributes, AwaitAttributes, Configure, Stre
+ struct AlsProbe {
+     const char *type;
+     uint32_t port;
+-    unsigned placement;
+     T970Suid suid = {};
+     AlsState state = AlsState::NoSuid;
+     uint32_t config = 0, rateBits = 0, samples = 0, lux = 0;
+     uint64_t timestamp = 0;
+ };
+ AlsProbe gAls[] = {
+-    {"ambient_light", kPortAlsFront, 1},
+-    {"ambient_light_back", kPortAlsBack, 2},
+-    {"cct_front", kPortCctFront, 0},
++    {"ambient_light", kPortAlsFront},
++    {"ambient_light_back", kPortAlsBack},
++    {"cct_front", kPortCctFront},
+ };
+-extern "C" bool native_hid_als_sample(unsigned placement, uint32_t lux, uint64_t timestamp);
+-extern "C" void native_hid_als_invalidate(unsigned placement);
++extern "C" bool native_hid_als_sample(uint32_t lux, uint64_t timestamp);
++extern "C" void native_hid_als_invalidate();
+ uint32_t gHz = 25;
+ uint32_t gAxes;
+ 
+@@ -430,7 +429,7 @@ bool sameSuid(T970Suid left, T970Suid right) {
+ }
+ 
+ void resetAls(AlsProbe &probe) {
+-    if (probe.placement) native_hid_als_invalidate(probe.placement);
++    if (probe.port == kPortAlsFront) native_hid_als_invalidate();
+     probe.suid = {};
+     probe.state = AlsState::NoSuid;
+     probe.samples = 0;
+@@ -466,13 +465,17 @@ void handleAlsAttributes(AlsProbe &probe, const uint8_t *payload, size_t length)
+     usbLog("SSC ALS %s NAME=%s VENDOR=%s TYPE=%s stream=%d rate_mHz=%d", probe.type,
+            attributes.text[T970_SNS_ATTR_NAME], attributes.text[T970_SNS_ATTR_VENDOR],
+            attributes.text[T970_SNS_ATTR_TYPE], attributes.stream_type, t970_f32_scale(attributes.rate_bits, 1000));
+-    if (!probe.placement) {
++    if (probe.port == kPortCctFront) {
+         probe.state = AlsState::IdentityOnly;
+         return;
+     }
+     if (strcmp(probe.type, attributes.text[T970_SNS_ATTR_TYPE]) ||
+         (attributes.stream_type != T970_SNS_ON_CHANGE &&
+          (attributes.stream_type != T970_SNS_STREAMING || !attributes.rate_bits))) return;
++    if (probe.port == kPortAlsFront && strcmp(attributes.text[T970_SNS_ATTR_NAME], "tcs3701")) {
++        probe.state = AlsState::IdentityOnly;
++        return;
++    }
+     probe.config = attributes.stream_type == T970_SNS_ON_CHANGE ?
+         T970_SNS_STD_ON_CHANGE_CONFIG : T970_SNS_STD_SENSOR_CONFIG;
+     probe.rateBits = attributes.rate_bits;
+@@ -496,7 +499,7 @@ void serviceAls() {
+                 usbLog("SSC ALS %s config %u sent", probe.type, probe.config);
+             }
+         }
+-        if (probe.timestamp && native_hid_als_sample(probe.placement, probe.lux, probe.timestamp)) {
++        if (probe.timestamp && native_hid_als_sample(probe.lux, probe.timestamp)) {
+             probe.timestamp = 0;
+         }
+     }
+@@ -513,7 +516,7 @@ void onAlsEvent(AlsProbe &probe, T970Suid suid, uint32_t msgId, const uint8_t *p
+         if (t970_sns_sensor_event(payload, length, &data, 1, &status) != 1 ||
+             status < 1 || status > 3 || data >= 0x7f800000u) return;
+         probe.lux = (uint32_t)t970_f32_scale(data, 1);
+-        probe.timestamp = mach_absolute_time();
++        if (probe.port == kPortAlsFront) probe.timestamp = mach_absolute_time();
+         if (++probe.samples <= 4) {
+             usbLog("SSC ALS %s #%u lux=%u status=%d", probe.type, probe.samples, probe.lux, status);
+         }

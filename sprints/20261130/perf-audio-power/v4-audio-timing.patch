@@ -1,0 +1,300 @@
+--- a/kits/elish/T970Audio.cpp
++++ b/kits/elish/T970Audio.cpp
+@@ -567,8 +567,12 @@
+ ShengAdspChannel *gChannel;
+ IOLock *gLock;
+ IOSimpleLock *gRingLock;
+-struct {uint32_t length; uint8_t data[kMessage];} gRing[kRing];
++struct TimingReceive {uint64_t at; uint32_t depth;};
++struct {uint32_t length; uint8_t data[kMessage]; TimingReceive timing;} gRing[kRing];
+ uint32_t gHead, gCount;
++// 音频线程负责开关，接收线程在已有的队列锁内读取。
++bool gTimingActive;
++uint32_t gTimingRxDrops;
+ volatile uint32_t gUp;
+ void dspState(void *, int up) {
+     __atomic_store_n(&gUp, up ? 1u : 0u, __ATOMIC_RELEASE);
+@@ -582,11 +586,14 @@
+         memcpy(slot.data, data, slot.length);
+         if (length >= 4 && length > kMessage) {slot.data[2] = uint8_t(kMessage); slot.data[3] = 0;}   // clipped: the size says so
+         gCount++;
++        if (gTimingActive) slot.timing = {mach_absolute_time(), gCount};
++    } else if (gTimingActive) {
++        gTimingRxDrops++;
+     }
+     IOSimpleLockUnlock(gRingLock);
+     IOLockWakeup(gLock, &gCount, false);
+ }
+-bool nextAnswer(AprAnswer &a, int &kind, uint64_t endMs) {
++bool nextAnswer(AprAnswer &a, int &kind, uint64_t endMs, TimingReceive *timing = nullptr) {
+     for (;;) {
+         uint8_t data[kMessage];
+         uint32_t length = 0;
+@@ -595,6 +602,7 @@
+             auto &slot = gRing[gHead];
+             length = slot.length;
+             memcpy(data, slot.data, length);
++            if (timing) *timing = slot.timing;
+             gHead = (gHead + 1) % kRing;
+             gCount--;
+         }
+@@ -876,6 +884,156 @@
+ uint32_t gStreamInFlight;
+ int64_t gBaseLead;
+ AmpCfg gCfg;
++
++// 每次启动最多保留四轮播放记录，停止播放后才写入日志。
++constexpr unsigned kTimingRuns = 4, kTimingWindows = 24, kTimingAmpEvents = 48;
++struct TimingWindow {
++    uint64_t rxWaitMax, rxGapMax, dmaGapMax, prepareMax, sendMax;
++    int64_t aheadMin;
++    uint32_t done, doneErrors, rxDepthMax, sent, sendFailures, aheadSamples;
++};
++struct TimingAmpEvent {
++    uint64_t began, ended, dmaBefore, dmaAfter, rxWaitMax;
++    uint32_t seq, code, ampMask, ok, inFlight, done, i2cErrors, doneDuring;
++    int32_t mdb;
++};
++struct PlaybackTiming {
++    uint64_t began, ended, lastRx, lastDma;
++    uint32_t windowCount, ampCount, ampWithNextDma, ampRxCursor, ampOmitted;
++    uint32_t lateBefore, holesBefore, resyncBefore;
++    uint32_t pcmLate, pcmHoles, resync, leadFrames;
++    TimingWindow windows[kTimingWindows];
++    TimingAmpEvent amps[kTimingAmpEvents];
++};
++PlaybackTiming gTiming;
++unsigned gTimingRuns;
++bool gTimingEnabled;
++
++TimingWindow &timingWindow(uint64_t at) {
++    const uint64_t second = (at - gTiming.began) / kHostClockHz;
++    const unsigned index = second < kTimingWindows ? (unsigned)second : kTimingWindows - 1;
++    if (index >= gTiming.windowCount) gTiming.windowCount = index + 1;
++    return gTiming.windows[index];
++}
++void beginTiming() {
++    if (!gTimingEnabled || gTimingRuns >= kTimingRuns) return;
++    memset(&gTiming, 0, sizeof gTiming);
++    gTimingRuns++;
++    gTiming.lateBefore = gCtl->out_late;
++    gTiming.holesBefore = gCtl->out_holes;
++    gTiming.resyncBefore = t970_audio_stream[9];
++    IOSimpleLockLock(gRingLock);
++    gTiming.began = mach_absolute_time();
++    gTimingRxDrops = 0;
++    gTimingActive = true;
++    IOSimpleLockUnlock(gRingLock);
++}
++void endTiming(uint64_t now) {
++    IOSimpleLockLock(gRingLock);
++    gTiming.ended = now;
++    gTimingActive = false;
++    IOSimpleLockUnlock(gRingLock);
++    gTiming.pcmLate = gCtl->out_late - gTiming.lateBefore;
++    gTiming.pcmHoles = gCtl->out_holes - gTiming.holesBefore;
++    gTiming.resync = t970_audio_stream[9] - gTiming.resyncBefore;
++    gTiming.leadFrames = gCtl->lead_frames;
++}
++bool timingOpen(uint64_t now) {
++    if (now - gTiming.began < kTimingWindows * kHostClockHz) return true;
++    endTiming(now);
++    return false;
++}
++void recordTimingDone(const TimingReceive &receive, const AprAnswer &answer) {
++    const uint64_t now = mach_absolute_time();
++    if (!timingOpen(now)) return;
++    auto &window = timingWindow(now);
++    window.done++;
++    window.doneErrors += answer.status != 0;
++    if (receive.at < gTiming.began) return;
++    if (receive.depth > window.rxDepthMax) window.rxDepthMax = receive.depth;
++    const uint64_t wait = now - receive.at;
++    if (wait > window.rxWaitMax) window.rxWaitMax = wait;
++    while (gTiming.ampRxCursor < gTiming.ampCount) {
++        auto &amp = gTiming.amps[gTiming.ampRxCursor];
++        if (receive.at < amp.began) break;
++        if (receive.at <= amp.ended) {
++            amp.doneDuring++;
++            if (wait > amp.rxWaitMax) amp.rxWaitMax = wait;
++            break;
++        }
++        gTiming.ampRxCursor++;
++    }
++    if (gTiming.lastRx) {
++        const uint64_t gap = receive.at - gTiming.lastRx;
++        if (gap > window.rxGapMax) window.rxGapMax = gap;
++    }
++    gTiming.lastRx = receive.at;
++}
++void recordTimingDma(uint64_t began, uint64_t sending, uint64_t period, uint64_t written, bool sent) {
++    const uint64_t now = mach_absolute_time();
++    if (!timingOpen(now)) return;
++    auto &window = timingWindow(now);
++    if (sending - began > window.prepareMax) window.prepareMax = sending - began;
++    if (now - sending > window.sendMax) window.sendMax = now - sending;
++    if (!sent) {window.sendFailures++; return;}
++    window.sent++;
++    if (gTiming.lastDma && now - gTiming.lastDma > window.dmaGapMax) window.dmaGapMax = now - gTiming.lastDma;
++    gTiming.lastDma = now;
++    while (gTiming.ampWithNextDma < gTiming.ampCount) gTiming.amps[gTiming.ampWithNextDma++].dmaAfter = now;
++    if (written > gFirst * kOutFrames) {
++        const int64_t ahead = (int64_t)written - (int64_t)((period + 1) * kOutFrames);
++        if (!window.aheadSamples || ahead < window.aheadMin) window.aheadMin = ahead;
++        window.aheadSamples++;
++    }
++}
++TimingAmpEvent *beginTimingAmp(uint32_t seq, int32_t mdb, uint32_t code) {
++    if (!gTimingActive || !timingOpen(mach_absolute_time())) return nullptr;
++    if (gTiming.ampCount == kTimingAmpEvents) {gTiming.ampOmitted++; return nullptr;}
++    auto &event = gTiming.amps[gTiming.ampCount++];
++    event.dmaBefore = gTiming.lastDma;
++    event.seq = seq;
++    event.mdb = mdb;
++    event.code = code;
++    event.ampMask = gAmpsFound;
++    event.inFlight = gStreamInFlight;
++    event.done = (uint32_t)(gDoneP - gFirst);
++    event.i2cErrors = t970_audio_i2c[2];
++    event.began = mach_absolute_time();
++    return &event;
++}
++void endTimingAmp(TimingAmpEvent *event, uint32_t ok = 0) {
++    if (!event) return;
++    event->ended = mach_absolute_time();
++    event->ok = ok;
++    event->i2cErrors = t970_audio_i2c[2] - event->i2cErrors;
++}
++uint64_t timingUs(uint64_t ticks) {return ticks * 1000000 / kHostClockHz;}
++int64_t timingOffset(uint64_t at) {return at ? (int64_t)timingUs(at - gTiming.began) : -1;}
++void dumpTiming() {
++    char line[320];
++    snprintf(line, sizeof(line),
++        "[t970-timing] run=%u duration_us=%llu windows=%u amp_events=%u amp_omitted=%u apr_drops=%u pcm_late=%u pcm_holes=%u resync=%u lead_frames=%u",
++        gTimingRuns, timingUs(gTiming.ended - gTiming.began), gTiming.windowCount, gTiming.ampCount, gTiming.ampOmitted,
++        gTimingRxDrops, gTiming.pcmLate, gTiming.pcmHoles, gTiming.resync, gTiming.leadFrames);
++    elish_ramoops_log(line);
++    for (unsigned i = 0; i < gTiming.windowCount; ++i) {
++        const auto &w = gTiming.windows[i];
++        snprintf(line, sizeof(line),
++            "[t970-timing] run=%u second=%u done=%u done_errors=%u rx_depth=%u rx_wait_max_us=%llu rx_gap_max_us=%llu sent=%u send_failures=%u dma_gap_max_us=%llu prepare_max_us=%llu send_max_us=%llu ahead_min_frames=%lld ahead_samples=%u",
++            gTimingRuns, i, w.done, w.doneErrors, w.rxDepthMax, timingUs(w.rxWaitMax), timingUs(w.rxGapMax), w.sent,
++            w.sendFailures, timingUs(w.dmaGapMax), timingUs(w.prepareMax), timingUs(w.sendMax), w.aheadMin, w.aheadSamples);
++        elish_ramoops_log(line);
++    }
++    for (unsigned i = 0; i < gTiming.ampCount; ++i) {
++        const auto &a = gTiming.amps[i];
++        snprintf(line, sizeof(line),
++            "[t970-timing] run=%u amp_event=%u op=%s begin_us=%lld duration_us=%llu dma_before_us=%lld dma_after_us=%lld inflight=%u done=%u done_during=%u rx_wait_max_us=%llu seq=%u mdb=%d code=0x%x amp_mask=0x%x ok=%u i2c_errors=%u",
++            gTimingRuns, i, a.seq ? "volume" : "status", timingOffset(a.began), timingUs(a.ended - a.began),
++            timingOffset(a.dmaBefore), timingOffset(a.dmaAfter), a.inFlight, a.done, a.doneDuring, timingUs(a.rxWaitMax),
++            a.seq, a.mdb, a.code, a.ampMask, a.ok, a.i2cErrors);
++        elish_ramoops_log(line);
++    }
++}
+ 
+ bool setupShared() {
+     mach_timebase_info_data_t tb;
+@@ -1056,6 +1214,8 @@
+     gCapture = c;
+ }
+ bool submit(uint64_t n) {
++    const uint64_t began = gTimingActive ? mach_absolute_time() : 0;
++    const uint64_t written = gTimingActive ? gCtl->out_written : 0;
+     findCapture();
+     uint8_t p[APR_MAX_PACKET];
+     const uint32_t slot = (uint32_t)(n % kOutSlots);
+@@ -1151,7 +1311,10 @@
+         if (ahead > t970_audio_timing[1]) t970_audio_timing[1] = (int32_t)(ahead > 0x7fffffff ? 0x7fffffff : ahead);
+         if (ahead < 0) t970_audio_timing[2] = t970_audio_timing[2] + 1;
+     }
+-    if (!send(p, apr_asm_write(p, kSession, (uint32_t)n, gDsp + slot * kOutBytes, gHandle, kOutBytes, (uint32_t)n))) return false;
++    const uint64_t sending = gTimingActive ? mach_absolute_time() : 0;
++    const bool sent = send(p, apr_asm_write(p, kSession, (uint32_t)n, gDsp + slot * kOutBytes, gHandle, kOutBytes, (uint32_t)n));
++    if (gTimingActive) recordTimingDma(began, sending, n, written, sent);
++    if (!sent) return false;
+     t970_audio_stream[3] = t970_audio_stream[3] + 1;
+     gCtl->out_taken = (n + 1) * kOutFrames;   // the plug-in counts writes that start before this (t970_audio_timing[3])
+     gStreamInFlight++;
+@@ -1163,7 +1326,11 @@
+     if (gStreamInFlight) gStreamInFlight--;
+     gDoneP++;
+     gCtl->out_frames = (gDoneP - gFirst) * kOutFrames;
+-    if (gRunning && gDoneP - gFirst == 100) readAmpStatus();   // 1 s into the run, while it plays
++    if (gRunning && gDoneP - gFirst == 100) {   // 1 s into the run, while it plays
++        auto *timing = beginTimingAmp(0, 0, 0);
++        readAmpStatus();
++        endTimingAmp(timing);
++    }
+     if (gRunning && gDoneP - gFirst == 200) __atomic_or_fetch(&gCtl->test_flags, 1u << 8, __ATOMIC_ACQ_REL);   // steady (capture)
+     if (gRunning) {
+         syncPlayback();
+@@ -1200,6 +1367,7 @@
+     gCtl->out_frames = 0;
+     gStreamInFlight = 0;
+     gRunning = true;
++    beginTiming();
+     gAbSeg = 0xff;   // the A/B cycle sets its segment again (and announces it) on each run
+     while (gStreamInFlight < kStreamInFlight && submit(gNext)) gNext++;
+     __atomic_or_fetch(&gCtl->state, T970AudioOutputRunning, __ATOMIC_ACQ_REL);
+@@ -1208,6 +1376,7 @@
+ }
+ void stopOutput() {
+     if (!gRunning) return;
++    if (gTimingActive) endTiming(mach_absolute_time());
+     gRunning = false;
+     readAmpStatus();
+     closeSession(gCfg);
+@@ -1218,6 +1387,10 @@
+     __atomic_and_fetch(&gCtl->state, ~T970AudioOutputRunning, __ATOMIC_ACQ_REL);
+     __atomic_and_fetch(&gCtl->test_flags, ~(1u << 8), __ATOMIC_ACQ_REL);
+     t970_audio_stream[1] = t970_audio_stream[1] + 1;
++    if (gTiming.ended) {
++        dumpTiming();
++        gTiming.ended = 0;
++    }
+ }
+ // The output volume: the plug-in's setting (milli-dB) as the amplifiers' AMP_VOL_PCM, 11-bit two's complement in 0.125 dB steps
+ // (+12..-102 dB, 0x400 mutes), applied with their 0.5 ms soft ramp; the samples stay at full 16-bit resolution (int15n: scaling them
+@@ -1241,9 +1414,11 @@
+     const int32_t mdb = gCtl->out_volume_mdb;
+     const uint32_t code = volumeCode(mdb <= T970_AUDIO_MUTE_MDB ? mdb : mdb + gVolTrim);
+     if (code == gVolCode) return;
++    auto *timing = beginTimingAmp(seq, mdb, code);
+     unsigned ok = 0;
+     for (unsigned i = 0; i < 8; ++i) if (gAmpsFound & (1u << i))
+         ok += ampUpdate(uint8_t(0x40 + i), AMP_DIG_VOL, 0x7ffu << 3, ((gAmpMute >> i) & 1 ? 0x400u : code) << 3) ? 1 : 0;
++    endTimingAmp(timing, ok);
+     gVolCode = code;
+     t970_audio_vol[7] = (int32_t)(code | ok << 12 | (seq & 0xffff) << 16);
+ }
+@@ -1355,6 +1530,9 @@
+ void serveDevice(const AmpCfg &cfg) {
+     gCfg = cfg;
+     if (!setupShared()) {fail(20, -12); return;}
++    unsigned timing = 0;
++    gTimingEnabled = cfg.mode == 32 && PE_parse_boot_argn("t970-audio-timing", &timing, sizeof timing) && timing == 1;
++    if (gTimingEnabled) elish_ramoops_log("[t970-timing] enabled=1 period_frames=480 rate_hz=48000");
+     gServing = true;
+     __atomic_store_n(&gPublished, 1u, __ATOMIC_RELEASE);
+     if (!publishService()) {__atomic_store_n(&gPublished, 0u, __ATOMIC_RELEASE); fail(20, -7); return;}
+@@ -1387,12 +1565,16 @@
+         else if (gRunning && nowMs() - gStopAsked >= kKeepMs) {gStopAsked = 0; stopOutput();}
+         AprAnswer a;
+         int kind = 0;
+-        if (nextAnswer(a, kind, nowMs() + (gRunning ? 100 : 1000))) {
+-            if (kind == AprWriteDone) streamDone(a);
+-            else t970_audio_stats[15] = t970_audio_stats[15] + 1;
++        TimingReceive receive;
++        if (nextAnswer(a, kind, nowMs() + (gRunning ? 100 : 1000), gTimingActive ? &receive : nullptr)) {
++            if (kind == AprWriteDone) {
++                if (gTimingActive) recordTimingDone(receive, a);
++                streamDone(a);
++            } else t970_audio_stats[15] = t970_audio_stats[15] + 1;
+         }
+         applyVolume();
+         abStep();
++        if (gTimingActive) timingOpen(mach_absolute_time());
+         if (nowMs() - noted >= 1000) {noted = nowMs(); noteHal();}
+     }
+ }

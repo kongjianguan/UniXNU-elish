@@ -1,0 +1,26 @@
+PASS (0 BLOCKs)
+
+**Recomputed SHA-256**
+
+| Artifact | SHA-256 |
+|---|---|
+| Run 11g candidate image | `2891d5de2f50dd0fa5189f99ef76320fba486c84097fd3f8d110b2c07de8a36a` |
+| Run 5b baseline image | `349ed5cbef253fde39a22b881666fac9d495bded31a49a540f3311923f376cfd` |
+| Run 11g candidate kernel | `fa1709d4caed2232839b783064d914f07df72c532fd5376e20ffd3a526609b5d` |
+| Run 11g release recipe | `dbbca147dd201ae95548d13856c1f3b6a279dc1ca1da2682488a712c7cc2f154` |
+
+**Source and linked kernel**
+
+- The Run 6j compile-source delta is confined to the seven specified Venus files. The Run 11f delta is confined to `ElishVenusSession.cpp`. It removes the type-8 allocation and registration and corrects the COMV calculation to `64u` for FE and `16u` for SE. The Run 6j image and kernel hashes match the supplied references. Evidence: `source.sha256`, `run6j/source.sha256`, `run6j-to-run11g.diff`, `run11f-to-run11g.diff`.
+- The candidate preserves the 48-bit metadata allocation, GIC readback check `(readback & 0xff06) != 0xa000`, CBAR7 restore mask `~0x0001f300u`, VideoCC handling at `0xe58` and `0xeec` and restore at `0xd34`, PAS remote-state ordering, and the 1,000-iteration `CTRL_INIT` poll. The DMA path uses `widths[oas]`, validates session segments against that width, maps 32 MiB at `0x25c00000` with 24 table pages, and releases the session buffer. Evidence: `ElishVenusPlatform.cpp:596`, `ElishVenusDma.cpp:159`, `:301`, `:329`, and linked instructions `0xfffffff00c0d695c` and `0xfffffff00c0d7d08`.
+- The 240-macroblock fixture selects work mode 1. The selector switches to mode 2 above 3,600 macroblocks. Route 4, the split-output settings, and Output2 plane constraints are present. Provisioning uses 43 page-aligned slots with 64-byte `0xa5` guards, consuming **13,742,912 bytes**. The linked path sends `kCountActual` for types 1–3, `kSizeMinimum` for types 2–3, and `SET_BUFFERS` only for types 5–7, which it later unbinds. `kInitDone` leads directly to `kLoad` after configuration and provisioning. The fixture uses the specified four 256 KiB input slots. Linux’s general uncapped input formula yields 7,077,888 bytes per slot. Evidence: `ElishVenusSession.cpp:218`, `:253`, `:275`, `:457`, `:646`, `evidence/hfi_plat_bufs_v6.c:1117`, and linked provisioning at `0xfffffff00c0db164`.
+- Sequence-change handling accepts a sufficient event with zero properties. An insufficient event requires frame size and verified DPB capacity before `kContinue`. The candidate retains the 15-second cycle timeout, 3-second input and drain limits, bounded debug-ring reads and message lengths, INTID 206 unmasking and masking around the three cycles, the locked host IRQ counter with a 4,096-interrupt budget, and fixture release before teardown. Evidence: `ElishVenusSession.cpp:421`, `:471`, `ElishVenusProto.cpp:186`, and `ElishVenusPlatform.cpp:198`, `:464`, `:511`, `:554`, `:747`.
+- All archive members match their standalone objects. Session was rebuilt with `-Wall -Wextra -Werror`. Platform, Proto, and DMA match the Run 11f objects and compiler records. Firmware and Power are byte-identical to Run 6j. The link and prelink arguments differ only in the expected archive and kernel paths. The records show zero build diagnostics, and direct inspection of the packed kernel found zero DIT instructions and zero undefined symbols. The supplied `linked-venus.asm` reproduced exactly. Evidence: `commands/`, `objects/`, `evidence/run11f-objects.sha256`, `kernel-build.log`.
+
+**Packed image and provenance**
+
+- The FAT comparison against Run 6j shows exactly three changed files: the kernel, GPU addon, and `unixnu.toml`. The packed config and `board.toml` both select `elish-venus-probe=2`. The boot call at `0xfffffff00bd8e074` reaches the linked probe. The addon adds only `firmware/venus/venus.avc-test`, mode `0o444`, 29,480 bytes, SHA-256 `411adeab91fe87d6877971562d3fec2cb85377d49ac5858cc4dd2ad497ebfed0`. A local software decode matched all 24 fixture frame hashes. Evidence: `images/fat-inventory.json`, `images/unixnu.toml:13`, `board.toml:193`, `images/kernel.macho.gpuaddon`.
+- The packed evidence preserves the watchdog, 111 non-DarwinBoot FD modules, the Venus ADT reservation, 44 SLPI and 13 Venus firmware files, the signed Metal bundle, trustcache, Data seed, and launchd policy. Both J120 `com.apple.WebKit.GPU` entries retain 512 MiB active soft and inactive hard limits. All 11 packed donor fixups match Run 5b, `board.toml`, and `donor-fixup-bytes.json` in order, offset, original bytes, and replacement bytes. Evidence: `images/transport-receipt.json`, `images/kernel.macho.adt`, `board.toml:195`, `donor-fixup-bytes.json`.
+- The receipts reconcile with the image, kernel, and recipe hashes. Stage 1 records 557 passing checks. All five changed fingerprints reproduced as relocations against Run 6j. The patch order, boot-argument checks, launchd jobs, and overlay paths showed zero dropped patches, dead flags, launchd no-ops, or shadowed plugins in this delta. Evidence: `images/build-receipt.json`, `images/pack-receipt.json`, `images/preflight/report.json`, `stage1.log:25`, `images/fingerprint-relocations.json`.
+
+The exact firmware command behind Run 11f’s `0x1010` remains inferred from the historical log and source delta. Live Venus decode on Run 11g remains unverified in this offline audit.

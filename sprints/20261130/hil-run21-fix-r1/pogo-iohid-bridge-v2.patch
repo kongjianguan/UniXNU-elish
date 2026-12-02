@@ -1,0 +1,2563 @@
+diff --git a/drivers/QcomDwc3Host/ElishHidParser.cpp b/drivers/QcomDwc3Host/ElishHidParser.cpp
+new file mode 100644
+index 0000000..a2c22ef
+--- /dev/null
++++ b/drivers/QcomDwc3Host/ElishHidParser.cpp
+@@ -0,0 +1,1354 @@
++#include "ElishHidParser.h"
++
++namespace ElishHid {
++namespace {
++
++struct GlobalState {
++    uint16_t usagePage;
++    int32_t logicalMin;
++    int32_t logicalMax;
++    uint32_t reportSize;
++    uint32_t reportCount;
++    uint8_t reportId;
++};
++
++struct UsageItem {
++    uint16_t page;
++    uint16_t id;
++};
++
++struct LocalState {
++    UsageItem usages[kMaxLocalUsages];
++    uint8_t usageCount;
++    uint16_t usageMinPage;
++    uint16_t usageMaxPage;
++    uint16_t usageMin;
++    uint16_t usageMax;
++    bool hasUsageMin;
++    bool hasUsageMax;
++    uint8_t delimiterDepth;
++};
++
++struct CollectionFrame {
++    uint8_t type;
++    uint16_t usagePage;
++    uint16_t usage;
++};
++
++struct AggregateSnapshot {
++    uint8_t modifiers;
++    uint8_t keys[kMaxKeys];
++    uint8_t keyCount;
++    uint8_t buttons;
++    uint16_t consumers;
++};
++
++uint32_t itemDataBytes(uint8_t bSize) {
++    switch (bSize) {
++        case 0:
++            return 0;
++        case 1:
++            return 1;
++        case 2:
++            return 2;
++        default:
++            return 4;
++    }
++}
++
++uint32_t readLe(const uint8_t *p, uint32_t bytes) {
++    uint32_t value = 0;
++    for (uint32_t i = 0; i < bytes; ++i) {
++        value |= static_cast<uint32_t>(p[i]) << (8u * i);
++    }
++    return value;
++}
++
++int32_t signExtend(uint32_t raw, uint32_t bytes) {
++    switch (bytes) {
++        case 1:
++            return static_cast<int32_t>(static_cast<int8_t>(static_cast<uint8_t>(raw)));
++        case 2:
++            return static_cast<int32_t>(static_cast<int16_t>(static_cast<uint16_t>(raw)));
++        case 4:
++            return static_cast<int32_t>(raw);
++        default:
++            return 0;
++    }
++}
++
++int32_t signedValue(uint32_t raw, uint8_t width, bool isSigned) {
++    if (!isSigned || width == 0) {
++        return static_cast<int32_t>(raw);
++    }
++    if (width >= 32) {
++        return static_cast<int32_t>(raw);
++    }
++    const uint32_t signBit = 1u << (width - 1u);
++    if ((raw & signBit) == 0) {
++        return static_cast<int32_t>(raw);
++    }
++    const uint32_t mask = (1u << width) - 1u;
++    return static_cast<int32_t>(raw | ~mask);
++}
++
++uint16_t usagePageFromItem(uint32_t raw, uint32_t bytes, uint16_t currentPage) {
++    if (bytes == 4) {
++        return static_cast<uint16_t>(raw >> 16);
++    }
++    return currentPage;
++}
++
++uint16_t usageIdFromItem(uint32_t raw) {
++    return static_cast<uint16_t>(raw & 0xFFFFu);
++}
++
++void clearLocal(LocalState &loc) {
++    loc.usageCount = 0;
++    loc.hasUsageMin = false;
++    loc.hasUsageMax = false;
++    loc.delimiterDepth = 0;
++}
++
++bool usageInRange(const HidField &field, uint16_t usage) {
++    return usage >= field.usageFirst && usage <= field.usageLast;
++}
++
++bool rangeOverlaps(const HidField &field, uint16_t lo, uint16_t hi) {
++    if (field.usageLast < lo) {
++        return false;
++    }
++    return field.usageFirst <= hi;
++}
++
++int consumerSlot(uint16_t usage) {
++    switch (usage) {
++        case 0x00E9:
++            return 0;
++        case 0x00EA:
++            return 1;
++        case 0x00E2:
++            return 2;
++        case 0x00CD:
++            return 3;
++        case 0x00B5:
++            return 4;
++        case 0x00B6:
++            return 5;
++        case 0x006F:
++            return 6;
++        case 0x0070:
++            return 7;
++        case 0x0223:
++        case 0x0040:
++            return 8;
++        case 0x0030:
++        case 0x019E:
++            return 9;
++        case 0x029D:
++            return 10;
++        default:
++            return -1;
++    }
++}
++
++bool fieldIsSparseArray(const HidField &field) {
++    return (field.flags & kFieldSparseArray) != 0;
++}
++
++uint16_t consumerCoverage(const ParsedHidMap &map, const HidField &field) {
++    uint16_t mask = 0;
++    if (fieldIsSparseArray(field)) {
++        for (uint16_t i = 0; i < field.arrayUsageLen; ++i) {
++            const ArrayUsageItem &item = map.arrayUsages[field.arrayUsageStart + i];
++            const int slot = (item.page == 0x0C) ? consumerSlot(item.id) : -1;
++            if (slot >= 0) {
++                mask |= static_cast<uint16_t>(1u << slot);
++            }
++        }
++        return mask;
++    }
++    if (field.usagePage != 0x0C) {
++        return 0;
++    }
++    for (size_t i = 0; i < kConsumerUsageCount; ++i) {
++        if (usageInRange(field, kConsumerUsages[i])) {
++            mask |= static_cast<uint16_t>(1u << i);
++        }
++    }
++    if (usageInRange(field, 0x0040)) {
++        mask |= static_cast<uint16_t>(1u << 8);
++    }
++    if (usageInRange(field, 0x019E)) {
++        mask |= static_cast<uint16_t>(1u << 9);
++    }
++    return mask;
++}
++
++uint8_t buttonCoverage(const ParsedHidMap &map, const HidField &field) {
++    uint8_t mask = 0;
++    if (fieldIsSparseArray(field)) {
++        for (uint16_t i = 0; i < field.arrayUsageLen; ++i) {
++            const ArrayUsageItem &item = map.arrayUsages[field.arrayUsageStart + i];
++            if (item.page == 0x09 && item.id >= 1u && item.id <= 8u) {
++                mask |= static_cast<uint8_t>(1u << (item.id - 1u));
++            }
++        }
++        return mask;
++    }
++    if (field.usagePage != 0x09) {
++        return 0;
++    }
++    for (uint16_t usage = 1; usage <= 8; ++usage) {
++        if (usageInRange(field, usage)) {
++            mask |= static_cast<uint8_t>(1u << (usage - 1u));
++        }
++    }
++    return mask;
++}
++
++bool fieldHasKeyboard(const ParsedHidMap &map, const HidField &field) {
++    if (field.usagePage == 0x07) {
++        return true;
++    }
++    if (fieldIsSparseArray(field)) {
++        for (uint16_t i = 0; i < field.arrayUsageLen; ++i) {
++            if (map.arrayUsages[field.arrayUsageStart + i].page == 0x07) {
++                return true;
++            }
++        }
++    }
++    return false;
++}
++
++bool fieldHasPointer(const ParsedHidMap &map, const HidField &field) {
++    if (fieldIsSparseArray(field)) {
++        for (uint16_t i = 0; i < field.arrayUsageLen; ++i) {
++            const ArrayUsageItem &item = map.arrayUsages[field.arrayUsageStart + i];
++            if (item.page == 0x09) {
++                return true;
++            }
++            if (item.page == 0x01 &&
++                (item.id == 0x30 || item.id == 0x31 || item.id == 0x38)) {
++                return true;
++            }
++            if (item.page == 0x0C && item.id == 0x0238) {
++                return true;
++            }
++        }
++        return false;
++    }
++    if (field.usagePage == 0x09) {
++        return true;
++    }
++    if (field.usagePage == 0x01) {
++        return usageInRange(field, 0x30) || usageInRange(field, 0x31) ||
++               usageInRange(field, 0x38);
++    }
++    if (field.usagePage == 0x0C) {
++        return usageInRange(field, 0x0238);
++    }
++    return false;
++}
++
++bool fieldHasConsumer(const ParsedHidMap &map, const HidField &field) {
++    return consumerCoverage(map, field) != 0;
++}
++
++void recordMeta(ParsedHidMap &out, int index, const HidField &field) {
++    if (index < 0 || index >= static_cast<int>(out.reportCount)) {
++        return;
++    }
++    ReportIdMeta &meta = out.reports[index];
++    if (fieldHasKeyboard(out, field)) {
++        meta.hasKeyboard = true;
++        out.hasKeyboard = true;
++    }
++    if (fieldHasPointer(out, field)) {
++        meta.hasPointer = true;
++        out.hasPointer = true;
++    }
++    if (field.usagePage == 0x01 &&
++        (field.flags & (kFieldVariable | kFieldRelative)) == (kFieldVariable | kFieldRelative) &&
++        (usageInRange(field, 0x30) || usageInRange(field, 0x31))) {
++        out.hasRelativeXY = true;
++    }
++    if (fieldHasConsumer(out, field)) {
++        meta.hasConsumer = true;
++        out.hasConsumer = true;
++    }
++}
++
++HidField *addField(ParsedHidMap &out) {
++    if (out.fieldCount >= kMaxFields) {
++        return nullptr;
++    }
++    HidField *field = &out.fields[out.fieldCount];
++    ++out.fieldCount;
++    *field = HidField{};
++    return field;
++}
++
++int findOrAddReport(ParsedHidMap &out, uint8_t id) {
++    for (uint8_t i = 0; i < out.reportCount; ++i) {
++        if (out.reports[i].id == id) {
++            return static_cast<int>(i);
++        }
++    }
++    if (out.reportCount >= kMaxReportIds) {
++        return -1;
++    }
++    const uint8_t index = out.reportCount;
++    out.reports[index] = ReportIdMeta{};
++    out.reports[index].id = id;
++    out.reportCount = static_cast<uint8_t>(out.reportCount + 1u);
++    return static_cast<int>(index);
++}
++
++bool containsKey(const uint8_t *keys, uint8_t count, uint8_t key) {
++    for (uint8_t i = 0; i < count; ++i) {
++        if (keys[i] == key) {
++            return true;
++        }
++    }
++    return false;
++}
++
++void addKey(uint8_t *keys, uint8_t &count, uint16_t usage) {
++    if (usage < 0x04u || usage > 0xFFu) {
++        return;
++    }
++    const uint8_t code = static_cast<uint8_t>(usage);
++    if (containsKey(keys, count, code)) {
++        return;
++    }
++    if (count >= kMaxKeys) {
++        return;
++    }
++    keys[count] = code;
++    count = static_cast<uint8_t>(count + 1u);
++}
++
++bool arrayMapUsage(const ParsedHidMap &map, const HidField &field, int64_t value,
++                   uint16_t &page, uint16_t &usage) {
++    const int64_t selector = value - static_cast<int64_t>(field.logicalMin);
++    if (selector < 0) {
++        return false;
++    }
++    if (fieldIsSparseArray(field)) {
++        if (static_cast<uint64_t>(selector) >= field.arrayUsageLen) {
++            return false;
++        }
++        const ArrayUsageItem &item =
++            map.arrayUsages[field.arrayUsageStart + static_cast<uint16_t>(selector)];
++        page = item.page;
++        usage = item.id;
++        return true;
++    }
++    const int64_t resolved = static_cast<int64_t>(field.usageFirst) + selector;
++    if (resolved < static_cast<int64_t>(field.usageFirst) ||
++        resolved > static_cast<int64_t>(field.usageLast)) {
++        return false;
++    }
++    page = field.usagePage;
++    usage = static_cast<uint16_t>(resolved);
++    return true;
++}
++
++uint16_t variableUsageId(const HidField &field, uint32_t index) {
++    uint32_t usage = static_cast<uint32_t>(field.usageFirst) + index;
++    if (usage > field.usageLast) {
++        usage = field.usageLast;
++    }
++    return static_cast<uint16_t>(usage);
++}
++
++int16_t clampI16(int64_t value) {
++    if (value > 32767) {
++        return 32767;
++    }
++    if (value < -32768) {
++        return -32768;
++    }
++    return static_cast<int16_t>(value);
++}
++
++int8_t clampI8(int64_t value) {
++    if (value > 127) {
++        return 127;
++    }
++    if (value < -128) {
++        return -128;
++    }
++    return static_cast<int8_t>(value);
++}
++
++bool readBits(const uint8_t *data, size_t totalBits, uint32_t bitPosition,
++              uint8_t width, uint32_t &out) {
++    if (width == 0) {
++        out = 0;
++        return true;
++    }
++    if (width > 32) {
++        return false;
++    }
++    if (static_cast<size_t>(bitPosition) > totalBits) {
++        return false;
++    }
++    if (static_cast<size_t>(width) > totalBits - static_cast<size_t>(bitPosition)) {
++        return false;
++    }
++    uint32_t value = 0;
++    for (uint8_t i = 0; i < width; ++i) {
++        const size_t bit = static_cast<size_t>(bitPosition) + i;
++        const uint32_t piece = static_cast<uint32_t>((data[bit >> 3] >> (bit & 7u)) & 1u);
++        value |= piece << i;
++    }
++    out = value;
++    return true;
++}
++
++bool emitVariableField(ParsedHidMap &out, const GlobalState &global, uint32_t bitOffset,
++                       uint16_t reportCount, uint16_t usagePage, uint16_t usageFirst,
++                       uint16_t usageLast, bool relative, uint16_t appUsagePage,
++                       uint16_t appUsage, int index) {
++    HidField *field = addField(out);
++    if (field == nullptr) {
++        return false;
++    }
++    field->bitOffset = bitOffset;
++    field->reportId = global.reportId;
++    field->reportCount = reportCount;
++    field->logicalMin = global.logicalMin;
++    field->logicalMax = global.logicalMax;
++    field->usagePage = usagePage;
++    field->usageFirst = usageFirst;
++    field->usageLast = usageLast;
++    field->appUsagePage = appUsagePage;
++    field->appUsage = appUsage;
++    field->reportSize = static_cast<uint8_t>(global.reportSize);
++    field->kind = kFieldInput;
++    field->flags = static_cast<uint8_t>(kFieldVariable | (relative ? kFieldRelative : 0u));
++    recordMeta(out, index, *field);
++    return true;
++}
++
++bool emitInputFields(ParsedHidMap &out, const GlobalState &global, const LocalState &loc,
++                     uint32_t bitOffset, uint32_t mainFlags, uint16_t appUsagePage,
++                     uint16_t appUsage, int index) {
++    const bool isVariable = (mainFlags & kFieldVariable) != 0;
++    const bool isRelative = (mainFlags & kFieldRelative) != 0;
++    const uint32_t count = global.reportCount;
++    const uint8_t size = static_cast<uint8_t>(global.reportSize);
++    if (count == 0 || size == 0) {
++        return true;
++    }
++
++    if (!isVariable) {
++        uint16_t first = 0;
++        uint16_t last = 0;
++        uint16_t page = global.usagePage;
++        bool have = false;
++        bool sparse = false;
++        uint16_t arrayStart = 0;
++        uint16_t arrayLen = 0;
++        if (loc.usageCount > 0) {
++            if (static_cast<size_t>(out.arrayUsageCount) + loc.usageCount >
++                kMaxArrayUsages) {
++                return false;
++            }
++            arrayStart = out.arrayUsageCount;
++            first = loc.usages[0].id;
++            last = loc.usages[0].id;
++            page = loc.usages[0].page;
++            for (uint8_t i = 0; i < loc.usageCount; ++i) {
++                out.arrayUsages[arrayStart + i].page = loc.usages[i].page;
++                out.arrayUsages[arrayStart + i].id = loc.usages[i].id;
++                if (loc.usages[i].id < first) {
++                    first = loc.usages[i].id;
++                }
++                if (loc.usages[i].id > last) {
++                    last = loc.usages[i].id;
++                }
++            }
++            out.arrayUsageCount = static_cast<uint16_t>(arrayStart + loc.usageCount);
++            arrayLen = loc.usageCount;
++            sparse = true;
++            have = true;
++        } else if (loc.hasUsageMin && loc.hasUsageMax) {
++            first = loc.usageMin;
++            last = loc.usageMax;
++            page = loc.usageMinPage;
++            have = true;
++        }
++        if (!have) {
++            return true;
++        }
++        HidField *field = addField(out);
++        if (field == nullptr) {
++            return false;
++        }
++        field->bitOffset = bitOffset;
++        field->reportId = global.reportId;
++        field->reportCount = static_cast<uint16_t>(count);
++        field->logicalMin = global.logicalMin;
++        field->logicalMax = global.logicalMax;
++        field->usagePage = page;
++        field->usageFirst = first;
++        field->usageLast = last;
++        field->appUsagePage = appUsagePage;
++        field->appUsage = appUsage;
++        field->arrayUsageStart = arrayStart;
++        field->arrayUsageLen = arrayLen;
++        field->reportSize = size;
++        field->kind = kFieldInput;
++        field->flags = static_cast<uint8_t>(
++            kFieldArray | (sparse ? kFieldSparseArray : 0u) |
++            (isRelative ? kFieldRelative : 0u));
++        recordMeta(out, index, *field);
++        return true;
++    }
++
++    if (loc.usageCount > 0) {
++        bool contiguous = true;
++        for (uint8_t i = 1; i < loc.usageCount; ++i) {
++            const bool samePage = loc.usages[i].page == loc.usages[0].page;
++            const uint16_t expected = static_cast<uint16_t>(loc.usages[0].id + i);
++            if (!samePage || loc.usages[i].id != expected) {
++                contiguous = false;
++                break;
++            }
++        }
++        if (loc.usageCount == 1) {
++            return emitVariableField(out, global, bitOffset, static_cast<uint16_t>(count),
++                                     loc.usages[0].page, loc.usages[0].id, loc.usages[0].id,
++                                     isRelative, appUsagePage, appUsage, index);
++        }
++        if (contiguous && count <= loc.usageCount) {
++            const uint16_t lastUsage =
++                static_cast<uint16_t>(loc.usages[0].id + (count - 1u));
++            return emitVariableField(out, global, bitOffset, static_cast<uint16_t>(count),
++                                     loc.usages[0].page, loc.usages[0].id, lastUsage,
++                                     isRelative, appUsagePage, appUsage, index);
++        }
++        for (uint32_t i = 0; i < count; ++i) {
++            const uint8_t indexInList =
++                static_cast<uint8_t>(i < loc.usageCount ? i : loc.usageCount - 1u);
++            const uint32_t elementOffset = bitOffset + i * size;
++            if (!emitVariableField(out, global, elementOffset, 1u,
++                                   loc.usages[indexInList].page, loc.usages[indexInList].id,
++                                   loc.usages[indexInList].id, isRelative, appUsagePage,
++                                   appUsage, index)) {
++                return false;
++            }
++        }
++        return true;
++    }
++
++    if (loc.hasUsageMin && loc.hasUsageMax) {
++        return emitVariableField(out, global, bitOffset, static_cast<uint16_t>(count),
++                                 loc.usageMinPage, loc.usageMin, loc.usageMax, isRelative,
++                                 appUsagePage, appUsage, index);
++    }
++    return true;
++}
++
++bool processMainField(ParsedHidMap &out, const GlobalState &global, const LocalState &loc,
++                      uint8_t kind, uint32_t mainFlags, uint32_t (&offsets)[3][kMaxReportIds],
++                      uint16_t appUsagePage, uint16_t appUsage) {
++    if (global.reportSize > 32u) {
++        return false;
++    }
++    if (global.reportSize == 0u || global.reportCount == 0u) {
++        return false;
++    }
++    if (global.logicalMin > global.logicalMax) {
++        return false;
++    }
++    const uint32_t maxBits = static_cast<uint32_t>(kMaxReportBits);
++    uint32_t bits = 0;
++    if (global.reportCount > maxBits / global.reportSize) {
++        return false;
++    }
++    bits = global.reportSize * global.reportCount;
++    const int index = findOrAddReport(out, global.reportId);
++    if (index < 0) {
++        return false;
++    }
++    const uint32_t base = offsets[kind][index];
++    if (base > maxBits) {
++        return false;
++    }
++    if (bits > maxBits - base) {
++        return false;
++    }
++    if (kind == kFieldInput) {
++        out.inputBits[index] = static_cast<uint16_t>(base + bits);
++        if ((mainFlags & kFieldConstant) == 0) {
++            if (!emitInputFields(out, global, loc, base, mainFlags, appUsagePage, appUsage,
++                                 index)) {
++                return false;
++            }
++        }
++    }
++    offsets[kind][index] = base + bits;
++    return true;
++}
++
++ElishReportState *findOrAddReportState(ElishHidState &state, uint8_t id) {
++    for (uint8_t i = 0; i < state.reportStateCount; ++i) {
++        if (state.reports[i].used && state.reports[i].id == id) {
++            return &state.reports[i];
++        }
++    }
++    if (state.reportStateCount >= kMaxReportIds) {
++        return nullptr;
++    }
++    ElishReportState *entry = &state.reports[state.reportStateCount];
++    *entry = ElishReportState{};
++    entry->id = id;
++    entry->used = true;
++    state.reportStateCount = static_cast<uint8_t>(state.reportStateCount + 1u);
++    return entry;
++}
++
++void recomputeAggregate(ElishHidState &state) {
++    uint8_t modifiers = 0;
++    uint8_t buttons = 0;
++    uint16_t consumers = 0;
++    uint8_t keys[kMaxKeys] = {};
++    uint8_t keyCount = 0;
++    for (uint8_t i = 0; i < state.reportStateCount; ++i) {
++        const ElishReportState &entry = state.reports[i];
++        if (!entry.used) {
++            continue;
++        }
++        modifiers |= entry.modifiers;
++        buttons |= entry.buttons;
++        consumers |= entry.consumers;
++        for (uint8_t k = 0; k < entry.keyCount; ++k) {
++            addKey(keys, keyCount, entry.keys[k]);
++        }
++    }
++    state.modifiers = modifiers;
++    state.buttons = buttons;
++    state.consumers = consumers;
++    state.keyCount = keyCount;
++    for (uint8_t i = 0; i < kMaxKeys; ++i) {
++        state.keys[i] = keys[i];
++    }
++}
++
++void captureAggregate(const ElishHidState &state, AggregateSnapshot &snapshot) {
++    snapshot.modifiers = state.modifiers;
++    snapshot.keyCount = state.keyCount;
++    for (uint8_t i = 0; i < kMaxKeys; ++i) {
++        snapshot.keys[i] = state.keys[i];
++    }
++    snapshot.buttons = state.buttons;
++    snapshot.consumers = state.consumers;
++}
++
++void computeDiff(const AggregateSnapshot &before, const ElishHidState &after, HidDiff &diff) {
++    if (before.modifiers != after.modifiers) {
++        diff.modifierChanged = true;
++    }
++    for (uint8_t i = 0; i < before.keyCount; ++i) {
++        if (!containsKey(after.keys, after.keyCount, before.keys[i])) {
++            diff.releasedKeys[diff.releasedCount] = before.keys[i];
++            diff.releasedCount = static_cast<uint8_t>(diff.releasedCount + 1u);
++        }
++    }
++    for (uint8_t i = 0; i < after.keyCount; ++i) {
++        if (!containsKey(before.keys, before.keyCount, after.keys[i])) {
++            diff.pressedKeys[diff.pressedCount] = after.keys[i];
++            diff.pressedCount = static_cast<uint8_t>(diff.pressedCount + 1u);
++        }
++    }
++    if (diff.pressedCount > 0u || diff.releasedCount > 0u) {
++        diff.keyboardChanged = true;
++    }
++    if (before.buttons != after.buttons) {
++        diff.buttonsChanged = true;
++    }
++    if (before.consumers != after.consumers) {
++        diff.consumerChanged = true;
++        diff.consumerPressed =
++            static_cast<uint16_t>(after.consumers & ~before.consumers);
++        diff.consumerReleased =
++            static_cast<uint16_t>(before.consumers & ~after.consumers);
++    }
++}
++
++}  // namespace
++
++bool parseReportDescriptor(const uint8_t *desc, size_t len, ParsedHidMap &out) {
++    out = ParsedHidMap{};
++    if (desc == nullptr || len == 0 || len > kMaxDescriptorBytes) {
++        return false;
++    }
++
++    GlobalState global{};
++    LocalState local{};
++    GlobalState stack[kMaxPushDepth];
++    uint8_t pushDepth = 0;
++    CollectionFrame collectionStack[kMaxCollectionDepth];
++    uint8_t collectionDepth = 0;
++    uint16_t appUsagePage = 0;
++    uint16_t appUsage = 0;
++    uint32_t offsets[3][kMaxReportIds] = {};
++    bool sawNumbered = false;
++    bool sawUnnumberedMain = false;
++
++    size_t position = 0;
++    while (position < len) {
++        const uint8_t prefix = desc[position];
++        ++position;
++
++        if (prefix == 0xFEu) {
++            if (position + 2u > len) {
++                return false;
++            }
++            const uint8_t dataSize = desc[position];
++            position += 2u;
++            if (static_cast<size_t>(dataSize) > len - position) {
++                return false;
++            }
++            position += dataSize;
++            continue;
++        }
++
++        const uint8_t bSize = static_cast<uint8_t>(prefix & 0x3u);
++        const uint8_t bType = static_cast<uint8_t>((prefix >> 2) & 0x3u);
++        const uint8_t bTag = static_cast<uint8_t>((prefix >> 4) & 0xFu);
++        const uint32_t dataBytes = itemDataBytes(bSize);
++        if (static_cast<size_t>(dataBytes) > len - position) {
++            return false;
++        }
++        const uint32_t raw = readLe(&desc[position], dataBytes);
++        position += dataBytes;
++
++        if (bType == 1u) {
++            switch (bTag) {
++                case 0x0u:
++                    global.usagePage = static_cast<uint16_t>(raw);
++                    break;
++                case 0x1u:
++                    global.logicalMin = signExtend(raw, dataBytes);
++                    break;
++                case 0x2u:
++                    if (global.logicalMin >= 0) {
++                        global.logicalMax =
++                            (raw > 0x7FFFFFFFu) ? 0x7FFFFFFF
++                                                : static_cast<int32_t>(raw);
++                    } else {
++                        global.logicalMax = signExtend(raw, dataBytes);
++                    }
++                    break;
++                case 0x7u:
++                    global.reportSize = raw;
++                    break;
++                case 0x8u:
++                    if (raw == 0u || raw > 255u) {
++                        return false;
++                    }
++                    if (sawUnnumberedMain) {
++                        return false;
++                    }
++                    global.reportId = static_cast<uint8_t>(raw);
++                    sawNumbered = true;
++                    break;
++                case 0x9u:
++                    global.reportCount = raw;
++                    break;
++                case 0xAu:
++                    if (pushDepth >= kMaxPushDepth) {
++                        return false;
++                    }
++                    stack[pushDepth] = global;
++                    ++pushDepth;
++                    break;
++                case 0xBu:
++                    if (pushDepth == 0) {
++                        return false;
++                    }
++                    --pushDepth;
++                    global = stack[pushDepth];
++                    break;
++                default:
++                    break;
++            }
++            continue;
++        }
++
++        if (bType == 2u) {
++            switch (bTag) {
++                case 0x0u:
++                    if (local.usageCount >= kMaxLocalUsages) {
++                        return false;
++                    }
++                    local.usages[local.usageCount].page =
++                        usagePageFromItem(raw, dataBytes, global.usagePage);
++                    local.usages[local.usageCount].id = usageIdFromItem(raw);
++                    local.usageCount = static_cast<uint8_t>(local.usageCount + 1u);
++                    break;
++                case 0x1u:
++                    local.usageMinPage =
++                        usagePageFromItem(raw, dataBytes, global.usagePage);
++                    local.usageMin = usageIdFromItem(raw);
++                    local.hasUsageMin = true;
++                    break;
++                case 0x2u:
++                    local.usageMaxPage =
++                        usagePageFromItem(raw, dataBytes, global.usagePage);
++                    local.usageMax = usageIdFromItem(raw);
++                    local.hasUsageMax = true;
++                    break;
++                case 0xAu:
++                    if (raw == 1u) {
++                        if (local.delimiterDepth >= kMaxDelimiterDepth) {
++                            return false;
++                        }
++                        local.delimiterDepth =
++                            static_cast<uint8_t>(local.delimiterDepth + 1u);
++                    } else if (raw == 0u) {
++                        if (local.delimiterDepth == 0u) {
++                            return false;
++                        }
++                        local.delimiterDepth =
++                            static_cast<uint8_t>(local.delimiterDepth - 1u);
++                    } else {
++                        return false;
++                    }
++                    break;
++                default:
++                    break;
++            }
++            continue;
++        }
++
++        if (bType != 0u) {
++            continue;
++        }
++
++        if (local.delimiterDepth != 0u) {
++            return false;
++        }
++
++        switch (bTag) {
++            case 0x8u:
++                if (global.reportId == 0u) {
++                    if (sawNumbered) {
++                        return false;
++                    }
++                    sawUnnumberedMain = true;
++                }
++                if (!processMainField(out, global, local, kFieldInput, raw, offsets,
++                                      appUsagePage, appUsage)) {
++                    return false;
++                }
++                clearLocal(local);
++                break;
++            case 0x9u:
++                if (global.reportId == 0u) {
++                    if (sawNumbered) {
++                        return false;
++                    }
++                    sawUnnumberedMain = true;
++                }
++                if (!processMainField(out, global, local, kFieldOutput, 0u, offsets,
++                                      appUsagePage, appUsage)) {
++                    return false;
++                }
++                clearLocal(local);
++                break;
++            case 0xBu:
++                if (global.reportId == 0u) {
++                    if (sawNumbered) {
++                        return false;
++                    }
++                    sawUnnumberedMain = true;
++                }
++                if (!processMainField(out, global, local, kFieldFeature, 0u, offsets,
++                                      appUsagePage, appUsage)) {
++                    return false;
++                }
++                clearLocal(local);
++                break;
++            case 0xAu: {
++                if (collectionDepth >= kMaxCollectionDepth) {
++                    return false;
++                }
++                CollectionFrame &frame = collectionStack[collectionDepth];
++                frame.type = static_cast<uint8_t>(raw);
++                if (local.usageCount > 0u) {
++                    frame.usagePage = local.usages[0].page;
++                    frame.usage = local.usages[0].id;
++                } else {
++                    frame.usagePage = 0;
++                    frame.usage = 0;
++                }
++                ++collectionDepth;
++                if (frame.type == 1u) {
++                    appUsagePage = frame.usagePage;
++                    appUsage = frame.usage;
++                }
++                clearLocal(local);
++                break;
++            }
++            case 0xCu: {
++                if (collectionDepth == 0u) {
++                    return false;
++                }
++                --collectionDepth;
++                appUsagePage = 0;
++                appUsage = 0;
++                for (uint8_t i = collectionDepth; i > 0u; --i) {
++                    if (collectionStack[i - 1u].type == 1u) {
++                        appUsagePage = collectionStack[i - 1u].usagePage;
++                        appUsage = collectionStack[i - 1u].usage;
++                        break;
++                    }
++                }
++                clearLocal(local);
++                break;
++            }
++            default:
++                clearLocal(local);
++                break;
++        }
++    }
++
++    if (pushDepth != 0u || collectionDepth != 0u || local.delimiterDepth != 0u) {
++        return false;
++    }
++    if (sawNumbered && sawUnnumberedMain) {
++        return false;
++    }
++    out.usesReportIds = sawNumbered;
++    out.valid = true;
++    return true;
++}
++
++bool decodeInputReport(const ParsedHidMap &map, const uint8_t *data, size_t len,
++                       ElishHidState &state, HidDiff &diff) {
++    diff = HidDiff{};
++    if (!map.valid || data == nullptr) {
++        return false;
++    }
++
++    const uint8_t *payload = data;
++    size_t payloadLen = len;
++    uint8_t reportId = 0;
++    int reportIndex = -1;
++    if (map.usesReportIds) {
++        if (len < 1u) {
++            return false;
++        }
++        reportId = data[0];
++        payload = data + 1;
++        payloadLen = len - 1u;
++    }
++    for (uint8_t i = 0; i < map.reportCount; ++i) {
++        if (map.reports[i].id == reportId) {
++            reportIndex = static_cast<int>(i);
++            break;
++        }
++    }
++    if (reportIndex < 0) return false;
++    if (payloadLen > kMaxReportBytes) {
++        return false;
++    }
++    const uint16_t expectedBits = map.inputBits[reportIndex];
++    const size_t expectedBytes = (static_cast<size_t>(expectedBits) + 7u) / 8u;
++    if (!expectedBits || payloadLen != expectedBytes) {
++        return false;
++    }
++    const size_t totalBits = payloadLen * 8u;
++
++    AggregateSnapshot before{};
++    captureAggregate(state, before);
++
++    uint8_t modifierBits = 0;
++    bool haveModField = false;
++    uint8_t keyBuffer[kMaxKeys] = {};
++    uint8_t keyCount = 0;
++    bool haveKeyField = false;
++    bool rollover = false;
++    uint8_t buttonBits = 0;
++    uint8_t buttonCovered = 0;
++    bool haveButtonField = false;
++    uint16_t consumerBits = 0;
++    uint16_t consumerCovered = 0;
++    bool haveConsumerField = false;
++    int64_t accX = 0;
++    int64_t accY = 0;
++    int64_t accWheel = 0;
++    int64_t accPan = 0;
++    bool haveAbsX = false;
++    bool haveAbsY = false;
++    bool absMulti = false;
++    int64_t absX = 0;
++    int64_t absY = 0;
++    bool haveTip = false;
++    bool tipActive = false;
++    bool haveContact = false;
++    uint32_t contactCount = 0;
++    bool haveContactId = false;
++    uint32_t contactId = 0;
++    bool haveInRange = false;
++    bool inRange = false;
++
++    for (uint8_t f = 0; f < map.fieldCount; ++f) {
++        const HidField &field = map.fields[f];
++        if (field.reportId != reportId) {
++            continue;
++        }
++        const uint8_t width = field.reportSize;
++        if (width == 0) {
++            continue;
++        }
++
++        const bool isArray = (field.flags & kFieldArray) != 0;
++        const bool isRelative = (field.flags & kFieldRelative) != 0;
++        const bool isSigned = field.logicalMin < 0;
++        const bool touchpad = !isArray && field.appUsagePage == 0x0D && field.appUsage == 0x05;
++        if (fieldHasKeyboard(map, field)) {
++            if (isArray) {
++                haveKeyField = true;
++            } else if (field.usagePage == 0x07) {
++                if (rangeOverlaps(field, 0xE0, 0xE7)) {
++                    haveModField = true;
++                }
++                if (width > 1 || rangeOverlaps(field, 0x04, 0xDF)) {
++                    haveKeyField = true;
++                }
++            } else {
++                haveKeyField = true;
++            }
++        }
++        const uint8_t buttonReach = buttonCoverage(map, field);
++        if (buttonReach != 0) {
++            buttonCovered |= buttonReach;
++            haveButtonField = true;
++        }
++        const uint16_t consumerReach = consumerCoverage(map, field);
++        if (consumerReach != 0) {
++            consumerCovered |= consumerReach;
++            haveConsumerField = true;
++        }
++
++        for (uint32_t element = 0; element < field.reportCount; ++element) {
++            const uint32_t bitPosition = field.bitOffset + element * width;
++            uint32_t raw = 0;
++            if (!readBits(payload, totalBits, bitPosition, width, raw)) {
++                return false;
++            }
++            const int64_t elementValue =
++                isSigned ? static_cast<int64_t>(signedValue(raw, width, true))
++                         : static_cast<int64_t>(raw);
++            uint16_t elementPage = field.usagePage;
++            uint16_t usage = 0;
++            if (isArray) {
++                if (!arrayMapUsage(map, field, elementValue, elementPage, usage)) {
++                    usage = 0;
++                    elementPage = field.usagePage;
++                }
++            } else {
++                usage = variableUsageId(field, element);
++            }
++
++            switch (elementPage) {
++                case 0x07:
++                    if (isArray) {
++                        if (usage == 0u) {
++                            break;
++                        }
++                        if (usage == 0x01u) {
++                            rollover = true;
++                        } else if (usage >= 0x04u) {
++                            addKey(keyBuffer, keyCount, usage);
++                        }
++                    } else if (width == 1) {
++                        if (usage >= 0xE0u && usage <= 0xE7u) {
++                            if (raw != 0u) {
++                                modifierBits |= static_cast<uint8_t>(1u << (usage - 0xE0u));
++                            }
++                        } else if (raw != 0u) {
++                            if (usage == 0x01u) {
++                                rollover = true;
++                            } else {
++                                addKey(keyBuffer, keyCount, usage);
++                            }
++                        }
++                    } else if (raw != 0u) {
++                        if (raw == 0x01u) {
++                            rollover = true;
++                        } else if (raw <= UINT8_MAX) {
++                            addKey(keyBuffer, keyCount, static_cast<uint16_t>(raw));
++                        }
++                    }
++                    break;
++                case 0x09:
++                    if (usage >= 1u && usage <= 8u) {
++                        const uint8_t mask = static_cast<uint8_t>(1u << (usage - 1u));
++                        buttonCovered |= mask;
++                        if (isArray || raw != 0u) {
++                            buttonBits |= mask;
++                        }
++                    }
++                    break;
++                case 0x0C:
++                    if (usage == 0x0238u) {
++                        if (isRelative && !isArray) {
++                            accPan += elementValue;
++                        }
++                    } else if (isArray) {
++                        if (usage != 0u) {
++                            const int slot = consumerSlot(usage);
++                            if (slot >= 0) {
++                                consumerBits |= static_cast<uint16_t>(1u << slot);
++                            }
++                        }
++                    } else if (width == 1) {
++                        const int slot = consumerSlot(usage);
++                        if (slot >= 0 && raw != 0u) {
++                            consumerBits |= static_cast<uint16_t>(1u << slot);
++                        }
++                    } else if (raw != 0u && raw <= UINT16_MAX) {
++                        const int slot = consumerSlot(static_cast<uint16_t>(raw));
++                        if (slot >= 0) {
++                            consumerBits |= static_cast<uint16_t>(1u << slot);
++                        }
++                    }
++                    break;
++                case 0x01:
++                    if (isRelative && !isArray) {
++                        if (usage == 0x30u) {
++                            accX += elementValue;
++                        } else if (usage == 0x31u) {
++                            accY += elementValue;
++                        } else if (usage == 0x38u) {
++                            accWheel += elementValue;
++                        }
++                    } else if (touchpad && usage == 0x30u) {
++                        absMulti |= haveAbsX;
++                        haveAbsX = true;
++                        absX = elementValue;
++                    } else if (touchpad && usage == 0x31u) {
++                        absMulti |= haveAbsY;
++                        haveAbsY = true;
++                        absY = elementValue;
++                    }
++                    break;
++                case 0x0D:
++                    if (!touchpad) break;
++                    if (usage == 0x42u) {
++                        absMulti |= haveTip;
++                        haveTip = true;
++                        tipActive = raw != 0u;
++                    } else if (usage == 0x54u) {
++                        haveContact = true;
++                        contactCount = raw;
++                    } else if (usage == 0x51u) {
++                        absMulti |= haveContactId;
++                        haveContactId = true;
++                        contactId = raw;
++                    } else if (usage == 0x32u) {
++                        haveInRange = true;
++                        inRange = raw != 0u;
++                    }
++                    break;
++                default:
++                    break;
++            }
++        }
++    }
++
++    const bool touchedKeyboard = haveKeyField || haveModField;
++    const bool useAbsFallback = !map.hasRelativeXY && haveAbsX && haveAbsY;
++    if (touchedKeyboard || haveButtonField || haveConsumerField || useAbsFallback) {
++        ElishReportState *slot = findOrAddReportState(state, reportId);
++        if (slot == nullptr) {
++            return false;
++        }
++        if (!rollover) {
++            if (haveModField) {
++                slot->modifiers = modifierBits;
++            }
++            if (haveKeyField) {
++                slot->keyCount = keyCount;
++                for (uint8_t i = 0; i < kMaxKeys; ++i) {
++                    slot->keys[i] = (i < keyCount) ? keyBuffer[i] : 0u;
++                }
++            }
++        }
++        if (haveButtonField) {
++            slot->buttons = static_cast<uint8_t>(
++                (slot->buttons & static_cast<uint8_t>(~buttonCovered)) |
++                (buttonBits & buttonCovered));
++        }
++        if (haveConsumerField) {
++            slot->consumers = static_cast<uint16_t>(
++                (slot->consumers & static_cast<uint16_t>(~consumerCovered)) |
++                (consumerBits & consumerCovered));
++        }
++        if (useAbsFallback) {
++            bool resetAnchor = absMulti;
++            if (haveContact && (contactCount == 0u || contactCount > 1u)) {
++                resetAnchor = true;
++            }
++            if (haveTip && !tipActive) {
++                resetAnchor = true;
++            }
++            if (haveInRange && !inRange) {
++                resetAnchor = true;
++            }
++            if (resetAnchor) {
++                slot->absAnchored = false;
++            } else {
++                if (slot->absAnchored && slot->absHasContactId == haveContactId &&
++                    (!haveContactId || slot->absContactId == contactId)) {
++                    accX += absX - slot->absLastX;
++                    accY += absY - slot->absLastY;
++                }
++                slot->absLastX = absX;
++                slot->absLastY = absY;
++                slot->absContactId = contactId;
++                slot->absHasContactId = haveContactId;
++                slot->absAnchored = true;
++            }
++        }
++    }
++
++    recomputeAggregate(state);
++    computeDiff(before, state, diff);
++    diff.x = clampI16(accX);
++    diff.y = clampI16(accY);
++    diff.wheel = clampI8(accWheel);
++    diff.pan = clampI8(accPan);
++    if (touchedKeyboard) {
++        buildBootKeyboard(state, diff.bootKeyboard);
++    }
++    return true;
++}
++
++bool decodeBootKeyboard(const uint8_t *data, size_t len, ElishHidState &state,
++                        HidDiff &diff) {
++    diff = HidDiff{};
++    if (data == nullptr || len != 8u) {
++        return false;
++    }
++
++    AggregateSnapshot before{};
++    captureAggregate(state, before);
++
++    uint8_t keyBuffer[kMaxKeys] = {};
++    uint8_t keyCount = 0;
++    bool rollover = false;
++    for (uint32_t i = 0; i < 6u; ++i) {
++        const uint8_t code = data[2u + i];
++        if (code == 0u) {
++            continue;
++        }
++        if (code == 0x01u) {
++            rollover = true;
++        } else if (code >= 0x04u) {
++            addKey(keyBuffer, keyCount, code);
++        }
++    }
++
++    ElishReportState *slot = findOrAddReportState(state, 0u);
++    if (slot == nullptr) {
++        return false;
++    }
++    if (!rollover) {
++        slot->modifiers = data[0];
++        slot->keyCount = keyCount;
++        for (uint8_t i = 0; i < kMaxKeys; ++i) {
++            slot->keys[i] = (i < keyCount) ? keyBuffer[i] : 0u;
++        }
++    }
++
++    recomputeAggregate(state);
++    computeDiff(before, state, diff);
++    buildBootKeyboard(state, diff.bootKeyboard);
++    return true;
++}
++
++bool decodeBootMouse(const uint8_t *data, size_t len, ElishHidState &state,
++                     HidDiff &diff) {
++    diff = HidDiff{};
++    if (data == nullptr || (len != 3u && len != 4u)) {
++        return false;
++    }
++
++    AggregateSnapshot before{};
++    captureAggregate(state, before);
++
++    ElishReportState *slot = findOrAddReportState(state, 0u);
++    if (slot == nullptr) {
++        return false;
++    }
++    slot->buttons = data[0];
++
++    recomputeAggregate(state);
++    computeDiff(before, state, diff);
++    diff.x = static_cast<int16_t>(static_cast<int8_t>(data[1]));
++    diff.y = static_cast<int16_t>(static_cast<int8_t>(data[2]));
++    if (len == 4u) {
++        diff.wheel = static_cast<int8_t>(data[3]);
++    }
++    return true;
++}
++
++void buildReleaseAll(ElishHidState &state, HidDiff &diff) {
++    diff = HidDiff{};
++    uint8_t count = state.keyCount;
++    if (count > kMaxKeys) {
++        count = static_cast<uint8_t>(kMaxKeys);
++    }
++    for (uint8_t i = 0; i < count; ++i) {
++        diff.releasedKeys[i] = state.keys[i];
++    }
++    diff.releasedCount = count;
++    if (count > 0u) {
++        diff.keyboardChanged = true;
++    }
++    if (state.modifiers != 0u) {
++        diff.modifierChanged = true;
++    }
++    if (state.buttons != 0u) {
++        diff.buttonsChanged = true;
++    }
++    if (state.consumers != 0u) {
++        diff.consumerChanged = true;
++        diff.consumerReleased = state.consumers;
++    }
++    state.modifiers = 0;
++    for (uint8_t i = 0; i < kMaxKeys; ++i) {
++        state.keys[i] = 0;
++    }
++    state.keyCount = 0;
++    state.buttons = 0;
++    state.consumers = 0;
++    for (uint8_t i = 0; i < kMaxReportIds; ++i) {
++        state.reports[i] = ElishReportState{};
++    }
++    state.reportStateCount = 0;
++    buildBootKeyboard(state, diff.bootKeyboard);
++}
++
++void buildBootKeyboard(const ElishHidState &state, uint8_t (&out)[8]) {
++    out[0] = state.modifiers;
++    out[1] = 0;
++    uint8_t count = state.keyCount;
++    if (count > 6u) {
++        count = 6u;
++    }
++    for (uint8_t i = 0; i < 6u; ++i) {
++        out[2u + i] = (i < count) ? state.keys[i] : 0u;
++    }
++}
++
++}  // namespace ElishHid
+diff --git a/drivers/QcomDwc3Host/ElishHidParser.h b/drivers/QcomDwc3Host/ElishHidParser.h
+new file mode 100644
+index 0000000..164a963
+--- /dev/null
++++ b/drivers/QcomDwc3Host/ElishHidParser.h
+@@ -0,0 +1,169 @@
++#ifndef ELISH_HID_PARSER_H
++#define ELISH_HID_PARSER_H
++
++#include <stddef.h>
++#include <stdint.h>
++
++namespace ElishHid {
++
++constexpr size_t kMaxDescriptorBytes = 512;
++constexpr size_t kMaxFields = 64;
++constexpr size_t kMaxReportIds = 16;
++constexpr size_t kMaxLocalUsages = 32;
++constexpr size_t kMaxPushDepth = 8;
++constexpr size_t kMaxCollectionDepth = 8;
++constexpr size_t kMaxReportBits = 512;
++constexpr size_t kMaxKeys = 16;
++constexpr size_t kMaxDelimiterDepth = 2;
++constexpr size_t kMaxReportBytes = 64;
++constexpr size_t kMaxArrayUsages = 96;
++
++// Canonical Consumer Control usages in the bit order exposed through
++// ElishHidState::consumers and HidDiff::consumerPressed/consumerReleased.
++// Aliases are grouped with their canonical slot: 0x40 -> 0x0223 (Home/Menu)
++// and 0x019E -> 0x30 (Power/Lock).
++inline constexpr uint16_t kConsumerUsages[] = {
++    0x00E9,  // Volume Increment
++    0x00EA,  // Volume Decrement
++    0x00E2,  // Mute
++    0x00CD,  // Play/Pause
++    0x00B5,  // Scan Next Track
++    0x00B6,  // Scan Previous Track
++    0x006F,  // Display Brightness Increment
++    0x0070,  // Display Brightness Decrement
++    0x0223,  // AC Home (alias 0x40 Menu)
++    0x0030,  // Power (alias 0x019E AL Terminal Lock/Screensaver)
++    0x029D,  // AC Next Keyboard Layout (Globe)
++};
++inline constexpr size_t kConsumerUsageCount =
++    sizeof(kConsumerUsages) / sizeof(kConsumerUsages[0]);
++
++enum HidFieldKind : uint8_t {
++    kFieldInput = 0,
++    kFieldOutput = 1,
++    kFieldFeature = 2,
++};
++
++enum HidFieldFlags : uint8_t {
++    kFieldConstant = 1u << 0,
++    kFieldVariable = 1u << 1,
++    kFieldRelative = 1u << 2,
++    kFieldArray = 1u << 3,
++    kFieldSparseArray = 1u << 4,
++};
++
++// One decoded HID Input main item. bitOffset and logical bounds are kept so
++// reports can be decoded without re-walking the descriptor.
++struct HidField {
++    uint32_t bitOffset;
++    uint16_t reportId;
++    uint16_t reportCount;
++    int32_t logicalMin;
++    int32_t logicalMax;
++    uint16_t usagePage;
++    uint16_t usageFirst;
++    uint16_t usageLast;
++    uint16_t appUsagePage;
++    uint16_t appUsage;
++    uint16_t arrayUsageStart;
++    uint16_t arrayUsageLen;
++    uint8_t reportSize;
++    uint8_t kind;
++    uint8_t flags;
++};
++
++struct ArrayUsageItem {
++    uint16_t page;
++    uint16_t id;
++};
++
++struct ReportIdMeta {
++    uint8_t id;
++    bool hasKeyboard;
++    bool hasPointer;
++    bool hasConsumer;
++};
++
++struct ParsedHidMap {
++    HidField fields[kMaxFields];
++    uint8_t fieldCount;
++    ReportIdMeta reports[kMaxReportIds];
++    uint8_t reportCount;
++    // Total Input bit length for each reports[] entry, including constant
++    // padding and fields that carry no usage information.
++    uint16_t inputBits[kMaxReportIds];
++    // Selector tables for arrays declared with an explicit sparse Usage list.
++    ArrayUsageItem arrayUsages[kMaxArrayUsages];
++    uint16_t arrayUsageCount;
++    bool usesReportIds;
++    bool hasKeyboard;
++    bool hasPointer;
++    bool hasRelativeXY;
++    bool hasConsumer;
++    bool valid;
++};
++
++// Last decoded contribution of one report ID. The public aggregate fields of
++// ElishHidState are the union of every entry, so reports that share an
++// interface but carry different usages compose instead of wiping each other.
++struct ElishReportState {
++    uint8_t id;
++    bool used;
++    uint8_t modifiers;
++    uint8_t keys[kMaxKeys];
++    uint8_t keyCount;
++    uint8_t buttons;
++    uint16_t consumers;
++    int64_t absLastX;
++    int64_t absLastY;
++    uint32_t absContactId;
++    bool absHasContactId;
++    bool absAnchored;
++};
++
++struct ElishHidState {
++    uint8_t modifiers;
++    uint8_t keys[kMaxKeys];
++    uint8_t keyCount;
++    uint8_t buttons;
++    uint16_t consumers;
++    ElishReportState reports[kMaxReportIds];
++    uint8_t reportStateCount;
++};
++
++struct HidDiff {
++    bool keyboardChanged;
++    bool modifierChanged;
++    bool buttonsChanged;
++    bool consumerChanged;
++    uint8_t pressedKeys[kMaxKeys];
++    uint8_t releasedKeys[kMaxKeys];
++    uint8_t pressedCount;
++    uint8_t releasedCount;
++    int16_t x;
++    int16_t y;
++    int8_t wheel;
++    int8_t pan;
++    uint16_t consumerPressed;
++    uint16_t consumerReleased;
++    uint8_t bootKeyboard[8];
++};
++
++bool parseReportDescriptor(const uint8_t *desc, size_t len, ParsedHidMap &out);
++
++bool decodeInputReport(const ParsedHidMap &map, const uint8_t *data, size_t len,
++                       ElishHidState &state, HidDiff &diff);
++
++bool decodeBootKeyboard(const uint8_t *data, size_t len, ElishHidState &state,
++                        HidDiff &diff);
++
++bool decodeBootMouse(const uint8_t *data, size_t len, ElishHidState &state,
++                     HidDiff &diff);
++
++void buildReleaseAll(ElishHidState &state, HidDiff &diff);
++
++void buildBootKeyboard(const ElishHidState &state, uint8_t (&out)[8]);
++
++}  // namespace ElishHid
++
++#endif  // ELISH_HID_PARSER_H
+diff --git a/drivers/QcomDwc3Host/ElishPogoHidBridge.cpp b/drivers/QcomDwc3Host/ElishPogoHidBridge.cpp
+new file mode 100644
+index 0000000..5444697
+--- /dev/null
++++ b/drivers/QcomDwc3Host/ElishPogoHidBridge.cpp
+@@ -0,0 +1,551 @@
++#include "ElishPogoHidBridge.h"
++
++namespace ElishHid {
++
++bool isReportProtocolUsable(uint8_t iface, const ParsedHidMap &map)
++{
++    if (!map.valid || map.reportCount == 0) return false;
++    if (iface == 0 && !map.hasKeyboard) return false;
++    if (iface == 1 && !map.hasPointer) return false;
++    if (iface == 2 && !map.hasConsumer) return false;
++    if (iface > 2) return false;
++    bool hasInput = false;
++    const size_t idBytes = map.usesReportIds ? 1u : 0u;
++    for (uint8_t i = 0; i < map.reportCount; ++i) {
++        const uint16_t bits = map.inputBits[i];
++        if (bits == 0) continue;
++        const size_t bytes = (static_cast<size_t>(bits) + 7u) / 8u;
++        if (bytes + idBytes > kMaxReportBytes) return false;
++        hasInput = true;
++    }
++    return hasInput;
++}
++
++void BridgeCore::enable(void *lock, LockAction enter, LockAction leave)
++{
++    lock_ = lock;
++    enter_ = enter;
++    leave_ = leave;
++    enabled_ = true;
++}
++
++void BridgeCore::replaceSession()
++{
++    ++generation_;
++    head_ = count_ = 0;
++    overflow_ = false;
++}
++
++bool BridgeCore::attach(uint16_t vid, uint16_t pid,
++    const uint8_t *d0, size_t n0, const uint8_t *d1, size_t n1,
++    const uint8_t *d2, size_t n2)
++{
++    if (!enabled_ || vid != kPogoVendor || pid != kPogoProduct) return false;
++
++    const uint8_t *const data[] = {d0, d1, d2};
++    const size_t lengths[] = {n0, n1, n2};
++    Guard guard(*this);
++    if (attached_) return false;
++    for (unsigned i = 0; i < 3; ++i) {
++        auto &descriptor = descriptors_[i];
++        descriptor.size = data[i] && lengths[i] <= sizeof(descriptor.bytes) ? lengths[i] : 0;
++        if (descriptor.size) __builtin_memcpy(descriptor.bytes, data[i], descriptor.size);
++    }
++    attached_ = true;
++    suspended_ = false;
++    replaceSession();
++    return true;
++}
++
++bool BridgeCore::report(uint8_t iface, uint8_t endpoint, const uint8_t *bytes, size_t size)
++{
++    if (!enabled_ || !bytes || !size || size > sizeof(Report::bytes) ||
++        iface > 2 || endpoint != 0x82u + iface) return false;
++
++    Guard guard(*this);
++    if (!attached_ || suspended_) return false;
++    if (count_ == kEventQueueCapacity) {
++        // A missing transition can leave a control held. Release the old state before
++        // consuming the newest sample and discard the ambiguous backlog.
++        head_ = count_ = 0;
++        overflow_ = true;
++    }
++    auto &event = queue_[(head_ + count_) % kEventQueueCapacity];
++    event.iface = iface;
++    event.size = static_cast<uint8_t>(size);
++    __builtin_memcpy(event.bytes, bytes, size);
++    ++count_;
++    return true;
++}
++
++bool BridgeCore::detach()
++{
++    if (!enabled_) return false;
++    Guard guard(*this);
++    if (!attached_) return false;
++    attached_ = suspended_ = false;
++    replaceSession();
++    return true;
++}
++
++bool BridgeCore::suspend()
++{
++    if (!enabled_) return false;
++    Guard guard(*this);
++    if (!attached_ || suspended_) return false;
++    suspended_ = true;
++    replaceSession();
++    return true;
++}
++
++bool BridgeCore::resume()
++{
++    if (!enabled_) return false;
++    Guard guard(*this);
++    if (!attached_ || !suspended_) return false;
++    suspended_ = false;
++    replaceSession();
++    return true;
++}
++
++bool BridgeCore::drainOne(const Sink &sink)
++{
++    if (!enabled_) return false;
++    enum class Work { Open, Close, RecoverOverflow, Report };
++    Work work;
++    Report event;
++    {
++        Guard guard(*this);
++        if (workerGeneration_ != generation_) {
++            workerGeneration_ = generation_;
++            work = attached_ && !suspended_ ? Work::Open : Work::Close;
++            if (work == Work::Open) {
++                __builtin_memcpy(workerDescriptors_, descriptors_, sizeof(descriptors_));
++            }
++        } else if (overflow_) {
++            overflow_ = false;
++            work = Work::RecoverOverflow;
++        } else if (count_) {
++            event = queue_[head_];
++            head_ = (head_ + 1) % kEventQueueCapacity;
++            --count_;
++            work = Work::Report;
++        } else {
++            return false;
++        }
++    }
++
++    switch (work) {
++    case Work::Open:
++    case Work::Close:
++        if (published_) {
++            releaseAll(sink);
++            sink.close(sink.context);
++            published_ = false;
++        }
++        if (work == Work::Open) {
++            for (unsigned i = 0; i < 3; ++i) {
++                auto &iface = interfaces_[i];
++                const auto &descriptor = workerDescriptors_[i];
++                iface.parsed = parseReportDescriptor(descriptor.bytes, descriptor.size, iface.map);
++            }
++            {
++                Guard guard(*this);
++                if (workerGeneration_ != generation_) return true;
++            }
++            published_ = sink.open(sink.context);
++        }
++        break;
++    case Work::RecoverOverflow:
++        if (published_) releaseAll(sink);
++        break;
++    case Work::Report:
++        if (published_) receive(sink, event);
++        break;
++    }
++    return true;
++}
++
++void BridgeCore::receive(const Sink &sink, const Report &event)
++{
++    auto &iface = interfaces_[event.iface];
++    HidDiff diff{};
++    bool valid;
++    if (event.iface == 0 && (!iface.parsed || !iface.map.hasKeyboard) && event.size == 8) {
++        // A consumer-only map can still describe reports on the keyboard interface.
++        valid = iface.parsed && decodeInputReport(iface.map, event.bytes, event.size, iface.state, diff);
++        if (!valid) valid = decodeBootKeyboard(event.bytes, event.size, iface.state, diff);
++    } else if (event.iface == 1 && (!iface.parsed || !iface.map.hasPointer)) {
++        valid = decodeBootMouse(event.bytes, event.size, iface.state, diff);
++    } else {
++        valid = iface.parsed &&
++            decodeInputReport(iface.map, event.bytes, event.size, iface.state, diff);
++    }
++    if (valid) publish(sink, diff);
++}
++
++void BridgeCore::releaseAll(const Sink &sink)
++{
++    HidDiff released{};
++    for (auto &iface : interfaces_) buildReleaseAll(iface.state, released);
++    publish(sink, HidDiff{});
++}
++
++void BridgeCore::publish(const Sink &sink, const HidDiff &diff)
++{
++    uint8_t keys[8];
++    buildBootKeyboard(interfaces_[0].state, keys);
++    if (__builtin_memcmp(keyboard_ + 1, keys, sizeof(keys))) {
++        __builtin_memcpy(keyboard_ + 1, keys, sizeof(keys));
++        sink.send(sink.context, Role::Keyboard, keyboard_, sizeof(keyboard_));
++    }
++
++    uint16_t consumers = 0;
++    uint8_t buttons = 0;
++    for (const auto &iface : interfaces_) {
++        consumers |= iface.state.consumers;
++        buttons |= iface.state.buttons;
++    }
++    if (consumers != consumers_) {
++        consumers_ = consumers;
++        const uint8_t report[] = {2, static_cast<uint8_t>(consumers), static_cast<uint8_t>(consumers >> 8)};
++        sink.send(sink.context, Role::Keyboard, report, sizeof(report));
++    }
++    buttons &= 0x1f;
++    if (buttons != buttons_ || diff.x || diff.y || diff.wheel || diff.pan) {
++        buttons_ = buttons;
++        const auto x = static_cast<uint16_t>(diff.x);
++        const auto y = static_cast<uint16_t>(diff.y);
++        const uint8_t report[] = {1, buttons, static_cast<uint8_t>(x), static_cast<uint8_t>(x >> 8),
++            static_cast<uint8_t>(y), static_cast<uint8_t>(y >> 8),
++            static_cast<uint8_t>(diff.wheel), static_cast<uint8_t>(diff.pan)};
++        sink.send(sink.context, Role::Pointer, report, sizeof(report));
++    }
++}
++
++} // namespace ElishHid
++
++#ifndef ELISH_POGO_HID_HOST_TEST
++
++#include "OriginalHidDeviceABI.h"
++#include <IOKit/IOBufferMemoryDescriptor.h>
++#include <IOKit/IOLib.h>
++#include <IOKit/IOLocks.h>
++#include <IOKit/IOWorkLoop.h>
++#include <kern/thread_call.h>
++#include <libkern/c++/OSArray.h>
++#include <libkern/c++/OSBoolean.h>
++#include <libkern/c++/OSDictionary.h>
++#include <libkern/c++/OSKext.h>
++#include <libkern/c++/OSNumber.h>
++#include <libkern/c++/OSString.h>
++#include <libkern/libkern.h>
++#include <mach/kmod.h>
++#include <pexpert/pexpert.h>
++
++extern kmod_info_t g_kernel_kmod_info;
++extern "C" void elish_pogo_hid_static_init() __asm__("__GLOBAL__sub_I_ElishPogoHidBridge.cpp");
++
++namespace {
++
++constexpr uint8_t kKeyboardDescriptor[] = {
++    0x05, 0x01, 0x09, 0x06, 0xa1, 0x01, 0x85, 0x01,
++    0x05, 0x07, 0x19, 0xe0, 0x29, 0xe7, 0x15, 0x00, 0x25, 0x01,
++    0x75, 0x01, 0x95, 0x08, 0x81, 0x02, 0x75, 0x08, 0x95, 0x01, 0x81, 0x03,
++    0x19, 0x00, 0x29, 0xff, 0x26, 0xff, 0x00, 0x95, 0x06, 0x81, 0x00, 0xc0,
++    0x05, 0x0c, 0x09, 0x01, 0xa1, 0x01, 0x85, 0x02,
++    0x09, 0xe9, 0x09, 0xea, 0x09, 0xe2, 0x09, 0xcd, 0x09, 0xb5, 0x09, 0xb6,
++    0x09, 0x6f, 0x09, 0x70, 0x0a, 0x23, 0x02, 0x09, 0x30, 0x0a, 0x9d, 0x02,
++    0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x0b, 0x81, 0x02,
++    0x95, 0x05, 0x81, 0x03, 0xc0,
++};
++
++constexpr uint8_t kPointerDescriptor[] = {
++    0x05, 0x01, 0x09, 0x02, 0xa1, 0x01, 0x85, 0x01, 0x09, 0x01, 0xa1, 0x00,
++    0x05, 0x09, 0x19, 0x01, 0x29, 0x05, 0x15, 0x00, 0x25, 0x01,
++    0x75, 0x01, 0x95, 0x05, 0x81, 0x02, 0x95, 0x03, 0x81, 0x03,
++    0x05, 0x01, 0x09, 0x30, 0x09, 0x31, 0x16, 0x00, 0x80, 0x26, 0xff, 0x7f,
++    0x75, 0x10, 0x95, 0x02, 0x81, 0x06,
++    0x09, 0x38, 0x15, 0x80, 0x25, 0x7f, 0x75, 0x08, 0x95, 0x01, 0x81, 0x06,
++    0x05, 0x0c, 0x0a, 0x38, 0x02, 0x81, 0x06, 0xc0, 0xc0,
++};
++
++} // namespace
++
++class ElishPogoHidDevice : public IOHIDDevice {
++    OSDeclareDefaultStructors(ElishPogoHidDevice)
++
++public:
++    void setRole(ElishHid::Role role) { role_ = role; }
++    IOWorkLoop *getWorkLoop() const override { return deviceLoop_; }
++    OSString *newTransportString() const override { return OSString::withCString("USB"); }
++    OSString *newProductString() const override { return OSString::withCString(product()); }
++    IOReturn newReportDescriptor(IOMemoryDescriptor **out) const override;
++    bool start(IOService *provider) override;
++    void stop(IOService *provider) override { IOHIDDevice::stop(provider); }
++    void free() override;
++    void submit(const uint8_t *bytes, size_t size);
++
++private:
++    bool keyboard() const { return role_ == ElishHid::Role::Keyboard; }
++    const char *product() const {
++        return keyboard() ? "Xiaomi Pad 5 Pro Keyboard" : "Xiaomi Pad 5 Pro Touchpad";
++    }
++    bool setUsagePairs();
++
++    ElishHid::Role role_ = ElishHid::Role::Keyboard;
++    IOWorkLoop *deviceLoop_ = nullptr;
++    IOBufferMemoryDescriptor *kbdReportBuf_ = nullptr;
++    IOBufferMemoryDescriptor *consumerReportBuf_ = nullptr;
++    IOBufferMemoryDescriptor *ptrReportBuf_ = nullptr;
++    bool loggedReportError_ = false;
++};
++
++OSDefineMetaClassAndStructors(ElishPogoHidDevice, IOHIDDevice)
++
++IOReturn ElishPogoHidDevice::newReportDescriptor(IOMemoryDescriptor **out) const
++{
++    if (!out) return kIOReturnBadArgument;
++    *out = IOBufferMemoryDescriptor::withBytes(keyboard() ? kKeyboardDescriptor : kPointerDescriptor,
++        keyboard() ? sizeof(kKeyboardDescriptor) : sizeof(kPointerDescriptor), kIODirectionNone);
++    return *out ? kIOReturnSuccess : kIOReturnNoMemory;
++}
++
++bool ElishPogoHidDevice::setUsagePairs()
++{
++    const unsigned count = keyboard() ? 2 : 1;
++    OSArray *pairs = OSArray::withCapacity(count);
++    if (!pairs) return false;
++    bool ok = true;
++    for (unsigned i = 0; i < count && ok; ++i) {
++        OSDictionary *pair = OSDictionary::withCapacity(2);
++        OSNumber *page = OSNumber::withNumber(i ? 0x0c : 1, 32);
++        OSNumber *usage = OSNumber::withNumber(i ? 1 : keyboard() ? 6 : 2, 32);
++        ok = pair && page && usage && pair->setObject("DeviceUsagePage", page) &&
++            pair->setObject("DeviceUsage", usage) && pairs->setObject(pair);
++        OSSafeReleaseNULL(usage);
++        OSSafeReleaseNULL(page);
++        OSSafeReleaseNULL(pair);
++    }
++    ok = ok && setProperty("DeviceUsagePairs", pairs);
++    pairs->release();
++    return ok;
++}
++
++bool ElishPogoHidDevice::start(IOService *provider)
++{
++    deviceLoop_ = IOWorkLoop::workLoop();
++    if (!deviceLoop_) return false;
++    if (keyboard()) {
++        kbdReportBuf_ = IOBufferMemoryDescriptor::withCapacity(9, kIODirectionNone);
++        consumerReportBuf_ = IOBufferMemoryDescriptor::withCapacity(3, kIODirectionNone);
++        if (!kbdReportBuf_ || !consumerReportBuf_) return false;
++    } else {
++        ptrReportBuf_ = IOBufferMemoryDescriptor::withCapacity(8, kIODirectionNone);
++        if (!ptrReportBuf_) return false;
++    }
++    const auto *descriptor = keyboard() ? kKeyboardDescriptor : kPointerDescriptor;
++    const auto size = keyboard() ? sizeof(kKeyboardDescriptor) : sizeof(kPointerDescriptor);
++    return setProperty("HIDDefaultBehavior", kOSBooleanTrue) &&
++        setProperty("Built-In", kOSBooleanFalse) &&
++        setProperty("Transport", "USB") && setProperty("Product", product()) &&
++        setProperty("VendorID", static_cast<unsigned long long>(ElishHid::kPogoVendor), 32) &&
++        setProperty("ProductID", static_cast<unsigned long long>(ElishHid::kPogoProduct), 32) &&
++        setProperty("PrimaryUsagePage", 1ULL, 32) &&
++        setProperty("PrimaryUsage", keyboard() ? 6ULL : 2ULL, 32) &&
++        setUsagePairs() && setProperty("ReportDescriptor", const_cast<uint8_t *>(descriptor), size) &&
++        IOHIDDevice::start(provider);
++}
++
++void ElishPogoHidDevice::free()
++{
++    OSSafeReleaseNULL(ptrReportBuf_);
++    OSSafeReleaseNULL(consumerReportBuf_);
++    OSSafeReleaseNULL(kbdReportBuf_);
++    OSSafeReleaseNULL(deviceLoop_);
++    IOHIDDevice::free();
++}
++
++void ElishPogoHidDevice::submit(const uint8_t *bytes, size_t size)
++{
++    auto *buffer = keyboard() ? (bytes[0] == 1 ? kbdReportBuf_ : consumerReportBuf_) : ptrReportBuf_;
++    if (size != buffer->getLength()) return;
++    memcpy(buffer->getBytesNoCopy(), bytes, size);
++    const IOReturn result = handleReport(buffer, 0, 0);
++    if (result != kIOReturnSuccess && !loggedReportError_) {
++        loggedReportError_ = true;
++        IOLog("[pogo-hid] %s handleReport failed: 0x%x\n", product(), result);
++    }
++}
++
++namespace {
++
++ElishHid::BridgeCore gBridge;
++ElishHid::ParsedHidMap gProtocolMap;
++IOWorkLoop *gDispatchLoop;
++thread_call_t gDispatchCall;
++ElishPogoHidDevice *gKeyboard;
++ElishPogoHidDevice *gPointer;
++
++bool prepareHidFamily()
++{
++    static bool registrationAttempted;
++    const OSSymbol *name = OSSymbol::withCString("IOHIDDevice");
++    if (!name) return false;
++    const OSMetaClass *base = OSMetaClass::getMetaClassWithName(name);
++    name->release();
++    if (!base || base->getClassSize() != sizeof(IOHIDDevice)) return false;
++
++    name = OSSymbol::withCString("ElishPogoHidDevice");
++    if (!name) return false;
++    const bool registered = OSMetaClass::getMetaClassWithName(name) != nullptr;
++    name->release();
++    if (registered) return true;
++    if (registrationAttempted) return false;
++
++    // Built-in extension objects use the same explicit metaclass registration as NativeHidInput.
++    void *load = OSMetaClass::preModLoad(g_kernel_kmod_info.name);
++    if (!load) return false;
++    registrationAttempted = true;
++    elish_pogo_hid_static_init();
++    return OSMetaClass::postModLoad(load) == kOSReturnSuccess;
++}
++
++ElishPogoHidDevice *startDevice(IOService *provider, ElishHid::Role role)
++{
++    auto *device = new ElishPogoHidDevice;
++    if (!device) return nullptr;
++    device->setRole(role);
++    const bool attached = device->init() && device->attach(provider);
++    if (attached && device->start(provider)) return device;
++    if (attached) device->detach(provider);
++    device->release();
++    return nullptr;
++}
++
++void stopDevice(ElishPogoHidDevice *&device)
++{
++    if (!device) return;
++    device->terminate(kIOServiceRequired | kIOServiceSynchronous);
++    OSSafeReleaseNULL(device);
++}
++
++bool openDevices(void *)
++{
++    OSKext::loadKextWithIdentifier("com.apple.iokit.IOHIDFamily",
++        true, false, kOSKextExcludeNone, kOSKextExcludeNone, nullptr);
++    OSKext::loadKextWithIdentifier("com.apple.iokit.IOHIDEventDriver",
++        true, false, kOSKextExcludeNone, kOSKextExcludeNone, nullptr);
++    OSDictionary *match = IOService::serviceMatching("IOHIDResource");
++    IOService *provider = match ? IOService::waitForMatchingService(match, 5000000000ULL) : nullptr;
++    OSSafeReleaseNULL(match);
++    if (!provider) {
++        IOLog("[pogo-hid] IOHIDResource unavailable\n");
++        return false;
++    }
++    if (prepareHidFamily()) {
++        gKeyboard = startDevice(provider, ElishHid::Role::Keyboard);
++        if (gKeyboard) gPointer = startDevice(provider, ElishHid::Role::Pointer);
++    }
++    provider->release();
++    if (!gPointer) {
++        stopDevice(gKeyboard);
++        IOLog("[pogo-hid] 21H461 HID device pair failed to start\n");
++        return false;
++    }
++    gKeyboard->registerService(kIOServiceSynchronous);
++    gPointer->registerService(kIOServiceSynchronous);
++    return true;
++}
++
++void sendReport(void *, ElishHid::Role role, const uint8_t *bytes, size_t size)
++{
++    auto *device = role == ElishHid::Role::Keyboard ? gKeyboard : gPointer;
++    device->submit(bytes, size);
++}
++
++void closeDevices(void *)
++{
++    stopDevice(gPointer);
++    stopDevice(gKeyboard);
++}
++
++IOReturn drainAction(OSObject *, void *, void *, void *, void *)
++{
++    const ElishHid::Sink sink{nullptr, openDevices, sendReport, closeDevices};
++    for (unsigned i = 0; i < ElishHid::kEventQueueCapacity; ++i) {
++        if (!gBridge.drainOne(sink)) return kIOReturnSuccess;
++    }
++    thread_call_enter(gDispatchCall);
++    return kIOReturnSuccess;
++}
++
++void dispatch(thread_call_param_t, thread_call_param_t)
++{
++    gDispatchLoop->runAction(drainAction, nullptr);
++}
++
++void lockQueue(void *lock) { IOSimpleLockLock(static_cast<IOSimpleLock *>(lock)); }
++void unlockQueue(void *lock) { IOSimpleLockUnlock(static_cast<IOSimpleLock *>(lock)); }
++
++} // namespace
++
++bool elish_pogo_hid_initialize()
++{
++    if (gDispatchCall) return true;
++    char value[3] = {};
++    if (!PE_parse_boot_arg_str("elish-pogo-hid", value, sizeof(value)) ||
++        value[0] != '1' || value[1] != '\0') return false;
++
++    auto *queueLock = IOSimpleLockAlloc();
++    if (!queueLock) return false;
++    gDispatchLoop = IOWorkLoop::workLoop();
++    if (gDispatchLoop) {
++        gDispatchCall = thread_call_allocate_with_options(dispatch, nullptr,
++            THREAD_CALL_PRIORITY_KERNEL, THREAD_CALL_OPTIONS_ONCE);
++    }
++    if (!gDispatchCall) {
++        OSSafeReleaseNULL(gDispatchLoop);
++        IOSimpleLockFree(queueLock);
++        return false;
++    }
++    gBridge.enable(queueLock, lockQueue, unlockQueue);
++    return true;
++}
++
++bool elish_pogo_hid_use_report_protocol(uint8_t iface, const uint8_t *descriptor, size_t size)
++{
++    // Only enumeration calls this, before any interrupt transfer is armed.
++    return ElishHid::parseReportDescriptor(descriptor, size, gProtocolMap) &&
++        ElishHid::isReportProtocolUsable(iface, gProtocolMap);
++}
++
++void elish_pogo_hid_on_attach(uint16_t vid, uint16_t pid,
++    const uint8_t *keyboard, size_t keyboardSize, const uint8_t *pointer, size_t pointerSize)
++{
++    if (gBridge.attach(vid, pid, keyboard, keyboardSize, pointer, pointerSize, nullptr, 0)) {
++        thread_call_enter(gDispatchCall);
++    }
++}
++
++void elish_pogo_hid_on_report(uint8_t iface, uint8_t endpoint, const uint8_t *bytes, size_t size)
++{
++    if (gBridge.report(iface, endpoint, bytes, size)) thread_call_enter(gDispatchCall);
++}
++
++void elish_pogo_hid_on_detach()
++{
++    if (gBridge.detach()) thread_call_enter(gDispatchCall);
++}
++
++void elish_pogo_hid_on_suspend()
++{
++    if (gBridge.suspend()) thread_call_enter(gDispatchCall);
++}
++
++void elish_pogo_hid_on_resume()
++{
++    if (gBridge.resume()) thread_call_enter(gDispatchCall);
++}
++
++#endif
+diff --git a/drivers/QcomDwc3Host/ElishPogoHidBridge.h b/drivers/QcomDwc3Host/ElishPogoHidBridge.h
+new file mode 100644
+index 0000000..0216f2a
+--- /dev/null
++++ b/drivers/QcomDwc3Host/ElishPogoHidBridge.h
+@@ -0,0 +1,103 @@
++#pragma once
++
++#include "ElishHidParser.h"
++
++namespace ElishHid {
++
++constexpr unsigned kEventQueueCapacity = 64;
++constexpr uint16_t kPogoVendor = 0x3206;
++constexpr uint16_t kPogoProduct = 0x3ffc;
++
++enum class Role { Keyboard, Pointer };
++
++bool isReportProtocolUsable(uint8_t iface, const ParsedHidMap &map);
++
++struct Sink {
++    void *context;
++    bool (*open)(void *);
++    void (*send)(void *, Role, const uint8_t *, size_t);
++    void (*close)(void *);
++};
++
++class BridgeCore {
++public:
++    using LockAction = void (*)(void *);
++    void enable(void *lock = nullptr, LockAction enter = nullptr, LockAction leave = nullptr);
++    bool attach(uint16_t vid, uint16_t pid,
++        const uint8_t *d0, size_t n0, const uint8_t *d1, size_t n1,
++        const uint8_t *d2, size_t n2);
++    bool report(uint8_t iface, uint8_t endpoint, const uint8_t *bytes, size_t size);
++    bool detach();
++    bool suspend();
++    bool resume();
++
++    // Only the worker calls drainOne. Sink calls always run outside the queue lock.
++    bool drainOne(const Sink &sink);
++
++private:
++    struct Guard {
++        explicit Guard(const BridgeCore &core) : core_(core) {
++            if (core_.enter_) core_.enter_(core_.lock_);
++        }
++        ~Guard() {
++            if (core_.leave_) core_.leave_(core_.lock_);
++        }
++        Guard(const Guard &) = delete;
++        Guard &operator=(const Guard &) = delete;
++        const BridgeCore &core_;
++    };
++    struct Descriptor {
++        size_t size;
++        uint8_t bytes[512];
++    };
++    struct Report {
++        uint8_t iface;
++        uint8_t size;
++        uint8_t bytes[64];
++    };
++    struct Interface {
++        ParsedHidMap map;
++        ElishHidState state;
++        bool parsed;
++    };
++
++    void replaceSession();
++    void receive(const Sink &, const Report &);
++    void releaseAll(const Sink &);
++    void publish(const Sink &, const HidDiff &);
++
++    void *lock_ = nullptr;
++    LockAction enter_ = nullptr;
++    LockAction leave_ = nullptr;
++    bool enabled_ = false;
++    bool attached_ = false;
++    bool suspended_ = false;
++    bool overflow_ = false;
++    uint64_t generation_ = 0;
++    unsigned head_ = 0;
++    unsigned count_ = 0;
++    Descriptor descriptors_[3] = {};
++    Report queue_[kEventQueueCapacity] = {};
++
++    uint64_t workerGeneration_ = 0;
++    bool published_ = false;
++    Descriptor workerDescriptors_[3] = {};
++    Interface interfaces_[3] = {};
++    uint8_t keyboard_[9] = {1};
++    uint16_t consumers_ = 0;
++    uint8_t buttons_ = 0;
++};
++
++} // namespace ElishHid
++
++// Called from QcomDwc3Host with gHostLock held.
++extern "C" {
++bool elish_pogo_hid_initialize();
++bool elish_pogo_hid_use_report_protocol(uint8_t iface, const uint8_t *descriptor, size_t size);
++void elish_pogo_hid_on_attach(uint16_t vid, uint16_t pid,
++    const uint8_t *keyboard, size_t keyboardSize, const uint8_t *pointer, size_t pointerSize);
++void elish_pogo_hid_on_report(uint8_t iface, uint8_t endpoint, const uint8_t *bytes, size_t size);
++void elish_pogo_hid_on_detach();
++void elish_pogo_hid_on_suspend();
++void elish_pogo_hid_on_resume();
++}
+diff --git a/drivers/QcomDwc3Host/QcomDwc3Host.cpp b/drivers/QcomDwc3Host/QcomDwc3Host.cpp
+index fa13348..c4e20e0 100644
+--- a/drivers/QcomDwc3Host/QcomDwc3Host.cpp
++++ b/drivers/QcomDwc3Host/QcomDwc3Host.cpp
+@@ -1,4 +1,5 @@
+ #include "QcomDwc3Host.h"
++#include "ElishPogoHidBridge.h"
+ 
+ #include <IOKit/IOBufferMemoryDescriptor.h>
+ #include <IOKit/IODeviceMemory.h>
+@@ -187,6 +188,7 @@ uint32_t gEvtCycle;
+ struct PogoIntrEp {
+     bool configured = false;
+     bool needsRecover = false;
++    bool needsClearHalt = false;
+     bool active = false;
+     uint8_t iface = 0;
+     uint8_t subClass = 0;
+@@ -221,6 +223,7 @@ bool gEnumerated;
+ bool gEnumAttempted;
+ bool gStarted;
+ bool gHostOwned;
++bool gPogoHidEnabled;
+ 
+ LCK_GRP_DECLARE(gHostGroup, "ElishPogoHost");
+ LCK_MTX_DECLARE(gHostLock, &gHostGroup);
+@@ -947,6 +950,7 @@ uint64_t enqueueRing(size_t ringOff, unsigned &enq, uint32_t &cycle,
+ 
+ void xhciFailClosed(const char *reason)
+ {
++    elish_pogo_hid_on_detach();
+     gXhciFaulted = true;
+     gEnumerated = false;
+     hostLog("[pogo-host] xHCI fail-closed (%s); halting and resetting controller", reason);
+@@ -1024,6 +1028,7 @@ bool xhciDisableSlot(uint32_t slotId)
+ {
+     if (!slotId || !gXhciRunning || !gDma.active || gXhciFaulted) return false;
+     if (gActiveSlot == slotId) {
++        elish_pogo_hid_on_detach();
+         gEnumerated = false;
+         gEnumAttempted = false;
+         xhciResetIntrState();
+@@ -1374,10 +1379,37 @@ bool xhciRecoverEp0Halt(uint32_t slotId)
+     return xhciRecoverEpHalt(slotId, 1u, kOffEp0Ring, gEp0Enq, gEp0Cycle);
+ }
+ 
++bool xhciRecoverIntrEp(uint32_t slotId, PogoIntrEp &ep, bool clearDeviceHalt)
++{
++    if (!xhciRecoverEpHalt(slotId, ep.dci, ep.ringOff, ep.enq, ep.cycle)) {
++        return false;
++    }
++    if (!clearDeviceHalt) {
++        return true;
++    }
++    bool timedOut = false;
++    bool smmuFault = false;
++    if (!xhciControlTransfer(slotId, 0x02u, 0x01u, 0x0000u, ep.epAddr, 0u, nullptr,
++            false, nullptr, "clear-ep-halt", &timedOut, &smmuFault)) {
++        if (timedOut || smmuFault) {
++            xhciFailClosed(timedOut ? "clear-ep-halt-timeout" : "smmu-fault-clear-ep-halt");
++        } else {
++            hostLog("[pogo-host] USB1 clear-ep-halt slot=%u ep=0x%02x failed; recovering EP0",
++                slotId, ep.epAddr);
++            xhciRecoverEp0Halt(slotId);
++        }
++        return false;
++    }
++    hostLog("[pogo-host] USB1 clear-ep-halt ok slot=%u ep=0x%02x", slotId, ep.epAddr);
++    return true;
++}
++
+ void xhciDisableIntrEp(PogoIntrEp &ep, uint32_t slotId)
+ {
++    elish_pogo_hid_on_detach();
+     ep.active = false;
+     ep.needsRecover = false;
++    ep.needsClearHalt = false;
+     hostLog("[pogo-host] USB1 intr-ep disabled slot=%u ep=0x%02x dci=%u",
+         slotId, ep.epAddr, ep.dci);
+     bool remaining = false;
+@@ -1387,14 +1419,24 @@ void xhciDisableIntrEp(PogoIntrEp &ep, uint32_t slotId)
+             break;
+         }
+     }
+-    if (!remaining && gActiveSlot) {
+-        hostLog("[pogo-host] USB1 no active intr eps remain; disabling slot=%u", gActiveSlot);
++    if ((!remaining || gPogoHidEnabled) && gActiveSlot) {
++        hostLog("[pogo-host] USB1 %s; disabling slot=%u",
++            remaining ? "pogo-hid detached after intr-ep disable" : "no active intr eps remain",
++            gActiveSlot);
+         xhciDisableSlot(gActiveSlot);
+         gEnumerated = false;
+         gEnumAttempted = false;
+     }
+ }
+ 
++void xhciResumePogoHid()
++{
++    for (const auto &ep : gIntrEps) {
++        if (!ep.active || ep.needsRecover) return;
++    }
++    elish_pogo_hid_on_resume();
++}
++
+ void xhciHandleTransferEvent(const XhciTrb &copy, bool allowRecover)
+ {
+     if (!gEnumerated || !gActiveSlot || gXhciFaulted || gSmmuPoisoned) return;
+@@ -1420,30 +1462,41 @@ void xhciHandleTransferEvent(const XhciTrb &copy, bool allowRecover)
+             ++ep.rxCount;
+             if (ep.logCount < 16u || (ep.rxCount % 64u) == 0u) {
+                 ++ep.logCount;
+-                char hex[52];
+-                formatHexPrefix(buf, got, 16u, hex, sizeof(hex));
+-                hostLog("[pogo-host] USB1 hid-report slot=%u iface=%u ep=0x%02x dci=%u "
+-                        "seq=%u len=%u cc=%u data=[%s]",
+-                    evSlot, ep.iface, ep.epAddr, ep.dci, ep.rxCount, got, cc, hex);
++                if (gPogoHidEnabled) {
++                    hostLog("[pogo-host] USB1 hid-report slot=%u iface=%u ep=0x%02x dci=%u "
++                            "seq=%u len=%u cc=%u",
++                        evSlot, ep.iface, ep.epAddr, ep.dci, ep.rxCount, got, cc);
++                } else {
++                    char hex[52];
++                    formatHexPrefix(buf, got, 16u, hex, sizeof(hex));
++                    hostLog("[pogo-host] USB1 hid-report slot=%u iface=%u ep=0x%02x dci=%u "
++                            "seq=%u len=%u cc=%u data=[%s]",
++                        evSlot, ep.iface, ep.epAddr, ep.dci, ep.rxCount, got, cc, hex);
++                }
+             }
++            if (got) elish_pogo_hid_on_report(ep.iface, ep.epAddr, buf, got);
+             armIntrEp(gActiveSlot, ep);
+         } else {
++            if (cc == 4u || cc == 6u) elish_pogo_hid_on_suspend();
+             ++ep.errCount;
+             hostLog("[pogo-host] USB1 intr-err slot=%u iface=%u ep=0x%02x dci=%u cc=%u rem=%u errs=%u",
+                 evSlot, ep.iface, ep.epAddr, ep.dci, cc, rem, ep.errCount);
+             if (!allowRecover) {
+                 ep.needsRecover = true;
++                ep.needsClearHalt = (cc == 6u);
+                 ep.pendingTrbIova = 0;
+                 break;
+             }
+             const bool recovered = (ep.errCount < 3u) &&
+-                xhciRecoverEpHalt(evSlot, ep.dci, ep.ringOff, ep.enq, ep.cycle);
++                xhciRecoverIntrEp(evSlot, ep, cc == 6u);
+             if (gXhciFaulted || gSmmuPoisoned) return;
+             if (!recovered) {
+                 xhciDisableIntrEp(ep, evSlot);
+             } else {
+                 ep.needsRecover = false;
++                ep.needsClearHalt = false;
+                 armIntrEp(gActiveSlot, ep);
++                xhciResumePogoHid();
+             }
+         }
+         break;
+@@ -1495,14 +1548,17 @@ void xhciPumpIntrEvents()
+         }
+         PogoIntrEp &ep = gIntrEps[i];
+         if (!ep.active || !ep.needsRecover) continue;
++        const bool clearHalt = ep.needsClearHalt;
+         ep.needsRecover = false;
++        ep.needsClearHalt = false;
+         const bool recovered = (ep.errCount < 3u) &&
+-            xhciRecoverEpHalt(gActiveSlot, ep.dci, ep.ringOff, ep.enq, ep.cycle);
++            xhciRecoverIntrEp(gActiveSlot, ep, clearHalt);
+         if (gXhciFaulted || gSmmuPoisoned) return;
+         if (!recovered) {
+             xhciDisableIntrEp(ep, gActiveSlot);
+         } else {
+             armIntrEp(gActiveSlot, ep);
++            xhciResumePogoHid();
+         }
+     }
+ 
+@@ -1530,6 +1586,7 @@ bool xhciCheckActivePortStale()
+     if (!(portsc & kPortscCcs)) {
+         coreWrite(portOff, (portsc & kPortscPreserve) | kPortscCsc | kPortscPec | kPortscPrc);
+     }
++    elish_pogo_hid_on_detach();
+     gEnumerated = false;
+     gEnumAttempted = false;
+     xhciResetIntrState();
+@@ -1537,8 +1594,10 @@ bool xhciCheckActivePortStale()
+     return true;
+ }
+ 
+-bool xhciSetupHidAndIntrEps(uint32_t slotId, uint32_t speed, uint8_t *buf, unsigned epCount)
++bool xhciSetupHidAndIntrEps(uint32_t slotId, uint32_t speed, uint8_t *buf, unsigned epCount,
++    uint16_t vid, uint16_t pid)
+ {
++    const bool bridge = gPogoHidEnabled && vid == ElishHid::kPogoVendor && pid == ElishHid::kPogoProduct;
+     if (epCount != kMaxIntrEps) {
+         hostLog("[pogo-host] USB1 expected %u HID Interrupt IN endpoints (got=%u); disabling slot=%u",
+             kMaxIntrEps, epCount, slotId);
+@@ -1549,7 +1608,7 @@ bool xhciSetupHidAndIntrEps(uint32_t slotId, uint32_t speed, uint8_t *buf, unsig
+     // Require Boot Keyboard (iface=0, ep=0x82, DCI=5) and Boot Mouse/Touchpad (iface=1, ep=0x83, DCI=7).
+     if (gIntrEps[0].iface != 0u || gIntrEps[0].subClass != 0x01u ||
+         gIntrEps[0].proto != 0x01u || gIntrEps[0].epAddr != 0x82u ||
+-        gIntrEps[0].reportDescLen == 0u ||
++        (!bridge && gIntrEps[0].reportDescLen == 0u) ||
+         gIntrEps[1].iface != 1u || gIntrEps[1].subClass != 0x01u ||
+         gIntrEps[1].proto != 0x02u || gIntrEps[1].epAddr != 0x83u) {
+         hostLog("[pogo-host] USB1 HID ep pair mismatch (ep0: iface=%u %02x/%02x ep=0x%02x rlen=%u; "
+@@ -1562,41 +1621,56 @@ bool xhciSetupHidAndIntrEps(uint32_t slotId, uint32_t speed, uint8_t *buf, unsig
+         return false;
+     }
+ 
++    uint8_t descriptors[kMaxIntrEps][kDataBufBytes];
++    uint16_t descriptorLengths[kMaxIntrEps] = {};
+     bool timedOut = false;
+     bool smmuFault = false;
+ 
+-    // 5a. Fetch HID Report Descriptor for primary keyboard interface (iface=0) via EP0 (mandatory).
+-    const uint16_t reqLen = (gIntrEps[0].reportDescLen > 256u) ? 256u : gIntrEps[0].reportDescLen;
+-    uint16_t gotLen = 0;
+-    if (!xhciControlTransfer(slotId, 0x81u, 0x06u, 0x2200u, gIntrEps[0].iface, reqLen, buf,
+-            true, &gotLen, "get-hid-rdesc", &timedOut, &smmuFault)) {
+-        if (timedOut) {
+-            xhciFailClosed("get-hid-rdesc-timeout");
+-        } else if (smmuFault) {
+-            xhciFailClosed("smmu-fault-get-hid-rdesc");
+-        } else {
+-            hostLog("[pogo-host] USB1 get-hid-rdesc slot=%u iface=%u failed; recovering EP0 and disabling slot",
+-                slotId, gIntrEps[0].iface);
+-            xhciRecoverEp0Halt(slotId);
+-            if (!gXhciFaulted && !gSmmuPoisoned) xhciDisableSlot(slotId);
++    // 5a. Fetch the report descriptors before another EP0 read reuses the DMA buffer.
++    for (unsigned i = 0; i < (bridge ? epCount : 1u); ++i) {
++        const auto &ep = gIntrEps[i];
++        const uint16_t cap = bridge ? kDataBufBytes : 256u;
++        const uint16_t reqLen = ep.reportDescLen > cap ? cap : ep.reportDescLen;
++        uint16_t gotLen = 0;
++        if (!reqLen) continue;
++        if (!xhciControlTransfer(slotId, 0x81u, 0x06u, 0x2200u, ep.iface, reqLen, buf,
++                true, &gotLen, "get-hid-rdesc", &timedOut, &smmuFault)) {
++            if (timedOut || smmuFault) {
++                xhciFailClosed(timedOut ? "get-hid-rdesc-timeout" : "smmu-fault-get-hid-rdesc");
++                return false;
++            }
++            if (bridge) {
++                hostLog("[pogo-host] USB1 get-hid-rdesc slot=%u iface=%u failed; recovering EP0 for Boot protocol",
++                    slotId, ep.iface);
++            } else {
++                hostLog("[pogo-host] USB1 get-hid-rdesc slot=%u iface=%u failed; recovering EP0 and disabling slot",
++                    slotId, ep.iface);
++            }
++            if (!xhciRecoverEp0Halt(slotId) || !bridge) {
++                if (!gXhciFaulted && !gSmmuPoisoned) xhciDisableSlot(slotId);
++                return false;
++            }
++            continue;
++        }
++        if (!gotLen && !bridge) {
++            hostLog("[pogo-host] USB1 get-hid-rdesc slot=%u iface=%u returned 0 bytes; disabling slot",
++                slotId, ep.iface);
++            xhciDisableSlot(slotId);
++            return false;
+         }
+-        return false;
+-    }
+-    if (gotLen == 0u) {
+-        hostLog("[pogo-host] USB1 get-hid-rdesc slot=%u iface=%u returned 0 bytes; disabling slot",
+-            slotId, gIntrEps[0].iface);
+-        xhciDisableSlot(slotId);
+-        return false;
+-    }
+-    {
+         const uint32_t crc = crc32Bytes(buf, gotLen);
+         char hex[52];
+         formatHexPrefix(buf, gotLen, 16u, hex, sizeof(hex));
+         hostLog("[pogo-host] USB1 hid-rdesc slot=%u iface=%u req=%u got=%u crc32=0x%08x head=[%s]",
+-            slotId, gIntrEps[0].iface, reqLen, gotLen, crc, hex);
++            slotId, ep.iface, reqLen, gotLen, crc, hex);
++        if (bridge && gotLen == ep.reportDescLen &&
++            elish_pogo_hid_use_report_protocol(ep.iface, buf, gotLen)) {
++            memcpy(descriptors[i], buf, gotLen);
++            descriptorLengths[i] = gotLen;
++        }
+     }
+ 
+-    // 5b. Issue SET_IDLE(0) (optional STALL tolerated after EP0 recovery) and SET_PROTOCOL(1) (mandatory).
++    // 5b. Issue SET_IDLE(0) and select Report or Boot protocol for each interface.
+     for (unsigned i = 0; i < epCount; ++i) {
+         const PogoIntrEp &ep = gIntrEps[i];
+         if (!xhciControlTransfer(slotId, 0x21u, 0x0au, 0x0000u, ep.iface, 0u, nullptr,
+@@ -1619,21 +1693,22 @@ bool xhciSetupHidAndIntrEps(uint32_t slotId, uint32_t speed, uint8_t *buf, unsig
+             hostLog("[pogo-host] USB1 set-idle(0) ok slot=%u iface=%u", slotId, ep.iface);
+         }
+         if (ep.subClass == 0x01u) {
+-            if (!xhciControlTransfer(slotId, 0x21u, 0x0bu, 0x0001u, ep.iface, 0u, nullptr,
++            const uint16_t protocol = bridge && !descriptorLengths[i] ? 0u : 1u;
++            if (!xhciControlTransfer(slotId, 0x21u, 0x0bu, protocol, ep.iface, 0u, nullptr,
+                     false, nullptr, "set-protocol", &timedOut, &smmuFault)) {
+                 if (timedOut) {
+                     xhciFailClosed("set-protocol-timeout");
+                 } else if (smmuFault) {
+                     xhciFailClosed("smmu-fault-set-protocol");
+                 } else {
+-                    hostLog("[pogo-host] USB1 set-protocol(1) slot=%u iface=%u failed; recovering EP0 and disabling slot",
+-                        slotId, ep.iface);
++                    hostLog("[pogo-host] USB1 set-protocol(%u) slot=%u iface=%u failed; recovering EP0 and disabling slot",
++                        protocol, slotId, ep.iface);
+                     xhciRecoverEp0Halt(slotId);
+                     if (!gXhciFaulted && !gSmmuPoisoned) xhciDisableSlot(slotId);
+                 }
+                 return false;
+             }
+-            hostLog("[pogo-host] USB1 set-protocol(1) ok slot=%u iface=%u", slotId, ep.iface);
++            hostLog("[pogo-host] USB1 set-protocol(%u) ok slot=%u iface=%u", protocol, slotId, ep.iface);
+         }
+     }
+ 
+@@ -1733,10 +1808,14 @@ bool xhciSetupHidAndIntrEps(uint32_t slotId, uint32_t speed, uint8_t *buf, unsig
+     }
+     hostLog("[pogo-host] USB1 configure-endpoint ok slot=%u add=0x%08x maxDci=%u armed=%u",
+         slotId, addFlags, maxDci, armed);
++    if (bridge && armed == epCount) {
++        elish_pogo_hid_on_attach(vid, pid, descriptors[0], descriptorLengths[0],
++            descriptors[1], descriptorLengths[1]);
++    }
+     return true;
+ }
+ 
+-bool xhciEnumerateConfigAndHid(uint32_t slotId, uint32_t speed, uint8_t *buf)
++bool xhciEnumerateConfigAndHid(uint32_t slotId, uint32_t speed, uint8_t *buf, uint16_t vid, uint16_t pid)
+ {
+     bool timedOut = false;
+     bool smmuFault = false;
+@@ -1963,7 +2042,7 @@ bool xhciEnumerateConfigAndHid(uint32_t slotId, uint32_t speed, uint8_t *buf)
+         slotId, bConfigVal, hidIfaceCount, hidIntrInCount, epCount);
+ 
+     // 5. Stage-D: HID Report Descriptor + SET_IDLE/SET_PROTOCOL + CONFIGURE_ENDPOINT + Interrupt IN ring arm.
+-    if (!xhciSetupHidAndIntrEps(slotId, speed, buf, epCount)) {
++    if (!xhciSetupHidAndIntrEps(slotId, speed, buf, epCount, vid, pid)) {
+         return false;
+     }
+     return true;
+@@ -2177,7 +2256,7 @@ void xhciProbeConnectedPort()
+     hostLog("[pogo-host] USB1 device slot=%u speed=%u vid=%04x pid=%04x "
+             "class=%02x/%02x/%02x mps0=%u bcdUSB=%04x len=%u type=%u",
+         slotId, speed, vid, pid, desc[4], desc[5], desc[6], desc[7], bcdUsb, desc[0], desc[1]);
+-    if (!xhciEnumerateConfigAndHid(slotId, speed, desc)) {
++    if (!xhciEnumerateConfigAndHid(slotId, speed, desc, vid, pid)) {
+         return;
+     }
+     if (smmuCheckFault("enumerated-cfg")) {
+@@ -2191,6 +2270,7 @@ void xhciProbeConnectedPort()
+ 
+ int releaseAll()
+ {
++    elish_pogo_hid_on_detach();
+     if (gControllerClocked && gControllerReady && !haltXhci()) {
+         gSmmuPoisoned = true;
+         gXhciFaulted = true;
+@@ -2231,6 +2311,7 @@ extern "C" int elish_pogo_host_start(void)
+     Guard guard;
+     if (gSmmuPoisoned) return ELISH_POGO_HOST_IO_ERROR;
+     if (gStarted || gHostOwned) return ELISH_POGO_HOST_BUSY;
++    gPogoHidEnabled = elish_pogo_hid_initialize();
+     gHostOwned = true;
+ 
+     gCore = mapRegisters(kCoreBase, kCoreSize);

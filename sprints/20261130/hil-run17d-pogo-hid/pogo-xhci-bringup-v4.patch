@@ -1,0 +1,1561 @@
+--- a/drivers/QcomDwc3Host/QcomDwc3Host.cpp
++++ b/drivers/QcomDwc3Host/QcomDwc3Host.cpp
+@@ -1,12 +1,17 @@
+ #include "QcomDwc3Host.h"
+ 
++#include <IOKit/IOBufferMemoryDescriptor.h>
+ #include <IOKit/IODeviceMemory.h>
+ #include <IOKit/IOLib.h>
+ #include <IOKit/IOMemoryDescriptor.h>
+ #include <kern/locks.h>
++#include <kern/task.h>
+ #include <libkern/c++/OSSharedPtr.h>
++#include <libkern/libkern.h>
+ #include <stdarg.h>
+ 
++#include "ArmSmmu4KContext.h"
++#include "../../package/ElishAppsSmmu.h"
+ #include "../../package/ElishPeripherals.h"
+ 
+ extern "C" void elish_ramoops_log(const char *text);
+@@ -24,6 +29,34 @@
+ constexpr uintptr_t kPhyBase = 0x088e4000;
+ constexpr size_t kPhySize = 0x1000;
+ 
++// Elish USB1 APPS SMMU: SID 0x20 (mask 0), DTS DMA pool 0x90000000..0xf0000000.
++constexpr uint64_t kAppsSmmuBase = 0x15000000;
++constexpr size_t kAppsSmmuSize = 0x100000;
++constexpr uint32_t kUsb1Sid = 0x20;
++constexpr uint64_t kUsb1IovaBase = 0x90000000ULL;
++constexpr size_t kPage = 4096;
++constexpr size_t kDmaPoolBytes = 64 * 1024;
++constexpr size_t kSmmuTablePages = 8;
++constexpr size_t kDmaAllocBytes = kDmaPoolBytes + kSmmuTablePages * kPage;
++constexpr uint32_t kSmmuCfie = 1u << 6;
++constexpr uint32_t kSmmuAsidpne = 1u << 12;
++constexpr uint32_t kSmmuTbi = 0x60;
++
++// Fixed 64 KiB DMA pool layout (all structures >= 64B / 4 KiB aligned).
++constexpr size_t kOffDcbaa = 0x0000;       // 4 KiB
++constexpr size_t kOffCmdRing = 0x1000;     // 4 KiB (256 TRBs)
++constexpr size_t kOffEvtRing = 0x2000;     // 4 KiB (256 TRBs)
++constexpr size_t kOffErst = 0x3000;        // 16 B
++constexpr size_t kOffScratchArr = 0x3100;  // up to 8 * 8 B
++constexpr size_t kOffDataBuf = 0x3200;     // 512 B control data buffer (0x3200..0x3400)
++constexpr size_t kDataBufBytes = 512;
++constexpr size_t kOffOutCtx = 0x4000;      // 4 KiB output device context
++constexpr size_t kOffInCtx = 0x5000;       // 4 KiB input context
++constexpr size_t kOffEp0Ring = 0x6000;     // 4 KiB (256 TRBs)
++constexpr size_t kOffScratchPool = 0x8000; // 32 KiB (up to 8 * 4 KiB scratchpads)
++constexpr unsigned kMaxScratchpads = 8;
++constexpr unsigned kRingTrbs = 256;
++
+ // Elish USB1 core interrupt: GIC SPI 138, level high.
+ constexpr uint32_t kGicIntid = 32 + 138;
+ 
+@@ -70,23 +103,90 @@
+ constexpr uint32_t kPhyRefclk = 0xa0;
+ constexpr uint32_t kPhyTuneOverride1 = 0x43;
+ 
+-// xHCI operational registers begin after CAPLENGTH. At +0x08 sits PAGESIZE,
+-// which is capability-programmed and must stay untouched. Halt clears the
+-// USBCMD RS, INTE and HSEE bits instead.
++// xHCI operational registers begin after CAPLENGTH. PAGESIZE (+0x08) is read-only.
+ constexpr uint32_t kXhciUsbcmd = 0x00;
+ constexpr uint32_t kXhciUsbsts = 0x04;
++constexpr uint32_t kXhciPagesize = 0x08;
++constexpr uint32_t kXhciCrcr = 0x18;
++constexpr uint32_t kXhciDcbaap = 0x30;
++constexpr uint32_t kXhciConfig = 0x38;
+ constexpr uint32_t kXhciCmdRun = 1u << 0;
++constexpr uint32_t kXhciCmdHcrst = 1u << 1;
+ constexpr uint32_t kXhciCmdInte = 1u << 2;
+ constexpr uint32_t kXhciCmdHsee = 1u << 3;
+ constexpr uint32_t kXhciStsHch = 1u << 0;
++constexpr uint32_t kXhciStsHse = 1u << 2;
+ constexpr uint32_t kXhciStsEint = 1u << 3;
++constexpr uint32_t kXhciStsPcd = 1u << 4;
++constexpr uint32_t kXhciStsCnr = 1u << 11;
++
++// PORTSC bits: preserve PP (bit 9) and PIC; never write PED (bit 1, RW1CS).
++constexpr uint32_t kPortscCcs = 1u << 0;
++constexpr uint32_t kPortscPed = 1u << 1;
++constexpr uint32_t kPortscPr = 1u << 4;
++constexpr uint32_t kPortscPp = 1u << 9;
++constexpr uint32_t kPortscCsc = 1u << 17;
++constexpr uint32_t kPortscPec = 1u << 18;
++constexpr uint32_t kPortscPrc = 1u << 21;
++constexpr uint32_t kPortscPreserve = kPortscPp | (3u << 14) | (7u << 25);
++
++struct XhciTrb {
++    uint32_t paramLo;
++    uint32_t paramHi;
++    uint32_t status;
++    uint32_t control;
++};
++
++struct XhciErstEntry {
++    uint64_t ringBase;
++    uint32_t ringSize;
++    uint32_t reserved;
++};
++
++struct PogoSmmuDma {
++    OSSharedPtr<IOMemoryMap> smmuMap;
++    OSSharedPtr<IOBufferMemoryDescriptor> buffer;
++    uint8_t *bytes = nullptr;
++    uintptr_t smmuRegs = 0;
++    uintptr_t cb = 0;
++    uint32_t slot = 0;
++    uint32_t bank = 0;
++    uintptr_t ctxAddrs[10] = {};
++    uint32_t savedCtx[10] = {};
++    uint32_t savedSctlr = 0;
++    uint32_t oldSmr = 0;
++    uint32_t oldS2cr = 0;
++    bool active = false;
++};
+ 
+ OSSharedPtr<IOMemoryMap> gCore;
+ OSSharedPtr<IOMemoryMap> gGcc;
+ OSSharedPtr<IOMemoryMap> gPhy;
++PogoSmmuDma gDma;
++
++uint32_t gCapLength;
++uint32_t gDbOff;
++uint32_t gRtsOff;
++uint32_t gMaxSlots;
++uint32_t gMaxPorts;
++uint32_t gMaxScratch;
++uint32_t gCtxSize;
++
++unsigned gCmdEnq;
++uint32_t gCmdCycle;
++unsigned gEvtDeq;
++uint32_t gEvtCycle;
++unsigned gEp0Enq;
++uint32_t gEp0Cycle;
++uint32_t gActiveSlot;
+ 
+ bool gControllerClocked;
+ bool gControllerReady;
++bool gXhciRunning;
++bool gXhciFaulted;
++bool gSmmuPoisoned;
++bool gEnumerated;
++bool gEnumAttempted;
+ bool gStarted;
+ bool gHostOwned;
+ 
+@@ -124,6 +224,11 @@
+     return *reinterpret_cast<volatile uint32_t *>(base + offset);
+ }
+ 
++inline uint64_t readAt64(uintptr_t base, uint64_t offset)
++{
++    return *reinterpret_cast<volatile uint64_t *>(base + offset);
++}
++
+ inline void writeAt(uintptr_t base, uint64_t offset, uint32_t value)
+ {
+     *reinterpret_cast<volatile uint32_t *>(base + offset) = value;
+@@ -142,6 +247,11 @@
+ 
+ uint32_t coreRead(uint32_t offset) { return readMap(gCore, offset); }
+ void coreWrite(uint32_t offset, uint32_t value) { writeMap(gCore, offset, value); }
++void coreWrite64(uint32_t offset, uint64_t value)
++{
++    coreWrite(offset, uint32_t(value));
++    coreWrite(offset + 4u, uint32_t(value >> 32));
++}
+ uint32_t gccRead(uint32_t offset) { return readMap(gGcc, offset); }
+ void gccWrite(uint32_t offset, uint32_t value) { writeMap(gGcc, offset, value); }
+ 
+@@ -162,6 +272,432 @@
+     return (readMap(map, offset) & mask) == value;
+ }
+ 
++// ---- Cache maintenance & SID 0x20 4 KiB APPS SMMU translation ----
++
++size_t cacheLineBytes()
++{
++    uint64_t ctr;
++    __asm__ volatile("mrs %0, ctr_el0" : "=r"(ctr));
++    return 4UL << ((ctr >> 16) & 15u);
++}
++
++void cleanCache(void *memory, size_t length)
++{
++    const size_t line = cacheLineBytes();
++    const uintptr_t start = reinterpret_cast<uintptr_t>(memory) & ~(line - 1u);
++    const uintptr_t end = (reinterpret_cast<uintptr_t>(memory) + length + line - 1u) & ~(line - 1u);
++    for (uintptr_t addr = start; addr < end; addr += line)
++        __asm__ volatile("dc civac, %0" :: "r"(addr) : "memory");
++    __asm__ volatile("dsb sy" ::: "memory");
++}
++
++inline uint8_t *dmaPtr(size_t offset) { return gDma.bytes + offset; }
++inline uint64_t dmaIova(size_t offset) { return kUsb1IovaBase + offset; }
++
++bool smmuSync(uintptr_t regs, uintptr_t cb)
++{
++    writeAt(regs, cb + 0x618u, 0);
++    writeAt(regs, cb + 0x7f0u, UINT32_MAX);
++    for (unsigned attempt = 0; attempt < 1000u; ++attempt) {
++        if (!(readAt(regs, cb + 0x7f4u) & 1u)) return true;
++        IODelay(1);
++    }
++    return false;
++}
++
++bool sctlrMatches(uint32_t observed, uint32_t written)
++{
++    const uint32_t asidpneClear = written & ~observed & kSmmuAsidpne;
++    return ((observed ^ written) & ~asidpneClear) == 0;
++}
++
++bool tcr2Matches(uint32_t written, uint32_t actual)
++{
++    return ((actual ^ written) & ~(actual & ~written & kSmmuTbi)) == 0;
++}
++
++bool smmuObserve(uintptr_t regs, const ArmSmmu4KContextConfig &context, uintptr_t cb,
++    uintptr_t cbar, uintptr_t cba2r, uint32_t writtenSctlr)
++{
++    ArmSmmu4KContextImage observed = {};
++    observed.cbar = readAt(regs, cbar);
++    observed.cba2r = readAt(regs, cba2r);
++    observed.tcr = readAt(regs, cb + 0x30u);
++    observed.tcr2 = readAt(regs, cb + 0x10u);
++    observed.ttbr0 = readAt64(regs, cb + 0x20u);
++    observed.ttbr1 = readAt64(regs, cb + 0x28u);
++    observed.mair0 = readAt(regs, cb + 0x38u);
++    observed.mair1 = readAt(regs, cb + 0x3cu);
++    observed.sctlr = readAt(regs, cb);
++    if (!sctlrMatches(observed.sctlr, writtenSctlr)) return false;
++
++    ArmSmmu4KContextImage expected = {};
++    if (ArmSmmu4KEncodeContext(&context, &expected) != ArmSmmu4KSuccess) return false;
++    observed.sctlr = expected.sctlr;
++    return ArmSmmu4KValidateContextReadback(&context, &observed) == ArmSmmu4KSuccess;
++}
++
++bool smmuCheckFault(const char *stage)
++{
++    if (!gDma.active || !gDma.smmuRegs || !gDma.cb) return false;
++    const uint32_t fsr = readAt(gDma.smmuRegs, gDma.cb + 0x58u);
++    if (!(fsr & elish_smmu::kFaultBits)) return false;
++    const uint64_t far = readAt64(gDma.smmuRegs, gDma.cb + 0x60u);
++    const uint32_t fsynr0 = readAt(gDma.smmuRegs, gDma.cb + 0x68u);
++    hostLog("[pogo-host] SMMU fault (%s) SID=0x%x CB=%u FSR=0x%x FAR=0x%llx FSYNR0=0x%x",
++        stage, kUsb1Sid, gDma.bank, fsr, static_cast<unsigned long long>(far), fsynr0);
++    writeAt(gDma.smmuRegs, gDma.cb + 0x58u, UINT32_MAX);
++    return true;
++}
++
++bool smmuRestoreAndVerify(uintptr_t regs, uintptr_t cb, uintptr_t smr, uintptr_t s2cr,
++    uint32_t oldSmr, uint32_t oldS2cr, const uintptr_t addrs[10],
++    const uint32_t saved[10], uint32_t savedSctlr)
++{
++    // Detach SID 0x20 completely (SMR=0) before restoring the context bank, S2CR, and prior SMR.
++    writeAt(regs, smr, 0);
++    if (readAt(regs, smr) != 0) return false;
++    writeAt(regs, cb, 0);
++    for (unsigned i = 0; i < 10u; ++i) writeAt(regs, addrs[i], saved[i]);
++    const bool synced = smmuSync(regs, cb);
++    writeAt(regs, cb, savedSctlr);
++    if (!synced) return false;
++    writeAt(regs, s2cr, oldS2cr);
++    if (readAt(regs, s2cr) != oldS2cr) return false;
++    if (oldSmr != 0) {
++        writeAt(regs, smr, oldSmr);
++        if (readAt(regs, smr) != oldSmr) return false;
++    }
++    if (readAt(regs, smr) != oldSmr || readAt(regs, s2cr) != oldS2cr) return false;
++    if (!sctlrMatches(readAt(regs, cb), savedSctlr)) return false;
++    for (unsigned i = 0; i < 10u; ++i) {
++        const uint32_t actual = readAt(regs, addrs[i]);
++        const bool ok = (addrs[i] == cb + 0x10u) ? tcr2Matches(saved[i], actual) : (actual == saved[i]);
++        if (!ok) return false;
++    }
++    return true;
++}
++
++bool pogoDmaStart()
++{
++    if (gSmmuPoisoned) {
++        hostLog("[pogo-host] SMMU poisoned from prior unverified teardown; refusing start");
++        return false;
++    }
++    if (gDma.active) return true;
++    elish_smmu::Guard smmuGuard;
++
++    auto smmuMap = mapRegisters(kAppsSmmuBase, kAppsSmmuSize);
++    if (!smmuMap) {
++        hostLog("[pogo-host] APPS SMMU map failed");
++        return false;
++    }
++    const uintptr_t regs = smmuMap->getVirtualAddress();
++    const uint32_t id0 = readAt(regs, 0x20u);
++    const uint32_t id1 = readAt(regs, 0x24u);
++    const uint32_t id2 = readAt(regs, 0x28u);
++    const uint32_t slots = id0 & 0xffu;
++    const uint32_t banks = id1 & 0xffu;
++    const uint32_t ns2 = (id1 >> 16) & 0xffu;
++    const size_t stride = size_t(1) << ((id1 >> 31) ? 16u : 12u);
++    const size_t pages = size_t(1) << (((id1 >> 28) & 7u) + 1u);
++    // Require CLIENTPD=0 (bit 0) and EXIDENABLE=0 (bit 3) so SMR[31] is authoritative.
++    if ((readAt(regs, 0) & ((1u << 0) | (1u << 3))) || !(id0 & (1u << 27)) || slots <= elish_smmu::kFirstSlot ||
++        slots > 128u || banks <= ns2 || banks <= elish_smmu::kFirstBank || banks > 128u ||
++        stride != kPage || (pages + banks) * stride > kAppsSmmuSize) {
++        hostLog("[pogo-host] unsupported APPS SMMU geometry");
++        return false;
++    }
++
++    const unsigned widths[] = {32, 36, 40, 42, 44, 48};
++    const unsigned widthCode = (id2 >> 4) & 15u;
++    if (widthCode >= sizeof(widths) / sizeof(widths[0])) {
++        hostLog("[pogo-host] unsupported SMMU output width=%u", widthCode);
++        return false;
++    }
++    const uint64_t limit = 1ULL << widths[widthCode];
++    const uint64_t physMask = (limit - 1u) & ~uint64_t(kPage - 1u);
++
++    uint32_t sid = kUsb1Sid;
++    uint32_t slot = 0;
++    uint32_t bank = 0;
++    bool reusedExactSlot = false;
++    auto readFn = [regs](uint32_t off) { return readAt(regs, off); };
++    auto bankOffFn = [pages, stride](uint32_t b) { return static_cast<uint32_t>((pages + b) * stride); };
++    const int findRc = elish_smmu::findFree(readFn, bankOffFn, slots, banks, ns2,
++        &sid, &slot, 1u, bank, true, stride);
++    if (findRc == -4) {
++        // Inspect every valid SMR overlapping SID 0x20. Only take over a single exact-match
++        // (mask==0, id==0x20) bypass or bypass-emulation slot, allocating a separate clean CB.
++        uint32_t overlapCount = 0;
++        uint32_t overlapSlot = 0;
++        uint32_t overlapSmr = 0;
++        uint32_t overlapS2cr = 0;
++        bool usedBank[128] = {};
++        for (uint32_t s = 0; s < slots; ++s) {
++            const uint32_t m = readAt(regs, elish_smmu::smr(s));
++            if (!(m & elish_smmu::kValid)) continue;
++            const uint32_t r = readAt(regs, elish_smmu::s2cr(s));
++            const uint32_t target = r & 0xffu;
++            if (!(r & 0x30000u) && target < banks) usedBank[target] = true;
++            if (elish_smmu::overlaps(m, kUsb1Sid)) {
++                hostLog("[pogo-host] SMMU overlap SID=0x%x slot=%u SMR=0x%08x S2CR=0x%08x",
++                    kUsb1Sid, s, m, r);
++                ++overlapCount;
++                overlapSlot = s;
++                overlapSmr = m;
++                overlapS2cr = r;
++            }
++        }
++        if (overlapCount != 1u || overlapSmr != (elish_smmu::kValid | kUsb1Sid)) {
++            hostLog("[pogo-host] SMMU overlap count=%u SMR=0x%08x not exact SID=0x%x; refusing takeover",
++                overlapCount, overlapSmr, kUsb1Sid);
++            return false;
++        }
++        const uint32_t s2crType = overlapS2cr & 0x30000u;
++        bool isSafeBypass = (s2crType == 0x10000u);
++        if (!isSafeBypass && s2crType == 0u) {
++            const uint32_t oldBank = overlapS2cr & 0xffu;
++            if (oldBank < banks) {
++                const uint32_t oldCbar = readAt(regs, stride + 4u * oldBank);
++                const uintptr_t oldBankOff = bankOffFn(oldBank);
++                const uint32_t oldSctlr = readAt(regs, oldBankOff);
++                const uint32_t oldFsr = readAt(regs, oldBankOff + 0x58u);
++                const uint64_t oldTtbr0 = readAt64(regs, oldBankOff + 0x20u);
++                hostLog("[pogo-host] SMMU overlap CB=%u CBAR=0x%08x SCTLR=0x%08x FSR=0x%08x TTBR0=0x%016llx",
++                    oldBank, oldCbar, oldSctlr, oldFsr, static_cast<unsigned long long>(oldTtbr0));
++                if ((oldCbar & 0x30000u) == 0x10000u && !(oldSctlr & 1u) &&
++                    !(oldFsr & elish_smmu::kFaultBits) && oldTtbr0 == 0ULL) {
++                    isSafeBypass = true;
++                } else {
++                    hostLog("[pogo-host] SMMU slot=%u CB=%u active/translating/non-empty; refusing takeover",
++                        overlapSlot, oldBank);
++                }
++            }
++        }
++        if (!isSafeBypass) {
++            hostLog("[pogo-host] SMMU slot=%u S2CR=0x%08x is not safe bypass; refusing takeover",
++                overlapSlot, overlapS2cr);
++            return false;
++        }
++        const uint32_t firstBank = ns2 > elish_smmu::kFirstBank ? ns2 : elish_smmu::kFirstBank;
++        bool foundBank = false;
++        for (uint32_t candidate = firstBank; candidate < banks; ++candidate) {
++            const uintptr_t candOff = bankOffFn(candidate);
++            if (usedBank[candidate] || (readAt(regs, candOff) & 1u) ||
++                (readAt(regs, candOff + 0x58u) & elish_smmu::kFaultBits)) continue;
++            if (readAt(regs, stride + 4u * candidate) ||
++                readAt(regs, stride + 0x800u + 4u * candidate)) continue;
++            const unsigned candAsid = 0x80u + candidate;
++            bool asidBusy = false;
++            for (uint32_t b = ns2; b < banks; ++b) {
++                const uintptr_t bOff = bankOffFn(b);
++                if ((readAt(regs, bOff) & 1u) &&
++                    (((readAt(regs, bOff + 0x24u) >> 16) & 0xffu) == candAsid ||
++                     ((readAt(regs, bOff + 0x2cu) >> 16) & 0xffu) == candAsid)) {
++                    asidBusy = true;
++                    break;
++                }
++            }
++            if (asidBusy) continue;
++            bank = candidate;
++            foundBank = true;
++            break;
++        }
++        if (!foundBank) {
++            hostLog("[pogo-host] SMMU no free clean CB for SID=0x%x takeover", kUsb1Sid);
++            return false;
++        }
++        slot = overlapSlot;
++        reusedExactSlot = true;
++        hostLog("[pogo-host] SMMU reusing exact bypass slot=%u oldSMR=0x%08x oldS2CR=0x%08x -> CB=%u",
++            slot, overlapSmr, overlapS2cr, bank);
++    } else if (findRc != 0) {
++        hostLog("[pogo-host] SMMU findFree SID=0x%x failed rc=%d", kUsb1Sid, findRc);
++        return false;
++    }
++
++    const uintptr_t cb = (pages + bank) * stride;
++    const uintptr_t cbar = stride + 4u * bank;
++    const uintptr_t cba2r = stride + 0x800u + 4u * bank;
++    if (cb > kAppsSmmuSize || kAppsSmmuSize - cb < 0x7f8u || cba2r + 4u > kAppsSmmuSize) {
++        hostLog("[pogo-host] SMMU CB=%u out of range", bank);
++        return false;
++    }
++
++    const auto opts = static_cast<IOOptionBits>(kIODirectionInOut) |
++                      static_cast<IOOptionBits>(kIOMemoryPhysicallyContiguous) |
++                      static_cast<IOOptionBits>(kIOMemoryMapperNone);
++    OSSharedPtr<IOBufferMemoryDescriptor> buf(
++        IOBufferMemoryDescriptor::inTaskWithPhysicalMask(kernel_task, opts, kDmaAllocBytes, physMask),
++        OSNoRetain);
++    if (!buf) {
++        hostLog("[pogo-host] DMA pool allocation failed");
++        return false;
++    }
++    IOByteCount physBytes = 0;
++    const uint64_t pa = buf->getPhysicalSegment(0, &physBytes, kIOMemoryMapperNone);
++    auto *mem = static_cast<uint8_t *>(buf->getBytesNoCopy());
++    if (!mem || !pa || (pa & (kPage - 1u)) || physBytes < kDmaAllocBytes || pa > limit - kDmaAllocBytes) {
++        hostLog("[pogo-host] DMA physical segment invalid");
++        return false;
++    }
++    bzero(mem, kDmaAllocBytes);
++
++    ArmSmmu4KConfig cfg = {32u, widths[widthCode], pa + kDmaPoolBytes, kDmaPoolBytes / kPage};
++    ArmSmmu4KRange range = {kUsb1IovaBase, pa, kDmaPoolBytes, ArmSmmu4KRead | ArmSmmu4KWrite, 1u, 3u};
++    ArmSmmu4KResult built = {};
++    const auto buildRc = ArmSmmu4KBuild(&cfg, &range, 1u,
++        reinterpret_cast<uint64_t *>(mem + kDmaPoolBytes), kSmmuTablePages, &built);
++    if (buildRc != ArmSmmu4KSuccess) {
++        hostLog("[pogo-host] SMMU table build failed rc=%d", int(buildRc));
++        return false;
++    }
++    auto isAsidUsed = [&](unsigned candAsid) {
++        for (uint32_t b = ns2; b < banks; ++b) {
++            const uintptr_t bOff = bankOffFn(b);
++            if ((readAt(regs, bOff) & 1u) &&
++                (((readAt(regs, bOff + 0x24u) >> 16) & 0xffu) == candAsid ||
++                 ((readAt(regs, bOff + 0x2cu) >> 16) & 0xffu) == candAsid)) {
++                return true;
++            }
++        }
++        return false;
++    };
++    unsigned asid = 0x80u + bank;
++    if (isAsidUsed(asid)) {
++        bool foundAsid = false;
++        for (unsigned cand = 0x80u; cand <= 0xffu; ++cand) {
++            if (!isAsidUsed(cand)) {
++                asid = cand;
++                foundAsid = true;
++                break;
++            }
++        }
++        if (!foundAsid) {
++            hostLog("[pogo-host] SMMU no free ASID for CB=%u", bank);
++            return false;
++        }
++    }
++    ArmSmmu4KContextConfig ctxCfg = {&cfg, nullptr, &built, nullptr, id0, id2, asid, 1u, 0, 0, 0};
++    ArmSmmu4KContextImage image = {};
++    const auto encRc = ArmSmmu4KEncodeContext(&ctxCfg, &image);
++    if (encRc != ArmSmmu4KSuccess) {
++        hostLog("[pogo-host] SMMU context encode failed rc=%d", int(encRc));
++        return false;
++    }
++    cleanCache(mem, kDmaAllocBytes);
++
++    const uintptr_t smr = elish_smmu::smr(slot);
++    const uintptr_t s2cr = elish_smmu::s2cr(slot);
++    const uint32_t oldSmr = readAt(regs, smr);
++    const uint32_t oldS2cr = readAt(regs, s2cr);
++    if ((!reusedExactSlot && oldSmr != 0) ||
++        (reusedExactSlot && oldSmr != (elish_smmu::kValid | kUsb1Sid))) {
++        hostLog("[pogo-host] SMMU slot=%u unexpected SMR=0x%08x (reused=%u)",
++            slot, oldSmr, reusedExactSlot ? 1u : 0u);
++        return false;
++    }
++
++    const uintptr_t addrs[10] = {
++        cba2r, cbar, cb + 0x10u, cb + 0x20u, cb + 0x24u,
++        cb + 0x28u, cb + 0x2cu, cb + 0x30u, cb + 0x38u, cb + 0x3cu,
++    };
++    const uint32_t vals[10] = {
++        image.cba2r, image.cbar, image.tcr2,
++        uint32_t(image.ttbr0), uint32_t(image.ttbr0 >> 32),
++        uint32_t(image.ttbr1), uint32_t(image.ttbr1 >> 32),
++        image.tcr, image.mair0, image.mair1,
++    };
++    uint32_t saved[10] = {};
++    for (unsigned i = 0; i < 10u; ++i) saved[i] = readAt(regs, addrs[i]);
++    const uint32_t savedSctlr = readAt(regs, cb);
++
++    auto rollback = [&](const char *reason) -> bool {
++        hostLog("[pogo-host] SMMU SID=0x%x CB=%u %s", kUsb1Sid, bank, reason);
++        const bool restored = smmuRestoreAndVerify(
++            regs, cb, smr, s2cr, oldSmr, oldS2cr, addrs, saved, savedSctlr);
++        if (!restored) {
++            gDma.smmuMap = smmuMap;
++            gDma.buffer = buf;
++            gSmmuPoisoned = true;
++            hostLog("[pogo-host] SMMU rollback verification failed; retaining DMA buffer and disabling USB1 host");
++        }
++        return false;
++    };
++
++    writeAt(regs, cb, 0);
++    if (readAt(regs, cb)) return rollback("CB disable rejected");
++    for (unsigned i = 0; i < 10u; ++i) {
++        writeAt(regs, addrs[i], vals[i]);
++        const uint32_t actual = readAt(regs, addrs[i]);
++        const bool ok = (addrs[i] == cb + 0x10u) ? tcr2Matches(vals[i], actual) : (actual == vals[i]);
++        if (!ok) return rollback("CB register write rejected");
++    }
++    if (!smmuSync(regs, cb)) return rollback("TLB sync timeout");
++
++    const uint32_t sctlrOn = image.sctlr & ~kSmmuCfie;
++    if (!smmuObserve(regs, ctxCfg, cb, cbar, cba2r, 0) || (readAt(regs, cb + 0x58u) & elish_smmu::kFaultBits))
++        return rollback("disabled context readback failed");
++    writeAt(regs, cb, sctlrOn);
++    if (!smmuObserve(regs, ctxCfg, cb, cbar, cba2r, sctlrOn) || (readAt(regs, cb + 0x58u) & elish_smmu::kFaultBits))
++        return rollback("enabled context readback failed");
++
++    if (reusedExactSlot) {
++        writeAt(regs, smr, 0);
++        if (readAt(regs, smr) != 0) return rollback("SMR detach before S2CR update failed");
++    }
++    writeAt(regs, s2cr, bank);
++    if (readAt(regs, s2cr) != bank) return rollback("S2CR readback failed");
++    writeAt(regs, smr, elish_smmu::kValid | kUsb1Sid);
++    if (readAt(regs, smr) != (elish_smmu::kValid | kUsb1Sid)) return rollback("SMR readback failed");
++    if (!smmuObserve(regs, ctxCfg, cb, cbar, cba2r, sctlrOn) || (readAt(regs, cb + 0x58u) & elish_smmu::kFaultBits))
++        return rollback("active context readback failed");
++
++    gDma.smmuMap = smmuMap;
++    gDma.buffer = buf;
++    gDma.bytes = mem;
++    gDma.smmuRegs = regs;
++    gDma.cb = cb;
++    gDma.slot = slot;
++    gDma.bank = bank;
++    for (unsigned i = 0; i < 10u; ++i) {
++        gDma.ctxAddrs[i] = addrs[i];
++        gDma.savedCtx[i] = saved[i];
++    }
++    gDma.savedSctlr = savedSctlr;
++    gDma.oldSmr = oldSmr;
++    gDma.oldS2cr = oldS2cr;
++    gDma.active = true;
++    return true;
++}
++
++bool pogoDmaStop()
++{
++    if (!gDma.active) return !gSmmuPoisoned;
++    elish_smmu::Guard smmuGuard;
++    const uintptr_t regs = gDma.smmuRegs;
++    const uintptr_t cb = gDma.cb;
++    const uintptr_t smr = elish_smmu::smr(gDma.slot);
++    const uintptr_t s2cr = elish_smmu::s2cr(gDma.slot);
++
++    const bool restored = smmuRestoreAndVerify(regs, cb, smr, s2cr,
++        gDma.oldSmr, gDma.oldS2cr, gDma.ctxAddrs, gDma.savedCtx, gDma.savedSctlr);
++
++    gDma.bytes = nullptr;
++    gDma.smmuRegs = 0;
++    gDma.cb = 0;
++    gDma.active = false;
++    if (restored) {
++        gDma.buffer.reset();
++        gDma.smmuMap.reset();
++        return true;
++    }
++    gSmmuPoisoned = true;
++    hostLog("[pogo-host] SMMU teardown verification failed; retaining DMA buffer and disabling USB1 host");
++    return false;
++}
++
+ // ---- USB30_SEC clocks, resets and GDSC ----
+ 
+ bool gdscOn(uint32_t offset)
+@@ -247,7 +783,7 @@
+     rmwMap(gCore, kQscratchOffset + kQsGeneral, kQsPipeUtmiDisable, 0);
+ }
+ 
+-// ---- DWC3 host role and xHCI quiesce ----
++// ---- DWC3 host role and xHCI bring-up ----
+ 
+ bool dwc3CoreReset()
+ {
+@@ -285,6 +821,9 @@
+     if (caplength < 0x20u || caplength > 0x200u) return false;
+ 
+     const uint32_t operational = caplength;
++    if (!waitBitsMap(gCore, operational + kXhciUsbsts, kXhciStsCnr, 0, 500)) {
++        return false;
++    }
+     const uint32_t command = coreRead(operational + kXhciUsbcmd);
+     coreWrite(operational + kXhciUsbcmd,
+         command & ~(kXhciCmdRun | kXhciCmdInte | kXhciCmdHsee));
+@@ -295,12 +834,10 @@
+ 
+     // USBSTS.EINT is RW1C. PAGESIZE at +0x08 is never written here.
+     coreWrite(operational + kXhciUsbsts, kXhciStsEint);
++    gXhciRunning = false;
+     return true;
+ }
+ 
+-// Locate the USB2 root-port range from the xHCI Supported Protocol extended
+-// capabilities. Returns false when the list is absent or malformed so the
+-// caller falls back to the operational root-port scan.
+ bool findUsb2Ports(uint32_t maxPorts, uint32_t *firstPort, uint32_t *portCount)
+ {
+     const uint32_t caplength = coreRead(0x0) & 0xffu;
+@@ -325,10 +862,773 @@
+     return false;
+ }
+ 
++void initRingLink(size_t ringOff)
++{
++    auto *trbs = reinterpret_cast<XhciTrb *>(dmaPtr(ringOff));
++    bzero(trbs, kRingTrbs * sizeof(XhciTrb));
++    const uint64_t base = dmaIova(ringOff);
++    trbs[kRingTrbs - 1].paramLo = uint32_t(base);
++    trbs[kRingTrbs - 1].paramHi = uint32_t(base >> 32);
++    trbs[kRingTrbs - 1].status = 0;
++    trbs[kRingTrbs - 1].control = (6u << 10) | (1u << 1); // Link TRB + Toggle Cycle
++    cleanCache(trbs, kRingTrbs * sizeof(XhciTrb));
++}
++
++uint64_t enqueueRing(size_t ringOff, unsigned &enq, uint32_t &cycle,
++    uint32_t pLo, uint32_t pHi, uint32_t status, uint32_t ctrlNoCycle)
++{
++    auto *trbs = reinterpret_cast<XhciTrb *>(dmaPtr(ringOff));
++    const uint64_t trbIova = dmaIova(ringOff + enq * sizeof(XhciTrb));
++    trbs[enq].paramLo = pLo;
++    trbs[enq].paramHi = pHi;
++    trbs[enq].status = status;
++    __asm__ volatile("dmb oshst" ::: "memory");
++    trbs[enq].control = (ctrlNoCycle & ~1u) | (cycle & 1u);
++    cleanCache(&trbs[enq], sizeof(XhciTrb));
++    ++enq;
++    if (enq == kRingTrbs - 1u) {
++        trbs[enq].control = (6u << 10) | (1u << 1) | (cycle & 1u);
++        cleanCache(&trbs[enq], sizeof(XhciTrb));
++        enq = 0;
++        cycle ^= 1u;
++    }
++    return trbIova;
++}
++
++void xhciFailClosed(const char *reason)
++{
++    gXhciFaulted = true;
++    gEnumerated = false;
++    hostLog("[pogo-host] xHCI fail-closed (%s); halting and resetting controller", reason);
++    if (!haltXhci()) {
++        gSmmuPoisoned = true;
++        hostLog("[pogo-host] xHCI halt failed during fail-closed; retaining SMMU/DMA");
++        return;
++    }
++    if (gControllerClocked && gControllerReady && gCore && gCapLength >= 0x20u && gCapLength <= 0x200u) {
++        const uint32_t op = gCapLength;
++        coreWrite(op + kXhciUsbcmd, kXhciCmdHcrst);
++        if (!waitBitsMap(gCore, op + kXhciUsbcmd, kXhciCmdHcrst, 0, 200) ||
++            !waitBitsMap(gCore, op + kXhciUsbsts, kXhciStsCnr, 0, 200)) {
++            gSmmuPoisoned = true;
++            hostLog("[pogo-host] xHCI HCRST failed during fail-closed; retaining SMMU/DMA");
++            return;
++        }
++    }
++    gActiveSlot = 0;
++    pogoDmaStop();
++}
++
++bool pollEvent(uint32_t wantedType, uint64_t expectedTrbIova, uint32_t expectedSlot,
++    uint32_t expectedEp, unsigned timeoutMs, XhciTrb *outTrb)
++{
++    auto *evtRing = reinterpret_cast<XhciTrb *>(dmaPtr(kOffEvtRing));
++    const uint32_t ir0 = gRtsOff + 0x20u;
++    for (unsigned ms = 0; ms < timeoutMs; ++ms) {
++        for (unsigned burst = 0; burst < 16u; ++burst) {
++            XhciTrb *cur = &evtRing[gEvtDeq];
++            cleanCache(cur, sizeof(XhciTrb));
++            const uint32_t ctrl = __atomic_load_n(&cur->control, __ATOMIC_ACQUIRE);
++            if ((ctrl & 1u) != (gEvtCycle & 1u)) break;
++            __asm__ volatile("dmb ishld" ::: "memory");
++            const XhciTrb copy = *cur;
++            ++gEvtDeq;
++            if (gEvtDeq == kRingTrbs) {
++                gEvtDeq = 0;
++                gEvtCycle ^= 1u;
++            }
++            coreWrite64(ir0 + 0x18u, dmaIova(kOffEvtRing + gEvtDeq * sizeof(XhciTrb)) | (1ULL << 3));
++            const uint32_t type = (copy.control >> 10) & 0x3fu;
++            if (type != wantedType) continue;
++            const uint64_t trbIova = uint64_t(copy.paramLo) | (uint64_t(copy.paramHi) << 32);
++            if (expectedTrbIova && trbIova != expectedTrbIova) continue;
++            if (expectedSlot && ((copy.control >> 24) & 0xffu) != expectedSlot) continue;
++            if (expectedEp && ((copy.control >> 16) & 0x1fu) != expectedEp) continue;
++            if (outTrb) *outTrb = copy;
++            return true;
++        }
++        IOSleep(1);
++    }
++    return false;
++}
++
++bool xhciRunCommand(uint32_t pLo, uint32_t pHi, uint32_t status, uint32_t ctrlNoCycle,
++    unsigned timeoutMs, XhciTrb *completion)
++{
++    const uint64_t cmdIova =
++        enqueueRing(kOffCmdRing, gCmdEnq, gCmdCycle, pLo, pHi, status, ctrlNoCycle);
++    coreWrite(gDbOff, 0); // Host controller command doorbell
++    return pollEvent(33u, cmdIova, 0, 0, timeoutMs, completion);
++}
++
++bool xhciDisableSlot(uint32_t slotId)
++{
++    if (!slotId || !gXhciRunning || !gDma.active || gXhciFaulted) return false;
++    XhciTrb evt = {};
++    if (!xhciRunCommand(0, 0, 0, (slotId << 24) | (10u << 10), 200u, &evt)) {
++        hostLog("[pogo-host] disable-slot slot=%u timed out", slotId);
++        smmuCheckFault("disable-slot");
++        xhciFailClosed("disable-slot-timeout");
++        return false;
++    }
++    const uint32_t cc = (evt.status >> 24) & 0xffu;
++    if (cc != 1u && cc != 11u) {
++        hostLog("[pogo-host] disable-slot slot=%u failed cc=%u", slotId, cc);
++        smmuCheckFault("disable-slot");
++        xhciFailClosed("disable-slot-cc");
++        return false;
++    }
++    auto *dcbaa = reinterpret_cast<uint64_t *>(dmaPtr(kOffDcbaa));
++    dcbaa[slotId] = 0;
++    cleanCache(&dcbaa[slotId], sizeof(uint64_t));
++    if (gActiveSlot == slotId) gActiveSlot = 0;
++    return true;
++}
++
++bool xhciStartHost(uint32_t snps, uint32_t hciversion)
++{
++    const uint32_t hcs1 = coreRead(0x04u);
++    const uint32_t hcs2 = coreRead(0x08u);
++    const uint32_t hcc1 = coreRead(0x10u);
++    gMaxSlots = hcs1 & 0xffu;
++    gMaxPorts = (hcs1 >> 24) & 0xffu;
++    gMaxScratch = (((hcs2 >> 21) & 0x1fu) << 5) | ((hcs2 >> 27) & 0x1fu);
++    gCtxSize = (hcc1 & (1u << 2)) ? 64u : 32u;
++    gDbOff = coreRead(0x14u) & ~3u;
++    gRtsOff = coreRead(0x18u) & ~0x1fu;
++
++    const uint32_t dbSpan = 4u * (gMaxSlots + 1u);
++    if (!gMaxSlots || !gMaxPorts || gDbOff < 0x20u || dbSpan > 0xc000u ||
++        gDbOff > 0xc000u - dbSpan || gRtsOff < 0x20u || gRtsOff > 0xc000u - 0x40u) {
++        hostLog("[pogo-host] xHCI geometry invalid slots=%u ports=%u db=0x%x rts=0x%x",
++            gMaxSlots, gMaxPorts, gDbOff, gRtsOff);
++        return false;
++    }
++    if (gMaxScratch > kMaxScratchpads) {
++        hostLog("[pogo-host] xHCI scratchpads=%u exceeds pool=%u", gMaxScratch, kMaxScratchpads);
++        return false;
++    }
++
++    const uint32_t op = gCapLength;
++    if (!(coreRead(op + kXhciPagesize) & 1u)) {
++        hostLog("[pogo-host] xHCI 4K page size unsupported PAGESIZE=0x%08x", coreRead(op + kXhciPagesize));
++        return false;
++    }
++
++    // HCRST while halted.
++    coreWrite(op + kXhciUsbcmd, kXhciCmdHcrst);
++    if (!waitBitsMap(gCore, op + kXhciUsbcmd, kXhciCmdHcrst, 0, 500) ||
++        !waitBitsMap(gCore, op + kXhciUsbsts, kXhciStsCnr, 0, 500)) {
++        hostLog("[pogo-host] xHCI HCRST/CNR timeout cmd=0x%08x sts=0x%08x",
++            coreRead(op + kXhciUsbcmd), coreRead(op + kXhciUsbsts));
++        return false;
++    }
++
++    if (!pogoDmaStart()) return false;
++
++    const uint32_t enableSlots = gMaxSlots < 16u ? gMaxSlots : 16u;
++    coreWrite(op + kXhciConfig, enableSlots);
++
++    auto *dcbaa = reinterpret_cast<uint64_t *>(dmaPtr(kOffDcbaa));
++    bzero(dcbaa, kPage);
++    if (gMaxScratch > 0) {
++        auto *scratchArr = reinterpret_cast<uint64_t *>(dmaPtr(kOffScratchArr));
++        for (uint32_t i = 0; i < gMaxScratch; ++i) {
++            scratchArr[i] = dmaIova(kOffScratchPool + i * kPage);
++        }
++        cleanCache(scratchArr, gMaxScratch * sizeof(uint64_t));
++        dcbaa[0] = dmaIova(kOffScratchArr);
++    }
++    cleanCache(dcbaa, kPage);
++    coreWrite64(op + kXhciDcbaap, dmaIova(kOffDcbaa));
++
++    initRingLink(kOffCmdRing);
++    gCmdEnq = 0;
++    gCmdCycle = 1;
++    coreWrite64(op + kXhciCrcr, dmaIova(kOffCmdRing) | 1ULL);
++
++    bzero(dmaPtr(kOffEvtRing), kPage);
++    cleanCache(dmaPtr(kOffEvtRing), kPage);
++    gEvtDeq = 0;
++    gEvtCycle = 1;
++
++    auto *erst = reinterpret_cast<XhciErstEntry *>(dmaPtr(kOffErst));
++    erst[0].ringBase = dmaIova(kOffEvtRing);
++    erst[0].ringSize = kRingTrbs;
++    erst[0].reserved = 0;
++    cleanCache(erst, sizeof(XhciErstEntry));
++
++    const uint32_t ir0 = gRtsOff + 0x20u;
++    coreWrite(ir0 + 0x00u, 1u); // IMAN: clear IP, keep IE=0 (polled Stage-A)
++    coreWrite(ir0 + 0x04u, 0u); // IMOD = 0 (no interrupt moderation delay)
++    coreWrite(ir0 + 0x08u, 1u); // ERSTSZ = 1
++    coreWrite64(ir0 + 0x18u, dmaIova(kOffEvtRing) | (1ULL << 3)); // ERDP
++    coreWrite64(ir0 + 0x10u, dmaIova(kOffErst));                 // ERSTBA
++
++    coreWrite(op + kXhciUsbsts, kXhciStsHse | kXhciStsEint | kXhciStsPcd);
++    coreWrite(op + kXhciUsbcmd, kXhciCmdRun);
++    if (!waitBitsMap(gCore, op + kXhciUsbsts, kXhciStsHch, 0, 200)) {
++        hostLog("[pogo-host] xHCI failed to exit halt sts=0x%08x", coreRead(op + kXhciUsbsts));
++        smmuCheckFault("start");
++        return false;
++    }
++    if (smmuCheckFault("start-run")) return false;
++
++    gXhciRunning = true;
++    gXhciFaulted = false;
++    gActiveSlot = 0;
++    gEnumerated = false;
++    hostLog("[pogo-host] USB1 xHCI running snps=%04x gctl=%08x caps=%02x rev=%04x "
++            "slots=%u ports=%u csz=%u scratch=%u cb=%u sts=%08x irq-intid=%u",
++        snps, coreRead(kGctl), gCapLength, hciversion, enableSlots, gMaxPorts,
++        gCtxSize, gMaxScratch, gDma.bank, coreRead(op + kXhciUsbsts), kGicIntid);
++    return true;
++}
++
++bool xhciControlTransfer(uint32_t slotId, uint8_t bmRequestType, uint8_t bRequest,
++    uint16_t wValue, uint16_t wIndex, uint16_t wLength, uint8_t *dataBuf,
++    bool allowShort, uint16_t *actualLenOut, const char *opName,
++    bool *timedOutOut, bool *smmuFaultOut)
++{
++    *timedOutOut = false;
++    *smmuFaultOut = false;
++    if (actualLenOut) *actualLenOut = 0;
++
++    const bool hasData = (wLength > 0);
++    const bool isIn = (bmRequestType & 0x80u) != 0;
++    if (hasData) {
++        if (!dataBuf || !isIn || wLength > kDataBufBytes) {
++            hostLog("[pogo-host] %s slot=%u invalid control data len=%u isIn=%u",
++                opName, slotId, wLength, isIn ? 1u : 0u);
++            return false;
++        }
++        bzero(dataBuf, kDataBufBytes);
++        cleanCache(dataBuf, kDataBufBytes);
++    }
++
++    const uint32_t setupLo = uint32_t(bmRequestType) |
++                             (uint32_t(bRequest) << 8) |
++                             (uint32_t(wValue) << 16);
++    const uint32_t setupHi = uint32_t(wIndex) | (uint32_t(wLength) << 16);
++    const uint32_t trt = hasData ? (isIn ? 3u : 2u) : 0u;
++    enqueueRing(kOffEp0Ring, gEp0Enq, gEp0Cycle,
++        setupLo, setupHi, 8u, (trt << 16) | (2u << 10) | (1u << 6)); // Setup, IDT=1
++
++    uint64_t dataTrbIova = 0;
++    if (hasData) {
++        const uint64_t dataIova = dmaIova(kOffDataBuf);
++        dataTrbIova = enqueueRing(kOffEp0Ring, gEp0Enq, gEp0Cycle,
++            uint32_t(dataIova), uint32_t(dataIova >> 32), wLength,
++            (1u << 16) | (3u << 10) | (1u << 2)); // Data IN, ISP=1
++    }
++
++    // xHCI 1.1 Table 4-7: Status Stage DIR=0 (OUT) for Control Read (IN data),
++    // DIR=1 (IN) for Control Write or Control No-Data (wLength == 0).
++    const uint32_t statusDir = (hasData && isIn) ? 0u : (1u << 16);
++    const uint64_t statusTrbIova = enqueueRing(kOffEp0Ring, gEp0Enq, gEp0Cycle,
++        0, 0, 0, statusDir | (4u << 10) | (1u << 5)); // Status, IOC=1
++    coreWrite(gDbOff + 4u * slotId, 1u); // EP0 DCI=1
++
++    XhciTrb evt = {};
++    bool statusOk = false;
++    uint16_t transferred = wLength;
++    const unsigned maxSteps = hasData ? 2u : 1u;
++    for (unsigned step = 0; step < maxSteps; ++step) {
++        if (!pollEvent(32u, 0, slotId, 1u, 300u, &evt)) {
++            *timedOutOut = true;
++            break;
++        }
++        const uint64_t evIova = uint64_t(evt.paramLo) | (uint64_t(evt.paramHi) << 32);
++        const uint32_t xferCc = (evt.status >> 24) & 0xffu;
++        const uint32_t residual = evt.status & 0xffffffu;
++        if (hasData && evIova == dataTrbIova) {
++            if (xferCc == 1u && residual == 0) {
++                transferred = wLength;
++                continue;
++            }
++            if (allowShort && xferCc == 13u && residual <= wLength) {
++                transferred = uint16_t(wLength - residual);
++                continue;
++            }
++            hostLog("[pogo-host] %s(%u) slot=%u data stage failed cc=%u rem=%u",
++                opName, wLength, slotId, xferCc, residual);
++            break;
++        }
++        if (evIova == statusTrbIova) {
++            if (xferCc == 1u && residual == 0) {
++                statusOk = true;
++            } else {
++                hostLog("[pogo-host] %s(%u) slot=%u status stage failed cc=%u rem=%u",
++                    opName, wLength, slotId, xferCc, residual);
++            }
++            break;
++        }
++        hostLog("[pogo-host] %s(%u) slot=%u unexpected trb=0x%llx cc=%u",
++            opName, wLength, slotId, static_cast<unsigned long long>(evIova), xferCc);
++        break;
++    }
++
++    if (*timedOutOut) {
++        hostLog("[pogo-host] %s(%u) slot=%u timed out sts=0x%08x",
++            opName, wLength, slotId, coreRead(gCapLength + kXhciUsbsts));
++        smmuCheckFault(opName);
++        return false;
++    }
++    if (smmuCheckFault(opName)) {
++        *smmuFaultOut = true;
++        return false;
++    }
++    if (!statusOk) return false;
++    if (hasData) {
++        cleanCache(dataBuf, kDataBufBytes);
++        if (actualLenOut) *actualLenOut = transferred;
++    }
++    return true;
++}
++
++bool xhciGetDeviceDescriptor(uint32_t slotId, uint16_t length, uint8_t *desc,
++    bool *timedOutOut, bool *smmuFaultOut)
++{
++    return xhciControlTransfer(slotId, 0x80u, 0x06u, 0x0100u, 0u, length, desc,
++        false, nullptr, "get-device-desc", timedOutOut, smmuFaultOut);
++}
++
++bool xhciEnumerateConfigAndHid(uint32_t slotId, uint8_t *buf)
++{
++    bool timedOut = false;
++    bool smmuFault = false;
++    uint16_t actualLen = 0;
++
++    // 4a. GET_DESCRIPTOR(CONFIGURATION, index=0, 9 bytes) to read wTotalLength.
++    if (!xhciControlTransfer(slotId, 0x80u, 0x06u, 0x0200u, 0u, 9u, buf,
++            true, &actualLen, "get-cfg-desc9", &timedOut, &smmuFault)) {
++        if (timedOut) {
++            xhciFailClosed("get-cfg9-timeout");
++        } else if (smmuFault) {
++            xhciFailClosed("smmu-fault-get-cfg9");
++        } else {
++            hostLog("[pogo-host] USB1 get-cfg-desc(9) slot=%u failed", slotId);
++            xhciDisableSlot(slotId);
++        }
++        return false;
++    }
++    if (actualLen < 9u || buf[0] < 9u || buf[1] != 2u) {
++        hostLog("[pogo-host] USB1 get-cfg-desc(9) slot=%u invalid len=%u bLen=%u type=%u",
++            slotId, actualLen, buf[0], buf[1]);
++        xhciDisableSlot(slotId);
++        return false;
++    }
++    const uint16_t totalLen = uint16_t(buf[2]) | (uint16_t(buf[3]) << 8);
++    if (totalLen < 9u || buf[0] > totalLen) {
++        hostLog("[pogo-host] USB1 get-cfg-desc(9) slot=%u invalid wTotalLength=%u bLen=%u",
++            slotId, totalLen, buf[0]);
++        xhciDisableSlot(slotId);
++        return false;
++    }
++
++    // 4b. GET_DESCRIPTOR(CONFIGURATION, index=0, clamped wTotalLength <= 512 bytes).
++    const bool clamped = (totalLen > kDataBufBytes);
++    const uint16_t readLen = clamped ? uint16_t(kDataBufBytes) : totalLen;
++    if (clamped) {
++        hostLog("[pogo-host] USB1 cfg slot=%u wTotalLength=%u clamped to %zu",
++            slotId, totalLen, kDataBufBytes);
++    }
++    actualLen = 0;
++    if (!xhciControlTransfer(slotId, 0x80u, 0x06u, 0x0200u, 0u, readLen, buf,
++            true, &actualLen, "get-cfg-desc", &timedOut, &smmuFault)) {
++        if (timedOut) {
++            xhciFailClosed("get-cfg-timeout");
++        } else if (smmuFault) {
++            xhciFailClosed("smmu-fault-get-cfg");
++        } else {
++            hostLog("[pogo-host] USB1 get-cfg-desc(%u) slot=%u failed", readLen, slotId);
++            xhciDisableSlot(slotId);
++        }
++        return false;
++    }
++    const uint16_t fullTotalLen = uint16_t(buf[2]) | (uint16_t(buf[3]) << 8);
++    if (actualLen != readLen || buf[0] < 9u || buf[0] > actualLen || buf[1] != 2u ||
++        fullTotalLen != totalLen) {
++        hostLog("[pogo-host] USB1 get-cfg-desc slot=%u invalid/inconsistent header "
++                "actual=%u expect=%u bLen=%u type=%u total=%u expectTotal=%u",
++            slotId, actualLen, readLen, buf[0], buf[1], fullTotalLen, totalLen);
++        xhciDisableSlot(slotId);
++        return false;
++    }
++
++    const uint8_t bNumInterfaces = buf[4];
++    const uint8_t bConfigVal = buf[5];
++    const uint8_t bmAttr = buf[7];
++    const uint8_t bMaxPower = buf[8];
++    hostLog("[pogo-host] USB1 cfg slot=%u bConfigurationValue=%u bNumInterfaces=%u "
++            "wTotalLength=%u parseLen=%u bmAttributes=0x%02x bMaxPower=%u(%umA)",
++        slotId, bConfigVal, bNumInterfaces, fullTotalLen, actualLen,
++        bmAttr, bMaxPower, unsigned(bMaxPower) * 2u);
++    if (bConfigVal == 0u) {
++        hostLog("[pogo-host] USB1 cfg slot=%u invalid bConfigurationValue=0", slotId);
++        xhciDisableSlot(slotId);
++        return false;
++    }
++
++    int curIface = -1;
++    uint8_t curClass = 0;
++    uint8_t curSubClass = 0;
++    uint8_t curProto = 0;
++    unsigned hidIfaceCount = 0;
++    unsigned hidIntrInCount = 0;
++    int readyHidIface = -1;
++    uint8_t readyHidProto = 0;
++    uint8_t readyHidEp = 0;
++    uint16_t readyHidMps = 0;
++    uint8_t readyHidInterval = 0;
++    bool descMalformed = false;
++
++    size_t off = buf[0];
++    while (off + 2u <= actualLen) {
++        const uint8_t dLen = buf[off];
++        const uint8_t dType = buf[off + 1u];
++        if (dLen < 2u) {
++            hostLog("[pogo-host] USB1 desc-malformed slot=%u off=%zu dLen=%u dType=0x%02x",
++                slotId, off, dLen, dType);
++            descMalformed = true;
++            break;
++        }
++        if (off + dLen > actualLen) {
++            if (!clamped) {
++                hostLog("[pogo-host] USB1 desc-truncated slot=%u off=%zu dLen=%u dType=0x%02x parseLen=%u",
++                    slotId, off, dLen, dType, actualLen);
++                descMalformed = true;
++            } else {
++                hostLog("[pogo-host] USB1 desc-clamped-stop slot=%u off=%zu dLen=%u dType=0x%02x parseLen=%u",
++                    slotId, off, dLen, dType, actualLen);
++            }
++            break;
++        }
++        if (dType == 4u) {
++            if (dLen < 9u) {
++                hostLog("[pogo-host] USB1 iface-malformed slot=%u off=%zu dLen=%u", slotId, off, dLen);
++                descMalformed = true;
++                break;
++            }
++            curIface = int(buf[off + 2u]);
++            const uint8_t alt = buf[off + 3u];
++            const uint8_t numEps = buf[off + 4u];
++            curClass = buf[off + 5u];
++            curSubClass = buf[off + 6u];
++            curProto = buf[off + 7u];
++            if (curClass == 0x03u && alt == 0u) ++hidIfaceCount;
++            hostLog("[pogo-host] USB1 iface slot=%u num=%d alt=%u class=%02x/%02x/%02x eps=%u",
++                slotId, curIface, alt, curClass, curSubClass, curProto, numEps);
++        } else if (dType == 0x21u) {
++            if (dLen < 9u) {
++                hostLog("[pogo-host] USB1 hid-malformed slot=%u off=%zu dLen=%u", slotId, off, dLen);
++                descMalformed = true;
++                break;
++            }
++            const uint16_t bcdHid = uint16_t(buf[off + 2u]) | (uint16_t(buf[off + 3u]) << 8);
++            const uint8_t country = buf[off + 4u];
++            const uint8_t numDesc = buf[off + 5u];
++            uint16_t reportDescLen = 0;
++            for (unsigned i = 0; i < numDesc; ++i) {
++                const size_t eOff = off + 6u + size_t(i) * 3u;
++                if (eOff + 3u > off + dLen) break;
++                if (buf[eOff] == 0x22u) {
++                    reportDescLen = uint16_t(buf[eOff + 1u]) | (uint16_t(buf[eOff + 2u]) << 8);
++                    break;
++                }
++            }
++            hostLog("[pogo-host] USB1 hid slot=%u iface=%d bcdHID=%04x country=%u "
++                    "numDesc=%u wReportDescLen=%u",
++                slotId, curIface, bcdHid, country, numDesc, reportDescLen);
++        } else if (dType == 5u) {
++            if (dLen < 7u) {
++                hostLog("[pogo-host] USB1 ep-malformed slot=%u off=%zu dLen=%u", slotId, off, dLen);
++                descMalformed = true;
++                break;
++            }
++            const uint8_t epAddr = buf[off + 2u];
++            const uint8_t epAttr = buf[off + 3u];
++            const uint16_t epMps = uint16_t(buf[off + 4u]) | (uint16_t(buf[off + 5u]) << 8);
++            const uint8_t epInt = buf[off + 6u];
++            const char *dirStr = (epAddr & 0x80u) ? "IN" : "OUT";
++            const uint8_t epNum = epAddr & 0x0fu;
++            hostLog("[pogo-host] USB1 ep slot=%u iface=%d addr=0x%02x(%s%u) "
++                    "attr=0x%02x mps=%u interval=%u",
++                slotId, curIface, epAddr, dirStr, epNum, epAttr, epMps, epInt);
++            if (curClass == 0x03u && (epAddr & 0x80u) != 0 && epNum != 0 && (epAttr & 0x03u) == 3u) {
++                ++hidIntrInCount;
++                if (readyHidIface < 0) {
++                    readyHidIface = curIface;
++                    readyHidProto = curProto;
++                    readyHidEp = epAddr;
++                    readyHidMps = epMps;
++                    readyHidInterval = epInt;
++                }
++            }
++        }
++        off += dLen;
++    }
++    if (!descMalformed && !clamped && off != actualLen) {
++        hostLog("[pogo-host] USB1 desc-trailing slot=%u off=%zu parseLen=%u",
++            slotId, off, actualLen);
++        descMalformed = true;
++    }
++    if (descMalformed) {
++        hostLog("[pogo-host] USB1 cfg slot=%u malformed descriptor stream; refusing SET_CONFIGURATION",
++            slotId);
++        xhciDisableSlot(slotId);
++        return false;
++    }
++
++    // 4c. Guarded SET_CONFIGURATION(bConfigurationValue) on EP0 (no USB0/charging side effects).
++    if (!xhciControlTransfer(slotId, 0x00u, 0x09u, bConfigVal, 0u, 0u, nullptr,
++            false, nullptr, "set-config", &timedOut, &smmuFault)) {
++        if (timedOut) {
++            xhciFailClosed("set-config-timeout");
++        } else if (smmuFault) {
++            xhciFailClosed("smmu-fault-set-config");
++        } else {
++            hostLog("[pogo-host] USB1 set-config slot=%u cfg=%u failed", slotId, bConfigVal);
++            xhciDisableSlot(slotId);
++        }
++        return false;
++    }
++    hostLog("[pogo-host] USB1 set-config ok slot=%u cfg=%u hidIfaces=%u "
++            "hidIntrInEps=%u readyForIntrRing=%u",
++        slotId, bConfigVal, hidIfaceCount, hidIntrInCount,
++        hidIntrInCount > 0 ? 1u : 0u);
++    if (hidIntrInCount > 0) {
++        hostLog("[pogo-host] USB1 hid-intr-candidate slot=%u configured=1 iface=%d "
++                "proto=%02x ep=0x%02x mps=%u interval=%u",
++            slotId, readyHidIface, readyHidProto,
++            readyHidEp, readyHidMps, readyHidInterval);
++    }
++    return true;
++}
++
++void xhciProbeConnectedPort()
++{
++    if (!gXhciRunning || !gDma.active || gEnumerated || gXhciFaulted || gSmmuPoisoned) return;
++
++    uint32_t firstPort = 1;
++    uint32_t portCount = 0;
++    if (!findUsb2Ports(gMaxPorts, &firstPort, &portCount)) {
++        hostLog("[pogo-host] USB2 Supported Protocol capability missing; skipping probe");
++        return;
++    }
++
++    uint32_t targetPort = 0;
++    uint32_t portOff = 0;
++    uint32_t portsc = 0;
++    for (uint32_t i = 0; i < portCount; ++i) {
++        const uint32_t port = firstPort + i;
++        const uint32_t off = gCapLength + 0x400u + 0x10u * (port - 1u);
++        const uint32_t val = coreRead(off);
++        if (val & kPortscCcs) {
++            targetPort = port;
++            portOff = off;
++            portsc = val;
++            break;
++        }
++    }
++    if (!targetPort) return;
++
++    // Clear stale CSC/PEC/PRC without touching PED, then assert Port Reset (PR=1).
++    coreWrite(portOff, (portsc & kPortscPreserve) | kPortscCsc | kPortscPec | kPortscPrc);
++    coreWrite(portOff, (coreRead(portOff) & kPortscPreserve) | kPortscPr);
++    bool resetDone = false;
++    for (unsigned ms = 0; ms < 200u; ++ms) {
++        portsc = coreRead(portOff);
++        if (!(portsc & kPortscPr) && ((portsc & kPortscPrc) || (portsc & kPortscPed))) {
++            resetDone = true;
++            break;
++        }
++        IOSleep(1);
++    }
++    coreWrite(portOff, (coreRead(portOff) & kPortscPreserve) | kPortscPrc | kPortscCsc);
++    IOSleep(10); // USB2 TRSTRCY reset recovery
++
++    portsc = coreRead(portOff);
++    const uint32_t ccs = portsc & 1u;
++    const uint32_t ped = (portsc >> 1) & 1u;
++    const uint32_t pr = (portsc >> 4) & 1u;
++    const uint32_t speed = (portsc >> 10) & 0xfu;
++    hostLog("[pogo-host] port=%u reset PORTSC=0x%08x ccs=%u ped=%u pr=%u speed=%u",
++        targetPort, portsc, ccs, ped, pr, speed);
++    if (!resetDone || pr) {
++        smmuCheckFault("port-reset");
++        xhciFailClosed("port-reset-timeout");
++        return;
++    }
++    if (!ccs || !ped || !speed) {
++        if (smmuCheckFault("port-reset")) xhciFailClosed("smmu-fault-port-reset");
++        return;
++    }
++
++    if (gActiveSlot && !xhciDisableSlot(gActiveSlot)) return;
++
++    // 1. Enable Slot (TRB type 9).
++    XhciTrb evt = {};
++    if (!xhciRunCommand(0, 0, 0, 9u << 10, 200u, &evt)) {
++        hostLog("[pogo-host] enable-slot timed out sts=0x%08x", coreRead(gCapLength + kXhciUsbsts));
++        smmuCheckFault("enable-slot");
++        xhciFailClosed("enable-slot-timeout");
++        return;
++    }
++    if (smmuCheckFault("enable-slot")) {
++        xhciFailClosed("smmu-fault-enable-slot");
++        return;
++    }
++    const uint32_t enableCc = (evt.status >> 24) & 0xffu;
++    const uint32_t slotId = (evt.control >> 24) & 0xffu;
++    if (enableCc != 1u || !slotId || slotId > gMaxSlots) {
++        hostLog("[pogo-host] enable-slot failed cc=%u slot=%u", enableCc, slotId);
++        return;
++    }
++
++    // 2. Address Device (TRB type 11, BSR=0).
++    bzero(dmaPtr(kOffOutCtx), kPage);
++    cleanCache(dmaPtr(kOffOutCtx), kPage);
++    bzero(dmaPtr(kOffInCtx), kPage);
++
++    auto *dcbaa = reinterpret_cast<uint64_t *>(dmaPtr(kOffDcbaa));
++    dcbaa[slotId] = dmaIova(kOffOutCtx);
++    cleanCache(&dcbaa[slotId], sizeof(uint64_t));
++
++    initRingLink(kOffEp0Ring);
++    gEp0Enq = 0;
++    gEp0Cycle = 1;
++
++    const uint32_t initMps = (speed == 3u) ? 64u : ((speed == 4u) ? 512u : 8u);
++    auto *inCtrl = reinterpret_cast<uint32_t *>(dmaPtr(kOffInCtx));
++    auto *slotCtx = reinterpret_cast<uint32_t *>(dmaPtr(kOffInCtx + gCtxSize));
++    auto *ep0Ctx = reinterpret_cast<uint32_t *>(dmaPtr(kOffInCtx + 2u * gCtxSize));
++    inCtrl[1] = 0x3u; // Add Slot (A0) + EP0 (A1)
++    slotCtx[0] = (1u << 27) | (speed << 20); // Context Entries=1, Speed
++    slotCtx[1] = targetPort << 16;           // Root Hub Port Number
++    ep0Ctx[1] = (3u << 1) | (4u << 3) | (initMps << 16); // CErr=3, Control Bidir, MPS
++    const uint64_t ep0Base = dmaIova(kOffEp0Ring) | 1ULL; // DCS=1
++    ep0Ctx[2] = uint32_t(ep0Base);
++    ep0Ctx[3] = uint32_t(ep0Base >> 32);
++    ep0Ctx[4] = 8u; // Average TRB Length
++    cleanCache(dmaPtr(kOffInCtx), kPage);
++
++    const uint64_t inCtxIova = dmaIova(kOffInCtx);
++    if (!xhciRunCommand(uint32_t(inCtxIova), uint32_t(inCtxIova >> 32), 0,
++            (slotId << 24) | (11u << 10), 300u, &evt)) {
++        hostLog("[pogo-host] address-device slot=%u timed out sts=0x%08x",
++            slotId, coreRead(gCapLength + kXhciUsbsts));
++        smmuCheckFault("address-device");
++        xhciFailClosed("address-device-timeout");
++        return;
++    }
++    if (smmuCheckFault("address-device")) {
++        xhciFailClosed("smmu-fault-address-device");
++        return;
++    }
++    const uint32_t addrCc = (evt.status >> 24) & 0xffu;
++    if (addrCc != 1u) {
++        hostLog("[pogo-host] address-device slot=%u failed cc=%u", slotId, addrCc);
++        xhciDisableSlot(slotId);
++        return;
++    }
++    gActiveSlot = slotId;
++
++    uint8_t *desc = dmaPtr(kOffDataBuf);
++    bool timedOut = false;
++    bool smmuFault = false;
++
++    // 3a. For Full-Speed (speed==1), read first 8 bytes and update EP0 MPS via Evaluate Context.
++    if (speed == 1u) {
++        if (!xhciGetDeviceDescriptor(slotId, 8u, desc, &timedOut, &smmuFault)) {
++            if (timedOut) {
++                xhciFailClosed("get-desc8-timeout");
++            } else if (smmuFault) {
++                xhciFailClosed("smmu-fault-get-desc8");
++            } else {
++                xhciDisableSlot(slotId);
++            }
++            return;
++        }
++        const uint8_t mps0 = desc[7];
++        if (desc[0] != 18u || desc[1] != 1u ||
++            (mps0 != 8u && mps0 != 16u && mps0 != 32u && mps0 != 64u)) {
++            hostLog("[pogo-host] get-device-desc(8) slot=%u invalid header len=%u type=%u mps0=%u",
++                slotId, desc[0], desc[1], mps0);
++            xhciDisableSlot(slotId);
++            return;
++        }
++        if (mps0 != initMps) {
++            bzero(dmaPtr(kOffInCtx), kPage);
++            inCtrl[1] = 0x2u; // Add EP0 (A1) only for Evaluate Context
++            ep0Ctx[1] = (3u << 1) | (4u << 3) | (uint32_t(mps0) << 16);
++            cleanCache(dmaPtr(kOffInCtx), kPage);
++            if (!xhciRunCommand(uint32_t(inCtxIova), uint32_t(inCtxIova >> 32), 0,
++                    (slotId << 24) | (13u << 10), 300u, &evt)) {
++                hostLog("[pogo-host] evaluate-context slot=%u timed out sts=0x%08x",
++                    slotId, coreRead(gCapLength + kXhciUsbsts));
++                smmuCheckFault("eval-ctx");
++                xhciFailClosed("eval-ctx-timeout");
++                return;
++            }
++            if (smmuCheckFault("eval-ctx")) {
++                xhciFailClosed("smmu-fault-eval-ctx");
++                return;
++            }
++            const uint32_t evalCc = (evt.status >> 24) & 0xffu;
++            if (evalCc != 1u) {
++                hostLog("[pogo-host] evaluate-context slot=%u failed cc=%u", slotId, evalCc);
++                xhciDisableSlot(slotId);
++                return;
++            }
++        }
++    }
++
++    // 3b. Control GET_DESCRIPTOR(Device, 18 bytes) on EP0.
++    if (!xhciGetDeviceDescriptor(slotId, 18u, desc, &timedOut, &smmuFault)) {
++        if (timedOut) {
++            xhciFailClosed("get-desc-timeout");
++        } else if (smmuFault) {
++            xhciFailClosed("smmu-fault-get-desc");
++        } else {
++            xhciDisableSlot(slotId);
++        }
++        return;
++    }
++
++    if (desc[0] != 18u || desc[1] != 1u) {
++        hostLog("[pogo-host] get-device-desc slot=%u invalid header len=%u type=%u",
++            slotId, desc[0], desc[1]);
++        xhciDisableSlot(slotId);
++        return;
++    }
++
++    const uint16_t bcdUsb = uint16_t(desc[2]) | (uint16_t(desc[3]) << 8);
++    const uint16_t vid = uint16_t(desc[8]) | (uint16_t(desc[9]) << 8);
++    const uint16_t pid = uint16_t(desc[10]) | (uint16_t(desc[11]) << 8);
++    if (smmuCheckFault("enumerated")) {
++        xhciFailClosed("smmu-fault-enumerated");
++        return;
++    }
++    hostLog("[pogo-host] USB1 device slot=%u speed=%u vid=%04x pid=%04x "
++            "class=%02x/%02x/%02x mps0=%u bcdUSB=%04x len=%u type=%u",
++        slotId, speed, vid, pid, desc[4], desc[5], desc[6], desc[7], bcdUsb, desc[0], desc[1]);
++    if (!xhciEnumerateConfigAndHid(slotId, desc)) {
++        return;
++    }
++    if (smmuCheckFault("enumerated-cfg")) {
++        xhciFailClosed("smmu-fault-enumerated-cfg");
++        return;
++    }
++    gEnumerated = true;
++}
++
+ int releaseAll()
+ {
+     if (gControllerClocked && gControllerReady && !haltXhci()) {
+-        hostLog("[pogo-host] xHCI did not halt; retaining controller mappings");
++        gSmmuPoisoned = true;
++        gXhciFaulted = true;
++        hostLog("[pogo-host] xHCI did not halt; retaining controller and SMMU mappings");
+         return ELISH_POGO_HOST_TIMED_OUT;
+     }
+ 
+@@ -336,14 +1636,20 @@
+         coreWrite(kDctl, coreRead(kDctl) | kDctlCsftrst);
+     }
+ 
++    const bool dmaClean = pogoDmaStop();
++
+     gPhy.reset();
+     gGcc.reset();
+     gCore.reset();
+     gControllerClocked = false;
+     gControllerReady = false;
++    gXhciRunning = false;
++    gEnumerated = false;
++    gEnumAttempted = false;
++    gActiveSlot = 0;
+     gStarted = false;
+     gHostOwned = false;
+-    return ELISH_POGO_HOST_OK;
++    return dmaClean ? ELISH_POGO_HOST_OK : ELISH_POGO_HOST_IO_ERROR;
+ }
+ 
+ } // namespace
+@@ -355,6 +1661,7 @@
+     }
+ 
+     Guard guard;
++    if (gSmmuPoisoned) return ELISH_POGO_HOST_IO_ERROR;
+     if (gStarted || gHostOwned) return ELISH_POGO_HOST_BUSY;
+     gHostOwned = true;
+ 
+@@ -411,18 +1718,31 @@
+         const int cleanup = releaseAll();
+         return cleanup == ELISH_POGO_HOST_OK ? ELISH_POGO_HOST_IO_ERROR : cleanup;
+     }
++    gCapLength = caplength;
+     gControllerReady = true;
+ 
+     if (!haltXhci()) {
+-        hostLog("[pogo-host] USB1 probe requires a halted xHCI controller");
++        hostLog("[pogo-host] USB1 pre-init halt timed out");
+         const int cleanup = releaseAll();
+         return cleanup == ELISH_POGO_HOST_OK ? ELISH_POGO_HOST_TIMED_OUT : cleanup;
+     }
+ 
++    if (!xhciStartHost(snps, hciversion)) {
++        hostLog("[pogo-host] USB1 xHCI Stage-A start failed; failing closed");
++        const int cleanup = releaseAll();
++        return cleanup == ELISH_POGO_HOST_OK ? ELISH_POGO_HOST_IO_ERROR : cleanup;
++    }
++
+     gStarted = true;
+-    hostLog("[pogo-host] USB1 register probe snps=%04x gctl=%08x caps=%02x "
+-            "rev=%04x irq-intid=%u xhci=halted",
+-        snps, coreRead(kGctl), caplength, hciversion, kGicIntid);
++    IOSleep(20);
++    xhciProbeConnectedPort();
++    if (!gXhciFaulted && !gSmmuPoisoned && smmuCheckFault("start-complete")) {
++        xhciFailClosed("smmu-fault-start-complete");
++    }
++    if (gXhciFaulted || gSmmuPoisoned) {
++        const int cleanup = releaseAll();
++        return cleanup == ELISH_POGO_HOST_OK ? ELISH_POGO_HOST_IO_ERROR : cleanup;
++    }
+     return ELISH_POGO_HOST_OK;
+ }
+ 
+@@ -440,22 +1760,57 @@
+ extern "C" void elish_pogo_host_check(void)
+ {
+     Guard guard;
+-    if (!gStarted || !gControllerReady || !gCore) return;
++    if (!gStarted || !gControllerReady || !gCore || !gXhciRunning || gXhciFaulted || gSmmuPoisoned) return;
++    if (smmuCheckFault("status-check")) {
++        xhciFailClosed("smmu-fault-status-check");
++        return;
++    }
+ 
+     const uint32_t caplength = coreRead(0x0) & 0xffu;
+     if (caplength < 0x20u || caplength > 0x200u) {
+         hostLog("[pogo-host] check rejected CAPLENGTH=0x%x", caplength);
+         return;
+     }
+-    const uint32_t portsc = coreRead(caplength + 0x400u);
+-    hostLog("[pogo-host] gpio83 hint PORTSC=0x%08x ccs=%u csc=%u ped=%u",
+-        portsc, portsc & 1u, (portsc >> 17) & 1u, (portsc >> 1) & 1u);
++    uint32_t firstPort = 1;
++    uint32_t portCount = 0;
++    const uint32_t maxPorts = (coreRead(0x04) >> 24) & 0xffu;
++    if (!findUsb2Ports(maxPorts, &firstPort, &portCount)) {
++        hostLog("[pogo-host] check skipped: USB2 Supported Protocol capability missing");
++        return;
++    }
++
++    uint32_t reportPort = firstPort;
++    uint32_t reportPortsc = coreRead(caplength + 0x400u + 0x10u * (firstPort - 1u));
++    bool anyConnected = (reportPortsc & kPortscCcs) != 0;
++    for (uint32_t i = 0; i < portCount; ++i) {
++        const uint32_t port = firstPort + i;
++        const uint32_t val = coreRead(caplength + 0x400u + 0x10u * (port - 1u));
++        if (val & kPortscCcs) {
++            reportPort = port;
++            reportPortsc = val;
++            anyConnected = true;
++            break;
++        }
++    }
++    hostLog("[pogo-host] gpio83 hint port=%u PORTSC=0x%08x ccs=%u csc=%u ped=%u",
++        reportPort, reportPortsc, reportPortsc & 1u, (reportPortsc >> 17) & 1u,
++        (reportPortsc >> 1) & 1u);
++    if (anyConnected && !gEnumerated) {
++        gEnumAttempted = true;
++        xhciProbeConnectedPort();
++    }
+ }
+ 
+ extern "C" int elish_pogo_host_connected(void)
+ {
+     Guard guard;
+-    if (!gStarted || !gControllerReady || !gCore) return ELISH_POGO_HOST_IO_ERROR;
++    if (!gStarted || !gControllerReady || !gCore || !gXhciRunning || gXhciFaulted || gSmmuPoisoned) {
++        return ELISH_POGO_HOST_IO_ERROR;
++    }
++    if (smmuCheckFault("connected-poll")) {
++        xhciFailClosed("smmu-fault-connected-poll");
++        return ELISH_POGO_HOST_IO_ERROR;
++    }
+ 
+     const uint32_t caplength = coreRead(0x0) & 0xffu;
+     if (caplength < 0x20u || caplength > 0x200u) return ELISH_POGO_HOST_IO_ERROR;
+@@ -470,7 +1825,16 @@
+         const uint32_t port = firstPort + index;
+         const uint32_t portsc =
+             coreRead(caplength + 0x400u + 0x10u * (port - 1u));
+-        if (portsc & 1u) return 1;
++        if (portsc & 1u) {
++            if (!gEnumerated && !gEnumAttempted) {
++                gEnumAttempted = true;
++                xhciProbeConnectedPort();
++                if (gXhciFaulted || gSmmuPoisoned) return ELISH_POGO_HOST_IO_ERROR;
++            }
++            return 1;
++        }
+     }
++    if (gEnumerated) gEnumerated = false;
++    gEnumAttempted = false;
+     return 0;
+ }

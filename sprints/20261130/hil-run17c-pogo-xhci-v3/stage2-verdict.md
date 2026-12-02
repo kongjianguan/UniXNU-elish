@@ -1,0 +1,24 @@
+PASS (0 BLOCKs)
+
+## Independently computed SHA-256
+
+| Artifact | SHA-256 |
+|---|---|
+| Run 17c candidate image | `af5d25bd9ab1f906e15e41c0c7f885960bc6c469d1883d960427ddc525fd0be7` |
+| Run 16 baseline image | `e7dc723cae965c2250b4955e06bcccf1c5ee6dfc0d279e6b8ef6a5840a0bcd2e` |
+| Embedded Run 17c `kernel.macho` | `dc1555c8e1093d08d10fe2301633005ae18b584d066e4b95ee4850bfc678ac64` |
+| `pogo-xhci-bringup-v3.patch` | `f3d05ef7d1ed94add70b44b1ae87c97fbc1b6e62ed2dd93c2af88de4901bd6b4` |
+| `release-recipe.toml` | `97a6264c0013f5e625b7e12913d41200f164a9ecca0d512deb906c2b72cdabbc` |
+
+## Offline findings
+
+- **Image and payload identity.** Both `ELISHESP` FAT32 volumes passed read-only checks of their allocation and directory chains. The independently computed six-file inventories match `fat-inventory.json` and `pack-receipt.json`. Only `EFI/UniXNU/Payloads/kernel.macho` changed. The embedded ADT, GPU/audio/Wi-Fi/launchd addon, trustcache, `unixnu.toml`, and persistent Data seed match Run 16. The standalone payload copies and `board.toml` also match their Run 16 counterparts. Both Android v1 header pages match outside the 20-byte ID at `0x240`. The recomputed IDs are `9ea6783f7dace8dd25ac15449d4575d9533c5644` for Run 16 and `a3e2e021b90ab25aae6d350491e06a83d85cdae6` for Run 17c. DarwinBoot is byte-identical and hashes to `c76e9f0bd0377f077e07899a748d480fa06af16c2d23dd6e9290dff1b9802a58`.
+- **Boot configuration.** `/chosen/elish-peripherals` is `3` in both ADTs. The default XNU entry has 981 ASCII bytes of arguments and retains `t970-audio-mic=1`, `data-persist=2`, and `elish-gui-probe-seconds=300`. The argument names match the recipe’s consumer contracts and contain none of its forbidden flags, including `elish-peripherals`.
+- **USB1 and DMA safety.** The patch matches the supplied source delta. The driver uses USB1 at `0x0a800000`, the PHY at `0x088e4000`, `USB30_SEC` clocks, and exact SID `0x20`. Its register writes stay clear of USB0, SID `0x00`, and SMB5. The linked code uses the shared SMMU guard and allocator plus the `ArmSmmu4K` build, encode, and readback checks to activate 4 KiB Stage-1 translation. Any pre-existing exact-SID bypass mapping is saved for restoration after halt. Rollback or teardown retains the DMA allocation when restoration cannot be verified, and a failed halt leaves the mapping in place.
+- **xHCI Stage A.** The source and linked code show halt, `HCRST` and `CNR` waits, a read-only 4 KiB `PAGESIZE` check, and a 64 KiB DMA window at a 64 KiB-aligned IOVA. Ring, context, scratchpad, and data-buffer offsets meet their individual alignment requirements. The polled event ring keeps interrupt delivery disabled and advances `ERDP`. The `PORTSC` reset writes preserve `PP` and keep the write-one `PED` bit clear. Enable Slot, Address Device, and the 18-byte device descriptor request have bounded waits, SMMU fault checks, and failure paths that disable the slot or halt and reset the controller.
+- **Relink scope and Mach-O.** The two `libUsbCdcAcm.a` copies differ only in the `QcomDwc3Host.o` member, and the other six supplied archive pairs match byte-for-byte. `libElishAudio.a`, its `T970Audio.o` member, and the Run 16 microphone patch match their pins. Both filelists and the recorded hashes for all 1,006 shared objects match. The packet supplies manifests and mount attestations for the shared inputs, so their original bytes and the unstripped intermediate could only be checked through the captured evidence. In the two shipped Mach-Os, the Pogo host code accounts for the full `0x3790` increase in main executable text. LLVM reports ARM64 `EXECUTE`, `NOUNDEFS`, zero undefined symbols, zero DIT instructions, and all 17 required feature exports. All five changed fingerprints reproduce from the binaries and match the captured disassembly. The changes are address operands, with the same opcodes, registers, and control flow.
+- **Stage 1 and provenance.** The captured Stage 1 run reports `PASS (0 blocks)` across 616 checks. The recipe diff, image and kernel hashes, build and pack receipts, source receipt, report, patch, and three pinned Run 17c scripts agree. The captured WSL records show matching protected state before and after each phase and read-only mounts for the recorded baseline and shared inputs. Read-only rechecks of the packed addon reproduced all 82 entries and verified the detached launchd signature and owner-trusted executables. The checked boot-consumer, launchd, Jetsam, and overlay rules showed no dropped patch pins, dead flags, launchd no-ops, or plugin shadowing.
+
+## Hardware-only observations
+
+Run 17c boot and USB1 operation remain unverified on hardware. Controller reset and port power, live SID `0x20` translation and fault status, descriptor completion, and continued USB0, charging, and baseline peripheral operation require a device run.

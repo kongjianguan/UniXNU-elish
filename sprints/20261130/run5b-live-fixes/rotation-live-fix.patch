@@ -1,0 +1,81 @@
+diff --git a/board.toml b/board.toml
+index 2f957cc4f172ae8808f7d25ada6e37194de67a56..482e2b44ea61790b02d27faa4634fbb5fcd467ad 100644
+--- a/board.toml
++++ b/board.toml
+@@ -159,7 +159,6 @@ kernel_args = [
+   "pipa-ddr-vote=1",
+   "gpu-addon=1",
+   "fb-gpu=1",
+-  "wallpaper-freeze=1",
+   "dpu-scanout=2",
+   "vsync=60",
+   "memory-outside=1",
+diff --git a/drivers/GopFramebuffer/NativeLegacyDisplay.cpp b/drivers/GopFramebuffer/NativeLegacyDisplay.cpp
+index 38c58437f253f60c2e9b15558671ac227c5d87ff..59a783c7a14a05f6bb5a159ce7b236e0707a88b3 100644
+--- a/drivers/GopFramebuffer/NativeLegacyDisplay.cpp
++++ b/drivers/GopFramebuffer/NativeLegacyDisplay.cpp
+@@ -295,6 +295,7 @@ class NativeLegacyDisplay : public IOMobileFramebufferLegacy {
+     uint64_t latchStart=0,directClock=0;
+     int shownSlot=-1,pendingSlot=-1;
+     uint32_t shownStride=0;
++    uint64_t scanoutReportInterval=0,nextScanoutReport=0;
+     // Keep the first successful fence snapshot for this request across pending and busy polls.
+     const OriginalLegacySwapRequest *fenceFor=nullptr;
+     uint32_t fenceTarget=0;
+@@ -374,6 +375,9 @@ class NativeLegacyDisplay : public IOMobileFramebufferLegacy {
+             IOFreeData(directPages,8192*sizeof(uint64_t));directPages=nullptr;mdp=nullptr;return;
+         }
+         directOn=true;gDirectDisplay=this;
++        unsigned probeSeconds=0;
++        if(PE_parse_boot_argn("elish-gui-probe-seconds",&probeSeconds,sizeof(probeSeconds)) && probeSeconds)
++            nanoseconds_to_absolutetime(1000000000ull,&scanoutReportInterval);
+         elish_ramoops_log("[direct] GOP armed VIG0/VIG1 via CTL0");
+     }
+     // The diagnostic screenshot reads the boot memory, which the display no longer scans: draw the surface on screen into it (rows of the
+@@ -474,12 +478,44 @@ class NativeLegacyDisplay : public IOMobileFramebufferLegacy {
+     static void fenceFired(OSObject *owner,IOTimerEventSource *) {static_cast<NativeLegacyDisplay *>(owner)->fenceTick();}
+     void fenceTick() {transferred=false;kickSwapQueue();}
+     static void latchFired(OSObject *owner,IOTimerEventSource *) {static_cast<NativeLegacyDisplay *>(owner)->latchTick();}
++    void reportScanout(uint32_t flush,uint64_t latchNs) {
++        if(!scanoutReportInterval)return;
++        const uint64_t now=mach_absolute_time();
++        if(now<nextScanoutReport && !(flush&0x3))return;
++        nextScanoutReport=now+scanoutReportInterval;
++        const DirectSlot &slot=directSlots[pendingSlot];
++        uint32_t width=0,height=0;
++        getDisplayDimensions(&width,&height);
++        uint32_t fingerprint=2166136261u;
++        unsigned samples=0;
++        // Sample the submitted buffer after the GPU fence and DPU flush.
++        // A changing flip count alone cannot tell whether its pixels changed.
++        if(!(flush&0x3)) {
++            for(unsigned y=1;y<=4;++y) {
++                for(unsigned x=1;x<=4;++x) {
++                    const uint64_t offset=uint64_t(height*y/5)*shownStride+uint64_t(width*x/5)*4;
++                    uint32_t pixel=0;
++                    if(slot.memory->readBytes(offset,&pixel,sizeof(pixel))==sizeof(pixel)) {
++                        fingerprint=(fingerprint^pixel)*16777619u;
++                        ++samples;
++                    }
++                }
++            }
++        }
++        char line[192];
++        snprintf(line,sizeof(line),"[c3-scanout] %ux%u stride=%u slot=%d iova=%08x vig=%08x/%08x flush=%08x latch_us=%llu samples=%u pixels=%08x",
++            width,height,shownStride,pendingSlot,slot.iova,mdp[(kVig[0]+0x14)/4],mdp[(kVig[1]+0x14)/4],flush,
++            (unsigned long long)(latchNs/1000),samples,samples?fingerprint:0);
++        elish_ramoops_log(line);
++    }
+     void latchTick() {
+         if(!latchRequest)return;
+         uint64_t ns=0;absolutetime_to_nanoseconds(mach_absolute_time()-latchStart,&ns);
+-        gpuTraceEvent(GpuTraceDisplayLatch,0,traceId(latchRequest),mdp[kCtlFlush/4],ns,shownSlot,pendingSlot);
+-        if((mdp[kCtlFlush/4]&0x3) && ns<50000000ull){latchTimer->setTimeoutUS(500);return;}
++        const uint32_t flush=mdp[kCtlFlush/4];
++        gpuTraceEvent(GpuTraceDisplayLatch,0,traceId(latchRequest),flush,ns,shownSlot,pendingSlot);
++        if((flush&0x3) && ns<50000000ull){latchTimer->setTimeoutUS(500);return;}
+         if(ns>=50000000ull)native_legacy_direct[3]=native_legacy_direct[3]+1;
++        reportScanout(flush,ns);
+         const uint32_t us=uint32_t(ns/1000);
+         if(us>native_legacy_direct[4])native_legacy_direct[4]=us;
+         native_legacy_direct[5]=native_legacy_direct[5]+us;

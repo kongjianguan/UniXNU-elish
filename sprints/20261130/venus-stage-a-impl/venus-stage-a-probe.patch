@@ -1,0 +1,2030 @@
+diff --git a/board.toml b/board.toml
+index 2f957cc4f172ae8808f7d25ada6e37194de67a56..3e06a2bab28225f97d5e04ff4163f6f99023c63d 100644
+--- a/board.toml
++++ b/board.toml
+@@ -52,6 +52,7 @@ archives = [
+   "build-gop-legacy-display.py",
+   "build-adreno650.py",
+   "build-elish-audio.py",
++  "build-elish-venus.py",
+   "build-elish-bluetooth.py",
+   "build-elish-wifi-probe.py",
+   "build-t970-wifi.py",
+@@ -191,12 +192,15 @@ ipad_identity = true
+ unique_chip_id = "required"
+ owned_memory_outside_ranges = 16
+ owned_memory_outside_reserved = [
++  "0x86E00000:0x00500000",
+   "0xBCC00000:0x03400000",
+   "0xFFC00000:0x00020000",
+ ]
+ 
+ [adt.chosen.u32]
+ display-scale = 2
++elish-peripherals = 0
++elish-venus-carveout = 0
+ 
+ [adt.product.string]
+ artwork-display-gamut = "sRGB"
+diff --git a/configs/elish-v2_defconfig b/configs/elish-v2_defconfig
+index c7cdeb3fdfe7853cf07ce14250a7af3e21c04fa3..88a24f9ffd001a5d73ca03ee982d5b44049300f0 100644
+--- a/configs/elish-v2_defconfig
++++ b/configs/elish-v2_defconfig
+@@ -21,4 +21,4 @@ CONFIG_XNU_OWNER_DATA_MOUNT=y
+ CONFIG_XNU_OWNER_DATA_VOLUME_UUID="15D3C8F2-375D-4A28-B0D7-E8E5E471DC7A"
+ CONFIG_XNU_NATIVE_ADRENO=y
+ CONFIG_XNU_NATIVE_ADRENO_ARCHIVE="{tree}/build/adreno740/libAdreno740.a"
+-CONFIG_XNU_EXTRA_LD_ARCHIVES="{tree}/build/link-stubs/libLinkStubs.a -Wl,-force_load,{tree}/build/elish-touch/libNovatekNT36523.a -Wl,-force_load,{tree}/build/elish-usb/libUsbCdcAcm.a -Wl,-force_load,{tree}/build/elish-power-ux/libElishPowerUx.a -Wl,-force_load,{tree}/build/elish-audio/libElishAudio.a -Wl,-force_load,{tree}/build/elish-bluetooth/libElishBluetooth.a -Wl,-force_load,{tree}/build/elish-wifi-probe/libElishWifiProbe.a -Wl,-force_load,{tree}/build/t970-wifi/libT970Wifi.a"
++CONFIG_XNU_EXTRA_LD_ARCHIVES="{tree}/build/link-stubs/libLinkStubs.a -Wl,-force_load,{tree}/build/elish-touch/libNovatekNT36523.a -Wl,-force_load,{tree}/build/elish-usb/libUsbCdcAcm.a -Wl,-force_load,{tree}/build/elish-power-ux/libElishPowerUx.a -Wl,-force_load,{tree}/build/elish-audio/libElishAudio.a -Wl,-force_load,{tree}/build/elish-venus/libElishVenus.a -Wl,-force_load,{tree}/build/elish-bluetooth/libElishBluetooth.a -Wl,-force_load,{tree}/build/elish-wifi-probe/libElishWifiProbe.a -Wl,-force_load,{tree}/build/t970-wifi/libT970Wifi.a"
+diff --git a/drivers/ElishVenus/ElishVenusDma.cpp b/drivers/ElishVenus/ElishVenusDma.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..7c8b34e7ea0af4730490fc11ccf8497c0518236b
+--- /dev/null
++++ b/drivers/ElishVenus/ElishVenusDma.cpp
+@@ -0,0 +1,244 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#include "ElishVenusDma.h"
++#include "ElishVenusProto.h"
++#include "ArmSmmu4KContext.h"
++#include "ElishAppsSmmu.h"
++
++#include <IOKit/IODeviceMemory.h>
++#include <IOKit/IOLib.h>
++#include <kern/task.h>
++#include <libkern/libkern.h>
++
++namespace elish::venus {
++namespace {
++
++constexpr size_t kSmmuBytes = 0x100000, kPage = 4096, kTablePages = 8;
++constexpr uint32_t kSids[] = {0x2100, 0x2500};
++
++bool syncContext(const Window &smmu, size_t context)
++{
++    smmu.write(context + 0x618, 0); // Context TLBIALL.
++    smmu.write(context + 0x7f0, UINT32_MAX);
++    for (unsigned attempt = 0; attempt < 1000; ++attempt) {
++        if (!(smmu.read(context + 0x7f4) & 1)) return true;
++        IODelay(1);
++    }
++    return false;
++}
++
++} // namespace
++
++bool Window::map(uint64_t base, size_t size, IOOptionBits cache)
++{
++    auto *memory = IODeviceMemory::withRange(base, size);
++    if (!memory) return false;
++    mapping = memory->map(kIOMapAnywhere | cache);
++    memory->release();
++    if (!mapping) return false;
++    words = reinterpret_cast<volatile uint32_t *>(mapping->getVirtualAddress());
++    return words;
++}
++
++void Window::unmap()
++{
++    if (mapping) mapping->release();
++    mapping = nullptr;
++    words = nullptr;
++}
++
++void Window::write(size_t offset, uint32_t value) const
++{
++    words[offset / 4] = value;
++    asm volatile("dsb sy" ::: "memory");
++}
++
++void clean(const void *memory, size_t size)
++{
++    uint64_t ctr;
++    asm volatile("mrs %0, ctr_el0" : "=r"(ctr));
++    const uintptr_t line = uintptr_t(4) << ((ctr >> 16) & 15);
++    const auto start = reinterpret_cast<uintptr_t>(memory);
++    for (auto address = start & ~(line - 1); address < start + size; address += line)
++        asm volatile("dc cvac, %0" :: "r"(address) : "memory");
++    asm volatile("dsb sy" ::: "memory");
++}
++
++bool Buffer::allocate(size_t size, unsigned bits, IOOptionBits cache)
++{
++    const auto limit = uint64_t(1) << bits;
++    const auto mask = (limit - 1) & ~uint64_t(kPage - 1);
++    const auto options = IOOptionBits(kIODirectionInOut) | IOOptionBits(kIOMemoryPhysicallyContiguous) |
++                         IOOptionBits(kIOMemoryMapperNone) | cache;
++    descriptor = IOBufferMemoryDescriptor::inTaskWithPhysicalMask(kernel_task, options, size, mask);
++    if (!descriptor || descriptor->prepare() != kIOReturnSuccess) return false;
++    prepared = true;
++    IOByteCount available = 0;
++    physical = descriptor->getPhysicalSegment(0, &available, kIOMemoryMapperNone);
++    bytes = static_cast<uint8_t *>(descriptor->getBytesNoCopy());
++    if (!bytes || !physical || (physical & (kPage - 1)) || available < size || physical > limit - size)
++        return false;
++    bzero(bytes, size);
++    return true;
++}
++
++void Buffer::release()
++{
++    if (prepared) descriptor->complete();
++    if (descriptor) descriptor->release();
++    *this = {};
++}
++
++bool Dma::install()
++{
++    using namespace elish_smmu;
++    if (!smmu.map(0x15000000, kSmmuBytes, kIOMapInhibitCache)) return false;
++    Guard guard;
++    const uint32_t id0 = smmu.read(0x20), id1 = smmu.read(0x24), id2 = smmu.read(0x28);
++    const uint32_t streams = id0 & 0xff, banks = id1 & 0xff, secure = (id1 >> 16) & 0xff;
++    const unsigned ias = id2 & 15, oas = (id2 >> 4) & 15;
++    constexpr unsigned widths[] = {32, 36, 40, 42, 44, 48};
++    const size_t globalPages = size_t(1) << (((id1 >> 28) & 7) + 1);
++    log("SMMU ID=%#x/%#x/%#x global-fault=%#x", id0, id1, id2, smmu.read(0x48));
++    if ((smmu.read(0) & 1) || (id1 >> 31) || !(id0 & (1u << 27)) ||
++        (id0 & (1u << 8)) || ((id0 >> 9) & 15) < 14 ||
++        streams > 128 || banks > 128 || secure >= banks ||
++        (globalPages + banks) * kPage > kSmmuBytes ||
++        ias >= sizeof(widths) / sizeof(widths[0]) || oas >= sizeof(widths) / sizeof(widths[0]))
++        return false;
++    const auto read = [this](size_t offset) { return smmu.read(offset); };
++    const auto cb = [globalPages](uint32_t index) { return (globalPages + index) * kPage; };
++    const int rc = findFree(read, cb, streams, banks, secure, kSids, slots, 2, bank, true, kPage);
++    if (rc) {
++        log("SMMU allocation rc=%d", rc);
++        return false;
++    }
++
++    // A dynamic bank gets its own ASID. Check both TTBRs of every enabled bank.
++    const unsigned asid = 0x80 + bank;
++    for (uint32_t index = secure; index < banks; ++index)
++        if ((read(cb(index)) & 1) &&
++            ((read(cb(index) + 0x24) >> 16) == asid || (read(cb(index) + 0x2c) >> 16) == asid))
++            return false;
++    if (!queues.allocate(kRegionBytes, widths[oas], kIOMapWriteCombineCache) ||
++        !tables.allocate(kTablePages * kPage, widths[oas])) return false;
++    const ArmSmmu4KConfig config = {widths[ias], widths[oas], tables.physical, kRegionBytes / kPage};
++    const ArmSmmu4KRange range = {kIova, queues.physical, kRegionBytes,
++                                 ArmSmmu4KRead | ArmSmmu4KWrite, 0, 2};
++    ArmSmmu4KResult built = {};
++    const auto build = ArmSmmu4KBuild(&config, &range, 1, reinterpret_cast<uint64_t *>(tables.bytes),
++                                      kTablePages, &built);
++    ArmSmmu4KContextImage image = {};
++    const ArmSmmu4KContextConfig context = {&config, nullptr, &built, nullptr, id0, id2, asid, 1, 0, 0, 0};
++    const auto encode = ArmSmmu4KEncodeContext(&context, &image);
++    if (build != ArmSmmu4KSuccess || encode != ArmSmmu4KSuccess) {
++        log("SMMU table build=%d context=%d", int(build), int(encode));
++        return false;
++    }
++    clean(tables.bytes, built.table_pages * kPage);
++    contextOffset = cb(bank);
++    const size_t offsets[] = {
++        contextOffset, kPage + 4 * bank, kPage + 0x800 + 4 * bank,
++        contextOffset + 0x10, contextOffset + 0x20, contextOffset + 0x24,
++        contextOffset + 0x28, contextOffset + 0x2c, contextOffset + 0x30,
++        contextOffset + 0x38, contextOffset + 0x3c,
++    };
++    const uint32_t values[] = {
++        image.sctlr & ~(1u << 6), image.cbar, image.cba2r, image.tcr2,
++        uint32_t(image.ttbr0), uint32_t(image.ttbr0 >> 32),
++        uint32_t(image.ttbr1), uint32_t(image.ttbr1 >> 32),
++        image.tcr, image.mair0, image.mair1,
++    };
++    for (unsigned i = 0; i < 11; ++i) {
++        contextRegisters[i] = offsets[i];
++        oldContext[i] = read(offsets[i]);
++    }
++    for (unsigned i = 0; i < 2; ++i) {
++        savedSmr[i] = read(elish_smmu::smr(slots[i]));
++        savedS2cr[i] = read(s2cr(slots[i]));
++    }
++    streamCount = streams;
++    for (unsigned i = 0; i < streams; ++i) {
++        neighborSmr[i] = read(elish_smmu::smr(i));
++        if (neighborSmr[i] & kValid) neighborS2cr[i] = read(s2cr(i));
++    }
++    owned = true;
++    smmu.write(contextOffset, 0);
++    if (read(contextOffset)) return false;
++    for (unsigned i = 1; i < 11; ++i) {
++        smmu.write(offsets[i], values[i]);
++        const uint32_t actual = read(offsets[i]);
++        // Some implementations read their fixed TBI capability bits as one.
++        const uint32_t allowed = i == 3 ? (actual & ~values[i] & 0x60) : 0;
++        if ((actual ^ values[i]) & ~allowed) return false;
++    }
++    if (!syncContext(smmu, contextOffset)) return false;
++    smmu.write(contextOffset, values[0]);
++    const uint32_t actual = read(contextOffset);
++    if ((actual ^ values[0]) & ~(values[0] & ~actual & (1u << 12))) return false;
++    for (unsigned i = 0; i < 2; ++i) {
++        smmu.write(s2cr(slots[i]), bank);
++        if (read(s2cr(slots[i])) != bank) return false;
++    }
++    for (unsigned i = 0; i < 2; ++i) {
++        smmu.write(elish_smmu::smr(slots[i]), kValid | kSids[i]);
++        if (read(elish_smmu::smr(slots[i])) != (kValid | kSids[i])) return false;
++    }
++    log("SMMU CB=%u ASID=%u slots=%u,%u SMR=%#x,%#x S2CR=%#x,%#x IOVA=%#x FSR=%#x",
++        bank, asid, slots[0], slots[1],
++        read(elish_smmu::smr(slots[0])), read(elish_smmu::smr(slots[1])),
++        read(s2cr(slots[0])), read(s2cr(slots[1])), kIova, faults());
++    return !faults();
++}
++
++uint32_t Dma::faults() const
++{
++    return owned ? smmu.read(contextOffset + 0x58) & elish_smmu::kFaultBits : 0;
++}
++
++bool Dma::remove()
++{
++    using namespace elish_smmu;
++    if (!owned) return true;
++    Guard guard;
++    const uint32_t fsr = faults();
++    log("SMMU before restore CB=%u FSR=%#x global-fault=%#x", bank, fsr, smmu.read(0x48));
++    for (unsigned i = 0; i < 2; ++i) {
++        smmu.write(elish_smmu::smr(slots[i]), savedSmr[i]);
++        if (smmu.read(elish_smmu::smr(slots[i])) != savedSmr[i]) return false;
++    }
++    if (!syncContext(smmu, contextOffset)) return false;
++    smmu.write(contextOffset, 0);
++    if (smmu.read(contextOffset) & 1) return false;
++    if (fsr) smmu.write(contextOffset + 0x58, fsr);
++    if (faults()) return false;
++    for (unsigned i = 1; i < 11; ++i) {
++        smmu.write(contextRegisters[i], oldContext[i]);
++        if (smmu.read(contextRegisters[i]) != oldContext[i]) return false;
++    }
++    for (unsigned i = 0; i < 2; ++i) {
++        smmu.write(s2cr(slots[i]), savedS2cr[i]);
++        if (smmu.read(s2cr(slots[i])) != savedS2cr[i]) return false;
++    }
++    smmu.write(contextOffset, oldContext[0]);
++    if (smmu.read(contextOffset) != oldContext[0]) return false;
++    unsigned neighbors = 0, changed = 0;
++    for (unsigned i = 0; i < streamCount; ++i) {
++        if (!(neighborSmr[i] & kValid)) continue;
++        ++neighbors;
++        if (smmu.read(elish_smmu::smr(i)) != neighborSmr[i] || smmu.read(s2cr(i)) != neighborS2cr[i])
++            ++changed;
++    }
++    log("SMMU restored CB=%u SCTLR=%#x SMR=%#x,%#x S2CR=%#x,%#x prior-routes=%u changed=%u",
++        bank, oldContext[0], savedSmr[0], savedSmr[1], savedS2cr[0], savedS2cr[1], neighbors, changed);
++    owned = false;
++    return true;
++}
++
++void Dma::release()
++{
++    queues.release();
++    tables.release();
++    smmu.unmap();
++}
++
++} // namespace elish::venus
+diff --git a/drivers/ElishVenus/ElishVenusDma.h b/drivers/ElishVenus/ElishVenusDma.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..1171ac7e782e6e613b804eee71411485eb586a82
+--- /dev/null
++++ b/drivers/ElishVenus/ElishVenusDma.h
+@@ -0,0 +1,48 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#pragma once
++
++#include <IOKit/IOBufferMemoryDescriptor.h>
++#include <IOKit/IOTypes.h>
++
++namespace elish::venus {
++
++void log(const char *format, ...) __printflike(1, 2);
++void clean(const void *memory, size_t size);
++
++struct Window {
++    IOMemoryMap *mapping;
++    volatile uint32_t *words;
++
++    bool map(uint64_t base, size_t size, IOOptionBits cache);
++    void unmap();
++    uint32_t read(size_t offset) const { return words[offset / 4]; }
++    void write(size_t offset, uint32_t value) const;
++};
++
++struct Buffer {
++    IOBufferMemoryDescriptor *descriptor;
++    uint8_t *bytes;
++    uint64_t physical;
++    bool prepared;
++
++    bool allocate(size_t size, unsigned bits, IOOptionBits cache = 0);
++    void release();
++};
++
++struct Dma {
++    Window smmu;
++    Buffer queues, tables;
++    uint32_t bank, slots[2], savedSmr[2], savedS2cr[2];
++    uint32_t oldContext[11];
++    size_t contextRegisters[11];
++    size_t contextOffset;
++    uint32_t streamCount, neighborSmr[128], neighborS2cr[128];
++    bool owned;
++
++    bool install();
++    bool remove();
++    void release();
++    uint32_t faults() const;
++};
++
++} // namespace elish::venus
+diff --git a/drivers/ElishVenus/ElishVenusFirmware.cpp b/drivers/ElishVenus/ElishVenusFirmware.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..d67fac401259413d05e78f85c96da0c3d51a6fc6
+--- /dev/null
++++ b/drivers/ElishVenus/ElishVenusFirmware.cpp
+@@ -0,0 +1,161 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#include "ElishVenusFirmware.h"
++#include "ElishVenusProto.h"
++
++#include <IOKit/IOLib.h>
++#include <libkern/crypto/sha2.h>
++#include <libkern/libkern.h>
++#include <sys/errno.h>
++
++extern "C" int sheng_fw_open(const char *, void **, uint64_t *);
++extern "C" int sheng_fw_read(void *, uint64_t, void *, size_t);
++extern "C" void sheng_fw_close(void *);
++extern "C" void elish_ramoops_log(const char *);
++
++namespace elish::venus {
++namespace {
++
++struct Piece {
++    unsigned index;
++    const char *name;
++    uint32_t size;
++    const char *sha256;
++};
++
++constexpr unsigned kHeader = 20;
++constexpr Piece kPieces[] = {
++    {kHeader, "venus.mdt", 8220, "2071cea28950b6b5621154fd43756b989b57ba38cffb3951f7dbd2c02413b130"},
++    {0, "venus.b00", 692, "7db9c355f1c3d68172223fd8005933cb251827540d795d7d5fd90aca30bbd2d3"},
++    {1, "venus.b01", 7528, "b2aaf63e1a2765d22d9e7f2053787ee3f0db897eebb71a868c547dd3ac343642"},
++    {2, "venus.b02", 300, "f2525d1c67539ab9f040a5f319f677f9dc6fea9cc18e4ea20ca1117c5aff391e"},
++    {3, "venus.b03", 20, "5c810efcddb8df1e523c99097d5609a278f722e56b7ce575e5ba1f04726e22f4"},
++    {4, "venus.b04", 20, "256daa02632b4e3fc8b3d469a5b8fe89f8aca35b37911a24b66e786e24fca942"},
++    {5, "venus.b05", 20, "7a1b9d5dff73c70276f9b18b6440f9a8d674b446ece36dc3f44dead3da04e5a8"},
++    {6, "venus.b06", 20, "c047e67c4b16a8630345deae029a22c3b245c35df5485e7e172b23a2380a6bd9"},
++    {7, "venus.b07", 24, "1881c2584c0e18865c5f1575905251e46795a98a1cbacb78a5ad4b8448cdfbbc"},
++    {8, "venus.b08", 16, "17b5bbea81099abafc9cf970586f97ee4d198e01dd80a7d63ef129f6407cc808"},
++    {9, "venus.b09", 884512, "7d2a1b29c522989aa45a9e37fd8a0538d8cdfe1f4448f0469dfb8ed7cdba3cb9"},
++    {10, "venus.b10", 41360, "8760ab0897f050be2a3f690eb89a489088d3082b2ee7ace0280f1dfcc3a5df44"},
++    {19, "venus.b19", 32, "43b09596e1496809aaa964b34c146580f0566c86bc9d7218a1288fd15fb93424"},
++};
++
++constexpr size_t firmwareSize()
++{
++    size_t size = 0;
++    for (const auto &piece : kPieces) size += piece.size;
++    return size;
++}
++
++bool readPiece(const Piece &piece, uint8_t *destination)
++{
++    char path[80];
++    snprintf(path, sizeof(path), "/private/var/ngpu/firmware/venus/%s", piece.name);
++    uint64_t size = 0;
++    void *handle = nullptr;
++    int error = sheng_fw_open(path, &handle, &size);
++    if (!error) {
++        error = size == piece.size ? sheng_fw_read(handle, 0, destination, piece.size) : EINVAL;
++        sheng_fw_close(handle);
++    }
++    if (!error) {
++        uint8_t digest[SHA256_DIGEST_LENGTH];
++        SHA256_CTX hash;
++        SHA256_Init(&hash);
++        SHA256_Update(&hash, destination, piece.size);
++        SHA256_Final(digest, &hash);
++        constexpr char digits[] = "0123456789abcdef";
++        for (unsigned i = 0; i < sizeof(digest); ++i) {
++            if (piece.sha256[2 * i] != digits[digest[i] >> 4] ||
++                piece.sha256[2 * i + 1] != digits[digest[i] & 15]) {
++                error = EINVAL;
++                break;
++            }
++        }
++    }
++    if (!error) return true;
++    char message[112];
++    snprintf(message, sizeof(message), "[elish-venus] firmware %s rejected rc=%d size=%llu",
++             piece.name, error, static_cast<unsigned long long>(size));
++    elish_ramoops_log(message);
++    return false;
++}
++
++int pieceRead(void *context, unsigned index, uint64_t offset, void *destination, size_t length)
++{
++    const auto &fw = *static_cast<const Firmware *>(context);
++    if (index >= fw.split.count || !fw.pieces[index] || offset > fw.split.piece[index].size ||
++        length > fw.split.piece[index].size - offset) return QcomMdtOutside;
++    memcpy(destination, fw.pieces[index] + offset, length);
++    return QcomMdtOk;
++}
++
++int joinedRead(void *context, uint64_t offset, void *destination, size_t length)
++{
++    const auto &fw = *static_cast<const Firmware *>(context);
++    return qcom_mdt_split_read(&fw.split, pieceRead, context, offset, destination, length);
++}
++
++} // namespace
++
++bool Firmware::readAndVerify()
++{
++    bytes = static_cast<uint8_t *>(IOMallocData(firmwareSize()));
++    if (!bytes) return false;
++    const auto &header = kPieces[0];
++    if (!readPiece(header, bytes) ||
++        qcom_mdt_split(&split, bytes, header.size) || split.count != kHeader) return false;
++
++    size_t cursor = header.size;
++    for (unsigned i = 1; i < sizeof(kPieces) / sizeof(kPieces[0]); ++i) {
++        const auto &piece = kPieces[i];
++        if (piece.size != split.piece[piece.index].size || !readPiece(piece, bytes + cursor)) return false;
++        pieces[piece.index] = bytes + cursor;
++        cursor += piece.size;
++    }
++    for (unsigned i = 0; i < split.count; ++i)
++        if (split.piece[i].size && !pieces[i]) return false;
++    if (memcmp(bytes, pieces[0], split.piece[0].size) ||
++        memcmp(bytes + split.piece[0].size, pieces[1], split.piece[1].size) ||
++        qcom_mdt_parse(&image, split.size, joinedRead, this) ||
++        image.elf64 || image.hash != 1 || !image.relocatable ||
++        image.min_address != 0x0f500000 || image.max_address != 0x0f9ff020 ||
++        qcom_mdt_span(&image) != kFirmwareBytes || qcom_mdt_metadata_size(&image) != header.size)
++        return false;
++
++    uint64_t last = 0;
++    for (unsigned i = 0; i < image.count; ++i) {
++        const auto &segment = image.segment[i];
++        if (!segment.load) continue;
++        if (!(segment.flags & QCOM_MDT_RELOCATABLE) ||
++            qcom_mdt_place(&image, i, kFirmwareBase, kFirmwareBytes, &offsets[i]) ||
++            offsets[i] < last || (segment.file_size && !pieces[i])) return false;
++        last = offsets[i] + segment.memory_size;
++    }
++    return true;
++}
++
++bool Firmware::copyMetadata(uint8_t *destination, size_t capacity)
++{
++    // MDT is the verified concatenation of the header and signed hash segment.
++    return !qcom_mdt_metadata(&image, joinedRead, this, destination, capacity);
++}
++
++void Firmware::copyImage(uint8_t *destination) const
++{
++    for (unsigned i = 0; i < image.count; ++i) {
++        const auto &segment = image.segment[i];
++        if (!segment.load) continue;
++        auto *target = destination + offsets[i];
++        if (segment.file_size) memcpy(target, pieces[i], segment.file_size);
++        if (segment.memory_size > segment.file_size)
++            bzero(target + segment.file_size, segment.memory_size - segment.file_size);
++    }
++}
++
++void Firmware::release()
++{
++    if (bytes) IOFreeData(bytes, firmwareSize());
++    bytes = nullptr;
++}
++
++} // namespace elish::venus
+diff --git a/drivers/ElishVenus/ElishVenusFirmware.h b/drivers/ElishVenus/ElishVenusFirmware.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..a44a5752d9a6372a8f7c7e3d70b5586aa62485ce
+--- /dev/null
++++ b/drivers/ElishVenus/ElishVenusFirmware.h
+@@ -0,0 +1,21 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#pragma once
++
++#include "QcomMdt.h"
++
++namespace elish::venus {
++
++struct Firmware {
++    QcomMdtImage image;
++    QcomMdtSplit split;
++    uint8_t *bytes;
++    const uint8_t *pieces[20];
++    uint64_t offsets[20];
++
++    bool readAndVerify();
++    bool copyMetadata(uint8_t *destination, size_t capacity);
++    void copyImage(uint8_t *destination) const;
++    void release();
++};
++
++} // namespace elish::venus
+diff --git a/drivers/ElishVenus/ElishVenusPlatform.cpp b/drivers/ElishVenus/ElishVenusPlatform.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..4f9af1442bd9ee95c3d5a7b67cdd94cad37e593e
+--- /dev/null
++++ b/drivers/ElishVenus/ElishVenusPlatform.cpp
+@@ -0,0 +1,278 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#include "ElishVenusFirmware.h"
++#include "ElishVenusPower.h"
++#include "ElishVenusProto.h"
++#include "QcomRpmh.h"
++#include "QcomScm.h"
++
++#include <IOKit/IOLib.h>
++#include <kern/thread.h>
++#include <libkern/libkern.h>
++#include <mach/mach_time.h>
++#include <mach/vm_param.h>
++#include <pexpert/device_tree.h>
++#include <pexpert/pexpert.h>
++#include <stdarg.h>
++
++extern "C" void elish_ramoops_log(const char *);
++extern "C" boolean_t pmap_valid_page(ppnum_t);
++extern "C" int armcpu_spi_attach_scoped(uint32_t, bool, void (*)(void *), void *, uint32_t *, uint64_t *);
++extern "C" int armcpu_spi_mask(uint32_t, bool);
++extern "C" int armcpu_spi_detach_scoped(uint32_t);
++extern "C" void elish_venus_probe_start();
++
++namespace elish::venus {
++
++void log(const char *format, ...)
++{
++    char text[224];
++    constexpr char prefix[] = "[elish-venus] ";
++    memcpy(text, prefix, sizeof(prefix) - 1);
++    va_list arguments;
++    va_start(arguments, format);
++    vsnprintf(text + sizeof(prefix) - 1, sizeof(text) - sizeof(prefix) + 1, format, arguments);
++    va_end(arguments);
++    elish_ramoops_log(text);
++}
++
++namespace {
++
++constexpr size_t kMetadataBytes = 8220;
++constexpr char kStockVersion[] = "VIDEO.VPU.1.0-00099-PROD-1";
++constexpr uint32_t kReplyUs = 300000;
++constexpr uint32_t kIrqBudget = 32;
++
++bool checkReservation()
++{
++    DTEntry chosen;
++    const void *property = nullptr;
++    unsigned size = 0;
++    uint32_t verified = 0;
++    if (SecureDTLookupEntry(nullptr, "/chosen", &chosen) != kSuccess ||
++        SecureDTGetProperty(chosen, "elish-venus-carveout", &property, &size) != kSuccess ||
++        size != sizeof(verified)) return false;
++    memcpy(&verified, property, size);
++    if (verified != 1) return false;
++    for (uint64_t address = kFirmwareBase; address < kFirmwareBase + kFirmwareBytes; address += PAGE_SIZE)
++        if (pmap_valid_page(static_cast<ppnum_t>(address >> PAGE_SHIFT))) return false;
++    log("carveout EFI-reserved XNU-unmanaged [%#llx,%#llx) page=%u",
++        static_cast<unsigned long long>(kFirmwareBase),
++        static_cast<unsigned long long>(kFirmwareBase + kFirmwareBytes), unsigned(PAGE_SIZE));
++    return true;
++}
++
++bool pas(uint32_t command, uint32_t args, uint64_t a = 0, uint64_t b = 0)
++{
++    uint64_t transport = UINT64_MAX, secure = 0;
++    for (unsigned attempt = 0; attempt < 20; ++attempt) {
++        uint64_t function = qcom_scm_fn(QCOM_SCM_SVC_PIL, command), session = 0;
++        for (unsigned resume = 0; resume < 256; ++resume) {
++            register uint64_t x0 asm("x0") = function, x1 asm("x1") = args;
++            register uint64_t x2 asm("x2") = kPasId, x3 asm("x3") = a, x4 asm("x4") = b;
++            register uint64_t x5 asm("x5") = 0, x6 asm("x6") = session, x7 asm("x7") = 0;
++            asm volatile("smc #0"
++                         : "+r"(x0), "+r"(x1), "+r"(x2), "+r"(x3), "+r"(x4), "+r"(x5), "+r"(x6), "+r"(x7)
++                         :
++                         : "x8", "x9", "x10", "x11", "x12", "x13", "x14", "x15", "x16", "x17", "memory");
++            transport = x0;
++            secure = x1;
++            if (static_cast<int64_t>(transport) != QCOM_SCM_INTERRUPTED) break;
++            function = QCOM_SCM_INTERRUPTED;
++            session = x6;
++        }
++        if (static_cast<int32_t>(transport) != QCOM_SCM_V2_EBUSY) break;
++        IOSleep(30);
++    }
++    log("PAS=%u command=%#x transport=%lld secure=%#llx", kPasId, command,
++        static_cast<long long>(transport), static_cast<unsigned long long>(secure));
++    return transport == 0 && secure == 0;
++}
++
++struct Probe {
++    Firmware firmware;
++    Dma dma;
++    Power power;
++    Window carveout;
++    Buffer metadata;
++    Hfi hfi;
++    Packet packet;
++    uint32_t irqCount, irqResponses, irqStatus;
++    bool pasTouched, resetAttempted, irqRegistered;
++};
++
++void onInterrupt(void *context)
++{
++    auto &probe = *static_cast<Probe *>(context);
++    auto &io = probe.power.vidc;
++    const uint32_t state = io.read(kIrqStatus);
++    io.write(kIrqAck, 1);
++    __atomic_fetch_or(&probe.irqStatus, state, __ATOMIC_RELEASE);
++    if (state & kHostIrq) __atomic_add_fetch(&probe.irqResponses, 1, __ATOMIC_RELEASE);
++    const uint32_t count = __atomic_add_fetch(&probe.irqCount, 1, __ATOMIC_RELEASE);
++    if ((state & kWatchdogIrq) || count >= kIrqBudget) armcpu_spi_mask(kIntid, true);
++}
++
++bool exchange(Probe &probe, Reply reply)
++{
++    const uint32_t before = __atomic_load_n(&probe.irqResponses, __ATOMIC_ACQUIRE);
++    if (__atomic_load_n(&probe.irqCount, __ATOMIC_ACQUIRE) >= kIrqBudget ||
++        (__atomic_load_n(&probe.irqStatus, __ATOMIC_ACQUIRE) & kWatchdogIrq)) return false;
++    Result result = probe.hfi.send(reply);
++    if (result != Result::ok) return false;
++    const uint64_t start = mach_absolute_time();
++    bool complete = false;
++    for (;;) {
++        const uint32_t state = __atomic_load_n(&probe.irqStatus, __ATOMIC_ACQUIRE);
++        const uint32_t irqCount = __atomic_load_n(&probe.irqResponses, __ATOMIC_ACQUIRE);
++        if ((state & kWatchdogIrq) || probe.dma.faults() ||
++            __atomic_load_n(&probe.irqCount, __ATOMIC_ACQUIRE) >= kIrqBudget) {
++            result = Result::firmwareError;
++            break;
++        }
++        if (!complete) {
++            result = probe.hfi.receive(probe.packet, reply);
++            if (result != Result::ok && result != Result::empty) break;
++            complete = result == Result::ok;
++        }
++        if (complete && irqCount != before) {
++            log("HFI reply=%#x IRQ INTID=%u delta=%u status=%#x",
++                uint32_t(reply), kIntid, irqCount - before, state);
++            return true;
++        }
++        uint64_t elapsed;
++        absolutetime_to_nanoseconds(mach_absolute_time() - start, &elapsed);
++        if (elapsed >= uint64_t(kReplyUs) * 1000) {
++            result = Result::timeout;
++            break;
++        }
++        IOSleep(1);
++    }
++    log("HFI reply=%#x result=%d error=%#x fsr=%#x irq=%u/%u",
++        uint32_t(reply), int(result), probe.hfi.firmwareError, probe.dma.faults(), before,
++        __atomic_load_n(&probe.irqResponses, __ATOMIC_ACQUIRE));
++    return false;
++}
++
++const char *runProbe(Probe &probe)
++{
++    if (!probe.power.enable()) return "power";
++    if (!probe.carveout.map(kFirmwareBase, kFirmwareBytes, kIOMapWriteCombineCache)) return "carveout-map";
++    auto *image = reinterpret_cast<uint8_t *>(const_cast<uint32_t *>(probe.carveout.words));
++    probe.hfi.table = reinterpret_cast<volatile QueueTable *>(probe.dma.queues.bytes);
++    probe.hfi.registers = probe.power.vidc.words;
++    probe.hfi.initializeQueues();
++
++    probe.pasTouched = true;
++    if (!pas(QCOM_SCM_PAS_INIT_IMAGE, qcom_scm_args(2, QCOM_SCM_VAL, QCOM_SCM_RW, 0), probe.metadata.physical))
++        return "PAS INIT_IMAGE";
++    if (!pas(QCOM_SCM_PAS_MEM_SETUP, qcom_scm_args(3, 0, 0, 0), kFirmwareBase, kFirmwareBytes))
++        return "PAS MEM_SETUP";
++    probe.firmware.copyImage(image);
++    asm volatile("dsb sy" ::: "memory"); // Normal Non-Cacheable carveout.
++    probe.carveout.unmap();
++    probe.resetAttempted = true;
++    if (!pas(QCOM_SCM_PAS_AUTH_AND_RESET, qcom_scm_args(1, 0, 0, 0))) return "PAS AUTH_AND_RESET";
++
++    auto &io = probe.power.vidc;
++    io.write(kIrqMask, io.read(kIrqMask) | kHostIrq | kWatchdogIrq);
++    io.write(kIrqAck, 1);
++    uint32_t readback = 0;
++    uint64_t router = 0;
++    const int attached = armcpu_spi_attach_scoped(kIntid, false, onInterrupt, &probe, &readback, &router);
++    log("GIC SPI=174 INTID=%u attach=%d readback=%#x router=%#llx",
++        kIntid, attached, readback, static_cast<unsigned long long>(router));
++    if (attached) return "GIC attach";
++    probe.irqRegistered = true;
++    if ((readback & 7) != 3) return "GIC config";
++    const auto started = probe.hfi.start();
++    log("HFI CTRL_INIT status=%#x result=%d SFR=%u", probe.hfi.controlStatus, int(started), probe.hfi.sfrSize());
++    if (started != Result::ok || probe.hfi.sfrSize() != kSfrBytes) return "HFI CTRL_INIT";
++    if (!exchange(probe, Reply::init)) return "HFI SYS_INIT_DONE";
++    if (!exchange(probe, Reply::version)) return "HFI SYS_PROPERTY_INFO";
++    const auto &queues = probe.hfi.table->queues;
++    log("HFI indices CMD=%u/%u MSG=%u/%u DBG=%u/%u SFR=%u",
++        queues[0].read, queues[0].write, queues[1].read, queues[1].write,
++        queues[2].read, queues[2].write, probe.hfi.sfrSize());
++    log("HFI firmware=%s", probe.hfi.firmwareVersion);
++    const char *version = probe.hfi.firmwareVersion;
++    if (!strncmp(version, "14:", 3)) version += 3;
++    return strcmp(version, kStockVersion) ? "HFI stock version mismatch" : nullptr;
++}
++
++enum class Stop { restored, powerUnverified, quarantined };
++
++Stop stop(Probe &probe)
++{
++    auto &io = probe.power.vidc;
++    if (probe.irqRegistered) {
++        io.write(kIrqMask, io.read(kIrqMask) | kWatchdogIrq | kHostIrq);
++        const int masked = armcpu_spi_mask(kIntid, true);
++        if (masked) log("GIC mask rc=%d", masked);
++    }
++    const bool idle = !probe.resetAttempted || probe.power.haltBus();
++    const bool shutdown = !probe.pasTouched || pas(QCOM_SCM_PAS_SHUTDOWN, qcom_scm_args(1, 0, 0, 0));
++    if (probe.irqRegistered && armcpu_spi_detach_scoped(kIntid)) return Stop::quarantined;
++    probe.irqRegistered = false;
++    if (!idle || !shutdown || !probe.dma.remove()) return Stop::quarantined;
++    probe.dma.release();
++    return probe.power.disable() ? Stop::restored : Stop::powerUnverified;
++}
++
++void worker(void *, wait_result_t)
++{
++    auto *probe = static_cast<Probe *>(IOMallocZeroData(sizeof(Probe)));
++    if (!probe) {
++        log("allocation failed");
++        return;
++    }
++    if (!checkReservation()) {
++        log("refused before hardware access: carveout ownership");
++        IOFreeData(probe, sizeof(Probe));
++        return;
++    }
++    if (!probe->firmware.readAndVerify() || !probe->metadata.allocate(kMetadataBytes, 32) ||
++        !probe->firmware.copyMetadata(probe->metadata.bytes, kMetadataBytes)) {
++        log("refused before hardware access: stock firmware or PAS metadata");
++        probe->metadata.release();
++        probe->firmware.release();
++        IOFreeData(probe, sizeof(Probe));
++        return;
++    }
++    clean(probe->metadata.bytes, kMetadataBytes);
++    const char *error = "APPS SMMU";
++    const bool routed = probe->dma.install();
++    t970_rpmh_lock();
++    if (routed) error = runProbe(*probe);
++    if (error) log("failed stage=%s", error);
++    const Stop teardown = stop(*probe);
++    t970_rpmh_unlock();
++    probe->firmware.release();
++    if (teardown == Stop::quarantined) {
++        log("quarantined: teardown ownership or hardware quiescence unverified");
++        return;
++    }
++    probe->carveout.unmap();
++    probe->metadata.release();
++    probe->power.release();
++    if (teardown == Stop::powerUnverified) log("teardown incomplete: power restoration unverified");
++    else log(error ? "probe ended with rollback" : "Stage A SYS_INIT and version passed, resources restored");
++    IOFreeData(probe, sizeof(Probe));
++}
++
++} // namespace
++} // namespace elish::venus
++
++extern "C" void elish_venus_probe_start()
++{
++    char value[3] = {};
++    if (!PE_parse_boot_arg_str("elish-venus-probe", value, sizeof(value)) ||
++        value[0] != '1' || value[1]) return;
++    static uint32_t scheduled;
++    if (__atomic_exchange_n(&scheduled, 1, __ATOMIC_ACQ_REL)) return;
++    thread_t thread = nullptr;
++    if (kernel_thread_start(elish::venus::worker, nullptr, &thread) == KERN_SUCCESS) {
++        thread_deallocate(thread);
++    } else {
++        elish::venus::log("worker creation failed");
++    }
++}
+diff --git a/drivers/ElishVenus/ElishVenusPower.cpp b/drivers/ElishVenus/ElishVenusPower.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..b55113b6315c5d4c2a491f5e212cc28250812b20
+--- /dev/null
++++ b/drivers/ElishVenus/ElishVenusPower.cpp
+@@ -0,0 +1,238 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#include "ElishVenusPower.h"
++#include "QcomRpmh.h"
++
++#include <IOKit/IOLib.h>
++
++namespace elish::venus {
++namespace {
++
++constexpr uint32_t kGccAhb = 0xb004, kGccAxi0 = 0xb024;
++constexpr uint32_t kVideoAhb = 0xe58, kVideoXo = 0xeec;
++constexpr uint32_t kControlGdsc = 0xbf8, kCodecGdsc = 0xd18;
++constexpr uint32_t kControlBranch = 0xc34, kCodecBranch = 0xd34;
++constexpr uint32_t kRootCommand = 0xb94, kRootConfig = 0xb98;
++constexpr uint32_t kRootUpdate = 1, kRootForce = 2, kRootOff = 1u << 31;
++constexpr uint32_t kRootFields = 0x371f; // Source, HID and mode.
++constexpr uint32_t kBranchOff = 1u << 31, kDomainOn = 1u << 31, kReset = 1u << 2;
++constexpr uint32_t kSoftwareCollapse = 1, kHardwareControl = 2;
++constexpr uint32_t kVoteMask = 0x0fffffff, kValid = 1u << 29, kCommit = 1u << 30;
++
++bool wait(const Window &window, uint32_t offset, uint32_t mask, uint32_t value,
++          unsigned attempts = 1500)
++{
++    for (unsigned i = 0; i < attempts; ++i) {
++        if ((window.read(offset) & mask) == value) return true;
++        IODelay(1);
++    }
++    return false;
++}
++
++bool setRoot(const Window &vcc, uint32_t config)
++{
++    const uint32_t command = vcc.read(kRootCommand);
++    if (command & kRootUpdate) return false;
++    vcc.write(kRootCommand, command | kRootForce);
++    const bool enabled = wait(vcc, kRootCommand, kRootOff, 0);
++    bool updated = false;
++    if (enabled) {
++        vcc.write(kRootConfig, (vcc.read(kRootConfig) & ~kRootFields) | config);
++        vcc.write(kRootCommand, vcc.read(kRootCommand) | kRootUpdate);
++        updated = wait(vcc, kRootCommand, kRootUpdate, 0) &&
++                  (vcc.read(kRootConfig) & kRootFields) == config;
++    }
++    vcc.write(kRootCommand, (vcc.read(kRootCommand) & ~kRootForce) | (command & kRootForce));
++    return updated && (vcc.read(kRootCommand) & kRootForce) == (command & kRootForce);
++}
++
++bool pulseReset(const Window &window, uint32_t offset, unsigned hold)
++{
++    const uint32_t saved = window.read(offset);
++    if (saved & kReset) return false;
++    window.write(offset, saved | kReset);
++    const bool asserted = wait(window, offset, kReset, kReset);
++    IODelay(hold);
++    window.write(offset, window.read(offset) & ~kReset);
++    const bool released = wait(window, offset, kReset, 0);
++    IODelay(hold);
++    log("reset offset=%#x assert=%u release=%u", offset, unsigned(asserted), unsigned(released));
++    return asserted && released;
++}
++
++uint32_t votePayload(uint32_t address, uint32_t state)
++{
++    return address >> 16 == 5 ? state & kVoteMask : state;
++}
++
++bool transferVote(uint32_t address, uint32_t payload)
++{
++    uint32_t request = payload;
++    if (address >> 16 == 5) request |= kCommit | (payload ? kValid : 0);
++    uint32_t observed = 0;
++    const int write = t970_rpmh_transfer_locked(address, &request, true);
++    const int read = t970_rpmh_transfer_locked(address, &observed, false);
++    log("RPMh address=%#x expected=%#x read=%#x write-rc=%d read-rc=%d",
++        address, payload, observed, write, read);
++    return !write && !read && votePayload(address, observed) == payload;
++}
++
++} // namespace
++
++bool Power::prepareVotes()
++{
++    Window commandDb = {}, pointer = {};
++    if (!pointer.map(0x0c3f0000, 0x1000, kIOMapInhibitCache) || pointer.read(0xc) != 0x80860000 ||
++        !commandDb.map(0x80860000, 0x20000, kIOMapInhibitCache)) {
++        pointer.unmap();
++        commandDb.unmap();
++        return false;
++    }
++    constexpr size_t dbSize = 0x20000;
++    auto *copy = static_cast<uint32_t *>(IOMallocData(dbSize));
++    if (copy)
++        for (size_t index = 0; index < dbSize / 4; ++index) copy[index] = commandDb.words[index];
++    commandDb.unmap();
++    pointer.unmap();
++    if (!copy) return false;
++
++    struct Resource { const char *name; uint32_t minimum; };
++    // SM8250 cpu-cfg and video-mem paths. Hold only a startup floor.
++    constexpr Resource resources[] = {
++        {"mmcx.lvl", 64}, {"mx.lvl", 64},
++        {"CN0", 1}, {"SH4", 1}, {"MM2", 1}, {"MM3", 1}, {"SH0", 1}, {"MC0", 1}, {"ACV", 8},
++    };
++    static_assert(sizeof(resources) / sizeof(resources[0]) == sizeof(votes) / sizeof(votes[0]));
++    bool valid = true;
++    for (unsigned i = 0; i < sizeof(resources) / sizeof(resources[0]); ++i) {
++        QcomRpmhResource entry = {};
++        const auto &resource = resources[i];
++        if (qcom_cmd_db_find(reinterpret_cast<uint8_t *>(copy), dbSize, resource.name, &entry)) {
++            valid = false;
++            log("RPMh resource missing %s", resource.name);
++            break;
++        }
++        const bool arc = i < 2;
++        uint32_t level = resource.minimum;
++        if ((entry.address >> 16) != (arc ? 3u : 5u) ||
++            (arc && (qcom_rpmh_level_index(&entry, level, &level) || !level ||
++                     level >= entry.level_count || entry.levels[level] < resource.minimum))) {
++            valid = false;
++            break;
++        }
++        votes[i] = {entry.address, 0, level};
++    }
++    IOFreeData(copy, dbSize);
++    if (!valid) return false;
++    for (auto &vote : votes) {
++        uint32_t read = 0;
++        const int rc = t970_rpmh_transfer_locked(vote.address, &read, false);
++        log("RPMh snapshot address=%#x raw=%#x rc=%d", vote.address, read, rc);
++        const bool arc = vote.address >> 16 == 3;
++        if (rc || (arc ? read >= QCOM_RPMH_MAX_LEVELS : (read & ~(kVoteMask | kValid | kCommit)))) return false;
++        vote.saved = votePayload(vote.address, read);
++        if (arc) {
++            if (vote.saved > vote.wanted) vote.wanted = vote.saved;
++        } else if (vote.wanted == 8) {
++            vote.wanted |= vote.saved;
++        } else {
++            const uint32_t x = vote.saved & 0x0fffc000, y = vote.saved & 0x3fff;
++            vote.wanted = (x ? x : 1u << 14) | (y ? y : 1);
++        }
++    }
++    return true;
++}
++
++bool Power::change(const Window &window, uint32_t offset, uint32_t mask, uint32_t value,
++                   uint32_t status, uint32_t expected)
++{
++    if (registerCount == sizeof(registers) / sizeof(registers[0])) return false;
++    const uint32_t current = window.read(offset);
++    registers[registerCount++] = {&window, offset, mask, current & mask, status, current & status};
++    window.write(offset, (current & ~mask) | value);
++    IODelay(1);
++    const bool ok = wait(window, offset, mask | status, value | expected);
++    log("power offset=%#x saved=%#x read=%#x ok=%u", offset, current, window.read(offset), unsigned(ok));
++    return ok;
++}
++
++bool Power::enable()
++{
++    if (!prepareVotes()) return false;
++    for (const auto &vote : votes) {
++        ++voteCount;
++        if (vote.wanted != vote.saved && !transferVote(vote.address, vote.wanted)) return false;
++    }
++    if (!gcc.map(0x00100000, 0xc000, kIOMapInhibitCache) ||
++        !change(gcc, kGccAhb, 1, 1, kBranchOff, 0) ||
++        !vcc.map(0x0abf0000, 0x10000, kIOMapInhibitCache) ||
++        !change(vcc, kVideoAhb, 1, 1) || !change(vcc, kVideoXo, 1, 1))
++        return false;
++    constexpr uint32_t ownedGdsc = kDomainOn | kHardwareControl | kSoftwareCollapse;
++    if ((vcc.read(kControlGdsc) & ownedGdsc) != kSoftwareCollapse ||
++        (vcc.read(kCodecGdsc) & ownedGdsc) != kSoftwareCollapse ||
++        (vcc.read(kControlBranch) & (1 | kReset)) ||
++        (vcc.read(kCodecBranch) & 1) || (gcc.read(kGccAxi0) & (1 | kReset)) ||
++        (vcc.read(kRootCommand) & (kRootUpdate | kRootForce))) {
++        log("VideoCC owner conflict ctrl=%#x codec=%#x", vcc.read(kControlGdsc), vcc.read(kCodecGdsc));
++        return false;
++    }
++    if (!change(vcc, kControlGdsc, kSoftwareCollapse, 0, kDomainOn, kDomainOn) ||
++        !pulseReset(gcc, kGccAxi0, 150) || !pulseReset(vcc, kControlBranch, 1)) return false;
++    savedRoot = vcc.read(kRootConfig) & kRootFields;
++    rootTouched = true;
++    // SM8250 VideoCC supports the XO root rate for control traffic.
++    if (!setRoot(vcc, 1) || !change(gcc, kGccAxi0, 1, 1, kBranchOff, 0) ||
++        !change(vcc, kControlBranch, 1, 1, kBranchOff, 0) ||
++        !change(vcc, kCodecGdsc, kSoftwareCollapse, 0, kDomainOn, kDomainOn) ||
++        !change(vcc, kCodecBranch, 1, 1, kBranchOff, 0) ||
++        !vidc.map(0x0aa00000, 0x100000, kIOMapInhibitCache))
++        return false;
++    log("VideoCC XO ctrl-div=%u codec-div=%u version=%#x",
++        (vcc.read(0xc54) & 3) + 1, (vcc.read(0xd54) & 3) + 1, vidc.read(0xb0000));
++    return true;
++}
++
++bool Power::haltBus()
++{
++    vidc.write(0xa0168, 3);
++    vidc.write(0xe0000, 1);
++    if (!wait(vidc, 0xe0004, 1, 1, 500000)) return false;
++    vidc.write(0xb0054, 7);
++    vidc.write(0xb0054, 0);
++    const bool idle = wait(vidc, 0xb0058, UINT32_MAX, 0, 500000);
++    log("IRIS2 stop NoC=%#x debug=%#x idle=%u", vidc.read(0xe0004), vidc.read(0xb0058), unsigned(idle));
++    return idle;
++}
++
++bool Power::disable()
++{
++    bool restored = true;
++    while (registerCount) {
++        const auto &saved = registers[registerCount - 1];
++        if (rootTouched && saved.offset == kControlGdsc) {
++            if (!setRoot(vcc, savedRoot)) restored = false;
++            rootTouched = false;
++        }
++        saved.window->write(saved.offset, (saved.window->read(saved.offset) & ~saved.mask) | saved.saved);
++        IODelay(1);
++        const bool ok = wait(*saved.window, saved.offset, saved.mask | saved.statusMask,
++                             saved.saved | saved.savedStatus);
++        log("power restore offset=%#x read=%#x ok=%u", saved.offset, saved.window->read(saved.offset), unsigned(ok));
++        if (!ok) restored = false;
++        --registerCount;
++    }
++    while (voteCount) {
++        const auto &vote = votes[--voteCount];
++        if (vote.saved != vote.wanted && !transferVote(vote.address, vote.saved)) restored = false;
++    }
++    return restored;
++}
++
++void Power::release()
++{
++    vidc.unmap();
++    vcc.unmap();
++    gcc.unmap();
++}
++
++} // namespace elish::venus
+diff --git a/drivers/ElishVenus/ElishVenusPower.h b/drivers/ElishVenus/ElishVenusPower.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..5ba3ea7a652020d850a201bfc681b29eaf5b5364
+--- /dev/null
++++ b/drivers/ElishVenus/ElishVenusPower.h
+@@ -0,0 +1,30 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#pragma once
++
++#include "ElishVenusDma.h"
++
++namespace elish::venus {
++
++struct Power {
++    Window vcc, gcc, vidc;
++    struct Vote { uint32_t address, saved, wanted; };
++    struct Register {
++        const Window *window;
++        uint32_t offset, mask, saved, statusMask, savedStatus;
++    };
++    Vote votes[9];
++    Register registers[9];
++    unsigned voteCount, registerCount;
++    bool rootTouched;
++    uint32_t savedRoot;
++
++    bool prepareVotes();
++    bool enable();
++    bool disable();
++    void release();
++    bool haltBus();
++    bool change(const Window &, uint32_t offset, uint32_t mask, uint32_t value,
++                uint32_t status = 0, uint32_t expected = 0);
++};
++
++} // namespace elish::venus
+diff --git a/drivers/ElishVenus/ElishVenusProto.cpp b/drivers/ElishVenus/ElishVenusProto.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..ef0e89d7a363b4752a12dcf3d1d69ec40d7a5c3f
+--- /dev/null
++++ b/drivers/ElishVenus/ElishVenusProto.cpp
+@@ -0,0 +1,165 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#include "ElishVenusProto.h"
++
++#include <IOKit/IOLib.h>
++#include <stddef.h>
++
++namespace elish::venus {
++namespace {
++
++static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__);
++static_assert(offsetof(QueueTable, ring) == 192 && sizeof(QueueHeader) == 56);
++static_assert(kSfrOffset + kSfrBytes <= kRegionBytes);
++static_assert(kIova + kRegionBytes < 0xe0000000);
++
++constexpr uint32_t kControlInit = 0xa0048, kControlStatus = 0xa004c;
++constexpr uint32_t kQueueInfo = 0xa0050, kQueueBase = 0xa0054, kSfrAddress = 0xa005c;
++constexpr uint32_t kUcBase = 0xa0064, kUcSize = 0xa0068;
++constexpr uint32_t kSoftInterruptEnable = 0xa0148, kDoorbell = 0xa0150, kX2Rpmh = 0xa0168;
++constexpr uint32_t kPreset = 0xb0088;
++constexpr uint32_t kSystemIdle = 0x20008, kEvent = 0x21001, kSystemError = 1;
++constexpr uint32_t kImageVersionProperty = 6;
++
++void barrier()
++{
++    asm volatile("dmb osh" ::: "memory");
++}
++
++void ringDoorbell(volatile uint32_t *registers)
++{
++    barrier();
++    registers[kDoorbell / 4] = 1;
++}
++
++} // namespace
++
++void Hfi::initializeQueues()
++{
++    table->version = 0;
++    table->size = offsetof(QueueTable, ring);
++    table->firstHeader = offsetof(QueueTable, queues);
++    table->headerSize = sizeof(QueueHeader);
++    table->totalQueues = 3;
++    table->activeQueues = 3;
++    for (uint32_t index = 0; index < 3; ++index) {
++        auto &queue = table->queues[index];
++        queue.status = 1;
++        queue.address = kIova + offsetof(QueueTable, ring) + index * kRingWords * 4;
++        queue.type = 0x01010000 | index;
++        queue.capacity = kRingWords;
++        queue.rxWatermark = 1;
++        queue.txWatermark = 1;
++        queue.rxRequest = index != 2;
++    }
++    auto *sfr = reinterpret_cast<volatile uint32_t *>(
++        reinterpret_cast<volatile uint8_t *>(table) + kSfrOffset);
++    *sfr = kSfrBytes;
++    barrier();
++}
++
++uint32_t Hfi::sfrSize() const
++{
++    barrier();
++    return *reinterpret_cast<volatile const uint32_t *>(
++        reinterpret_cast<volatile const uint8_t *>(table) + kSfrOffset);
++}
++
++Result Hfi::start()
++{
++    registers[kPreset / 4] = 0;
++    registers[kUcBase / 4] = kIova;
++    registers[kUcSize / 4] = kRegionBytes;
++    registers[kQueueBase / 4] = kIova;
++    registers[kQueueInfo / 4] = 1;
++    registers[kSfrAddress / 4] = kIova + kSfrOffset;
++    registers[kIrqMask / 4] &= ~(kWatchdogIrq | kHostIrq);
++    barrier();
++    registers[kControlInit / 4] = 1;
++    for (unsigned attempt = 0; attempt < 100; ++attempt) {
++        controlStatus = registers[kControlStatus / 4];
++        if (controlStatus & 0xfe) return Result::firmwareError;
++        if (controlStatus & 1) {
++            registers[kSoftInterruptEnable / 4] = 1;
++            registers[kX2Rpmh / 4] = 0;
++            barrier();
++            return Result::ok;
++        }
++        IOSleep(1);
++    }
++    return Result::timeout;
++}
++
++Result Hfi::send(Reply reply)
++{
++    constexpr uint32_t init[] = {12, 0x10001, 1};
++    constexpr uint32_t version[] = {16, 0x10006, 1, kImageVersionProperty};
++    const uint32_t *words = reply == Reply::init ? init : version;
++    const uint32_t count = words[0] / 4;
++    auto &queue = table->queues[0];
++    table->queues[1].rxRequest = 1;
++    barrier();
++    const uint32_t read = queue.read, write = queue.write;
++    barrier();
++    if (read >= kRingWords || write >= kRingWords) return Result::badPacket;
++    const uint32_t free = read > write ? read - write : kRingWords - write + read;
++    if (count >= free) return Result::busy;
++    queue.txRequest = 0;
++    for (uint32_t index = 0; index < count; ++index)
++        table->ring[0][(write + index) % kRingWords] = words[index];
++    barrier();
++    queue.write = (write + count) % kRingWords;
++    barrier();
++    if (queue.rxRequest) ringDoorbell(registers);
++    return Result::ok;
++}
++
++Result Hfi::receive(Packet &packet, Reply reply)
++{
++    auto &queue = table->queues[1];
++    const uint32_t read = queue.read;
++    queue.rxRequest = 1;
++    barrier();
++    const uint32_t write = queue.write;
++    barrier();
++    if (read >= kRingWords || write >= kRingWords) return Result::badPacket;
++    if (read == write) return Result::empty;
++    const uint32_t pending = write > read ? write - read : kRingWords - read + write;
++    const uint32_t bytes = table->ring[1][read];
++    if ((bytes & 3) || bytes < 8 || bytes / 4 > kPacketWords || bytes / 4 > pending)
++        return Result::badPacket;
++
++    auto *words = packet.words;
++    packet.count = bytes / 4;
++    for (uint32_t index = 0; index < packet.count; ++index)
++        words[index] = table->ring[1][(read + index) % kRingWords];
++    barrier();
++    queue.read = (read + packet.count) % kRingWords;
++    barrier();
++    if (queue.txRequest) ringDoorbell(registers);
++    if (words[1] == kSystemIdle) return Result::empty;
++    if (words[1] == kEvent && packet.count >= 6 && words[3] == kSystemError) {
++        firmwareError = words[4];
++        return Result::firmwareError;
++    }
++    if (words[1] != uint32_t(reply) || packet.count < 4) return Result::badPacket;
++    if (reply == Reply::init) {
++        firmwareError = words[2];
++        return firmwareError ? Result::firmwareError : Result::ok;
++    }
++
++    // SYS_PROPERTY_INFO has one property followed by a fixed 128-byte field.
++    if (words[2] != 1 || words[3] != kImageVersionProperty ||
++        packet.count < 4 + kImageVersionBytes / sizeof(uint32_t))
++        return Result::badPacket;
++    const char *version = reinterpret_cast<const char *>(words + 4);
++    uint32_t length = 0;
++    for (; length < kImageVersionBytes && version[length]; ++length) {
++        if (version[length] < ' ' || version[length] > '~') return Result::badPacket;
++        firmwareVersion[length] = version[length];
++    }
++    while (length && firmwareVersion[length - 1] == ' ') --length;
++    firmwareVersion[length] = '\0';
++    return length ? Result::ok : Result::badPacket;
++}
++
++} // namespace elish::venus
+diff --git a/drivers/ElishVenus/ElishVenusProto.h b/drivers/ElishVenus/ElishVenusProto.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..d1ecce6943c4a6bb25076763bdaac35ee79b049d
+--- /dev/null
++++ b/drivers/ElishVenus/ElishVenusProto.h
+@@ -0,0 +1,60 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#pragma once
++
++#include <stdint.h>
++
++namespace elish::venus {
++
++constexpr uint64_t kFirmwareBase = 0x86e00000;
++constexpr uint32_t kFirmwareBytes = 0x500000;
++constexpr uint32_t kPasId = 9;
++constexpr uint32_t kIntid = 174 + 32;
++constexpr uint32_t kIova = 0x25800000;
++constexpr uint32_t kRegionBytes = 0x300000;
++constexpr uint32_t kRingWords = 819200 / sizeof(uint32_t);
++constexpr uint32_t kSfrBytes = 4096;
++constexpr uint32_t kImageVersionBytes = 128;
++constexpr uint32_t kHostIrq = 0x4;
++constexpr uint32_t kWatchdogIrq = 0x8;
++constexpr uint32_t kIrqStatus = 0xb000c;
++constexpr uint32_t kIrqMask = 0xb0010;
++constexpr uint32_t kIrqAck = 0xa001c;
++
++struct QueueHeader {
++    uint32_t status, address, type, capacity, packetSize, dropped;
++    uint32_t rxWatermark, txWatermark, rxRequest, txRequest, rxIrq, txIrq;
++    uint32_t read, write;
++};
++
++struct QueueTable {
++    uint32_t version, size, firstHeader, headerSize, totalQueues, activeQueues;
++    QueueHeader queues[3];
++    uint32_t ring[3][kRingWords];
++};
++
++constexpr uint32_t kSfrOffset = (sizeof(QueueTable) + 4095u) & ~4095u;
++constexpr uint32_t kPacketWords = 12 * 1024 / sizeof(uint32_t);
++
++struct Packet {
++    uint32_t words[kPacketWords];
++    uint32_t count;
++};
++
++enum class Result { ok, empty, busy, timeout, badPacket, firmwareError };
++enum class Reply : uint32_t { init = 0x20001, version = 0x2000a };
++
++struct Hfi {
++    volatile QueueTable *table;
++    volatile uint32_t *registers;
++    uint32_t controlStatus;
++    uint32_t firmwareError;
++    char firmwareVersion[kImageVersionBytes + 1];
++
++    void initializeQueues();
++    Result start();
++    Result send(Reply reply);
++    Result receive(Packet &packet, Reply reply);
++    uint32_t sfrSize() const;
++};
++
++} // namespace elish::venus
+diff --git a/package/ElishRpmh.cpp b/package/ElishRpmh.cpp
+index 73ecc8834a8222acda6efeb8c98ca85b94bca3a1..4d5acf60745db4ebcb3d46690fa3d5fb72b7a826 100644
+--- a/package/ElishRpmh.cpp
++++ b/package/ElishRpmh.cpp
+@@ -135,3 +135,12 @@ extern "C" int t970_rpmh_write(const char *name, uint32_t word, uint32_t value)
+     t970_rpmh_unlock();
+     return result;
+ }
++
++extern "C" int t970_rpmh_transfer_locked(uint32_t address, uint32_t *value, bool write)
++{
++    const uint32_t slave = address >> 16;
++    if (!value || (address & 3) || (slave != 3 && slave != 5)) return -202;
++    if (!mapRegions()) return -200;
++    if (qcom_rsc_layout(MmioRead32(RSC_BASE)).control != CONTROL) return -201;
++    return T970RpmhTransfer(address, value, write);
++}
+diff --git a/package/QcomRpmh.h b/package/QcomRpmh.h
+index cb615dae1392502d674ea6566c68bb5b1ef7a898..2701480b8d0e9d6f2e5b81d96fb6ca846f000e40 100644
+--- a/package/QcomRpmh.h
++++ b/package/QcomRpmh.h
+@@ -14,6 +14,10 @@ extern "C" {
+ void t970_rpmh_lock(void);
+ void t970_rpmh_unlock(void);
+ int t970_rpmh_write(const char *name, uint32_t word, uint32_t value);
++#ifdef __cplusplus
++// ACTIVE ARC/BCM transfer. Caller holds the shared DRV2 lock.
++int t970_rpmh_transfer_locked(uint32_t address, uint32_t *value, bool write);
++#endif
+ 
+ #define QCOM_CMD_DB_MAGIC 0x0c0330dbu
+ #define QCOM_RPMH_MAX_LEVELS 16u
+diff --git a/package/T970Rpmh.inc b/package/T970Rpmh.inc
+index 1e2389f6fb5ece384f8ec7809922bc057367f716..042c3faac95b1ca567868ac2ea74be9a77f03423 100644
+--- a/package/T970Rpmh.inc
++++ b/package/T970Rpmh.inc
+@@ -26,6 +26,7 @@
+ #define CMD_ADDRESS      0x34U
+ #define CMD_DATA         0x38U
+ #define CMD_STATUS       0x3CU
++#define CMD_RESPONSE     0x40U
+ #define AMC_ENABLE       BIT16
+ #define AMC_TRIGGER      BIT24
+ #define CMD_COMPLETE     (BIT8 | BIT16)
+@@ -48,6 +49,9 @@ STATIC BOOLEAN mSlotOwned;
+ STATIC BOOLEAN mInFlight;
+ STATIC BOOLEAN mInFlightEnable;
+ STATIC BOOLEAN mVoteOutstanding;
++STATIC BOOLEAN mReadRequest;
++STATIC BOOLEAN mTracksTouchVote;
++STATIC UINT32 mReadValue;
+ STATIC UINTN mTcs;
+ STATIC UINT32 mAddress;
+ STATIC UMI_TCS_SNAPSHOT mSaved;
+@@ -239,7 +243,12 @@ FinishInFlight (UINT64 Start)
+                 (UINT32)mTcs, mInFlightEnable, CommandStatus));
+         return EFI_DEVICE_ERROR;
+       }
+-      mVoteOutstanding = mInFlightEnable;
++      if (mReadRequest) {
++        mReadValue = MmioRead32 (Register (mTcs, CMD_RESPONSE));
++      }
++      if (mTracksTouchVote) {
++        mVoteOutstanding = mInFlightEnable;
++      }
+       DEBUG ((DEBUG_WARN, "UMI rpmh completed TCS%u enable=%u cmd-sts=%08x\n",
+               (UINT32)mTcs, mInFlightEnable, CommandStatus));
+       return EFI_SUCCESS;
+@@ -326,7 +335,7 @@ RestoreSlot (UINT64 Start)
+ }
+ 
+ STATIC EFI_STATUS
+-SendVote (BOOLEAN Enable, UINT64 Start)
++SendRequest (BOOLEAN Enable, BOOLEAN Read, BOOLEAN TrackVote, UINT64 Start)
+ {
+   EFI_STATUS Result = SelectSlot ();
+   if (EFI_ERROR (Result)) {
+@@ -337,12 +346,13 @@ SendVote (BOOLEAN Enable, UINT64 Start)
+     Result = SetOwnIrq (TRUE, Start, TRANSACTION_NS);
+   }
+   if (!EFI_ERROR (Result)) {
+-    Result = WriteChecked (Register (mTcs, CMD_MSGID), WRITE_RESPONSE, MAX_UINT32, Start, TRANSACTION_NS);
++    UINT32 Message = Read ? (WRITE_RESPONSE & ~BIT8) : WRITE_RESPONSE;
++    Result = WriteChecked (Register (mTcs, CMD_MSGID), Message, MAX_UINT32, Start, TRANSACTION_NS);
+   }
+   if (!EFI_ERROR (Result)) {
+     Result = WriteChecked (Register (mTcs, CMD_ADDRESS), mAddress, MAX_UINT32, Start, TRANSACTION_NS);
+   }
+-  if (!EFI_ERROR (Result)) {
++  if (!EFI_ERROR (Result) && !Read) {
+     Result = WriteChecked (Register (mTcs, CMD_DATA), Enable ? mValue : 0, MAX_UINT32, Start, TRANSACTION_NS);
+   }
+   if (!EFI_ERROR (Result)) {
+@@ -365,7 +375,9 @@ SendVote (BOOLEAN Enable, UINT64 Start)
+   }
+   mInFlight = TRUE; // A trigger write can take effect even if readback fails.
+   mInFlightEnable = Enable;
+-  if (Enable) {
++  mReadRequest = Read;
++  mTracksTouchVote = TrackVote;
++  if (Enable && TrackVote) {
+     mVoteOutstanding = TRUE;
+   }
+   // No deadline-rejecting helper between marking inflight and actual issue.
+@@ -424,7 +436,7 @@ UmiRpmhTouchEnable (VOID)
+   Start = GetPerformanceCounter ();
+   Result = FindTouchResource (&mAddress, Start);
+   if (!EFI_ERROR (Result)) {
+-    Result = SendVote (TRUE, Start);
++    Result = SendRequest (TRUE, FALSE, TRUE, Start);
+   }
+   if (EFI_ERROR (Result) && mSlotOwned && !mInFlight) {
+     // A failure before triggering may be safely unwound while still idle.
+@@ -460,7 +472,7 @@ UmiRpmhTouchDisable (VOID)
+   }
+   if (!EFI_ERROR (Result) && mVoteOutstanding) {
+     DEBUG ((DEBUG_WARN, "UMI rpmh withdraw current DRV2 enable request; no claim to reconstruct inherited vote\n"));
+-    Result = SendVote (FALSE, Start);
++    Result = SendRequest (FALSE, FALSE, TRUE, Start);
+   }
+   return EndCall (Result, Interrupts);
+ }
+@@ -483,3 +495,37 @@ T970RpmhWrite (CONST char *Name, UINT32 Word, UINT32 Value)
+   }
+   return UmiRpmhTouchEnable ();
+ }
++
++STATIC EFI_STATUS
++T970RpmhTransfer (UINT32 Address, UINT32 *Value, BOOLEAN Write)
++{
++  if (mInCall || (mSlotOwned && mTracksTouchVote)) {
++    return EFI_NOT_READY;
++  }
++  mInCall = TRUE;
++  BOOLEAN Interrupts = SaveAndDisableInterrupts ();
++  UINT64 Start = GetPerformanceCounter ();
++  EFI_STATUS Result = EFI_SUCCESS;
++  if (mInFlight) {
++    Result = SetOwnIrq (TRUE, Start, TRANSACTION_NS);
++    if (!EFI_ERROR (Result)) {
++      Result = FinishInFlight (Start);
++    }
++  }
++  if (mSlotOwned && !mInFlight) {
++    Result = RestoreSlot (GetPerformanceCounter ());
++  }
++  if (!EFI_ERROR (Result)) {
++    mTracksTouchVote = FALSE;
++    mAddress = Address;
++    mValue = *Value;
++    Result = SendRequest (TRUE, !Write, FALSE, GetPerformanceCounter ());
++  }
++  if (EFI_ERROR (Result) && mSlotOwned && !mInFlight) {
++    (VOID)RestoreSlot (GetPerformanceCounter ());
++  }
++  if (!EFI_ERROR (Result) && !Write) {
++    *Value = mReadValue;
++  }
++  return EndCall (Result, Interrupts);
++}
+diff --git a/patches/components/elish-venus-armcpu-spi.patch b/patches/components/elish-venus-armcpu-spi.patch
+new file mode 100644
+index 0000000000000000000000000000000000000000..0f8a8a39adbb5a90984b0431c18e2237c243e4b5
+--- /dev/null
++++ b/patches/components/elish-venus-armcpu-spi.patch
+@@ -0,0 +1,132 @@
++--- a/ArmCpu.cpp
+++++ b/ArmCpu.cpp
++@@ -335,6 +335,15 @@
++ static ArmCpuSpi gSpi[ARMCPU_SPI_SLOTS];
++ static uint32_t gSpiRoutes[1024];
++ static volatile uint32_t gSpiUsed = 0;
+++// Bit 31 designates the single temporary exclusive route.
+++static_assert (ARMCPU_SPI_SLOTS < 31);
+++static constexpr uint32_t kScopedSpi = 1U << 31;
+++static ArmCpuSpi gScopedSpi;
+++static struct {
+++  uint32_t group, edge;
+++  uint8_t priority;
+++  uint64_t affinity;
+++} gScopedSaved;
++ static uint64_t gBootAffinity = 0;
++ static IOLock *gSpiRegistrationLock;
++ static IOLock *spiRegistrationLock (void)
++@@ -353,6 +362,10 @@
++   bool handled = false;
++   if (intid < 32 || intid >= 1024) { return false; }
++   uint32_t routes = __atomic_load_n (&gSpiRoutes[intid], __ATOMIC_ACQUIRE);
+++  if (routes == kScopedSpi) {
+++    gScopedSpi.handler (gScopedSpi.context);
+++    return true;
+++  }
++   while (routes) {
++     const uint32_t slot = __builtin_ctz (routes); routes &= routes - 1;
++     ArmCpuSpi &spi = gSpi[slot];
++@@ -1288,27 +1301,39 @@
++ 
++ // Readback after configuration: bit 0 group 1, bit 1 enabled, bit 2 edge, bits 8..15 priority; IROUTER separately.
++ static IOReturn spiAttachUnlocked (uint32_t intid, bool edge, void (*handler) (void *), void *context,
++-                                   uint32_t *readback, uint64_t *router)
+++                                   uint32_t *readback, uint64_t *router, bool scoped = false)
++ {
++   if (gDist == 0 || armcpu_gic_ready == 0 || handler == nullptr) { return kIOReturnNotReady; }
++   const unsigned interrupts = ((read32 (gDist, 4) & 31) + 1) * 32;
++   if (intid < 32 || intid >= 1020 || intid >= interrupts) { return kIOReturnBadArgument; }
+++  if (gScopedSpi.id == intid || (scoped && gScopedSpi.id)) { return kIOReturnExclusiveAccess; }
++   const uint32_t used = __atomic_load_n (&gSpiUsed, __ATOMIC_ACQUIRE);
++   for (uint32_t slot = 0; slot < used; slot++) {
++     if (gSpi[slot].id == intid) { return kIOReturnExclusiveAccess; }
++   }
++-  if (used >= ARMCPU_SPI_SLOTS) { return kIOReturnNoResources; }
+++  if (!scoped && used >= ARMCPU_SPI_SLOTS) { return kIOReturnNoResources; }
++   const uint32_t word = (intid / 32) * 4, bit = 1U << (intid % 32);
+++  const unsigned cfg = 0xc00 + (intid / 16) * 4, shift = (intid % 16) * 2 + 1;
+++  if (scoped) {
+++    if ((read32 (gDist, 0x100 + word) | read32 (gDist, 0x200 + word) |
+++         read32 (gDist, 0x300 + word)) & bit) { return kIOReturnExclusiveAccess; }
+++    gScopedSaved = {read32 (gDist, 0x80 + word) & bit, read32 (gDist, cfg) & (1U << shift),
+++                    read8 (gDist, 0x400 + intid), read64 (gDist, 0x6000 + 8 * intid)};
+++  }
++   write32 (gDist, 0x180 + word, bit); // ICENABLER while it is reconfigured
++   if (!waitClear (gDist, 0, 1U << 31)) { return kIOReturnTimeout; }
++   write32 (gDist, 0x80 + word, read32 (gDist, 0x80 + word) | bit); // IGROUPR: group 1 (RAZ/WI if secure owns it)
++   write8 (gDist, 0x400 + intid, 0xa0);
++-  const unsigned cfg = 0xc00 + (intid / 16) * 4, shift = (intid % 16) * 2 + 1;
++   write32 (gDist, cfg, (read32 (gDist, cfg) & ~(1U << shift)) | ((edge ? 1U : 0U) << shift));
++   write64 (gDist, 0x6000 + 8 * intid, gBootAffinity);
++-  gSpi[used] = {intid, handler, context, 0};
++-  __atomic_store_n (&gSpiUsed, used + 1, __ATOMIC_RELEASE);
++-  __atomic_fetch_or (&gSpiRoutes[intid], 1U << used, __ATOMIC_RELEASE);
+++  if (scoped) {
+++    gScopedSpi = {intid, handler, context, 0};
+++    __atomic_store_n (&gSpiRoutes[intid], kScopedSpi, __ATOMIC_RELEASE);
+++  } else {
+++    gSpi[used] = {intid, handler, context, 0};
+++    __atomic_store_n (&gSpiUsed, used + 1, __ATOMIC_RELEASE);
+++    __atomic_fetch_or (&gSpiRoutes[intid], 1U << used, __ATOMIC_RELEASE);
+++  }
++   __asm__ volatile ("dsb sy" ::: "memory");
++   write32 (gDist, 0x100 + word, bit); // ISENABLER
++   if (readback != nullptr) {
++@@ -1330,6 +1355,56 @@
++   IOLockUnlock (lock); return result;
++ }
++ 
+++extern "C" IOReturn armcpu_spi_attach_scoped (uint32_t intid, bool edge, void (*handler) (void *), void *context,
+++                                              uint32_t *readback, uint64_t *router)
+++{
+++  IOLock *lock = spiRegistrationLock ();
+++  if (!lock) { return kIOReturnNoResources; }
+++  IOLockLock (lock);
+++  const IOReturn result = spiAttachUnlocked (intid, edge, handler, context, readback, router, true);
+++  IOLockUnlock (lock);
+++  return result;
+++}
+++
+++extern "C" IOReturn armcpu_spi_detach_scoped (uint32_t intid)
+++{
+++  IOLock *lock = spiRegistrationLock ();
+++  if (!lock) { return kIOReturnNoResources; }
+++  IOLockLock (lock);
+++  if (intid < 32 || gScopedSpi.id != intid) {
+++    IOLockUnlock (lock);
+++    return kIOReturnNotFound;
+++  }
+++  const uint32_t word = (intid / 32) * 4, bit = 1U << (intid % 32);
+++  const uint32_t cfg = 0xc00 + (intid / 16) * 4, edge = 2U << ((intid % 16) * 2);
+++  write32 (gDist, 0x180 + word, bit);
+++  if (!waitClear (gDist, 0, 1U << 31) ||
+++      !waitClear (gDist, 0x100 + word, bit) ||
+++      !waitClear (gDist, 0x300 + word, bit)) {
+++    IOLockUnlock (lock);
+++    return kIOReturnTimeout;
+++  }
+++  // The active bit clears after EOI, which follows the primary callback.
+++  __asm__ volatile ("dsb sy" ::: "memory");
+++  __atomic_store_n (&gSpiRoutes[intid], 0, __ATOMIC_RELEASE);
+++  gScopedSpi.handler = nullptr;
+++  gScopedSpi.context = nullptr;
+++  write32 (gDist, 0x280 + word, bit); // Clear only this route's pending state.
+++  write64 (gDist, 0x6000 + 8 * intid, gScopedSaved.affinity);
+++  write32 (gDist, cfg, (read32 (gDist, cfg) & ~edge) | gScopedSaved.edge);
+++  write8 (gDist, 0x400 + intid, gScopedSaved.priority);
+++  write32 (gDist, 0x80 + word, (read32 (gDist, 0x80 + word) & ~bit) | gScopedSaved.group);
+++  const bool restored = waitClear (gDist, 0, 1U << 31) &&
+++      !(read32 (gDist, 0x200 + word) & bit) &&
+++      read64 (gDist, 0x6000 + 8 * intid) == gScopedSaved.affinity &&
+++      (read32 (gDist, cfg) & edge) == gScopedSaved.edge &&
+++      read8 (gDist, 0x400 + intid) == gScopedSaved.priority &&
+++      (read32 (gDist, 0x80 + word) & bit) == gScopedSaved.group;
+++  if (restored) { gScopedSpi = {}; }
+++  IOLockUnlock (lock);
+++  return restored ? kIOReturnSuccess : kIOReturnIOError;
+++}
+++
++ // Level summary sources acknowledge their own pin/peripheral status. Keep all
++ // handlers until platform shutdown, so IRQ dispatch needs no locks or allocation.
++ extern "C" IOReturn armcpu_spi_share (uint32_t intid, void (*handler) (void *), void *context)
+diff --git a/patches/firmware/elish-venus-reservation.patch b/patches/firmware/elish-venus-reservation.patch
+new file mode 100644
+index 0000000000000000000000000000000000000000..c403a3d498828f0c98d42ed0351f8116e2e51708
+--- /dev/null
++++ b/patches/firmware/elish-venus-reservation.patch
+@@ -0,0 +1,132 @@
++--- a/DarwinBoot.c
+++++ b/DarwinBoot.c
++@@ -286,7 +286,7 @@
++ 
++ STATIC
++ BOOLEAN
++-AdtNode (CONST UINT8 *Data, UINTN Size, UINTN *Offset, UINTN Depth, UINTN ParentPath, UINTN *RamdiskOffset, UINTN *TrustCacheOffset, UINTN *AddonOffset, UINTN *PolicyOffset, UINT64 *WindowSize, BOOLEAN *KeepPacked, UINTN *ExcludedOffset, UINTN *ExcludedCapacity, UINTN *InputsOffset)
+++AdtNode (CONST UINT8 *Data, UINTN Size, UINTN *Offset, UINTN Depth, UINTN ParentPath, UINTN *RamdiskOffset, UINTN *TrustCacheOffset, UINTN *AddonOffset, UINTN *PolicyOffset, UINT64 *WindowSize, BOOLEAN *KeepPacked, UINTN *ExcludedOffset, UINTN *ExcludedCapacity, UINTN *InputsOffset, UINTN *VenusOffset)
++ {
++   UINT32 Properties;
++   UINT32 Children;
++@@ -301,6 +301,7 @@
++   UINTN  ExcludedCandidate;
++   UINTN  ExcludedLength;
++   UINTN  InputsCandidate;
+++  UINTN  VenusCandidate;
++   CONST UINT8 *Name;
++   UINTN  NameLength;
++ 
++@@ -314,6 +315,7 @@
++   ExcludedCandidate = MAX_UINTN;
++   ExcludedLength = 0;
++   InputsCandidate = MAX_UINTN;
+++  VenusCandidate = MAX_UINTN;
++   if ((Depth > 64) || (Size - *Offset < 8)) { return FALSE; }
++   Properties = U32 (Data + *Offset);
++   Children = U32 (Data + *Offset + 4);
++@@ -368,6 +370,10 @@
++           !IsZeroBuffer (Data + *Offset, Length)) { return FALSE; }
++       InputsCandidate = *Offset;
++     }
+++    if (AsciiStrCmp ((CONST CHAR8 *)(Data + *Offset - 36), "elish-venus-carveout") == 0) {
+++      if ((VenusCandidate != MAX_UINTN) || (Length != 4) || (U32 (Data + *Offset) != 0)) { return FALSE; }
+++      VenusCandidate = *Offset;
+++    }
++     *Offset += Length;
++     if (ALIGN_VALUE (*Offset, 4) > Size) { return FALSE; }
++     *Offset = ALIGN_VALUE (*Offset, 4);
++@@ -406,9 +412,13 @@
++     if ((Path != 1) || (*InputsOffset != MAX_UINTN)) { return FALSE; }
++     *InputsOffset = InputsCandidate;
++   }
+++  if (VenusCandidate != MAX_UINTN) {
+++    if ((Path != 1) || (*VenusOffset != MAX_UINTN)) { return FALSE; }
+++    *VenusOffset = VenusCandidate;
+++  }
++   if (Children > (Size - *Offset) / 8) { return FALSE; }
++   for (Index = 0; Index < Children; Index++) {
++-    if (!AdtNode (Data, Size, Offset, Depth + 1, Path, RamdiskOffset, TrustCacheOffset, AddonOffset, PolicyOffset, WindowSize, KeepPacked, ExcludedOffset, ExcludedCapacity, InputsOffset)) { return FALSE; }
+++    if (!AdtNode (Data, Size, Offset, Depth + 1, Path, RamdiskOffset, TrustCacheOffset, AddonOffset, PolicyOffset, WindowSize, KeepPacked, ExcludedOffset, ExcludedCapacity, InputsOffset, VenusOffset)) { return FALSE; }
++   }
++   return TRUE;
++ }
++@@ -682,6 +692,46 @@
++     return TRUE;
++   }
++   return FALSE;
+++}
+++
+++STATIC
+++BOOLEAN
+++ElishVenusReserved (CONST EFI_MEMORY_DESCRIPTOR *Map, UINTN MapSize, UINTN Stride,
+++                    UINT64 WindowBase, UINT64 WindowBytes)
+++{
+++  CONST UINT64 First = 0x86E00000;
+++  CONST UINT64 End = 0x87300000;
+++  UINT64       Covered = 0;
+++  UINT64       Pages[(0x500000 / EFI_PAGE_SIZE + 63) / 64] = {0};
+++  UINTN        Offset;
+++
+++  if ((Stride < sizeof (*Map)) || (MapSize % Stride != 0) ||
+++      (WindowBytes > MAX_UINT64 - WindowBase) ||
+++      ((WindowBase < End) && (First < WindowBase + WindowBytes))) {
+++    return FALSE;
+++  }
+++  for (Offset = 0; Offset < MapSize; Offset += Stride) {
+++    CONST EFI_MEMORY_DESCRIPTOR *Entry = (CONST EFI_MEMORY_DESCRIPTOR *)((CONST UINT8 *)Map + Offset);
+++    UINT64 Start = Entry->PhysicalStart;
+++    UINT64 Limit;
+++    if (Entry->NumberOfPages == 0) { continue; }
+++    if ((Start & EFI_PAGE_MASK) || (Entry->NumberOfPages > (MAX_UINT64 - Start) / EFI_PAGE_SIZE)) {
+++      return FALSE;
+++    }
+++    Limit = Start + EFI_PAGES_TO_SIZE (Entry->NumberOfPages);
+++    if ((Limit <= First) || (Start >= End)) { continue; }
+++    if (Entry->Type != EfiReservedMemoryType) { return FALSE; }
+++    if (Start < First) { Start = First; }
+++    if (Limit > End) { Limit = End; }
+++    for (; Start < Limit; Start += EFI_PAGE_SIZE) {
+++      UINTN  Page = (UINTN)((Start - First) / EFI_PAGE_SIZE);
+++      UINT64 Bit = LShiftU64 (1, Page % 64);
+++      if (Pages[Page / 64] & Bit) { return FALSE; }
+++      Pages[Page / 64] |= Bit;
+++      Covered += EFI_PAGE_SIZE;
+++    }
+++  }
+++  return Covered == End - First;
++ }
++ 
++ // Fill the device tree's table from a memory map and report the usable bytes as the memory size. FALSE when the
++@@ -821,6 +871,7 @@
++   UINT64                          Allocated;
++   UINT64                          Cursor;
++   UINTN                           InputsOffset;
+++  UINTN                           VenusOffset;
++   UINTN                           OutsideOffset;
++   UINTN                           OutsideCapacity;
++   UINTN                           OutsideCount;
++@@ -889,10 +940,11 @@
++   ExcludedOffset = MAX_UINTN;
++   ExcludedCapacity = 0;
++   InputsOffset = MAX_UINTN;
+++  VenusOffset = MAX_UINTN;
++   OutsideOffset = MAX_UINTN;
++   OutsideCapacity = 0;
++   if (!FindOutsideTable (Tree, TreeSize, &OutsideOffset, &OutsideCapacity)) { OutsideOffset = MAX_UINTN; }
++-  if (!AdtNode (Tree, TreeSize, &Offset, 0, 3, &RamdiskOffset, &TrustCacheOffset, &AddonOffset, &PolicyOffset, &WindowSize, &KeepPacked, &ExcludedOffset, &ExcludedCapacity, &InputsOffset) || (Offset != TreeSize)) { Status = EFI_COMPROMISED_DATA; goto Fail; }
+++  if (!AdtNode (Tree, TreeSize, &Offset, 0, 3, &RamdiskOffset, &TrustCacheOffset, &AddonOffset, &PolicyOffset, &WindowSize, &KeepPacked, &ExcludedOffset, &ExcludedCapacity, &InputsOffset, &VenusOffset) || (Offset != TreeSize)) { Status = EFI_COMPROMISED_DATA; goto Fail; }
++   if (KeepPacked && (!RamdiskPacked || (RamdiskOffset == MAX_UINTN))) { Status = EFI_COMPROMISED_DATA; goto Fail; }
++   if (WindowSize == 0) { WindowSize = WINDOW_SIZE; }
++   if (Kernel.Base > MAX_UINT64 - WindowSize) { Status = EFI_LOAD_ERROR; goto Fail; }
++@@ -1111,6 +1163,10 @@
++     }
++     // No boot service runs between this map and ExitBootServices, so the records and the tables describe the
++     // memory XNU gets and the free memory outside it.
+++    if (VenusOffset != MAX_UINTN) {
+++      WriteUnaligned32 ((UINT32 *)(UINTN)(TreeAddress + VenusOffset),
+++                        ElishVenusReserved (Map, MapSize, Stride, Address, WindowSize) ? 1 : 0);
+++    }
++     if (OutsideOffset != MAX_UINTN) {
++       OutsideCount = DarwinOutsideRanges (Map, MapSize, Stride, Address, WindowSize, SIZE_64KB, SIZE_1MB,
++                                           (UINT8 *)(UINTN)(TreeAddress + OutsideOffset), OutsideCapacity, &OutsideBytes);
+diff --git a/patches/xnu/t970-audio-addon-mount.patch b/patches/xnu/t970-audio-addon-mount.patch
+index 6ce550654211de1b17c56cc68f2a76e247a27cdf..e8c8675a5738e3de43d69ae68ea084e1cc4492d3 100644
+--- a/patches/xnu/t970-audio-addon-mount.patch
++++ b/patches/xnu/t970-audio-addon-mount.patch
+@@ -8,18 +8,20 @@
+  static void
+  native_gpu_addon_mount(proc_t p, user_addr_t scratch, user_addr_t offset, const char *source, size_t source_size,
+      const char *point, size_t point_size, const char *visible, const char *own, volatile int *stage, volatile int *status)
+-@@ -7651,6 +7653,10 @@ native_gpu_addon_prepare(proc_t p, user_addr_t scratch)
++@@ -7651,6 +7653,12 @@ native_gpu_addon_prepare(proc_t p, user_addr_t scratch)
+  		return;
+  	}
+  	native_gpu_addon_install(p, scratch);
+ +	extern void t970_adsp_start(void);
+ +	extern void t970_audio_start(void);
+++	extern void elish_venus_probe_start(void);
+ +	t970_adsp_start();
+ +	t970_audio_start();
+++	elish_venus_probe_start();
+  	static const char extensions_source[] = "/private/var/ngpu/addons", extensions_point[] = "/System/Library/Extensions";
+  	static const char daemons_source[] = "/private/var/ngpu/daemons", daemons_point[] = "/System/Library/LaunchDaemons";
+  	native_gpu_addon_mount(p, scratch, 0x400, extensions_source, sizeof(extensions_source), extensions_point,
+-@@ -7695,6 +7701,21 @@ native_gpu_addon_prepare(proc_t p, user_addr_t scratch)
++@@ -7695,6 +7703,21 @@ native_gpu_addon_prepare(proc_t p, user_addr_t scratch)
+  		printf("elish: Wi-Fi/Bluetooth launchd cache mount stage %d status %d\n",
+  		    elish_services_stage, elish_services_error);
+  	}
+diff --git a/release-recipe.toml b/release-recipe.toml
+index e22eee678ae8f5f950b59530c31e5fb74b44ee65..85194f4a2a128b1446b610e9a99983e924717fcf 100644
+--- a/release-recipe.toml
++++ b/release-recipe.toml
+@@ -54,21 +54,21 @@ patches = [
+   "elish-adt-interrupt-parent", "t970-three-clusters", "elish-launchd-policy",
+   "t970-sandbox-grant-entitlement", "t970-memory-outside", "t970-shutdown-failsafe",
+   "t970-union-statfs-fsid", "t970-union-ro-create", "t970-wifi-service-mount",
+-  "t970-audio-addon-mount", "elish-bluetooth-launchd", "dpu-gop-guard", "dpu-cache-clean",
++  "t970-audio-addon-mount", "elish-venus-armcpu-spi", "elish-bluetooth-launchd", "dpu-gop-guard", "dpu-cache-clean",
+ ]
+ scripts = [
+   "build-kernel", "prepare-kernel", "core-patch-plan", "core-prepare-xnu", "core-kernel",
+   "core-corecrypto", "core-native-aes", "build-root-policy", "core-build-arm-driver",
+   "build-storage-bindings", "build-ufs", "core-build-mockfs", "build-power", "build-link-stubs",
+   "core-build-pthread", "build-touch", "build-usb", "build-power-ux", "build-gop",
+-  "build-adreno", "build-audio", "build-bt", "build-wifi-probe", "build-wifi",
++  "build-adreno", "build-audio", "build-venus", "build-bt", "build-wifi-probe", "build-wifi",
+   "pack-persist", "core-payload", "pack-image-verify", "core-bootimg",
+ ]
+ required_strings = [
+   "[c3-gpu-publish] publish_calls=", "/sbin/launchd", "bindfs", "/System/Library/LaunchDaemons",
+   "/System/Library/Audio/Plug-Ins/HAL", "/System/Library/xpc", "/System/Library/Extensions",
+ ]
+-symbols = ["NativeAdrenoMemory::publishImported(", "NativeAdrenoVm::publishImported(", "_native_ufs_store_open", "_t970_wifi_stack_run"]
++symbols = ["NativeAdrenoMemory::publishImported(", "NativeAdrenoVm::publishImported(", "_native_ufs_store_open", "_t970_wifi_stack_run", "_elish_venus_probe_start", "_armcpu_spi_attach_scoped", "_armcpu_spi_detach_scoped"]
+ 
+ [component.NativeAdrenoMetal]
+ path = "addons/NativeAdrenoMetal.bundle/NativeAdrenoMetal"
+@@ -121,7 +121,7 @@ scripts = ["pack-daily-addon"]
+ 
+ [component.DarwinBoot]
+ source_pins = { uefi = "1f6a1520f84c699a6f748e7b0b0ee72b79c7997b", fd_sha256 = "2eeb1527b86ee5825e48389d6aaf40517426a351a03e3225856466f40c3de338", dtb_sha256 = "b29eaea75088b73e5bc5a37efaef729f2f00f5e12a07ca3d2079676f0156eb9d" }
+-patches = ["darwinboot-watchdog"]
++patches = ["elish-venus-reservation", "darwinboot-watchdog"]
+ scripts = ["build-loader"]
+ 
+ [boot_args.forbidden]
+@@ -148,6 +148,7 @@ elish-gui-probe-seconds = "elish-gui-probe-seconds=0"
+ 
+ # Evidence paths identify the compiled parser's source. The gate also checks its marker in the packed binary.
+ [boot_args.consumer]
++elish-venus-probe = { binary = "kernel", evidence = "ElishVenusPlatform.cpp" }
+ serial = { binary = "kernel", evidence = "XNU arm_init.c" }
+ kt_fixed_zones = { binary = "kernel", evidence = "XNU kalloc.c" }
+ armcpu-edge = { binary = "kernel", evidence = "ArmCpu.cpp" }
+@@ -489,6 +490,21 @@ sha256 = "c2d679d4cfe0215ea186b746e49a600b548f96341d1f859c906870b89da9c273"
+ purpose = "Use MNT_RDONLY | MNT_UNION and probe lower and upper entries"
+ patterns = ['mov\s+w8, #0x21\b', '<_mount>', '<_vnode_lookup>']
+ 
++[venus.firmware]
++"venus.mdt" = { bytes = 8220, sha256 = "2071cea28950b6b5621154fd43756b989b57ba38cffb3951f7dbd2c02413b130" }
++"venus.b00" = { bytes = 692, sha256 = "7db9c355f1c3d68172223fd8005933cb251827540d795d7d5fd90aca30bbd2d3" }
++"venus.b01" = { bytes = 7528, sha256 = "b2aaf63e1a2765d22d9e7f2053787ee3f0db897eebb71a868c547dd3ac343642" }
++"venus.b02" = { bytes = 300, sha256 = "f2525d1c67539ab9f040a5f319f677f9dc6fea9cc18e4ea20ca1117c5aff391e" }
++"venus.b03" = { bytes = 20, sha256 = "5c810efcddb8df1e523c99097d5609a278f722e56b7ce575e5ba1f04726e22f4" }
++"venus.b04" = { bytes = 20, sha256 = "256daa02632b4e3fc8b3d469a5b8fe89f8aca35b37911a24b66e786e24fca942" }
++"venus.b05" = { bytes = 20, sha256 = "7a1b9d5dff73c70276f9b18b6440f9a8d674b446ece36dc3f44dead3da04e5a8" }
++"venus.b06" = { bytes = 20, sha256 = "c047e67c4b16a8630345deae029a22c3b245c35df5485e7e172b23a2380a6bd9" }
++"venus.b07" = { bytes = 24, sha256 = "1881c2584c0e18865c5f1575905251e46795a98a1cbacb78a5ad4b8448cdfbbc" }
++"venus.b08" = { bytes = 16, sha256 = "17b5bbea81099abafc9cf970586f97ee4d198e01dd80a7d63ef129f6407cc808" }
++"venus.b09" = { bytes = 884512, sha256 = "7d2a1b29c522989aa45a9e37fd8a0538d8cdfe1f4448f0469dfb8ed7cdba3cb9" }
++"venus.b10" = { bytes = 41360, sha256 = "8760ab0897f050be2a3f690eb89a489088d3082b2ee7ace0280f1dfcc3a5df44" }
++"venus.b19" = { bytes = 32, sha256 = "43b09596e1496809aaa964b34c146580f0566c86bc9d7218a1288fd15fb93424" }
++
+ [input]
+ metal-features = { path = "patches/metal/0001-adreno-metal.patch", sha256 = "2570e8f14fee1528d210a9947d43ec69e4e82046497dc1c19d55f80dd889e44e" }
+ metal-cache = { path = "patches/metal/0002-adreno-metal-cache.patch", sha256 = "c19eedd8ef0fbaa9be9db022aec0dca68e8abaa58454953845f9bc18d7b963b0" }
+@@ -500,6 +516,8 @@ supplicant-tkip = { path = "patches/wifi/elish-supplicant-tkip.patch", sha256 =
+ dpu-gop-guard = { path = "patches/0001-elish-dpu-scanout-gop-guard.patch", sha256 = "13d61b2535ae5898e19165fbbfd189d1f0c37aa6a5ebaca58b27064f15cbc9f8" }
+ dpu-cache-clean = { path = "patches/0002-elish-dpu-scanout-cache-clean.patch", sha256 = "2689407a0f071a99b8345702caf57c5b324c540f9ce520df299edaf0107b4a24" }
+ darwinboot-watchdog = { path = "patches/firmware/elish-darwinboot-watchdog.patch", sha256 = "e40612ac83311493b9a953f2e33dd7261db824f133909024e54941381cfd2ecd" }
++elish-venus-reservation = { path = "patches/firmware/elish-venus-reservation.patch", sha256 = "adb071b1660aaad8ea372edd5706bc5948a9495529c88fc1142f4b8e63e4f1a3" }
++elish-venus-armcpu-spi = { path = "patches/components/elish-venus-armcpu-spi.patch", sha256 = "06fba88d9c1b6a0c542145185a2804edda98d91616ace3703fae70f5aae2f9b9" }
+ elish-no-dit = { path = "patches/xnu/elish-no-dit.patch", sha256 = "305fc8eda6e7c3cc65213f0276ccfd432d7bd1d925a24f646d75740c599c9387" }
+ elish-prng-random = { path = "patches/xnu/elish-prng-random.patch", sha256 = "8c31d248afe4204330818bec1bdf3360b9473b380ad88932aab705a762a1e8d0" }
+ elish-ramoops-kprintf = { path = "patches/xnu/elish-ramoops-kprintf.patch", sha256 = "94f7eebdd9591dc77ec27b7570043721f2a82c96ed8728c3d200c8813a2340e9" }
+@@ -513,7 +531,7 @@ t970-shutdown-failsafe = { path = "patches/xnu/t970-shutdown-failsafe.patch", sh
+ t970-union-statfs-fsid = { path = "patches/xnu/t970-union-statfs-fsid.patch", sha256 = "b937aeadafdff9da74a39d5bd6c9977a7ae579f86920a5da741dd416808df617" }
+ t970-union-ro-create = { path = "patches/xnu/t970-union-ro-create.patch", sha256 = "4211c568e0adde4c3dcb277608687ee54b5cfc053adc147282cbfea8a77913f4" }
+ t970-wifi-service-mount = { path = "patches/xnu/t970-wifi-service-mount.patch", sha256 = "8325fdc955672dbd0e8d7a63993e2afcef9dfbc97de664f50657c5a4645a0cc9" }
+-t970-audio-addon-mount = { path = "patches/xnu/t970-audio-addon-mount.patch", sha256 = "4e5f10581f62ac350f7bdffe4da6946de97f188cfb1f5e2a78147beeac09b441" }
++t970-audio-addon-mount = { path = "patches/xnu/t970-audio-addon-mount.patch", sha256 = "a6981bec12dbaf2711cfdef3612c15c43c12c8eb648fd0c4b5ddf70ac1c883f5" }
+ elish-bluetooth-launchd = { path = "patches/xnu/elish-bluetooth-launchd.patch", sha256 = "299155261cc1b41e9fcd6cfffe5f4ced931c56a112eb884d683057fcd0344605" }
+ build-kernel = { path = "scripts/build-b2-persist-kernel.sh", sha256 = "27cec79050f1a90dd95160b8ae8ad1067acf8092bc55e05abf231456a79c61c1" }
+ prepare-kernel = { path = "patches/inputs/prepare-kernel-offline.py", sha256 = "fccc2c59440efc3426bd949f5077525736a9238c16362213feade8091999a931" }
+@@ -530,11 +548,12 @@ build-adreno = { path = "scripts/build-adreno650.py", sha256 = "48999bec2e41e479
+ build-wifi-probe = { path = "scripts/build-elish-wifi-probe.py", sha256 = "5e3c9b4eec21db7dedfcd2789e579b86536bf13e449c0d17a8389921319ebbaa" }
+ build-wifi = { path = "scripts/build-t970-wifi.py", sha256 = "fd48b83aef6e9d5b763a002507c5156a20ed7403968e3366c3dcbe79cfbe50ff" }
+ build-audio = { path = "scripts/build-elish-audio.py", sha256 = "0ed3b89be1e87b59be3891939cbf43b0e3c65bf5d6ed7edfee6d73ba446391d4" }
++build-venus = { path = "scripts/build-elish-venus.py", sha256 = "66b4cda941ce3607ca9cdbd82943a348fc952354f0650f250bdbfb61802e8252" }
+ build-bt = { path = "scripts/build-elish-bluetooth.py", sha256 = "a5e4ac869414672fe171e92a710cabe984d93b8c02899bd9b887b72f006855f7" }
+ build-hal = { path = "scripts/build-t970-audio-hal.py", sha256 = "485bfebb3852cdf437f28a45ca62870ddaf34f008986e751b68b43fbf312905c" }
+ audio-pack = { path = "scripts/t970-audio-pack.py", sha256 = "0e357ebf7acca9385cf2a0789a2cbfe9835c9f77a9e42b2ba73eca2e13019d3d" }
+-pack-daily-addon = { path = "scripts/pack-b2-daily-addon.py", sha256 = "686cd56dd7e005aa10941c920ae57b81eece0c10ce38960b351e9fbd45caf067" }
+-build-loader = { path = "scripts/build-b2-daily-loader.py", sha256 = "e10bf7acc30d6a2b2fc8ab3967e1d1e1fcaaa3d4429091005d2cfd800b55b35e" }
++pack-daily-addon = { path = "scripts/pack-b2-daily-addon.py", sha256 = "cc320dbe9ed3471ce38ad4c8abd79eada3bcf461e05f41a56e5a9a43594c453d" }
++build-loader = { path = "scripts/build-b2-daily-loader.py", sha256 = "01dce97121ceffcdb5a67bcd2d9060eda6119c083409992e854a0b4a957e3b01" }
+ pack-persist = { path = "scripts/pack-b2-persist.sh", sha256 = "f820395b61930be9ae26032be9e8e84fd6722788944008f0d64f3d17d05bd628" }
+ pack-image-verify = { path = "scripts/verify-b2-persist.py", sha256 = "4c29a4712e0c98f9a2427438c8396a385b58e8e68f9ce4d0208d355c4746a12d" }
+ prepare-supplicant = { path = "patches/inputs/prepare-supplicant.py", sha256 = "5f1866c09d5c747983dc55e6b3af9f4fa03ca4326c4acf7a188f1f737d3d7d70" }
+diff --git a/scripts/build-b2-daily-loader.py b/scripts/build-b2-daily-loader.py
+index 9ef28c563e9decbe5518077d34d20e74c9a276b1..83094c703a67cb051349a1738fce79c8adc16100 100644
+--- a/scripts/build-b2-daily-loader.py
++++ b/scripts/build-b2-daily-loader.py
+@@ -30,9 +30,10 @@ def main():
+     source = core / 'drivers/DarwinBoot/DarwinBootPkg/Driver'
+     loader = output / 'Driver'
+     shutil.copytree(source, loader, dirs_exist_ok=True)
+-    patch = Path(__file__).resolve().parents[1] / 'patches/firmware/elish-darwinboot-watchdog.patch'
++    patches = Path(__file__).resolve().parents[1] / 'patches/firmware'
+     # GNU patch applies plain unified paths even when the output sits outside a Git tree.
+-    run('patch', '--batch', '--fuzz=0', '-p1', '-i', patch, cwd=loader)
++    for name in ('elish-venus-reservation.patch', 'elish-darwinboot-watchdog.patch'):
++        run('patch', '--batch', '--fuzz=0', '-p1', '-i', patches / name, cwd=loader)
+ 
+     build = uefi / 'Build/elishPkg/DEBUG_CLANGPDB/AARCH64/DarwinBootPkg/Driver/DarwinBoot'
+     records = (workspace / 'elish-uefi-third-build.log').read_text().splitlines()
+diff --git a/scripts/build-elish-venus.py b/scripts/build-elish-venus.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..af2204584d2d5b424804de865fb5e5399190ef0c
+--- /dev/null
++++ b/scripts/build-elish-venus.py
+@@ -0,0 +1,55 @@
++import json
++from pathlib import Path
++import runpy
++import shutil
++import subprocess
++
++
++ROOT = Path(__file__).resolve().parents[1]
++BUILD = ROOT / "build"
++OUT = BUILD / "elish-venus"
++OUT.mkdir(parents=True, exist_ok=True)
++PACKAGE = ROOT / "kits/elish"
++DEVICE = PACKAGE.resolve().parent
++SOURCE = DEVICE / "drivers/ElishVenus"
++ARMCPU = ROOT / "drivers/ArmCpu"
++SMMU = ARMCPU.resolve().parents[1] / "kits/ArmSmmu4K"
++RECIPE = BUILD / "xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOPlatformExpert.cpo.json"
++record = json.loads(RECIPE.read_text().strip().rstrip(","))
++compile_command = runpy.run_path(str(ROOT / "scripts/build-sheng-source-drivers.py"))["compile_command"]
++
++
++def compile_source(source, output, directories, extra=()):
++    includes = [flag for directory in directories for flag in ("-I", str(directory))]
++    command = compile_command(record, source, output, includes,
++                              ["-Wno-missing-designated-field-initializers", *extra])
++    (OUT / f"{output.stem}.command.json").write_text(json.dumps(command, indent=2) + "\n")
++    subprocess.run(command, cwd=record["directory"], check=True)
++
++
++objects = []
++for name in ("ElishVenusPlatform", "ElishVenusProto", "ElishVenusDma", "ElishVenusFirmware", "ElishVenusPower"):
++    output = OUT / f"{name}.o"
++    compile_source(SOURCE / f"{name}.cpp", output, (SOURCE, PACKAGE, SMMU))
++    objects.append(output)
++
++armcpu_source = OUT / "ArmCpu.cpp"
++shutil.copyfile(ARMCPU / "ArmCpu.cpp", armcpu_source)
++subprocess.run([
++    "patch", "--batch", "--fuzz=0", "-p1", "-i",
++    DEVICE / "patches/components/elish-venus-armcpu-spi.patch",
++], cwd=OUT, check=True)
++armcpu_obj = OUT / "ArmCpu.o"
++compile_source(armcpu_source, armcpu_obj, (ARMCPU,), ("-Wno-unused-but-set-global",))
++armcpu_archive = BUILD / "armcpu/libArmCpu.a"
++pending_armcpu = OUT / "libArmCpu.pending.a"
++shutil.copyfile(armcpu_archive, pending_armcpu)
++subprocess.run(["xcrun", "ar", "rs", pending_armcpu, armcpu_obj], check=True)
++
++archive = OUT / "libElishVenus.a"
++pending = OUT / "libElishVenus.pending.a"
++pending.unlink(missing_ok=True)
++subprocess.run(["xcrun", "ar", "rcs", pending, *objects], check=True)
++pending.replace(archive)
++pending_armcpu.replace(armcpu_archive)
++print(f"Elish Venus archived -> {archive}")
+diff --git a/scripts/pack-b2-daily-addon.py b/scripts/pack-b2-daily-addon.py
+index 9fa06911bd942d1c209473afa8f8a21e74bad04e..73f99de41d0965a4d157c5d2f031bdf1b4483038 100644
+--- a/scripts/pack-b2-daily-addon.py
++++ b/scripts/pack-b2-daily-addon.py
+@@ -9,6 +9,7 @@ import runpy
+ import struct
+ import subprocess
+ import sys
++import tomllib
+ 
+ 
+ AUDIO_SYSTEM_BUNDLE = 'audio/BTAudioHALPlugin.driver'
+@@ -245,6 +246,19 @@ def merge_cache(wifi, bt, addon, jetsam):
+     return plistlib.dumps(cache, fmt=plistlib.FMT_BINARY, sort_keys=False), expected
+ 
+ 
++def venus_entries(directory):
++    recipe = Path(__file__).resolve().parents[1] / 'release-recipe.toml'
++    manifest = tomllib.loads(recipe.read_text())['venus']['firmware']
++    entries = {}
++    for name, spec in manifest.items():
++        with (directory / name).open('rb') as source:
++            data = source.read(spec['bytes'] + 1)
++        require(len(data) == spec['bytes'] and hashlib.sha256(data).hexdigest() == spec['sha256'],
++                f'Unrecognized stock Venus firmware {name}')
++        entries[f'firmware/venus/{name}'] = (0o444, data)
++    return entries
++
++
+ def main():
+     parser = argparse.ArgumentParser(description=__doc__)
+     parser.add_argument('workspace', type=Path, help='parent directory containing the tested worktrees')
+@@ -255,6 +269,7 @@ def main():
+     parser.add_argument('--system-trust', type=Path, required=True)
+     parser.add_argument('--jetsam-policy', type=Path, required=True)
+     parser.add_argument('--metal', type=Path, required=True)
++    parser.add_argument('--venus-firmware', type=Path, help='directory with the stock split Venus firmware')
+     args = parser.parse_args()
+     core = args.workspace / 'UniXNU/scripts'
+     read_write = runpy.run_path(str(core / 'addon-add-dir.py'))
+@@ -337,6 +352,10 @@ def main():
+             'Stock audio must use the existing donor OS trust module')
+     require(not (system_audio.keys() & addon.keys()), 'Duplicate stock HAL addon paths')
+     addon.update(system_audio)
++    if args.venus_firmware:
++        venus = venus_entries(args.venus_firmware)
++        require(not (venus.keys() & addon.keys()), 'Duplicate Venus firmware addon paths')
++        addon.update(venus)
+     args.output.mkdir(parents=True, exist_ok=True)
+     addon_path = args.output / 'gpu-b2-daily.addon'
+     trust_path = args.output / 'owner-trust.bundle'

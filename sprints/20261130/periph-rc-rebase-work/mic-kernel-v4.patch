@@ -1,0 +1,886 @@
+--- a/package/T970Apr.c
++++ b/package/T970Apr.c
+@@ -44,6 +44,15 @@
+     return finish(&w);
+ }
+ 
++uint32_t apr_afe_hw_devote(uint8_t *out, uint32_t token, uint32_t block, uint32_t handle)
++{
++    W w;
++    begin(&w, out, APR_SVC_AFE, 0, token, AFE_CMD_HW_DEVOTE);
++    put32(&w, block);
++    put32(&w, handle);
++    return finish(&w);
++}
++
+ /* AFE_SVC_CMD_SET_PARAM (port 0) or AFE_PORT_CMD_SET_PARAM_V2 (port != 0) with one in-band parameter of size bytes. */
+ static void param_begin(W *w, uint8_t *out, uint32_t token, uint16_t port, uint32_t module, uint32_t param, uint32_t size)
+ {
+@@ -243,7 +252,7 @@
+ {
+     W w;
+     begin(&w, out, APR_SVC_ASM, stream_port(session), session, ASM_STREAM_CMD_OPEN_READ_V3);
+-    put32(&w, 0);                 /* legacy stream session, no time stamps */
++    put32(&w, 0);                 /* legacy stream session, relative timestamps, no frame metadata */
+     put32(&w, 0);                 /* source: device matrix */
+     put32(&w, ASM_NULL_POPP_TOPOLOGY);
+     put32(&w, ASM_FMT_MULTI_CHANNEL_PCM_V2);
+@@ -313,9 +322,11 @@
+         a->address = le32(d) | (uint64_t)le32(d + 4) << 32; a->value = le32(d + 8); a->status = le32(d + 12);
+         return AprWriteDone;
+     case ASM_DATA_EVENT_READ_DONE_V2:   /* status, address lo/hi, handle, size, offset, time stamp lo/hi, flags, frames */
+-        if (n < 36) return AprBad;
++        if (n < 44) return AprBad;
+         a->status = le32(d); a->address = le32(d + 4) | (uint64_t)le32(d + 8) << 32; a->value = le32(d + 12);
+         for (unsigned i = 0; i < 5; ++i) a->words[i] = le32(d + 16 + 4 * i);
++        a->read_frames = le32(d + 36);
++        a->read_sequence = le32(d + 40);
+         return AprReadDone;
+     case AFE_CMD_HW_VOTE_RSP:
+         if (n < 4) return AprBad;
+--- a/package/T970Apr.h
++++ b/package/T970Apr.h
+@@ -39,6 +39,7 @@
+ #define AFE_SVC_CMD_SET_PARAM 0x000100F3u
+ #define AFE_CMD_HW_VOTE 0x000100F4u
+ #define AFE_CMD_HW_VOTE_RSP 0x000100F5u
++#define AFE_CMD_HW_DEVOTE 0x000100F6u
+ #define AFE_MODULE_AUDIO_DEV_INTERFACE 0x0001020Cu
+ #define AFE_MODULE_TDM 0x0001028Au
+ #define AFE_MODULE_CLOCK_SET 0x0001028Fu
+@@ -83,6 +84,8 @@
+ #define ASM_PARAM_ID_ENCDEC_ENC_CFG_BLK_V2 0x00010DA3u
+ #define ASM_DATA_CMD_READ_V2 0x00010DACu
+ #define ASM_DATA_EVENT_READ_DONE_V2 0x00010D9Au
++#define ASM_READ_TIMESTAMP_VALID 0x80000000u
++#define ASM_READ_FRAME_METADATA 0x40000000u
+ 
+ /* TERT TDM interfaces and their shared speaker group. */
+ typedef struct {
+@@ -96,6 +99,7 @@
+ /* Every builder writes one packet into out (APR_MAX_PACKET bytes) and returns its size. port: the APR source/destination port. */
+ uint32_t apr_core(uint8_t *out, uint32_t token, uint32_t opcode);
+ uint32_t apr_afe_hw_vote(uint8_t *out, uint32_t token, uint32_t block, const char *client);
++uint32_t apr_afe_hw_devote(uint8_t *out, uint32_t token, uint32_t block, uint32_t handle);
+ uint32_t apr_afe_clock(uint8_t *out, uint32_t token, uint16_t port, uint32_t clock_id, uint32_t hz, uint16_t attribute);
+ uint32_t apr_afe_group_tdm(uint8_t *out, uint32_t token, const AprTdm *t);
+ uint32_t apr_afe_group_enable(uint8_t *out, uint32_t token, uint16_t group, int enable);
+@@ -128,6 +132,7 @@
+     uint32_t opcode, token, result_opcode, status, value;
+     uint64_t address;
+     uint32_t words[5];
++    uint32_t read_frames, read_sequence;
+     uint8_t src_svc, src_domain;
+     uint16_t src_port, dest_port;
+     uint32_t payload_bytes;
+--- /dev/null
++++ b/package/T970MicBoard.inc
+@@ -0,0 +1,250 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++// Elish main-mic: Analog Mic1, WCD938x MICBIAS1 and ADC1, SoundWire ADC0, TX DEC0.
++// The WCD supply rails are shared with UFS, Wi-Fi and camera. The capture driver owns only the codec bias.
++constexpr uint64_t kMicTxBase = 0x03220000, kMicVaBase = 0x03370000, kMicSwrBase = 0x03230000;
++constexpr uint64_t kMicLpiBase = 0x033c0000, kMicLpiSlew = 0x0355a000;
++constexpr uint64_t kWcdReset = kTlmm + kSouth + 32 * 0x1000;
++constexpr uint64_t kWcdTxId = 0x000d01170223;
++constexpr uint32_t kSwrVersion = 0x01050001;
++constexpr uint32_t kSwrStatus = 0x200, kSwrClear = 0x208, kSwrFifo = 0x30c, kSwrErrors = 0x3f8;
++constexpr uint32_t kMicClockIds[] = {0x30c, 0x30d};
++constexpr uint32_t kMicVoteBlocks[] = {AFE_HW_BLOCK_MACRO, AFE_HW_BLOCK_DCODEC};
++constexpr uint32_t kMicClockHz = 19200000;
++
++struct MicBoard {
++    Window tx, va, swr, lpi, slew, reset;
++    unsigned writes, slave, commandId;
++    uint32_t votes[2];
++    bool clocks[2], voteHeld[2], resetReleased, swrOwned;
++    struct SavedRegister {
++        volatile uint32_t *addr;
++        uint32_t value;
++    } saved[40];
++} gMicBoard;
++
++uint32_t micReg(const Window &w, unsigned reg) {return w.va[reg / 4];}
++
++void micRegWrite(const Window &w, unsigned reg, uint32_t value) {
++    w.va[reg / 4] = value;
++    barrier();
++}
++
++void micRegSet(const Window &w, unsigned reg, uint32_t mask, uint32_t value) {
++    volatile uint32_t *addr = &w.va[reg / 4];
++    const uint32_t old = *addr;
++    unsigned i = 0;
++    for (; i < gMicBoard.writes && gMicBoard.saved[i].addr != addr; ++i) {}
++    if (i == gMicBoard.writes) {
++        if (i == sizeof(gMicBoard.saved) / sizeof(gMicBoard.saved[0])) panic("Elish microphone register table");
++        gMicBoard.saved[gMicBoard.writes++] = {addr, old};
++    }
++    micRegWrite(w, reg, (old & ~mask) | (value & mask));
++}
++
++bool swrWait(unsigned reg, uint32_t mask, uint32_t expected, unsigned timeoutUs) {
++    for (unsigned delay = 0; delay < timeoutUs; delay += 50) {
++        if ((micReg(gMicBoard.swr, reg) & mask) == expected) return true;
++        IODelay(50);
++    }
++    return false;
++}
++
++unsigned swrCommandId() {
++    gMicBoard.commandId = (gMicBoard.commandId + 1) % 15;
++    return gMicBoard.commandId;
++}
++
++bool swrSend(unsigned fifo, unsigned slave, unsigned commandId, uint16_t reg, uint8_t value) {
++    const auto &swr = gMicBoard.swr;
++    if (!swrWait(kSwrFifo, 0x1f00, 0, 3000)) return false;
++    micRegWrite(swr, kSwrClear, kSwrErrors);
++    micRegWrite(swr, fifo, uint32_t(value) << 24 | slave << 20 | commandId << 16 | reg);
++    IODelay(250);
++    return swrWait(kSwrFifo, 0x1f00, 0, 3000) && !(micReg(swr, kSwrStatus) & kSwrErrors);
++}
++
++bool swrRead(uint16_t reg, uint8_t &value) {
++    const unsigned id = swrCommandId();
++    if (!swrSend(0x304, gMicBoard.slave, id, reg, 1)) return false;
++    for (unsigned i = 0; i < 60; ++i) {
++        if (micReg(gMicBoard.swr, kSwrStatus) & kSwrErrors) return false;
++        if (micReg(gMicBoard.swr, kSwrFifo) & 0x1f0000) {
++            const uint32_t response = micReg(gMicBoard.swr, 0x318);
++            if (((response >> 8) & 0xf) != id) return false;
++            value = uint8_t(response);
++            return true;
++        }
++        IODelay(50);
++    }
++    return false;
++}
++
++bool swrUpdate(uint16_t reg, uint8_t mask, uint8_t value) {
++    uint8_t old, check;
++    if (!swrRead(reg, old)) return false;
++    const uint8_t next = (old & ~mask) | (value & mask);
++    return (next == old || swrSend(0x300, gMicBoard.slave, swrCommandId(), reg, next)) &&
++           swrRead(reg, check) && (check & mask) == (next & mask);
++}
++
++bool findWcdTx() {
++    // DT declares one target on the TX bus. Use the enumerated 48-bit address to confirm its identity.
++    for (unsigned i = 0; i < 50; ++i) {
++        const uint32_t state = (micReg(gMicBoard.swr, 0x1090) >> 2) & 3;
++        if (state == 1 || state == 2) {
++            const uint64_t device = micReg(gMicBoard.swr, 0x538) |
++                                    uint64_t(micReg(gMicBoard.swr, 0x53c) & 0xffff) << 32;
++            if (device == kWcdTxId) {
++                gMicBoard.slave = 1;
++                return true;
++            }
++        }
++        IOSleep(1);
++    }
++    return false;
++}
++
++bool enableWcdMainMic() {
++    if (!swrUpdate(0x3103, 0x8e, 0x8e)) return false;               // SLEEP_CTL
++    IOSleep(1);
++    if (!swrUpdate(0x3103, 0x40, 0x40)) return false;
++    IOSleep(1);
++    if (!swrUpdate(0x312a, 0x10, 0) || !swrUpdate(0x3029, 0xf0, 0x80) ||
++        !swrUpdate(0x3001, 0xc0, 0xc0)) return false;               // LDO, bandgap, analog bias
++    IOSleep(10);
++    uint8_t trim;
++    if (!swrRead(0x34ce, trim) || !swrUpdate(0x3103, 0x0e, uint8_t((trim & 7) << 1)) ||
++        !swrUpdate(0x3001, 0x40, 0) ||
++        !swrUpdate(0x306b, 0xe0, 0xe0) || !swrUpdate(0x306c, 1, 1) ||
++        !swrUpdate(0x3408, 0x18, 0x18) || !swrUpdate(0x3409, 0xf0, 0xf0) ||
++        !swrUpdate(0x3417, 1, 1) || !swrUpdate(0x3022, 0xff, 0x40 | 35)) return false; // MICBIAS1 2.75 V
++    if (!swrUpdate(0x300e, 0x1f, 20) || !swrUpdate(0x300f, 0x40, 0x40) ||
++        !swrUpdate(0x3410, 0x0f, 3) || !swrUpdate(0x300f, 0x40, 0) ||
++        !swrUpdate(0x3457, 3, 2) || !swrUpdate(0x3405, 0xff, 0)) return false;
++    return true;
++}
++
++bool enableWcdPdmPort() {
++    const auto &swr = gMicBoard.swr;
++    // WCD TX port index 0, channel 1 -> Kona master port 2, channel 1.
++    // Kona UC0 TX1 timing: interval 1, offset 1/0, data lane 0. Full 9.6 MHz, 50 x 16 frame.
++    const unsigned bank = (micReg(swr, 0x104c) & 1) ^ 1;
++    for (unsigned n = 0; n < 2; ++n) {
++        const unsigned b = bank ^ n;
++        const uint16_t slavePort = uint16_t(0x120 + b * 0x10);
++        const unsigned masterPort = 0x1224 + b * 0x40;
++        if (!swrUpdate(slavePort, 0xff, 1) || !swrUpdate(slavePort + 2, 0xff, 1) ||
++            !swrUpdate(slavePort + 4, 0xff, 1) || !swrUpdate(slavePort + 5, 0xff, 0) ||
++            !swrUpdate(slavePort + 8, 0xff, 0)) return false;
++        micRegSet(swr, masterPort, UINT32_MAX, (1u << 24) | (1u << 8) | 1u);
++        micRegSet(swr, masterPort + 4, UINT32_MAX, 0);
++        micRegSet(swr, masterPort + 0x10, UINT32_MAX, 0xf0);
++        if (!n) {
++            micRegSet(swr, 0x101c + b * 0x40, 0x00ff07ff, (5u << 16) | 0x0f);
++            if (!swrSend(0x300, 15, 15, uint16_t(0x60 + b), 0x0f)) return false;
++            IOSleep(10);
++            if (!swrWait(0x104c, 1, b, 10000)) return false;
++        }
++    }
++    return true;
++}
++
++bool configureMicBoard() {
++    auto &m = gMicBoard;
++    uint8_t p[APR_MAX_PACKET];
++    for (unsigned i = 0; i < 2; ++i) {
++        AprAnswer a;
++        if (micCommand(p, apr_afe_hw_vote(p, ++gMic.commandToken, kMicVoteBlocks[i], "ELMIC"),
++                       AFE_CMD_HW_VOTE, AprVote, &a) || !a.status || a.status == UINT32_MAX) return false;
++        m.votes[i] = a.status;
++        m.voteHeld[i] = true;
++        m.clocks[i] = true;
++        if (micCommand(p, apr_afe_clock(p, ++gMic.commandToken, 0, kMicClockIds[i], kMicClockHz, 1),
++                       AFE_SVC_CMD_SET_PARAM)) return false;
++    }
++    if (!mapWindow(m.tx, kMicTxBase, 0x1000) || !mapWindow(m.va, kMicVaBase, 0x1000) ||
++        !mapWindow(m.swr, kMicSwrBase, 0x2000) || !mapWindow(m.lpi, kMicLpiBase, 0x3000) ||
++        !mapWindow(m.slew, kMicLpiSlew, 0x1000) || !mapWindow(m.reset, kWcdReset, 0x1000)) return false;
++
++    // Bolero frame-sync sequence from DTS, followed by TX MCLK and SoundWire clock.
++    micRegSet(m.va, 0x00, 1, 1);
++    micRegSet(m.va, 0x04, 1, 1);
++    micRegSet(m.va, 0x80, 2, 2);
++    micRegSet(m.tx, 0x90, 1, 1);
++    micRegSet(m.tx, 0x00, 1, 1);
++    micRegSet(m.tx, 0x04, 1, 1);
++    micRegSet(m.tx, 0x08, 1, 1);
++    if (micReg(m.swr, 0) != kSwrVersion || (micReg(m.swr, 4) & 1)) return false;
++
++    micRegSet(m.lpi, 0x0000, 0x3ff, 4);           // GPIO 0, function 1, 2 mA, bias off
++    micRegSet(m.lpi, 0x1000, 0x3ff, 6);           // GPIO 1 and 2, bus hold
++    micRegSet(m.lpi, 0x2000, 0x3ff, 6);
++    micRegSet(m.slew, 0, 0x3f, 0x15);
++    micRegSet(m.reset, 4, 2, 0);
++    micRegSet(m.reset, 0, 0x3ff, (1u << 9) | (7u << 6) | (2u << 2));
++    IODelay(25);
++    micRegSet(m.reset, 4, 2, 2);
++    m.resetReleased = true;
++    IODelay(25);
++
++    m.swrOwned = true;
++    micRegSet(m.swr, 0x101c, 0x00ff07ff, (47u << 16) | 8); // idle 50 x 2 frame, 9.6 MHz
++    micRegSet(m.swr, 0x500, 1, 1);
++    micRegSet(m.swr, 0x1048, 0x3e0000, 0x3e0000);
++    micRegSet(m.swr, 0x314, 7, 3);
++    micRegSet(m.swr, 0x1044, 2, 2);
++    micRegSet(m.swr, 0x210, UINT32_MAX, 0);         // this driver polls the FIFO and enumerator
++    micRegSet(m.swr, 4, 3, 3);
++    if (!findWcdTx() || !enableWcdMainMic() || !enableWcdPdmPort()) return false;
++
++    micRegSet(m.tx, 0x100, 0x0f, 1);               // TX SMIC MUX0 = ADC0
++    micRegSet(m.tx, 0x104, 0x03, 1);               // TX DEC0 MUX = SWR_MIC
++    micRegSet(m.tx, 0x404, 0x86, 0);               // analog decimator mode
++    micRegSet(m.tx, 0x42c, 0x3f, 0x0a);
++    micRegSet(m.tx, 0x400, 0x3f, 0x34);            // mute, enable, 48 kHz
++    micRegSet(m.tx, 0x418, 0x03, 0x02);            // HPF reset and enable
++    IODelay(1000);
++    micRegSet(m.tx, 0x418, 0x03, 0);
++    micRegSet(m.tx, 0x418, 0x03, 1);
++    micRegSet(m.tx, 0x40c, 0xff, 0);               // DEC0 unity gain
++    IOSleep(6);
++    micRegSet(m.tx, 0x400, 0x10, 0);
++    return (micReg(m.tx, 0x400) & 0x3f) == 0x24;
++}
++
++bool startMicBoard() {
++    if (configureMicBoard()) return true;
++    elish_ramoops_log("[c3-audio-mic] WCD938x ADC1 board setup failed");
++    return false;
++}
++
++void stopMicBoard() {
++    auto &m = gMicBoard;
++    if (m.slave) swrUpdate(0x3022, 0xc0, 0);      // MICBIAS1 off
++    if (m.resetReleased) {
++        micRegWrite(m.reset, 4, micReg(m.reset, 4) & ~2u);
++        IODelay(25);
++    }
++    if (m.swrOwned) micRegWrite(m.swr, 4, micReg(m.swr, 4) & ~1u);
++    while (m.writes) {
++        const auto &saved = m.saved[--m.writes];
++        *saved.addr = saved.value;
++        barrier();
++    }
++    unmap(m.reset);
++    unmap(m.slew);
++    unmap(m.lpi);
++    unmap(m.swr);
++    unmap(m.va);
++    unmap(m.tx);
++    uint8_t p[APR_MAX_PACKET];
++    for (unsigned i = 2; i--;) {
++        if (m.clocks[i] &&
++            micCommand(p, apr_afe_clock(p, ++gMic.commandToken, 0, kMicClockIds[i], 0, 1), AFE_SVC_CMD_SET_PARAM))
++            gMic.quarantined = true;
++        if (m.voteHeld[i] &&
++            micCommand(p, apr_afe_hw_devote(p, ++gMic.commandToken, kMicVoteBlocks[i], m.votes[i]), AFE_CMD_HW_DEVOTE))
++            gMic.quarantined = true;
++    }
++    m = {};
++}
+--- a/package/T970AudioAbi.h
++++ b/package/T970AudioAbi.h
+@@ -15,7 +15,7 @@
+ #define T970_AUDIO_VERSION 4u
+ #define T970_AUDIO_RATE 48000u
+ #define T970_AUDIO_OUT_CHANNELS 2u
+-#define T970_AUDIO_IN_CHANNELS 0u          /* elish playback-only track */
++#define T970_AUDIO_IN_CHANNELS 1u
+ #define T970_AUDIO_PERIOD_FRAMES 480u
+ #define T970_AUDIO_LOWLAT_FRAMES 240u
+ #define T970_AUDIO_LOWLAT_LEAD_FRAMES (T970_AUDIO_RATE / 20u)
+@@ -41,7 +41,7 @@
+     volatile uint64_t out_anchor_host, in_anchor_host;
+     volatile uint64_t out_frames, in_frames; /* frames the service consumed / produced so far */
+     volatile uint32_t out_late, in_late;     /* periods the service had to send or deliver without fresh data */
+-    volatile uint32_t out_seq, in_seq;       /* incremented around anchor updates (odd while writing) */
++    volatile uint32_t out_seq, in_seq;       /* incremented around anchor and input-ring updates (odd while writing) */
+     volatile uint64_t out_written;           /* the plug-in: the sample time after the last frame it wrote */
+     volatile uint64_t in_written;            /* the service: the sample time after the last captured frame in the ring */
+     volatile uint32_t out_holes;             /* the service: written periods that held a run of 64 or more silent frames */
+@@ -52,6 +52,11 @@
+     volatile uint32_t out_volume_seq;
+     volatile uint64_t out_taken;             /* frames before this watermark have passed their submission deadline */
+     volatile uint64_t out_generation;        /* odd while the HAL is producing, even between runs */
++    volatile uint64_t in_oldest;             /* first readable sample time from this capture run */
++    uint32_t in_latency_frames, in_safety_frames;
++    volatile uint32_t in_overruns;           /* overwritten unread periods or timeline discontinuities */
++    volatile uint64_t in_read;               /* last sample time consumed by the plug-in */
++    volatile int32_t in_drift_frames;        /* DSP elapsed samples minus host elapsed samples */
+ } T970AudioControl;
+ #define T970_AUDIO_MUTE_MDB (-200000)
+ 
+--- a/package/T970Audio.cpp
++++ b/package/T970Audio.cpp
+@@ -38,6 +38,8 @@
+ #include <IOKit/IOLib.h>
+ #include <IOKit/IOMemoryDescriptor.h>
+ #include <IOKit/IODeviceMemory.h>
++#include <IOKit/IOMessage.h>
++#include <IOKit/pwr_mgt/RootDomain.h>
+ #include <kern/thread.h>
+ #include <kern/clock.h>
+ #include <pexpert/pexpert.h>
+@@ -667,6 +669,9 @@
+ uint32_t gDone, gErrors, gInFlight;
+ bool gServing;                       // device mode: write answers belong to the stream (streamDone), not the tone
+ void streamDone(const AprAnswer &a, uint64_t received);
++void captureDone(const AprAnswer &a);
++extern bool gRunning;
++void pumpOutput();
+ void handleWriteDone(const AprAnswer &a, uint64_t received) {
+     if (gServing) {streamDone(a, received); return;}
+     gDone++; if (gInFlight) gInFlight--;
+@@ -675,17 +680,30 @@
+ }
+ // Sends one command and waits for its answer: the basic result for that opcode, or the matching specific answer (want). Returns
+ // the status (0 success; -60 no answer, -61 not sent) and stores it in t970_audio_cmd[index].
+-int command(unsigned index, const uint8_t *p, uint32_t n, uint32_t opcode, int want = AprBasic, AprAnswer *out = nullptr) {
++int command(unsigned index, const uint8_t *p, uint32_t n, uint32_t opcode, int want = AprBasic,
++            AprAnswer *out = nullptr, bool capture = false) {
+     int status = -61;
+-    if (send(p, n)) {
++    const bool sent = capture ? n && sheng_adsp_send(gChannel, p, n) == 0 : send(p, n);
++    if (sent) {
+         status = -60;
+-        const uint64_t end = mach_absolute_time() + 3 * kHostClockHz;
++        const uint64_t end = mach_absolute_time() + (capture ? 350ULL * kHostClockHz / 1000 : 3ULL * kHostClockHz);
++        const uint32_t token = capture ? uint32_t(p[12]) | uint32_t(p[13]) << 8 |
++                                          uint32_t(p[14]) << 16 | uint32_t(p[15]) << 24 : 0;
+         AprAnswer a;
+         int kind = 0;
+         uint64_t received;
+-        while (nextAnswer(a, kind, end, &received)) {
+-            if (kind == AprWriteDone) {handleWriteDone(a, received); continue;}
+-            if (kind == AprBasic && a.result_opcode == opcode) {status = (int)a.status; if (out) *out = a; break;}
++        while ((!capture || mach_absolute_time() < end) && nextAnswer(a, kind, end, &received)) {
++            if (kind == AprWriteDone) {
++                handleWriteDone(a, received);
++                if (capture && gRunning) pumpOutput();
++                continue;
++            }
++            if (kind == AprReadDone) {captureDone(a); continue;}
++            if (capture && (a.src_domain != APR_DOMAIN_ADSP || a.src_svc != p[8] ||
++                            a.dest_port != (p[6] | uint16_t(p[7]) << 8) || a.token != token)) continue;
++            if (kind == AprBasic && a.result_opcode == opcode && (want == AprBasic || a.status || !capture)) {
++                status = (int)a.status; if (out) *out = a; break;
++            }
+             if (want != AprBasic && kind == want) {status = kind == AprAdmOpened ? (int)a.status : 0; if (out) *out = a; break;}
+             t970_audio_stats[15] = t970_audio_stats[15] + 1;
+         }
+@@ -924,6 +942,49 @@
+ uint32_t gStreamInFlight;
+ int64_t gBaseLead;
+ AmpCfg gCfg;
++bool gMicSuspended, gMicBusy, gMicRequested;
++uint32_t gMicStopGeneration;
++
++constexpr uint16_t kMicSession = 2, kMicStream = (kMicSession << 8) | 1, kMicPort = AFE_PORT_ID_TX_CODEC_DMA_TX_3;
++constexpr uint32_t kMicFrames = T970_AUDIO_PERIOD_FRAMES, kMicBytes = kMicFrames * sizeof(int16_t);
++constexpr uint32_t kMicSlots = 4, kMicStride = 4096, kMicDmaBytes = kMicSlots * kMicStride;
++constexpr uint32_t kRingFrames = T970_AUDIO_RING_FRAMES;
++constexpr uint64_t kMicOffset = kBufferBytes;
++constexpr uint32_t kMicTokenBase = 109u << 24;
++static_assert(kMicOffset + kMicDmaBytes <= kAudioDmaReservedBytes);
++static_assert(kMicBytes <= kMicStride);
++static_assert(sizeof(T970AudioControl) <= T970_AUDIO_CAP_OFFSET);
++
++IOBufferMemoryDescriptor *gInputMem;
++Window gMicDma;
++int16_t *gRingIn;
++struct MicSlot {
++    uint32_t token;
++    bool queued;
++};
++struct MicCapture {
++    MicSlot slots[kMicSlots];
++    uint32_t handle, nextToken, nextDone, startGeneration, commandToken = 113u << 24;
++    uint16_t copp = 0xffff;
++    bool port, open, running, probing, fault, quarantined, signal;
++    uint64_t lastCompletionMs, firstHostFrame, firstDspUs, nextFrame;
++    uint64_t oldest, produced;
++} gMic;
++
++int micCommand(const uint8_t *p, uint32_t n, uint32_t opcode, int want = AprBasic, AprAnswer *reply = nullptr) {
++    const int result = command(99, p, n, opcode, want, reply, true);
++    if (result) {
++        char line[96];
++        snprintf(line, sizeof(line), "[c3-audio-mic] APR opcode=0x%x rc=%d", opcode, result);
++        elish_ramoops_log(line);
++    }
++    // A timed-out command may already have allocated firmware state.
++    if (result == -60) gMic.quarantined = true;
++    return result;
++}
++
++// The board provider owns the codec, clocks, pins and supply votes until its stop callback.
++#include "T970MicBoard.inc"
+ 
+ struct StreamSlot {
+     uint64_t generation, period, mixHost, ringHost, aprHost;
+@@ -965,6 +1026,216 @@
+     const uint64_t now = mach_absolute_time();
+     return now > gOutAnchor ? (now - gOutAnchor) / kHostTicksPerFrame : 0;
+ }
++
++void publishInput(uint64_t oldest, uint64_t written) {
++    __atomic_store_n(&gCtl->in_oldest, oldest, __ATOMIC_RELAXED);
++    __atomic_store_n(&gCtl->in_written, written, __ATOMIC_RELEASE);
++    __atomic_add_fetch(&gCtl->in_seq, 1u, __ATOMIC_RELEASE);
++}
++
++bool micQueue() {
++    uint8_t p[APR_MAX_PACKET];
++    for (uint32_t i = 0; i < kMicSlots; ++i) {
++        auto &slot = gMic.slots[gMic.nextToken % kMicSlots];
++        if (slot.queued) break;
++        const uint32_t token = kMicTokenBase | (gMic.nextToken & 0x00ffffffu);
++        const uint64_t address = gDsp + kMicOffset + (gMic.nextToken % kMicSlots) * kMicStride;
++        const auto bytes = apr_asm_read(p, kMicSession, token, address, gMic.handle, kMicBytes, token);
++        if (sheng_adsp_send(gChannel, p, bytes) != 0) break;
++        slot = {token, true};
++        ++gMic.nextToken;
++    }
++    return gMic.nextToken != gMic.nextDone;
++}
++
++void captureDone(const AprAnswer &a) {
++    if (!gMic.running || gMic.fault || a.src_domain != APR_DOMAIN_ADSP || a.src_svc != APR_SVC_ASM ||
++        a.src_port != kMicStream || a.dest_port != kMicStream) return;
++    const auto index = gMic.nextDone % kMicSlots;
++    auto &slot = gMic.slots[index];
++    const uint32_t bytes = a.words[0], offset = a.words[1], flags = a.words[4];
++    if (!slot.queued || slot.token != a.token || a.read_sequence != a.token ||
++        a.value != gMic.handle || a.address != gDsp + kMicOffset + index * kMicStride) return;
++    slot.queued = false;
++    ++gMic.nextDone;
++    if (a.status || bytes != kMicBytes || offset > kMicBytes - bytes ||
++        !a.read_frames || a.read_frames > kMicFrames ||
++        !(flags & ASM_READ_TIMESTAMP_VALID) || (flags & ASM_READ_FRAME_METADATA)) {
++        gCtl->in_late = gCtl->in_late + 1;
++        gMic.fault = true;
++        return;
++    }
++    gMic.lastCompletionMs = nowMs();
++    const uint64_t dspUs = a.words[2] | uint64_t(a.words[3]) << 32;
++    const uint64_t host = framesNow();
++    if (!gMic.produced) {
++        gMic.firstHostFrame = host >= kMicFrames ? host - kMicFrames : 0;
++        gMic.firstDspUs = dspUs;
++        gMic.oldest = gMic.nextFrame = gMic.firstHostFrame;
++    }
++    if (dspUs < gMic.firstDspUs || dspUs - gMic.firstDspUs > UINT64_MAX / kRate) {
++        gMic.fault = true;
++        return;
++    }
++    const uint64_t dspFrames = (dspUs - gMic.firstDspUs) * kRate / 1000000;
++    const uint64_t delta = dspFrames >= gMic.produced ? dspFrames - gMic.produced : gMic.produced - dspFrames;
++    if (delta > 1) {
++        gCtl->in_overruns = gCtl->in_overruns + 1;
++        gMic.fault = true;
++        return;
++    }
++    // An uncached CPU alias shares these dedicated slots with the DSP. The APR completion transfers ownership.
++    barrier();
++    const auto *samples = reinterpret_cast<volatile const int16_t *>(gMicDma.va) +
++                          (index * kMicStride + offset) / sizeof(int16_t);
++    gMic.produced += kMicFrames;
++    gMic.nextFrame += kMicFrames;
++    if (gMic.probing) {
++        const int16_t first = samples[0];
++        for (uint32_t i = 1; i < kMicFrames && !gMic.signal; ++i) gMic.signal = samples[i] != first;
++        return;
++    }
++
++    const int64_t drift = int64_t(gMic.nextFrame) - int64_t(host);
++    gCtl->in_drift_frames = int32_t(drift);
++    if (drift > int64_t(kMicFrames * 4) || drift < -int64_t(kMicFrames * 4)) {
++        gCtl->in_overruns = gCtl->in_overruns + 1;
++        gMic.fault = true;
++        return;
++    }
++    const uint64_t read = __atomic_load_n(&gCtl->in_read, __ATOMIC_RELAXED);
++    if (gMic.nextFrame - gMic.oldest > kRingFrames) {
++        gMic.oldest = gMic.nextFrame - kRingFrames;
++        if (read && read < gMic.oldest) gCtl->in_overruns = gCtl->in_overruns + 1;
++    }
++    __atomic_add_fetch(&gCtl->in_seq, 1u, __ATOMIC_ACQ_REL);
++    const uint64_t first = gMic.nextFrame - kMicFrames;
++    for (uint32_t i = 0; i < kMicFrames; ++i)
++        __atomic_store_n(&gRingIn[(first + i) % kRingFrames], samples[i], __ATOMIC_RELAXED);
++    gCtl->in_frames = gMic.produced;
++    publishInput(gMic.oldest, gMic.nextFrame);
++    __atomic_or_fetch(&gCtl->state, T970AudioInputRunning, __ATOMIC_RELEASE);
++}
++
++void stopCapture() {
++    __atomic_and_fetch(&gCtl->state, ~T970AudioInputRunning, __ATOMIC_ACQ_REL);
++    gMic.running = false;
++    __atomic_add_fetch(&gCtl->in_seq, 1u, __ATOMIC_ACQ_REL);
++    if (gRingIn)
++        for (uint32_t i = 0; i < kRingFrames; ++i) __atomic_store_n(&gRingIn[i], 0, __ATOMIC_RELAXED);
++    publishInput(0, 0);
++    uint8_t p[APR_MAX_PACKET];
++    if (gMic.open) {
++        micCommand(p, apr_asm_session(p, kMicSession, ASM_SESSION_CMD_PAUSE), ASM_SESSION_CMD_PAUSE);
++        if (micCommand(p, apr_asm_session(p, kMicSession, ASM_STREAM_CMD_CLOSE), ASM_STREAM_CMD_CLOSE))
++            gMic.quarantined = true;
++    }
++    if (gMic.handle && micCommand(p, apr_asm_unmap(p, kMicSession, gMic.handle), ASM_CMD_MEM_UNMAP))
++        gMic.quarantined = true;
++    if (gMic.copp != 0xffff &&
++        micCommand(p, apr_adm_close(p, ++gMic.commandToken, kMicPort, gMic.copp), ADM_CMD_DEVICE_CLOSE_V5))
++        gMic.quarantined = true;
++    if (gMic.port && micCommand(p, apr_afe_port(p, ++gMic.commandToken, AFE_PORT_CMD_DEVICE_STOP, kMicPort),
++                                AFE_PORT_CMD_DEVICE_STOP))
++        gMic.quarantined = true;
++    stopMicBoard();
++    gMic.open = gMic.port = false;
++    gMic.handle = 0;
++    gMic.copp = 0xffff;
++    for (auto &slot : gMic.slots) slot.queued = false;
++    gMic.nextDone = gMic.nextToken;
++    // Keep the reserved DMA area out of circulation even after an uncertain remote close.
++}
++
++bool startCapture(bool probe, uint32_t generation = 0) {
++    if (gMic.quarantined || !startMicBoard()) return false;
++    uint8_t p[APR_MAX_PACKET];
++    AprAnswer a;
++    gMic.fault = false;
++    gMic.probing = probe;
++    gMic.startGeneration = generation;
++    gMic.signal = false;
++    gMic.produced = 0;
++    __atomic_store_n(&gCtl->in_read, 0, __ATOMIC_RELAXED);
++    if (micCommand(p, apr_afe_cdc_dma(p, ++gMic.commandToken, kMicPort, kRate, kBits, 1, 1),
++                   AFE_PORT_CMD_SET_PARAM_V2)) return false;
++    gMic.port = true;
++    if (micCommand(p, apr_afe_port(p, ++gMic.commandToken, AFE_PORT_CMD_DEVICE_START, kMicPort),
++                   AFE_PORT_CMD_DEVICE_START)) return false;
++    if (micCommand(p, apr_adm_open_path(p, ++gMic.commandToken, kMicPort, 2, kRate, 1, kBits),
++                   ADM_CMD_DEVICE_OPEN_V5, AprAdmOpened, &a) || a.value >= 0xff) return false;
++    gMic.copp = uint16_t(a.value);
++    gMic.open = true;
++    if (micCommand(p, apr_asm_open_read(p, kMicSession, kBits), ASM_STREAM_CMD_OPEN_READ_V3) ||
++        micCommand(p, apr_adm_map_matrix(p, ++gMic.commandToken, ADM_MATRIX_ID_AUDIO_TX, kMicSession, gMic.copp),
++                   ADM_CMD_MATRIX_MAP_V5) ||
++        micCommand(p, apr_asm_enc_pcm(p, kMicSession, kRate, 1, kBits), ASM_STREAM_CMD_SET_ENCDEC_PARAM) ||
++        micCommand(p, apr_asm_map(p, kMicSession, gDsp + kMicOffset, kMicDmaBytes), ASM_CMD_MEM_MAP, AprMapped, &a) ||
++        !a.value) return false;
++    gMic.handle = a.value;
++    for (uint32_t i = 0; i < kMicDmaBytes / sizeof(uint32_t); ++i) gMicDma.va[i] = 0;
++    barrier();
++    if (micCommand(p, apr_asm_session(p, kMicSession, ASM_SESSION_CMD_RUN_V2), ASM_SESSION_CMD_RUN_V2)) return false;
++    gMic.running = true;
++    gMic.lastCompletionMs = nowMs();
++    micQueue();
++    return true;
++}
++
++IOReturn micPowerInterest(void *, void *, UInt32 message, IOService *, void *, vm_size_t) {
++    IOLockLock(gRingLock);
++    if (message == kIOMessageSystemWillSleep || message == kIOMessageSystemWillPowerOff ||
++        message == kIOMessageSystemWillRestart) {
++        gMicSuspended = true;
++        IOLockWakeup(gRingLock, &gCount, false);
++        uint64_t deadline;
++        clock_interval_to_deadline(2500, kMillisecondScale, &deadline);
++        while (gMicBusy) {
++            if (IOLockSleepDeadline(gRingLock, &gMicBusy, deadline, THREAD_UNINT) == THREAD_TIMED_OUT) {
++                elish_ramoops_log("[c3-audio-mic] system power: capture stop timed out");
++                break;
++            }
++        }
++    } else if (message == kIOMessageSystemHasPoweredOn || message == kIOMessageSystemWillNotSleep) {
++        gMicSuspended = false;
++        IOLockWakeup(gRingLock, &gCount, false);
++    }
++    IOLockUnlock(gRingLock);
++    return kIOReturnSuccess;
++}
++
++void qualifyInput() {
++    if (!mapWindow(gMicDma, kAudioDmaBase + kMicOffset, kMicDmaBytes, kIOMapInhibitCache)) return;
++    if (startCapture(true)) {
++        const uint64_t end = nowMs() + 500;
++        AprAnswer a;
++        int kind;
++        while (!gMic.fault && nowMs() < end && (gMic.produced < 2 * kMicFrames || !gMic.signal)) {
++            micQueue();
++            if (nextAnswer(a, kind, mach_absolute_time() + kHostClockHz / 50) && kind == AprReadDone) captureDone(a);
++        }
++    }
++    stopCapture();
++    if (gMic.quarantined || gMic.fault || gMic.produced < 2 * kMicFrames || !gMic.signal) {
++        elish_ramoops_log("[c3-audio-mic] input qualification failed");
++        return;
++    }
++    const IOOptionBits shared = static_cast<IOOptionBits>(kIODirectionIn) | static_cast<IOOptionBits>(kIOMemoryKernelUserShared);
++    gInputMem = IOBufferMemoryDescriptor::inTaskWithOptions(kernel_task, shared, kRingFrames * sizeof(int16_t), 4096);
++    if (!gInputMem) return;
++    if (!IOService::getPMRootDomain() || !registerPrioritySleepWakeInterest(micPowerInterest, nullptr)) {
++        gInputMem->release();
++        gInputMem = nullptr;
++        return;
++    }
++    gRingIn = static_cast<int16_t *>(gInputMem->getBytesNoCopy());
++    memset(gRingIn, 0, kRingFrames * sizeof(int16_t));
++    gCtl->in_latency_frames = kMicFrames;
++    gCtl->in_safety_frames = 3 * kMicFrames;
++    gCtl->in_channels = T970_AUDIO_IN_CHANNELS;
++    __atomic_or_fetch(&gCtl->state, T970AudioInputReady, __ATOMIC_RELEASE);
++    elish_ramoops_log("[c3-audio-mic] verified capture periods; input ready");
++}
+ void notePeak(int32_t v) {
+     if (v < 0) v = -v;
+     if (v > (int32_t)t970_audio_stream[8]) t970_audio_stream[8] = (uint32_t)v;
+@@ -1722,6 +1993,8 @@
+     PE_parse_boot_argn("t970-audio-lowlat", &lowLatency, sizeof lowLatency);
+     gLowLatency = lowLatency == 1;
+     if (!setupShared()) {fail(20, -12); return;}
++    unsigned micEnabled = 0;
++    if (PE_parse_boot_argn("t970-audio-mic", &micEnabled, sizeof micEnabled) && micEnabled == 1) qualifyInput();
+     char line[112];
+     snprintf(line, sizeof line, "[c3-audio] periods=%u lead=%u dma_slots=%u host_hz=%u",
+              gPeriodFrames, gCtl->lead_frames, kStreamInFlight, (unsigned)kHostClockHz);
+@@ -1767,11 +2040,38 @@
+             pumpOutput();
+             if (gTransportFault) continue;
+         }
++        const bool inputReady = gInputMem != nullptr;
++        if (inputReady) {
++            IOLockLock(gRingLock);
++            const bool wantMic = !gMicSuspended && gMicRequested;
++            const uint32_t micGeneration = gMicStopGeneration;
++            if (wantMic && !gMic.quarantined) gMicBusy = true;
++            IOLockUnlock(gRingLock);
++            const bool failed = gMic.running && (gMic.fault || nowMs() - gMic.lastCompletionMs > 200);
++            if (gMic.running && (!wantMic || micGeneration != gMic.startGeneration || failed)) {
++                if (failed) gMic.quarantined = true;
++                stopCapture();
++            } else if (!gMic.running && wantMic && !gMic.quarantined) {
++                if (!startCapture(false, micGeneration)) {
++                    gMic.quarantined = true;
++                    stopCapture();
++                }
++            }
++            if (gMic.quarantined)
++                __atomic_and_fetch(&gCtl->state, ~T970AudioInputReady, __ATOMIC_RELEASE);
++            if (gMic.running) micQueue();
++            else {
++                IOLockLock(gRingLock);
++                gMicBusy = false;
++                IOLockWakeup(gRingLock, &gMicBusy, false);
++                IOLockUnlock(gRingLock);
++            }
++        }
+         AprAnswer a;
+         int kind = 0;
+         uint64_t received;
+         const uint64_t host = mach_absolute_time();
+-        uint64_t deadline = host + kHostClockHz;
++        uint64_t deadline = host + (inputReady ? kHostClockHz / 50 : kHostClockHz);
+         if (gRunning) {
+             if (gPendingSlot != kStreamInFlight) deadline = host + kHostClockHz / 1000;
+             else if (gLowLatency) {
+@@ -1781,6 +2081,7 @@
+         }
+         if (nextAnswer(a, kind, deadline, &received, &generation)) {
+             if (kind == AprWriteDone) streamDone(a, received);
++            else if (kind == AprReadDone) captureDone(a);
+             else t970_audio_stats[15] = t970_audio_stats[15] + 1;
+         }
+         queueVolume();
+@@ -1881,11 +2182,27 @@
+ extern "C" IOBufferMemoryDescriptor *t970_audio_memory(uint32_t type) {
+     if (!__atomic_load_n(&gPublished, __ATOMIC_ACQUIRE)) return nullptr;
+     IOBufferMemoryDescriptor *m = type == T970AudioMemoryControl ? gControlMem : type == T970AudioMemoryOutput ? gRingMem : nullptr;
++    if (type == T970AudioMemoryInput && (__atomic_load_n(&gCtl->state, __ATOMIC_ACQUIRE) & T970AudioInputReady))
++        m = gInputMem;
+     if (m) m->retain();
+     return m;
+ }
+ extern "C" int t970_audio_request(uint32_t selector) {
+     if (!__atomic_load_n(&gPublished, __ATOMIC_ACQUIRE)) return -1;
++    if (selector == T970AudioStartInput || selector == T970AudioStopInput) {
++        if (!gInputMem) return -1;
++        if (selector == T970AudioStartInput &&
++            !(__atomic_load_n(&gCtl->state, __ATOMIC_ACQUIRE) & T970AudioInputReady)) return -1;
++        IOLockLock(gRingLock);
++        if (selector == T970AudioStartInput) gMicRequested = true;
++        else {
++            gMicRequested = false;
++            ++gMicStopGeneration;
++        }
++        IOLockWakeup(gRingLock, &gCount, false);
++        IOLockUnlock(gRingLock);
++        return 0;
++    }
+     if (selector != T970AudioStartOutput && selector != T970AudioStopOutput) return -1;
+     IOLockLock(gRingLock);
+     const uint64_t generation = requestGeneration();
+--- a/package/T970AudioService.cpp
++++ b/package/T970AudioService.cpp
+@@ -1,6 +1,6 @@
+ // SPDX-License-Identifier: BSD-2-Clause-Patent
+ // The audio service iOS's audio server plug-in opens (hal/T970AudioPlugIn.c, interface in T970AudioAbi.h). The service maps the
+-// control page and the playback ring that T970Audio.cpp owns and passes start and stop requests to its thread; the samples
++// control page and the PCM rings that T970Audio.cpp owns and passes start and stop requests to its thread; the samples
+ // themselves never pass through here. T970Audio.cpp registers this file's classes (static initializer taken out of __mod_init_func
+ // by the build, as T970Battery.cpp) and starts the service once the amplifiers and the DSP answer (t970-audio bit 32).
+ #include <IOKit/IOService.h>
+@@ -23,6 +23,7 @@
+ // [audio-clock]: the last host clock request: the step it stopped at (0 done, 1 address, 2 prepare, 3 read through the caller, 4 physical
+ // address, 5 value), the caller's address, the physical address, the value the caller reads (bits).
+ extern "C" {volatile uint64_t t970_audio_clock[4];}
++static IOLock *directionLock;
+ 
+ // CoreAudio takes the host clock to be 24 MHz (the timer of Apple's chips; AudioGetHostClockFrequency and the audio server's IO clock
+ // read one constant), so on this board's 19.2 MHz timer the audio server slept 512000 ticks (26.7 ms) for each 1024-frame cycle of
+@@ -85,6 +86,10 @@
+         // iOS's audio server is sandboxed against unknown user clients; the kernel lets these processes open this service.
+         setProperty("NativeSandboxGrantProcess", "audiomxd,mediaserverd,coreaudiod");
+         setProperty("IOUserClientClass", "T970AudioUserClient");
++        if (auto *input = t970_audio_memory(T970AudioMemoryInput)) {
++            input->release();
++            directionLock = IOLockAlloc();
++        }
+         registerService();
+         return true;
+     }
+@@ -97,6 +102,9 @@
+     OSDeclareDefaultStructors(T970AudioUserClient)
+     task_t owner = nullptr;
+     bool ownsPlayback = false;
++    bool closing = false;
++    bool inputMapped = false;
++    bool ownsInput = false;
+ public:
+     bool initWithTask(task_t task, void *security, UInt32 type, OSDictionary *properties) override {
+         char process[32];
+@@ -128,11 +136,28 @@
+         return true;
+     }
+     IOReturn clientClose() override {
++        if (directionLock) {
++            IOLockLock(directionLock);
++            closing = true;
++            if (ownsInput) {
++                t970_audio_request(T970AudioStopInput);
++                ownsInput = false;
++            }
++            IOLockUnlock(directionLock);
++        }
+         t970_audio_service[2] = t970_audio_service[2] + 1;
+         terminate();
+         return kIOReturnSuccess;
+     }
+     void stop(IOService *provider) override {
++        if (directionLock) {
++            IOLockLock(directionLock);
++            if (ownsInput) {
++                t970_audio_request(T970AudioStopInput);
++                ownsInput = false;
++            }
++            IOLockUnlock(directionLock);
++        }
+         if (ownsPlayback) {
+             t970_audio_request(T970AudioStopOutput);
+             ownsPlayback = false;
+@@ -141,9 +166,21 @@
+         IOUserClient::stop(provider);
+     }
+     IOReturn clientMemoryForType(UInt32 type, IOOptionBits *options, IOMemoryDescriptor **memory) override {
++        if (type == T970AudioMemoryInput && !directionLock) return kIOReturnNotReady;
+         IOBufferMemoryDescriptor *m = t970_audio_memory(type);
+         if (!m) return kIOReturnBadArgument;
+         *options = 0;
++        if (type == T970AudioMemoryInput) {
++            IOLockLock(directionLock);
++            if (closing) {
++                IOLockUnlock(directionLock);
++                m->release();
++                return kIOReturnNotPermitted;
++            }
++            inputMapped = true;
++            IOLockUnlock(directionLock);
++            *options = kIOMapReadOnly;
++        }
+         *memory = m;   // the caller consumes the reference
+         t970_audio_service[5] = t970_audio_service[5] + 1;
+         return kIOReturnSuccess;
+@@ -155,6 +192,25 @@
+             return setHostClock(owner, args->scalarInput[0]);
+         if (selector > T970AudioStopInput || args->scalarInputCount || args->structureInputSize) return kIOReturnBadArgument;
+         t970_audio_service[3] = t970_audio_service[3] + 1;
++        if (selector == T970AudioStartInput || selector == T970AudioStopInput) {
++            if (!directionLock) {
++                t970_audio_service[4] = t970_audio_service[4] + 1;
++                return kIOReturnNotReady;
++            }
++            IOLockLock(directionLock);
++            IOReturn status = kIOReturnSuccess;
++            if (closing || current_task() != owner || !inputMapped) status = kIOReturnNotPermitted;
++            else if (selector == T970AudioStartInput && !ownsInput) {
++                if (t970_audio_request(selector)) status = kIOReturnNotReady;
++                else ownsInput = true;
++            } else if (selector == T970AudioStopInput && ownsInput) {
++                if (t970_audio_request(selector)) status = kIOReturnNotReady;
++                ownsInput = false;
++            }
++            IOLockUnlock(directionLock);
++            if (status) t970_audio_service[4] = t970_audio_service[4] + 1;
++            return status;
++        }
+         if (t970_audio_request(selector)) {t970_audio_service[4] = t970_audio_service[4] + 1; return kIOReturnNotReady;}
+         return kIOReturnSuccess;
+     }

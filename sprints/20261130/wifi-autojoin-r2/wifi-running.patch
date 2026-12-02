@@ -1,0 +1,52 @@
+--- a/package/T970WifiNet.cpp
++++ b/package/T970WifiNet.cpp
+@@ -152,2 +152,7 @@
+   if (code != kEvScanDone || error) log(6, "wifi-net: event %u bytes %u -> %d", code, static_cast<unsigned>(length), error);
++}
++void update_running(ifnet_t interface) {
++  if (!interface) return;
++  const bool enabled = gPower && (ifnet_flags(interface) & IFF_UP);
++  ifnet_set_flags(interface, enabled ? IFF_RUNNING : 0, IFF_RUNNING);
+ }
+@@ -155,3 +160,2 @@
+   if (!gIf) return;
+-  ifnet_set_flags(gIf, up ? IFF_RUNNING : 0, IFF_RUNNING);
+   struct { struct net_event_data data; } payload; memset(&payload, 0, sizeof payload);
+@@ -546,3 +550,15 @@
+     switch (type) {
+-    case kPower: { uint32_t in[6]; if (copy_in(rq, in, sizeof in)) return EFAULT; gUserJoin = true; gPower = in[2] != 0; log(6, "wifi-net: power set %u", in[2]); if (!gPower) disconnect_user(); nw_wifi_power(gPower); t970_wifi_wake(); post_event(kEvPowerChanged, nullptr, 0); return 0; }
++    case kPower: {
++      uint32_t in[6];
++      if (copy_in(rq, in, sizeof in)) return EFAULT;
++      gUserJoin = true;
++      gPower = in[2] != 0;
++      log(6, "wifi-net: power set %u", in[2]);
++      update_running(gIf);
++      if (!gPower) disconnect_user();
++      nw_wifi_power(gPower);
++      t970_wifi_wake();
++      post_event(kEvPowerChanged, nullptr, 0);
++      return 0;
++    }
+     case kScanReq: case kScanReqMultiple: {
+@@ -665,3 +681,3 @@
+ 
+-errno_t if_ioctl(ifnet_t, unsigned long cmd, void *data) {
++errno_t if_ioctl(ifnet_t interface, unsigned long cmd, void *data) {
+   switch (cmd) {
+@@ -709,3 +725,6 @@
+   }
+-  case SIOCSIFFLAGS: case SIOCSIFMTU: case SIOCADDMULTI: case SIOCDELMULTI: case SIOCSIFADDR: case SIOCSIFMEDIA: return 0;
++  case SIOCSIFFLAGS:
++    update_running(interface);
++    return 0;
++  case SIOCSIFMTU: case SIOCADDMULTI: case SIOCDELMULTI: case SIOCSIFADDR: case SIOCSIFMEDIA: return 0;
+   default: { static unsigned said; if (said++ < 16) log(6, "wifi-net: interface request %lx not handled", cmd); return EOPNOTSUPP; }
+@@ -924,3 +943,6 @@
+   e = bpf_attach(ifp, DLT_EN10MB, 14, nullptr, nullptr); if (e) log(3, "wifi-net: packet filter attach failed: %d", e);
+-  gIf = ifp; ifnet_set_flags(ifp, IFF_UP, IFF_UP);
++  gIf = ifp;
++  constexpr uint16_t adminFlags = IFF_UP | IFF_RUNNING;
++  // 接口资源已就绪。无线链路状态由媒体状态和链路事件报告。
++  ifnet_set_flags(ifp, gPower ? adminFlags : IFF_UP, adminFlags);
+   nw_wifi_set_events(&gEvents);

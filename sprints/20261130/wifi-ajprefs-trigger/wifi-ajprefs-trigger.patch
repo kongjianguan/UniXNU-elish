@@ -1,0 +1,207 @@
+diff --git a/package/data/org.unixnu.elish.wifi-prefs-summary.plist b/package/data/org.unixnu.elish.wifi-prefs-summary.plist
+new file mode 100644
+index 0000000..ff9f905
+--- /dev/null
++++ b/package/data/org.unixnu.elish.wifi-prefs-summary.plist
+@@ -0,0 +1,25 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
++<plist version="1.0">
++<dict>
++	<key>KeepAlive</key>
++	<false/>
++	<key>Label</key>
++	<string>org.unixnu.elish.wifi-prefs-summary</string>
++	<key>ProgramArguments</key>
++	<array>
++		<string>/private/var/ngpu/wifi-bin/wifi-prefs-summary</string>
++		<string>/private/var/preferences/SystemConfiguration</string>
++	</array>
++	<key>RunAtLoad</key>
++	<true/>
++	<key>StandardErrorPath</key>
++	<string>/dev/console</string>
++	<key>StandardOutPath</key>
++	<string>/dev/console</string>
++	<key>ThrottleInterval</key>
++	<integer>30</integer>
++	<key>UserName</key>
++	<string>root</string>
++</dict>
++</plist>
+diff --git a/package/data/wifi-prefs-summary.entitlements.plist b/package/data/wifi-prefs-summary.entitlements.plist
+new file mode 100644
+index 0000000..4361ae0
+--- /dev/null
++++ b/package/data/wifi-prefs-summary.entitlements.plist
+@@ -0,0 +1,8 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
++<plist version="1.0">
++<dict>
++	<key>com.apple.private.security.no-container</key>
++	<true/>
++</dict>
++</plist>
+diff --git a/scripts/pack-wifi-ajprefs-trigger.py b/scripts/pack-wifi-ajprefs-trigger.py
+new file mode 100755
+index 0000000..ee7b9ac
+--- /dev/null
++++ b/scripts/pack-wifi-ajprefs-trigger.py
+@@ -0,0 +1,156 @@
++#!/usr/bin/env python3
++"""Register the one-shot read-only wifi-prefs-summary LaunchDaemon in an addon and trustcache."""
++import argparse
++import hashlib
++from itertools import accumulate
++import json
++from pathlib import Path
++import plistlib
++import runpy
++import struct
++import subprocess
++import sys
++
++LABEL = 'org.unixnu.elish.wifi-prefs-summary'
++CLI_PATH = 'wifi-bin/wifi-prefs-summary'
++DAEMON_PATH = f'daemons/{LABEL}.plist'
++LAUNCHD_KEY = f'/System/Library/LaunchDaemons/{LABEL}.plist'
++EXPECTED_ARGV = [
++    '/private/var/ngpu/wifi-bin/wifi-prefs-summary',
++    '/private/var/preferences/SystemConfiguration',
++]
++
++
++def require(cond, msg):
++    if not cond:
++        raise SystemExit(f'pack-wifi-ajprefs-trigger: {msg}')
++
++
++def sha256_bytes(data):
++    return hashlib.sha256(data).hexdigest()
++
++
++def serialize_trust(modules):
++    starts = list(accumulate((4 * (len(modules) + 1), *(len(m) for m in modules))))[:-1]
++    return struct.pack(f'<{len(modules) + 1}I', len(modules), *starts) + b''.join(modules)
++
++
++def main():
++    p = argparse.ArgumentParser(description=__doc__)
++    p.add_argument('--addon-in', type=Path, required=True)
++    p.add_argument('--trust-in', type=Path, required=True)
++    p.add_argument('--cli-binary', type=Path, required=True)
++    p.add_argument('--daemon-plist', type=Path, required=True)
++    p.add_argument('--pack-helper', type=Path, required=True, help='path to scripts/pack-b2-daily-addon.py')
++    p.add_argument('--unixnu-scripts', type=Path, required=True, help='path to UniXNU/scripts')
++    p.add_argument('--addon-out', type=Path, required=True)
++    p.add_argument('--trust-out', type=Path, required=True)
++    p.add_argument('--receipt-out', type=Path, required=True)
++    args = p.parse_args()
++
++    pack = runpy.run_path(str(args.pack_helper))
++    arch = runpy.run_path(str(args.unixnu_scripts / 'addon-add-dir.py'))
++    trust_builder = args.unixnu_scripts / 'trust-append-module.py'
++    require(trust_builder.is_file(), f'missing {trust_builder}')
++
++    daemon_bytes = args.daemon_plist.read_bytes()
++    daemon_job = plistlib.loads(daemon_bytes)
++    require(daemon_job.get('Label') == LABEL, 'unexpected daemon Label')
++    require(daemon_job.get('ProgramArguments') == EXPECTED_ARGV, 'unexpected ProgramArguments')
++    require(daemon_job.get('RunAtLoad') is True and daemon_job.get('KeepAlive') is False,
++            'daemon must be one-shot (RunAtLoad=True, KeepAlive=False)')
++    require(daemon_job.get('StandardOutPath') == '/dev/console'
++            and daemon_job.get('StandardErrorPath') == '/dev/console',
++            'daemon must route output to /dev/console')
++    require('MachServices' not in daemon_job and 'JetsamProperties' not in daemon_job,
++            'daemon must not declare MachServices or JetsamProperties')
++
++    cli_bytes = args.cli_binary.read_bytes()
++    cli_cdhash = pack['executable_cdhash'](cli_bytes, expected_shift=12)
++
++    entries = arch['read'](args.addon_in)
++    files = {name: (mode, body) for name, mode, body in entries}
++    require(len(files) == len(entries), 'duplicate entries in input addon')
++    require('xpc/launchd.plist' in files and 'xpc/launchd.plist.sig' in files,
++            'input addon missing xpc/launchd.plist(.sig)')
++
++    old_cli_cdhash = (pack['executable_cdhash'](files[CLI_PATH][1], expected_shift=12)
++                      if CLI_PATH in files else None)
++    old_cache = files['xpc/launchd.plist'][1]
++    old_sig = files['xpc/launchd.plist.sig'][1]
++    old_cache_cdhash = pack['cdhash'](pack['signed_slots'](old_sig)[0], old_cache)
++
++    cache_obj = plistlib.loads(old_cache)
++    require(cache_obj.get('VersionNumber') == 7, 'unexpected launchd cache version')
++    jobs = cache_obj['LaunchDaemons']
++    require(LAUNCHD_KEY not in jobs, f'{LAUNCHD_KEY} already registered in launchd cache')
++    jobs[LAUNCHD_KEY] = daemon_job
++    new_cache = plistlib.dumps(cache_obj, fmt=plistlib.FMT_BINARY, sort_keys=False)
++    new_sig = pack['sign_cache'](new_cache, old_sig)
++    new_cache_cdhash = pack['cdhash'](pack['signed_slots'](new_sig)[0], new_cache)
++
++    files[CLI_PATH] = (0o755, cli_bytes)
++    files[DAEMON_PATH] = (0o644, daemon_bytes)
++    files['xpc/launchd.plist'] = (0o644, new_cache)
++    files['xpc/launchd.plist.sig'] = (0o644, new_sig)
++
++    args.addon_out.parent.mkdir(parents=True, exist_ok=True)
++    arch['write'](args.addon_out, [(k, m, b) for k, (m, b) in sorted(files.items())])
++    require({k: (m, b) for k, m, b in arch['read'](args.addon_out)} == files, 'addon round-trip mismatch')
++
++    modules, trusted = pack['trust_hashes'](args.trust_in)
++    require(old_cache_cdhash in trusted, 'baseline launchd cache CDHash missing from trustcache')
++    updated_modules = list(modules)
++    owner_indices = [i for i, mod in enumerate(modules)
++                     if old_cache_cdhash in pack['trust_module_hashes'](mod)]
++    require(len(owner_indices) == 1, f'expected 1 owner trust module for launchd cache, got {len(owner_indices)}')
++    idx = owner_indices[0]
++    tmp_base = args.trust_out.with_suffix('.tmp-base')
++    tmp_new = args.trust_out.with_suffix('.tmp-new')
++    remaining = updated_modules[:idx] + updated_modules[idx + 1:]
++    tmp_base.write_bytes(serialize_trust(remaining))
++    mod_hashes = pack['trust_module_hashes'](updated_modules[idx])
++    new_mod_hashes = (mod_hashes - {old_cache_cdhash}) | {new_cache_cdhash}
++    if old_cli_cdhash and old_cli_cdhash in mod_hashes:
++        new_mod_hashes = (new_mod_hashes - {old_cli_cdhash}) | {cli_cdhash}
++    else:
++        new_mod_hashes.add(cli_cdhash)
++    subprocess.run([sys.executable, str(trust_builder), str(tmp_base), str(tmp_new), *sorted(new_mod_hashes)],
++                   check=True)
++    rebuilt, _ = pack['trust_hashes'](tmp_new)
++    updated_modules[idx] = rebuilt[-1]
++    # Also prune old_cli_cdhash if it lived in a separate single-entry module
++    if old_cli_cdhash and old_cli_cdhash != cli_cdhash:
++        final_modules = []
++        for i, mod in enumerate(updated_modules):
++            if i != idx and pack['trust_module_hashes'](mod) == {old_cli_cdhash}:
++                continue
++            final_modules.append(mod)
++        updated_modules = final_modules
++    args.trust_out.write_bytes(serialize_trust(updated_modules))
++    tmp_base.unlink(missing_ok=True)
++    tmp_new.unlink(missing_ok=True)
++
++    _, final_trusted = pack['trust_hashes'](args.trust_out)
++    require(cli_cdhash in final_trusted and new_cache_cdhash in final_trusted,
++            'final trustcache missing new CLI or launchd cache CDHash')
++
++    receipt = {
++        'label': LABEL,
++        'daemon_path': DAEMON_PATH,
++        'cli_path': CLI_PATH,
++        'addon_out_sha256': sha256_bytes(args.addon_out.read_bytes()),
++        'trust_out_sha256': sha256_bytes(args.trust_out.read_bytes()),
++        'cli_cdhash_old': old_cli_cdhash,
++        'cli_cdhash_new': cli_cdhash,
++        'launchd_cache_cdhash_old': old_cache_cdhash,
++        'launchd_cache_cdhash_new': new_cache_cdhash,
++        'addon_entry_count': len(files),
++        'trust_module_count': len(updated_modules),
++    }
++    args.receipt_out.write_text(json.dumps(receipt, indent=2) + '\n')
++    print(json.dumps(receipt, indent=2))
++
++
++if __name__ == '__main__':
++    main()

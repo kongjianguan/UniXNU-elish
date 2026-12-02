@@ -1,0 +1,1539 @@
+diff --git a/drivers/ElishVenus/D5500Stream.h b/drivers/ElishVenus/D5500Stream.h
+new file mode 100644
+index 0000000..1303292
+--- /dev/null
++++ b/drivers/ElishVenus/D5500Stream.h
+@@ -0,0 +1,383 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++//
++// What the AppleD5500 service (Rk3588VdecD5500.cpp) does with a stream's bytes, without the kernel in it so that tests/test-d5500.cpp can run it on the host:
++//
++//   parseExtradata   the record the plug-in leaves at offset 0 of the ring buffer (avcC / hvcC, or parameter sets in Annex B, or behind length fields) into the
++//                    parameter sets as the core's parser wants them (Annex B), and what the plug-in asks of the "hardware" (the stream's size, bit depth, ...)
++//   detectCodec      H.264 or H.265, from the same bytes
++//   frameAccessUnit  one access unit as VideoToolbox's plug-in hands it over (length prefixed, or Annex B) into what the parser wants: Annex B, ended by an
++//                    access unit delimiter so that the parser gives the picture back in this call
++//
++// H.264 and H.265 differ in the NAL header (one byte: type in the low 5 bits; two bytes: type in bits 1..6 of the first), the parameter sets (SPS, PPS; VPS, SPS,
++// PPS), the records (avcC; hvcC) and the delimiter. Nothing else in here depends on the codec.
++#ifndef RK3588_D5500_STREAM_H
++#define RK3588_D5500_STREAM_H
++
++#include <stddef.h>
++#include <stdint.h>
++#include <string.h>
++
++// 来源：UniXNU-rk3588-common 10df4ce8b58a32c80ff08017ea5cca56c83abf90。
++namespace elish::venus::d5500::stream {
++enum { kVdecH264 = 0, kVdecH265 = 1 };
++
++// What the plug-in wants to know about the stream (the hardware of the original reads it from the parameter sets): from the SPS.
++struct StreamInfo {
++  uint32_t profile, level;
++  uint32_t chromaFormat, lumaMinus8, chromaMinus8;   // chroma_format_idc, bit_depth_*_minus8
++  uint32_t widthMbs, heightMbs, numRefFrames;        // the coded size in 16x16 blocks; the pictures the stream keeps as references (H.265: sps_max_dec_pic_buffering_minus1)
++  bool frameMbsOnly, valid;
++};
++
++struct BitReader {
++  const uint8_t *data;
++  size_t bits, at;
++  bool bad;
++  uint32_t u1() {
++    if (at >= bits) {
++      bad = true;
++      return 0;
++    }
++    const uint32_t v = (data[at >> 3] >> (7 - (at & 7))) & 1;
++    ++at;
++    return v;
++  }
++  uint32_t u(unsigned n) {
++    uint32_t v = 0;
++    while (n--) v = v << 1 | u1();
++    return v;
++  }
++  uint32_t ue() {
++    unsigned zeros = 0;
++    while (!u1()) {
++      if (bad || ++zeros > 31) {
++        bad = true;
++        return 0;
++      }
++    }
++    return zeros ? ((1u << zeros) - 1 + u(zeros)) : 0;
++  }
++  int32_t se() {
++    const uint32_t k = ue();
++    return (k & 1) ? static_cast<int32_t>((k + 1) / 2) : -static_cast<int32_t>(k / 2);
++  }
++  void skip(unsigned n) {
++    while (n--) (void)u1();
++  }
++};
++
++inline unsigned nalType(int codec, uint8_t header) { return codec == kVdecH265 ? (header >> 1) & 0x3f : header & 0x1f; }
++
++// One sequence parameter set (the NAL unit without start code or length, header byte first).
++inline bool parseSps(const uint8_t *nal, size_t size, StreamInfo *info) {
++  uint8_t rbsp[512];
++  if (size < 5 || size > sizeof rbsp + 1 || (nal[0] & 0x1f) != 7) return false;
++  size_t n = 0;
++  for (size_t i = 1; i < size; ++i) {   // the emulation prevention bytes out
++    if (n >= 2 && rbsp[n - 1] == 0 && rbsp[n - 2] == 0 && nal[i] == 3) continue;
++    rbsp[n++] = nal[i];
++  }
++  BitReader r = {rbsp, n * 8, 0, false};
++  memset(info, 0, sizeof *info);
++  info->profile = r.u(8);
++  (void)r.u(8);
++  info->level = r.u(8);
++  (void)r.ue();   // sps id
++  info->chromaFormat = 1;
++  switch (info->profile) {
++    case 100: case 110: case 122: case 244: case 44: case 83: case 86: case 118: case 128: case 138: case 139: case 134: case 135: {
++      info->chromaFormat = r.ue();
++      if (info->chromaFormat == 3) (void)r.u1();
++      info->lumaMinus8 = r.ue();
++      info->chromaMinus8 = r.ue();
++      (void)r.u1();   // qpprime_y_zero_transform_bypass
++      if (r.u1()) {   // scaling matrices: only their size matters here
++        const unsigned lists = info->chromaFormat != 3 ? 8 : 12;
++        for (unsigned i = 0; i < lists && !r.bad; ++i) {
++          if (!r.u1()) continue;
++          int last = 8, next = 8;
++          for (unsigned j = 0, count = i < 6 ? 16 : 64; j < count; ++j) {
++            if (next) {
++            next = static_cast<int>((static_cast<uint32_t>(last) + static_cast<uint32_t>(r.se())) & 255u);
++            }
++            last = next ? next : last;
++          }
++        }
++      }
++      break;
++    }
++    default: break;
++  }
++  (void)r.ue();   // log2_max_frame_num_minus4
++  const uint32_t pocType = r.ue();
++  if (pocType == 0) {
++    (void)r.ue();
++  } else if (pocType == 1) {
++    (void)r.u1();
++    (void)r.se();
++    (void)r.se();
++    const uint32_t cycle = r.ue();
++    for (uint32_t i = 0; i < cycle && i < 256 && !r.bad; ++i) (void)r.se();
++  }
++  info->numRefFrames = r.ue();
++  (void)r.u1();   // gaps_in_frame_num_value_allowed_flag
++  info->widthMbs = r.ue() + 1;
++  const uint32_t mapUnits = r.ue() + 1;
++  info->frameMbsOnly = r.u1() != 0;
++  info->heightMbs = info->frameMbsOnly ? mapUnits : mapUnits * 2;
++  info->valid = !r.bad && info->widthMbs && info->heightMbs && info->widthMbs <= 1024 && info->heightMbs <= 1024;
++  return info->valid;
++}
++
++// One H.265 sequence parameter set (the NAL unit without start code or length, the two header bytes first): as far as the decoded picture buffer size.
++// The sizes are in luma samples in the SPS; `widthMbs` and `heightMbs` are those in 16x16 blocks, rounded up, which is how the plug-in is told.
++inline bool parseSpsHevc(const uint8_t *nal, size_t size, StreamInfo *info) {
++  uint8_t rbsp[512];
++  if (size < 16 || (((nal[0] >> 1) & 0x3f) != 33)) return false;
++  size_t n = 0;
++  for (size_t i = 2; i < size && n < sizeof rbsp; ++i) {   // the emulation prevention bytes out (what follows the part read here does not matter)
++    if (n >= 2 && rbsp[n - 1] == 0 && rbsp[n - 2] == 0 && nal[i] == 3) continue;
++    rbsp[n++] = nal[i];
++  }
++  BitReader r = {rbsp, n * 8, 0, false};
++  memset(info, 0, sizeof *info);
++  r.skip(4);   // sps_video_parameter_set_id
++  const uint32_t subLayers = r.u(3);   // sps_max_sub_layers_minus1
++  r.skip(1);   // sps_temporal_id_nesting_flag
++  // profile_tier_level(1, subLayers): general_profile_space 2, tier 1, profile_idc 5, 32 compatibility flags, 4 flags, 43 + 1 bits, general_level_idc 8
++  r.skip(3);
++  info->profile = r.u(5);
++  r.skip(32 + 4 + 43 + 1);
++  info->level = r.u(8);
++  uint32_t profilePresent = 0, levelPresent = 0;
++  for (uint32_t i = 0; i < subLayers; ++i) {
++    profilePresent |= r.u1() << i;
++    levelPresent |= r.u1() << i;
++  }
++  if (subLayers > 0)
++    for (uint32_t i = subLayers; i < 8; ++i) r.skip(2);   // reserved_zero_2bits
++  for (uint32_t i = 0; i < subLayers && !r.bad; ++i) {
++    if (profilePresent >> i & 1) r.skip(88);
++    if (levelPresent >> i & 1) r.skip(8);
++  }
++  (void)r.ue();   // sps_seq_parameter_set_id
++  info->chromaFormat = r.ue();
++  if (info->chromaFormat == 3) r.skip(1);   // separate_colour_plane_flag
++  const uint32_t width = r.ue(), height = r.ue();
++  if (r.u1())   // conformance_window_flag: four offsets
++    for (unsigned i = 0; i < 4; ++i) (void)r.ue();
++  info->lumaMinus8 = r.ue();
++  info->chromaMinus8 = r.ue();
++  (void)r.ue();   // log2_max_pic_order_cnt_lsb_minus4
++  const bool ordering = r.u1() != 0;   // sps_sub_layer_ordering_info_present_flag
++  uint32_t dpbMinus1 = 0;
++  for (uint32_t i = ordering ? 0 : subLayers; i <= subLayers && !r.bad; ++i) {
++    dpbMinus1 = r.ue();   // sps_max_dec_pic_buffering_minus1 (the last one read is the highest sub-layer's)
++    (void)r.ue();         // sps_max_num_reorder_pics
++    (void)r.ue();         // sps_max_latency_increase_plus1
++  }
++  info->numRefFrames = dpbMinus1;
++  info->widthMbs = (width + 15) / 16;
++  info->heightMbs = (height + 15) / 16;
++  info->frameMbsOnly = true;
++  info->valid = !r.bad && width && height && width <= 16384 && height <= 16384 && info->chromaFormat <= 3 && info->lumaMinus8 <= 8 && info->chromaMinus8 <= 8 && dpbMinus1 <= 16;
++  return info->valid;
++}
++
++// Do the length fields (of `field` bytes) tile the data exactly? What looks like an Annex B start code at the front (00 00 01 ..) can just be the length of a
++// NAL unit of 256..511 bytes behind a four byte field (vt17: a 433 byte slice, 00 00 01 ad, was taken for Annex B), so the stream's own framing, which
++// CreateDecoder announced, is tried first.
++inline bool tilesAsLengthPrefixed(const uint8_t *data, size_t size, size_t field) {
++  if (field != 1 && field != 2 && field != 4) return false;
++  size_t at = 0;
++  while (at + field <= size) {
++    size_t length = 0;
++    for (size_t k = 0; k < field; ++k) length = length << 8 | data[at + k];
++    if (!length || at + field + length > size) return false;
++    at += field + length;
++  }
++  return at == size && size != 0;
++}
++
++inline bool startsAnnexB(const uint8_t *data, size_t size, size_t nalSize) {
++  return size >= 4 && data[0] == 0 && data[1] == 0 && (data[2] == 1 || (data[2] == 0 && data[3] == 1)) && !tilesAsLengthPrefixed(data, size, nalSize);
++}
++
++// An avcC record (configurationVersion 1, the reserved bits of the length and parameter set count bytes set).
++inline bool looksLikeAvcC(const uint8_t *data, size_t size) { return size >= 7 && data[0] == 1 && (data[4] & 0xfc) == 0xfc && (data[5] & 0xe0) == 0xe0; }
++
++// An hvcC record (ISO/IEC 14496-15: 23 bytes of header, configurationVersion 1 and the reserved bits of bytes 13, 15, 16, 17, 18 set, then the arrays).
++inline bool looksLikeHvcC(const uint8_t *data, size_t size) {
++  return size >= 23 && data[0] == 1 && (data[13] & 0xf0) == 0xf0 && (data[15] & 0xfc) == 0xfc && (data[16] & 0xfc) == 0xfc && (data[17] & 0xf8) == 0xf8 && (data[18] & 0xf8) == 0xf8;
++}
++
++// H.264 or H.265: the record's own shape, or the first NAL unit of what is there (a parameter set: an SPS or PPS for H.264, a VPS, SPS or PPS for H.265, whose
++// second header byte has a non-zero temporal id plus one and, in the first byte, a type of 32..34 where an H.264 header has nothing that looks like it).
++inline int detectCodec(const uint8_t *data, size_t size, size_t nalSize) {
++  if (looksLikeHvcC(data, size)) return kVdecH265;
++  if (looksLikeAvcC(data, size)) return kVdecH264;
++  const uint8_t *nal = nullptr;
++  size_t left = 0;
++  if (startsAnnexB(data, size, nalSize)) {
++    size_t at = data[2] == 1 ? 3 : 4;
++    nal = data + at;
++    left = size - at;
++  } else {
++    const size_t field = (nalSize == 1 || nalSize == 2 || nalSize == 4) ? nalSize : 4;
++    if (size > field) {
++      nal = data + field;
++      left = size - field;
++    }
++  }
++  if (left >= 2 && (nal[0] & 0x80) == 0) {
++    const unsigned hevcType = (nal[0] >> 1) & 0x3f;
++    if (hevcType >= 32 && hevcType <= 34 && (nal[1] & 7) != 0) return kVdecH265;
++  }
++  return kVdecH264;
++}
++
++// The extradata of the stream (the avcC or hvcC record, or parameter sets in Annex B or behind length fields) into the parameter sets as the parser wants them
++// (Annex B, four byte start codes). Returns the number of parameter set NAL units.
++inline unsigned parseExtradata(int codec, const uint8_t *data, size_t size, uint32_t nalSize, uint8_t *out, size_t outSize, size_t *outLength, StreamInfo *info) {
++  size_t n = 0;
++  unsigned units = 0;
++  bool haveInfo = false;
++  const bool hevc = codec == kVdecH265;
++  auto add = [&](const uint8_t *nal, size_t length) {
++    if (!length || n + 4 + length > outSize) return;
++    // the parser needs the parameter sets; an hvcC record's arrays can carry SEI too, which it does not (H.264 keeps what the record or the list has, as before)
++    const unsigned type = nalType(codec, nal[0]);
++    if (hevc && !(type >= 32 && type <= 34)) return;
++    out[n] = 0, out[n + 1] = 0, out[n + 2] = 0, out[n + 3] = 1;
++    memcpy(out + n + 4, nal, length);
++    n += 4 + length;
++    ++units;
++    if (!haveInfo && type == (hevc ? 33u : 7u)) haveInfo = hevc ? parseSpsHevc(nal, length, info) : parseSps(nal, length, info);
++  };
++  if (!hevc && looksLikeAvcC(data, size)) {   // avcC
++    size_t at = 5;
++    const unsigned spsCount = data[at++] & 0x1f;
++    for (unsigned i = 0; i < spsCount && at + 2 <= size; ++i) {
++      const size_t length = static_cast<size_t>(data[at]) << 8 | data[at + 1];
++      at += 2;
++      if (at + length > size) break;
++      add(data + at, length);
++      at += length;
++    }
++    if (at < size) {
++      const unsigned ppsCount = data[at++];
++      for (unsigned i = 0; i < ppsCount && at + 2 <= size; ++i) {
++        const size_t length = static_cast<size_t>(data[at]) << 8 | data[at + 1];
++        at += 2;
++        if (at + length > size) break;
++        add(data + at, length);
++        at += length;
++      }
++    }
++  } else if (hevc && looksLikeHvcC(data, size)) {   // hvcC: arrays of (type, count, count x (length, NAL unit))
++    size_t at = 22;
++    const unsigned arrays = data[at++];
++    for (unsigned a = 0; a < arrays && at + 3 <= size; ++a) {
++      const unsigned count = static_cast<unsigned>(data[at + 1]) << 8 | data[at + 2];
++      at += 3;
++      for (unsigned i = 0; i < count && at + 2 <= size; ++i) {
++        const size_t length = static_cast<size_t>(data[at]) << 8 | data[at + 1];
++        at += 2;
++        if (at + length > size) break;
++        add(data + at, length);
++        at += length;
++      }
++    }
++  } else if (startsAnnexB(data, size, nalSize)) {   // Annex B
++    size_t start = 0;
++    while (start + 3 < size) {
++      size_t body = start + (data[start + 2] == 1 ? 3 : 4);
++      size_t end = body;
++      while (end + 2 < size && !(data[end] == 0 && data[end + 1] == 0 && (data[end + 2] == 1 || (end + 3 < size && data[end + 2] == 0 && data[end + 3] == 1)))) ++end;
++      if (end + 2 >= size) end = size;
++      add(data + body, end - body);
++      start = end;
++    }
++  } else {   // what the plug-in really leaves there: the parameter sets one after the other, each behind a length field of the stream's NAL length size
++    const size_t field = (nalSize == 1 || nalSize == 2 || nalSize == 4) ? nalSize : 4;
++    size_t at = 0;
++    while (at + field <= size) {
++      size_t length = 0;
++      for (size_t k = 0; k < field; ++k) length = length << 8 | data[at + k];
++      at += field;
++      if (!length || at + length > size) break;
++      add(data + at, length);
++      at += length;
++    }
++  }
++  *outLength = n;
++  return units;
++}
++
++// The access unit as the parser wants it: Annex B, and ended by an access unit delimiter. The parser (in the mode the core uses for streams of unknown
++// framing) only knows a picture is complete when the next NAL unit of another picture starts; the delimiter at the end makes it hand the picture over in
++// this call, which is what the plug-in's one-completion-per-call protocol needs. `nals` gets the number of NAL units, `types` the first few types.
++// `params` (when `paramsLength` is not 0) go in front: the parameter sets, which the plug-in gave at CreateDecoder, never again.
++// Returns the number of bytes in `out`, 0 when the data cannot be read as the codec's stream.
++inline size_t frameAccessUnit(int codec, const uint8_t *data, size_t size, uint32_t nalSize, const uint8_t *params, size_t paramsLength, uint8_t *out, size_t outSize,
++                              unsigned *nals, uint8_t types[8], bool *annexB) {
++  *nals = 0;
++  if (size + 16 + paramsLength > outSize) return 0;
++  size_t n = 0;
++  if (paramsLength) {
++    memcpy(out, params, paramsLength);
++    n = paramsLength;
++  }
++  const bool annex = startsAnnexB(data, size, nalSize);
++  *annexB = annex;
++  if (annex) {
++    memcpy(out + n, data, size);
++    n += size;
++    for (size_t i = 0; i + 3 < size; ++i)
++      if (data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 1 && i + 3 < size) {
++        if (*nals < 8) types[*nals] = static_cast<uint8_t>(nalType(codec, data[i + 3]));
++        ++*nals;
++      }
++  } else {
++    // length-prefixed (AVCC / HVCC): the length fields are as long as CreateDecoder said
++    const size_t field = (nalSize == 1 || nalSize == 2 || nalSize == 4) ? nalSize : 4;
++    size_t at = 0;
++    while (at + field <= size) {
++      uint32_t length = 0;
++      for (size_t k = 0; k < field; ++k) length = length << 8 | data[at + k];
++      if (!length || at + field + length > size || n + 4 + length + 8 > outSize) return 0;
++      out[n] = 0, out[n + 1] = 0, out[n + 2] = 0, out[n + 3] = 1;
++      memcpy(out + n + 4, data + at + field, length);
++      if (*nals < 8) types[*nals] = static_cast<uint8_t>(nalType(codec, data[at + field]));
++      ++*nals;
++      n += 4 + length;
++      at += field + length;
++    }
++    if (at != size) return 0;
++  }
++  static const uint8_t audH264[] = {0, 0, 0, 1, 0x09, 0xf0};
++  static const uint8_t audH265[] = {0, 0, 0, 1, 0x46, 0x01, 0x50};   // nal_unit_type 35, temporal id plus one 1; pic_type 2 (I, P and B slices), the stop bit
++  if (codec == kVdecH265) {
++    memcpy(out + n, audH265, sizeof audH265);
++    return n + sizeof audH265;
++  }
++  memcpy(out + n, audH264, sizeof audH264);
++  return n + sizeof audH264;
++}
++
++inline size_t frameH264AccessUnit(const uint8_t *data, size_t size, uint32_t nalSize,
++                                 const uint8_t *parameters, size_t parameterBytes,
++                                 uint8_t *output, size_t capacity)
++{
++  unsigned nals;
++  uint8_t types[8]{};
++  bool annexB;
++  const size_t framed = frameAccessUnit(kVdecH264, data, size, nalSize, parameters, parameterBytes,
++                                        output, capacity, &nals, types, &annexB);
++  // HFI 接收完整访问单元，无需 Rockchip 软件解析器使用的尾随 AUD。
++  constexpr size_t audBytes = 6;
++  return nals && framed > audBytes ? framed - audBytes : 0;
++}
++}  // namespace elish::venus::d5500::stream
++
++#endif
+diff --git a/drivers/ElishVenus/ElishD5500Abi.h b/drivers/ElishVenus/ElishD5500Abi.h
+index 210c240..5ecb92b 100644
+--- a/drivers/ElishVenus/ElishD5500Abi.h
++++ b/drivers/ElishVenus/ElishD5500Abi.h
+@@ -43,9 +43,12 @@ struct CreateInput {
+     uint8_t reserved1[0x110 - 0xa4];
+ };
+ struct CreateOutput {
+-    uint8_t reserved0[kCreateDecoderTypeOffset];
++    uint32_t pictureBuffers, reserved0;
+     uint32_t deviceType;
+-    uint8_t reserved1[0x48 - 0x0c];
++    uint32_t reserved1, widthMbs, heightMbs;
++    uint8_t reserved2[0x30 - 0x18];
++    uint32_t chromaFormat, lumaMinus8, chromaMinus8;
++    uint8_t reserved3[0x48 - 0x3c];
+ };
+ struct DestroyOutput {
+     uint8_t bytes[0x84];
+@@ -83,6 +86,7 @@ static_assert(hasShape<Selector::getDeviceType, uint32_t, uint32_t>);
+ static_assert(hasShape<Selector::setCallback, CallbackInput, uint32_t>);
+ static_assert(offsetof(CreateInput, ringId) == 0xa0);
+ static_assert(offsetof(CreateOutput, deviceType) == kCreateDecoderTypeOffset);
++static_assert(offsetof(CreateOutput, chromaFormat) == 0x30);
+ static_assert(offsetof(DecodeInput, bitstreamOffset) == 0x10);
+ static_assert(offsetof(DecodeInput, recordsOffset) == 0x14);
+ static_assert(offsetof(DecodeOutput, rejected) == 0x88);
+diff --git a/drivers/ElishVenus/ElishD5500Bridge.h b/drivers/ElishVenus/ElishD5500Bridge.h
+new file mode 100644
+index 0000000..5de1473
+--- /dev/null
++++ b/drivers/ElishVenus/ElishD5500Bridge.h
+@@ -0,0 +1,117 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#pragma once
++
++#include "ElishD5500Abi.h"
++#include "ElishVenusSession.h"
++
++namespace elish::venus::d5500 {
++
++inline constexpr char kBootArgument[] = "elish-d5500";
++
++inline bool enabled(bool present, const char *value)
++{
++    return present && value[0] == '1' && value[1] == '\0';
++}
++
++struct Plane {
++    uint64_t offset, stride, widthSamples, rows;
++};
++
++struct Nv12Surface {
++    uint64_t width, height, allocation;
++    uint32_t format, planeCount;
++    Plane planes[2];
++};
++
++inline bool validateNv12(const Nv12Surface &surface, uint64_t descriptorBytes)
++{
++    constexpr uint64_t maxOutputBytes = 16u << 20;
++    constexpr uint32_t videoRange = 0x34323076; // 420v
++    constexpr uint32_t fullRange = 0x34323066; // 420f
++    const auto &y = surface.planes[0];
++    const auto &uv = surface.planes[1];
++    const uint64_t width = surface.width, height = surface.height;
++    if ((surface.format != videoRange && surface.format != fullRange) || surface.planeCount != 2 ||
++        !width || !height || ((width | height) & 1) || !surface.allocation ||
++        surface.allocation > descriptorBytes || descriptorBytes > maxOutputBytes ||
++        y.widthSamples != width || uv.widthSamples != width / 2 ||
++        y.rows < height || uv.rows < height / 2 || y.stride < width || uv.stride < width ||
++        y.rows > surface.allocation / y.stride || uv.rows > surface.allocation / uv.stride) {
++        return false;
++    }
++    const uint64_t yBytes = y.stride * y.rows, uvBytes = uv.stride * uv.rows;
++    return fits(surface.allocation, y.offset, yBytes) &&
++           fits(surface.allocation, uv.offset, uvBytes) && y.offset + yBytes <= uv.offset;
++}
++
++template <typename Buffer, typename Transfer>
++auto withPreparedOutput(Buffer &buffer, Transfer transfer)
++{
++    auto status = buffer.prepare();
++    if (status) return status;
++    status = buffer.bind();
++    if (!status) status = transfer(buffer.data());
++    buffer.unbind();
++    const auto completed = buffer.complete();
++    return status ? status : completed;
++}
++
++// 仅在本次 ETB 已归还、相同时间戳的 OUTPUT2 已复制且其引用释放后确认成功。
++struct FrameTransfer {
++    const Nv12Surface &surface;
++    uint8_t *destination;
++    uint64_t pts;
++    uint32_t emptiedBefore;
++    uint32_t referenceIova{};
++    bool copied{};
++
++    bool receive(const AvcFrame &frame)
++    {
++        if (copied || frame.ptsUs != pts || frame.geometry.width > surface.width ||
++            frame.geometry.height > surface.height) return false;
++        Nv12Layout layout;
++        if (!nv12Layout(frame.geometry, layout)) return false;
++        const auto &g = frame.geometry;
++        const uint64_t yStart = uint64_t(g.top) * layout.stride + g.left;
++        const uint64_t uvStart = layout.uvOffset + uint64_t(g.top / 2) * layout.stride + g.left;
++        if (!fits(frame.bytes, yStart + uint64_t(g.height - 1) * layout.stride, g.width) ||
++            !fits(frame.bytes, uvStart + uint64_t(g.height / 2 - 1) * layout.stride, g.width)) {
++            return false;
++        }
++        for (uint32_t row = 0; row < g.height; ++row) {
++            const auto &plane = surface.planes[0];
++            __builtin_memcpy(destination + plane.offset + row * plane.stride,
++                             frame.nv12 + yStart + row * layout.stride, g.width);
++        }
++        for (uint32_t row = 0; row < g.height / 2; ++row) {
++            const auto &plane = surface.planes[1];
++            __builtin_memcpy(destination + plane.offset + row * plane.stride,
++                             frame.nv12 + uvStart + row * layout.stride, g.width);
++        }
++        referenceIova = frame.referenceIova;
++        copied = true;
++        return true;
++    }
++
++    bool complete(const ElishVenusSession &session) const
++    {
++        return copied && session.stats().emptied != emptiedBefore &&
++               !session.holdsOutputReference(referenceIova);
++    }
++};
++
++template <typename PublishRecord, typename Notify>
++bool completeFrame(ResultRing &ring, uint64_t ringBytes, const Frame &frame, uint32_t status,
++                   PublishRecord publish, Notify notify)
++{
++    const uint32_t index = ring.nextIndex();
++    uint64_t offset;
++    if (!ring.recordOffset(ringBytes, index, offset)) return false;
++    CompletionRecord record;
++    writeCompletion(record, frame, status);
++    if (!publish(offset, record) || !notify(frame, status, index)) return false;
++    ring.advance();
++    return true;
++}
++
++} // namespace elish::venus::d5500
+diff --git a/drivers/ElishVenus/ElishD5500Service.cpp b/drivers/ElishVenus/ElishD5500Service.cpp
+index 8406102..3e82089 100644
+--- a/drivers/ElishVenus/ElishD5500Service.cpp
++++ b/drivers/ElishVenus/ElishD5500Service.cpp
+@@ -54,10 +54,11 @@ bool authorized(task_t owner)
+ IOReturn publishD5500(const Backend &backend)
+ {
+     char value[3]{};
+-    if (!PE_parse_boot_arg_str("elish-d5500", value, sizeof(value)) || value[0] != '1' || value[1]) {
++    if (!enabled(PE_parse_boot_arg_str(kBootArgument, value, sizeof(value)), value)) {
+         return kIOReturnNotReady;
+     }
+-    if (!backend.copySurface || !backend.open || !backend.decode || !backend.close) {
++    if (!backend.copySurface || !backend.open || !backend.validatePicture ||
++        !backend.decode || !backend.close) {
+         return kIOReturnBadArgument;
+     }
+ 
+diff --git a/drivers/ElishVenus/ElishD5500Service.h b/drivers/ElishVenus/ElishD5500Service.h
+index 36430e3..d5a38bb 100644
+--- a/drivers/ElishVenus/ElishD5500Service.h
++++ b/drivers/ElishVenus/ElishD5500Service.h
+@@ -1,7 +1,7 @@
+ // SPDX-License-Identifier: BSD-2-Clause-Patent
+ #pragma once
+ 
+-#include "ElishD5500Abi.h"
++#include "ElishD5500Bridge.h"
+ 
+ #include <IOKit/IOMemoryDescriptor.h>
+ #include <IOKit/IOService.h>
+@@ -20,12 +20,34 @@ struct DecoderConfig {
+     uint32_t width, height, nalLengthBytes;
+ };
+ 
++struct DecoderInfo {
++    uint32_t pictureBuffers, widthMbs, heightMbs;
++};
++
++struct OwnedSurface {
++    task_t owner = nullptr;
++    uint32_t id = 0;
++    OSSharedPtr<OSObject> object;
++};
++
++struct SurfaceProvider {
++    // 在提供者的归属锁内从任务表取得实际 owner、ID 和对象引用。禁止使用全局 ID 查询。
++    IOReturn (*copyOwned)(task_t, uint32_t, OwnedSurface &);
++    // 读取已保留 IOSurface 的实际平面偏移、步长、样本数和行数。
++    IOReturn (*describePlanes)(OSObject &, Plane (&)[2]);
++};
++
++// 内建提供者注册一次，提供者代码须常驻。允许在 Venus 启动入口前后注册。
++IOReturn installSurfaceProvider(const SurfaceProvider &);
++
+ // 这些操作由已就绪的 Venus 会话驱动提供，操作表在内核启动期间始终有效。
+ struct Backend {
+     // 在 IOSurface 的所有权保护下解析 ID，并返回已保留的对象、实际拥有者及 ID。
+     IOReturn (*copySurface)(task_t task, uint32_t id, SurfaceAccess &);
+     // 必须在返回前复制所需的参数数据，失败时自行清理。当前接口只发布 H.264。
+-    IOReturn (*open)(const DecoderConfig &, const uint8_t *parameters, size_t length, void **session);
++    IOReturn (*open)(const DecoderConfig &, const uint8_t *parameters, size_t length,
++                     DecoderInfo &, void **session);
++    IOReturn (*validatePicture)(void *session, const SurfaceAccess &);
+     // 先校验 NV12 平面并复制输入到驱动自有 DMA，再等待固件归还引用和输出图像写入。
+     // 返回时，固件和驱动都不得继续访问 bitstream 或 picture。
+     IOReturn (*decode)(void *session, const uint8_t *bitstream, size_t length, uint32_t sequence,
+diff --git a/drivers/ElishVenus/ElishD5500UserClient.cpp b/drivers/ElishVenus/ElishD5500UserClient.cpp
+index e133b29..df7b6ed 100644
+--- a/drivers/ElishVenus/ElishD5500UserClient.cpp
++++ b/drivers/ElishVenus/ElishD5500UserClient.cpp
+@@ -87,7 +87,8 @@ IOReturn AppleD5500UserClient::createDecoder(const CreateInput &input, void *out
+         }
+     }
+     void *session = nullptr;
+-    if (status == kIOReturnSuccess) status = backend_->open(config, parameters, extraBytes, &session);
++    DecoderInfo info{};
++    if (status == kIOReturnSuccess) status = backend_->open(config, parameters, extraBytes, info, &session);
+     if (parameters) IOFreeData(parameters, extraBytes);
+     if (status != kIOReturnSuccess || !session) {
+         mapping.reset();
+@@ -98,7 +99,13 @@ IOReturn AppleD5500UserClient::createDecoder(const CreateInput &input, void *out
+     session_ = session;
+     surfaces_.ring = surface;
+     ringMap_ = mapping;
+-    writeDeviceType(Selector::createDecoder, output, sizeof(CreateOutput));
++    CreateOutput response{};
++    response.pictureBuffers = info.pictureBuffers;
++    response.deviceType = kDeviceType;
++    response.widthMbs = info.widthMbs;
++    response.heightMbs = info.heightMbs;
++    response.chromaFormat = 1;
++    memcpy(output, &response, sizeof(response));
+     return kIOReturnSuccess;
+ }
+ 
+@@ -124,6 +131,8 @@ IOReturn AppleD5500UserClient::mapPicture(const MapInput &input)
+     const IOReturn status = copySurface(input.surfaceId, picture);
+     if (status != kIOReturnSuccess) return status;
+     if (picture.memory.get() == surfaces_.ring.memory.get()) return kIOReturnNotPermitted;
++    const IOReturn valid = backend_->validatePicture(session_, picture);
++    if (valid != kIOReturnSuccess) return valid;
+     surfaces_.pictures[input.slot] = picture;
+     return kIOReturnSuccess;
+ }
+@@ -228,23 +237,20 @@ IOReturn AppleD5500UserClient::decode(const Frame &frame)
+ 
+ bool AppleD5500UserClient::sendCompletion(const Frame &frame, uint32_t status)
+ {
+-    const uint32_t index = records_.nextIndex();
+-    uint64_t offset;
+-    if (!records_.recordOffset(ringMap_->getLength(), index, offset)) return false;
+-    CompletionRecord record;
+-    writeCompletion(record, frame, status);
+     auto *ring = reinterpret_cast<uint8_t *>(ringMap_->getVirtualAddress());
+-    memcpy(ring + offset, &record, sizeof(record));
+-    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+-    if (surfaces_.ring.memory->performOperation(kIOMemoryIncoherentIOFlush, offset, sizeof(record)) !=
+-        kIOReturnSuccess) return false;
+-
+-    io_user_reference_t arguments[3];
+-    writeCompletionArguments(arguments, frame, status, index);
+-    if (sendAsyncResult64WithOptions(callback_, kIOReturnSuccess, arguments, 3,
+-                                    kIOUserNotifyOptionCanDrop) != kIOReturnSuccess) return false;
+-    records_.advance();
+-    return true;
++    return completeFrame(records_, ringMap_->getLength(), frame, status,
++        [&](uint64_t offset, const CompletionRecord &record) {
++            memcpy(ring + offset, &record, sizeof(record));
++            __atomic_thread_fence(__ATOMIC_SEQ_CST);
++            return surfaces_.ring.memory->performOperation(kIOMemoryIncoherentIOStore,
++                offset, sizeof(record)) == kIOReturnSuccess;
++        },
++        [&](const Frame &completed, uint32_t result, uint32_t index) {
++            io_user_reference_t arguments[3];
++            writeCompletionArguments(arguments, completed, result, index);
++            return sendAsyncResult64WithOptions(callback_, kIOReturnSuccess, arguments, 3,
++                kIOUserNotifyOptionCanDrop) == kIOReturnSuccess;
++        });
+ }
+ 
+ void AppleD5500UserClient::run(thread_call_param_t context, thread_call_param_t)
+diff --git a/drivers/ElishVenus/ElishVenusPlatform.cpp b/drivers/ElishVenus/ElishVenusPlatform.cpp
+index ab6a844..15be779 100644
+--- a/drivers/ElishVenus/ElishVenusPlatform.cpp
++++ b/drivers/ElishVenus/ElishVenusPlatform.cpp
+@@ -3,6 +3,8 @@
+ #include "ElishVenusPower.h"
+ #include "ElishVenusProto.h"
+ #include "ElishVenusSession.h"
++#include "ElishD5500Service.h"
++#include "D5500Stream.h"
+ #include "QcomRpmh.h"
+ #include "QcomScm.h"
+ 
+@@ -26,6 +28,10 @@ extern "C" int sheng_fw_open(const char *, void **, uint64_t *);
+ extern "C" int sheng_fw_read(void *, uint64_t, void *, size_t);
+ extern "C" void sheng_fw_close(void *);
+ extern "C" void elish_venus_probe_start();
++extern "C" IOMemoryDescriptor *native_legacy_surface_descriptor(OSObject *);
++extern "C" uint64_t native_legacy_surface_width(OSObject *), native_legacy_surface_height(OSObject *);
++extern "C" uint64_t native_legacy_surface_allocation(OSObject *);
++extern "C" uint32_t native_legacy_surface_format(OSObject *), native_legacy_surface_planes(OSObject *);
+ 
+ namespace elish::venus {
+ 
+@@ -51,6 +57,13 @@ constexpr uint32_t kDecodeIrqBudget = 4096;
+ constexpr unsigned kFixtureFrames = 24;
+ constexpr uint64_t kDecodeCycleUs = 8000000;
+ constexpr size_t kFixturePlanarBytes = 320 * 180 * 3 / 2;
++constexpr uint64_t kFrameUs = 3000000;
++constexpr size_t kParameterBytes = 64u << 10;
++// 由诊断入口和常驻后端共用，隔离中的硬件保持独占。
++uint32_t hardwareClaimed;
++uint32_t platformReady;
++uint32_t providerState;
++d5500::SurfaceProvider surfaceProvider;
+ 
+ struct FixtureHeader {
+     char magic[8];
+@@ -452,7 +465,7 @@ const char *runProbe(Probe &probe)
+     const char *version = probe.hfi.firmwareVersion;
+     if (!strncmp(version, "14:", 3)) version += 3;
+     if (strcmp(version, kStockVersion)) return "HFI stock version mismatch";
+-    return probe.avc.bytes && !runDecode(probe) ? "HFI decode session" : nullptr;
++    return nullptr;
+ }
+ 
+ enum class Stop { restored, powerUnverified, quarantined };
+@@ -474,12 +487,49 @@ Stop stop(Probe &probe)
+     return probe.power.disable() ? Stop::restored : Stop::powerUnverified;
+ }
+ 
+-void worker(void *mode, wait_result_t)
++bool loadFirmware(Probe &probe)
++{
++    if (!probe.firmware.readAndVerify() || !probe.metadata.allocate(kMetadataBytes, 32) ||
++        !probe.firmware.copyMetadata(probe.metadata.bytes, kMetadataBytes)) {
++        probe.metadata.release();
++        probe.firmware.release();
++        return false;
++    }
++    clean(probe.metadata.bytes, kMetadataBytes);
++    return true;
++}
++
++void releaseClaim()
++{
++    __atomic_store_n(&hardwareClaimed, 0, __ATOMIC_RELEASE);
++}
++
++bool claimHardware()
++{
++    return !__atomic_exchange_n(&hardwareClaimed, 1, __ATOMIC_ACQ_REL);
++}
++
++bool releaseProbe(Probe &probe, Stop teardown)
++{
++    probe.firmware.release();
++    releaseFixtures(probe);
++    if (teardown == Stop::quarantined) {
++        log("quarantined: teardown ownership or hardware quiescence unverified");
++        return false;
++    }
++    probe.carveout.unmap();
++    probe.metadata.release();
++    probe.power.release();
++    if (teardown == Stop::powerUnverified) log("teardown incomplete: power restoration unverified");
++    return true;
++}
++
++bool runDiagnostic(void *mode)
+ {
+     auto *storage = IOMallocData(sizeof(Probe));
+     if (!storage) {
+         log("allocation failed");
+-        return;
++        return true;
+     }
+     auto *probe = new (storage) Probe{};
+     const bool decode = mode != nullptr;
+@@ -488,7 +538,7 @@ void worker(void *mode, wait_result_t)
+     if (!checkReservation()) {
+         log("refused before hardware access: carveout ownership");
+         IOFreeData(probe, sizeof(Probe));
+-        return;
++        return true;
+     }
+     if (decode) {
+         probe->planar = static_cast<uint8_t *>(IOMallocData(kFixturePlanarBytes));
+@@ -497,59 +547,327 @@ void worker(void *mode, wait_result_t)
+             log("refused before hardware access: decode fixture");
+             releaseFixtures(*probe);
+             IOFreeData(probe, sizeof(Probe));
+-            return;
++            return true;
+         }
+     }
+-    if (!probe->firmware.readAndVerify() || !probe->metadata.allocate(kMetadataBytes, 32) ||
+-        !probe->firmware.copyMetadata(probe->metadata.bytes, kMetadataBytes)) {
++    if (!loadFirmware(*probe)) {
+         log("refused before hardware access: stock firmware or PAS metadata");
+-        probe->metadata.release();
+-        probe->firmware.release();
+         releaseFixtures(*probe);
+         IOFreeData(probe, sizeof(Probe));
+-        return;
++        return true;
+     }
+-    clean(probe->metadata.bytes, kMetadataBytes);
+     const char *error = "APPS SMMU";
+     const bool routed = probe->dma.install(decode);
+     t970_rpmh_lock();
+     if (routed) error = runProbe(*probe);
++    if (!error && decode && !runDecode(*probe)) error = "HFI decode session";
+     if (error) log("failed stage=%s", error);
+     const Stop teardown = stop(*probe);
+     t970_rpmh_unlock();
+-    probe->firmware.release();
+-    releaseFixtures(*probe);
+-    if (teardown == Stop::quarantined) {
+-        log("quarantined: teardown ownership or hardware quiescence unverified");
+-        return;
++    if (!releaseProbe(*probe, teardown)) return false;
++    if (teardown == Stop::restored) {
++        if (error) log("probe ended with rollback");
++        else if (hevc) log("V2HEVC three AVC/HEVC cycles passed, resources restored");
++        else if (decode) log("V2AVC three sessions passed, resources restored");
++        else log("Stage A SYS_INIT and version passed, resources restored");
+     }
+-    probe->carveout.unmap();
+-    probe->metadata.release();
+-    probe->power.release();
+-    if (teardown == Stop::powerUnverified) log("teardown incomplete: power restoration unverified");
+-    else if (error) log("probe ended with rollback");
+-    else if (hevc) log("V2HEVC three AVC/HEVC cycles passed, resources restored");
+-    else if (decode) log("V2AVC three sessions passed, resources restored");
+-    else log("Stage A SYS_INIT and version passed, resources restored");
+     IOFreeData(probe, sizeof(Probe));
++    return teardown == Stop::restored;
++}
++
++void worker(void *mode, wait_result_t)
++{
++    if (runDiagnostic(mode)) releaseClaim();
++}
++
++struct Resident {
++    Probe probe;
++    d5500::FrameTransfer *transfer{};
++    uint8_t *framed{};
++    uint32_t nalLengthBytes{};
++    uint32_t width{}, height{};
++    uint64_t nextPts{};
++    size_t parameterBytes{};
++    uint8_t parameters[kParameterBytes];
++};
++
++bool receivePicture(void *context, const AvcFrame &frame)
++{
++    auto &resident = *static_cast<Resident *>(context);
++    return resident.transfer && resident.transfer->receive(frame);
++}
++
++Result sendResident(void *context, const uint32_t *data, uint32_t words)
++{
++    return sendSession(&static_cast<Resident *>(context)->probe, data, words);
++}
++
++void waitAbort(Probe &probe, Result reason)
++{
++    probe.session.cancel(reason, nowUs());
++    while (probe.session.state() == AvcState::aborting) {
++        pumpSession(probe);
++        if (probe.session.state() == AvcState::aborting) IOSleep(1);
++    }
++}
++
++void closeResident(void *session)
++{
++    auto &resident = *static_cast<Resident *>(session);
++    auto &probe = resident.probe;
++    const uint64_t deadline = nowUs() + kDecodeCycleUs;
++    if (probe.session.state() != AvcState::closed &&
++        (probe.session.close(nowUs()) != Result::ok || !waitSession(probe, AvcState::closed, deadline))) {
++        waitAbort(probe, Result::timeout);
++    }
++    t970_rpmh_lock();
++    const Stop teardown = stop(probe);
++    t970_rpmh_unlock();
++    IOFreeData(resident.framed, d5500::kMaxBitstreamBytes);
++    resident.framed = nullptr;
++    if (!releaseProbe(probe, teardown)) return;
++    IOFreeData(&resident, sizeof(Resident));
++    if (teardown == Stop::restored) releaseClaim();
++}
++
++IOReturn openResident(const d5500::DecoderConfig &config, const uint8_t *parameters, size_t length,
++                      d5500::DecoderInfo &decoderInfo, void **session)
++{
++    using namespace d5500;
++    if (!session) return kIOReturnBadArgument;
++    *session = nullptr;
++    if (!config.width || !config.height || config.width > 1920 || config.height > 1088 ||
++        ((config.width | config.height) & 1) || config.nalLengthBytes == 3 || config.nalLengthBytes > 4 ||
++        (length && !parameters) || length > kParameterBytes) return kIOReturnBadArgument;
++    if (!claimHardware()) return kIOReturnBusy;
++    auto *storage = IOMallocData(sizeof(Resident));
++    if (!storage) {
++        releaseClaim();
++        return kIOReturnNoMemory;
++    }
++    auto *resident = new (storage) Resident{};
++    stream::StreamInfo streamInfo{};
++    uint32_t widthMbs = (config.width + 15) / 16, heightMbs = (config.height + 15) / 16;
++    uint32_t references = 4;
++    if (length) {
++        if (stream::detectCodec(parameters, length, config.nalLengthBytes) != stream::kVdecH264) {
++            IOFreeData(resident, sizeof(Resident));
++            releaseClaim();
++            return kIOReturnUnsupported;
++        }
++        const unsigned units = stream::parseExtradata(stream::kVdecH264, parameters, length,
++            config.nalLengthBytes, resident->parameters, sizeof(resident->parameters),
++            &resident->parameterBytes, &streamInfo);
++        if (units < 2 || !streamInfo.valid || !streamInfo.frameMbsOnly || streamInfo.chromaFormat != 1 ||
++            streamInfo.lumaMinus8 || streamInfo.chromaMinus8 || streamInfo.numRefFrames > 16) {
++            IOFreeData(resident, sizeof(Resident));
++            releaseClaim();
++            return kIOReturnUnsupported;
++        }
++        widthMbs = streamInfo.widthMbs;
++        heightMbs = streamInfo.heightMbs;
++        references = streamInfo.numRefFrames;
++    }
++    resident->width = config.width;
++    resident->height = config.height;
++    resident->nalLengthBytes = config.nalLengthBytes;
++    const AvcGeometry geometry{widthMbs * 16, heightMbs * 16, config.width, config.height};
++    Nv12Layout layout;
++    if (!nv12Layout(geometry, layout) || !checkReservation()) {
++        IOFreeData(resident, sizeof(Resident));
++        releaseClaim();
++        return kIOReturnUnsupported;
++    }
++    resident->framed = static_cast<uint8_t *>(IOMallocData(kMaxBitstreamBytes));
++    if (!resident->framed) {
++        IOFreeData(resident, sizeof(Resident));
++        releaseClaim();
++        return kIOReturnNoMemory;
++    }
++    auto &probe = resident->probe;
++    probe.irqLimit = UINT32_MAX;
++    if (!loadFirmware(probe)) {
++        IOFreeData(resident->framed, kMaxBitstreamBytes);
++        IOFreeData(resident, sizeof(Resident));
++        releaseClaim();
++        return kIOReturnNotReady;
++    }
++    const bool routed = probe.dma.install(true);
++    t970_rpmh_lock();
++    const char *error = routed ? runProbe(probe) : "resident APPS SMMU";
++    t970_rpmh_unlock();
++    const AvcArena arena{probe.dma.session.bytes, kAvcArenaIova, kAvcArenaBytes};
++    const AvcIo io{resident, sendResident, receivePicture};
++    const uint64_t start = nowUs();
++    if (error || probe.session.open(arena, io, geometry, start, Codec::avc, true) != Result::ok ||
++        !waitSession(probe, AvcState::running, start + kDecodeCycleUs)) {
++        log("resident open failed stage=%s", error ? error : "HFI session");
++        closeResident(resident);
++        return kIOReturnNotReady;
++    }
++    const uint32_t buffers = (references < 2 ? 2 : references) + 2;
++    decoderInfo = {buffers > 16 ? 16 : buffers, widthMbs, heightMbs};
++    *session = resident;
++    return kIOReturnSuccess;
++}
++
++IOReturn copyOwnedSurface(task_t task, uint32_t id, d5500::SurfaceAccess &surface)
++{
++    if (!task || !id) return kIOReturnBadArgument;
++    if (__atomic_load_n(&providerState, __ATOMIC_ACQUIRE) != 2) return kIOReturnNotReady;
++    d5500::OwnedSurface owned;
++    const auto result = surfaceProvider.copyOwned(task, id, owned);
++    if (result != kIOReturnSuccess) return result;
++    if (!d5500::acceptsSurface(task, owned.owner, id, owned.id)) return kIOReturnNotPermitted;
++    if (!owned.object || !owned.object->metaCast("IOSurface")) return kIOReturnBadArgument;
++    surface.owner = owned.owner;
++    surface.id = owned.id;
++    surface.object = owned.object;
++    return kIOReturnSuccess;
++}
++
++IOReturn describePicture(const Resident &resident, const d5500::SurfaceAccess &picture,
++                         d5500::Nv12Surface &layout)
++{
++    auto *object = picture.object.get();
++    if (!object || !picture.memory) return kIOReturnBadArgument;
++    layout = {native_legacy_surface_width(object), native_legacy_surface_height(object),
++        native_legacy_surface_allocation(object),
++        native_legacy_surface_format(object), native_legacy_surface_planes(object), {}};
++    if (layout.planeCount != 2 || layout.width < resident.width || layout.height < resident.height)
++        return kIOReturnBadArgument;
++    const auto status = surfaceProvider.describePlanes(*object, layout.planes);
++    if (status != kIOReturnSuccess) return status;
++    return d5500::validateNv12(layout, picture.memory->getLength()) ? kIOReturnSuccess : kIOReturnBadArgument;
++}
++
++IOReturn validatePicture(void *session, const d5500::SurfaceAccess &picture)
++{
++    d5500::Nv12Surface layout;
++    return describePicture(*static_cast<Resident *>(session), picture, layout);
++}
++
++struct PictureMemory {
++    IOMemoryDescriptor &memory;
++    uint64_t bytes;
++    OSSharedPtr<IOMemoryMap> mapping;
++
++    IOReturn prepare() { return memory.prepare(kIODirectionIn); }
++
++    IOReturn bind()
++    {
++        mapping = OSSharedPtr<IOMemoryMap>(memory.map(kIOMapAnywhere), OSNoRetain);
++        if (!mapping || !mapping->getVirtualAddress() || mapping->getLength() < bytes)
++            return kIOReturnNoResources;
++        return kIOReturnSuccess;
++    }
++
++    uint8_t *data() const { return reinterpret_cast<uint8_t *>(mapping->getVirtualAddress()); }
++    void unbind() { mapping.reset(); }
++    IOReturn complete() { return memory.complete(kIODirectionIn); }
++};
++
++IOReturn decodeResident(void *session, const uint8_t *bitstream, size_t length, uint32_t,
++                        const d5500::SurfaceAccess &picture)
++{
++    using namespace d5500;
++    auto &resident = *static_cast<Resident *>(session);
++    auto &probe = resident.probe;
++    if (probe.session.state() != AvcState::running || probe.session.failure() != Result::ok)
++        return kIOReturnNotReady;
++    if (!bitstream || !length || length > kMaxBitstreamBytes || resident.nextPts == UINT64_MAX)
++        return kIOReturnBadArgument;
++
++    Nv12Surface layout;
++    auto status = describePicture(resident, picture, layout);
++    if (status != kIOReturnSuccess) return status;
++    const size_t framed = stream::frameH264AccessUnit(bitstream, length, resident.nalLengthBytes,
++        resident.parameters, resident.parameterBytes, resident.framed, kMaxBitstreamBytes);
++    if (!framed) return kIOReturnBadArgument;
++
++    PictureMemory binding{*picture.memory, layout.allocation, {}};
++    return withPreparedOutput(binding, [&](uint8_t *output) -> IOReturn {
++        FrameTransfer transfer{layout, output, ++resident.nextPts, probe.session.stats().emptied};
++        resident.transfer = &transfer;
++        const uint64_t start = nowUs();
++        auto result = probe.session.submit(resident.framed, uint32_t(framed), transfer.pts, start);
++        if (result == Result::ok) {
++            resident.parameterBytes = 0;
++            while (!transfer.complete(probe.session) && probe.session.failure() == Result::ok &&
++                   nowUs() - start < kFrameUs) {
++                pumpSession(probe);
++                if (!transfer.complete(probe.session) && probe.session.failure() == Result::ok) IOSleep(1);
++            }
++            result = probe.session.failure();
++            if (result == Result::ok && !transfer.complete(probe.session)) result = Result::timeout;
++        }
++        resident.transfer = nullptr;
++        if (result != Result::ok) {
++            if (probe.session.state() == AvcState::aborting || result == Result::timeout)
++                waitAbort(probe, result);
++            return result == Result::timeout ? kIOReturnTimeout : kIOReturnIOError;
++        }
++        __atomic_thread_fence(__ATOMIC_SEQ_CST);
++        return binding.memory.performOperation(kIOMemoryIncoherentIOStore, 0, layout.allocation);
++    });
++}
++
++void publishResident()
++{
++    if (!__atomic_load_n(&platformReady, __ATOMIC_ACQUIRE) ||
++        __atomic_load_n(&providerState, __ATOMIC_ACQUIRE) != 2) return;
++    static const d5500::Backend backend{
++        copyOwnedSurface, openResident, validatePicture, decodeResident, closeResident,
++    };
++    const auto status = d5500::publishD5500(backend);
++    if (status != kIOReturnSuccess && status != kIOReturnExclusiveAccess && status != kIOReturnNotReady)
++        log("resident publication failed rc=%#x", status);
+ }
+ 
+ } // namespace
++
++namespace d5500 {
++
++IOReturn installSurfaceProvider(const SurfaceProvider &provider)
++{
++    if (!provider.copyOwned || !provider.describePlanes) return kIOReturnBadArgument;
++    uint32_t expected = 0;
++    if (!__atomic_compare_exchange_n(&providerState, &expected, 1, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
++        return kIOReturnExclusiveAccess;
++    surfaceProvider = provider;
++    __atomic_store_n(&providerState, 2, __ATOMIC_RELEASE);
++    publishResident();
++    return kIOReturnSuccess;
++}
++
++} // namespace d5500
+ } // namespace elish::venus
+ 
+ extern "C" void elish_venus_probe_start()
+ {
++    using namespace elish::venus;
++    char service[3]{};
++    const bool enable = d5500::enabled(PE_parse_boot_arg_str(d5500::kBootArgument, service, sizeof(service)), service);
+     char value[3] = {};
+-    if (!PE_parse_boot_arg_str("elish-venus-probe", value, sizeof(value)) ||
+-        value[0] < '1' || value[0] > '3' || value[1]) return;
++    const bool diagnostic = PE_parse_boot_arg_str("elish-venus-probe", value, sizeof(value)) &&
++        value[0] >= '1' && value[0] <= '3' && !value[1];
++    if (!enable && !diagnostic) return;
+     static uint32_t scheduled;
+     static uint8_t decodeModes[] = {2, 3};
+     if (__atomic_exchange_n(&scheduled, 1, __ATOMIC_ACQ_REL)) return;
+-    thread_t thread = nullptr;
+-    void *mode = value[0] == '1' ? nullptr : &decodeModes[value[0] - '2'];
+-    if (kernel_thread_start(elish::venus::worker, mode, &thread) == KERN_SUCCESS) {
+-        thread_deallocate(thread);
+-    } else {
+-        elish::venus::log("worker creation failed");
++    if (diagnostic && claimHardware()) {
++        thread_t thread = nullptr;
++        void *mode = value[0] == '1' ? nullptr : &decodeModes[value[0] - '2'];
++        if (kernel_thread_start(worker, mode, &thread) == KERN_SUCCESS) {
++            thread_deallocate(thread);
++        } else {
++            releaseClaim();
++            log("worker creation failed");
++        }
++    }
++    if (enable) {
++        __atomic_store_n(&platformReady, 1, __ATOMIC_RELEASE);
++        publishResident();
++        if (__atomic_load_n(&providerState, __ATOMIC_ACQUIRE) != 2) log("resident awaiting IOSurface provider");
+     }
+ }
+diff --git a/drivers/ElishVenus/ElishVenusSession.cpp b/drivers/ElishVenus/ElishVenusSession.cpp
+index 3efee8f..f07f1ec 100644
+--- a/drivers/ElishVenus/ElishVenusSession.cpp
++++ b/drivers/ElishVenus/ElishVenusSession.cpp
+@@ -20,7 +20,7 @@ enum : uint32_t {
+     kRequirements = 0x202001, kCores = 0x202002, kMultiStream = 0x1003001,
+     kBitDepth = 0x1003007, kPicStruct = 0x1003009, kColour = 0x100300a,
+     kDpbCounts = 0x120300e, kEntropy = 0x1204004, kCrop = 0x0700000e,
+-    kOutputOrder = 0x1203005, kDisplayOrder = 0x1000001,
++    kOutputOrder = 0x1203005, kDisplayOrder = 0x1000001, kDecodeOrder = 0x1000002,
+     kInput = 1, kDpb = 2, kOutput2 = 3, kPersist = 4, kPersist1 = 5,
+     kBin = 6, kComv = 7, kLine = 8, kRecon = 9,
+     kDpbExtra = 10, kOutputExtra = 11, kInputExtra = 12,
+@@ -132,7 +132,8 @@ Result ElishVenusSession::transition(AvcState state, uint32_t type, uint64_t now
+     return Result::ok;
+ }
+ 
+-Result ElishVenusSession::open(AvcArena arena, AvcIo io, AvcGeometry geometry, uint64_t nowUs, Codec codec)
++Result ElishVenusSession::open(AvcArena arena, AvcIo io, AvcGeometry geometry, uint64_t nowUs,
++                               Codec codec, bool decodeOrder)
+ {
+     if (state_ != AvcState::closed) return Result::busy;
+     Nv12Layout layout;
+@@ -152,6 +153,7 @@ Result ElishVenusSession::open(AvcArena arena, AvcIo io, AvcGeometry geometry, u
+     retiredCount_ = stableSlots_ = stableCursor_ = minimumOutput_ = 0;
+     closing_ = haveDisplayPts_ = false;
+     codec_ = codec;
++    decodeOrder_ = decodeOrder;
+     failure_ = Result::ok;
+     ++token_;
+     const uint32_t packet[] = {20, kInit, token_, 2, uint32_t(codec_)};
+@@ -218,9 +220,11 @@ bool ElishVenusSession::configure()
+         if (property(prop[0], prop + 2, prop[1]) != Result::ok) return false;
+     if (codec_ == Codec::hevc) {
+         const uint32_t main[] = {1, 0}; // HFI Main profile, level signaled by the stream.
+-        const uint32_t order[] = {kDisplayOrder};
+-        if (property(kProfileLevel, main, 2) != Result::ok ||
+-            property(kOutputOrder, order, 1) != Result::ok) return false;
++        if (property(kProfileLevel, main, 2) != Result::ok) return false;
++    }
++    if (codec_ == Codec::hevc || decodeOrder_) {
++        const uint32_t order[] = {decodeOrder_ ? kDecodeOrder : kDisplayOrder};
++        if (property(kOutputOrder, order, 1) != Result::ok) return false;
+     }
+     return queryRequirements() == Result::ok;
+ }
+@@ -675,8 +679,9 @@ Result ElishVenusSession::fillDone(const Packet &packet, uint64_t nowUs)
+                     (p[16] && p[16] != geometry_.codedHeight && p[16] != geometry_.height))
+                     break;
+                 const AvcFrame frame{geometry_, arena_.bytes + slot.data.offset, p[13],
+-                                     (uint64_t(p[6]) << 32) | p[7]};
+-                if (codec_ == Codec::hevc && haveDisplayPts_ && frame.ptsUs < displayPts_) break;
++                                     (uint64_t(p[6]) << 32) | p[7],
++                                     slot.owner == Owner::reference ? p[23] : 0};
++                if (codec_ == Codec::hevc && !decodeOrder_ && haveDisplayPts_ && frame.ptsUs < displayPts_) break;
+                 if (!io_.frame(io_.context, frame)) break;
+                 displayPts_ = frame.ptsUs;
+                 haveDisplayPts_ = true;
+@@ -699,6 +704,20 @@ Result ElishVenusSession::fillDone(const Packet &packet, uint64_t nowUs)
+     return cancel(Result::badPacket, nowUs);
+ }
+ 
++bool ElishVenusSession::holdsOutputReference(uint32_t iova) const
++{
++    if (!iova || state_ == AvcState::closed) return false;
++    for (unsigned i = first_[kOutput2]; i < first_[kOutput2] + counts_[kOutput2]; ++i) {
++        const auto &slot = slots_[i];
++        if (slot.owner == Owner::reference && address(slot.data) == iova) return true;
++    }
++    for (unsigned i = 0; i < retiredCount_; ++i) {
++        const auto &slot = retired_[i].slot;
++        if (slot.owner == Owner::reference && address(slot.data) == iova) return true;
++    }
++    return false;
++}
++
+ Result ElishVenusSession::consume(const Packet &packet, uint64_t nowUs)
+ {
+     const auto *p = packet.words;
+diff --git a/drivers/ElishVenus/ElishVenusSession.h b/drivers/ElishVenus/ElishVenusSession.h
+index 3c4e196..b7ab42f 100644
+--- a/drivers/ElishVenus/ElishVenusSession.h
++++ b/drivers/ElishVenus/ElishVenusSession.h
+@@ -36,6 +36,7 @@ struct AvcFrame {
+     const uint8_t *nv12;
+     uint32_t bytes;
+     uint64_t ptsUs;
++    uint32_t referenceIova{};
+ };
+ 
+ struct AvcIo {
+@@ -59,7 +60,8 @@ enum class AvcState {
+ // All calls are serialized by the owner of the HFI command and message queues.
+ class ElishVenusSession {
+ public:
+-    Result open(AvcArena, AvcIo, AvcGeometry, uint64_t nowUs, Codec = Codec::avc);
++    Result open(AvcArena, AvcIo, AvcGeometry, uint64_t nowUs, Codec = Codec::avc,
++                bool decodeOrder = false);
+     Result submit(const uint8_t *, uint32_t bytes, uint64_t ptsUs, uint64_t nowUs);
+     Result drain(uint64_t nowUs);
+     Result flush(uint64_t nowUs);
+@@ -76,6 +78,7 @@ public:
+     uint32_t token() const { return token_; }
+     uint32_t arenaUsed() const { return cursor_; }
+     const AvcStats &stats() const { return stats_; }
++    bool holdsOutputReference(uint32_t iova) const;
+ 
+ private:
+     struct Span {
+@@ -134,7 +137,7 @@ private:
+     uint64_t phaseStart_{}, displayPts_{};
+     Codec codec_{Codec::avc};
+     AvcState resumeState_{AvcState::running};
+-    bool closing_{}, haveDisplayPts_{};
++    bool closing_{}, haveDisplayPts_{}, decodeOrder_{};
+ };
+ 
+ } // namespace elish::venus
+diff --git a/release-recipe.toml b/release-recipe.toml
+index bd30c96..ed06f2c 100644
+--- a/release-recipe.toml
++++ b/release-recipe.toml
+@@ -556,7 +556,7 @@ build-adreno = { path = "scripts/build-adreno650.py", sha256 = "48999bec2e41e479
+ build-wifi-probe = { path = "scripts/build-elish-wifi-probe.py", sha256 = "5e3c9b4eec21db7dedfcd2789e579b86536bf13e449c0d17a8389921319ebbaa" }
+ build-wifi = { path = "scripts/build-t970-wifi.py", sha256 = "fd48b83aef6e9d5b763a002507c5156a20ed7403968e3366c3dcbe79cfbe50ff" }
+ build-audio = { path = "scripts/build-elish-audio.py", sha256 = "0ed3b89be1e87b59be3891939cbf43b0e3c65bf5d6ed7edfee6d73ba446391d4" }
+-build-venus = { path = "scripts/build-elish-venus.py", sha256 = "755831f5b8387e2dea729ef362ee5b3389cce8be9a6e4312224b16396a1c5bb8" }
++build-venus = { path = "scripts/build-elish-venus.py", sha256 = "e0df77a57dbde6cb5d4704fdb9c6df2b864c3a22fb2636a05abcb0831258dd10" }
+ build-bt = { path = "scripts/build-elish-bluetooth.py", sha256 = "a5e4ac869414672fe171e92a710cabe984d93b8c02899bd9b887b72f006855f7" }
+ build-hal = { path = "scripts/build-t970-audio-hal.py", sha256 = "485bfebb3852cdf437f28a45ca62870ddaf34f008986e751b68b43fbf312905c" }
+ audio-pack = { path = "scripts/t970-audio-pack.py", sha256 = "0e357ebf7acca9385cf2a0789a2cbfe9835c9f77a9e42b2ba73eca2e13019d3d" }
+diff --git a/tests/elish-venus-avc-session.cpp b/tests/elish-venus-avc-session.cpp
+index 4956198..c7f2fb6 100644
+--- a/tests/elish-venus-avc-session.cpp
++++ b/tests/elish-venus-avc-session.cpp
+@@ -1,10 +1,14 @@
+ // SPDX-License-Identifier: BSD-2-Clause-Patent
+ #include "ElishVenusSession.h"
++#include "ElishD5500Bridge.h"
++#include "D5500Stream.h"
+ 
+ #include <algorithm>
+ #include <array>
+ #include <cassert>
++#include <cerrno>
+ #include <cstdio>
++#include <cstdlib>
+ #include <cstring>
+ #include <deque>
+ #include <fstream>
+@@ -12,6 +16,9 @@
+ #include <initializer_list>
+ #include <iterator>
+ #include <span>
++#include <sys/eventfd.h>
++#include <sys/mman.h>
++#include <unistd.h>
+ #include <vector>
+ 
+ using namespace elish::venus;
+@@ -39,6 +46,7 @@ struct Script {
+     std::vector<uint64_t> pts;
+     AvcGeometry geometry{kGeometry};
+     uint64_t clock = 100;
++    d5500::FrameTransfer *transfer{};
+ 
+     static Result send(void *context, const uint32_t *p, uint32_t count)
+     {
+@@ -51,6 +59,7 @@ struct Script {
+     static bool frame(void *context, const AvcFrame &image)
+     {
+         auto &self = *static_cast<Script *>(context);
++        if (self.transfer) return self.transfer->receive(image);
+         const auto &expected = self.geometry;
+         assert(image.geometry.width == expected.width && image.geometry.height == expected.height &&
+                image.geometry.codedWidth == expected.codedWidth && image.geometry.codedHeight == expected.codedHeight);
+@@ -63,10 +72,10 @@ struct Script {
+         return true;
+     }
+ 
+-    Result open(Codec codec = Codec::avc)
++    Result open(Codec codec = Codec::avc, bool decodeOrder = false)
+     {
+         return session.open({arena.data(), kAvcArenaIova, uint32_t(arena.size())},
+-                            {this, send, frame}, geometry, clock, codec);
++                            {this, send, frame}, geometry, clock, codec, decodeOrder);
+     }
+ 
+     Words take(uint32_t type)
+@@ -94,9 +103,9 @@ struct Script {
+         assert(reply(type, body) == Result::ok);
+     }
+ 
+-    void init(Codec codec = Codec::avc)
++    void init(Codec codec = Codec::avc, bool decodeOrder = false)
+     {
+-        assert(open(codec) == Result::ok);
++        assert(open(codec, decodeOrder) == Result::ok);
+         assert((take(0x10007) == Words{20, 0x10007, session.token(), 2, uint32_t(codec)}));
+         ok(0x20006, {0, 0});
+         constexpr std::array ids{0x1001u, 0x100bu, 0x1015u, 0x1017u, 0x202002u, 0x1003u,
+@@ -112,7 +121,10 @@ struct Script {
+         }
+         if (codec == Codec::hevc) {
+             assert((take(0x11001) == Words{28, 0x11001, session.token(), 1, 0x1005, 1, 0}));
+-            assert((take(0x11001) == Words{24, 0x11001, session.token(), 1, 0x1203005, 0x1000001}));
++        }
++        if (codec == Codec::hevc || decodeOrder) {
++            assert((take(0x11001) == Words{24, 0x11001, session.token(), 1, 0x1203005,
++                                         decodeOrder ? 0x1000002u : 0x1000001u}));
+         }
+         assert((take(0x211009) == Words{20, 0x211009, session.token(), 1, 0x202001}));
+     }
+@@ -233,6 +245,172 @@ void write(const std::filesystem::path &path, std::span<const uint8_t> data)
+     assert(output);
+ }
+ 
++struct HostBuffer {
++    int fd;
++    size_t bytes;
++    void *ownerMapping;
++    off_t offset{};
++    void *bound{MAP_FAILED};
++    bool pinned{};
++
++    int prepare()
++    {
++        assert(!pinned && bound == MAP_FAILED);
++        if (mlock(ownerMapping, bytes)) return errno;
++        pinned = true;
++        return 0;
++    }
++
++    int bind()
++    {
++        assert(pinned);
++        bound = mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, offset);
++        return bound == MAP_FAILED ? errno : 0;
++    }
++
++    uint8_t *data() const { return static_cast<uint8_t *>(bound); }
++
++    void unbind()
++    {
++        if (bound != MAP_FAILED) assert(!munmap(bound, bytes));
++        bound = MAP_FAILED;
++    }
++
++    int complete()
++    {
++        assert(pinned && bound == MAP_FAILED);
++        if (munlock(ownerMapping, bytes)) return errno;
++        pinned = false;
++        return 0;
++    }
++};
++
++void bridge(std::span<const uint8_t> fixture, std::span<const uint8_t> reference)
++{
++    using namespace d5500;
++    assert(!enabled(false, nullptr) && !enabled(true, "0") && !enabled(true, "1x") &&
++           !enabled(true, "") && enabled(true, "1"));
++    const Nv12Surface surface{320, 180, 99328, 0x34323076, 2,
++                              {{16, 352, 320, 184}, {65536, 352, 160, 96}}};
++    assert(validateNv12(surface, surface.allocation));
++    assert(!validateNv12(surface, surface.allocation - 1));
++    auto bad = surface;
++    bad.format = 0x42475241;
++    assert(!validateNv12(bad, bad.allocation));
++    bad = surface;
++    bad.planes[1].offset = 8;
++    assert(!validateNv12(bad, bad.allocation));
++    bad.planes[1].offset = UINT64_MAX - 2;
++    assert(!validateNv12(bad, bad.allocation));
++    bad = surface;
++    bad.planes[1].stride = 319;
++    assert(!validateNv12(bad, bad.allocation));
++    const pid_t task = getpid();
++    assert(acceptsSurface(task, task, 7, 7) && !acceptsSurface(task, getppid(), 7, 7) &&
++           !acceptsSurface(task, task, 7, 8));
++
++    const int picture = memfd_create("d5500-picture", MFD_CLOEXEC);
++    assert(picture >= 0 && !ftruncate(picture, surface.allocation));
++    auto *pixels = static_cast<uint8_t *>(mmap(nullptr, surface.allocation, PROT_READ | PROT_WRITE,
++                                               MAP_SHARED, picture, 0));
++    assert(pixels != MAP_FAILED);
++    HostBuffer binding{picture, size_t(surface.allocation), pixels};
++    binding.offset = 1;
++    assert(withPreparedOutput(binding, [](uint8_t *) { std::abort(); return 0; }) == EINVAL);
++    assert(!binding.pinned && binding.bound == MAP_FAILED);
++    binding.offset = 0;
++
++    const int completion = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
++    assert(completion >= 0);
++    constexpr uint32_t ringBytes = kResultBytes + 32768;
++    const int ringFd = memfd_create("d5500-ring", MFD_CLOEXEC);
++    assert(ringFd >= 0 && !ftruncate(ringFd, ringBytes));
++    auto *ring = static_cast<uint8_t *>(mmap(nullptr, ringBytes, PROT_READ | PROT_WRITE,
++                                             MAP_SHARED, ringFd, 0));
++    assert(ring != MAP_FAILED);
++    ResultRing records;
++    records.configure(32768);
++    Script script;
++    script.init(Codec::avc, true);
++    script.requirements();
++    const auto pools = script.workspaces();
++    auto outputs = script.start();
++    auto framed = std::vector<uint8_t>(32768);
++    Nv12Layout venusLayout;
++    assert(nv12Layout(kGeometry, venusLayout));
++    for (uint32_t i = 0; i < 3; ++i) {
++        Record record;
++        std::memcpy(&record, fixture.data() + 32 + i * sizeof(record), sizeof(record));
++        const auto *input = fixture.data() + 32 + kFrames * sizeof(record) + record.offset;
++        const Frame request{record.size, 100 + i, 12 + i, 0, 32768};
++        assert(records.accepts(ringBytes, request));
++        std::memcpy(ring + request.bitstreamOffset, input, request.bytes);
++        std::memset(pixels, 0x5a, surface.allocation);
++        const auto expected = reference.subspan(i * kPadded, kPadded);
++        assert(!withPreparedOutput(binding, [&](uint8_t *destination) {
++            FrameTransfer transfer{surface, destination, i + 1, script.session.stats().emptied};
++            script.transfer = &transfer;
++            const auto size = stream::frameH264AccessUnit(ring + request.bitstreamOffset, request.bytes,
++                0, nullptr, 0, framed.data(), framed.size());
++            assert(size == request.bytes && !std::memcmp(framed.data(), input, size));
++            assert(script.session.submit(framed.data(), size, transfer.pts, ++script.clock) == Result::ok);
++            const auto inputPacket = script.take(0x211004);
++            const auto inputOffset = inputPacket[12] - elish::venus::kAvcArenaIova;
++            assert(!std::memcmp(script.arena.data() + inputOffset, input, size));
++            if (i == 1) script.emptyDone(inputPacket);
++            script.fillDone(outputs[2], expected, transfer.pts, i == 2 ? 0 : 0x200);
++            assert(!transfer.complete(script.session));
++            eventfd_t early;
++            assert(eventfd_read(completion, &early) == -1 && errno == EAGAIN);
++            if (i != 2) {
++                assert(!transfer.complete(script.session));
++                script.ok(0x21001, {0x1000006, 0, 0, outputs[2][8], outputs[2][9], 0});
++                assert(transfer.complete(script.session) == (i == 1));
++            }
++            if (i != 1) script.emptyDone(inputPacket);
++            assert(transfer.complete(script.session));
++            script.transfer = nullptr;
++            outputs[2] = script.take(0x211005);
++            return msync(destination, surface.allocation, MS_SYNC) ? errno : 0;
++        }));
++        assert(!binding.pinned && binding.bound == MAP_FAILED);
++        for (unsigned plane = 0; plane < 2; ++plane) {
++            const auto &p = surface.planes[plane];
++            const auto *expectedPlane = expected.data() + (plane ? venusLayout.uvOffset : 0);
++            for (size_t row = 0; row < surface.height / (plane + 1); ++row) {
++                const auto *actual = pixels + p.offset + row * p.stride;
++                assert(!std::memcmp(actual, expectedPlane + row * venusLayout.stride, surface.width));
++                assert(std::all_of(actual + surface.width, actual + p.stride,
++                                   [](uint8_t byte) { return byte == 0x5a; }));
++            }
++        }
++        assert(completeFrame(records, ringBytes, request, 0,
++            [&](uint64_t offset, const CompletionRecord &entry) {
++                std::memcpy(ring + offset, &entry, sizeof(entry));
++                return !msync(ring, ringBytes, MS_SYNC);
++            },
++            [&](const Frame &completed, uint32_t status, uint32_t index) {
++                CompletionRecord entry;
++                std::memcpy(&entry, ring + 32768 + index * kRecordBytes, sizeof(entry));
++                assert(entry.pictureCount == 1 && entry.pictureSlot == request.slot &&
++                       entry.bitstreamBytes == request.bytes);
++                uint64_t arguments[3];
++                writeCompletionArguments(arguments, completed, status, index);
++                assert(arguments[0] == request.sequence && arguments[1] == 0 && arguments[2] == i);
++                return !eventfd_write(completion, 1);
++            }));
++        eventfd_t notified;
++        assert(!eventfd_read(completion, &notified) && notified == 1);
++    }
++    assert(script.session.close(++script.clock) == Result::ok);
++    script.take(0x211008);
++    for (const auto &output : outputs) script.fillDone(output);
++    script.finish(pools);
++    assert(!munmap(pixels, surface.allocation) && !close(picture));
++    assert(!munmap(ring, ringBytes) && !close(ringFd) && !close(completion));
++    std::puts("PASS D5500 bridge: gate, owner/ID, NV12 bounds, real mapped buffers, EBD/FBD/reference order, result visibility, completion, close");
++}
++
+ void decode(Script &script, std::span<const uint8_t> fixture, std::span<const uint8_t> nv12,
+             Codec codec = Codec::avc)
+ {
+@@ -536,6 +714,7 @@ int main(int argc, char **argv)
+     const auto fixture = read(argv[1]);
+     const auto nv12 = read(argv[2]);
+     assert(nv12.size() == kFrames * kPadded);
++    if (argc == 4) bridge(fixture, nv12);
+     Nv12Layout layout;
+     assert(nv12Layout(kGeometry, layout));
+     assert(layout.stride == 384 && layout.yRows == 192 && layout.uvRows == 96 &&

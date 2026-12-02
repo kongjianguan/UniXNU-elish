@@ -1,0 +1,207 @@
+diff --git a/board.toml b/board.toml
+index 2bd0b72..5e188ef 100644
+--- a/board.toml
++++ b/board.toml
+@@ -172,12 +172,15 @@ kernel_args = [
+   "offline-hid-input=1",
+   "offline-hid-home=1",
+   "elish-touch=1",
+-  "elish-usb-log=1",
++  "elish-usb-log=0",
+   "elish-ufs-fast=1",
+   "elish-ufs-root=1",
+   "elish-gui-probe-seconds=300",
+   "elish-hil=normal",
+-  "elish-hil-run=b140000000000102",
++  "elish-hil-run=b26000000000000f",
++  "t970-usb=5",
++  "t970-fsid=1",
++  "t970-lockdown-trace=1",
+   "pipa-gpu=12",
+   "gpu-addon=1",
+   "fb-gpu=1",
+diff --git a/patches/xnu/series b/patches/xnu/series
+index d0be244..cfe454e 100644
+--- a/patches/xnu/series
++++ b/patches/xnu/series
+@@ -9,3 +9,4 @@ t970-sandbox-grant-entitlement.patch
+ t970-memory-outside.patch
+ t970-union-statfs-fsid.patch
+ t970-union-ro-create.patch
++t970-lockdown-socket-trace.patch
+diff --git a/patches/xnu/t970-lockdown-socket-trace.patch b/patches/xnu/t970-lockdown-socket-trace.patch
+new file mode 100644
+index 0000000..b03d9c5
+--- /dev/null
++++ b/patches/xnu/t970-lockdown-socket-trace.patch
+@@ -0,0 +1,87 @@
++--- a/bsd/kern/uipc_socket.c
+++++ b/bsd/kern/uipc_socket.c
++@@ -113,6 +113,7 @@
++ #include <kern/zalloc.h>
++ #include <kern/locks.h>
++ #include <machine/limits.h>
+++#include <kern/startup.h>
++ #include <libkern/OSAtomic.h>
++ #include <pexpert/pexpert.h>
++ #include <kern/assert.h>
++@@ -148,6 +149,40 @@
++ 
++ static u_int32_t        so_cache_hw;    /* High water mark for socache */
++ static u_int32_t        so_cache_timeouts;      /* number of timeouts */
+++
+++static TUNABLE(unsigned int, t970_lockdown_trace, "t970-lockdown-trace", 0);
+++static unsigned int t970_lockdown_trace_rows;
+++
+++/* 在 socket 锁内取得地址。AppleUSBDeviceMux 使用 IPv4 loopback。 */
+++static uint16_t
+++t970_lockdown_local_port(struct socket *so)
+++{
+++	if (t970_lockdown_trace != 1 || SOCK_DOM(so) != PF_INET ||
+++	    SOCK_PROTO(so) != IPPROTO_TCP || so->so_pcb == NULL) {
+++		return 0;
+++	}
+++
+++	const struct inpcb *inp = sotoinpcb(so);
+++	if (inp->inp_laddr.s_addr != htonl(INADDR_LOOPBACK) ||
+++	    inp->inp_faddr.s_addr != htonl(INADDR_LOOPBACK) ||
+++	    (inp->inp_lport != htons(62078) && inp->inp_fport != htons(62078))) {
+++		return 0;
+++	}
+++	return ntohs(inp->inp_lport);
+++}
+++
+++static void
+++t970_lockdown_log(const char *operation, uint16_t port, int64_t bytes, int error)
+++{
+++	const unsigned int row_limit = 128;
+++	if (port == 0 || os_atomic_load(&t970_lockdown_trace_rows, relaxed) >= row_limit ||
+++	    os_atomic_inc(&t970_lockdown_trace_rows, relaxed) > row_limit) {
+++		return;
+++	}
+++	printf("[elish-lockdown] %s side=%s lport=%u pid=%d bytes=%lld error=%d\n",
+++	    operation, port == 62078 ? "daemon" : "mux", port, proc_selfpid(), bytes, error);
+++}
+++
++ static u_int32_t        so_cache_max_freed;     /* max freed per timeout */
++ static u_int32_t        cached_sock_count = 0;
++ STAILQ_HEAD(, socket)   so_cache_head;
++@@ -2197,6 +2232,7 @@
++ 	    so->so_snd.sb_cc, so->so_snd.sb_lowat, so->so_snd.sb_hiwat);
++ 
++ 	socket_lock(so, 1);
+++	const uint16_t lockdown_port = t970_lockdown_local_port(so);
++ 
++ 	if (NEED_DGRAM_FLOW_TRACKING(so)) {
++ 		dgram_flow_entry = soflow_get_flow(so, NULL, addr, control, resid, true, 0);
++@@ -2637,6 +2673,9 @@
++ 	}
++ 	KERNEL_DEBUG(DBG_FNC_SOSEND | DBG_FUNC_END, so, resid,
++ 	    so->so_snd.sb_cc, space, error);
+++	if (orig_resid > resid || (orig_resid > 0 && error != 0)) {
+++		t970_lockdown_log("send", lockdown_port, orig_resid - resid, error);
+++	}
++ 
++ 	return error;
++ }
++@@ -3323,6 +3362,7 @@
++ 	    so->so_rcv.sb_hiwat);
++ 
++ 	socket_lock(so, 1);
+++	const uint16_t lockdown_port = t970_lockdown_local_port(so);
++ 	so_update_last_owner_locked(so, p);
++ 	so_update_policy(so);
++ 
++@@ -4044,6 +4084,9 @@
++ 	}
++ 	KERNEL_DEBUG(DBG_FNC_SORECEIVE | DBG_FUNC_END, so, uio_resid(uio),
++ 	    so->so_rcv.sb_cc, 0, error);
+++	if (orig_resid > uio_resid(uio)) {
+++		t970_lockdown_log("recv", lockdown_port, orig_resid - uio_resid(uio), error);
+++	}
++ 
++ 	return error;
++ }
+diff --git a/scripts/verify-lockdown-trace.py b/scripts/verify-lockdown-trace.py
+new file mode 100644
+index 0000000..3683463
+--- /dev/null
++++ b/scripts/verify-lockdown-trace.py
+@@ -0,0 +1,77 @@
++import argparse
++from pathlib import Path
++import re
++
++
++def require(condition, label):
++    if not condition:
++        raise SystemExit(f"FAIL: {label}")
++    print(f"PASS: {label}")
++
++
++def compact(source):
++    return "".join(source.split())
++
++
++def function_body(source, name):
++    match = re.search(rf"(?m)^{name}\([^{{\n]*\)\n\{{\n(.*?)^\}}$", source, re.S)
++    if match is None:
++        raise SystemExit(f"FAIL: missing {name} definition")
++    return compact(match[1])
++
++
++def main():
++    parser = argparse.ArgumentParser(description="Check the applied XNU lockdown trace source")
++    parser.add_argument("xnu", type=Path, help="Patched XNU source directory used for compilation")
++    args = parser.parse_args()
++    source = (args.xnu / "bsd/kern/uipc_socket.c").read_text()
++
++    require(
++        'TUNABLE(unsignedint,t970_lockdown_trace,"t970-lockdown-trace",0);' in compact(source),
++        "trace is opt-in",
++    )
++
++    filter_body = function_body(source, "t970_lockdown_local_port")
++    first_guard = """if (t970_lockdown_trace != 1 || SOCK_DOM(so) != PF_INET ||
++        SOCK_PROTO(so) != IPPROTO_TCP || so->so_pcb == NULL) { return 0; }"""
++    endpoint_guard = """if (inp->inp_laddr.s_addr != htonl(INADDR_LOOPBACK) ||
++        inp->inp_faddr.s_addr != htonl(INADDR_LOOPBACK) ||
++        (inp->inp_lport != htons(62078) && inp->inp_fport != htons(62078))) { return 0; }"""
++    require(filter_body.startswith(compact(first_guard)), "enabled IPv4 TCP socket with PCB")
++    require(
++        filter_body == compact(first_guard + "const struct inpcb *inp = sotoinpcb(so);"
++                               + endpoint_guard + "return ntohs(inp->inp_lport);"),
++        "both loopback addresses and either local or remote network-order port 62078",
++    )
++
++    log_body = function_body(source, "t970_lockdown_log")
++    row_guard = """const unsigned int row_limit = 128;
++        if (port == 0 || os_atomic_load(&t970_lockdown_trace_rows, relaxed) >= row_limit ||
++        os_atomic_inc(&t970_lockdown_trace_rows, relaxed) > row_limit) { return; }"""
++    require(
++        log_body.startswith(compact(row_guard) + 'printf("[elish-lockdown]')
++        and log_body.count("printf(") == 1,
++        "only the first 128 atomic row reservations can log",
++    )
++    require(
++        compact(source).count(compact(
++            "socket_lock(so, 1); const uint16_t lockdown_port = t970_lockdown_local_port(so);"
++        )) == 2
++        and all(f't970_lockdown_log("{operation}",lockdown_port,' in compact(source)
++                for operation in ("send", "recv")),
++        "send and receive hooks use the filter under the socket lock",
++    )
++
++    console = (args.xnu / "osfmk/console/serial_console.c").read_text()
++    kprintf = (args.xnu / "pexpert/arm/pe_kprintf.c").read_text()
++    require(
++        ".putc = serial_putc_options" in console
++        and function_body(kprintf, "serial_putc_options").startswith("elish_ramoops_putc(c);")
++        and "data[start]=(uint8_t)c;" in function_body(kprintf, "elish_ramoops_putc")
++        and "start=(start+1U==ELISH_RAMOOPS_DATA)?0U:(start+1U);" in compact(kprintf),
++        "serial console writes into the circular ramoops log",
++    )
++
++
++if __name__ == "__main__":
++    main()

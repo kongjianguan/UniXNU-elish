@@ -1,0 +1,196 @@
+diff --git a/package/ElishHaptics.cpp b/package/ElishHaptics.cpp
+index 5bab6f6..ebf7c8e 100644
+--- a/package/ElishHaptics.cpp
++++ b/package/ElishHaptics.cpp
+@@ -241,11 +241,14 @@ void probeWorker(void *, wait_result_t) {
+     }
+     IOLockUnlock(gActuationLock);
+     snprintf(line, sizeof(line),
+-             "[c3-haptics] diag-tick done=%u sc=%u shut=%u samples=%u vmax=%umV ms=%u teardown=%u play=0x%02x en=0x%02x st=0x%02x err=%s",
++             "[c3-haptics] diag-tick done=%u sc=%u shut=%u samples=%u vmax=%umV ms=%u pre_st=0x%02x teardown=%u rest=%u play=0x%02x en=0x%02x st=0x%02x busy=%u autores=%u err=%s",
+              tick.completed, tick.shortCircuitAborted, tick.shutdownAborted,
+              tick.activeSamples, tick.appliedVmaxMv, tick.elapsedMs,
+-             tick.teardownVerified, tick.finalPlayReg, tick.finalEnCtl1,
+-             tick.finalStatus1, validationName(tick.error));
++             tick.prePlayStatus1, tick.teardownVerified, tick.restoredConfig,
++             tick.finalPlayReg, tick.finalEnCtl1, tick.finalStatus1,
++             !!(tick.finalStatus1 & elish_haptics::kStatusBusyBit),
++             !!(tick.finalStatus1 & elish_haptics::kStatusAutoResErrBit),
++             validationName(tick.error));
+     elish_ramoops_log(line);
+     __atomic_store_n(&gWorkerRunning, 0u, __ATOMIC_RELEASE);
+ }
+diff --git a/package/ElishHaptics.h b/package/ElishHaptics.h
+index b5c1434..4abf7d4 100644
+--- a/package/ElishHaptics.h
++++ b/package/ElishHaptics.h
+@@ -75,16 +75,16 @@ constexpr uint16_t kRateMinUs = 1000u;
+ constexpr uint16_t kRateMaxUs = 20475u;
+ constexpr uint16_t kElishPlayRateUs = 6667u;
+ 
+-// Conservative diagnostic tick bounds (never leave actuator energized).
++// Strict Run 23 diagnostic short-pulse bounds (<= 1200 mV, <= 25 ms, never leave energized).
+ constexpr uint16_t kDiagVmaxMinMv = 580u;      // code 5
+-constexpr uint16_t kDiagVmaxDefaultMv = 1160u; // code 10 (well below 3596 mV)
+-constexpr uint16_t kDiagVmaxMaxMv = 1856u;     // code 16
++constexpr uint16_t kDiagVmaxDefaultMv = 1160u; // code 10 (<= 1200 mV safe low-voltage cap)
++constexpr uint16_t kDiagVmaxMaxMv = 1160u;     // code 10 (code 11 = 1276 mV > 1200 mV)
+ constexpr uint32_t kDiagTickMinMs = 15u;
+-constexpr uint32_t kDiagTickDefaultMs = 25u;
+-constexpr uint32_t kDiagTickMaxMs = 50u;
++constexpr uint32_t kDiagTickDefaultMs = 20u;
++constexpr uint32_t kDiagTickMaxMs = 25u;       // hard <= 25 ms poll & pulse ceiling
+ constexpr uint32_t kDiagPollStepMs = 5u;
+ constexpr unsigned kWfBufferLen = 8u;
+-constexpr unsigned kDiagMaxActiveSamples = 4u; // 4 * 6.665 ms = 26.66 ms max HW playback
++constexpr unsigned kDiagMaxActiveSamples = 3u; // 3 * 6.665 ms = 19.995 ms <= 25 ms max HW playback
+ 
+ enum class ValidationError : uint8_t {
+     None = 0,
+@@ -136,10 +136,12 @@ struct TickResult {
+     bool shortCircuitAborted;
+     bool shutdownAborted;
+     bool teardownVerified;
++    bool restoredConfig;
+     bool fallbackVmaxZeroed;
+     uint16_t appliedVmaxMv;
+     uint32_t elapsedMs;
+     uint8_t activeSamples;
++    uint8_t prePlayStatus1;
+     uint8_t finalPlayReg;
+     uint8_t finalEnCtl1;
+     uint8_t finalStatus1;
+@@ -384,16 +386,22 @@ public:
+                     uint8_t prePlayStatus = 0;
+                     if (!ops_.read(ops_.context, kRegStatus1, &prePlayStatus)) {
+                         ok = false;
+-                    } else if (prePlayStatus & kStatusScDetBit) {
+-                        out->shortCircuitAborted = true;
+-                        out->error = ValidationError::ShortCircuitLatched;
+-                        ok = false;
+-                    } else if (ops_.shouldAbort && ops_.shouldAbort(ops_.context)) {
++                    } else {
++                        out->prePlayStatus1 = prePlayStatus;
++                        if (prePlayStatus & kStatusScDetBit) {
++                            out->shortCircuitAborted = true;
++                            out->error = ValidationError::ShortCircuitLatched;
++                            ok = false;
++                        } else if (prePlayStatus & kStatusBusyBit) {
++                            out->error = ValidationError::AlreadyBusy;
++                            ok = false;
++                        } else if (ops_.shouldAbort && ops_.shouldAbort(ops_.context)) {
+                         out->shutdownAborted = true;
+                         out->error = ValidationError::ShutdownRequested;
+                         ok = false;
+-                    } else {
+-                        ok = ops_.write(ops_.context, kRegPlay, kPlayBit);
++                        } else {
++                            ok = ops_.write(ops_.context, kRegPlay, kPlayBit);
++                        }
+                     }
+                 }
+             }
+@@ -428,13 +436,23 @@ public:
+ 
+         // UNCONDITIONAL TEARDOWN: never leave actuator energized on any exit path.
+         const bool stopped = forceStopAndVerify(out);
+-        if (stopped) {
+-            // Safe to restore original VMAX_CFG and SEL only after verified disable.
+-            (void)ops_.write(ops_.context, kRegVmaxCfg, snap.vmaxCfg);
+-            (void)ops_.write(ops_.context, kRegSel, snap.sel);
++        if (out->finalStatus1 & kStatusScDetBit) {
++            out->shortCircuitAborted = true;
++            if (out->error == ValidationError::None) {
++                out->error = ValidationError::ShortCircuitLatched;
++            }
++        }
++        if (stopped && !out->shortCircuitAborted) {
++            // Safe to restore original VMAX_CFG, SEL, RATE_CFG1/2, EN_CTL2 only after verified clean stop.
++            out->restoredConfig =
++                ops_.write(ops_.context, kRegVmaxCfg, snap.vmaxCfg) &&
++                ops_.write(ops_.context, kRegSel, snap.sel) &&
++                ops_.write(ops_.context, kRegRateCfg1, snap.rateCfg1) &&
++                ops_.write(ops_.context, kRegRateCfg2, snap.rateCfg2) &&
++                ops_.write(ops_.context, kRegEnCtl2, snap.enCtl2);
+         } else {
+-            // Teardown verification failed: drive VMAX to 0x00, read back to verify,
+-            // and NEVER restore a higher voltage.
++            // Teardown verification failed or SC fault latched: drive VMAX to 0x00, read back
++            // to verify, and NEVER restore a higher voltage.
+             uint8_t vmaxRb = 0xffu;
+             const bool zeroW = ops_.write(ops_.context, kRegVmaxCfg, 0x00u);
+             const bool zeroR = ops_.read(ops_.context, kRegVmaxCfg, &vmaxRb);
+diff --git a/package/ElishPenCharger.cpp b/package/ElishPenCharger.cpp
+index 17f0fd0..fad4568 100644
+--- a/package/ElishPenCharger.cpp
++++ b/package/ElishPenCharger.cpp
+@@ -289,10 +289,17 @@ extern "C" void elish_pen_charger_start(void) {
+     __atomic_store_n(&gStopRequested, 0, __ATOMIC_RELEASE);
+     __atomic_store_n(&gWorkerRunning, true, __ATOMIC_RELEASE);
+ 
+-    bool wpcHigh = false;
++    bool irqHigh = false, hall136High = false, hall138High = false, wpcHigh = false;
++    (void)readPin(nullptr, Pin::Interrupt, &irqHigh);
++    (void)readPin(nullptr, Pin::DockLow, &hall136High);
++    (void)readPin(nullptr, Pin::DockHigh, &hall138High);
+     (void)readPin(nullptr, Pin::WirelessDetect, &wpcHigh);
+-    elish_power_log("[b27-pen] SE8=0x00a80000 addr=0x3b irq=113 hall=136/138 wpc=145(%u) boost=22 reverse=47",
+-                    wpcHigh);
++    ElishSe8Diag se8{};
++    (void)elish_p9418_se8_diag(&se8);
++    elish_power_log("[b27-pen] SE8=0x00a80000 addr=0x3b irq=113(%u) hall=136(%u)/138(%u) wpc=145(%u) boost=22(0) reverse=47(0)",
++                    irqHigh, hall136High, hall138High, wpcHigh);
++    elish_power_log("[b27-pen] se8-diag ready=%u fw=0x%08x status=0x%08x irq=0x%08x rx=0x%08x",
++                    se8.ready, se8.fwRev, se8.status, se8.irqStatus, se8.rxFifoStatus);
+     elish_power_log("[b27-pen] limits timeout=%llu tx=%u confirm=%u full=%u",
+                    static_cast<unsigned long long>(elish_pen_charger::kChargeTimeoutMs),
+                    elish_pen_charger::kTxAttemptLimit,
+diff --git a/package/ElishPowerI2c.cpp b/package/ElishPowerI2c.cpp
+index 2b931b0..1010546 100644
+--- a/package/ElishPowerI2c.cpp
++++ b/package/ElishPowerI2c.cpp
+@@ -288,6 +288,24 @@ bool elish_p9418_ready(void) {
+     return false;
+ }
+ 
++bool elish_p9418_se8_diag(ElishSe8Diag *out) {
++    if (!out) return false;
++    *out = ElishSe8Diag{};
++    for (auto &candidate : buses) {
++        if (candidate.id != kP9418Bus) continue;
++        if (!candidate.lock || !candidate.mapping) return false;
++        IOLockLock(candidate.lock);
++        out->fwRev = get(candidate.mapping, kFirmwareRevision);
++        out->status = get(candidate.mapping, kStatus);
++        out->irqStatus = get(candidate.mapping, kIrqStatus);
++        out->rxFifoStatus = get(candidate.mapping, kRxFifoStatus);
++        out->ready = true;
++        IOLockUnlock(candidate.lock);
++        return true;
++    }
++    return false;
++}
++
+ bool elish_p9418_read(uint16_t reg, uint8_t *data, unsigned count) {
+     if (!data || !count || count > 12 || reg + count - 1 > 0xffffu) return false;
+     Bus *bus = readyBus(kP9418Bus, kP9418Address, data, 1);
+diff --git a/package/ElishPowerI2c.h b/package/ElishPowerI2c.h
+index ae40afd..fb8b545 100644
+--- a/package/ElishPowerI2c.h
++++ b/package/ElishPowerI2c.h
+@@ -6,6 +6,15 @@
+ extern "C" void elish_power_i2c_init(void);
+ bool elish_power_i2c_read(unsigned bus, uint8_t addr, uint8_t reg, uint8_t *data, unsigned count);
+ bool elish_power_i2c_write(unsigned bus, uint8_t addr, uint8_t reg, const uint8_t *data, unsigned count);
++struct ElishSe8Diag {
++    bool ready;
++    uint32_t fwRev;
++    uint32_t status;
++    uint32_t irqStatus;
++    uint32_t rxFifoStatus;
++};
++
+ bool elish_p9418_ready(void);
++bool elish_p9418_se8_diag(ElishSe8Diag *out);
+ bool elish_p9418_read(uint16_t reg, uint8_t *data, unsigned count);
+ bool elish_p9418_write(uint16_t reg, uint8_t value);

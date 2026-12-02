@@ -1,0 +1,107 @@
+diff --git a/package/AdspFirmware.c b/package/AdspFirmware.c
+deleted file mode 100644
+index fa5097f59846cd13336ef82ce662b97515021a0d..0000000000000000000000000000000000000000
+--- a/package/AdspFirmware.c
++++ /dev/null
+@@ -1,55 +0,0 @@
+-// SPDX-License-Identifier: BSD-2-Clause-Patent
+-// The ADSP worker reads stock firmware staged by the addon on the RAM Data volume.
+-#include <sys/param.h>
+-#include <sys/systm.h>
+-#include <sys/proc.h>
+-#include <sys/vnode.h>
+-#include <sys/uio.h>
+-#include <sys/fcntl.h>
+-#include <sys/kauth.h>
+-#include <IOKit/IOLib.h>
+-
+-int sheng_fw_open(const char *path, void **handle, uint64_t *size);
+-int sheng_fw_read(void *handle, uint64_t offset, void *to, size_t length);
+-void sheng_fw_close(void *handle);
+-
+-int sheng_fw_open(const char *path, void **handle, uint64_t *size)
+-{
+-    vfs_context_t ctx = vfs_context_kernel();
+-    vnode_t vp = NULLVP;
+-    struct vnode_attr va;
+-    int error = vnode_open(path, FREAD, 0, 0, &vp, ctx);
+-    if (error) return error;
+-    VATTR_INIT(&va);
+-    VATTR_WANTED(&va, va_data_size);
+-    if ((error = vnode_getattr(vp, &va, ctx)) || !VATTR_IS_SUPPORTED(&va, va_data_size) || !va.va_data_size) {
+-        vnode_close(vp, FREAD, ctx);
+-        return error ? error : EFTYPE;
+-    }
+-    *handle = vp;
+-    *size = va.va_data_size;
+-    return 0;
+-}
+-
+-int sheng_fw_read(void *handle, uint64_t offset, void *to, size_t length)
+-{
+-    vfs_context_t ctx = vfs_context_kernel();
+-    uint8_t *out = (uint8_t *)to;
+-    while (length) {
+-        const int want = length > (1u << 30) ? (1 << 30) : (int)length;
+-        int resid = want;
+-        const int error = vn_rdwr(UIO_READ, (vnode_t)handle, (caddr_t)out, want, (off_t)offset, UIO_SYSSPACE, IO_NOAUTH,
+-                                  vfs_context_ucred(ctx), &resid, vfs_context_proc(ctx));
+-        if (error) return error;
+-        if (resid == want) return EIO;  /* end of file before the bytes asked for */
+-        out += want - resid;
+-        offset += (uint64_t)(want - resid);
+-        length -= (size_t)(want - resid);
+-    }
+-    return 0;
+-}
+-
+-void sheng_fw_close(void *handle)
+-{
+-    if (handle) vnode_close((vnode_t)handle, FREAD, vfs_context_kernel());
+-}
+diff --git a/scripts/build-elish-audio.py b/scripts/build-elish-audio.py
+index d0955939139d5b1d84fae85616e57cd644182d13..1ddef419e963fd5ee94290c9e82cde6b4b5c5e19 100644
+--- a/scripts/build-elish-audio.py
++++ b/scripts/build-elish-audio.py
+@@ -18,7 +18,7 @@ recipes = {
+ records = {suffix: json.loads(path.read_text().strip().rstrip(",")) for suffix, path in recipes.items()}
+ objects = []
+ for name in (
+-    "AdspFirmware.c",
++    "ElishFirmware.c",
+     "QcomMdt.c",
+     "QcomSmem.c",
+     "QcomSmp2p.c",
+diff --git a/scripts/build-gop-legacy-display.py b/scripts/build-gop-legacy-display.py
+index fade5135b8c35da08c005da3abe1a1032fd7f0dd..0dda76414a4a119083db0e7ad2c4111079ed1289 100755
+--- a/scripts/build-gop-legacy-display.py
++++ b/scripts/build-gop-legacy-display.py
+@@ -378,15 +378,13 @@ cpufreq_probe_obj = OUT / 'CpuFreqProbe.o'
+ build_cxx_probe(KIT_DIR / 'CpuFreqProbe.cpp', cpufreq_probe_obj)
+ 
+ recipe_dir = ROOT / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837'
++# The Qcom transport, RPMh and firmware objects come from libElishAudio.a, which the kernel links with -force_load. Compiling
++# them into this archive as well would define the same symbols twice at the kernel link.
+ sensor_recipes = {
+     'iokit/DEVELOPMENT/IOPlatformExpert.cpo.json': (
+-        'ElishHaptics.cpp', 'ElishRpmh.cpp', 'ElishSlpiDma.cpp', 'ElishSlpiFiles.cpp',
+-        'T970FastRpc.cpp', 'T970Sensors.cpp',
++        'ElishHaptics.cpp', 'ElishSlpiDma.cpp', 'ElishSlpiFiles.cpp', 'T970FastRpc.cpp', 'T970Sensors.cpp',
+     ),
+-    'osfmk/DEVELOPMENT/startup.o.json': (
+-        'QcomGlink.c', 'QcomMdt.c', 'QcomQmp.c', 'QcomRpmh.c', 'QcomSmem.c', 'QcomSmp2p.c', 'T970Ssc.c',
+-    ),
+-    'bsd/DEVELOPMENT/kern_exec.o.json': ('ElishFirmware.c',),
++    'osfmk/DEVELOPMENT/startup.o.json': ('T970Ssc.c',),
+ }
+ compile_command = run_path(str(ROOT / 'scripts/build-sheng-source-drivers.py'))['compile_command']
+ sensor_objects = []
+@@ -399,8 +397,6 @@ for recipe, filenames in sensor_recipes.items():
+         source = KIT_DIR / filename
+         output = OUT / (source.stem + '.o')
+         options = ['-Wno-missing-designated-field-initializers']
+-        if filename == 'ElishRpmh.cpp':
+-            options += ['-Wno-unused-function', '-Wno-unused-variable']
+         includes = sensor_includes
+         if filename == 'ElishSlpiDma.cpp':
+             includes = [*includes, '-I', str(smmu_kit)]

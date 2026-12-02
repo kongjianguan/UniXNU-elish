@@ -1,0 +1,16 @@
+--- a/package/T970WifiNet.cpp
++++ b/package/T970WifiNet.cpp
+@@ -865,4 +865,6 @@
+ 
+ }  // namespace
++
++extern "C" void dlil_post_sifflags_msg(ifnet_t interface);
+ 
+ extern "C" void t970_wifi_net_start(const uint8_t mac[6]) {
+@@ -886,4 +888,6 @@
+   nw_wifi_set_events(&gEvents);
+   publish_registry("en0");
++  // wifid 的接口状态监听器通过 KEV_DL_SIFFLAGS 重新读取 IFF_UP。
++  dlil_post_sifflags_msg(ifp);
+   { uint32_t bpf = 1; PE_parse_boot_argn("t970-wifi-bpf", &bpf, sizeof bpf); gBpfTap = bpf != 0; }
+   { uint32_t repeat = 0; PE_parse_boot_argn("t970-wifi-linkrepeat", &repeat, sizeof repeat); gLinkRepeat = repeat != 0; }

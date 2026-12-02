@@ -1,0 +1,139 @@
+diff --git a/package/ButtonProbe.cpp b/package/ButtonProbe.cpp
+index 5d2d876..10cb51d 100644
+--- a/package/ButtonProbe.cpp
++++ b/package/ButtonProbe.cpp
+@@ -367,7 +367,9 @@ void hallThread(void *, wait_result_t) {
+ } // namespace
+ 
+ extern "C" bool elish_power_spmi_read(uint16_t ppid, uint8_t reg, uint8_t *value) {
+-    if (!value || !gArbiterReady || (ppid != 0x0210 && ppid != 0x0211 && ppid != 0x0213)) return false;
++    if (!value || !gArbiterReady ||
++        (ppid != 0x0210 && ppid != 0x0211 && ppid != 0x0213 &&
++         ppid != 0x0215 && ppid != 0x0216)) return false;
+     const int apid = findApid(ppid, true);
+     return apid >= 0 && read8(apid, reg, value) == 0;
+ }
+diff --git a/package/ElishBattery.cpp b/package/ElishBattery.cpp
+index 18b913b..dcd5d1b 100644
+--- a/package/ElishBattery.cpp
++++ b/package/ElishBattery.cpp
+@@ -20,6 +20,8 @@ constexpr unsigned kMasterBus = 13;
+ constexpr uint16_t kChargerPpid = 0x0210;
+ constexpr uint16_t kDcdcPpid = 0x0211;
+ constexpr uint16_t kUsbPpid = 0x0213;
++constexpr uint16_t kTypeCPpid = 0x0215;
++constexpr uint16_t kMiscPpid = 0x0216;
+ constexpr uint8_t kTemperature = 0x06;
+ constexpr uint8_t kVoltage = 0x08;
+ constexpr uint8_t kCurrent = 0x0c;
+@@ -28,6 +30,49 @@ constexpr uint8_t kFullCapacity = 0x12;
+ constexpr uint8_t kStateOfCharge = 0x2c;
+ constexpr uint8_t kCycleCount = 0x2a;
+ constexpr uint8_t kDesignCapacity = 0x3c;
++constexpr uint8_t kChargerDiagnosticRegisters[] = {
++    0x06, 0x07, 0x0b, 0x0d, 0x42, 0x43,
++};
++constexpr uint8_t kDcdcDiagnosticRegisters[] = {
++    0x06, 0x07, 0x08, 0x0a, 0x0b,
++};
++constexpr uint8_t kUsbDiagnosticRegisters[] = {
++    0x07, 0x08, 0x09, 0x10, 0x40, 0x42, 0x62,
++    0x63, 0x65, 0x66, 0x70, 0x80, 0x81, 0x84,
++};
++constexpr uint8_t kTypeCDiagnosticRegisters[] = {
++    0x06, 0x07, 0x08, 0x09, 0x0b, 0x0d,
++};
++constexpr uint8_t kMiscDiagnosticRegisters[] = {
++    0x07, 0x08, 0x09, 0x0a, 0x10, 0x51, 0x53, 0x61,
++};
++constexpr unsigned kSmb5DiagnosticRegisterCount =
++    static_cast<unsigned>(sizeof(kChargerDiagnosticRegisters)) +
++    static_cast<unsigned>(sizeof(kDcdcDiagnosticRegisters)) +
++    static_cast<unsigned>(sizeof(kUsbDiagnosticRegisters)) +
++    static_cast<unsigned>(sizeof(kTypeCDiagnosticRegisters)) +
++    static_cast<unsigned>(sizeof(kMiscDiagnosticRegisters));
++static_assert(kSmb5DiagnosticRegisterCount == 39, "SMB5 diagnostic register count changed");
++
++struct Smb5RegisterGroup {
++    const char *name;
++    uint16_t ppid;
++    const uint8_t *registers;
++    unsigned count;
++};
++
++constexpr Smb5RegisterGroup kSmb5Groups[] = {
++    {"CHGR", kChargerPpid, kChargerDiagnosticRegisters,
++     static_cast<unsigned>(sizeof(kChargerDiagnosticRegisters))},
++    {"DCDC", kDcdcPpid, kDcdcDiagnosticRegisters,
++     static_cast<unsigned>(sizeof(kDcdcDiagnosticRegisters))},
++    {"USBIN", kUsbPpid, kUsbDiagnosticRegisters,
++     static_cast<unsigned>(sizeof(kUsbDiagnosticRegisters))},
++    {"Type-C", kTypeCPpid, kTypeCDiagnosticRegisters,
++     static_cast<unsigned>(sizeof(kTypeCDiagnosticRegisters))},
++    {"MISC", kMiscPpid, kMiscDiagnosticRegisters,
++     static_cast<unsigned>(sizeof(kMiscDiagnosticRegisters))},
++};
+ 
+ struct GaugeSample {
+     int temperature;
+@@ -89,6 +134,42 @@ bool readCharger(ChargerSample *sample) {
+     return true;
+ }
+ 
++void sampleSmb5Group(const Smb5RegisterGroup &group, uint64_t sample) {
++    constexpr unsigned kWordBytes = sizeof(uint64_t);
++    const unsigned firstCount = group.count < kWordBytes ? group.count : kWordBytes;
++    uint64_t first = 0, last = 0;
++    unsigned failed = 0;
++    unsigned uncollected = 0;
++    for (unsigned index = 0; index < group.count; ++index) {
++        uint8_t value = 0;
++        if (!elish_power_spmi_read(group.ppid, group.registers[index], &value)) {
++            failed = 1u << index;
++            for (unsigned missing = index + 1; missing < group.count; ++missing) {
++                uncollected |= 1u << missing;
++            }
++            break;
++        }
++        if (index < firstCount) first |= uint64_t(value) << (8 * (firstCount - 1 - index));
++        else last |= uint64_t(value) << (8 * (group.count - 1 - index));
++    }
++
++    // Two hex digits per register, in register order. Missing bytes are zero with their mask bit set.
++    if (group.count > firstCount) {
++        elish_power_log("[c3-battery] smb5 sample=%llu group=%s ppid=0x%03x raw=%016llx%0*llx failed=0x%04x uncollected=0x%04x",
++            static_cast<unsigned long long>(sample), group.name, static_cast<unsigned>(group.ppid),
++            static_cast<unsigned long long>(first), static_cast<int>(2 * (group.count - firstCount)),
++            static_cast<unsigned long long>(last), failed, uncollected);
++    } else {
++        elish_power_log("[c3-battery] smb5 sample=%llu group=%s ppid=0x%03x raw=%0*llx failed=0x%04x uncollected=0x%04x",
++            static_cast<unsigned long long>(sample), group.name, static_cast<unsigned>(group.ppid),
++            static_cast<int>(2 * firstCount), static_cast<unsigned long long>(first), failed, uncollected);
++    }
++}
++
++void sampleSmb5(uint64_t sample) {
++    for (const Smb5RegisterGroup &group : kSmb5Groups) sampleSmb5Group(group, sample);
++}
++
+ void logGauge(const char *name, const GaugeSample &sample) {
+     const unsigned magnitude = sample.temperature < 0 ? -sample.temperature : sample.temperature;
+     elish_power_log("[c3-battery] %s addr=0x55 %d mV %d mA SoC=%u%% RemCap=%u FullCap=%u DesignCap=%u mAh temp=%s%u.%u C cycles=%u",
+@@ -184,7 +265,9 @@ void batteryWorker(void *, wait_result_t) {
+         return;
+     }
+     provider->release();
++    uint64_t sample = 0;
+     for (;;) {
++        ++sample;
+         GaugeSample master = {}, slave = {};
+         ChargerSample charger = {};
+         const bool masterRead = readGauge(kMasterBus, &master);
+@@ -199,6 +282,7 @@ void batteryWorker(void *, wait_result_t) {
+         }
+         if (masterRead && slaveRead && chargerRead) battery->accept(master, slave, charger);
+         else elish_power_log("[c3-battery] sample incomplete master=%u slave=%u charger=%u", masterRead, slaveRead, chargerRead);
++        sampleSmb5(sample);
+         IOSleep(10000);
+     }
+ }

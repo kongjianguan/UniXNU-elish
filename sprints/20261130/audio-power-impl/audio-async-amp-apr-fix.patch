@@ -1,0 +1,588 @@
+diff --git a/package/T970Audio.cpp b/package/T970Audio.cpp
+index 53db7ea..335123b 100644
+--- a/package/T970Audio.cpp
++++ b/package/T970Audio.cpp
+@@ -189,7 +189,12 @@ bool start() {
+     if (!high(gSda)) {recover(); if (!high(gSda)) return false;}
+     drive(gSda); IODelay(kHalf); drive(gScl); IODelay(kHalf); return true;
+ }
+-void stop() {drive(gSda); IODelay(kHalf); sclUp(); IODelay(kHalf); release(gSda); IODelay(kHalf);}
++bool stop() {
++    drive(gSda); IODelay(kHalf);
++    const bool ok = sclUp();
++    IODelay(kHalf); release(gSda); IODelay(kHalf);
++    return ok;
++}
+ bool writeByte(uint8_t b) {
+     for (int bit = 7; bit >= 0; --bit) {
+         if (b & (1u << bit)) release(gSda); else drive(gSda);
+@@ -200,67 +205,86 @@ bool writeByte(uint8_t b) {
+     if (!ack) t970_audio_i2c[0] = t970_audio_i2c[0] + 1;
+     return ack;
+ }
+-uint8_t readByte(bool ack) {
+-    uint8_t b = 0; release(gSda);
+-    for (int bit = 7; bit >= 0; --bit) {IODelay(kHalf); sclUp(); if (high(gSda)) b |= uint8_t(1u << bit); IODelay(kHalf); drive(gScl);}
++bool readByte(bool ack, uint8_t &b) {
++    b = 0; release(gSda);
++    for (int bit = 7; bit >= 0; --bit) {
++        IODelay(kHalf);
++        if (!sclUp()) return false;
++        if (high(gSda)) b |= uint8_t(1u << bit);
++        IODelay(kHalf); drive(gScl);
++    }
+     if (ack) drive(gSda); else release(gSda);
+-    IODelay(kHalf); sclUp(); IODelay(kHalf); drive(gScl); release(gSda);
+-    return b;
++    IODelay(kHalf);
++    if (!sclUp()) return false;
++    IODelay(kHalf); drive(gScl); release(gSda);
++    return true;
+ }
+-// One transaction at a time: the audio thread and the halt path (t970_audio_quiesce) share the bus. Once halting, only the halt
+-// path uses it; it waits at most 5 ms for a transaction in flight (its owner may be preempted on this CPU) and goes on anyway.
+-volatile uint32_t gBus, gHalting;
++// Acquire ownership and check halt admission in a single atomic operation.
++constexpr uint32_t kBusHeld = 1, kBusHalting = 2;
++uint32_t gBusState;
+ struct BusHold {
+     bool held = false;
+-    explicit BusHold(bool halt) {
+-        if (!halt && __atomic_load_n(&gHalting, __ATOMIC_ACQUIRE)) return;
+-        for (unsigned t = 0; t < 5000; ++t) {
+-            uint32_t free = 0;
+-            if (__atomic_compare_exchange_n(&gBus, &free, 1u, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {held = true; return;}
+-            if (!halt && t > 1000) return;
++    explicit BusHold(bool halt = false) {
++        for (unsigned t = 0; t < (halt ? 5000u : 1000u); ++t) {
++            uint32_t available = halt ? kBusHalting : 0;
++            if (__atomic_compare_exchange_n(&gBusState, &available, available | kBusHeld,
++                    false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
++                held = true;
++                return;
++            }
++            if (!halt && (available & kBusHalting)) return;
+             IODelay(1);
+         }
+-        held = halt;   // the halt path takes the bus whatever its owner left
+     }
+-    ~BusHold() {if (held) __atomic_store_n(&gBus, 0u, __ATOMIC_RELEASE);}
++    ~BusHold() {if (held) __atomic_fetch_and(&gBusState, ~kBusHeld, __ATOMIC_RELEASE);}
+ };
+-IOThread gHaltThread;   // the thread running t970_audio_quiesce
+-bool onHaltPath() {return gHaltThread && IOThreadSelf() == gHaltThread;}
+ // The internal IDs 0x40..0x47 select bus and chip. Both buses use wire addresses 0x40..0x43.
+-bool ampWrite(uint8_t addr, uint32_t reg, uint32_t value) {
++bool ampWriteOnBus(uint8_t addr, uint32_t reg, uint32_t value) {
+     const unsigned busIndex = (addr >= 0x44) ? 1 : 0;
+     addr = 0x40 | (addr & 3u);
+-    BusHold bus(onHaltPath());
+-    if (!bus.held) return false;
+     gSda = gSdaBus[busIndex]; gScl = gSclBus[busIndex];
+     const uint8_t w[8] = {uint8_t(reg >> 24), uint8_t(reg >> 16), uint8_t(reg >> 8), uint8_t(reg),
+                           uint8_t(value >> 24), uint8_t(value >> 16), uint8_t(value >> 8), uint8_t(value)};
+     bool ok = start() && writeByte(uint8_t(addr << 1));
+     for (unsigned i = 0; ok && i < 8; ++i) ok = writeByte(w[i]);
+-    stop();
++    ok = stop() && ok;
+     if (!ok) t970_audio_i2c[2] = t970_audio_i2c[2] + 1;
+     return ok;
+ }
+-bool ampRead(uint8_t addr, uint32_t reg, uint32_t *value) {
++bool ampReadOnBus(uint8_t addr, uint32_t reg, uint32_t *value) {
+     const unsigned busIndex = (addr >= 0x44) ? 1 : 0;
+     addr = 0x40 | (addr & 3u);
+-    BusHold bus(onHaltPath());
+-    if (!bus.held) return false;
+     gSda = gSdaBus[busIndex]; gScl = gSclBus[busIndex];
+     bool ok = start() && writeByte(uint8_t(addr << 1));
+     for (int s = 24; ok && s >= 0; s -= 8) ok = writeByte(uint8_t(reg >> s));
+     if (ok) {release(gSda); IODelay(kHalf); ok = sclUp(); IODelay(kHalf);}
+     ok = ok && start() && writeByte(uint8_t(addr << 1 | 1));
+     uint32_t v = 0;
+-    for (unsigned i = 0; ok && i < 4; ++i) v = v << 8 | readByte(i < 3);
+-    stop();
++    for (unsigned i = 0; ok && i < 4; ++i) {
++        uint8_t byte;
++        ok = readByte(i < 3, byte);
++        v = v << 8 | byte;
++    }
++    ok = stop() && ok;
+     if (!ok) t970_audio_i2c[2] = t970_audio_i2c[2] + 1;
+     else *value = v;
+     return ok;
+ }
+-bool ampUpdate(uint8_t addr, uint32_t reg, uint32_t mask, uint32_t value) {
++bool ampUpdateOnBus(uint8_t addr, uint32_t reg, uint32_t mask, uint32_t value) {
+     uint32_t v = 0;
+-    return ampRead(addr, reg, &v) && ampWrite(addr, reg, (v & ~mask) | (value & mask));
++    return ampReadOnBus(addr, reg, &v) && ampWriteOnBus(addr, reg, (v & ~mask) | (value & mask));
++}
++bool ampWrite(uint8_t addr, uint32_t reg, uint32_t value) {
++    BusHold bus;
++    return bus.held && ampWriteOnBus(addr, reg, value);
++}
++bool ampRead(uint8_t addr, uint32_t reg, uint32_t *value) {
++    BusHold bus;
++    return bus.held && ampReadOnBus(addr, reg, value);
++}
++bool ampUpdate(uint8_t addr, uint32_t reg, uint32_t mask, uint32_t value) {
++    BusHold bus;
++    return bus.held && ampUpdateOnBus(addr, reg, mask, value);
+ }
+ 
+ // ---- CS35L41 (Linux sound/soc/codecs/cs35l41.c, cs35l41-lib.c, include/sound/cs35l41.h) ----
+@@ -441,27 +465,38 @@ bool ampPower(unsigned i, bool on) {
+ }
+ // Halt and restart (ShengPlatformPower's t970_halt_restart, before the PSCI call): the amplifiers go quiet before their supply drops,
+ // or the speakers pop (int16b, "like an old CRT switching off"). Per amplifier: digital volume to mute (0.5 ms soft ramp), 10 ms,
+-// GLOBAL_EN off and the PDN_DONE wait (up to 20 ms), boost off. Busy-waits only (preemption may be off there); the audio thread's
+-// I2C stops once gHalting is set. t970_audio_halt: 1 entered, bit 8+i amplifier i quiet, 0x10000 already done.
++// GLOBAL_EN off and the PDN_DONE wait (up to 20 ms), boost off. Busy-waits only (preemption may be off there).
++// t970_audio_halt: 1 entered, bit 8+i amplifier i quiet, 0x10000 repeated call, 0x20000 bus wait timed out.
+ extern "C" {volatile uint32_t t970_audio_halt;}
+ extern "C" void t970_audio_quiesce(void) {
+-    if (__atomic_exchange_n(&gHalting, 1u, __ATOMIC_ACQ_REL)) {t970_audio_halt = t970_audio_halt | 0x10000; return;}
+-    t970_audio_halt = 1;
++    if (__atomic_fetch_or(&gBusState, kBusHalting, __ATOMIC_ACQ_REL) & kBusHalting) {
++        __atomic_fetch_or(&t970_audio_halt, 0x10000u, __ATOMIC_RELAXED);
++        return;
++    }
++    __atomic_fetch_or(&t970_audio_halt, 1u, __ATOMIC_RELAXED);
+     const uint32_t found = __atomic_load_n(&gAmpsFound, __ATOMIC_ACQUIRE);
+-    if (!found || !gSdaBus[0] || !gSclBus[0]) return;
+-    gHaltThread = IOThreadSelf();
+-    for (unsigned i = 0; i < 8; ++i) if (found & (1u << i)) ampUpdate(uint8_t(0x40 + i), AMP_DIG_VOL, 0x7ffu << 3, 0x400u << 3);
++    if (!found) return;
++    BusHold bus(true);
++    if (!bus.held) {
++        __atomic_fetch_or(&t970_audio_halt, 0x20000u, __ATOMIC_RELAXED);
++        elish_ramoops_log("[c3-audio] halt: amplifier bus wait timed out");
++        return;
++    }
++    for (unsigned i = 0; i < 8; ++i)
++        if (found & (1u << i)) ampUpdateOnBus(uint8_t(0x40 + i), AMP_DIG_VOL, 0x7ffu << 3, 0x400u << 3);
+     IODelay(10000);
+     for (unsigned i = 0; i < 8; ++i) {
+         if (!(found & (1u << i))) continue;
+         const uint8_t a = uint8_t(0x40 + i);
+-        bool ok = ampUpdate(a, PWR_CTRL1, 1, 0);
++        bool ok = ampUpdateOnBus(a, PWR_CTRL1, 1, 0);
+         uint32_t v = 0;
+-        for (unsigned t = 0; ok && t < 20; ++t) {if (ampRead(a, IRQ1_STATUS1, &v) && (v & PDN_DONE)) break; IODelay(1000);}
+-        ok = ampUpdate(a, PWR_CTRL2, 0x31, 0) && ok;   // boost off (BST_EN 0), amplifier off
+-        if (ok) t970_audio_halt = t970_audio_halt | 1u << (8 + i);
++        for (unsigned t = 0; ok && t < 20; ++t) {
++            if (ampReadOnBus(a, IRQ1_STATUS1, &v) && (v & PDN_DONE)) break;
++            IODelay(1000);
++        }
++        ok = ampUpdateOnBus(a, PWR_CTRL2, 0x31, 0) && ok;   // boost off (BST_EN 0), amplifier off
++        if (ok) __atomic_fetch_or(&t970_audio_halt, 1u << (8 + i), __ATOMIC_RELAXED);
+     }
+-    gHaltThread = nullptr;
+ }
+ 
+ // ---- pins ----
+@@ -565,54 +600,54 @@ void unrouteStream() {
+ 
+ // ---- APR ----
+ ShengAdspChannel *gChannel;
+-IOLock *gLock;
+-IOSimpleLock *gRingLock;
++IOLock *gRingLock;
+ struct {uint32_t length; uint8_t data[kMessage];} gRing[kRing];
+ uint32_t gHead, gCount;
+-volatile uint32_t gUp;
++bool gUp;
+ void dspState(void *, int up) {
+-    __atomic_store_n(&gUp, up ? 1u : 0u, __ATOMIC_RELEASE);
+-    IOLockWakeup(gLock, &gCount, false);
++    IOLockLock(gRingLock);
++    gUp = up != 0;
++    IOLockWakeup(gRingLock, &gUp, false);
++    IOLockUnlock(gRingLock);
+ }
+ void dspReceive(void *, const uint8_t *data, uint32_t length) {
+-    IOSimpleLockLock(gRingLock);
++    IOLockLock(gRingLock);
+     if (gCount < kRing) {
+         auto &slot = gRing[(gHead + gCount) % kRing];
+         slot.length = length < kMessage ? length : kMessage;
+         memcpy(slot.data, data, slot.length);
+         if (length >= 4 && length > kMessage) {slot.data[2] = uint8_t(kMessage); slot.data[3] = 0;}   // clipped: the size says so
+         gCount++;
++        IOLockWakeup(gRingLock, &gCount, false);
+     }
+-    IOSimpleLockUnlock(gRingLock);
+-    IOLockWakeup(gLock, &gCount, false);
++    IOLockUnlock(gRingLock);
+ }
+ bool nextAnswer(AprAnswer &a, int &kind, uint64_t endMs) {
+     for (;;) {
+         uint8_t data[kMessage];
+-        uint32_t length = 0;
+-        IOSimpleLockLock(gRingLock);
+-        if (gCount) {
+-            auto &slot = gRing[gHead];
+-            length = slot.length;
+-            memcpy(data, slot.data, length);
+-            gHead = (gHead + 1) % kRing;
+-            gCount--;
+-        }
+-        IOSimpleLockUnlock(gRingLock);
+-        if (length) {
+-            kind = apr_parse(data, length, &a);
+-            if (kind == AprBad) continue;
+-            t970_audio_stats[2] = t970_audio_stats[2] + 1;
+-            t970_audio_stats[4] = (int32_t)a.opcode;
+-            return true;
++        IOLockLock(gRingLock);
++        while (!gCount) {
++            const uint64_t now = nowMs();
++            if (now >= endMs) {
++                IOLockUnlock(gRingLock);
++                return false;
++            }
++            uint64_t deadline;
++            clock_interval_to_deadline((uint32_t)(endMs - now), kMillisecondScale, &deadline);
++            IOLockSleepDeadline(gRingLock, &gCount, deadline, THREAD_UNINT);
+         }
+-        const uint64_t now = nowMs();
+-        if (now >= endMs) return false;
+-        uint64_t deadline;
+-        clock_interval_to_deadline((uint32_t)(endMs - now), kMillisecondScale, &deadline);
+-        IOLockLock(gLock);
+-        if (!gCount) IOLockSleepDeadline(gLock, &gCount, deadline, THREAD_UNINT);
+-        IOLockUnlock(gLock);
++        const auto &slot = gRing[gHead];
++        const uint32_t length = slot.length;
++        memcpy(data, slot.data, length);
++        gHead = (gHead + 1) % kRing;
++        gCount--;
++        IOLockUnlock(gRingLock);
++        if (!length) continue;
++        kind = apr_parse(data, length, &a);
++        if (kind == AprBad) continue;
++        t970_audio_stats[2] = t970_audio_stats[2] + 1;
++        t970_audio_stats[4] = (int32_t)a.opcode;
++        return true;
+     }
+ }
+ bool send(const uint8_t *p, uint32_t n) {
+@@ -929,6 +964,132 @@ void readAmpStatus() {
+     }
+     t970_audio_stream[14] = t970_audio_stream[14] + 1;
+ }
++
++// The HAL setting is in milli-dB. AMP_VOL_PCM uses 11-bit two's complement in 0.125 dB steps and 0x400 for mute.
++// Updating bits 13:3 leaves the 0.5 ms soft ramp and full 16-bit PCM path intact.
++uint32_t volumeCode(int32_t mdb) {
++    if (mdb <= T970_AUDIO_MUTE_MDB) return 0x400;
++    if (mdb > 0) mdb = 0;
++    int32_t steps = (mdb * 8 - 500) / 1000;
++    if (steps < -816) steps = -816;
++    return (uint32_t)steps & 0x7ff;
++}
++struct AmpVolume {uint32_t seq, code, mute;};
++int32_t gVolTrim;
++uint32_t gAmpMute;
++AmpVolume requestedVolume() {
++    const uint32_t seq = __atomic_load_n(&gCtl->out_volume_seq, __ATOMIC_ACQUIRE);
++    if (!seq) return {0, 0, gAmpMute};
++    const int32_t mdb = gCtl->out_volume_mdb;
++    return {seq, volumeCode(mdb <= T970_AUDIO_MUTE_MDB ? mdb : mdb + gVolTrim), gAmpMute};
++}
++
++// The worker owns the cache during playback. Synchronous start and diagnostic changes use it while the worker is paused.
++uint32_t gAmpVolumeCode[8];
++uint32_t gAmpVolumeValid;
++bool applyAmpVolume(const AmpVolume &volume) {
++    unsigned applied = 0, remaining = gAmpsFound;
++    for (unsigned i = 0; i < 8; ++i) {
++        const uint32_t bit = 1u << i;
++        if (!(gAmpsFound & bit)) continue;
++        const uint32_t code = (volume.mute & bit) ? 0x400u : volume.code;
++        if (!(gAmpVolumeValid & bit) || gAmpVolumeCode[i] != code) {
++            if (!ampUpdate(uint8_t(0x40 + i), AMP_DIG_VOL, 0x7ffu << 3, code << 3)) {
++                gAmpVolumeValid &= ~bit;
++                continue;
++            }
++            gAmpVolumeCode[i] = code;
++            gAmpVolumeValid |= bit;
++        }
++        ++applied;
++        remaining &= ~bit;
++    }
++    if (volume.seq)
++        t970_audio_vol[7] = (int32_t)(volume.code | applied << 12 | (volume.seq & 0xffff) << 16);
++    return remaining == 0;
++}
++
++constexpr unsigned kAmpVolumeAttempts = 4, kAmpVolumeRetryMs = 25;
++IOLock *gAmpLock;
++bool gAmpEnabled, gAmpBusy, gAmpSample, gAmpVolumePending;
++AmpVolume gAmpTarget;
++unsigned gAmpAttempts;
++uint64_t gAmpRetryAt;
++uint32_t gVolSeq;  // most recent HAL sequence submitted by the audio thread
++
++void ampWorker(void *, wait_result_t) {
++    thread_set_thread_name(current_thread(), "t970-amp");
++    IOLockLock(gAmpLock);
++    for (;;) {
++        const bool pending = gAmpEnabled && gAmpVolumePending && gAmpAttempts < kAmpVolumeAttempts;
++        const bool volume = pending && mach_absolute_time() >= gAmpRetryAt;
++        const bool sample = gAmpEnabled && gAmpSample;
++        if (!volume && !sample) {
++            IOLockSleepDeadline(gAmpLock, &gAmpTarget, pending ? gAmpRetryAt : 0, THREAD_UNINT);
++            continue;
++        }
++        const AmpVolume target = gAmpTarget;
++        gAmpSample = false;
++        gAmpBusy = true;
++        IOLockUnlock(gAmpLock);
++
++        const bool applied = !volume || applyAmpVolume(target);
++        if (sample) readAmpStatus();
++
++        IOLockLock(gAmpLock);
++        if (volume && target.seq == gAmpTarget.seq) {
++            gAmpVolumePending = !applied;
++            if (!applied) {
++                ++gAmpAttempts;
++                clock_interval_to_deadline(kAmpVolumeRetryMs, kMillisecondScale, &gAmpRetryAt);
++            }
++        }
++        gAmpBusy = false;
++        IOLockWakeup(gAmpLock, &gAmpBusy, false);
++    }
++}
++
++// Caller holds gAmpLock. One mailbox replaces older requests while the worker is executing a batch.
++void setAmpTarget(const AmpVolume &target) {
++    gVolSeq = target.seq;
++    gAmpTarget = target;
++    gAmpVolumePending = true;
++    gAmpAttempts = 0;
++    gAmpRetryAt = 0;
++    IOLockWakeup(gAmpLock, &gAmpTarget, false);
++}
++void queueVolume() {
++    if (!gAmpLock || !gRunning) return;
++    const AmpVolume volume = requestedVolume();
++    if (!volume.seq || volume.seq == gVolSeq) return;
++    IOLockLock(gAmpLock);
++    setAmpTarget(volume);
++    IOLockUnlock(gAmpLock);
++}
++void queueAmpStatus() {
++    if (!gAmpLock) return;
++    IOLockLock(gAmpLock);
++    gAmpSample = true;
++    IOLockWakeup(gAmpLock, &gAmpTarget, false);
++    IOLockUnlock(gAmpLock);
++}
++void pauseAmpWorker(bool discardSample) {
++    if (!gAmpLock) return;
++    IOLockLock(gAmpLock);
++    gAmpEnabled = false;
++    if (discardSample) gAmpSample = false;
++    while (gAmpBusy) IOLockSleepDeadline(gAmpLock, &gAmpBusy, 0, THREAD_UNINT);
++    IOLockUnlock(gAmpLock);
++}
++void resumeAmpWorker() {
++    if (!gAmpLock) return;
++    const AmpVolume target = requestedVolume();
++    IOLockLock(gAmpLock);
++    gAmpEnabled = true;
++    setAmpTarget(target);
++    IOLockUnlock(gAmpLock);
++}
++
+ // The DSP takes a buffer into its own queue before it answers, so the distance between the next period and the play position settles
+ // at whatever the run gives (sheng i534); it is taken once the queue has filled, the published lead follows it, and when the two clocks
+ // drift three periods from it the next period is set back to it (one click).
+@@ -1163,7 +1324,7 @@ void streamDone(const AprAnswer &a) {
+     if (gStreamInFlight) gStreamInFlight--;
+     gDoneP++;
+     gCtl->out_frames = (gDoneP - gFirst) * kOutFrames;
+-    if (gRunning && gDoneP - gFirst == 100) readAmpStatus();   // 1 s into the run, while it plays
++    if (gRunning && gDoneP - gFirst == 100) queueAmpStatus();   // 1 s into the run, while it plays
+     if (gRunning && gDoneP - gFirst == 200) __atomic_or_fetch(&gCtl->test_flags, 1u << 8, __ATOMIC_ACQ_REL);   // steady (capture)
+     if (gRunning) {
+         syncPlayback();
+@@ -1178,6 +1339,7 @@ void startOutput() {
+     bool ok = afeStart(gCfg.mode) && admOpen() && asmOpen();
+     gServing = true;
+     if (ok && !(gCfg.mode & 4)) {
++        applyAmpVolume(requestedVolume());
+         for (unsigned i = 0; ok && i < 8; ++i) ok = ampPower(i, true);
+         if (!ok) fail(9, -5);
+     }
+@@ -1202,6 +1364,7 @@ void startOutput() {
+     gRunning = true;
+     gAbSeg = 0xff;   // the A/B cycle sets its segment again (and announces it) on each run
+     while (gStreamInFlight < kStreamInFlight && submit(gNext)) gNext++;
++    resumeAmpWorker();
+     __atomic_or_fetch(&gCtl->state, T970AudioOutputRunning, __ATOMIC_ACQ_REL);
+     t970_audio_stream[0] = t970_audio_stream[0] + 1;
+     t970_audio_stream[13] = 0;
+@@ -1209,6 +1372,7 @@ void startOutput() {
+ void stopOutput() {
+     if (!gRunning) return;
+     gRunning = false;
++    pauseAmpWorker(true);
+     readAmpStatus();
+     closeSession(gCfg);
+     // Whatever the plug-in wrote beyond the last period taken (the plug-in adds into the ring) must not play in the next run; it is
+@@ -1219,34 +1383,6 @@ void stopOutput() {
+     __atomic_and_fetch(&gCtl->test_flags, ~(1u << 8), __ATOMIC_ACQ_REL);
+     t970_audio_stream[1] = t970_audio_stream[1] + 1;
+ }
+-// The output volume: the plug-in's setting (milli-dB) as the amplifiers' AMP_VOL_PCM, 11-bit two's complement in 0.125 dB steps
+-// (+12..-102 dB, 0x400 mutes), applied with their 0.5 ms soft ramp; the samples stay at full 16-bit resolution (int15n: scaling them
+-// to -57 dB left 3-4 bits, a harsh sound). Until the plug-in publishes a setting the amplifiers stay at 0 dB.
+-uint32_t gVolSeq, gVolCode;
+-uint32_t volumeCode(int32_t mdb) {
+-    if (mdb <= T970_AUDIO_MUTE_MDB) return 0x400;
+-    if (mdb > 0) mdb = 0;
+-    int32_t steps = (mdb * 8 - 500) / 1000;   // 1/8 dB, rounded
+-    if (steps < -816) steps = -816;
+-    return (uint32_t)steps & 0x7ff;
+-}
+-int32_t gVolTrim;    // milli-dB added to the plug-in's setting (the A/B cycle's -6 dB segment)
+-uint32_t gAmpMute;   // amplifiers (bit i = 0x40 + i) held muted (the format cycle's one-pair segments)
+-bool gVolForce;      // apply again even without a new setting
+-void applyVolume() {
+-    const uint32_t seq = __atomic_load_n(&gCtl->out_volume_seq, __ATOMIC_ACQUIRE);
+-    if ((seq == gVolSeq && !gVolForce) || (gCfg.mode & 4) || !seq) return;
+-    gVolSeq = seq;
+-    gVolForce = false;
+-    const int32_t mdb = gCtl->out_volume_mdb;
+-    const uint32_t code = volumeCode(mdb <= T970_AUDIO_MUTE_MDB ? mdb : mdb + gVolTrim);
+-    if (code == gVolCode) return;
+-    unsigned ok = 0;
+-    for (unsigned i = 0; i < 8; ++i) if (gAmpsFound & (1u << i))
+-        ok += ampUpdate(uint8_t(0x40 + i), AMP_DIG_VOL, 0x7ffu << 3, ((gAmpMute >> i) & 1 ? 0x400u : code) << 3) ? 1 : 0;
+-    gVolCode = code;
+-    t970_audio_vol[7] = (int32_t)(code | ok << 12 | (seq & 0xffff) << 16);
+-}
+ // t970-audio bit 524288, the A/B cycle: while the path plays, every 20 s the next of four amplifier set-ups, announced by 1..4 quiet
+ // beeps (1 kHz, 60 ms, amplitude 1500, added to the sound) so the listener can say which segment sounded clean:
+ //   1 boost as after reset (BST_CTL_SEL class-H, BST_EN on)   2 fixed VBST 8.0 V (BST_CTL_SEL port, VCTRL1 0x6e)
+@@ -1274,10 +1410,7 @@ void abApply(uint32_t seg) {
+         else ok = ampUpdate(a, 0x3804, 0x3, 1) && ok;
+     }
+     gVolTrim = seg == 3 ? -6000 : 0;
+-    gVolForce = true;
+-    gVolCode = 0xffffffffu;
+-    if (__atomic_load_n(&gCtl->out_volume_seq, __ATOMIC_ACQUIRE)) applyVolume();
+-    else for (unsigned i = 0; i < 8; ++i) if (gAmpsFound & (1u << i)) ampUpdate(uint8_t(0x40 + i), AMP_DIG_VOL, 0x7ffu << 3, 0);
++    ok = applyAmpVolume(requestedVolume()) && ok;
+     t970_audio_ab[0] = seg + 1; t970_audio_ab[1] = t970_audio_ab[1] + 1; t970_audio_ab[2] = (uint32_t)(nowMs() - gAbStart);
+     if (!ok) t970_audio_ab[3] = t970_audio_ab[3] + 1;
+     gMarkBeeps = seg + 1; gMarkAt = 0; gMarkLeft = (seg + 1) * (kRate * 15 / 100);
+@@ -1302,10 +1435,7 @@ void fmtApply(uint32_t seg) {
+     }
+     for (unsigned i = 0; i < 8; ++i) if (gAmpsFound & (1u << i)) ok = ampPower(i, true) && ok;
+     gAmpMute = seg == 1 ? 0xcu : seg == 2 ? 0x3u : 0;
+-    gVolForce = true;
+-    gVolCode = 0xffffffffu;
+-    if (__atomic_load_n(&gCtl->out_volume_seq, __ATOMIC_ACQUIRE)) applyVolume();
+-    else for (unsigned i = 0; i < 8; ++i) if (gAmpsFound & (1u << i)) ampUpdate(uint8_t(0x40 + i), AMP_DIG_VOL, 0x7ffu << 3, ((gAmpMute >> i) & 1 ? 0x400u : 0) << 3);
++    ok = applyAmpVolume(requestedVolume()) && ok;
+     t970_audio_ab[0] = 0x10 | (seg + 1); t970_audio_ab[1] = t970_audio_ab[1] + 1; t970_audio_ab[2] = (uint32_t)(nowMs() - gAbStart);
+     if (!ok) t970_audio_ab[3] = t970_audio_ab[3] + 1;
+     gMarkBeeps = seg + 1; gMarkAt = 0; gMarkLeft = (seg + 1) * (kRate * 15 / 100);
+@@ -1315,7 +1445,13 @@ void abStep() {
+     if (!(gCfg.mode & (524288 | 1048576)) || (gCfg.mode & 4) || !gRunning) return;
+     if (!gAbStart) gAbStart = nowMs();
+     const uint32_t seg = fmt ? (uint32_t)((nowMs() - gAbStart) / 15000) % 6 : (uint32_t)((nowMs() - gAbStart) / 20000) % 4;
+-    if (seg != gAbSeg) {gAbSeg = seg; if (fmt) fmtApply(seg); else abApply(seg);}
++    if (seg != gAbSeg) {
++        pauseAmpWorker(false);
++        gAmpVolumeValid = 0;
++        gAbSeg = seg;
++        if (fmt) fmtApply(seg); else abApply(seg);
++        resumeAmpWorker();
++    }
+ }
+ // The marker beeps, added to the frame being sent: 150 ms per beep, 60 ms of tone with 5 ms ramps.
+ int16_t markSample() {
+@@ -1349,6 +1485,13 @@ bool publishService() {
+     if (!handle) return false;
+     t970_audio_service_static_init();
+     if (OSMetaClass::postModLoad(handle)) return false;
++    if (!(gCfg.mode & 4)) {
++        gAmpLock = IOLockAlloc();
++        if (!gAmpLock) return false;
++        thread_t thread = nullptr;
++        if (kernel_thread_start(ampWorker, nullptr, &thread) != KERN_SUCCESS) return false;
++        thread_deallocate(thread);
++    }
+     t970_audio_service_start();
+     return true;
+ }
+@@ -1391,7 +1534,7 @@ void serveDevice(const AmpCfg &cfg) {
+             if (kind == AprWriteDone) streamDone(a);
+             else t970_audio_stats[15] = t970_audio_stats[15] + 1;
+         }
+-        applyVolume();
++        queueVolume();
+         abStep();
+         if (nowMs() - noted >= 1000) {noted = nowMs(); noteHal();}
+     }
+@@ -1408,14 +1551,17 @@ void audioThread(void *, wait_result_t) {
+ 
+     // 2: the DSP boots on its own thread (firmware from the Data volume, up to about two minutes); wait for the channel.
+     const uint64_t upBy = nowMs() + 240000;
+-    while (!__atomic_load_n(&gUp, __ATOMIC_ACQUIRE) && nowMs() < upBy) {
++    IOLockLock(gRingLock);
++    while (!gUp) {
++        const uint64_t now = nowMs();
++        if (now >= upBy) break;
+         uint64_t deadline;
+-        clock_interval_to_deadline(1000, kMillisecondScale, &deadline);
+-        IOLockLock(gLock);
+-        if (!gUp) IOLockSleepDeadline(gLock, &gCount, deadline, THREAD_UNINT);
+-        IOLockUnlock(gLock);
++        clock_interval_to_deadline((uint32_t)(upBy - now), kMillisecondScale, &deadline);
++        IOLockSleepDeadline(gRingLock, &gUp, deadline, THREAD_UNINT);
+     }
+-    if (!gUp) {fail(2, -60); return;}
++    const bool up = gUp;
++    IOLockUnlock(gRingLock);
++    if (!up) {fail(2, -60); return;}
+     t970_audio_stats[8] = (int32_t)(nowMs() - began);
+     stage(2);
+     const uint64_t upAt = nowMs();
+@@ -1447,6 +1593,7 @@ void audioThread(void *, wait_result_t) {
+         elish_ramoops_log(line);
+     }
+     __atomic_store_n(&gAmpsFound, found, __ATOMIC_RELEASE);
++    gAmpVolumeValid = found;   // ampConfigure confirmed the initial 0 dB setting
+     if (!(mode & 4) && found != 0xffu) {fail(5, -5); unrouteStream(); return;}
+     stage(5);
+ 
+@@ -1479,9 +1626,8 @@ extern "C" void t970_audio_start(void) {
+     if (!PE_parse_boot_argn("t970-audio", &mode, sizeof mode) ||
+         (mode != 1 && mode != 17 && mode != 32) || t970_audio_stats[0]) return;
+     for (unsigned i = 0; i < 16; ++i) t970_audio_cmd[i] = 99;
+-    gLock = IOLockAlloc();
+-    gRingLock = IOSimpleLockAlloc();
+-    if (!gLock || !gRingLock || !&sheng_adsp_channel || !&sheng_adsp_send) {fail(1, -7); return;}
++    gRingLock = IOLockAlloc();
++    if (!gRingLock || !&sheng_adsp_channel || !&sheng_adsp_send) {fail(1, -7); return;}
+     // Registered now, before the ADSP thread loads the firmware (see stage 1 above). 1 KiB receive intents: the framework version
+     // answer lists every service.
+     static const ShengAdspClient client = {dspState, dspReceive};
+@@ -1507,6 +1653,8 @@ extern "C" int t970_audio_request(uint32_t selector) {
+     case T970AudioStartInput: case T970AudioStopInput: return -1;
+     default: return -1;
+     }
+-    IOLockWakeup(gLock, &gCount, false);
++    IOLockLock(gRingLock);
++    IOLockWakeup(gRingLock, &gCount, false);
++    IOLockUnlock(gRingLock);
+     return 0;
+ }

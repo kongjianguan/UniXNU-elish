@@ -1,0 +1,38 @@
+--- a/package/T970WifiNet.cpp
++++ b/package/T970WifiNet.cpp
+@@ -44,2 +44,4 @@
+ extern "C" int t970_kev_post(struct kev_msg *) __asm__("_kev_post_msg");
++extern "C" const uint8_t *t970w_cfg80211_find_elem_match(uint8_t id, const uint8_t *ies,
++    unsigned length, const uint8_t *match, unsigned match_length, unsigned match_offset);
+ 
+@@ -95,3 +97,5 @@
+ struct link_event { uint8_t down, unused0[3]; int32_t rssi; uint16_t snr, noise; uint8_t unused1[4]; uint8_t involuntary, unused2[3]; uint32_t reason, subreason; uint8_t unused3[4]; };
+-static_assert(sizeof(scan_result) == 1164 && __builtin_offsetof(scan_result, ssid_length) == 0x60 && __builtin_offsetof(scan_result, age_ms) == 0x84 &&
++static_assert(sizeof(scan_result) == 1164 && __builtin_offsetof(scan_result, rate_count) == 0x22 &&
++              __builtin_offsetof(scan_result, rates) == 0x24 &&
++              __builtin_offsetof(scan_result, ssid_length) == 0x60 && __builtin_offsetof(scan_result, age_ms) == 0x84 &&
+               __builtin_offsetof(scan_result, elements) == 0x8c, "scan result layout");
+@@ -438,2 +442,18 @@
+   if (mhz >= 4900) { c.channel = (mhz - 5000) / 5; c.flags = 0x2 | 0x10; } else { c.channel = mhz == 2484 ? 14 : (mhz - 2407) / 5; c.flags = 0x2 | 0x8; }
++}
++void fill_rates(scan_result &r) {
++  constexpr uint8_t supportedRates = 1;
++  constexpr uint8_t extendedSupportedRates = 50;
++  const uint8_t ids[] = {supportedRates, extendedSupportedRates};
++  for (uint8_t id : ids) {
++    const uint8_t *element = t970w_cfg80211_find_elem_match(id, r.elements, r.elements_length, nullptr, 0, 0);
++    if (!element) continue;
++    for (unsigned i = 0; i < element[1]; ++i) {
++      if (r.rate_count == sizeof r.rates / sizeof r.rates[0]) return;
++      const unsigned halfMbps = element[2 + i] & 0x7f;
++      // 21H461 用整数 Mbps 分类传统速率。成员选择器使用更高的编码。
++      if (halfMbps >= 2 && halfMbps <= 108)
++        r.rates[r.rate_count++] = halfMbps / 2;
++    }
++  }
+ }
+@@ -443,3 +463,3 @@
+   r.age_ms = b.age_ms; r.elements_length = b.ie_len > sizeof r.elements ? sizeof r.elements : b.ie_len; memcpy(r.elements, b.ie, r.elements_length);
+-  r.rate_count = 0;
++  fill_rates(r);
+ }

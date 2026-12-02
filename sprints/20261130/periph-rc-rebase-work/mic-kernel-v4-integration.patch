@@ -1,0 +1,262 @@
+diff --git a/package/T970AudioAbi.h b/package/T970AudioAbi.h
+--- a/package/T970AudioAbi.h
++++ b/package/T970AudioAbi.h
+@@ -18 +18 @@
+-#define T970_AUDIO_IN_CHANNELS 0u          /* elish playback-only track */
++#define T970_AUDIO_IN_CHANNELS 1u
+@@ -44 +44 @@
+-    volatile uint32_t out_seq, in_seq;       /* incremented around anchor updates (odd while writing) */
++    volatile uint32_t out_seq, in_seq;       /* incremented around anchor and input-ring updates (odd while writing) */
+@@ -54 +54 @@
+     volatile uint64_t out_generation;        /* odd while the HAL is producing, even between runs */
++    volatile uint64_t in_oldest;             /* first readable sample time from this capture run */
++    uint32_t in_latency_frames, in_safety_frames;
++    volatile uint32_t in_overruns;           /* overwritten unread periods or timeline discontinuities */
++    volatile uint64_t in_read;               /* last sample time consumed by the plug-in */
++    volatile int32_t in_drift_frames;        /* DSP elapsed samples minus host elapsed samples */
+ } T970AudioControl;
+diff --git a/package/T970Audio.cpp b/package/T970Audio.cpp
+--- a/package/T970Audio.cpp
++++ b/package/T970Audio.cpp
+@@ -671 +671 @@
+ void streamDone(const AprAnswer &a, uint64_t received);
++void captureDone(const AprAnswer &a);
++extern bool gRunning;
++void pumpOutput();
+ void handleWriteDone(const AprAnswer &a, uint64_t received) {
+@@ -680 +680 @@
+-int command(unsigned index, const uint8_t *p, uint32_t n, uint32_t opcode, int want = AprBasic, AprAnswer *out = nullptr) {
++int command(unsigned index, const uint8_t *p, uint32_t n, uint32_t opcode, int want = AprBasic,
++            AprAnswer *out = nullptr, bool capture = false) {
+     int status = -61;
+-    if (send(p, n)) {
++    const bool sent = capture ? n && sheng_adsp_send(gChannel, p, n) == 0 : send(p, n);
++    if (sent) {
+         status = -60;
+-        const uint64_t end = mach_absolute_time() + 3 * kHostClockHz;
++        const uint64_t end = mach_absolute_time() + (capture ? 350ULL * kHostClockHz / 1000 : 3ULL * kHostClockHz);
++        const uint32_t token = capture ? uint32_t(p[12]) | uint32_t(p[13]) << 8 |
++                                          uint32_t(p[14]) << 16 | uint32_t(p[15]) << 24 : 0;
+         AprAnswer a;
+         int kind = 0;
+         uint64_t received;
+-        while (nextAnswer(a, kind, end, &received)) {
++        while ((!capture || mach_absolute_time() < end) && nextAnswer(a, kind, end, &received)) {
+-            if (kind == AprWriteDone) {handleWriteDone(a, received); continue;}
+-            if (kind == AprBasic && a.result_opcode == opcode) {status = (int)a.status; if (out) *out = a; break;}
++            if (kind == AprWriteDone) {
++                handleWriteDone(a, received);
++                if (capture && gRunning) pumpOutput();
++                continue;
++            }
++            if (kind == AprReadDone) {captureDone(a); continue;}
++            if (capture && (a.src_domain != APR_DOMAIN_ADSP || a.src_svc != p[8] ||
++                            a.dest_port != (p[6] | uint16_t(p[7]) << 8) || a.token != token)) continue;
++            if (kind == AprBasic && a.result_opcode == opcode && (want == AprBasic || a.status || !capture)) {
++                status = (int)a.status; if (out) *out = a; break;
++            }
+             if (want != AprBasic && kind == want) {status = kind == AprAdmOpened ? (int)a.status : 0; if (out) *out = a; break;}
+@@ -928 +928 @@
+ uint64_t gOutAnchor;
+ uint32_t gStreamInFlight;
+ int64_t gBaseLead;
+ AmpCfg gCfg;
++bool gMicSuspended, gMicBusy, gMicRequested;
++uint32_t gMicStopGeneration;
++
++constexpr uint16_t kMicSession = 2, kMicStream = (kMicSession << 8) | 1, kMicPort = AFE_PORT_ID_TX_CODEC_DMA_TX_3;
++constexpr uint32_t kMicFrames = T970_AUDIO_PERIOD_FRAMES, kMicBytes = kMicFrames * sizeof(int16_t);
++constexpr uint32_t kMicSlots = 4, kMicStride = 4096, kMicDmaBytes = kMicSlots * kMicStride;
++constexpr uint64_t kMicOffset = kBufferBytes;
++constexpr uint32_t kMicTokenBase = 109u << 24;
++static_assert(kMicOffset + kMicDmaBytes <= kAudioDmaReservedBytes);
++static_assert(kMicBytes <= kMicStride);
++static_assert(sizeof(T970AudioControl) <= T970_AUDIO_CAP_OFFSET);
++
++IOBufferMemoryDescriptor *gInputMem;
++Window gMicDma;
++int16_t *gRingIn;
++struct MicSlot {
++    uint32_t token;
++    bool queued;
++};
++struct MicCapture {
++    MicSlot slots[kMicSlots];
++    uint32_t handle, nextToken, nextDone, startGeneration, commandToken = 113u << 24;
++    uint16_t copp = 0xffff;
++    bool port, open, running, probing, fault, quarantined, signal;
++    uint64_t lastCompletionMs, firstHostFrame, firstDspUs, nextFrame;
++    uint64_t oldest, produced;
++} gMic;
++
++int micCommand(const uint8_t *p, uint32_t n, uint32_t opcode, int want = AprBasic, AprAnswer *reply = nullptr) {
++    const int result = command(99, p, n, opcode, want, reply, true);
++    if (result) {
++        char line[96];
++        snprintf(line, sizeof(line), "[c3-audio-mic] APR opcode=0x%x rc=%d", opcode, result);
++        elish_ramoops_log(line);
++    }
++    // A timed-out command may already have allocated firmware state.
++    if (result == -60) gMic.quarantined = true;
++    return result;
++}
++
++// The board provider owns the codec, clocks, pins and supply votes until its stop callback.
++#include "T970MicBoard.inc"
+@@ -1936 +1936 @@
+     if (!setupShared()) {fail(20, -12); return;}
++    unsigned micEnabled = 0;
++    if (PE_parse_boot_argn("t970-audio-mic", &micEnabled, sizeof micEnabled) && micEnabled == 1) qualifyInput();
+@@ -1978 +1978 @@
+         if (gRunning) {
+             pumpOutput();
+             if (gTransportFault) continue;
+         }
++        const bool inputReady = gInputMem != nullptr;
++        if (inputReady) {
++            IOLockLock(gRingLock);
++            const bool wantMic = !gMicSuspended && gMicRequested;
++            const uint32_t micGeneration = gMicStopGeneration;
++            if (wantMic && !gMic.quarantined) gMicBusy = true;
++            IOLockUnlock(gRingLock);
++            const bool failed = gMic.running && (gMic.fault || nowMs() - gMic.lastCompletionMs > 200);
++            if (gMic.running && (!wantMic || micGeneration != gMic.startGeneration || failed)) {
++                if (failed) gMic.quarantined = true;
++                stopCapture();
++            } else if (!gMic.running && wantMic && !gMic.quarantined) {
++                if (!startCapture(false, micGeneration)) {
++                    gMic.quarantined = true;
++                    stopCapture();
++                }
++            }
++            if (gMic.quarantined)
++                __atomic_and_fetch(&gCtl->state, ~T970AudioInputReady, __ATOMIC_RELEASE);
++            if (gMic.running) micQueue();
++            else {
++                IOLockLock(gRingLock);
++                gMicBusy = false;
++                IOLockWakeup(gRingLock, &gMicBusy, false);
++                IOLockUnlock(gRingLock);
++            }
++        }
+         AprAnswer a;
+@@ -1986 +1986 @@
+-        uint64_t deadline = host + kHostClockHz;
++        uint64_t deadline = host + (inputReady ? kHostClockHz / 50 : kHostClockHz);
+@@ -2101 +2101 @@
+ extern "C" int t970_audio_request(uint32_t selector) {
+     if (!__atomic_load_n(&gPublished, __ATOMIC_ACQUIRE)) return -1;
++    if (selector == T970AudioStartInput || selector == T970AudioStopInput) {
++        if (!gInputMem) return -1;
++        if (selector == T970AudioStartInput &&
++            !(__atomic_load_n(&gCtl->state, __ATOMIC_ACQUIRE) & T970AudioInputReady)) return -1;
++        IOLockLock(gRingLock);
++        if (selector == T970AudioStartInput) gMicRequested = true;
++        else {
++            gMicRequested = false;
++            ++gMicStopGeneration;
++        }
++        IOLockWakeup(gRingLock, &gCount, false);
++        IOLockUnlock(gRingLock);
++        return 0;
++    }
+     if (selector != T970AudioStartOutput && selector != T970AudioStopOutput) return -1;
+diff --git a/package/T970AudioService.cpp b/package/T970AudioService.cpp
+--- a/package/T970AudioService.cpp
++++ b/package/T970AudioService.cpp
+@@ -26 +26 @@
+ static IOLock *directionLock;
+-static IOUserClient *inputOwner;
+-static uint32_t outputUsers;
+@@ -105 +103 @@
+     OSDeclareDefaultStructors(T970AudioUserClient)
+     task_t owner = nullptr;
+     bool ownsPlayback = false;
++    bool closing = false;
++    bool inputMapped = false;
++    bool ownsInput = false;
+@@ -137 +138 @@
+     IOReturn clientClose() override {
++        if (directionLock) {
++            IOLockLock(directionLock);
++            closing = true;
++            if (ownsInput) {
++                t970_audio_request(T970AudioStopInput);
++                ownsInput = false;
++            }
++            IOLockUnlock(directionLock);
++        }
+         t970_audio_service[2] = t970_audio_service[2] + 1;
+@@ -142 +152 @@
+     void stop(IOService *provider) override {
++        if (directionLock) {
++            IOLockLock(directionLock);
++            if (ownsInput) {
++                t970_audio_request(T970AudioStopInput);
++                ownsInput = false;
++            }
++            IOLockUnlock(directionLock);
++        }
+         if (ownsPlayback) {
+@@ -150 +168 @@
+     IOReturn clientMemoryForType(UInt32 type, IOOptionBits *options, IOMemoryDescriptor **memory) override {
++        if (type == T970AudioMemoryInput && !directionLock) return kIOReturnNotReady;
+         IOBufferMemoryDescriptor *m = t970_audio_memory(type);
+         if (!m) return kIOReturnBadArgument;
+         *options = 0;
++        if (type == T970AudioMemoryInput) {
++            IOLockLock(directionLock);
++            if (closing) {
++                IOLockUnlock(directionLock);
++                m->release();
++                return kIOReturnNotPermitted;
++            }
++            inputMapped = true;
++            IOLockUnlock(directionLock);
++            *options = kIOMapReadOnly;
++        }
+@@ -164 +194 @@
+         t970_audio_service[3] = t970_audio_service[3] + 1;
++        if (selector == T970AudioStartInput || selector == T970AudioStopInput) {
++            if (!directionLock) {
++                t970_audio_service[4] = t970_audio_service[4] + 1;
++                return kIOReturnNotReady;
++            }
++            IOLockLock(directionLock);
++            IOReturn status = kIOReturnSuccess;
++            if (closing || current_task() != owner || !inputMapped) status = kIOReturnNotPermitted;
++            else if (selector == T970AudioStartInput && !ownsInput) {
++                if (t970_audio_request(selector)) status = kIOReturnNotReady;
++                else ownsInput = true;
++            } else if (selector == T970AudioStopInput && ownsInput) {
++                if (t970_audio_request(selector)) status = kIOReturnNotReady;
++                ownsInput = false;
++            }
++            IOLockUnlock(directionLock);
++            if (status) t970_audio_service[4] = t970_audio_service[4] + 1;
++            return status;
++        }
+-        const bool input = selector == T970AudioStartInput || selector == T970AudioStopInput;
+-        if (input && !directionLock) return kIOReturnNotReady;
+-        if (directionLock) {
+-            IOLockLock(directionLock);
+-            IOReturn status = kIOReturnSuccess;
+-            if (closing || current_task() != owner || (input && !inputMapped)) status = kIOReturnNotPermitted;
+-            else if (input) {
+-                if (selector == T970AudioStopInput) stopInputLocked();
+-                else if (inputOwner && inputOwner != this) status = kIOReturnExclusiveAccess;
+-                else if (t970_audio_request(selector)) status = kIOReturnNotReady;
+-                else inputOwner = this;
+-            } else if (selector == T970AudioStopOutput) {
+-                stopOutputLocked();
+-            } else if (!outputActive) {
+-                if (!outputUsers && t970_audio_request(selector)) status = kIOReturnNotReady;
+-                else {
+-                    ++outputUsers;
+-                    outputActive = true;
+-                }
+-            }
+-            IOLockUnlock(directionLock);
+-            return status;
+-        }
+         if (t970_audio_request(selector)) {t970_audio_service[4] = t970_audio_service[4] + 1; return kIOReturnNotReady;}

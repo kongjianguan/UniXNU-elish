@@ -1,0 +1,1048 @@
+diff --git a/drivers/ElishVenus/ElishD5500Abi.h b/drivers/ElishVenus/ElishD5500Abi.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..210c24069e43b4ef2913aa2c5547109092ae92d0
+--- /dev/null
++++ b/drivers/ElishVenus/ElishD5500Abi.h
+@@ -0,0 +1,226 @@
++#pragma once
++
++#include <stddef.h>
++#include <stdint.h>
++
++namespace elish::venus::d5500 {
++
++// 来源为 21H461 iPad7,1 的原版分发表和 VXD 设备树。
++inline constexpr char kService[] = "AppleD5500";
++inline constexpr char kUserClient[] = "AppleD5500UserClient";
++inline constexpr char kProviderNode[] = "/arm-io/vxd";
++inline constexpr char kProviderCompatible[] = "vxd,t8011";
++inline constexpr char kProviderLegacyCompatible[] = "vxd,s5l8920x";
++inline constexpr char kVersionProperty[] = "vxd-version";
++inline constexpr uint32_t kVxdVersion = 10;
++inline constexpr uint32_t kDeviceType = 0x0a;
++inline constexpr uint32_t kConnectionType = 1;
++
++enum class Selector : uint32_t {
++    createDecoder, destroyDecoder, decodeFrame, mapPixelBuffer, unmapPixelBuffer,
++    setCryptSession, getDeviceType, setCallback,
++};
++
++struct MethodShape {
++    uint16_t structureIn;
++    uint16_t structureOut;
++};
++
++inline constexpr MethodShape kMethodShapes[] = {
++    {0x110, 0x48}, {0x04, 0x84}, {0x858, 0x410}, {0x08, 0x04},
++    {0x04, 0x04}, {0x18, 0x04}, {0x04, 0x04}, {0x10, 0x04},
++};
++inline constexpr uint32_t kMethodCount = sizeof(kMethodShapes) / sizeof(kMethodShapes[0]);
++static_assert(kMethodCount == uint32_t(Selector::setCallback) + 1);
++
++inline constexpr size_t kCreateDecoderTypeOffset = 0x08;
++inline constexpr size_t kGetDeviceTypeOffset = 0x00;
++
++struct CreateInput {
++    uint32_t width, height, framing;
++    uint8_t reserved0[0xa0 - 0x0c];
++    uint32_t ringId;
++    uint8_t reserved1[0x110 - 0xa4];
++};
++struct CreateOutput {
++    uint8_t reserved0[kCreateDecoderTypeOffset];
++    uint32_t deviceType;
++    uint8_t reserved1[0x48 - 0x0c];
++};
++struct DestroyOutput {
++    uint8_t bytes[0x84];
++};
++struct DecodeInput {
++    uint32_t bytes, sequence, slot, reserved0, bitstreamOffset, recordsOffset;
++    uint8_t reserved1[0x858 - 0x18];
++};
++struct DecodeOutput {
++    uint8_t reserved0[0x88];
++    uint32_t rejected;
++    uint8_t reserved1[0x410 - 0x8c];
++};
++struct MapInput {
++    uint32_t slot, surfaceId;
++};
++struct CryptInput {
++    uint8_t bytes[0x18];
++};
++struct CallbackInput {
++    uint64_t function, context;
++};
++
++template <Selector Method, typename Input, typename Output>
++inline constexpr bool hasShape =
++    sizeof(Input) == kMethodShapes[uint32_t(Method)].structureIn &&
++    sizeof(Output) == kMethodShapes[uint32_t(Method)].structureOut;
++static_assert(hasShape<Selector::createDecoder, CreateInput, CreateOutput>);
++static_assert(hasShape<Selector::destroyDecoder, uint32_t, DestroyOutput>);
++static_assert(hasShape<Selector::decodeFrame, DecodeInput, DecodeOutput>);
++static_assert(hasShape<Selector::mapPixelBuffer, MapInput, uint32_t>);
++static_assert(hasShape<Selector::unmapPixelBuffer, uint32_t, uint32_t>);
++static_assert(hasShape<Selector::setCryptSession, CryptInput, uint32_t>);
++static_assert(hasShape<Selector::getDeviceType, uint32_t, uint32_t>);
++static_assert(hasShape<Selector::setCallback, CallbackInput, uint32_t>);
++static_assert(offsetof(CreateInput, ringId) == 0xa0);
++static_assert(offsetof(CreateOutput, deviceType) == kCreateDecoderTypeOffset);
++static_assert(offsetof(DecodeInput, bitstreamOffset) == 0x10);
++static_assert(offsetof(DecodeInput, recordsOffset) == 0x14);
++static_assert(offsetof(DecodeOutput, rejected) == 0x88);
++
++inline constexpr bool acceptsShape(uint32_t selector, size_t input, size_t output)
++{
++    return selector < kMethodCount && input == kMethodShapes[selector].structureIn &&
++           output == kMethodShapes[selector].structureOut;
++}
++
++inline bool writeDeviceType(Selector selector, void *output, size_t bytes)
++{
++    if (selector != Selector::createDecoder && selector != Selector::getDeviceType)
++        return false;
++    if (!output || bytes != kMethodShapes[uint32_t(selector)].structureOut)
++        return false;
++    const size_t offset = selector == Selector::createDecoder
++        ? kCreateDecoderTypeOffset : kGetDeviceTypeOffset;
++    __builtin_memcpy(static_cast<uint8_t *>(output) + offset, &kDeviceType, sizeof(kDeviceType));
++    return true;
++}
++
++template <typename Task>
++constexpr bool sameTask(Task owner, Task caller)
++{
++    return owner != Task{} && owner == caller;
++}
++
++template <typename Task>
++constexpr bool acceptsCaller(Task owner, Task caller, bool platform, bool executable,
++                             bool videoEntitlement, bool clientEntitlement)
++{
++    return sameTask(owner, caller) && platform && executable && videoEntitlement && clientEntitlement;
++}
++
++template <typename Task>
++constexpr bool acceptsSurface(Task owner, Task surfaceOwner, uint32_t requested, uint32_t resolved)
++{
++    return sameTask(owner, surfaceOwner) && requested && requested == resolved;
++}
++
++// 21H461 的 MapPixelBuffer 接受 0..0x80，最后一个槽位是共享环。
++inline constexpr uint32_t kRingSlot = 0x80;
++inline constexpr uint32_t kRecordBytes = 0x410;
++inline constexpr uint32_t kRecordCount = 32;
++inline constexpr uint32_t kResultBytes = kRecordCount * kRecordBytes;
++inline constexpr uint32_t kMaxBitstreamBytes = (4u << 20) - 16;
++
++struct Frame {
++    uint32_t bytes, sequence, slot, bitstreamOffset, recordsOffset;
++};
++
++inline constexpr bool fits(uint64_t length, uint64_t offset, uint64_t bytes)
++{
++    return offset <= length && bytes <= length - offset;
++}
++
++class ResultRing {
++public:
++    bool accepts(uint64_t length, const Frame &frame) const
++    {
++        if ((configured_ && frame.recordsOffset != base_) ||
++            !fits(length, frame.recordsOffset, kResultBytes) ||
++            !frame.bytes || frame.bytes > kMaxBitstreamBytes ||
++            !fits(length, frame.bitstreamOffset, frame.bytes)) {
++            return false;
++        }
++        const uint64_t bitstreamEnd = uint64_t(frame.bitstreamOffset) + frame.bytes;
++        const uint64_t recordsEnd = uint64_t(frame.recordsOffset) + kResultBytes;
++        return bitstreamEnd <= frame.recordsOffset || recordsEnd <= frame.bitstreamOffset;
++    }
++
++    void configure(uint32_t base)
++    {
++        base_ = base;
++        configured_ = true;
++    }
++
++    bool recordOffset(uint64_t length, uint32_t index, uint64_t &offset) const
++    {
++        if (!configured_ || index >= kRecordCount) return false;
++        const uint64_t start = uint64_t(base_) + uint64_t(index) * kRecordBytes;
++        if (!fits(length, start, kRecordBytes)) return false;
++        offset = start;
++        return true;
++    }
++
++    uint32_t nextIndex() const { return next_; }
++    void advance() { next_ = (next_ + 1) % kRecordCount; }
++
++private:
++    uint32_t base_ = 0;
++    uint32_t next_ = 0;
++    bool configured_ = false;
++};
++
++struct CompletionRecord {
++    uint8_t reserved0[6];
++    uint16_t pictureCount, pictureSlot;
++    uint8_t reserved1[0x94 - 0x0a];
++    uint32_t bufferSlot, reserved2, bitstreamOffset, bitstreamBytes;
++    uint8_t reserved3[kRecordBytes - 0xa4];
++};
++static_assert(sizeof(CompletionRecord) == kRecordBytes);
++static_assert(offsetof(CompletionRecord, pictureCount) == 6);
++static_assert(offsetof(CompletionRecord, pictureSlot) == 8);
++static_assert(offsetof(CompletionRecord, bufferSlot) == 0x94);
++static_assert(offsetof(CompletionRecord, bitstreamOffset) == 0x9c);
++static_assert(offsetof(CompletionRecord, bitstreamBytes) == 0xa0);
++
++inline void writeCompletion(CompletionRecord &record, const Frame &frame, uint32_t status)
++{
++    record = {};
++    record.pictureCount = status == 0 ? 1 : 0;
++    record.pictureSlot = static_cast<uint16_t>(frame.slot);
++    record.bufferSlot = frame.slot;
++    record.bitstreamOffset = frame.bitstreamOffset;
++    record.bitstreamBytes = frame.bytes;
++}
++
++template <typename Argument>
++void writeCompletionArguments(Argument (&arguments)[3], const Frame &frame, uint32_t status, uint32_t index)
++{
++    arguments[0] = frame.sequence;
++    arguments[1] = status;
++    arguments[2] = index;
++}
++
++template <typename Lease>
++struct DecoderSurfaces {
++    Lease ring;
++    Lease pictures[kRingSlot];
++
++    void reset()
++    {
++        for (auto &picture : pictures) picture = {};
++        ring = {};
++    }
++};
++
++} // namespace elish::venus::d5500
+diff --git a/drivers/ElishVenus/ElishD5500Service.cpp b/drivers/ElishVenus/ElishD5500Service.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..8406102322a6aed8588f30728571c887934a2a8c
+--- /dev/null
++++ b/drivers/ElishVenus/ElishD5500Service.cpp
+@@ -0,0 +1,121 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#include "ElishD5500Service.h"
++#include "ElishD5500UserClient.h"
++
++#include <libkern/libkern.h>
++#include <pexpert/pexpert.h>
++#include <sys/codesign.h>
++#include <sys/param.h>
++#include <sys/proc.h>
++#include <sys/vnode.h>
++
++OSDefineMetaClassAndStructors(AppleD5500, IOService)
++
++namespace elish::venus::d5500 {
++namespace {
++
++constexpr char kHardwareEntitlement[] = "com.apple.videotoolbox.hardwarevideodecoder";
++constexpr char kClassEntitlement[] = "com.apple.security.exception.iokit-user-client-class";
++constexpr char kCodecExecutable[] = "/usr/libexec/videocodecd";
++
++bool authorized(task_t owner)
++{
++    const task_t caller = current_task();
++    if (!sameTask(owner, caller)) return false;
++
++    proc_t process = current_proc();
++    if (!process || !csproc_get_platform_binary(process)) return false;
++    const auto video = OSSharedPtr<OSObject>(IOUserClient::copyClientEntitlement(owner, kHardwareEntitlement), OSNoRetain);
++    const auto list = OSSharedPtr<OSObject>(IOUserClient::copyClientEntitlement(owner, kClassEntitlement), OSNoRetain);
++    const auto *classes = OSDynamicCast(OSArray, list.get());
++    if (video.get() != kOSBooleanTrue || !classes) return false;
++
++    bool classAllowed = false;
++    for (unsigned index = 0; index < classes->getCount(); ++index) {
++        const auto *name = OSDynamicCast(OSString, classes->getObject(index));
++        if (name && name->isEqualTo(kUserClient)) {
++            classAllowed = true;
++            break;
++        }
++    }
++    if (!classAllowed) return false;
++
++    vnode_t executable = proc_getexecutablevnode(process);
++    if (!executable) return false;
++    char path[MAXPATHLEN];
++    int length = sizeof(path);
++    const bool pathAllowed = vn_getpath(executable, path, &length) == 0 && !strcmp(path, kCodecExecutable);
++    vnode_put(executable);
++    return acceptsCaller(owner, caller, true, pathAllowed, true, classAllowed);
++}
++
++} // namespace
++
++IOReturn publishD5500(const Backend &backend)
++{
++    char value[3]{};
++    if (!PE_parse_boot_arg_str("elish-d5500", value, sizeof(value)) || value[0] != '1' || value[1]) {
++        return kIOReturnNotReady;
++    }
++    if (!backend.copySurface || !backend.open || !backend.decode || !backend.close) {
++        return kIOReturnBadArgument;
++    }
++
++    static uint32_t publishing;
++    if (__atomic_exchange_n(&publishing, 1, __ATOMIC_ACQ_REL)) return kIOReturnExclusiveAccess;
++    auto resetPublishing = [] { __atomic_store_n(&publishing, 0, __ATOMIC_RELEASE); };
++
++    IOService *provider = IOService::getResourceService();
++    auto matching = OSSharedPtr<OSDictionary>(IOService::serviceMatching(kService), OSNoRetain);
++    if (!provider || !matching) {
++        resetPublishing();
++        return kIOReturnNotReady;
++    }
++    const auto matches = OSSharedPtr<OSIterator>(IOService::getMatchingServices(matching.get()), OSNoRetain);
++    if (matches && matches->getNextObject()) {
++        resetPublishing();
++        return kIOReturnExclusiveAccess;
++    }
++
++    auto service = OSSharedPtr<AppleD5500>(OSTypeAlloc(AppleD5500), OSNoRetain);
++    if (!service || !service->configure(backend) || !service->attach(provider)) {
++        resetPublishing();
++        return kIOReturnNoResources;
++    }
++    if (!service->start(provider)) {
++        service->detach(provider);
++        resetPublishing();
++        return kIOReturnNotReady;
++    }
++    service->registerService();
++    return kIOReturnSuccess;
++}
++
++} // namespace elish::venus::d5500
++
++bool AppleD5500::configure(const elish::venus::d5500::Backend &backend)
++{
++    if (!IOService::init() || !setProperty("HEVCSupported", kOSBooleanFalse)) return false;
++    backend_ = &backend;
++    return true;
++}
++
++IOReturn AppleD5500::newUserClient(task_t owner, void *security, UInt32 type, OSDictionary *,
++                                 IOUserClient **handler)
++{
++    using namespace elish::venus::d5500;
++    if (!handler) return kIOReturnBadArgument;
++    *handler = nullptr;
++    if (type != kConnectionType) return kIOReturnUnsupported;
++    if (!backend_ || !authorized(owner)) return kIOReturnNotPermitted;
++
++    auto client = OSSharedPtr<AppleD5500UserClient>(OSTypeAlloc(AppleD5500UserClient), OSNoRetain);
++    if (!client) return kIOReturnNoMemory;
++    if (!client->configure(owner, security, *backend_) || !client->attach(this)) return kIOReturnNoResources;
++    if (!client->start(this)) {
++        client->detach(this);
++        return kIOReturnNotReady;
++    }
++    *handler = client.detach();
++    return kIOReturnSuccess;
++}
+diff --git a/drivers/ElishVenus/ElishD5500Service.h b/drivers/ElishVenus/ElishD5500Service.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..36430e3fbb39302e1c0e4e4bee515617a4b15801
+--- /dev/null
++++ b/drivers/ElishVenus/ElishD5500Service.h
+@@ -0,0 +1,52 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#pragma once
++
++#include "ElishD5500Abi.h"
++
++#include <IOKit/IOMemoryDescriptor.h>
++#include <IOKit/IOService.h>
++
++namespace elish::venus::d5500 {
++
++struct SurfaceAccess {
++    task_t owner = nullptr;
++    uint32_t id = 0;
++    OSSharedPtr<OSObject> object;
++    // 由桥接层在校验 IOSurface 后，从该对象取得内存描述符。
++    OSSharedPtr<IOMemoryDescriptor> memory;
++};
++
++struct DecoderConfig {
++    uint32_t width, height, nalLengthBytes;
++};
++
++// 这些操作由已就绪的 Venus 会话驱动提供，操作表在内核启动期间始终有效。
++struct Backend {
++    // 在 IOSurface 的所有权保护下解析 ID，并返回已保留的对象、实际拥有者及 ID。
++    IOReturn (*copySurface)(task_t task, uint32_t id, SurfaceAccess &);
++    // 必须在返回前复制所需的参数数据，失败时自行清理。当前接口只发布 H.264。
++    IOReturn (*open)(const DecoderConfig &, const uint8_t *parameters, size_t length, void **session);
++    // 先校验 NV12 平面并复制输入到驱动自有 DMA，再等待固件归还引用和输出图像写入。
++    // 返回时，固件和驱动都不得继续访问 bitstream 或 picture。
++    IOReturn (*decode)(void *session, const uint8_t *bitstream, size_t length, uint32_t sequence,
++                       const SurfaceAccess &picture);
++    void (*close)(void *session);
++};
++
++// 由提供上述操作的 Venus 驱动调用。成功发布后，调用者须一直保持操作表有效。
++IOReturn publishD5500(const Backend &);
++
++} // namespace elish::venus::d5500
++
++// 保留 21H461 IOKit 匹配和沙盒检查使用的类名。
++class AppleD5500 final : public IOService {
++    OSDeclareDefaultStructors(AppleD5500)
++
++public:
++    using IOService::newUserClient;
++    bool configure(const elish::venus::d5500::Backend &);
++    IOReturn newUserClient(task_t, void *, UInt32, OSDictionary *, IOUserClient **) override;
++
++private:
++    const elish::venus::d5500::Backend *backend_ = nullptr;
++};
+diff --git a/drivers/ElishVenus/ElishD5500UserClient.cpp b/drivers/ElishVenus/ElishD5500UserClient.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..e133b295775de84d1b4709eca0846d98ae46410c
+--- /dev/null
++++ b/drivers/ElishVenus/ElishD5500UserClient.cpp
+@@ -0,0 +1,347 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#include "ElishD5500UserClient.h"
++
++#include <IOKit/IOLib.h>
++#include <kern/task.h>
++#include <libkern/libkern.h>
++
++extern "C" IOMemoryDescriptor *native_legacy_surface_descriptor(OSObject *);
++
++OSDefineMetaClassAndStructors(AppleD5500UserClient, IOUserClient)
++
++using namespace elish::venus::d5500;
++
++namespace {
++
++template <typename T>
++T readWire(const void *bytes)
++{
++    T value;
++    memcpy(&value, bytes, sizeof(value));
++    return value;
++}
++
++} // namespace
++
++bool AppleD5500UserClient::configure(task_t task, void *security, const Backend &backend)
++{
++    if (!IOUserClient::initWithTask(task, security, kConnectionType, nullptr)) return false;
++    lock_ = IOLockAlloc();
++    if (!lock_) return false;
++    worker_ = thread_call_allocate_with_options(run, this, THREAD_CALL_PRIORITY_KERNEL,
++                                                THREAD_CALL_OPTIONS_ONCE);
++    if (!worker_) return false;
++    task_reference(task);
++    owner_ = task;
++    backend_ = &backend;
++    return true;
++}
++
++IOService *AppleD5500UserClient::getService()
++{
++    return getProvider();
++}
++
++IOReturn AppleD5500UserClient::copySurface(uint32_t id, SurfaceAccess &surface) const
++{
++    if (!id) return kIOReturnBadArgument;
++    const IOReturn status = backend_->copySurface(owner_, id, surface);
++    if (status != kIOReturnSuccess) return status;
++    if (!acceptsSurface(owner_, surface.owner, id, surface.id)) return kIOReturnNotPermitted;
++    if (!surface.object || !surface.object->metaCast("IOSurface")) return kIOReturnBadArgument;
++    auto *memory = native_legacy_surface_descriptor(surface.object.get());
++    if (!memory || !memory->getLength()) return kIOReturnBadArgument;
++    surface.memory = OSSharedPtr<IOMemoryDescriptor>(memory, OSRetain);
++    return kIOReturnSuccess;
++}
++
++IOReturn AppleD5500UserClient::createDecoder(const CreateInput &input, void *output)
++{
++    if (session_) return kIOReturnBusy;
++    const DecoderConfig config{input.width, input.height, input.framing >> 24};
++    const uint32_t extraBytes = input.framing & 0x00ffffff;
++    if (!config.width || !config.height || config.nalLengthBytes == 3 ||
++        config.nalLengthBytes > 4 || extraBytes > kMaxBitstreamBytes) return kIOReturnBadArgument;
++
++    SurfaceAccess surface;
++    IOReturn status = copySurface(input.ringId, surface);
++    if (status != kIOReturnSuccess) return status;
++    auto &memory = *surface.memory;
++    if (memory.getLength() < kResultBytes || extraBytes > memory.getLength()) return kIOReturnBadArgument;
++    status = memory.prepare();
++    if (status != kIOReturnSuccess) return status;
++    auto mapping = OSSharedPtr<IOMemoryMap>(memory.map(kIOMapAnywhere), OSNoRetain);
++    if (!mapping || !mapping->getVirtualAddress() || mapping->getLength() != memory.getLength()) {
++        mapping.reset();
++        memory.complete();
++        return kIOReturnNoResources;
++    }
++
++    uint8_t *parameters = nullptr;
++    if (extraBytes) {
++        parameters = static_cast<uint8_t *>(IOMallocData(extraBytes));
++        status = parameters ? memory.performOperation(kIOMemoryIncoherentIOFlush, 0, extraBytes)
++                            : kIOReturnNoMemory;
++        if (status == kIOReturnSuccess) {
++            memcpy(parameters, reinterpret_cast<const void *>(mapping->getVirtualAddress()), extraBytes);
++        }
++    }
++    void *session = nullptr;
++    if (status == kIOReturnSuccess) status = backend_->open(config, parameters, extraBytes, &session);
++    if (parameters) IOFreeData(parameters, extraBytes);
++    if (status != kIOReturnSuccess || !session) {
++        mapping.reset();
++        memory.complete();
++        return status == kIOReturnSuccess ? kIOReturnInternalError : status;
++    }
++
++    session_ = session;
++    surfaces_.ring = surface;
++    ringMap_ = mapping;
++    writeDeviceType(Selector::createDecoder, output, sizeof(CreateOutput));
++    return kIOReturnSuccess;
++}
++
++bool AppleD5500UserClient::busy(uint32_t slot) const
++{
++    if (activeSlot_ == slot) return true;
++    for (uint32_t index = 0; index < queued_; ++index) {
++        if (queue_[(head_ + index) % kQueueDepth].slot == slot) return true;
++    }
++    return false;
++}
++
++IOReturn AppleD5500UserClient::mapPicture(const MapInput &input)
++{
++    if (!session_) return kIOReturnNotReady;
++    if (input.slot > kRingSlot) return kIOReturnBadArgument;
++    if (input.slot == kRingSlot) {
++        return input.surfaceId == surfaces_.ring.id ? kIOReturnSuccess : kIOReturnNotPermitted;
++    }
++    if (input.surfaceId == surfaces_.ring.id) return kIOReturnNotPermitted;
++    if (busy(input.slot)) return kIOReturnBusy;
++    SurfaceAccess picture;
++    const IOReturn status = copySurface(input.surfaceId, picture);
++    if (status != kIOReturnSuccess) return status;
++    if (picture.memory.get() == surfaces_.ring.memory.get()) return kIOReturnNotPermitted;
++    surfaces_.pictures[input.slot] = picture;
++    return kIOReturnSuccess;
++}
++
++IOReturn AppleD5500UserClient::unmapPicture(uint32_t slot)
++{
++    if (!session_) return kIOReturnNotReady;
++    if (slot > kRingSlot) return kIOReturnBadArgument;
++    if (slot == kRingSlot) return kIOReturnSuccess; // 共享环的映射保留至 DestroyDecoder。
++    if (busy(slot)) return kIOReturnBusy;
++    surfaces_.pictures[slot] = {};
++    return kIOReturnSuccess;
++}
++
++IOReturn AppleD5500UserClient::setCallback(const CallbackInput &input, mach_port_t port)
++{
++    if (!port || !input.function) return kIOReturnBadArgument;
++    if (callbackFailed_) return kIOReturnNotReady;
++    if (queued_ || activeSlot_ != kRingSlot) return kIOReturnBusy;
++    if (callbackArmed_) releaseAsyncReference64(callback_);
++    bzero(callback_, sizeof(callback_));
++    setAsyncReference64(callback_, port, input.function, input.context, owner_);
++    callbackArmed_ = true;
++    return kIOReturnSuccess;
++}
++
++IOReturn AppleD5500UserClient::enqueueFrame(const DecodeInput &input, void *output)
++{
++    const Frame frame{input.bytes, input.sequence, input.slot, input.bitstreamOffset, input.recordsOffset};
++    const uint32_t pending = queued_ + (activeSlot_ != kRingSlot ? 1u : 0u);
++    if (!session_ || !callbackArmed_ || callbackFailed_ || pending >= kQueueDepth ||
++        frame.slot >= kRingSlot || !surfaces_.pictures[frame.slot].object || busy(frame.slot) ||
++        !records_.accepts(ringMap_->getLength(), frame)) {
++        const uint32_t rejected = 1;
++        memcpy(static_cast<uint8_t *>(output) + offsetof(DecodeOutput, rejected), &rejected, sizeof(rejected));
++        return kIOReturnSuccess;
++    }
++
++    records_.configure(frame.recordsOffset);
++    queue_[(head_ + queued_) % kQueueDepth] = frame;
++    ++queued_;
++    thread_call_enter(worker_);
++    return kIOReturnSuccess;
++}
++
++IOReturn AppleD5500UserClient::externalMethod(uint32_t selector, IOExternalMethodArguments *arguments,
++                                             IOExternalMethodDispatch *, OSObject *, void *)
++{
++    if (selector >= kMethodCount) return kIOReturnUnsupported;
++    if (!arguments || !arguments->structureInput || !arguments->structureOutput ||
++        !acceptsShape(selector, arguments->structureInputSize, arguments->structureOutputSize) ||
++        arguments->scalarInputCount || arguments->scalarOutputCount ||
++        arguments->structureInputDescriptor || arguments->structureOutputDescriptor) {
++        return kIOReturnBadArgument;
++    }
++    const auto method = static_cast<Selector>(selector);
++    if (!!arguments->asyncWakePort != (method == Selector::setCallback)) return kIOReturnBadArgument;
++
++    const void *input = arguments->structureInput;
++    void *output = arguments->structureOutput;
++    IOLockLock(lock_);
++    IOReturn status = kIOReturnNotPermitted;
++    if (sameTask(owner_, current_task()) && !closing_) {
++        bzero(output, arguments->structureOutputSize);
++        status = kIOReturnBusy;
++        if (!destroying_) {
++            switch (method) {
++            case Selector::createDecoder: status = createDecoder(readWire<CreateInput>(input), output); break;
++            case Selector::destroyDecoder: status = destroyDecoder(); break;
++            case Selector::decodeFrame: status = enqueueFrame(readWire<DecodeInput>(input), output); break;
++            case Selector::mapPixelBuffer: status = mapPicture(readWire<MapInput>(input)); break;
++            case Selector::unmapPixelBuffer: status = unmapPicture(readWire<uint32_t>(input)); break;
++            case Selector::setCryptSession: status = kIOReturnUnsupported; break;
++            case Selector::getDeviceType:
++                writeDeviceType(method, output, arguments->structureOutputSize);
++                status = kIOReturnSuccess;
++                break;
++            case Selector::setCallback:
++                status = setCallback(readWire<CallbackInput>(input), arguments->asyncWakePort);
++                break;
++            }
++        }
++    }
++    IOLockUnlock(lock_);
++    return status;
++}
++
++IOReturn AppleD5500UserClient::decode(const Frame &frame)
++{
++    auto &memory = *surfaces_.ring.memory;
++    auto *bitstream = static_cast<uint8_t *>(IOMallocData(frame.bytes));
++    if (!bitstream) return kIOReturnNoMemory;
++    IOReturn status = memory.performOperation(kIOMemoryIncoherentIOFlush, frame.bitstreamOffset, frame.bytes);
++    if (status == kIOReturnSuccess) {
++        const auto *ring = reinterpret_cast<const uint8_t *>(ringMap_->getVirtualAddress());
++        memcpy(bitstream, ring + frame.bitstreamOffset, frame.bytes);
++        status = backend_->decode(session_, bitstream, frame.bytes, frame.sequence, surfaces_.pictures[frame.slot]);
++    }
++    IOFreeData(bitstream, frame.bytes);
++    return status;
++}
++
++bool AppleD5500UserClient::sendCompletion(const Frame &frame, uint32_t status)
++{
++    const uint32_t index = records_.nextIndex();
++    uint64_t offset;
++    if (!records_.recordOffset(ringMap_->getLength(), index, offset)) return false;
++    CompletionRecord record;
++    writeCompletion(record, frame, status);
++    auto *ring = reinterpret_cast<uint8_t *>(ringMap_->getVirtualAddress());
++    memcpy(ring + offset, &record, sizeof(record));
++    __atomic_thread_fence(__ATOMIC_SEQ_CST);
++    if (surfaces_.ring.memory->performOperation(kIOMemoryIncoherentIOFlush, offset, sizeof(record)) !=
++        kIOReturnSuccess) return false;
++
++    io_user_reference_t arguments[3];
++    writeCompletionArguments(arguments, frame, status, index);
++    if (sendAsyncResult64WithOptions(callback_, kIOReturnSuccess, arguments, 3,
++                                    kIOUserNotifyOptionCanDrop) != kIOReturnSuccess) return false;
++    records_.advance();
++    return true;
++}
++
++void AppleD5500UserClient::run(thread_call_param_t context, thread_call_param_t)
++{
++    static_cast<AppleD5500UserClient *>(context)->drainQueue();
++}
++
++void AppleD5500UserClient::drainQueue()
++{
++    IOLockLock(lock_);
++    while (!closing_ && queued_) {
++        const Frame frame = queue_[head_];
++        head_ = (head_ + 1) % kQueueDepth;
++        --queued_;
++        activeSlot_ = frame.slot;
++        IOLockUnlock(lock_);
++
++        const uint32_t status = decode(frame) == kIOReturnSuccess ? 0 : 1;
++
++        IOLockLock(lock_);
++        if (!closing_ && !sendCompletion(frame, status)) {
++            callbackFailed_ = true;
++            queued_ = 0;
++        }
++        activeSlot_ = kRingSlot;
++        IOLockWakeup(lock_, &queued_, false);
++    }
++    IOLockUnlock(lock_);
++}
++
++void AppleD5500UserClient::resetDecoder()
++{
++    if (session_) backend_->close(session_);
++    session_ = nullptr;
++    ringMap_.reset();
++    if (surfaces_.ring.memory) surfaces_.ring.memory->complete();
++    surfaces_.reset();
++    records_ = {};
++    head_ = 0;
++    callbackFailed_ = false;
++}
++
++IOReturn AppleD5500UserClient::destroyDecoder()
++{
++    destroying_ = true;
++    while (queued_ || activeSlot_ != kRingSlot) IOLockSleep(lock_, &queued_, THREAD_UNINT);
++    resetDecoder();
++    destroying_ = false;
++    IOLockWakeup(lock_, &destroying_, false);
++    return kIOReturnSuccess;
++}
++
++void AppleD5500UserClient::shutdown()
++{
++    if (!lock_) return;
++    IOLockLock(lock_);
++    while (destroying_) IOLockSleep(lock_, &destroying_, THREAD_UNINT);
++    if (closing_) {
++        while (!closed_) IOLockSleep(lock_, &closed_, THREAD_UNINT);
++        IOLockUnlock(lock_);
++        return;
++    }
++    closing_ = true;
++    queued_ = 0;
++    IOLockUnlock(lock_);
++
++    if (worker_) thread_call_cancel_wait(worker_);
++
++    IOLockLock(lock_);
++    resetDecoder();
++    if (callbackArmed_) releaseAsyncReference64(callback_);
++    bzero(callback_, sizeof(callback_));
++    callbackArmed_ = false;
++    if (owner_) task_deallocate(owner_);
++    owner_ = nullptr;
++    closed_ = true;
++    IOLockWakeup(lock_, &closed_, false);
++    IOLockUnlock(lock_);
++}
++
++IOReturn AppleD5500UserClient::clientClose()
++{
++    shutdown();
++    if (!isInactive()) terminate();
++    return kIOReturnSuccess;
++}
++
++void AppleD5500UserClient::stop(IOService *provider)
++{
++    shutdown();
++    IOUserClient::stop(provider);
++}
++
++void AppleD5500UserClient::free()
++{
++    shutdown();
++    if (worker_) thread_call_free(worker_);
++    if (lock_) IOLockFree(lock_);
++    IOUserClient::free();
++}
+diff --git a/drivers/ElishVenus/ElishD5500UserClient.h b/drivers/ElishVenus/ElishD5500UserClient.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..edee2e48c167e12c4302bbf5c91a8327303f9bc5
+--- /dev/null
++++ b/drivers/ElishVenus/ElishD5500UserClient.h
+@@ -0,0 +1,62 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#pragma once
++
++#include "ElishD5500Service.h"
++
++#include <IOKit/IOLocks.h>
++#include <IOKit/IOUserClient.h>
++#include <kern/thread_call.h>
++
++class AppleD5500UserClient final : public IOUserClient {
++    OSDeclareDefaultStructors(AppleD5500UserClient)
++
++public:
++    bool configure(task_t, void *, const elish::venus::d5500::Backend &);
++    IOReturn externalMethod(uint32_t, IOExternalMethodArguments *, IOExternalMethodDispatch *,
++                            OSObject *, void *) override;
++    IOReturn clientClose() override;
++    IOService *getService() override;
++    void stop(IOService *) override;
++    void free() override;
++
++private:
++    using SurfaceAccess = elish::venus::d5500::SurfaceAccess;
++    using Frame = elish::venus::d5500::Frame;
++    static constexpr auto kRingSlot = elish::venus::d5500::kRingSlot;
++    static constexpr auto kQueueDepth = elish::venus::d5500::kRecordCount;
++
++    IOReturn copySurface(uint32_t, SurfaceAccess &) const;
++    IOReturn createDecoder(const elish::venus::d5500::CreateInput &, void *);
++    IOReturn destroyDecoder();
++    IOReturn enqueueFrame(const elish::venus::d5500::DecodeInput &, void *);
++    IOReturn mapPicture(const elish::venus::d5500::MapInput &);
++    IOReturn unmapPicture(uint32_t);
++    IOReturn setCallback(const elish::venus::d5500::CallbackInput &, mach_port_t);
++    bool busy(uint32_t) const;
++
++    static void run(thread_call_param_t, thread_call_param_t);
++    void drainQueue();
++    IOReturn decode(const Frame &);
++    bool sendCompletion(const Frame &, uint32_t);
++    void resetDecoder();
++    void shutdown();
++
++    const elish::venus::d5500::Backend *backend_ = nullptr;
++    task_t owner_ = nullptr;
++    IOLock *lock_ = nullptr;
++    thread_call_t worker_ = nullptr;
++    void *session_ = nullptr;
++    elish::venus::d5500::DecoderSurfaces<SurfaceAccess> surfaces_{};
++    OSSharedPtr<IOMemoryMap> ringMap_;
++    elish::venus::d5500::ResultRing records_;
++    Frame queue_[kQueueDepth]{};
++    OSAsyncReference64 callback_{};
++    uint32_t head_ = 0;
++    uint32_t queued_ = 0;
++    uint32_t activeSlot_ = kRingSlot;
++    bool callbackArmed_ = false;
++    bool callbackFailed_ = false;
++    bool destroying_ = false;
++    bool closing_ = false;
++    bool closed_ = false;
++};
+diff --git a/drivers/ElishVenus/tests/D5500AbiTests.cpp b/drivers/ElishVenus/tests/D5500AbiTests.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..649358b3a8d171e83927e5fa8ccda64dce9a5d74
+--- /dev/null
++++ b/drivers/ElishVenus/tests/D5500AbiTests.cpp
+@@ -0,0 +1,188 @@
++#include "ElishD5500Abi.h"
++
++#include <cassert>
++#include <cerrno>
++#include <cstdio>
++#include <cstring>
++#include <fcntl.h>
++#include <memory>
++#include <sys/mman.h>
++#include <sys/wait.h>
++#include <unistd.h>
++
++using namespace elish::venus::d5500;
++
++namespace {
++
++void checkShapes()
++{
++    constexpr MethodShape expected[] = {
++        {0x110, 0x48}, {0x04, 0x84}, {0x858, 0x410}, {0x08, 0x04},
++        {0x04, 0x04}, {0x18, 0x04}, {0x04, 0x04}, {0x10, 0x04},
++    };
++    for (uint32_t i = 0; i < kMethodCount; ++i) {
++        const auto [input, output] = expected[i];
++        assert(acceptsShape(i, input, output));
++        assert(!acceptsShape(i, input - 1, output));
++        assert(!acceptsShape(i, input + 1, output));
++        assert(!acceptsShape(i, input, output - 1));
++        assert(!acceptsShape(i, input, output + 1));
++        std::printf("ABI %u %u %u\n", i, kMethodShapes[i].structureIn, kMethodShapes[i].structureOut);
++    }
++    assert(!acceptsShape(8, 0, 0));
++    assert(!acceptsShape(UINT32_MAX, 0, 0));
++    assert(kConnectionType == 1);
++    assert(kDeviceType == 0x0a);
++    CreateOutput created{};
++    uint32_t type = 0;
++    assert(!writeDeviceType(Selector::getDeviceType, &type, sizeof(type) - 1));
++    assert(!writeDeviceType(Selector::getDeviceType, nullptr, sizeof(type)));
++    assert(!writeDeviceType(Selector::setCryptSession, &type, sizeof(type)));
++    assert(writeDeviceType(Selector::getDeviceType, &type, sizeof(type)) && type == 0x0a);
++    assert(writeDeviceType(Selector::createDecoder, &created, sizeof(created)) && created.deviceType == type);
++    std::puts("PASS exact shapes, selector bounds, type and open connection");
++}
++
++void checkAuthorization()
++{
++    const pid_t owner = getpid();
++    assert(acceptsCaller(owner, owner, true, true, true, true));
++    assert(!acceptsCaller(owner, owner, false, true, true, true));
++    assert(!acceptsCaller(owner, owner, true, false, true, true));
++    assert(!acceptsCaller(owner, owner, true, true, false, true));
++    assert(!acceptsCaller(owner, owner, true, true, true, false));
++    assert(!acceptsCaller(pid_t{}, pid_t{}, true, true, true, true));
++    assert(acceptsSurface(owner, owner, 7, 7));
++    assert(!acceptsSurface(owner, owner, 0, 0));
++    assert(!acceptsSurface(owner, owner, 7, 8));
++
++    const pid_t child = fork();
++    assert(child >= 0);
++    if (!child) {
++        assert(!acceptsCaller(owner, getpid(), true, true, true, true));
++        assert(!acceptsSurface(getpid(), owner, 7, 7));
++        assert(!acceptsSurface(owner, getpid(), 7, 7));
++        _exit(0);
++    }
++    int status = 0;
++    assert(waitpid(child, &status, 0) == child);
++    assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
++    std::puts("PASS caller permission and cross-process surface policy");
++}
++
++struct Lease {
++    int file;
++    void *address;
++    size_t bytes;
++
++    ~Lease()
++    {
++        assert(munmap(address, bytes) == 0);
++        assert(close(file) == 0);
++    }
++};
++
++std::unique_ptr<Lease> lease(size_t bytes)
++{
++    const int file = memfd_create("d5500-host-lease", MFD_CLOEXEC);
++    assert(file >= 0);
++    assert(ftruncate(file, static_cast<off_t>(bytes)) == 0);
++    void *address = mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_SHARED, file, 0);
++    assert(address != MAP_FAILED);
++    return std::unique_ptr<Lease>(new Lease{file, address, bytes});
++}
++
++void checkReleased(uintptr_t address, int file, size_t bytes)
++{
++    unsigned char page;
++    errno = 0;
++    assert(mincore(reinterpret_cast<void *>(address), bytes, &page) == -1 && errno == ENOMEM);
++    assert(fcntl(file, F_GETFD) == -1 && errno == EBADF);
++}
++
++void checkCleanup()
++{
++    const auto pageSize = static_cast<size_t>(sysconf(_SC_PAGESIZE));
++    assert(pageSize >= 4096 && pageSize < 65536);
++    DecoderSurfaces<std::unique_ptr<Lease>> surfaces{};
++    surfaces.ring = lease(pageSize);
++    surfaces.pictures[0] = lease(pageSize);
++    surfaces.pictures[kRingSlot - 1] = lease(pageSize);
++    const auto ringAddress = reinterpret_cast<uintptr_t>(surfaces.ring->address);
++    const auto firstAddress = reinterpret_cast<uintptr_t>(surfaces.pictures[0]->address);
++    const auto lastAddress = reinterpret_cast<uintptr_t>(surfaces.pictures[kRingSlot - 1]->address);
++    const int ringFile = surfaces.ring->file;
++    const int firstFile = surfaces.pictures[0]->file;
++    const int lastFile = surfaces.pictures[kRingSlot - 1]->file;
++    surfaces.reset();
++    checkReleased(ringAddress, ringFile, pageSize);
++    checkReleased(firstAddress, firstFile, pageSize);
++    checkReleased(lastAddress, lastFile, pageSize);
++    surfaces.reset();
++    std::puts("PASS exit resource cleanup and repeated cleanup");
++}
++
++void checkResults()
++{
++    ResultRing ring;
++    constexpr uint32_t base = 4096;
++    constexpr uint64_t length = uint64_t(base) + kResultBytes;
++    const Frame frame{256, 0x12345678, 127, base - 256, base};
++    uint64_t offset = 0;
++    assert(!ring.recordOffset(length, 0, offset));
++    assert(ring.accepts(length, frame));
++    assert(!ring.accepts(length - 1, frame));
++    assert(!ring.accepts(length, Frame{257, 8, 1, base - 256, base}));
++    assert(!ring.accepts(length, Frame{1, 8, 1, UINT32_MAX, base}));
++    assert(!ring.accepts(length, Frame{1, 8, 1, 0, UINT32_MAX}));
++    assert(!ring.accepts(length, Frame{0, 8, 1, 0, base}));
++    assert(!ring.accepts(UINT64_MAX, Frame{kMaxBitstreamBytes + 1, 8, 1, 0, 0x80000000}));
++    assert(!fits(UINT64_MAX, UINT64_MAX, 1));
++    assert(ring.accepts(length + 1, Frame{1, 8, 1, static_cast<uint32_t>(length), base}));
++    ring.configure(base);
++    assert(!ring.accepts(length, Frame{1, 8, 1, 0, base - 1}));
++
++    for (uint32_t i = 0; i < 2 * kRecordCount; ++i) {
++        const uint32_t index = i % kRecordCount;
++        assert(ring.nextIndex() == index);
++        assert(ring.recordOffset(length, index, offset));
++        assert(offset == base + index * kRecordBytes);
++        ring.advance();
++    }
++    assert(!ring.recordOffset(length, kRecordCount, offset));
++    assert(!ring.recordOffset(length - 1, kRecordCount - 1, offset));
++    assert(ring.recordOffset(length, kRecordCount - 1, offset) && offset + kRecordBytes == length);
++
++    ResultRing large;
++    large.configure(UINT32_MAX);
++    uint64_t largeOffset = 0;
++    assert(large.recordOffset(uint64_t(UINT32_MAX) + kResultBytes, kRecordCount - 1, largeOffset));
++    assert(largeOffset > UINT32_MAX);
++
++    auto mapping = lease(length + 1);
++    auto *bytes = static_cast<uint8_t *>(mapping->address);
++    std::memset(bytes, 0x5a, length + 1);
++    CompletionRecord record;
++    writeCompletion(record, frame, 0);
++    std::memcpy(bytes + offset, &record, sizeof(record));
++    assert(bytes[offset - 1] == 0x5a && bytes[length] == 0x5a);
++    assert(bytes[offset + 6] == 1 && bytes[offset + 8] == frame.slot);
++    assert(record.bufferSlot == frame.slot && record.bitstreamOffset == frame.bitstreamOffset &&
++           record.bitstreamBytes == frame.bytes);
++    writeCompletion(record, frame, 1);
++    assert(record.pictureCount == 0);
++    uint64_t arguments[3];
++    writeCompletionArguments(arguments, frame, 1, kRecordCount - 1);
++    assert(arguments[0] == frame.sequence && arguments[1] == 1 && arguments[2] == kRecordCount - 1);
++    std::puts("PASS result ring bounds, overlap, wrap, record layout, guard bytes and async argument order");
++}
++
++} // namespace
++
++int main()
++{
++    checkShapes();
++    checkAuthorization();
++    checkCleanup();
++    checkResults();
++}
+diff --git a/scripts/build-elish-venus.py b/scripts/build-elish-venus.py
+index af2204584d2d5b424804de865fb5e5399190ef0c..63aa6c514c9a5c6a86003000f9b6d03ad3b3b785 100644
+--- a/scripts/build-elish-venus.py
++++ b/scripts/build-elish-venus.py
+@@ -46,6 +46,11 @@ pending_armcpu = OUT / "libArmCpu.pending.a"
+ shutil.copyfile(armcpu_archive, pending_armcpu)
+ subprocess.run(["xcrun", "ar", "rs", pending_armcpu, armcpu_obj], check=True)
+ 
++for name in ("ElishD5500Service", "ElishD5500UserClient"):
++    output = OUT / f"{name}.o"
++    compile_source(SOURCE / f"{name}.cpp", output, (SOURCE,))
++    objects.append(output)
++
+ archive = OUT / "libElishVenus.a"
+ pending = OUT / "libElishVenus.pending.a"
+ pending.unlink(missing_ok=True)

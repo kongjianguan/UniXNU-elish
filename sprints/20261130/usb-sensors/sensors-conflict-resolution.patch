@@ -1,0 +1,53 @@
+diff --git a/board.toml b/board.toml
+index f70a5f9..2f957cc 100644
+--- a/board.toml
++++ b/board.toml
+@@ -153,6 +153,8 @@ kernel_args = [
+   "t970-bt=257",
+   "t970-wifi=6",
+   "t970-wifi-svc=1",
++  "t970-sensors=20",
++  "elish-haptics=1",
+   "pipa-gpu=12",
+   "pipa-ddr-vote=1",
+   "gpu-addon=1",
+diff --git a/drivers/ElishUfs/ElishUfs.cpp b/drivers/ElishUfs/ElishUfs.cpp
+index 019dfd8..9c944a0 100644
+--- a/drivers/ElishUfs/ElishUfs.cpp
++++ b/drivers/ElishUfs/ElishUfs.cpp
+@@ -32,6 +32,7 @@ extern "C" void elish_buttons_probe(void);
+ extern "C" void elish_hall_probe(void);
+ extern "C" void elish_backlight_start(void);
+ extern "C" void elish_battery_init(void);
++extern "C" void elish_haptics_start(void);
+ extern kmod_info_t g_kernel_kmod_info;
+ extern "C" void elish_ufs_class_init() __asm__("__GLOBAL__sub_I_ElishUfs.cpp");
+ extern "C" void elish_ramoops_log(const char *text);
+@@ -1771,6 +1772,7 @@ extern "C" void elish_ufs_publish_root()
+   elish_battery_init();
+   unsigned legacyDisp = 0;
+   elish_touch_start_thread();
++  elish_haptics_start();
+ 
+   if (PE_parse_boot_argn("elish-legacy-display-probe", &legacyDisp, sizeof(legacyDisp)) && legacyDisp == 1) {
+     runLegacyDisplayProbe();
+diff --git a/package/LegacyDisplayProbe.cpp b/package/LegacyDisplayProbe.cpp
+index ed1eb9d..477d9b3 100644
+--- a/package/LegacyDisplayProbe.cpp
++++ b/package/LegacyDisplayProbe.cpp
+@@ -532,6 +532,7 @@ extern void native_keystore_probe(void);
+ extern void native_touch_probe(void);
+ extern "C" void elish_cpufreq_start(void);
+ extern "C" void t970_bluetooth_start(void);
++extern "C" void t970_sensors_start(void);
+ // IOKit's busy services while the registry is not quiet: the network configuration names interfaces only once IOKit is quiet (or after its
+ // 240 s limit), and the TimeSync clock manager waits for quiet too, so a service whose matching never ends holds up the network, TimeSync
+ // and everything waiting on them (macOS run28: en0 named after 240 s, WindowServer waiting on clocksyncd). Every 10 s for 10 minutes, while
+@@ -612,6 +613,7 @@ void native_legacy_display_late_probe(void) {
+     // First: AppleImage4's start already waits for an IOAESAccelerator, holding its expert lock (SoftwareAesProbe.cpp).
+     native_keystore_probe();
+     native_touch_probe();
++    t970_sensors_start();
+     native_hid_input_probe();
+     IOService *display=pendingLegacyDisplay;if(!display){native_legacy_display_checkpoint();return;}pendingLegacyDisplay=nullptr;
+     native_legacy_surface_status=OSKextLoadKextWithIdentifier("com.apple.iokit.IOSurface");

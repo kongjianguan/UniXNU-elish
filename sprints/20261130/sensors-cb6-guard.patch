@@ -1,0 +1,20 @@
+diff --git a/package/ElishSlpiDma.cpp b/package/ElishSlpiDma.cpp
+index f6bfe7859a54acdcea5bb249289c9538e81915bf..1ee7dd4c44e8f049fb65dde1d8cbce2088759cdc 100644
+--- a/package/ElishSlpiDma.cpp
++++ b/package/ElishSlpiDma.cpp
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: BSD-2-Clause-Patent
+ #include "ElishSlpiDma.h"
++#include "ElishAppsSmmu.h"
+ #include "ArmSmmu4KContext.h"
+ #include <IOKit/IOBufferMemoryDescriptor.h>
+ #include <IOKit/IODeviceMemory.h>
+@@ -180,6 +181,8 @@ bool matchesTcr2(uint32_t written, uint32_t actual) {
+ 
+ bool elish_slpi_dma_start(ElishSlpiDma *dma) {
+     if (!dma) return false;
++    // The scan and commit must be atomic against the audio, Bluetooth and Wi-Fi allocators in the same apps SMMU.
++    elish_smmu::Guard guard;
+     if (gDma.ready) {
+         *dma = gDma;
+         return true;

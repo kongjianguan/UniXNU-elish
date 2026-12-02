@@ -1,0 +1,1546 @@
+diff --git a/drivers/ElishVenus/ElishVenusPlatform.cpp b/drivers/ElishVenus/ElishVenusPlatform.cpp
+index 1978b03c37266c87f756021825645c60dc8c9deb..ab6a844f39a4fa583e5b036e451843380e34aa3d 100644
+--- a/drivers/ElishVenus/ElishVenusPlatform.cpp
++++ b/drivers/ElishVenus/ElishVenusPlatform.cpp
+@@ -48,28 +48,48 @@ constexpr char kStockVersion[] = "VIDEO.VPU.1.0-00099-PROD-1";
+ constexpr uint32_t kReplyUs = 300000;
+ constexpr uint32_t kIrqBudget = 32;
+ constexpr uint32_t kDecodeIrqBudget = 4096;
+-constexpr unsigned kAvcFrames = 24;
+-constexpr uint64_t kAvcCycleUs = 8000000;
+-constexpr uint32_t kAvcBitstreamBytes = 28296;
+-constexpr AvcGeometry kAvcGeometry{320, 192, 320, 180};
+-constexpr size_t kAvcPlanarBytes = 320 * 180 * 3 / 2;
+-constexpr char kAvcFixturePath[] = "/private/var/ngpu/firmware/venus/venus.avc-test";
+-
+-struct AvcFixtureHeader {
++constexpr unsigned kFixtureFrames = 24;
++constexpr uint64_t kDecodeCycleUs = 8000000;
++constexpr size_t kFixturePlanarBytes = 320 * 180 * 3 / 2;
++
++struct FixtureHeader {
+     char magic[8];
+-    AvcGeometry geometry;
++    uint32_t codedWidth, codedHeight, width, height;
+     uint32_t count, bitstreamBytes;
+ };
+ 
+-struct AvcFixtureFrame {
++struct FixtureFrame {
+     uint32_t offset, size;
+     uint64_t pts;
+     uint8_t digest[SHA256_DIGEST_LENGTH];
+ };
+ 
+-static_assert(sizeof(AvcFixtureHeader) == 32 && sizeof(AvcFixtureFrame) == 48);
+-constexpr size_t kAvcDataOffset = sizeof(AvcFixtureHeader) + kAvcFrames * sizeof(AvcFixtureFrame);
+-constexpr size_t kAvcFixtureBytes = kAvcDataOffset + kAvcBitstreamBytes;
++static_assert(sizeof(FixtureHeader) == 32 && sizeof(FixtureFrame) == 48);
++constexpr size_t kFixtureDataOffset = sizeof(FixtureHeader) + kFixtureFrames * sizeof(FixtureFrame);
++
++struct FixtureSpec {
++    Codec codec;
++    const char *name, *path, *magic, *sha256;
++    AvcGeometry geometry;
++    uint32_t bitstreamBytes;
++};
++
++constexpr FixtureSpec kAvcFixture{
++    Codec::avc, "AVC", "/private/var/ngpu/firmware/venus/venus.avc-test", "ELAVC002",
++    "411adeab91fe87d6877971562d3fec2cb85377d49ac5858cc4dd2ad497ebfed0",
++    {320, 192, 320, 180}, 28296,
++};
++constexpr FixtureSpec kHevcFixture{
++    Codec::hevc, "HEVC", "/private/var/ngpu/firmware/venus/venus.hevc-test", "ELHEVC03",
++    "b103b411aa5c3665c2783a60071cb4e274d4f02779f1eaa04b69846e4d62acd0",
++    {320, 184, 320, 180}, 22823,
++};
++
++struct Fixture {
++    const FixtureSpec *spec;
++    uint8_t *bytes;
++    FixtureFrame reference[kFixtureFrames];
++};
+ 
+ bool checkReservation()
+ {
+@@ -126,8 +146,9 @@ struct Probe {
+     Hfi hfi;
+     Packet packet;
+     ElishVenusSession session;
+-    AvcFixtureFrame reference[kAvcFrames];
+-    uint8_t *fixture, *planar;
++    Fixture avc, hevc;
++    const Fixture *active;
++    uint8_t *planar;
+     uint32_t irqCount, irqResponses, irqStatus;
+     unsigned frameIndex, irqLimit;
+     bool pasTouched, resetAttempted, irqRegistered;
+@@ -208,42 +229,45 @@ void hexDigest(const uint8_t *digest, char (&hex)[2 * SHA256_DIGEST_LENGTH + 1])
+     hex[2 * SHA256_DIGEST_LENGTH] = 0;
+ }
+ 
+-bool readFixture(Probe &probe)
++bool readFixture(Fixture &fixture, const FixtureSpec &spec)
+ {
+-    probe.fixture = static_cast<uint8_t *>(IOMallocData(kAvcFixtureBytes));
+-    probe.planar = static_cast<uint8_t *>(IOMallocData(kAvcPlanarBytes));
+-    if (!probe.fixture || !probe.planar) return false;
++    fixture.spec = &spec;
++    const auto bytes = kFixtureDataOffset + spec.bitstreamBytes;
++    fixture.bytes = static_cast<uint8_t *>(IOMallocData(bytes));
++    if (!fixture.bytes) return false;
+     void *file = nullptr;
+     uint64_t size = 0;
+-    if (sheng_fw_open(kAvcFixturePath, &file, &size)) return false;
+-    const bool read = size == kAvcFixtureBytes && !sheng_fw_read(file, 0, probe.fixture, kAvcFixtureBytes);
++    if (sheng_fw_open(spec.path, &file, &size)) return false;
++    const bool read = size == bytes && !sheng_fw_read(file, 0, fixture.bytes, bytes);
+     sheng_fw_close(file);
+     if (!read) return false;
+     uint8_t digest[SHA256_DIGEST_LENGTH];
+     char hex[2 * SHA256_DIGEST_LENGTH + 1];
+-    hashBytes(probe.fixture, kAvcFixtureBytes, digest);
++    hashBytes(fixture.bytes, bytes, digest);
+     hexDigest(digest, hex);
+-    if (strcmp(hex, "411adeab91fe87d6877971562d3fec2cb85377d49ac5858cc4dd2ad497ebfed0")) return false;
+-    AvcFixtureHeader header;
+-    memcpy(&header, probe.fixture, sizeof(header));
+-    if (memcmp(header.magic, "ELAVC002", sizeof(header.magic)) ||
+-        memcmp(&header.geometry, &kAvcGeometry, sizeof(kAvcGeometry)) ||
+-        header.count != kAvcFrames || header.bitstreamBytes != kAvcBitstreamBytes) return false;
+-    memcpy(probe.reference, probe.fixture + sizeof(header), sizeof(probe.reference));
++    if (strcmp(hex, spec.sha256)) return false;
++    FixtureHeader header;
++    memcpy(&header, fixture.bytes, sizeof(header));
++    if (memcmp(header.magic, spec.magic, sizeof(header.magic)) ||
++        header.codedWidth != spec.geometry.codedWidth || header.codedHeight != spec.geometry.codedHeight ||
++        header.width != spec.geometry.width || header.height != spec.geometry.height ||
++        header.count != kFixtureFrames || header.bitstreamBytes != spec.bitstreamBytes) return false;
++    memcpy(fixture.reference, fixture.bytes + sizeof(header), sizeof(fixture.reference));
+     uint32_t end = 0;
+-    for (unsigned index = 0; index < kAvcFrames; ++index) {
+-        const auto &frame = probe.reference[index];
+-        if (frame.offset != end || !frame.size || frame.size > kAvcBitstreamBytes - end ||
++    for (unsigned index = 0; index < kFixtureFrames; ++index) {
++        const auto &frame = fixture.reference[index];
++        if (frame.offset != end || !frame.size || frame.size > spec.bitstreamBytes - end ||
+             frame.pts != (uint64_t(index) * 1000000 + 15) / 30) return false;
+         end += frame.size;
+     }
+-    return end == kAvcBitstreamBytes;
++    return end == spec.bitstreamBytes;
+ }
+ 
+-void releaseFixture(Probe &probe)
++void releaseFixtures(Probe &probe)
+ {
+-    if (probe.fixture) IOFreeData(probe.fixture, kAvcFixtureBytes);
+-    if (probe.planar) IOFreeData(probe.planar, kAvcPlanarBytes);
++    if (probe.avc.bytes) IOFreeData(probe.avc.bytes, kFixtureDataOffset + kAvcFixture.bitstreamBytes);
++    if (probe.hevc.bytes) IOFreeData(probe.hevc.bytes, kFixtureDataOffset + kHevcFixture.bitstreamBytes);
++    if (probe.planar) IOFreeData(probe.planar, kFixturePlanarBytes);
+ }
+ 
+ Result sendSession(void *context, const uint32_t *words, uint32_t count)
+@@ -256,15 +280,18 @@ bool checkFrame(void *context, const AvcFrame &frame)
+ {
+     auto &probe = *static_cast<Probe *>(context);
+     const unsigned index = probe.frameIndex;
+-    if (index >= kAvcFrames || !unpackNv12(frame.geometry, frame.nv12, frame.bytes,
+-                                         probe.planar, kAvcPlanarBytes)) return false;
++    const auto &fixture = *probe.active;
++    if (index >= kFixtureFrames || frame.geometry.width != fixture.spec->geometry.width ||
++        frame.geometry.height != fixture.spec->geometry.height ||
++        !unpackNv12(frame.geometry, frame.nv12, frame.bytes, probe.planar, kFixturePlanarBytes))
++        return false;
+     uint8_t digest[SHA256_DIGEST_LENGTH];
+     char hex[2 * SHA256_DIGEST_LENGTH + 1];
+-    hashBytes(probe.planar, kAvcPlanarBytes, digest);
++    hashBytes(probe.planar, kFixturePlanarBytes, digest);
+     hexDigest(digest, hex);
+-    const auto &expected = probe.reference[index];
++    const auto &expected = fixture.reference[index];
+     const bool pass = frame.ptsUs == expected.pts && !memcmp(digest, expected.digest, sizeof(digest));
+-    log("AVC sid=%u frame=%u pts-us=%llu sha256=%s match=%u", probe.session.token(),
++    log("%s sid=%u frame=%u pts-us=%llu sha256=%s match=%u", fixture.spec->name, probe.session.token(),
+         index, static_cast<unsigned long long>(frame.ptsUs), hex, unsigned(pass));
+     if (pass) ++probe.frameIndex;
+     return pass;
+@@ -313,18 +340,19 @@ bool waitSession(Probe &probe, AvcState wanted, uint64_t deadline)
+     return session.state() == wanted && session.failure() == Result::ok;
+ }
+ 
+-bool decodeFixture(Probe &probe)
++bool decodeFixture(Probe &probe, const Fixture &fixture)
+ {
+     auto &session = probe.session;
+     const AvcArena arena{probe.dma.session.bytes, kAvcArenaIova, kAvcArenaBytes};
+     const AvcIo io{&probe, sendSession, checkFrame};
+     const auto irqBefore = __atomic_load_n(&probe.irqResponses, __ATOMIC_ACQUIRE);
+     const auto start = nowUs();
+-    const auto deadline = start + kAvcCycleUs;
++    const auto deadline = start + kDecodeCycleUs;
++    probe.active = &fixture;
+     probe.frameIndex = 0;
+-    if (session.open(arena, io, kAvcGeometry, start) != Result::ok ||
++    if (session.open(arena, io, fixture.spec->geometry, start, fixture.spec->codec) != Result::ok ||
+         !waitSession(probe, AvcState::running, deadline)) return false;
+-    for (unsigned index = 0; index <= kAvcFrames; ++index) {
++    for (unsigned index = 0; index <= kFixtureFrames; ++index) {
+         for (;;) {
+             const auto now = nowUs();
+             if (now >= deadline) {
+@@ -332,10 +360,10 @@ bool decodeFixture(Probe &probe)
+                 return false;
+             }
+             Result result;
+-            if (index == kAvcFrames) result = session.drain(now);
++            if (index == kFixtureFrames) result = session.drain(now);
+             else {
+-                const auto &frame = probe.reference[index];
+-                result = session.submit(probe.fixture + kAvcDataOffset + frame.offset,
++                const auto &frame = fixture.reference[index];
++                result = session.submit(fixture.bytes + kFixtureDataOffset + frame.offset,
+                                         frame.size, frame.pts, now);
+             }
+             if (result == Result::ok) break;
+@@ -350,30 +378,31 @@ bool decodeFixture(Probe &probe)
+         !waitSession(probe, AvcState::closed, deadline)) return false;
+     const auto &stats = session.stats();
+     const auto irqAfter = __atomic_load_n(&probe.irqResponses, __ATOMIC_ACQUIRE);
+-    const bool pass = stats.frames == kAvcFrames && stats.eos == 1 &&
+-        stats.submitted == kAvcFrames + 1 && stats.emptied == stats.submitted &&
++    const bool pass = stats.frames == kFixtureFrames && stats.eos == 1 &&
++        stats.submitted == kFixtureFrames + 1 && stats.emptied == stats.submitted &&
+         stats.queued[0] == stats.filled[0] && stats.queued[1] == stats.filled[1] && irqAfter != irqBefore;
+-    log("AVC sid=%u frames=%u EOS=%u ETB/EBD=%u/%u DPB=%u/%u OUTPUT2=%u/%u arena=%u IRQ=%u pass=%u",
+-        session.token(), stats.frames, stats.eos, stats.submitted, stats.emptied,
++    log("%s sid=%u frames=%u EOS=%u ETB/EBD=%u/%u DPB=%u/%u OUTPUT2=%u/%u arena=%u IRQ=%u pass=%u",
++        fixture.spec->name, session.token(), stats.frames, stats.eos, stats.submitted, stats.emptied,
+         stats.queued[0], stats.filled[0], stats.queued[1], stats.filled[1],
+         session.arenaUsed(), irqAfter - irqBefore, unsigned(pass));
+     return pass;
+ }
+ 
+-bool runAvc(Probe &probe)
++bool runDecode(Probe &probe)
+ {
+     for (unsigned cycle = 0; cycle < 3; ++cycle) {
+-        if (decodeFixture(probe)) continue;
++        if (decodeFixture(probe, probe.avc) && (!probe.hevc.bytes || decodeFixture(probe, probe.hevc)))
++            continue;
+         auto &session = probe.session;
+-        log("AVC failed sid=%u state=%u result=%d message=%#x firmware=%#x fsr=%#x",
+-            session.token(), unsigned(session.state()), int(session.failure()),
++        log("%s failed sid=%u state=%u result=%d message=%#x firmware=%#x fsr=%#x",
++            probe.active->spec->name, session.token(), unsigned(session.state()), int(session.failure()),
+             session.lastMessage(), session.firmwareError(), probe.dma.faults());
+         session.cancel(Result::badPacket, nowUs());
+         while (session.state() == AvcState::aborting) {
+             pumpSession(probe);
+             if (session.state() == AvcState::aborting) IOSleep(1);
+         }
+-        log("AVC recovery state=%u", unsigned(session.state()));
++        log("%s recovery state=%u", probe.active->spec->name, unsigned(session.state()));
+         return false;
+     }
+     return true;
+@@ -423,7 +452,7 @@ const char *runProbe(Probe &probe)
+     const char *version = probe.hfi.firmwareVersion;
+     if (!strncmp(version, "14:", 3)) version += 3;
+     if (strcmp(version, kStockVersion)) return "HFI stock version mismatch";
+-    return probe.fixture && !runAvc(probe) ? "HFI H.264 session" : nullptr;
++    return probe.avc.bytes && !runDecode(probe) ? "HFI decode session" : nullptr;
+ }
+ 
+ enum class Stop { restored, powerUnverified, quarantined };
+@@ -454,24 +483,29 @@ void worker(void *mode, wait_result_t)
+     }
+     auto *probe = new (storage) Probe{};
+     const bool decode = mode != nullptr;
++    const bool hevc = decode && *static_cast<const uint8_t *>(mode) == 3;
+     probe->irqLimit = decode ? kDecodeIrqBudget : kIrqBudget;
+     if (!checkReservation()) {
+         log("refused before hardware access: carveout ownership");
+         IOFreeData(probe, sizeof(Probe));
+         return;
+     }
+-    if (decode && !readFixture(*probe)) {
+-        log("refused before hardware access: AVC fixture");
+-        releaseFixture(*probe);
+-        IOFreeData(probe, sizeof(Probe));
+-        return;
++    if (decode) {
++        probe->planar = static_cast<uint8_t *>(IOMallocData(kFixturePlanarBytes));
++        if (!probe->planar || !readFixture(probe->avc, kAvcFixture) ||
++            (hevc && !readFixture(probe->hevc, kHevcFixture))) {
++            log("refused before hardware access: decode fixture");
++            releaseFixtures(*probe);
++            IOFreeData(probe, sizeof(Probe));
++            return;
++        }
+     }
+     if (!probe->firmware.readAndVerify() || !probe->metadata.allocate(kMetadataBytes, 32) ||
+         !probe->firmware.copyMetadata(probe->metadata.bytes, kMetadataBytes)) {
+         log("refused before hardware access: stock firmware or PAS metadata");
+         probe->metadata.release();
+         probe->firmware.release();
+-        releaseFixture(*probe);
++        releaseFixtures(*probe);
+         IOFreeData(probe, sizeof(Probe));
+         return;
+     }
+@@ -484,7 +518,7 @@ void worker(void *mode, wait_result_t)
+     const Stop teardown = stop(*probe);
+     t970_rpmh_unlock();
+     probe->firmware.release();
+-    releaseFixture(*probe);
++    releaseFixtures(*probe);
+     if (teardown == Stop::quarantined) {
+         log("quarantined: teardown ownership or hardware quiescence unverified");
+         return;
+@@ -494,8 +528,9 @@ void worker(void *mode, wait_result_t)
+     probe->power.release();
+     if (teardown == Stop::powerUnverified) log("teardown incomplete: power restoration unverified");
+     else if (error) log("probe ended with rollback");
+-    else log(decode ? "V2AVC three sessions passed, resources restored" :
+-                     "Stage A SYS_INIT and version passed, resources restored");
++    else if (hevc) log("V2HEVC three AVC/HEVC cycles passed, resources restored");
++    else if (decode) log("V2AVC three sessions passed, resources restored");
++    else log("Stage A SYS_INIT and version passed, resources restored");
+     IOFreeData(probe, sizeof(Probe));
+ }
+ 
+@@ -506,12 +541,13 @@ extern "C" void elish_venus_probe_start()
+ {
+     char value[3] = {};
+     if (!PE_parse_boot_arg_str("elish-venus-probe", value, sizeof(value)) ||
+-        (value[0] != '1' && value[0] != '2') || value[1]) return;
++        value[0] < '1' || value[0] > '3' || value[1]) return;
+     static uint32_t scheduled;
+-    static uint8_t decodeMode;
++    static uint8_t decodeModes[] = {2, 3};
+     if (__atomic_exchange_n(&scheduled, 1, __ATOMIC_ACQ_REL)) return;
+     thread_t thread = nullptr;
+-    if (kernel_thread_start(elish::venus::worker, value[0] == '2' ? &decodeMode : nullptr, &thread) == KERN_SUCCESS) {
++    void *mode = value[0] == '1' ? nullptr : &decodeModes[value[0] - '2'];
++    if (kernel_thread_start(elish::venus::worker, mode, &thread) == KERN_SUCCESS) {
+         thread_deallocate(thread);
+     } else {
+         elish::venus::log("worker creation failed");
+diff --git a/drivers/ElishVenus/ElishVenusSession.cpp b/drivers/ElishVenus/ElishVenusSession.cpp
+index 35f130426f186b0ee35e987cf56875d79930b431..3efee8fa59f6fcd8586b8de383cd39a991460f87 100644
+--- a/drivers/ElishVenus/ElishVenusSession.cpp
++++ b/drivers/ElishVenus/ElishVenusSession.cpp
+@@ -20,11 +20,14 @@ enum : uint32_t {
+     kRequirements = 0x202001, kCores = 0x202002, kMultiStream = 0x1003001,
+     kBitDepth = 0x1003007, kPicStruct = 0x1003009, kColour = 0x100300a,
+     kDpbCounts = 0x120300e, kEntropy = 0x1204004, kCrop = 0x0700000e,
++    kOutputOrder = 0x1203005, kDisplayOrder = 0x1000001,
+     kInput = 1, kDpb = 2, kOutput2 = 3, kPersist = 4, kPersist1 = 5,
+     kBin = 6, kComv = 7, kLine = 8, kRecon = 9,
+     kDpbExtra = 10, kOutputExtra = 11, kInputExtra = 12,
+     kSystemError = 1, kSessionError = 2, kSequenceChanged = 0x1000003,
+-    kReleaseReference = 0x1000006, kFlushAll = 0x1000004,
++    kPropertyChanged = 0x1000004, kResourcesSufficient = 0x1000001,
++    kResourcesInsufficient = 0x1000002,
++    kReleaseReference = 0x1000006, kFlushOutput = 0x1000002, kFlushAll = 0x1000004,
+     kEos = 1, kEndOfFrame = 0x10, kReadOnly = 0x200, kOutputPending = 0x1001001,
+ };
+ constexpr uint32_t kGuardBytes = 64;
+@@ -61,10 +64,13 @@ uint32_t ubwcBytes(AvcGeometry geometry, uint32_t stride)
+ 
+ bool nv12Layout(AvcGeometry geometry, Nv12Layout &layout)
+ {
+-    if (!geometry.width || !geometry.height || ((geometry.width | geometry.height) & 1) ||
+-        geometry.width > geometry.codedWidth || geometry.height > geometry.codedHeight ||
++    if (!geometry.width || !geometry.height ||
++        ((geometry.width | geometry.height | geometry.left | geometry.top) & 1) ||
++        geometry.left > geometry.codedWidth || geometry.top > geometry.codedHeight ||
++        geometry.width > geometry.codedWidth - geometry.left ||
++        geometry.height > geometry.codedHeight - geometry.top ||
+         geometry.codedWidth > 1920 || geometry.codedHeight > 1088 ||
+-        ((geometry.codedWidth | geometry.codedHeight) & 15)) return false;
++        ((geometry.codedWidth | geometry.codedHeight) & 7)) return false;
+     const uint32_t stride = alignUp(geometry.codedWidth, 128);
+     const uint32_t yRows = alignUp(geometry.codedHeight, 32);
+     const uint32_t uvRows = alignUp(geometry.codedHeight / 2, 16);
+@@ -79,16 +85,18 @@ bool unpackNv12(AvcGeometry geometry, const uint8_t *source, size_t sourceBytes,
+ {
+     Nv12Layout layout;
+     if (!source || !planar || !nv12Layout(geometry, layout) ||
+-        sourceBytes < layout.uvOffset + (geometry.height / 2 - 1) * layout.stride + geometry.width ||
++        sourceBytes < layout.uvOffset + ((geometry.top + geometry.height) / 2 - 1) *
++            layout.stride + geometry.left + geometry.width ||
+         planarBytes < layout.planarBytes) return false;
+     const auto width = geometry.width;
+     const auto height = geometry.height;
+     for (uint32_t row = 0; row < height; ++row)
+-        __builtin_memcpy(planar + row * width, source + row * layout.stride, width);
++        __builtin_memcpy(planar + row * width,
++                         source + (geometry.top + row) * layout.stride + geometry.left, width);
+     auto *u = planar + width * height;
+     auto *v = u + width * height / 4;
+     for (uint32_t row = 0; row < height / 2; ++row) {
+-        const auto *uv = source + layout.uvOffset + row * layout.stride;
++        const auto *uv = source + layout.uvOffset + (geometry.top / 2 + row) * layout.stride + geometry.left;
+         for (uint32_t column = 0; column < width / 2; ++column) {
+             *u++ = uv[2 * column];
+             *v++ = uv[2 * column + 1];
+@@ -124,13 +132,16 @@ Result ElishVenusSession::transition(AvcState state, uint32_t type, uint64_t now
+     return Result::ok;
+ }
+ 
+-Result ElishVenusSession::open(AvcArena arena, AvcIo io, AvcGeometry geometry, uint64_t nowUs)
++Result ElishVenusSession::open(AvcArena arena, AvcIo io, AvcGeometry geometry, uint64_t nowUs, Codec codec)
+ {
+     if (state_ != AvcState::closed) return Result::busy;
+     Nv12Layout layout;
+     if (!io.send || !io.frame || !arena.bytes || !arena.size || arena.size > kAvcArenaBytes ||
+         (arena.iova & 4095) || arena.iova < kAvcArenaIova ||
+         arena.iova > 0xe0000000 - arena.size || token_ == UINT32_MAX ||
++        (codec != Codec::avc && codec != Codec::hevc) ||
++        (codec == Codec::avc && (((geometry.codedWidth | geometry.codedHeight) & 15) ||
++                                geometry.left || geometry.top)) ||
+         !nv12Layout(geometry, layout)) return Result::badPacket;
+     arena_ = arena;
+     io_ = io;
+@@ -138,10 +149,12 @@ Result ElishVenusSession::open(AvcArena arena, AvcIo io, AvcGeometry geometry, u
+     layout_ = layout;
+     stats_ = {};
+     cursor_ = slotCount_ = nextTag_ = firmwareError_ = lastMessage_ = pendingInput_ = 0;
+-    closing_ = false;
++    retiredCount_ = stableSlots_ = stableCursor_ = minimumOutput_ = 0;
++    closing_ = haveDisplayPts_ = false;
++    codec_ = codec;
+     failure_ = Result::ok;
+     ++token_;
+-    const uint32_t packet[] = {20, kInit, token_, 2, 2}; // H.264 decoder.
++    const uint32_t packet[] = {20, kInit, token_, 2, uint32_t(codec_)};
+     const auto result = send(packet, 5);
+     if (result != Result::ok) return result;
+     state_ = AvcState::initializing;
+@@ -181,6 +194,8 @@ bool ElishVenusSession::guards() const
+ {
+     for (unsigned i = 0; i < slotCount_; ++i)
+         if (!guard(slots_[i].data) || !guard(slots_[i].extra)) return false;
++    for (unsigned i = 0; i < retiredCount_; ++i)
++        if (!guard(retired_[i].slot.data) || !guard(retired_[i].slot.extra)) return false;
+     return true;
+ }
+ 
+@@ -201,11 +216,22 @@ bool ElishVenusSession::configure()
+     };
+     for (const auto &prop : properties)
+         if (property(prop[0], prop + 2, prop[1]) != Result::ok) return false;
++    if (codec_ == Codec::hevc) {
++        const uint32_t main[] = {1, 0}; // HFI Main profile, level signaled by the stream.
++        const uint32_t order[] = {kDisplayOrder};
++        if (property(kProfileLevel, main, 2) != Result::ok ||
++            property(kOutputOrder, order, 1) != Result::ok) return false;
++    }
++    return queryRequirements() == Result::ok;
++}
++
++Result ElishVenusSession::queryRequirements()
++{
+     const uint32_t query[] = {20, kGetProperty, token_, 1, kRequirements};
+-    return send(query, 5) == Result::ok;
++    return send(query, 5);
+ }
+ 
+-bool ElishVenusSession::provision(const Packet &packet)
++bool ElishVenusSession::provision(const Packet &packet, bool resizing)
+ {
+     const auto *p = packet.words;
+     if (packet.count < 13 || (packet.count - 5) % 8 || p[3] != 1 || p[4] != kRequirements)
+@@ -225,25 +251,45 @@ bool ElishVenusSession::provision(const Packet &packet)
+     req[kOutput2].size = maximum(req[kOutput2].size, alignUp(layout_.bytes + 12288, 4096));
+     req[kInput].count = maximum(req[kInput].count, 2);
+     req[kOutput2].count = maximum(req[kOutput2].count, 2);
+-    for (uint32_t type = kInput; type <= kRecon; ++type) {
++    req[kOutput2].minimum = maximum(req[kOutput2].minimum, minimumOutput_);
++    req[kOutput2].count = maximum(req[kOutput2].count, req[kOutput2].minimum);
++    const uint32_t types[] = {kInput, kPersist, kPersist1, kDpb, kOutput2, kBin, kComv, kLine, kRecon};
++    for (const uint32_t type : types) {
+         const auto &r = req[type];
+-        first_[type] = slotCount_;
+-        counts_[type] = 0;
+-        if (!r.size) continue;
+-        if (!r.count || r.count > kSlots - slotCount_) return false;
++        const bool stable = type == kInput || type == kPersist || type == kPersist1;
+         uint32_t extra = 0;
+         if (type == kInput) extra = kInputExtra;
+         if (type == kDpb) extra = kDpbExtra;
+         if (type == kOutput2) extra = kOutputExtra;
+-        for (uint32_t index = 0; index < r.count; ++index) {
+-            auto &slot = slots_[slotCount_++];
+-            slot = {};
+-            if (!allocate(slot.data, r.size, r.alignment) ||
+-                !allocate(slot.extra, req[extra].size, req[extra].alignment)) return false;
++        if (resizing && stable) {
++            if (r.count > counts_[type] || (r.size && !counts_[type])) return false;
++            for (unsigned i = first_[type]; i < first_[type] + counts_[type]; ++i) {
++                const auto &slot = slots_[i];
++                if (r.size > slot.data.size || req[extra].size > slot.extra.size ||
++                    (r.alignment && address(slot.data) % r.alignment) ||
++                    (req[extra].alignment && address(slot.extra) % req[extra].alignment))
++                    return false;
++            }
++            continue;
++        }
++        first_[type] = slotCount_;
++        counts_[type] = 0;
++        if (r.size) {
++            if (!r.count || r.count > kSlots - slotCount_) return false;
++            for (uint32_t index = 0; index < r.count; ++index) {
++                auto &slot = slots_[slotCount_++];
++                slot = {};
++                if (!allocate(slot.data, r.size, r.alignment) ||
++                    !allocate(slot.extra, req[extra].size, req[extra].alignment)) return false;
++            }
++            counts_[type] = r.count;
++        }
++        if (type == kPersist1) {
++            stableSlots_ = slotCount_;
++            stableCursor_ = cursor_;
+         }
+-        counts_[type] = r.count;
+     }
+-    for (uint32_t type = kInput; type <= kOutput2; ++type) {
++    for (uint32_t type = resizing ? kDpb : kInput; type <= kOutput2; ++type) {
+         const auto &r = req[type];
+         const uint32_t count[] = {type, r.count, r.minimum};
+         const uint32_t size[] = {type, r.size};
+@@ -251,7 +297,7 @@ bool ElishVenusSession::provision(const Packet &packet)
+             property(kSizeMinimum, size, 2) != Result::ok) return false;
+     }
+     // HFI 6xx takes dynamic frame buffers through ETB/FTB. SET_BUFFERS registers workspace.
+-    for (uint32_t type = kPersist; type <= kRecon; ++type) {
++    for (uint32_t type = resizing ? kBin : kPersist; type <= kRecon; ++type) {
+         for (unsigned i = first_[type]; i < first_[type] + counts_[type]; ++i) {
+             const auto &data = slots_[i].data;
+             const uint32_t set[] = {36, kSetBuffers, token_, type, data.size, 0, data.size, 1, address(data)};
+@@ -261,6 +307,15 @@ bool ElishVenusSession::provision(const Packet &packet)
+     return true;
+ }
+ 
++Result ElishVenusSession::queueOutputs(uint64_t nowUs)
++{
++    for (unsigned i = first_[kDpb]; i < first_[kOutput2] + counts_[kOutput2]; ++i) {
++        const auto result = queue(slots_[i], i >= first_[kOutput2]);
++        if (result != Result::ok) return cancel(result, nowUs);
++    }
++    return Result::ok;
++}
++
+ Result ElishVenusSession::queue(Slot &slot, uint32_t stream)
+ {
+     const uint32_t packet[] = {44, kFill, token_, stream, 0, slot.data.size, 0, 0,
+@@ -396,14 +451,42 @@ Result ElishVenusSession::settle()
+ 
+ Result ElishVenusSession::unbind(uint64_t nowUs)
+ {
+-    while (unbindType_ <= kRecon && unbindSlot_ == first_[unbindType_] + counts_[unbindType_])
+-        ++unbindType_;
+-    if (unbindType_ > kRecon) return transition(AvcState::ending, kEnd, nowUs);
++    const bool resizing = state_ == AvcState::resizeUnbinding;
++    while (unbindType_ <= kRecon && unbindSlot_ == first_[unbindType_] + counts_[unbindType_]) {
++        if (++unbindType_ <= kRecon) unbindSlot_ = first_[unbindType_];
++    }
++    if (unbindType_ > kRecon)
++        return resizing ? resize(nowUs) : transition(AvcState::ending, kEnd, nowUs);
+     const auto &span = slots_[unbindSlot_].data;
+     const uint32_t packet[] = {36, kReleaseBuffers, token_, unbindType_, span.size, 0, 1, 1, address(span)};
+     const auto result = send(packet, 9);
+     if (result != Result::ok) return cancel(result, nowUs);
+-    state_ = AvcState::unbinding;
++    if (!resizing) state_ = AvcState::unbinding;
++    phaseStart_ = nowUs;
++    return Result::ok;
++}
++
++Result ElishVenusSession::resize(uint64_t nowUs)
++{
++    if (!guards()) return cancel(Result::badPacket, nowUs);
++    for (unsigned i = first_[kDpb]; i < first_[kOutput2] + counts_[kOutput2]; ++i) {
++        const auto &slot = slots_[i];
++        if (slot.owner == Owner::host) continue;
++        if (retiredCount_ == kSlots) return cancel(Result::badPacket, nowUs);
++        retired_[retiredCount_++] = {slot, uint32_t(i >= first_[kOutput2])};
++    }
++    // Retained addresses stay mapped and cannot be reused while firmware owns them.
++    if (!retiredCount_) cursor_ = stableCursor_;
++    slotCount_ = stableSlots_;
++    first_[kDpb] = first_[kOutput2] = slotCount_;
++    counts_[kDpb] = counts_[kOutput2] = 0;
++    geometry_ = nextGeometry_;
++    if (!nv12Layout(geometry_, layout_)) return cancel(Result::badPacket, nowUs);
++    const uint32_t size[] = {kOutput2, geometry_.codedWidth, geometry_.codedHeight};
++    auto result = property(kFrameSize, size, 3);
++    if (result == Result::ok) result = queryRequirements();
++    if (result != Result::ok) return cancel(result, nowUs);
++    state_ = AvcState::resizeRequirements;
+     phaseStart_ = nowUs;
+     return Result::ok;
+ }
+@@ -418,6 +501,15 @@ Result ElishVenusSession::event(const Packet &packet, uint64_t nowUs)
+     }
+     if (p[3] == kReleaseReference) {
+         if (packet.count < 9) return cancel(Result::badPacket, nowUs);
++        for (unsigned i = 0; i < retiredCount_; ++i) {
++            const auto &slot = retired_[i].slot;
++            if (address(slot.data) != p[6]) continue;
++            if (slot.owner != Owner::reference || address(slot.extra) != p[7] ||
++                !guard(slot.data) || !guard(slot.extra)) return cancel(Result::badPacket, nowUs);
++            retired_[i] = retired_[--retiredCount_];
++            ++stats_.releases;
++            return Result::ok;
++        }
+         for (unsigned i = first_[kDpb]; i < first_[kOutput2] + counts_[kOutput2]; ++i) {
+             auto &slot = slots_[i];
+             if (address(slot.data) != p[6]) continue;
+@@ -433,8 +525,15 @@ Result ElishVenusSession::event(const Packet &packet, uint64_t nowUs)
+         }
+         return cancel(Result::badPacket, nowUs);
+     }
+-    if (p[3] != kSequenceChanged) return Result::ok;
+-    if (!filling(state_) || p[4] != 0x1000001) return cancel(Result::badPacket, nowUs);
++    const bool hevc = codec_ == Codec::hevc;
++    if (p[3] != kSequenceChanged && (p[3] != kPropertyChanged || !hevc)) return Result::ok;
++    if (p[3] == kPropertyChanged && p[4] != kResourcesSufficient && p[4] != kResourcesInsufficient)
++        return Result::ok;
++    if (!filling(state_) || (p[4] != kResourcesSufficient && (!hevc || p[4] != kResourcesInsufficient)))
++        return cancel(Result::badPacket, nowUs);
++    auto geometry = geometry_;
++    uint32_t frameWidth = 0, frameHeight = 0, minimum = 0;
++    bool frameSize = false, crop = false;
+     uint32_t cursor = 6;
+     if (!p[5]) return cancel(Result::badPacket, nowUs);
+     for (uint32_t n = 0; n < p[5]; ++n) {
+@@ -452,19 +551,65 @@ Result ElishVenusSession::event(const Packet &packet, uint64_t nowUs)
+         default: return cancel(Result::badPacket, nowUs);
+         }
+         if (words > packet.count - cursor) return cancel(Result::badPacket, nowUs);
+-        if ((propertyId == kFrameSize &&
+-             (data[1] != geometry_.codedWidth ||
+-              (data[2] != geometry_.codedHeight && data[2] != geometry_.height))) ||
+-            (propertyId == kCrop &&
+-             (data[3] || data[4] || data[5] != geometry_.width || data[6] != geometry_.height)) ||
+-            (propertyId == kBitDepth && data[0]) ||
+-            (propertyId == kPicStruct && data[0] != 1) ||
+-            (propertyId == kDpbCounts && (data[3] || data[4] > counts_[kDpb])))
++        if ((propertyId == kBitDepth && data[0]) || (propertyId == kPicStruct && data[0] != 1) ||
++            (hevc && propertyId == kProfileLevel && data[0] != 1))
+             return cancel(Result::badPacket, nowUs);
++        if (propertyId == kFrameSize) {
++            if (frameSize || !data[1] || !data[2] || data[1] > 1920 || data[2] > 1088)
++                return cancel(Result::badPacket, nowUs);
++            frameSize = true;
++            frameWidth = data[1];
++            frameHeight = data[2];
++        }
++        if (propertyId == kCrop) {
++            if (crop) return cancel(Result::badPacket, nowUs);
++            crop = true;
++            geometry.left = data[3];
++            geometry.top = data[4];
++            geometry.width = data[5];
++            geometry.height = data[6];
++        }
++        if (propertyId == kDpbCounts) {
++            if (hevc) minimum = data[4];
++            else if (data[3] || data[4] > counts_[kDpb]) return cancel(Result::badPacket, nowUs);
++        }
+         cursor += words;
+     }
+     if (cursor != packet.count) return cancel(Result::badPacket, nowUs);
++    if (p[3] == kPropertyChanged && !frameSize && !crop && !minimum) return Result::ok;
++    if (frameSize) {
++        if (hevc) {
++            if (frameWidth != geometry_.codedWidth && frameWidth != geometry_.width)
++                geometry.codedWidth = alignUp(frameWidth, 8);
++            if (frameHeight != geometry_.codedHeight && frameHeight != geometry_.height)
++                geometry.codedHeight = alignUp(frameHeight, 8);
++            if (!crop && (geometry.codedWidth != geometry_.codedWidth ||
++                          geometry.codedHeight != geometry_.codedHeight))
++                geometry = {geometry.codedWidth, geometry.codedHeight, frameWidth, frameHeight};
++        } else if (frameWidth != geometry_.codedWidth ||
++                   (frameHeight != geometry_.codedHeight && frameHeight != geometry_.height)) {
++            return cancel(Result::badPacket, nowUs);
++        }
++    }
++    const bool changed = geometry.codedWidth != geometry_.codedWidth ||
++        geometry.codedHeight != geometry_.codedHeight || geometry.width != geometry_.width ||
++        geometry.height != geometry_.height || geometry.left != geometry_.left || geometry.top != geometry_.top;
++    if (changed && !hevc) return cancel(Result::badPacket, nowUs);
+     ++stats_.sequenceChanges;
++    if (hevc && (changed || p[4] == kResourcesInsufficient || minimum > counts_[kOutput2])) {
++        Nv12Layout layout;
++        if (stats_.eos || minimum > kSlots || !nv12Layout(geometry, layout))
++            return cancel(Result::badPacket, nowUs);
++        const uint32_t flush[] = {16, kFlush, token_, kFlushOutput};
++        const auto result = send(flush, 4);
++        if (result != Result::ok) return cancel(result, nowUs);
++        nextGeometry_ = geometry;
++        minimumOutput_ = minimum;
++        resumeState_ = state_;
++        state_ = AvcState::resizeFlushing;
++        phaseStart_ = nowUs;
++        return Result::ok;
++    }
+     const auto result = command(kContinue);
+     return result == Result::ok ? result : cancel(result, nowUs);
+ }
+@@ -499,6 +644,18 @@ Result ElishVenusSession::fillDone(const Packet &packet, uint64_t nowUs)
+         return cancel(Result::firmwareError, nowUs);
+     }
+     const uint32_t type = p[3] ? kOutput2 : kDpb;
++    for (unsigned i = 0; i < retiredCount_; ++i) {
++        auto &old = retired_[i];
++        auto &slot = old.slot;
++        if (address(slot.data) != p[23]) continue;
++        if (old.stream != p[3] || slot.owner != Owner::firmware || p[12] > slot.data.size ||
++            p[14] > p[12] || p[13] > p[12] - p[14] || (p[24] && address(slot.extra) != p[24]) ||
++            !guard(slot.data) || !guard(slot.extra)) return cancel(Result::badPacket, nowUs);
++        if (p[8] & kReadOnly) slot.owner = Owner::reference;
++        else old = retired_[--retiredCount_];
++        ++stats_.filled[p[3]];
++        return Result::ok;
++    }
+     for (unsigned i = first_[type]; i < first_[type] + counts_[type]; ++i) {
+         auto &slot = slots_[i];
+         if (address(slot.data) != p[23]) continue;
+@@ -507,24 +664,30 @@ Result ElishVenusSession::fillDone(const Packet &packet, uint64_t nowUs)
+             !guard(slot.data) || !guard(slot.extra)) break;
+         slot.owner = p[8] & kReadOnly ? Owner::reference : Owner::host;
+         ++stats_.filled[p[3]];
+-        if (p[3] && filling(state_)) {
++        if (p[3] && (filling(state_) || state_ == AvcState::resizeFlushing)) {
+             if (p[8] & (0x8 | 0x20000000 | 0x40000000)) break; // Corrupt, dropped or TEI.
+             if (p[13]) {
+-                const uint32_t activeBytes = layout_.uvOffset +
+-                    (geometry_.height / 2 - 1) * layout_.stride + geometry_.width;
+-                if (p[14] || p[13] < activeBytes || p[17] || p[18] || (p[8] & 0x100) ||
+-                    (p[15] && p[15] != geometry_.codedWidth) ||
++                const uint32_t activeBytes = layout_.uvOffset + ((geometry_.top + geometry_.height) / 2 - 1)
++                    * layout_.stride + geometry_.left + geometry_.width;
++                if (p[14] || p[13] < activeBytes || (p[17] && p[17] != geometry_.left) ||
++                    (p[18] && p[18] != geometry_.top) || (p[8] & 0x100) ||
++                    (p[15] && p[15] != geometry_.codedWidth && p[15] != geometry_.width) ||
+                     (p[16] && p[16] != geometry_.codedHeight && p[16] != geometry_.height))
+                     break;
+                 const AvcFrame frame{geometry_, arena_.bytes + slot.data.offset, p[13],
+                                      (uint64_t(p[6]) << 32) | p[7]};
++                if (codec_ == Codec::hevc && haveDisplayPts_ && frame.ptsUs < displayPts_) break;
+                 if (!io_.frame(io_.context, frame)) break;
++                displayPts_ = frame.ptsUs;
++                haveDisplayPts_ = true;
+                 ++stats_.frames;
+             }
+             if (p[8] & kEos) {
+-                if (state_ != AvcState::draining || stats_.eos) break;
++                if ((state_ != AvcState::draining &&
++                     (state_ != AvcState::resizeFlushing || resumeState_ != AvcState::draining)) ||
++                    stats_.eos) break;
+                 ++stats_.eos;
+-                if (!pendingInput_) state_ = AvcState::drained;
++                if (state_ == AvcState::draining && !pendingInput_) state_ = AvcState::drained;
+             }
+         }
+         if (slot.owner == Owner::host && filling(state_) && !stats_.eos) {
+@@ -558,10 +721,12 @@ Result ElishVenusSession::consume(const Packet &packet, uint64_t nowUs)
+         return failure_;
+     }
+     if (p[1] == kEvent) return event(packet, nowUs);
+-    if (p[1] == kEmptyDone && (filling(state_) || state_ == AvcState::flushing))
++    const bool resizing = state_ == AvcState::resizeFlushing || state_ == AvcState::resizeUnbinding ||
++        state_ == AvcState::resizeRequirements;
++    if (p[1] == kEmptyDone && (filling(state_) || resizing || state_ == AvcState::flushing))
+         return emptyDone(packet, nowUs);
+     if (p[1] == kFillDone && (filling(state_) || state_ == AvcState::drained ||
+-                             state_ == AvcState::flushing || state_ == AvcState::stopping))
++                             resizing || state_ == AvcState::flushing || state_ == AvcState::stopping))
+         return fillDone(packet, nowUs);
+     if (p[1] != kPropertyInfo) {
+         if (packet.count < 4) return cancel(Result::badPacket, nowUs);
+@@ -577,18 +742,30 @@ Result ElishVenusSession::consume(const Packet &packet, uint64_t nowUs)
+         return Result::ok;
+     }
+     if (state_ == AvcState::requirements && p[1] == kPropertyInfo) {
+-        if (!provision(packet)) return cancel(Result::badPacket, nowUs);
++        if (!provision(packet, false)) return cancel(Result::badPacket, nowUs);
+         return transition(AvcState::loading, kLoad, nowUs);
+     }
+     if (state_ == AvcState::loading && p[1] == kLoadDone)
+         return transition(AvcState::starting, kStart, nowUs);
+     if (state_ == AvcState::starting && p[1] == kStartDone) {
+         state_ = AvcState::running;
+-        for (unsigned i = first_[kDpb]; i < first_[kOutput2] + counts_[kOutput2]; ++i) {
+-            const auto result = queue(slots_[i], i >= first_[kOutput2]);
+-            if (result != Result::ok) return cancel(result, nowUs);
+-        }
+-        return Result::ok;
++        return queueOutputs(nowUs);
++    }
++    if (state_ == AvcState::resizeFlushing && p[1] == kFlushDone && packet.count == 5 && p[4] == kFlushOutput) {
++        state_ = AvcState::resizeUnbinding;
++        unbindType_ = kBin;
++        unbindSlot_ = first_[kBin];
++        return unbind(nowUs);
++    }
++    if (state_ == AvcState::resizeRequirements && p[1] == kPropertyInfo) {
++        if (!provision(packet, true)) return cancel(Result::badPacket, nowUs);
++        const auto result = command(kContinue);
++        if (result != Result::ok) return cancel(result, nowUs);
++        ++stats_.reconfigurations;
++        haveDisplayPts_ = false;
++        phaseStart_ = nowUs;
++        state_ = stats_.eos && !pendingInput_ ? AvcState::drained : resumeState_;
++        return stats_.eos ? Result::ok : queueOutputs(nowUs);
+     }
+     if (state_ == AvcState::flushing && p[1] == kFlushDone && packet.count == 5 && p[4] == kFlushAll) {
+         state_ = AvcState::flushed;
+@@ -601,7 +778,8 @@ Result ElishVenusSession::consume(const Packet &packet, uint64_t nowUs)
+         unbindSlot_ = first_[kPersist];
+         return unbind(nowUs);
+     }
+-    if (state_ == AvcState::unbinding && p[1] == kUnbindDone && packet.count == 6 &&
++    if ((state_ == AvcState::unbinding || state_ == AvcState::resizeUnbinding) &&
++        p[1] == kUnbindDone && packet.count == 6 &&
+         p[4] == 1 && p[5] == address(slots_[unbindSlot_].data)) {
+         ++unbindSlot_;
+         return unbind(nowUs);
+diff --git a/drivers/ElishVenus/ElishVenusSession.h b/drivers/ElishVenus/ElishVenusSession.h
+index e98e1f29ab55747005ef2e1b31ec43ad5c1667a2..3c4e19667d873ddbea01c8f87290da34e3503e0f 100644
+--- a/drivers/ElishVenus/ElishVenusSession.h
++++ b/drivers/ElishVenus/ElishVenusSession.h
+@@ -13,8 +13,11 @@ constexpr uint32_t kAvcArenaBytes = 32 * 1024 * 1024;
+ struct AvcGeometry {
+     uint32_t codedWidth, codedHeight;
+     uint32_t width, height;
++    uint32_t left{}, top{};
+ };
+ 
++enum class Codec : uint32_t { avc = 2, hevc = 0x2000 };
++
+ struct Nv12Layout {
+     uint32_t stride, yRows, uvRows, uvOffset, bytes, planarBytes;
+ };
+@@ -44,17 +47,19 @@ struct AvcIo {
+ 
+ struct AvcStats {
+     uint32_t submitted, emptied, queued[2], filled[2], frames, eos, releases, sequenceChanges;
++    uint32_t reconfigurations;
+ };
+ 
+ enum class AvcState {
+     closed, initializing, requirements, loading, starting, running,
+-    draining, drained, flushing, flushed, stopping, releasing, unbinding, ending, aborting, quarantined
++    draining, drained, flushing, flushed, stopping, releasing, unbinding, ending, aborting, quarantined,
++    resizeFlushing, resizeUnbinding, resizeRequirements
+ };
+ 
+ // All calls are serialized by the owner of the HFI command and message queues.
+ class ElishVenusSession {
+ public:
+-    Result open(AvcArena, AvcIo, AvcGeometry, uint64_t nowUs);
++    Result open(AvcArena, AvcIo, AvcGeometry, uint64_t nowUs, Codec = Codec::avc);
+     Result submit(const uint8_t *, uint32_t bytes, uint64_t ptsUs, uint64_t nowUs);
+     Result drain(uint64_t nowUs);
+     Result flush(uint64_t nowUs);
+@@ -83,13 +88,20 @@ private:
+         uint32_t tag, submitted;
+         Owner owner;
+     };
++    struct Retired {
++        Slot slot;
++        uint32_t stream;
++    };
+ 
+     Result send(const uint32_t *, uint32_t);
+     Result command(uint32_t);
+     Result property(uint32_t, const uint32_t *, uint32_t);
+     Result transition(AvcState, uint32_t command, uint64_t nowUs);
+-    bool provision(const Packet &);
++    bool provision(const Packet &, bool resizing);
+     bool configure();
++    Result queryRequirements();
++    Result queueOutputs(uint64_t nowUs);
++    Result resize(uint64_t nowUs);
+     bool allocate(Span &, uint32_t, uint32_t);
+     bool guard(const Span &) const;
+     bool guards() const;
+@@ -104,20 +116,25 @@ private:
+ 
+     static constexpr unsigned kSlots = 112;
+     Slot slots_[kSlots]{};
++    Retired retired_[kSlots]{};
+     unsigned slotCount_{};
++    unsigned retiredCount_{}, stableSlots_{};
+     unsigned first_[10]{}, counts_[10]{};
+     AvcArena arena_{};
+     AvcIo io_{};
+     AvcGeometry geometry_{};
++    AvcGeometry nextGeometry_{};
+     Nv12Layout layout_{};
+     AvcStats stats_{};
+     AvcState state_{AvcState::closed};
+     Result failure_{Result::ok};
+     uint32_t token_{}, cursor_{}, nextTag_{}, firmwareError_{}, lastMessage_{};
+-    uint32_t pendingInput_{};
++    uint32_t pendingInput_{}, stableCursor_{}, minimumOutput_{};
+     unsigned unbindSlot_{}, unbindType_{};
+-    uint64_t phaseStart_{};
+-    bool closing_{};
++    uint64_t phaseStart_{}, displayPts_{};
++    Codec codec_{Codec::avc};
++    AvcState resumeState_{AvcState::running};
++    bool closing_{}, haveDisplayPts_{};
+ };
+ 
+ } // namespace elish::venus
+diff --git a/release-recipe.toml b/release-recipe.toml
+index 4a4b1cc484c94ec61ed8249f6611f76481e2a85f..bd30c9672308e021732f0dd655f9968bfdb68f30 100644
+--- a/release-recipe.toml
++++ b/release-recipe.toml
+@@ -494,6 +494,10 @@ patterns = ['mov\s+w8, #0x21\b', '<_mount>', '<_vnode_lookup>']
+ bytes = 29480
+ sha256 = "411adeab91fe87d6877971562d3fec2cb85377d49ac5858cc4dd2ad497ebfed0"
+ 
++[venus.hevc_fixture]
++bytes = 24007
++sha256 = "b103b411aa5c3665c2783a60071cb4e274d4f02779f1eaa04b69846e4d62acd0"
++
+ [venus.firmware]
+ "venus.mdt" = { bytes = 8220, sha256 = "2071cea28950b6b5621154fd43756b989b57ba38cffb3951f7dbd2c02413b130" }
+ "venus.b00" = { bytes = 692, sha256 = "7db9c355f1c3d68172223fd8005933cb251827540d795d7d5fd90aca30bbd2d3" }
+@@ -556,7 +560,7 @@ build-venus = { path = "scripts/build-elish-venus.py", sha256 = "755831f5b8387e2
+ build-bt = { path = "scripts/build-elish-bluetooth.py", sha256 = "a5e4ac869414672fe171e92a710cabe984d93b8c02899bd9b887b72f006855f7" }
+ build-hal = { path = "scripts/build-t970-audio-hal.py", sha256 = "485bfebb3852cdf437f28a45ca62870ddaf34f008986e751b68b43fbf312905c" }
+ audio-pack = { path = "scripts/t970-audio-pack.py", sha256 = "0e357ebf7acca9385cf2a0789a2cbfe9835c9f77a9e42b2ba73eca2e13019d3d" }
+-pack-daily-addon = { path = "scripts/pack-b2-daily-addon.py", sha256 = "21de9283214aeb54205c068ee0e3cc79e0b58bafee45c2220a8eb1c8405eefc7" }
++pack-daily-addon = { path = "scripts/pack-b2-daily-addon.py", sha256 = "e884da5f111a00762da43c0e92440f8bc765a758074eb50bd2edd9c553a00d25" }
+ build-loader = { path = "scripts/build-b2-daily-loader.py", sha256 = "01dce97121ceffcdb5a67bcd2d9060eda6119c083409992e854a0b4a957e3b01" }
+ pack-persist = { path = "scripts/pack-b2-persist.sh", sha256 = "f820395b61930be9ae26032be9e8e84fd6722788944008f0d64f3d17d05bd628" }
+ pack-image-verify = { path = "scripts/verify-b2-persist.py", sha256 = "4c29a4712e0c98f9a2427438c8396a385b58e8e68f9ce4d0208d355c4746a12d" }
+diff --git a/scripts/pack-b2-daily-addon.py b/scripts/pack-b2-daily-addon.py
+index 0fb10cfb111bc21afc93a7e4d660cc7ad2f6c9e4..45286dbddd69dade05551dd76df46a16a8fe2b21 100644
+--- a/scripts/pack-b2-daily-addon.py
++++ b/scripts/pack-b2-daily-addon.py
+@@ -259,14 +259,14 @@ def venus_entries(directory):
+     return entries
+ 
+ 
+-def venus_fixture_entry(path):
++def venus_fixture_entry(path, codec='avc'):
+     recipe = Path(__file__).resolve().parents[1] / 'release-recipe.toml'
+-    spec = tomllib.loads(recipe.read_text())['venus']['avc_fixture']
++    spec = tomllib.loads(recipe.read_text())['venus'][f'{codec}_fixture']
+     with path.open('rb') as source:
+         data = source.read(spec['bytes'] + 1)
+     require(len(data) == spec['bytes'] and hashlib.sha256(data).hexdigest() == spec['sha256'],
+-            'Unrecognized Venus AVC test fixture')
+-    return {'firmware/venus/venus.avc-test': (0o444, data)}
++            f'Unrecognized Venus {codec.upper()} test fixture')
++    return {f'firmware/venus/venus.{codec}-test': (0o444, data)}
+ 
+ 
+ def main():
+@@ -281,9 +281,12 @@ def main():
+     parser.add_argument('--metal', type=Path, required=True)
+     parser.add_argument('--venus-firmware', type=Path, help='directory with the stock split Venus firmware')
+     parser.add_argument('--venus-avc-fixture', type=Path, help='verified Venus mode-2 self-test data')
++    parser.add_argument('--venus-hevc-fixture', type=Path, help='verified Venus mode-3 HEVC self-test data')
+     args = parser.parse_args()
+     if args.venus_avc_fixture and not args.venus_firmware:
+         parser.error('--venus-avc-fixture requires --venus-firmware')
++    if args.venus_hevc_fixture and not args.venus_avc_fixture:
++        parser.error('--venus-hevc-fixture requires --venus-avc-fixture')
+     core = args.workspace / 'UniXNU/scripts'
+     read_write = runpy.run_path(str(core / 'addon-add-dir.py'))
+     read, write = read_write['read'], read_write['write']
+@@ -369,6 +372,8 @@ def main():
+         venus = venus_entries(args.venus_firmware)
+         if args.venus_avc_fixture:
+             venus.update(venus_fixture_entry(args.venus_avc_fixture))
++        if args.venus_hevc_fixture:
++            venus.update(venus_fixture_entry(args.venus_hevc_fixture, 'hevc'))
+         require(not (venus.keys() & addon.keys()), 'Duplicate Venus firmware addon paths')
+         addon.update(venus)
+     args.output.mkdir(parents=True, exist_ok=True)
+diff --git a/tests/build-elish-venus-hevc-fixture.py b/tests/build-elish-venus-hevc-fixture.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..9f98235bdd246a53d2eed632b3a96c8f59aa8e76
+--- /dev/null
++++ b/tests/build-elish-venus-hevc-fixture.py
+@@ -0,0 +1,64 @@
++import hashlib
++import json
++from fractions import Fraction
++from pathlib import Path
++import struct
++import subprocess
++import sys
++
++
++def probe(file, *args):
++    return json.loads(subprocess.check_output(
++        ["ffprobe", "-v", "error", "-select_streams", "v:0", *args, "-of", "json", file]
++    ))
++
++
++def build(mp4, annex_b, framehash, output):
++    bitstream = annex_b.read_bytes()
++    elementary = probe(annex_b, "-show_packets", "-show_streams")
++    mp4_packets = probe(mp4, "-show_packets", "-show_streams")
++    stream, = elementary["streams"]
++    assert (stream["codec_name"], stream["profile"], stream["pix_fmt"]) == ("hevc", "Main", "yuv420p")
++    frames = probe(annex_b, "-show_frames",
++                   "-show_entries", "frame=interlaced_frame,width,height,pix_fmt")["frames"]
++    geometry = tuple(stream[key] for key in ("coded_width", "coded_height", "width", "height"))
++    cw, ch, width, height = geometry
++    assert 0 < width <= cw <= 1920 and 0 < height <= ch <= 1088 and not (cw | ch) & 7
++    assert not (width | height) & 1
++    assert frames and all(
++        (frame["interlaced_frame"], frame["width"], frame["height"], frame["pix_fmt"])
++        == (0, width, height, "yuv420p") for frame in frames
++    )
++    time_base = Fraction(mp4_packets["streams"][0]["time_base"])
++    lines = framehash.read_text().splitlines()
++    reference_base = Fraction(next(line.split(": ", 1)[1] for line in lines if line.startswith("#tb 0: ")))
++    references = {}
++    for row in lines:
++        if not row or row.startswith("#"):
++            continue
++        port, _, pts, _, size, digest = (value.strip() for value in row.split(","))
++        instant = int(pts) * reference_base
++        assert port == "0" and int(size) == width * height * 3 // 2 and instant not in references
++        references[instant] = bytes.fromhex(digest)
++    records = []
++    end = 0
++    previous_dts = None
++    for packet, timing in zip(elementary["packets"], mp4_packets["packets"], strict=True):
++        offset, size = int(packet["pos"]), int(packet["size"])
++        dts = int(timing["dts"])
++        assert previous_dts is None or previous_dts < dts
++        previous_dts = dts
++        pts = int(timing["pts"]) * time_base
++        assert pts >= 0 and offset == end and 0 < size <= len(bitstream) - offset
++        micros = int(pts * 1000000 + Fraction(1, 2))
++        records.append(struct.pack("<IIQ32s", offset, size, micros, references.pop(pts)))
++        end += size
++    assert len(records) == len(frames) and end == len(bitstream) and not references
++    header = struct.pack("<8s6I", b"ELHEVC03", *geometry, len(records), len(bitstream))
++    data = header + b"".join(records) + bitstream
++    output.write_bytes(data)
++    print(f"{hashlib.sha256(data).hexdigest()}  {output.name} ({len(data)} bytes)")
++
++
++if __name__ == "__main__":
++    build(*(Path(arg) for arg in sys.argv[1:]))
+diff --git a/tests/elish-venus-avc-session.cpp b/tests/elish-venus-avc-session.cpp
+index 4a00880155dfe6c931369a8794532a6d2e8d7c52..49561983444813cd0aaf74c8b0de4c175591c8db 100644
+--- a/tests/elish-venus-avc-session.cpp
++++ b/tests/elish-venus-avc-session.cpp
+@@ -8,6 +8,7 @@
+ #include <cstring>
+ #include <deque>
+ #include <fstream>
++#include <filesystem>
+ #include <initializer_list>
+ #include <iterator>
+ #include <span>
+@@ -36,6 +37,7 @@ struct Script {
+     std::deque<Words> outbound;
+     std::vector<uint8_t> planar;
+     std::vector<uint64_t> pts;
++    AvcGeometry geometry{kGeometry};
+     uint64_t clock = 100;
+ 
+     static Result send(void *context, const uint32_t *p, uint32_t count)
+@@ -49,19 +51,22 @@ struct Script {
+     static bool frame(void *context, const AvcFrame &image)
+     {
+         auto &self = *static_cast<Script *>(context);
+-        assert(image.geometry.width == 320 && image.geometry.height == 180);
++        const auto &expected = self.geometry;
++        assert(image.geometry.width == expected.width && image.geometry.height == expected.height &&
++               image.geometry.codedWidth == expected.codedWidth && image.geometry.codedHeight == expected.codedHeight);
++        const auto bytes = expected.width * expected.height * 3 / 2;
+         const size_t offset = self.planar.size();
+-        self.planar.resize(offset + kPlanar);
+-        if (!unpackNv12(image.geometry, image.nv12, image.bytes, self.planar.data() + offset, kPlanar))
++        self.planar.resize(offset + bytes);
++        if (!unpackNv12(image.geometry, image.nv12, image.bytes, self.planar.data() + offset, bytes))
+             return false;
+         self.pts.push_back(image.ptsUs);
+         return true;
+     }
+ 
+-    Result open()
++    Result open(Codec codec = Codec::avc)
+     {
+         return session.open({arena.data(), kAvcArenaIova, uint32_t(arena.size())},
+-                            {this, send, frame}, kGeometry, clock);
++                            {this, send, frame}, geometry, clock, codec);
+     }
+ 
+     Words take(uint32_t type)
+@@ -89,10 +94,10 @@ struct Script {
+         assert(reply(type, body) == Result::ok);
+     }
+ 
+-    void init()
++    void init(Codec codec = Codec::avc)
+     {
+-        assert(open() == Result::ok);
+-        assert((take(0x10007) == Words{20, 0x10007, session.token(), 2, 2}));
++        assert(open(codec) == Result::ok);
++        assert((take(0x10007) == Words{20, 0x10007, session.token(), 2, uint32_t(codec)}));
+         ok(0x20006, {0, 0});
+         constexpr std::array ids{0x1001u, 0x100bu, 0x1015u, 0x1017u, 0x202002u, 0x1003u,
+                                  0x1003u, 0x1003001u, 0x1003001u, 0x1001u, 0x201002u};
+@@ -100,14 +105,19 @@ struct Script {
+             const auto cmd = take(0x11001);
+             assert(cmd[3] == 1 && cmd[4] == ids[i]);
+             if (i == 0)
+-                assert((cmd == Words{32, 0x11001, session.token(), 1, 0x1001, 1, 320, 192}));
++                assert((cmd == Words{32, 0x11001, session.token(), 1, 0x1001, 1,
++                                     geometry.codedWidth, geometry.codedHeight}));
+             if (i == 5 || i == 6)
+                 assert(cmd[5] == (i == 5 ? 2u : 3u) && cmd[6] == (i == 5 ? 0x8002u : 2u));
+         }
++        if (codec == Codec::hevc) {
++            assert((take(0x11001) == Words{28, 0x11001, session.token(), 1, 0x1005, 1, 0}));
++            assert((take(0x11001) == Words{24, 0x11001, session.token(), 1, 0x1203005, 0x1000001}));
++        }
+         assert((take(0x211009) == Words{20, 0x211009, session.token(), 1, 0x202001}));
+     }
+ 
+-    void requirements()
++    void requirements(bool resizing = false)
+     {
+         // type, size, region, firmware minimum, host minimum, actual count, contiguous, alignment.
+         ok(0x221009, {1, 0x202001,
+@@ -120,7 +130,7 @@ struct Script {
+                       7, 8192, 0, 1, 1, 1, 1, 4096,
+                       8, 4096, 0, 1, 1, 1, 1, 4096,
+                       11, 4096, 0, 2, 2, 2, 1, 4096});
+-        for (uint32_t type = 1; type <= 3; ++type) {
++        for (uint32_t type = resizing ? 2 : 1; type <= 3; ++type) {
+             assert((take(0x11001) == Words{32, 0x11001, session.token(), 1, 0x201001, type, 2, 2}));
+             const auto size = take(0x11001);
+             assert(size[4] == 0x20100c && size[5] == type);
+@@ -139,12 +149,8 @@ struct Script {
+         return pools;
+     }
+ 
+-    std::array<Words, 4> start()
++    std::array<Words, 4> outputs()
+     {
+-        take(0x211001);
+-        ok(0x221001);
+-        take(0x211002);
+-        ok(0x221002);
+         assert(session.state() == AvcState::running);
+         std::array<Words, 4> output;
+         for (unsigned i = 0; i < output.size(); ++i) {
+@@ -154,6 +160,15 @@ struct Script {
+         return output;
+     }
+ 
++    std::array<Words, 4> start()
++    {
++        take(0x211001);
++        ok(0x221001);
++        take(0x211002);
++        ok(0x221002);
++        return outputs();
++    }
++
+     void emptyDone(const Words &etb, uint32_t status = 0)
+     {
+         ok(0x221007, {status, 0, etb[10], etb[11], etb[12], etb[13], etb[5]});
+@@ -171,8 +186,8 @@ struct Script {
+         body[5] = flags;
+         body[9] = ftb[5];
+         body[10] = uint32_t(pixels.size());
+-        body[12] = 320;
+-        body[13] = 192;
++        body[12] = geometry.codedWidth;
++        body[13] = geometry.codedHeight;
+         body[20] = ftb[8];
+         body[21] = ftb[9];
+         return body;
+@@ -183,6 +198,13 @@ struct Script {
+         ok(0x221008, fillBody(ftb, pixels, ptsUs, flags));
+     }
+ 
++    void unbind(const Words &pool)
++    {
++        const auto cmd = take(0x21100b);
++        assert((cmd == Words{36, 0x21100b, session.token(), pool[3], pool[4], 0, 1, 1, pool[8]}));
++        ok(0x22100c, {0, 1, pool[8]});
++    }
++
+     void finish(const std::array<Words, 5> &pools)
+     {
+         ok(0x221006, {0, 0x1000004});
+@@ -190,11 +212,7 @@ struct Script {
+         ok(0x221003);
+         take(0x21100c);
+         ok(0x22100a);
+-        for (const auto &pool : pools) {
+-            const auto cmd = take(0x21100b);
+-            assert((cmd == Words{36, 0x21100b, session.token(), pool[3], pool[4], 0, 1, 1, pool[8]}));
+-            ok(0x22100c, {0, 1, pool[8]});
+-        }
++        for (const auto &pool : pools) unbind(pool);
+         take(0x10008);
+         ok(0x20007);
+         assert(outbound.empty() && session.state() == AvcState::closed);
+@@ -208,10 +226,21 @@ struct Record {
+ };
+ static_assert(sizeof(Record) == 48);
+ 
+-void decode(Script &script, std::span<const uint8_t> fixture, std::span<const uint8_t> nv12)
++void write(const std::filesystem::path &path, std::span<const uint8_t> data)
+ {
+-    assert(fixture.size() == 29480 && !std::memcmp(fixture.data(), "ELAVC002", 8));
+-    script.init();
++    std::ofstream output(path, std::ios::binary);
++    output.write(reinterpret_cast<const char *>(data.data()), std::streamsize(data.size()));
++    assert(output);
++}
++
++void decode(Script &script, std::span<const uint8_t> fixture, std::span<const uint8_t> nv12,
++            Codec codec = Codec::avc)
++{
++    const bool hevc = codec == Codec::hevc;
++    assert(fixture.size() == (hevc ? 24007u : 29480u) &&
++           !std::memcmp(fixture.data(), hevc ? "ELHEVC03" : "ELAVC002", 8));
++    script.geometry = hevc ? AvcGeometry{320, 184, 320, 180} : kGeometry;
++    script.init(codec);
+     script.requirements();
+     const auto pools = script.workspaces();
+     auto output = script.start();
+@@ -228,7 +257,7 @@ void decode(Script &script, std::span<const uint8_t> fixture, std::span<const ui
+         assert(((uint64_t(etb[3]) << 32) | etb[4]) == record.pts);
+         assert(!std::memcmp(script.arena.data() + etb[12] - kAvcArenaIova, input, record.size));
+         if (i == 0) {
+-            script.ok(0x21001, {0x1000003, 0x1000001, 3, 0x1001, 1, 320, 192,
++            script.ok(0x21001, {0x1000003, 0x1000001, 3, 0x1001, 1, 320, script.geometry.codedHeight,
+                                0x1003007, 0, 0x120300e, 2, 1, 2, 0, 2});
+             script.take(0x21100d);
+         }
+@@ -259,11 +288,180 @@ void decode(Script &script, std::span<const uint8_t> fixture, std::span<const ui
+     assert(stats.releases == 1 && stats.sequenceChanges == 1);
+     assert(script.pts.size() == kFrames);
+     for (uint64_t i = 0; i < kFrames; ++i) assert(script.pts[i] == (i * 1000000 + 15) / 30);
+-    std::printf("PASS session=%u frames=%u ETB/EBD=%u/%u FTB/FBD=%u/%u,%u/%u EOS=%u guards=intact\n",
+-                script.session.token(), stats.frames, stats.submitted, stats.emptied,
++    std::printf("PASS %s session=%u frames=%u ETB/EBD=%u/%u FTB/FBD=%u/%u,%u/%u EOS=%u guards=intact\n",
++                hevc ? "HEVC" : "AVC", script.session.token(), stats.frames, stats.submitted, stats.emptied,
+                 stats.queued[0], stats.filled[0], stats.queued[1], stats.filled[1], stats.eos);
+ }
+ 
++struct Clip {
++    std::vector<uint8_t> fixture, nv12;
++    AvcGeometry geometry;
++    std::vector<Record> records;
++    std::vector<size_t> display;
++    uint32_t padded{};
++
++    Clip(const char *encoded, const char *decoded) : fixture(read(encoded)), nv12(read(decoded))
++    {
++        assert(fixture.size() >= 32 && !std::memcmp(fixture.data(), "ELHEVC03", 8));
++        uint32_t header[6];
++        std::memcpy(header, fixture.data() + 8, sizeof(header));
++        geometry = {header[0], header[1], header[2], header[3]};
++        records.resize(header[4]);
++        assert(records.size() == 12 && 32 + records.size() * sizeof(Record) + header[5] == fixture.size());
++        std::memcpy(records.data(), fixture.data() + 32, records.size() * sizeof(Record));
++        Nv12Layout layout;
++        assert(nv12Layout(geometry, layout));
++        padded = layout.bytes;
++        assert(nv12.size() == records.size() * padded);
++        for (size_t i = 0; i < records.size(); ++i) display.push_back(i);
++        std::ranges::sort(display, {}, [this](size_t index) { return records[index].pts; });
++        for (size_t i = 0; i < display.size(); ++i)
++            assert(records[display[i]].pts == (i * 1000000 + 15) / 30);
++    }
++
++    Words submit(Script &script, size_t index, uint64_t base = 0) const
++    {
++        const auto &record = records.at(index);
++        const auto bytes = std::span(fixture).subspan(32 + records.size() * sizeof(Record));
++        assert(record.size && record.offset < bytes.size() && record.size <= bytes.size() - record.offset);
++        const auto *input = bytes.data() + record.offset;
++        const auto pts = base + record.pts;
++        assert(script.session.submit(input, record.size, pts, ++script.clock) == Result::ok);
++        const auto packet = script.take(0x211004);
++        assert(packet[5] == 0x10 && packet[10] == record.size &&
++               ((uint64_t(packet[3]) << 32) | packet[4]) == pts);
++        assert(!std::memcmp(script.arena.data() + packet[12] - kAvcArenaIova, input, record.size));
++        return packet;
++    }
++
++    std::span<const uint8_t> pixels(size_t index) const
++    {
++        return std::span(nv12).subspan(index * padded, padded);
++    }
++};
++
++void reconfigure(Script &script, const Clip &bFrames, const Clip &next,
++                 const std::filesystem::path &directory, uint32_t notification)
++{
++    const uint64_t secondBase = 1000000;
++    script.geometry = bFrames.geometry;
++    script.planar.clear();
++    script.pts.clear();
++    script.init(Codec::hevc);
++    script.requirements();
++    auto pools = script.workspaces();
++    auto output = script.start();
++    assert(!std::is_sorted(bFrames.display.begin(), bFrames.display.end()));
++    size_t ready = 0;
++    for (size_t decodeIndex = 0; decodeIndex < bFrames.records.size(); ++decodeIndex) {
++        const auto etb = bFrames.submit(script, decodeIndex);
++        if (!decodeIndex) {
++            script.ok(0x21001, {0x1000003, 0x1000001, 5,
++                               0x1001, 1, script.geometry.codedWidth, script.geometry.codedHeight,
++                               0x1005, 1, 2, 0x1003007, 0, 0x1003009, 1,
++                               0x120300e, 4, 3, 4, 2, 2});
++            script.take(0x21100d);
++        }
++        script.emptyDone(etb);
++        while (ready < bFrames.display.size() && bFrames.display[ready] <= decodeIndex) {
++            const bool hold = ready + 1 == bFrames.display.size();
++            script.fillDone(output[2], bFrames.pixels(ready), bFrames.records[bFrames.display[ready]].pts,
++                            hold ? 0x200 : 0);
++            if (!hold) output[2] = script.take(0x211005);
++            ++ready;
++        }
++    }
++    assert(ready == 12 && script.pts.size() == ready);
++    write(directory / "bframes.unpacked.yuv", script.planar);
++    script.planar.clear();
++    const auto boundary = next.submit(script, 0, secondBase);
++    const auto &g = next.geometry;
++    script.ok(0x21001, {notification, 0x1000002, 4, 0x1001, 1, g.codedWidth, g.codedHeight,
++                       0x700000e, 28, 0, 1, 0, 0, g.width, g.height, 0x1003007, 0,
++                       0x120300e, 4, 3, 4, 2, 2});
++    assert(script.session.state() == AvcState::resizeFlushing);
++    assert((script.take(0x211008) == Words{16, 0x211008, script.session.token(), 0x1000002}));
++    assert(script.session.drain(++script.clock) == Result::busy);
++    script.fillDone(output[0]);
++    script.fillDone(output[3]);
++    const auto oldDpb = output[1];
++    const auto oldReference = output[2];
++    script.ok(0x221006, {0, 0x1000002});
++    assert(script.session.state() == AvcState::resizeUnbinding);
++    for (size_t i = 2; i < pools.size(); ++i) script.unbind(pools[i]);
++    assert(script.session.state() == AvcState::resizeRequirements);
++    assert((script.take(0x11001) == Words{32, 0x11001, script.session.token(), 1, 0x1001, 3,
++                                         g.codedWidth, g.codedHeight}));
++    assert((script.take(0x211009) == Words{20, 0x211009, script.session.token(), 1, 0x202001}));
++    script.requirements(true);
++    for (size_t i = 2; i < pools.size(); ++i) {
++        pools[i] = script.take(0x11002);
++        assert(pools[i][3] == 4 + i);
++    }
++    script.take(0x21100d);
++    output = script.outputs();
++    script.geometry = next.geometry;
++    for (const auto &packet : output) assert(packet[8] != oldDpb[8] && packet[8] != oldReference[8]);
++    assert(output[2][5] >= next.padded && output[2][5] > oldReference[5]);
++    script.fillDone(oldDpb);
++    script.ok(0x21001, {0x1000006, 0, 0, oldReference[8], oldReference[9], 0});
++    assert(script.outbound.empty());
++    for (size_t i = 0; i < next.records.size(); ++i) {
++        assert(next.display[i] == i);
++        auto etb = i ? next.submit(script, i, secondBase) : boundary;
++        script.emptyDone(etb);
++        script.fillDone(output[2], next.pixels(i), secondBase + next.records[i].pts);
++        output[2] = script.take(0x211005);
++    }
++    assert(script.session.drain(++script.clock) == Result::ok);
++    const auto eos = script.take(0x211004);
++    script.fillDone(output[2], {}, 0, 1);
++    script.emptyDone(eos);
++    assert(script.session.state() == AvcState::drained && script.session.close(++script.clock) == Result::ok);
++    script.take(0x211008);
++    for (unsigned i : {0, 1, 3}) script.fillDone(output[i]);
++    script.finish(pools);
++    const auto &stats = script.session.stats();
++    assert(stats.submitted == 25 && stats.emptied == 25 && stats.frames == 24 && stats.eos == 1);
++    assert(stats.queued[0] == stats.filled[0] && stats.queued[1] == stats.filled[1]);
++    assert(stats.sequenceChanges == 2 && stats.reconfigurations == 1 && stats.releases == 1);
++    assert(script.pts.size() == 24);
++    for (size_t i = 0; i < 12; ++i) {
++        const auto pts = (i * 1000000 + 15) / 30;
++        assert(script.pts[i] == pts && script.pts[i + 12] == secondBase + pts);
++    }
++    write(directory / "resize.unpacked.yuv", script.planar);
++    std::printf("PASS HEVC session=%u event=%#x decode-order input, 24 display-order frames, "
++                "%ux%u to %ux%u, scratch rebinding, retired DMA, retained input, EOS\n",
++                script.session.token(), notification, bFrames.geometry.width, bFrames.geometry.height,
++                g.width, g.height);
++}
++
++void hevcNegativeCases(const Clip &clip)
++{
++    Script script;
++    script.geometry = clip.geometry;
++    script.init(Codec::hevc);
++    script.requirements();
++    script.workspaces();
++    script.start();
++    assert(script.reply(0x21001, {0x1000003, 0x1000001, 2, 0x1005, 2, 8, 0x1003007, 0x20002})
++           == Result::badPacket);
++    script.take(0x210001);
++    assert(script.reply(0x220004, {0}) == Result::badPacket);
++    std::puts("PASS HEVC Main10 sequence rejected and ABORT_DONE completed");
++    script.init(Codec::hevc);
++    script.requirements();
++    script.workspaces();
++    const auto output = script.start();
++    script.fillDone(output[2], clip.pixels(1), 33333);
++    const auto recycled = script.take(0x211005);
++    assert(script.reply(0x221008, script.fillBody(recycled, clip.pixels(0), 0, 0)) == Result::badPacket);
++    script.take(0x210001);
++    assert(script.reply(0x220004, {0}) == Result::badPacket);
++    std::puts("PASS HEVC backwards display timestamp rejected before the frame callback");
++}
++
+ void timeoutRecovery(Script &script)
+ {
+     assert(script.open() == Result::ok);
+@@ -334,7 +532,7 @@ void negativeCases()
+ 
+ int main(int argc, char **argv)
+ {
+-    assert(argc == 4);
++    assert(argc == 4 || argc == 10);
+     const auto fixture = read(argv[1]);
+     const auto nv12 = read(argv[2]);
+     assert(nv12.size() == kFrames * kPadded);
+@@ -350,15 +548,33 @@ int main(int argc, char **argv)
+     assert(!nv12Layout({320, 192, 321, 180}, layout));
+     std::puts("PASS NV12 stride=384 Y=192 UV=96 crop=320x180 and bounded unpack");
+     Script script;
++    if (argc == 10) {
++        const auto hevc = read(argv[3]);
++        const auto hevcNv12 = read(argv[4]);
++        assert(hevcNv12.size() == kFrames * kPadded);
++        const std::filesystem::path directory(argv[9]);
++        std::vector<uint8_t> first;
++        for (unsigned i = 0; i < 3; ++i) {
++            decode(script, fixture, nv12);
++            decode(script, hevc, hevcNv12, Codec::hevc);
++            if (!i) first = script.planar;
++            assert(script.planar == first && script.session.token() == 2 * (i + 1));
++        }
++        write(directory / "hevc.unpacked.yuv", first);
++        const Clip bFrames(argv[5], argv[6]);
++        const Clip next(argv[7], argv[8]);
++        reconfigure(script, bFrames, next, directory, 0x1000004);
++        reconfigure(script, bFrames, next, directory, 0x1000003);
++        hevcNegativeCases(bFrames);
++        return 0;
++    }
+     decode(script, fixture, nv12);
+     const auto first = script.planar;
+     for (unsigned i = 1; i < 3; ++i) {
+         decode(script, fixture, nv12);
+         assert(script.planar == first);
+     }
+-    std::ofstream output(argv[3], std::ios::binary);
+-    output.write(reinterpret_cast<const char *>(script.planar.data()), std::streamsize(script.planar.size()));
+-    assert(output);
++    write(argv[3], script.planar);
+     timeoutRecovery(script);
+     negativeCases();
+ }
+diff --git a/tests/run-elish-venus-hevc-host.sh b/tests/run-elish-venus-hevc-host.sh
+new file mode 100644
+index 0000000000000000000000000000000000000000..94aa46b71a844e79b5cd2f0ac1bf63e88c306100
+--- /dev/null
++++ b/tests/run-elish-venus-hevc-host.sh
+@@ -0,0 +1,74 @@
++set -euo pipefail
++root=$(cd -- "$(dirname -- "$0")/.." && pwd)
++fixtures=$(realpath "${1:?fixture directory required}")
++output=$(realpath "${2:?output directory required}")
++export TMPDIR="$output" PYTHONDONTWRITEBYTECODE=1 LC_ALL=C
++cd "$output"
++bash "$root/tests/run-elish-venus-avc-host.sh" "$fixtures" "$output"
++generator="$root/tests/build-elish-venus-hevc-fixture.py"
++
++framehash() {
++    ffmpeg -nostdin -hide_banner -loglevel error -y -threads 1 -i "$1" -map 0:v:0 \
++        -pix_fmt yuv420p -f framehash -hash sha256 "$2"
++}
++
++nv12() {
++    ffmpeg -nostdin -hide_banner -loglevel error -y -hwaccel none -threads 1 -c:v hevc \
++        -i "$1" -map 0:v:0 -filter_threads 1 -vf "pad=$2:0:0,format=nv12" \
++        -c:v rawvideo -threads:v 1 -f rawvideo "$3"
++}
++
++encode() {
++    local clip=$1 size=$2 bframes=$3
++    ffmpeg -nostdin -hide_banner -loglevel error -y -f lavfi -i "testsrc2=size=$size:rate=30" \
++        -frames:v 12 -pix_fmt yuv420p -c:v libx265 -profile:v main -tag:v hvc1 -threads:v 1 \
++        -x265-params "pools=none:frame-threads=1:keyint=12:min-keyint=12:scenecut=0:open-gop=0:bframes=$bframes:b-adapt=0:info=0:log-level=error" \
++        "$clip.mp4"
++    ffmpeg -nostdin -hide_banner -loglevel error -y -i "$clip.mp4" -map 0:v:0 \
++        -c:v copy -bsf:v hevc_mp4toannexb -f hevc "$clip.hevc"
++    framehash "$clip.mp4" "$clip.reference.sha256"
++    python3 "$generator" "$clip.mp4" "$clip.hevc" "$clip.reference.sha256" "$clip.fixture"
++}
++
++compare() {
++    local clip=$1 size=$2 reference=$3 count=$4
++    ffmpeg -nostdin -hide_banner -loglevel error -y -f rawvideo -pixel_format yuv420p \
++        -video_size "$size" -framerate 30 -i "$clip.unpacked.yuv" \
++        -map 0:v:0 -f framehash -hash sha256 "$clip.unpacked.frames.sha256"
++    awk '!/^#/ { gsub(/[[:space:]]/, ""); print }' "$clip.unpacked.frames.sha256" > "$clip.actual.csv"
++    awk '!/^#/ { gsub(/[[:space:]]/, ""); print }' "$reference" > "$clip.reference.csv"
++    test "$(wc -l < "$clip.actual.csv")" -eq "$count"
++    cmp "$clip.actual.csv" "$clip.reference.csv"
++    printf 'PASS %s %s timestamps and frame hashes match\n' "$clip" "$count"
++}
++
++python3 "$generator" "$fixtures/hevc.mp4" "$fixtures/hevc.hevc" "$fixtures/hevc.frames.sha256" venus.hevc-test
++printf '%s  venus.hevc-test\n' b103b411aa5c3665c2783a60071cb4e274d4f02779f1eaa04b69846e4d62acd0 | sha256sum -c
++ffmpeg -nostdin -hide_banner -xerror -i "$fixtures/hevc.hevc" -map 0:v:0 -c:v copy \
++    -bsf:v trace_headers -f null - 2>hevc-parameter-sets.log
++for type in Video Sequence Picture; do
++    grep -F -m 1 "$type Parameter Set" hevc-parameter-sets.log
++done
++encode bframes 320x180 2
++encode resize 448x256 0
++cat bframes.hevc resize.hevc > resolution-change.hevc
++ffprobe -v error -show_frames -select_streams v:0 -show_entries frame=width,height,pict_type \
++    -of json resolution-change.hevc > resolution-change.json
++jq -e '
++    (.frames | length) == 24 and
++    ([.frames[:12][] | [.width, .height]] | unique) == [[320, 180]] and
++    ([.frames[12:][] | [.width, .height]] | unique) == [[448, 256]] and
++    ([.frames[:12][] | select(.pict_type == "B")] | length) > 0
++' resolution-change.json
++nv12 "$fixtures/hevc.hevc" 384:192 hevc.nv12
++nv12 bframes.hevc 384:192 bframes.nv12
++nv12 resize.hevc 512:256 resize.nv12
++UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ASAN_OPTIONS=halt_on_error=1 \
++    ./elish-venus-avc-test venus.avc-test padded.nv12 venus.hevc-test hevc.nv12 \
++    bframes.fixture bframes.nv12 resize.fixture resize.nv12 "$output"
++compare hevc 320x180 "$fixtures/hevc.frames.sha256" 24
++compare bframes 320x180 bframes.reference.sha256 12
++compare resize 448x256 resize.reference.sha256 12
++sha256sum venus.hevc-test bframes.hevc resize.hevc resolution-change.hevc \
++    hevc.unpacked.yuv bframes.unpacked.yuv resize.unpacked.yuv
++printf '%s\n' 'PASS HEVC and AVC with ASan and UBSan'

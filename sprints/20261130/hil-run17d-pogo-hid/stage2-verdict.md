@@ -1,0 +1,21 @@
+PASS (0 BLOCKs)
+
+| Artifact | Independently computed SHA-256 |
+|---|---|
+| Run 17d candidate boot image | `ebbc04677991e5acdae51c21cd8d4e14f1930468b20fcbf3785ecdde51223a25` |
+| Run 16 baseline boot image | `e7dc723cae965c2250b4955e06bcccf1c5ee6dfc0d279e6b8ef6a5840a0bcd2e` |
+| Embedded Run 17d `kernel.macho` | `b949b57feccb9e027742728bd1374f847e1d43b489a18256b8a2095021fcf7ad` |
+| `pogo-xhci-bringup-v4.patch` | `6aee79ac29ce3a391dc5313457f9c1dc1775b0d84ff5a0abafe7c6de81d57d0f` |
+| `release-recipe.toml` | `e51b69d42c97858915bc92b18a6ef99299dbef74b83d6ea745bace5a52479030` |
+
+### Offline findings
+
+- **Boot images.** Both `ELISHESP` FAT32 volumes passed checks of the FAT copies, allocation chains, and file sizes. Of the six files, only `EFI/UniXNU/Payloads/kernel.macho` changed. The ADT, GPU addon, trustcache, `unixnu.toml`, and persistent Data seed matched byte for byte from the images. The standalone `board.toml` matched Run 16. The ADT still sets `/chosen/elish-peripherals=3`. The boot arguments are 981 ASCII bytes and retain `t970-audio-mic=1`, `data-persist=2`, and `elish-gui-probe-seconds=300`, with no `elish-peripherals` token or recipe-forbidden flags.
+- **Android transport.** The complete header pages match outside the 20-byte ID field. Recomputing the ID from each image’s payloads yielded `9ea6783f7dace8dd25ac15449d4575d9533c5644` for Run 16 and `9f90626de89dffaec2d81b0fd4772cba0f70ecf1` for Run 17d. Both match the bytes stored at `0x240`. The DarwinBoot transport is byte-identical, with SHA-256 `c76e9f0bd0377f077e07899a748d480fa06af16c2d23dd6e9290dff1b9802a58`.
+- **Pogo host.** The patch matches the source delta. Register writes target USB1 at `0x0a800000`, its PHY at `0x088e4000`, and `USB30_SEC` clocks. SMMU writes use the exact SID `0x20` mapping, with no USB0 or SMB5 writes. The controller runs with guarded 4 KiB Stage-1 translation and context readback. Rollback restores the saved mapping, and teardown follows a confirmed halt. Failed restoration retains the DMA allocation. The xHCI path checks `HCRST` and `CNR`, reads `PAGESIZE`, uses a 64 KiB-aligned DMA IOVA window and a polled event ring, and preserves `PORTSC.PP` without writing `PED`. Enumeration uses bounded slot and EP0 operations, clamps the configuration descriptor read to the 512-byte buffer at `0x3200..0x3400`, and sends the no-data `SET_CONFIGURATION` with IN status. The failure paths include SMMU fault checks, slot cleanup, and fail-closed handling for timeouts.
+- **Relink and Mach-O.** The embedded Run 16 kernel hashes to `075898417b94781c2a88fe7bde94898c14766fad4719ec05f5bae44e923e2635`. All six other supplied archive pairs match byte for byte, including `libElishAudio.a`. The microphone patch and `T970Audio.o` match their pins. Only `QcomDwc3Host.o` differs inside `libUsbCdcAcm.a`. The 1,006-entry file lists and their captured object hashes match. Those loose objects are absent from the evidence directory, so their byte identity rests on the captured manifests, corroborated by the linked-code comparison. LLVM confirmed ARM64 `EXECUTE`, `NOUNDEFS`, zero undefined symbols, zero DIT instructions, and all required audio, peripheral, RTC, and Pogo exports. All five changed fingerprints reproduced from the binaries. Their disassembly preserves opcodes, relative branch targets, and call targets, with differences in address operands.
+- **Stage 1.** The captured log records `PASS (0 blocks)`, and the report contains 616 passing checks. The image, kernel, recipe, patch, and Run 17d script hashes agree across the applicable pins, receipts, and report. The recipe diff preserves the inherited patch and script lists. Local checks reproduced the boot-argument, addon, trustcache, and launchd policy findings, with no dropped patch entries, dead flags, launchd no-ops, or plugin shadowing found in the supplied evidence. The WSL captures consistently report the protected mounts as read-only and show identical before-and-after attestations.
+
+### Hardware-only observations
+
+Actual USB1 reset and enumeration, HID endpoint discovery, SMMU behavior under live traffic, and continued USB0 charging, microphone, and peripheral operation require hardware evidence. This verdict covers the offline candidate audit.

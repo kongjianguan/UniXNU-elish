@@ -1,0 +1,34 @@
+--- a/drivers/AdrenoMetal/NativeBridgeMetalFrontend.mm
++++ b/drivers/AdrenoMetal/NativeBridgeMetalFrontend.mm
+@@ -1086,6 +1086,7 @@
+ @property(nonatomic) NSUInteger heapOffset;
+ @property(nonatomic) BOOL counted;   // its surface counted in use (countUse)
+ - (void)countUse;
++- (NBBuffer *)surfaceImport;
+ @end
+ // The render server counts the surfaces it textures in use while the textures live (countUse).
+ static const bool gCountsSurfaceUse=nativeIsRenderServer();
+@@ -1410,6 +1411,7 @@
+ - (IOSurfaceRef)iosurface {return _surface;}
+ - (NSUInteger)iosurfacePlane {return 0;}
+ - (id<MTLBuffer>)buffer {return _surface?nil:(id<MTLBuffer>)_buffer;}
++- (NBBuffer *)surfaceImport {return _surface?_buffer:nil;}
+ - (NSUInteger)bufferOffset {return _offset;}
+ - (NSUInteger)bufferBytesPerRow {return _rowBytes;}
+ - (id<MTLTexture>)parentTexture {return _parent;}
+@@ -1522,11 +1524,12 @@
+  std::vector<std::pair<uintptr_t,size_t>> ranges;
+  ranges.reserve(surfaces.count);
+  for(NBTexture *texture in surfaces) {
+-  if(!texture.surface || !texture.buffer)continue;
++  NBBuffer *import=[texture surfaceImport];
++  if(!import)continue;
+   // The import's own base and length: the texture uses these pages, and a later IOSurface mapping change must not move the
+   // published range away from the mapping the kernel holds for this task.
+-  void *base=texture.buffer.wrapped;
+-  const size_t allocation=(size_t)texture.buffer.length;
++  void *base=import.wrapped;
++  const size_t allocation=(size_t)import.length;
+   if(!base || !allocation)continue;
+   ranges.emplace_back(reinterpret_cast<uintptr_t>(base),allocation);
+  }

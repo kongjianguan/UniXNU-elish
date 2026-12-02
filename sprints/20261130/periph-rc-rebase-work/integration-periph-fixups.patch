@@ -1,0 +1,105 @@
+diff --git a/drivers/ShengHidInput/NativeHidInput.cpp b/drivers/ShengHidInput/NativeHidInput.cpp
+--- a/drivers/ShengHidInput/NativeHidInput.cpp
++++ b/drivers/ShengHidInput/NativeHidInput.cpp
+@@ -167,2 +167,1 @@
+-extern "C" void native_pen_set_sink(void (*)(void *, uint64_t), void *) __attribute__((weak_import));
+ extern "C" void t970_pen_note(const char *) __attribute__((weak_import));
+@@ -307,3 +307,9 @@
+     bool down=false;
+     uint8_t buttons=0;   // report 2 bits held by the hardware buttons
++    uint8_t pogoConsumer=0;
++    bool pogoEnabled=false;
++    bool pogoSinkActive=false;
++    bool keyboardPending=false;
++    bool consumerPending=false;
++    uint8_t keyboardReport[elish_pogo::kKeyboardReportBytes]={1};
+     bool touchEnabled=false;
+@@ -446,3 +452,6 @@
+             edge::native_touch_hid_multi[1] = downSet.count;
+-        if (penStylus()) penRange = (penState >> 58) & 1;
++        if (penStylus()) {
++            penRange = (penState >> 58) & 1;
++            penDelivered = penState;
++        }
+         if (penAsFinger) penTip = nextPenTip;
+@@ -661,3 +670,4 @@
+         penState=v;
+         const bool tip=(v>>56)&1,range=(v>>58)&1;
++        if(elishPen && v==penDelivered)return kIOReturnSuccess;
+         if(penAsFinger ? (!tip && !penTip) : (!range && !penRange))return kIOReturnSuccess;
+@@ -681,4 +691,7 @@
+         if (result == kIOReturnSuccess) {
+             if (penAsFinger) penTip = tip;
+-            else penRange = range;
++            else {
++                penRange = range;
++                penDelivered = v;
++            }
+             native_pen_hid[1] = native_pen_hid[1] + 1;
+@@ -837,7 +843,7 @@
+         if(self->penMerged && __atomic_load_n(&self->penSinkActive,__ATOMIC_ACQUIRE) &&
+             self->hasEventDriverCached()) {
+             if(self->elishPen)self->penState=elishTouchCurrentPen();
+-            self->touchSend();
++            touchDrain(self,self->touchTimer);
+             self->penMergedSend(self->penState);
+         }
+         if(self->keyboardPending)self->sendKeyboard();
+@@ -1006,11 +1012,24 @@
+             penState = 0;
++            penDelivered = 0;
+             elishTouchSetSink(touchNotify, this);
+-            if(penMerged){native_pen_set_sink(&NativeHidInput::penNotify,this);native_pen_hid[0]=penAsFinger?4:3;}
++            if(penMerged) {
++                __atomic_store_n(&penSinkActive,true,__ATOMIC_RELEASE);
++                native_pen_set_sink(&NativeHidInput::penNotify,this);
++                native_pen_hid[0]=penAsFinger?4:3;
++            }
+         }
+         if(accelOnly){if(&native_accel_set_sink)native_accel_set_sink(&NativeHidInput::accelNotify,this);native_accel_hid[0]=1;}
+         else if(orientOnly){if(&native_orient_set_sink)native_orient_set_sink(&NativeHidInput::accelNotify,this);native_orient_hid[0]=1;}
+         else if(gyroOnly){if(&native_gyro_set_sink)native_gyro_set_sink(&NativeHidInput::accelNotify,this);native_gyro_hid[0]=1;}
+-        else if(penOnly){if(&native_pen_set_sink)native_pen_set_sink(&NativeHidInput::penNotify,this);native_pen_hid[0]=1;}
++        else if(penOnly) {
++            __atomic_store_n(&penSinkActive,true,__ATOMIC_RELEASE);
++            native_pen_set_sink(&NativeHidInput::penNotify,this);
++            native_pen_hid[0]=1;
++        }
+         else if(!touchOnly && &native_buttons_set_sink)native_buttons_set_sink(&NativeHidInput::buttonsNotify,this);
++        if(pogoEnabled) {
++            __atomic_store_n(&pogoSinkActive,true,__ATOMIC_RELEASE);
++            native_keyboard_set_sink(&NativeHidInput::keyboardNotify,this);
++            native_pogo_consumer_set_sink(&NativeHidInput::pogoConsumerNotify,this);
++        }
+         if (hallEnabled) elish_hall_set_sink(&NativeHidInput::hallNotify, this);
+         setProperty("OfflineInputProbe",true);
+@@ -1020,3 +1039,11 @@
+     void stop(IOService *provider) override {
+-        if(penMerged && &native_pen_set_sink)native_pen_set_sink(nullptr,nullptr);
++        if(penMerged||penOnly) {
++            __atomic_store_n(&penSinkActive,false,__ATOMIC_RELEASE);
++            native_pen_set_sink(nullptr,nullptr);
++        }
++        if(pogoEnabled) {
++            __atomic_store_n(&pogoSinkActive,false,__ATOMIC_RELEASE);
++            native_keyboard_set_sink(nullptr,nullptr);
++            native_pogo_consumer_set_sink(nullptr,nullptr);
++        }
+         if (touchTimer) {
+@@ -1032,5 +1059,4 @@
+         else if(orientOnly){if(&native_orient_set_sink)native_orient_set_sink(nullptr,nullptr);}
+         else if(gyroOnly){if(&native_gyro_set_sink)native_gyro_set_sink(nullptr,nullptr);}
+-        else if(penOnly){if(&native_pen_set_sink)native_pen_set_sink(nullptr,nullptr);}
+-        else if(!touchOnly && &native_buttons_set_sink)native_buttons_set_sink(nullptr,nullptr);
++        else if(!penOnly && !touchOnly && &native_buttons_set_sink)native_buttons_set_sink(nullptr,nullptr);
+         if (hallEnabled) elish_hall_set_sink(nullptr, nullptr);
+diff --git a/drivers/ElishUfs/ElishUfs.cpp b/drivers/ElishUfs/ElishUfs.cpp
+--- a/drivers/ElishUfs/ElishUfs.cpp
++++ b/drivers/ElishUfs/ElishUfs.cpp
+@@ -27,3 +27,6 @@
+ #include "PersistOverlay.h"
+ #include "../NovatekNT36523/NovatekNT36523.h"
++#include "../../package/ElishAppsSmmu.h"
++#include "../../package/ElishPenCharger.h"
++#include "../../package/ElishPogo.h"
+ 

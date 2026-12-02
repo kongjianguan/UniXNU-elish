@@ -1,0 +1,24 @@
+PASS (0 BLOCKs)
+
+### Independently computed SHA-256
+
+| Artifact | SHA-256 |
+|---|---|
+| Run 17b candidate image | `3ce491ab6e945b7c8a696ad2bd588d33d1a42b34098fae4ddabeeaf3279b9b07` |
+| Run 16 baseline image | `e7dc723cae965c2250b4955e06bcccf1c5ee6dfc0d279e6b8ef6a5840a0bcd2e` |
+| Embedded Run 17b `kernel.macho` | `b3803fd4b3f107995b8639aac617b621f9a64c5cfa366e31e35b24dd0ee1d99a` |
+| Embedded Run 16 `kernel.macho` | `075898417b94781c2a88fe7bde94898c14766fad4719ec05f5bae44e923e2635` |
+| `pogo-xhci-bringup-v2.patch` | `4441ef2be52beafb4c059edab68c65f2d339fb805c0eee2f6470d0abbfc79089` |
+| Run 17b `release-recipe.toml` | `97748882627e951d1253de6fb96105e9f7ec14856e3eece7e902ff2ce818a8cc` |
+
+### Offline findings
+
+- **Packed image.** Both `ELISHESP` FAT32 volumes have consistent FAT copies and no orphaned or cross-linked clusters. Their six-file inventories differ only at `EFI/UniXNU/Payloads/kernel.macho`. The ADT, addon, trustcache, Data seed, and `unixnu.toml` match Run 16. The standalone `board.toml` also matches byte for byte. The Android v1 header bytes match outside the 20-byte ID field at `0x240`. Both IDs recompute from their payloads: Run 16 `9ea6783f7dace8dd25ac15449d4575d9533c5644`, Run 17b `b9855e44d93a75f5dd5cbd63ef7af0910bf53fd0`. Both DarwinBoot transports hash to `c76e9f0bd0377f077e07899a748d480fa06af16c2d23dd6e9290dff1b9802a58`.
+- **Configuration and inherited payloads.** The 981-byte ASCII boot arguments retain `t970-audio-mic=1`, `data-persist=2`, and `elish-gui-probe-seconds=300`. The ADT retains `/chosen/elish-peripherals = 3`. All 58 boot argument checks reproduced from the configuration and binary consumer markers, including the forbidden-flag check. The addon inventory, executable and launchd cache signatures, trustcache membership, and overlay and Jetsam checks reproduced from the packed bytes. The available evidence shows no new dead flags, launchd no-ops, or shadowed plugins.
+- **Patch and xHCI safety.** The patch checks cleanly forward against the baseline source and in reverse against the candidate. The driver targets USB1 at `0x0a800000`, the PHY at `0x088e4000`, and `USB30_SEC` clocks. Its SMMU writes are scoped to SID `0x20` and the selected context bank, with no USB0 or SMB5 access in the change. The guarded setup builds and verifies 4 KiB Stage-1 translation before starting DMA. It uses translation for all active DMA and can restore a pre-existing exact-match bypass mapping after the controller halts. A failed halt retains the DMA mapping. The xHCI path checks `PAGESIZE` by reading it, waits for HCRST and CNR, uses a 64 KiB-aligned DMA address window, and polls the event ring with interrupts disabled. The port reset preserves `PP` and leaves `PED` clear in every write. Enable Slot, Address Device, and the 18-byte device-descriptor request have bounded waits, with Disable Slot or controller reset for cleanup and SMMU fault checks on the bring-up path.
+- **Relink and Mach-O.** `QcomDwc3Host.o` is the only changed member of `libUsbCdcAcm.a`. All six other supplied archive pairs match byte for byte, including `libElishAudio.a`. The `T970Audio.o` member and `mic-wcd938x-fix-v2.patch` match their pins. The 1,006-entry filelists and corresponding shared-object hash records match. The shared objects were available through those records, so direct Mach-O comparison supplied the independent check on the linked result. The growth in the main text section exactly matches the growth in `QcomDwc3Host.o`. Changes outside that code are consistent with relocation and linker relaxation, and the prelinked executable payload matches byte for byte. LLVM reports ARM64 `EXECUTE`, `NOUNDEFS`, zero undefined symbols, and the same 26,487 defined externals as Run 16, including every required audio, peripheral, RTC, and Pogo export. The executable-segment scan found zero DIT encodings.
+- **Fingerprints and Stage 1 provenance.** I reproduced all ten kernel function fingerprints. The five changes in UFS, Wi-Fi, and launchd mount handling preserve the opcodes and branch targets. Their changed operands resolve to relocated addresses. The recipe diff, available script and patch pins, receipts, and logs agree with the artifact hashes. The captured Stage 1 report records `PASS (0 blocks)` across 616 checks, and its listed deltas are the kernel payload and those five fingerprints. The captured WSL records agree across all five before-and-after pairs and show the protected paths mounted read-only. The historical WSL state, full source inventory, and donor-cache bytes are attested by the packet. The sandbox denied attempted temporary-file creation by local tools and a default Git configuration lookup. No files were written.
+
+### Hardware-only observations
+
+Actual Pogo enumeration, xHCI and SMMU behavior on the device, USB0 and charging continuity, and live Run 17b audio, Wi-Fi, RTC, and Data persistence remain unverified. This verdict covers the offline candidate evidence.

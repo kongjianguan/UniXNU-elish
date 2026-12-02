@@ -1,0 +1,445 @@
+diff --git a/package/ButtonProbe.cpp b/package/ButtonProbe.cpp
+index 5d2d87603f9a6c9078525490bda9ce659b2fc950..393c5474a3d0b662c7e5662f18864e2b14898419 100644
+--- a/package/ButtonProbe.cpp
++++ b/package/ButtonProbe.cpp
+@@ -33,18 +33,31 @@ constexpr uint8_t kGpioBit = 1u;
+ constexpr uint32_t kHallDebounceMs = 15;
+ constexpr uint32_t kHallSampleMs = 5;
+ constexpr uint32_t kNorthTile = 0x900000;
++constexpr uint16_t kUsbInPpid = 0x0213;
++constexpr uint8_t kUsbInCurrentLimitCfg = 0x70;
++constexpr uint8_t kUsbIn500mA = 10;
++constexpr uint8_t kUsbIn1500mA = 30;
+ 
+ struct Window {
+     IOMemoryMap *map;
+     volatile uint32_t *va;
+ };
+ 
++struct PowerPeripheral {
++    uint16_t ppid;
++    int observerApid;
++};
++
+ Window gCore{}, gCnfg{}, gIntr{}, gPdc{}, gChannels{}, gObserver{}, gLid{}, gTablet{};
+ bt_layout gLayout{};
+ uint32_t gApids;
+ uint32_t gVersion;
+ int gPonApid = -1;
+ int gGpioApid = -1;
++PowerPeripheral gPowerPeripherals[] = {
++    {0x0210, -1}, {0x0211, -1}, {kUsbInPpid, -1}, {0x0215, -1}, {0x0216, -1},
++};
++int gUsbInWriteApid = -1;
+ volatile uint32_t gEvents;
+ IOLock *gObserverLock;
+ uint8_t gSenderLock;
+@@ -145,6 +158,10 @@ bool initializeArbiter() {
+     if (!gObserverLock) return false;
+     gPonApid = findApid(BT_PON_PPID);
+     gGpioApid = findApid(BT_GPIO_PPID);
++    for (PowerPeripheral &peripheral : gPowerPeripherals) {
++        peripheral.observerApid = findApid(peripheral.ppid, true);
++    }
++    gUsbInWriteApid = findApid(kUsbInPpid);
+     native_buttons_stats[4] = gPonApid;
+     native_buttons_stats[5] = gGpioApid;
+     elish_power_log("[c3-buttons] spmi-v=0x%x apids=%u pon-ppid=0x%03x pon-apid=%d gpio-ppid=0x%03x gpio-apid=%d spi=%u",
+@@ -367,9 +384,26 @@ void hallThread(void *, wait_result_t) {
+ } // namespace
+ 
+ extern "C" bool elish_power_spmi_read(uint16_t ppid, uint8_t reg, uint8_t *value) {
+-    if (!value || !gArbiterReady || (ppid != 0x0210 && ppid != 0x0211 && ppid != 0x0213)) return false;
+-    const int apid = findApid(ppid, true);
+-    return apid >= 0 && read8(apid, reg, value) == 0;
++    if (!value || !gArbiterReady) return false;
++    for (const PowerPeripheral &peripheral : gPowerPeripherals) {
++        if (peripheral.ppid == ppid) return read8(peripheral.observerApid, reg, value) == 0;
++    }
++    return false;
++}
++
++extern "C" bool elish_power_spmi_set_usb_icl(bool raised, bool *attempted) {
++    if (attempted) *attempted = false;
++    if (!gArbiterReady || gUsbInWriteApid < 0) return false;
++    uint8_t actual = 0;
++    const bool read = elish_power_spmi_read(kUsbInPpid, kUsbInCurrentLimitCfg, &actual);
++    if (raised && (!read || actual != kUsbIn500mA)) return false;
++    // After an ambiguous raise, order a 500 mA write even if the observer still sees 500 mA.
++    if (!raised && read && actual != kUsbIn1500mA && actual != kUsbIn500mA) return true;
++
++    const uint8_t target = raised ? kUsbIn1500mA : kUsbIn500mA;
++    if (attempted) *attempted = true;
++    return write8(gUsbInWriteApid, kUsbInCurrentLimitCfg, target) == 0 &&
++        elish_power_spmi_read(kUsbInPpid, kUsbInCurrentLimitCfg, &actual) && actual == target;
+ }
+ 
+ extern "C" void native_buttons_set_sink(void (*sender)(void *, uint32_t), void *context) {
+diff --git a/package/ButtonsCore.h b/package/ButtonsCore.h
+index a983689f4703188d0b4da97767062447104a9a1d..f074a4e380ebf8656295cc1df5a10a2d6dfc44dd 100644
+--- a/package/ButtonsCore.h
++++ b/package/ButtonsCore.h
+@@ -9,6 +9,7 @@
+ extern "C" {
+ #endif
+ bool elish_power_spmi_read(uint16_t ppid, uint8_t reg, uint8_t *value);
++bool elish_power_spmi_set_usb_icl(bool raised, bool *attempted);
+ void elish_buttons_probe(void);
+ void elish_hall_probe(void);
+ void elish_hall_set_sink(void (*sender)(void *, uint32_t, uint32_t), void *context);
+diff --git a/package/ElishBattery.cpp b/package/ElishBattery.cpp
+index 18b913bc8cefacdab6f7ad1f027b420bbf4febf1..153fd7d8f14a236f5299c1b9217e76ee15e93fcf 100644
+--- a/package/ElishBattery.cpp
++++ b/package/ElishBattery.cpp
+@@ -1,8 +1,12 @@
+ // SPDX-License-Identifier: BSD-2-Clause-Patent
+ #include <IOKit/IOLib.h>
++#include <IOKit/IOLocks.h>
++#include <IOKit/IOMessage.h>
+ #include <IOKit/IOService.h>
+ #include <IOKit/pwr_mgt/IOPMPowerSource.h>
++#include <IOKit/pwr_mgt/RootDomain.h>
+ #include <kern/clock.h>
++#include <kern/sched_prim.h>
+ #include <kern/thread.h>
+ #include <libkern/c++/OSNumber.h>
+ #include <libkern/c++/OSSymbol.h>
+@@ -20,6 +24,8 @@ constexpr unsigned kMasterBus = 13;
+ constexpr uint16_t kChargerPpid = 0x0210;
+ constexpr uint16_t kDcdcPpid = 0x0211;
+ constexpr uint16_t kUsbPpid = 0x0213;
++constexpr uint16_t kTypeCPpid = 0x0215;
++constexpr uint16_t kMiscPpid = 0x0216;
+ constexpr uint8_t kTemperature = 0x06;
+ constexpr uint8_t kVoltage = 0x08;
+ constexpr uint8_t kCurrent = 0x0c;
+@@ -28,6 +34,49 @@ constexpr uint8_t kFullCapacity = 0x12;
+ constexpr uint8_t kStateOfCharge = 0x2c;
+ constexpr uint8_t kCycleCount = 0x2a;
+ constexpr uint8_t kDesignCapacity = 0x3c;
++constexpr uint8_t kChargerDiagnosticRegisters[] = {
++    0x06, 0x07, 0x0b, 0x0d, 0x42, 0x43,
++};
++constexpr uint8_t kDcdcDiagnosticRegisters[] = {
++    0x06, 0x07, 0x08, 0x0a, 0x0b,
++};
++constexpr uint8_t kUsbDiagnosticRegisters[] = {
++    0x07, 0x08, 0x09, 0x10, 0x40, 0x42, 0x62,
++    0x63, 0x65, 0x66, 0x70, 0x80, 0x81, 0x84,
++};
++constexpr uint8_t kTypeCDiagnosticRegisters[] = {
++    0x06, 0x07, 0x08, 0x09, 0x0b, 0x0d,
++};
++constexpr uint8_t kMiscDiagnosticRegisters[] = {
++    0x07, 0x08, 0x09, 0x0a, 0x10, 0x51, 0x53, 0x61,
++};
++constexpr unsigned kSmb5DiagnosticRegisterCount =
++    static_cast<unsigned>(sizeof(kChargerDiagnosticRegisters)) +
++    static_cast<unsigned>(sizeof(kDcdcDiagnosticRegisters)) +
++    static_cast<unsigned>(sizeof(kUsbDiagnosticRegisters)) +
++    static_cast<unsigned>(sizeof(kTypeCDiagnosticRegisters)) +
++    static_cast<unsigned>(sizeof(kMiscDiagnosticRegisters));
++static_assert(kSmb5DiagnosticRegisterCount == 39, "SMB5 diagnostic register count changed");
++
++struct Smb5RegisterGroup {
++    const char *name;
++    uint16_t ppid;
++    const uint8_t *registers;
++    unsigned count;
++};
++
++constexpr Smb5RegisterGroup kSmb5Groups[] = {
++    {"CHGR", kChargerPpid, kChargerDiagnosticRegisters,
++     static_cast<unsigned>(sizeof(kChargerDiagnosticRegisters))},
++    {"DCDC", kDcdcPpid, kDcdcDiagnosticRegisters,
++     static_cast<unsigned>(sizeof(kDcdcDiagnosticRegisters))},
++    {"USBIN", kUsbPpid, kUsbDiagnosticRegisters,
++     static_cast<unsigned>(sizeof(kUsbDiagnosticRegisters))},
++    {"Type-C", kTypeCPpid, kTypeCDiagnosticRegisters,
++     static_cast<unsigned>(sizeof(kTypeCDiagnosticRegisters))},
++    {"MISC", kMiscPpid, kMiscDiagnosticRegisters,
++     static_cast<unsigned>(sizeof(kMiscDiagnosticRegisters))},
++};
+ 
+ struct GaugeSample {
+     int temperature;
+@@ -89,6 +138,257 @@ bool readCharger(ChargerSample *sample) {
+     return true;
+ }
+ 
++void sampleSmb5Group(const Smb5RegisterGroup &group, uint64_t sample) {
++    constexpr unsigned kWordBytes = sizeof(uint64_t);
++    const unsigned firstCount = group.count < kWordBytes ? group.count : kWordBytes;
++    uint64_t first = 0, last = 0;
++    unsigned failed = 0;
++    unsigned uncollected = 0;
++    for (unsigned index = 0; index < group.count; ++index) {
++        uint8_t value = 0;
++        if (!elish_power_spmi_read(group.ppid, group.registers[index], &value)) {
++            failed = 1u << index;
++            for (unsigned missing = index + 1; missing < group.count; ++missing) {
++                uncollected |= 1u << missing;
++            }
++            break;
++        }
++        if (index < firstCount) first |= uint64_t(value) << (8 * (firstCount - 1 - index));
++        else last |= uint64_t(value) << (8 * (group.count - 1 - index));
++    }
++
++    // Two hex digits per register, in register order. Missing bytes are zero with their mask bit set.
++    if (group.count > firstCount) {
++        elish_power_log("[c3-battery] smb5 sample=%llu group=%s ppid=0x%03x raw=%016llx%0*llx failed=0x%04x uncollected=0x%04x",
++            static_cast<unsigned long long>(sample), group.name, static_cast<unsigned>(group.ppid),
++            static_cast<unsigned long long>(first), static_cast<int>(2 * (group.count - firstCount)),
++            static_cast<unsigned long long>(last), failed, uncollected);
++    } else {
++        elish_power_log("[c3-battery] smb5 sample=%llu group=%s ppid=0x%03x raw=%0*llx failed=0x%04x uncollected=0x%04x",
++            static_cast<unsigned long long>(sample), group.name, static_cast<unsigned>(group.ppid),
++            static_cast<int>(2 * firstCount), static_cast<unsigned long long>(first), failed, uncollected);
++    }
++}
++
++void sampleSmb5(uint64_t sample) {
++    for (const Smb5RegisterGroup &group : kSmb5Groups) sampleSmb5Group(group, sample);
++}
++
++constexpr unsigned kIclPollMs = 20;
++constexpr unsigned kIclIdlePollMs = 200;
++constexpr unsigned kIclStableSamples = 8;
++constexpr uint8_t kUsbPlugin = 1u << 4;
++constexpr uint8_t kUsbInputFaults = 0x0f; // OV, UV, VASHDN, collapse.
++constexpr uint8_t kTypeCAttached = 1u << 0;
++constexpr uint8_t kTypeCOrientation = 1u << 1;
++constexpr uint8_t kTypeCDebounced = 1u << 3;
++constexpr uint8_t kTypeCVbusError = 1u << 4;
++constexpr uint8_t kTypeCSource = 1u << 6;
++constexpr uint8_t kRp1500mA = 1u << 2;
++constexpr uint8_t kRp3000mA = 1u << 1;
++constexpr uint8_t kUsbCurrentLimitCfg = 0x70;
++constexpr uint8_t kIclBaselineSteps = 10;
++constexpr uint8_t kIclRaisedSteps = 30;
++
++struct IclRegisterCheck {
++    uint16_t ppid;
++    uint8_t reg;
++    uint8_t mask;
++    uint8_t expected;
++};
++
++constexpr IclRegisterCheck kIclChecks[] = {
++    {kDcdcPpid,    0x0b, 0x51, 0x11}, // USB selected and valid, not suspended.
++    {kUsbPpid,     0x07, 0x11, 0x11}, // APSD and enumeration complete.
++    {kUsbPpid,     0x08, 0x7f, 0x01}, // SDP.
++    {kUsbPpid,     0x40, 0x01, 0x00}, // USBIN_SUSPEND clear.
++    {kUsbPpid,     0x42, 0x01, 0x00}, // CMD_ICL_OVERRIDE clear in HC mode.
++    {kUsbPpid,     0x65, 0x10, 0x10}, // ICL_OVERRIDE_AFTER_APSD.
++    {kUsbPpid,     0x66, 0x01, 0x01}, // USBIN_MODE_CHG.
++    {kUsbPpid,     0x80, 0x94, 0x94}, // AICL, periodic rerun, suspend on collapse.
++    {kTypeCPpid,   0x09, 0x20, 0x20}, // Type-C state machine attached.
++    {kTypeCPpid,   0x0d, 0x03, 0x00}, // No legacy or noncompliant cable.
++    {kChargerPpid, 0x07, 0x02, 0x00}, // No battery OV.
++    {kChargerPpid, 0x0d, 0x3f, 0x00}, // No battery temperature limit.
++    {kMiscPpid,    0x07, 0x0a, 0x00}, // Die: below upper bound, no shutdown.
++    {kMiscPpid,    0x08, 0x0a, 0x00}, // Skin.
++    {kMiscPpid,    0x09, 0x0a, 0x00}, // Connector.
++    {kMiscPpid,    0x0a, 0x0a, 0x00}, // Secondary charger.
++};
++
++struct Smb5IclControl {
++    IOLock *lock;
++    unsigned stableSamples;
++    uint8_t orientation;
++    uint8_t rp;
++    bool raised;
++    bool restorePending;
++    bool waitForDetach;
++    bool writeFault;
++    bool paused;
++    bool stopping;
++};
++
++Smb5IclControl gIcl{};
++
++bool iclRegistersMatch(const IclRegisterCheck *checks, unsigned count) {
++    for (unsigned i = 0; i < count; ++i) {
++        const IclRegisterCheck &check = checks[i];
++        uint8_t value = 0;
++        if (!elish_power_spmi_read(check.ppid, check.reg, &value) ||
++            (value & check.mask) != check.expected) return false;
++    }
++    return true;
++}
++
++bool readIclLink(uint8_t &usb, uint8_t &typec) {
++    return elish_power_spmi_read(kUsbPpid, 0x10, &usb) &&
++        elish_power_spmi_read(kTypeCPpid, 0x0b, &typec);
++}
++
++bool iclLinkIsSafe(uint8_t usb, uint8_t typec) {
++    // smb5-lib LPD filters the raw water bit after Type-C debounce completes.
++    constexpr uint8_t sinkMask = kTypeCAttached | kTypeCDebounced | kTypeCVbusError | kTypeCSource;
++    return (usb & (kUsbPlugin | kUsbInputFaults)) == kUsbPlugin &&
++        (typec & sinkMask) == (kTypeCAttached | kTypeCDebounced);
++}
++
++void restoreSmb5Icl(const char *reason) {
++    gIcl.stableSamples = 0;
++    gIcl.raised = false;
++    if (!gIcl.restorePending) return;
++    if (elish_power_spmi_set_usb_icl(false, nullptr)) {
++        gIcl.restorePending = false;
++        elish_power_log("[c3-battery] smb5-icl released reason=%s", reason);
++        return;
++    }
++    if (!gIcl.writeFault) {
++        elish_power_log("[c3-battery] smb5-icl restore failed reason=%s", reason);
++    }
++    gIcl.writeFault = true;
++}
++
++unsigned pollSmb5Icl() {
++    if (gIcl.paused || gIcl.stopping) return kIclIdlePollMs;
++    if (gIcl.restorePending && !gIcl.raised) {
++        restoreSmb5Icl("retry");
++        return kIclPollMs;
++    }
++    if (gIcl.writeFault) return kIclIdlePollMs;
++
++    uint8_t usb = 0, typec = 0;
++    const bool linkRead = readIclLink(usb, typec);
++    if (linkRead && !(usb & kUsbPlugin) && !(typec & kTypeCAttached)) {
++        gIcl.waitForDetach = false;
++        restoreSmb5Icl("detached");
++        return gIcl.restorePending ? kIclPollMs : kIclIdlePollMs;
++    }
++    if (gIcl.waitForDetach) return kIclIdlePollMs;
++
++    uint8_t rp = 0, limit = 0;
++    const bool safe = linkRead && iclLinkIsSafe(usb, typec) &&
++        elish_power_spmi_read(kTypeCPpid, 0x06, &rp) &&
++        ((rp & 0x7f) == kRp1500mA || (rp & 0x7f) == kRp3000mA) &&
++        elish_power_spmi_read(kUsbPpid, kUsbCurrentLimitCfg, &limit) &&
++        limit == (gIcl.raised ? kIclRaisedSteps : kIclBaselineSteps) &&
++        iclRegistersMatch(kIclChecks, sizeof(kIclChecks) / sizeof(kIclChecks[0]));
++    const uint8_t orientation = typec & kTypeCOrientation;
++    if (!safe || (gIcl.raised && orientation != gIcl.orientation)) {
++        if (gIcl.raised) {
++            gIcl.waitForDetach = true;
++            elish_power_log("[c3-battery] smb5-icl guard usb=0x%02x typec=0x%02x rp=0x%02x cfg=0x%02x",
++                            usb, typec, rp, limit);
++        }
++        restoreSmb5Icl("guard");
++        return gIcl.restorePending ? kIclPollMs : kIclIdlePollMs;
++    }
++    if (gIcl.raised) return kIclPollMs;
++
++    if (gIcl.orientation != orientation || gIcl.rp != rp) gIcl.stableSamples = 0;
++    gIcl.orientation = orientation;
++    gIcl.rp = rp;
++    if (++gIcl.stableSamples < kIclStableSamples) return kIclPollMs;
++    gIcl.stableSamples = 0;
++
++    constexpr IclRegisterCheck baseline[] = {
++        {kDcdcPpid, 0x08, 0xff, kIclBaselineSteps},
++        {kDcdcPpid, 0x0a, 0x01, 0x01}, // AICL done.
++    };
++    uint8_t currentRp = 0;
++    if (!iclRegistersMatch(baseline, sizeof(baseline) / sizeof(baseline[0])) ||
++        !elish_power_spmi_read(kTypeCPpid, 0x06, &currentRp) || currentRp != rp ||
++        !readIclLink(usb, typec) || !iclLinkIsSafe(usb, typec) ||
++        (typec & kTypeCOrientation) != orientation) return kIclIdlePollMs;
++
++    if (!elish_power_spmi_set_usb_icl(true, &gIcl.restorePending)) {
++        elish_power_log("[c3-battery] smb5-icl raise failed attempted=%u", gIcl.restorePending);
++        restoreSmb5Icl("raise-failed");
++        gIcl.writeFault = true;
++    } else {
++        gIcl.raised = true;
++        elish_power_log("[c3-battery] smb5-icl config=1500mA rp=%umA usb=0x%02x typec=0x%02x",
++                        (rp & 0x7f) == kRp1500mA ? 1500u : 3000u, usb, typec);
++        return 0;
++    }
++    return kIclPollMs;
++}
++
++IOReturn smb5IclPowerInterest(void *, void *, UInt32 message, IOService *, void *, vm_size_t) {
++    IOLockLock(gIcl.lock);
++    if (message == kIOMessageSystemWillSleep || message == kIOMessageSystemWillPowerOff ||
++        message == kIOMessageSystemWillRestart) {
++        gIcl.paused = true;
++        gIcl.stopping = message != kIOMessageSystemWillSleep;
++        for (unsigned attempt = 0; attempt < 3; ++attempt) {
++            restoreSmb5Icl("system-power");
++            if (!gIcl.restorePending) break;
++        }
++    } else if (message == kIOMessageSystemHasPoweredOn || message == kIOMessageSystemWillNotSleep) {
++        gIcl.paused = false;
++    }
++    IOLockUnlock(gIcl.lock);
++    return kIOReturnSuccess;
++}
++
++void smb5IclWorker(void *, wait_result_t) {
++    thread_set_thread_name(current_thread(), "elish-smb5-icl");
++    for (;;) {
++        IOLockLock(gIcl.lock);
++        const unsigned delay = pollSmb5Icl();
++        IOLockUnlock(gIcl.lock);
++        if (delay == kIclPollMs) {
++            assert_wait_timeout_with_leeway((event_t)&gIcl, THREAD_UNINT,
++                                             TIMEOUT_URGENCY_SYS_CRITICAL | TIMEOUT_URGENCY_LEEWAY,
++                                             delay, 0, NSEC_PER_MSEC);
++            thread_block(THREAD_CONTINUE_NULL);
++        } else if (delay) {
++            IOSleep(delay);
++        }
++    }
++}
++
++void startSmb5IclMonitor() {
++    if (!IOService::getPMRootDomain()) {
++        elish_power_log("[c3-battery] smb5-icl disabled: power domain unavailable");
++        return;
++    }
++    gIcl.lock = IOLockAlloc();
++    if (!gIcl.lock) {
++        elish_power_log("[c3-battery] smb5-icl disabled: lock allocation failed");
++        return;
++    }
++    IONotifier *notifier = registerPrioritySleepWakeInterest(smb5IclPowerInterest, nullptr);
++    thread_t thread = nullptr;
++    if (!notifier || kernel_thread_start(smb5IclWorker, nullptr, &thread) != KERN_SUCCESS) {
++        if (notifier) notifier->remove();
++        IOLockFree(gIcl.lock);
++        elish_power_log("[c3-battery] smb5-icl disabled: monitor start failed");
++        return;
++    }
++    thread_deallocate(thread);
++    elish_power_log("[c3-battery] smb5-icl monitor enabled");
++}
++
+ void logGauge(const char *name, const GaugeSample &sample) {
+     const unsigned magnitude = sample.temperature < 0 ? -sample.temperature : sample.temperature;
+     elish_power_log("[c3-battery] %s addr=0x55 %d mV %d mA SoC=%u%% RemCap=%u FullCap=%u DesignCap=%u mAh temp=%s%u.%u C cycles=%u",
+@@ -184,7 +484,13 @@ void batteryWorker(void *, wait_result_t) {
+         return;
+     }
+     provider->release();
++    unsigned enableIcl = 0;
++    if (PE_parse_boot_argn("elish-smb5-icl", &enableIcl, sizeof(enableIcl)) && enableIcl == 1) {
++        startSmb5IclMonitor();
++    }
++    uint64_t sample = 0;
+     for (;;) {
++        ++sample;
+         GaugeSample master = {}, slave = {};
+         ChargerSample charger = {};
+         const bool masterRead = readGauge(kMasterBus, &master);
+@@ -199,6 +505,7 @@ void batteryWorker(void *, wait_result_t) {
+         }
+         if (masterRead && slaveRead && chargerRead) battery->accept(master, slave, charger);
+         else elish_power_log("[c3-battery] sample incomplete master=%u slave=%u charger=%u", masterRead, slaveRead, chargerRead);
++        sampleSmb5(sample);
+         IOSleep(10000);
+     }
+ }

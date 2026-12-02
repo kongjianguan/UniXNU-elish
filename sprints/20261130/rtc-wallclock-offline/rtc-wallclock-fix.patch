@@ -1,0 +1,627 @@
+diff --git a/package/ButtonProbe.cpp b/package/ButtonProbe.cpp
+index 8df368187c7d44921e9350deb2135f53b0afc08e..24ec11082a69919837e64477682775e01773d517 100644
+--- a/package/ButtonProbe.cpp
++++ b/package/ButtonProbe.cpp
+@@ -5,13 +5,18 @@
+ #include <IOKit/IOLocks.h>
+ #include <IOKit/IOService.h>
+ #include <kern/thread.h>
++#include <libkern/c++/OSNumber.h>
++#include <mach/mach_time.h>
+ #include <pexpert/pexpert.h>
+ #include "ButtonsCore.h"
+ #include "ElishPowerLog.h"
++#include "ElishRtc.h"
+ 
+ extern "C" int armcpu_spi_attach(uint32_t, bool, void (*)(void *), void *, uint32_t *, uint64_t *)
+     __attribute__((weak_import));
+ extern "C" void native_buttons_set_sink(void (*)(void *, uint32_t), void *);
++extern "C" void armdt_platform_clock_register(int (*read)(uint64_t *), void (*set)(uint64_t));
++extern "C" volatile uint64_t armdt_platform_clock_floor;
+ 
+ extern "C" {
+ volatile int32_t native_buttons_stats[10];
+@@ -37,6 +42,9 @@ constexpr uint16_t kUsbInPpid = 0x0213;
+ constexpr uint8_t kUsbInCurrentLimitCfg = 0x70;
+ constexpr uint8_t kUsbIn500mA = 10;
+ constexpr uint8_t kUsbIn1500mA = 30;
++constexpr uint8_t kRtcControl = 0x46;
++constexpr uint8_t kRtcEnabled = 0x80;
++constexpr uint8_t kRtcData = 0x48;
+ 
+ struct Window {
+     IOMemoryMap *map;
+@@ -56,6 +64,7 @@ int gPonApid = -1;
+ int gGpioApid = -1;
+ PowerPeripheral gPowerPeripherals[] = {
+     {0x0210, -1}, {0x0211, -1}, {kUsbInPpid, -1}, {0x0215, -1}, {0x0216, -1},
++    {ELISH_RTC_PPID, -1},
+ };
+ int gUsbInWriteApid = -1;
+ volatile uint32_t gEvents;
+@@ -71,6 +80,8 @@ bool gArbiterAttempted;
+ bool gButtonsStarted;
+ bool gHallStarted;
+ uint32_t gHallState;
++IORegistryEntry *gRtcRegistry;
++int64_t gRtcOffset;
+ 
+ bool mapWindow(Window &window, uint64_t base, uint64_t size) {
+     IODeviceMemory *memory = IODeviceMemory::withRange(base, size);
+@@ -170,6 +181,59 @@ bool initializeArbiter() {
+     return true;
+ }
+ 
++bool readRtcCounter(uint8_t *control, uint32_t *seconds) {
++    if (!elish_power_spmi_read(ELISH_RTC_PPID, kRtcControl, control) ||
++        !(*control & kRtcEnabled)) return false;
++
++    for (unsigned attempt = 0; attempt < 4; ++attempt) {
++        uint8_t samples[2][4];
++        for (auto &snapshot : samples) {
++            for (uint8_t i = 0; i < 4; ++i) {
++                if (!elish_power_spmi_read(ELISH_RTC_PPID, kRtcData + i, &snapshot[i])) {
++                    return false;
++                }
++            }
++        }
++        if (elish_rtc_decode_pair(samples[0], samples[1], seconds)) return *seconds != 0;
++    }
++    return false;
++}
++
++int readRtc(uint64_t *seconds) {
++    uint8_t control = 0;
++    uint32_t pmic = 0;
++    int64_t utc;
++    const int64_t offset = __atomic_load_n(&gRtcOffset, __ATOMIC_ACQUIRE);
++    if (!readRtcCounter(&control, &pmic) || !elish_rtc_target(pmic, 0, offset, &utc)) {
++        *seconds = 0;
++        return -1;
++    }
++    *seconds = (uint64_t)utc >= armdt_platform_clock_floor ? (uint64_t)utc : 0;
++    return 0;
++}
++
++void setRtc(uint64_t seconds) {
++    uint8_t control = 0;
++    uint32_t pmic = 0;
++    int64_t offset;
++    if (readRtcCounter(&control, &pmic) && seconds <= INT64_MAX &&
++        elish_rtc_offset(pmic, (int64_t)seconds, &offset)) {
++        __atomic_store_n(&gRtcOffset, offset, __ATOMIC_RELEASE);
++    }
++
++    // 两个读数通过同一条 IORegistry 属性交付，以免守护进程混用不同的校时记录。
++    OSSharedPtr<OSDictionary> sample(OSDictionary::withCapacity(2), OSNoRetain);
++    OSSharedPtr<OSNumber> utcNumber(OSNumber::withNumber(seconds, 64), OSNoRetain);
++    OSSharedPtr<OSNumber> pmicNumber(OSNumber::withNumber(pmic, 64), OSNoRetain);
++    if (utcNumber) gRtcRegistry->setProperty(ELISH_RTC_LAST_SET_KEY, utcNumber.get());
++    if (!sample || !pmicNumber || !utcNumber ||
++        !sample->setObject(ELISH_RTC_SECONDS_KEY, pmicNumber.get()) ||
++        !sample->setObject(ELISH_RTC_LAST_SET_KEY, utcNumber.get()) ||
++        !gRtcRegistry->setProperty(ELISH_RTC_SET_SAMPLE_KEY, sample.get())) {
++        elish_power_log("[c3-rtc] cannot publish UTC calibration");
++    }
++}
++
+ int armPeripheral(int apid, uint8_t bits) {
+     uint8_t type = 0, high = 0, low = 0;
+     int result = read8(apid, kSetType, &type);
+@@ -391,6 +455,33 @@ extern "C" bool elish_power_spmi_read(uint16_t ppid, uint8_t reg, uint8_t *value
+     return false;
+ }
+ 
++extern "C" void elish_rtc_probe(void) {
++    if (!initializeArbiter()) {
++        Window *windows[] = { &gCore, &gCnfg, &gIntr, &gObserver, &gChannels };
++        for (Window *window : windows) {
++            OSSafeReleaseNULL(window->map);
++            window->va = nullptr;
++        }
++        gArbiterAttempted = false;
++        elish_power_log("[c3-rtc] SPMI initialization failed");
++        return;
++    }
++    uint8_t control = 0;
++    uint32_t pmic = 0;
++    const bool valid = readRtcCounter(&control, &pmic);
++    const uint64_t ticks = mach_continuous_time();
++    elish_power_log("[c3-rtc] pm8150 ctrl=0x%02x rtc=%u", (unsigned)control, pmic);
++    gRtcRegistry = IORegistryEntry::getRegistryRoot();
++    if (!gRtcRegistry ||
++        !gRtcRegistry->setProperty(ELISH_RTC_TICKS_KEY, ticks, 64) ||
++        !gRtcRegistry->setProperty(ELISH_RTC_SECONDS_KEY, valid ? (uint64_t)pmic : 0, 64) ||
++        !gRtcRegistry->setProperty(ELISH_RTC_LAST_SET_KEY, (uint64_t)0, 64)) {
++        elish_power_log("[c3-rtc] cannot publish boot sample");
++        return;
++    }
++    armdt_platform_clock_register(readRtc, setRtc);
++}
++
+ extern "C" bool elish_power_spmi_set_usb_icl(bool raised, bool *attempted) {
+     if (attempted) *attempted = false;
+     if (!gArbiterReady || gUsbInWriteApid < 0) return false;
+diff --git a/package/ElishRtc.h b/package/ElishRtc.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..905c6628160492fc224207c0e4e2d935100586c5
+--- /dev/null
++++ b/package/ElishRtc.h
+@@ -0,0 +1,49 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#ifndef ELISH_RTC_H
++#define ELISH_RTC_H
++
++#include <stdbool.h>
++#include <stdint.h>
++
++#define ELISH_RTC_PPID 0x0060
++#define ELISH_RTC_SECONDS_KEY "elish-pmic-rtc"
++#define ELISH_RTC_TICKS_KEY "elish-pmic-rtc-ticks"
++#define ELISH_RTC_LAST_SET_KEY "elish-rtc-last-set"
++#define ELISH_RTC_SET_SAMPLE_KEY "elish-rtc-set-sample"
++
++static inline bool elish_rtc_decode_pair(const uint8_t first[4], const uint8_t second[4],
++                                         uint32_t *seconds)
++{
++    uint32_t value = 0;
++    for (unsigned i = 0; i < 4; ++i) {
++        if (first[i] != second[i]) return false;
++        value |= (uint32_t)first[i] << (8 * i);
++    }
++    *seconds = value;
++    return true;
++}
++
++static inline bool elish_rtc_offset(uint32_t pmic, int64_t utc, int64_t *offset)
++{
++    if (!pmic || utc <= 0) return false;
++    *offset = utc - (int64_t)pmic;
++    return true;
++}
++
++static inline bool elish_rtc_target(uint32_t pmic, uint32_t saved_pmic, int64_t offset,
++                                    int64_t *utc)
++{
++    int64_t target;
++    if (!pmic || pmic < saved_pmic ||
++        __builtin_add_overflow((int64_t)pmic, offset, &target) || target <= 0) return false;
++    *utc = target;
++    return true;
++}
++
++static inline bool elish_rtc_should_restore(int64_t target, int64_t now)
++{
++    return target > now ? (uint64_t)target - (uint64_t)now > 2 :
++                          (uint64_t)now - (uint64_t)target > 5;
++}
++
++#endif
+diff --git a/package/data/elish-rtc-sync.entitlements.plist b/package/data/elish-rtc-sync.entitlements.plist
+new file mode 100644
+index 0000000000000000000000000000000000000000..d6f2ad6130ae2e53222ab4787503d8515642fecd
+--- /dev/null
++++ b/package/data/elish-rtc-sync.entitlements.plist
+@@ -0,0 +1,10 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
++<plist version="1.0">
++<dict>
++	<key>com.apple.private.security.no-container</key>
++	<true/>
++	<key>com.apple.private.settime</key>
++	<true/>
++</dict>
++</plist>
+diff --git a/package/data/org.unixnu.elish.rtc-sync.plist b/package/data/org.unixnu.elish.rtc-sync.plist
+new file mode 100644
+index 0000000000000000000000000000000000000000..1a98bcd8e6dfa3cff9970155fc3a325d8fd22413
+--- /dev/null
++++ b/package/data/org.unixnu.elish.rtc-sync.plist
+@@ -0,0 +1,22 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
++<plist version="1.0">
++<dict>
++	<key>Label</key>
++	<string>org.unixnu.elish.rtc-sync</string>
++	<key>ProgramArguments</key>
++	<array>
++		<string>/private/var/ngpu/bin/elish-rtc-sync</string>
++	</array>
++	<key>RunAtLoad</key>
++	<true/>
++	<key>KeepAlive</key>
++	<false/>
++	<key>UserName</key>
++	<string>root</string>
++	<key>StandardOutPath</key>
++	<string>/dev/console</string>
++	<key>StandardErrorPath</key>
++	<string>/dev/console</string>
++</dict>
++</plist>
+diff --git a/patches/xnu/elish-rtc-init.patch b/patches/xnu/elish-rtc-init.patch
+new file mode 100644
+index 0000000000000000000000000000000000000000..c817777f07185443223cc74e7afc7a189db7363b
+--- /dev/null
++++ b/patches/xnu/elish-rtc-init.patch
+@@ -0,0 +1,11 @@
++diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
++--- a/bsd/kern/bsd_init.c
+++++ b/bsd/kern/bsd_init.c
++@@ -785,5 +785,7 @@ bsd_init(void)
++ 	/*
++ 	 * Initialize the calendar.
++ 	 */
+++	extern void elish_rtc_probe(void);
+++	elish_rtc_probe();
++ 	bsd_init_kprintf("calling IOKitInitializeTime\n");
++ 	IOKitInitializeTime();
+diff --git a/patches/xnu/series b/patches/xnu/series
+index 53f5caf2d00a5de196425f686663adf75b991807..a235b8c699e9d6a56266b7a6410190e977f447c1 100644
+--- a/patches/xnu/series
++++ b/patches/xnu/series
+@@ -2,6 +2,7 @@ elish-no-dit.patch
+ elish-prng-random.patch
+ elish-ramoops-kprintf.patch
+ elish-bsd-init.patch
++elish-rtc-init.patch
+ elish-adt-interrupt-parent.patch
+ t970-three-clusters.patch
+ elish-launchd-policy.patch
+diff --git a/release-recipe.toml b/release-recipe.toml
+index dbe19625a45e49fa742a69307f16f8cd664bb0b1..f97625bedca5019a4f944532c1d15a4b422fa15f 100644
+--- a/release-recipe.toml
++++ b/release-recipe.toml
+@@ -50,7 +50,7 @@ patches = [
+   "zzy-native-gpu-addon-mount", "zzy-staged-system-apps", "zzyb-native-cryptex-os-view",
+   "zzyc-owner-skip-launch-constraints", "native-smp-secondary", "native-smp-type-clusters",
+   "sheng-platform-power", "zzz-boot-progress", "xnu-security-init", "xnu-sparse-index",
+-  "elish-no-dit", "elish-prng-random", "elish-ramoops-kprintf", "elish-bsd-init",
++  "elish-no-dit", "elish-prng-random", "elish-ramoops-kprintf", "elish-bsd-init", "elish-rtc-init",
+   "elish-adt-interrupt-parent", "t970-three-clusters", "elish-launchd-policy",
+   "t970-sandbox-grant-entitlement", "t970-memory-outside", "t970-shutdown-failsafe",
+   "t970-union-statfs-fsid", "t970-union-ro-create", "t970-wifi-service-mount",
+@@ -511,6 +511,7 @@ elish-no-dit = { path = "patches/xnu/elish-no-dit.patch", sha256 = "305fc8eda6e7
+ elish-prng-random = { path = "patches/xnu/elish-prng-random.patch", sha256 = "8c31d248afe4204330818bec1bdf3360b9473b380ad88932aab705a762a1e8d0" }
+ elish-ramoops-kprintf = { path = "patches/xnu/elish-ramoops-kprintf.patch", sha256 = "94f7eebdd9591dc77ec27b7570043721f2a82c96ed8728c3d200c8813a2340e9" }
+ elish-bsd-init = { path = "patches/xnu/elish-bsd-init.patch", sha256 = "79cf2db5571fe0c11d4f0ecd5260bbc387e236c66183755e0d24aa06cdbefc0d" }
++elish-rtc-init = { path = "patches/xnu/elish-rtc-init.patch", sha256 = "a091290451711370070fea9014eaa6f7da4f560f1af8388e95ae366f7a71b36a" }
+ elish-adt-interrupt-parent = { path = "patches/xnu/elish-adt-interrupt-parent.patch", sha256 = "d565667742aaacd8e5da8c775c1a9e065528b3b18c7b699b05c3a60f877760cc" }
+ t970-three-clusters = { path = "patches/xnu/t970-three-clusters.patch", sha256 = "65e66de0e2da1e0c24cb05893da9722a7a5ffeaa9aeb1fc461d88ae349671f8b" }
+ elish-launchd-policy = { path = "patches/xnu/elish-launchd-policy.patch", sha256 = "4b25f6258f302901217f38f3259158634bb715f34990cda9bf31dfd905905f78" }
+diff --git a/scripts/elish-rtc-sync.c b/scripts/elish-rtc-sync.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..56330c2c2897e1414361ff54adc2f484bca49845
+--- /dev/null
++++ b/scripts/elish-rtc-sync.c
+@@ -0,0 +1,208 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#include <CoreFoundation/CoreFoundation.h>
++#include <IOKit/IOKitLib.h>
++#include <errno.h>
++#include <fcntl.h>
++#include <mach/mach_time.h>
++#include <signal.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <sys/stat.h>
++#include <sys/time.h>
++#include <time.h>
++#include <unistd.h>
++
++#include "../package/ElishRtc.h"
++
++#define PREFERENCES "/private/var/preferences"
++#define OFFSET_PATH PREFERENCES "/elish-rtc-offset.dat"
++#define OFFSET_FORMAT UINT64_C(0x3154435248534c45)
++
++struct offset_record {
++    uint64_t format;
++    uint64_t pmic_rtc_at_save;
++    int64_t utc_at_save;
++    int64_t offset_sec;
++};
++
++_Static_assert(sizeof(struct offset_record) == 32, "RTC offset file size");
++static volatile sig_atomic_t stopping;
++
++static void request_stop(int signal_number)
++{
++    (void)signal_number;
++    stopping = 1;
++}
++
++static int64_t number(CFTypeRef object)
++{
++    int64_t value;
++    if (!object || CFGetTypeID(object) != CFNumberGetTypeID() ||
++        !CFNumberGetValue(object, kCFNumberSInt64Type, &value)) return 0;
++    return value;
++}
++
++static int64_t registry_number(io_registry_entry_t root, CFStringRef key)
++{
++    CFTypeRef object = IORegistryEntryCreateCFProperty(root, key, kCFAllocatorDefault, 0);
++    const int64_t value = number(object);
++    if (object) CFRelease(object);
++    return value;
++}
++
++static struct offset_record clock_set_sample(io_registry_entry_t root)
++{
++    struct offset_record record = {0};
++    CFTypeRef object = IORegistryEntryCreateCFProperty(
++        root, CFSTR(ELISH_RTC_SET_SAMPLE_KEY), kCFAllocatorDefault, 0);
++    if (!object) return record;
++    if (CFGetTypeID(object) == CFDictionaryGetTypeID()) {
++        record.utc_at_save = number(CFDictionaryGetValue(object, CFSTR(ELISH_RTC_LAST_SET_KEY)));
++        const int64_t pmic = number(CFDictionaryGetValue(object, CFSTR(ELISH_RTC_SECONDS_KEY)));
++        if (pmic > 0 && pmic <= UINT32_MAX &&
++            elish_rtc_offset((uint32_t)pmic, record.utc_at_save, &record.offset_sec)) {
++            record.pmic_rtc_at_save = (uint64_t)pmic;
++            record.format = OFFSET_FORMAT;
++        }
++    }
++    CFRelease(object);
++    return record;
++}
++
++static bool load_offset(struct offset_record *record)
++{
++    const int fd = open(OFFSET_PATH, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
++    if (fd < 0) {
++        if (errno != ENOENT) perror("[c3-rtc-sync] open offset");
++        return false;
++    }
++    struct stat info;
++    bool valid = fstat(fd, &info) == 0 && S_ISREG(info.st_mode) && info.st_uid == 0 &&
++        (info.st_mode & 077) == 0 && info.st_size == (off_t)sizeof(*record) &&
++        read(fd, record, sizeof(*record)) == (ssize_t)sizeof(*record);
++    close(fd);
++    int64_t expected;
++    valid = valid && record->format == OFFSET_FORMAT && record->pmic_rtc_at_save <= UINT32_MAX &&
++        elish_rtc_offset((uint32_t)record->pmic_rtc_at_save, record->utc_at_save, &expected) &&
++        expected == record->offset_sec;
++    if (!valid) fprintf(stderr, "[c3-rtc-sync] invalid offset record\n");
++    return valid;
++}
++
++static bool save_offset(const struct offset_record *record)
++{
++    char path[] = OFFSET_PATH ".XXXXXX";
++    const int fd = mkstemp(path);
++    if (fd < 0) {
++        perror("[c3-rtc-sync] create offset");
++        return false;
++    }
++
++    bool ok = write(fd, record, sizeof(*record)) == (ssize_t)sizeof(*record) && fsync(fd) == 0;
++    if (!ok) perror("[c3-rtc-sync] write offset");
++    if (close(fd) != 0) {
++        perror("[c3-rtc-sync] close offset");
++        ok = false;
++    }
++    if (ok && rename(path, OFFSET_PATH) == 0) {
++        const int directory = open(PREFERENCES, O_RDONLY | O_CLOEXEC | O_DIRECTORY);
++        const bool durable = directory >= 0 && fsync(directory) == 0;
++        if (!durable) perror("[c3-rtc-sync] sync offset directory");
++        if (directory >= 0) close(directory);
++        return durable;
++    }
++    if (ok) perror("[c3-rtc-sync] rename offset");
++    unlink(path);
++    return false;
++}
++
++static uint32_t current_boot_counter(io_registry_entry_t root, uint32_t *boot_pmic)
++{
++    const int64_t pmic = registry_number(root, CFSTR(ELISH_RTC_SECONDS_KEY));
++    const int64_t ticks = registry_number(root, CFSTR(ELISH_RTC_TICKS_KEY));
++    const uint64_t now = mach_continuous_time();
++    mach_timebase_info_data_t timebase;
++    if (pmic <= 0 || pmic > UINT32_MAX || ticks <= 0 || now < (uint64_t)ticks ||
++        mach_timebase_info(&timebase) != KERN_SUCCESS || !timebase.denom) return 0;
++    *boot_pmic = (uint32_t)pmic;
++
++    // PMIC 样本按秒计数，用连续计时补上 launchd 启动期间经过的时间。
++    const double elapsed = (double)(now - (uint64_t)ticks) * timebase.numer /
++        timebase.denom / 1000000000.0;
++    if (elapsed >= (double)(UINT32_MAX - (uint32_t)pmic) + 1.0) return 0;
++    return (uint32_t)pmic + (uint32_t)elapsed;
++}
++
++static int64_t restore_offset(io_registry_entry_t root)
++{
++    if (registry_number(root, CFSTR(ELISH_RTC_LAST_SET_KEY)) > 0) return 0;
++    struct offset_record record;
++    if (!load_offset(&record)) return 0;
++    uint32_t boot_pmic = 0;
++    const uint32_t pmic = current_boot_counter(root, &boot_pmic);
++    int64_t target;
++    if (boot_pmic < record.pmic_rtc_at_save ||
++        !elish_rtc_target(pmic, (uint32_t)record.pmic_rtc_at_save, record.offset_sec, &target)) {
++        fprintf(stderr, "[c3-rtc-sync] PMIC counter cannot use saved calibration\n");
++        return 0;
++    }
++    struct timeval current;
++    if (gettimeofday(&current, NULL) != 0) {
++        perror("[c3-rtc-sync] gettimeofday");
++        return 0;
++    }
++    if (!elish_rtc_should_restore(target, current.tv_sec) ||
++        registry_number(root, CFSTR(ELISH_RTC_LAST_SET_KEY)) > 0) return 0;
++    const struct timeval update = {.tv_sec = target};
++    if (settimeofday(&update, NULL) != 0) {
++        perror("[c3-rtc-sync] settimeofday");
++        return 0;
++    }
++    printf("[c3-rtc-sync] restored utc=%lld (pmic=%llu offset=%lld)\n",
++        (long long)target, (unsigned long long)pmic, (long long)record.offset_sec);
++    return target;
++}
++
++int main(void)
++{
++    setvbuf(stdout, NULL, _IOLBF, 0);
++    if (geteuid() != 0) {
++        fprintf(stderr, "[c3-rtc-sync] root is required\n");
++        return 1;
++    }
++    if (settimeofday(NULL, NULL) != 0) {
++        perror("[c3-rtc-sync] settimeofday permission check");
++        return 1;
++    }
++    const struct sigaction stop = {.sa_handler = request_stop};
++    if (sigaction(SIGTERM, &stop, NULL) != 0 || sigaction(SIGINT, &stop, NULL) != 0) {
++        perror("[c3-rtc-sync] sigaction");
++        return 1;
++    }
++    io_registry_entry_t root = IORegistryGetRootEntry(kIOMainPortDefault);
++    if (!root) {
++        fprintf(stderr, "[c3-rtc-sync] IORegistry unavailable\n");
++        return 1;
++    }
++    int64_t restored = restore_offset(root);
++    struct offset_record saved = {0};
++    for (;;) {
++        const struct offset_record sample = clock_set_sample(root);
++        if (sample.utc_at_save != 0 && restored != 0) {
++            if (sample.utc_at_save == restored) saved = sample;
++            restored = 0;
++        }
++        if (sample.format == OFFSET_FORMAT &&
++            (sample.utc_at_save != saved.utc_at_save ||
++             sample.pmic_rtc_at_save != saved.pmic_rtc_at_save) && save_offset(&sample)) {
++            saved = sample;
++            printf("[c3-rtc-sync] saved utc=%lld (pmic=%llu offset=%lld)\n",
++                (long long)saved.utc_at_save, (unsigned long long)saved.pmic_rtc_at_save,
++                (long long)saved.offset_sec);
++        }
++        if (stopping) break;
++        nanosleep(&(const struct timespec){.tv_sec = 1}, NULL);
++    }
++    IOObjectRelease(root);
++    return 0;
++}
+diff --git a/scripts/pack-elish-rtc-sync.py b/scripts/pack-elish-rtc-sync.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..8497c97ce2c23655cc55c954847a2646dd87fbba
+--- /dev/null
++++ b/scripts/pack-elish-rtc-sync.py
+@@ -0,0 +1,114 @@
++import argparse
++import hashlib
++from pathlib import Path
++import plistlib
++import runpy
++import struct
++import subprocess
++import sys
++import tempfile
++
++
++LABEL = "org.unixnu.elish.rtc-sync"
++BINARY = "bin/elish-rtc-sync"
++DAEMON = f"daemons/{LABEL}.plist"
++JOB = f"/System/Library/LaunchDaemons/{LABEL}.plist"
++CACHE = "xpc/launchd.plist"
++SIGNATURE = f"{CACHE}.sig"
++ADDON = "kernel.macho.gpuaddon"
++TRUST = "kernel.macho.trustcache"
++
++
++def main():
++    parser = argparse.ArgumentParser(description="Pack the signed Elish RTC daemon into a sprint addon.")
++    parser.add_argument("payload", type=Path, help="directory with the original addon and trust bundle")
++    parser.add_argument("binary", type=Path, help="signed arm64 elish-rtc-sync")
++    parser.add_argument("unixnu_scripts", type=Path, help="UniXNU scripts directory")
++    parser.add_argument("output", type=Path, help="new directory for the updated addon and trust bundle")
++    args = parser.parse_args()
++
++    here = Path(__file__).resolve().parent
++    pack = runpy.run_path(str(here / "pack-b2-daily-addon.py"))
++    archive = runpy.run_path(str(args.unixnu_scripts / "addon-add-dir.py"))
++    require = pack["require"]
++    daemon = (here.parent / "package/data" / f"{LABEL}.plist").read_bytes()
++    job = plistlib.loads(daemon)
++    require(job == {
++        "Label": LABEL, "ProgramArguments": [f"/private/var/ngpu/{BINARY}"],
++        "RunAtLoad": True, "KeepAlive": False, "UserName": "root",
++        "StandardOutPath": "/dev/console", "StandardErrorPath": "/dev/console",
++    }, "Unexpected RTC LaunchDaemon configuration")
++
++    binary = args.binary.read_bytes()
++    _, slots = pack["executable_signature"](binary)
++    entitlements = (here.parent / "package/data/elish-rtc-sync.entitlements.plist").read_bytes()
++    require(5 in slots and plistlib.loads(slots[5][8:]) == plistlib.loads(entitlements),
++            "RTC executable entitlements do not match")
++    daemon_hash = pack["executable_cdhash"](binary, expected_shift=12)
++    entries = archive["read"](args.payload / ADDON)
++    files = {name: (mode, body) for name, mode, body in entries}
++    require(len(files) == len(entries) and DAEMON not in files and BINARY not in files,
++            "Duplicate addon entries or RTC daemon already packed")
++
++    base_cache = files[CACHE][1]
++    base_signature = files[SIGNATURE][1]
++    old_hash = pack["cdhash"](pack["signed_slots"](base_signature)[0], base_cache)
++    jobs = plistlib.loads(base_cache)
++    require(jobs["VersionNumber"] == 7 and JOB not in jobs["LaunchDaemons"],
++            "Unexpected launchd cache or RTC daemon already registered")
++    jobs["LaunchDaemons"][JOB] = job
++    new_cache = plistlib.dumps(jobs, fmt=plistlib.FMT_BINARY, sort_keys=False)
++    new_signature = pack["sign_cache"](new_cache, base_signature)
++    cache_hash = pack["cdhash"](pack["signed_slots"](new_signature)[0], new_cache)
++    files.update({
++        BINARY: (0o755, binary), DAEMON: (0o644, daemon),
++        CACHE: (files[CACHE][0], new_cache), SIGNATURE: (files[SIGNATURE][0], new_signature),
++    })
++
++    modules, trusted = pack["trust_hashes"](args.payload / TRUST)
++    owners = [i for i, mod in enumerate(modules) if old_hash in pack["trust_module_hashes"](mod)]
++    require(len(owners) == 1 and daemon_hash not in trusted and cache_hash not in trusted,
++            "Unexpected launchd or RTC CDHash ownership")
++    owner = owners[0]
++    owner_hashes = (pack["trust_module_hashes"](modules[owner]) - {old_hash}) | {daemon_hash, cache_hash}
++    other_modules = modules[:owner] + modules[owner + 1:]
++    args.output.mkdir()
++    with tempfile.TemporaryDirectory(dir=args.output) as name:
++        stage = Path(name)
++        base = stage / "other-trust"
++        base.write_bytes(trust_bundle(other_modules))
++        generated = stage / "updated-trust"
++        subprocess.run([sys.executable, str(args.unixnu_scripts / "trust-append-module.py"),
++                        str(base), str(generated), *sorted(owner_hashes)], check=True)
++        new_modules, _ = pack["trust_hashes"](generated)
++        require(new_modules[:-1] == other_modules, "Trust builder changed unrelated modules")
++        modules[owner] = new_modules[-1]
++        trust_out = stage / TRUST
++        trust_out.write_bytes(trust_bundle(modules))
++        actual_modules, actual_hashes = pack["trust_hashes"](trust_out)
++        require(actual_modules == modules and actual_hashes == (trusted - {old_hash}) | {daemon_hash, cache_hash},
++                "Unexpected RTC trust bundle contents")
++
++        addon_out = stage / ADDON
++        archive["write"](addon_out, [(name, *value) for name, value in sorted(files.items())])
++        require({name: (mode, body) for name, mode, body in archive["read"](addon_out)} == files,
++                "RTC addon failed round-trip verification")
++        addon_out.rename(args.output / ADDON)
++        trust_out.rename(args.output / TRUST)
++
++    print(f"{LABEL} cache={cache_hash} executable={daemon_hash}")
++    for name in (ADDON, TRUST):
++        print(f"{hashlib.sha256((args.output / name).read_bytes()).hexdigest()}  {name}")
++
++
++def trust_bundle(modules):
++    offsets = []
++    cursor = 4 * (len(modules) + 1)
++    for module in modules:
++        offsets.append(cursor)
++        cursor += len(module)
++    return struct.pack(f"<{len(modules) + 1}I", len(modules), *offsets) + b"".join(modules)
++
++
++if __name__ == "__main__":
++    main()

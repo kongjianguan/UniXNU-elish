@@ -1,0 +1,20 @@
+PASS (0 BLOCKs)
+
+### Offline findings
+
+| Artifact | Independently computed SHA-256 |
+|---|---|
+| Run 17 candidate image | `e31b046b018c603c59b7379e0acae46426b2c15866ebc4df245b1a93b9d1edb4` |
+| Run 16 baseline image | `e7dc723cae965c2250b4955e06bcccf1c5ee6dfc0d279e6b8ef6a5840a0bcd2e` |
+| Embedded Run 17 `kernel.macho` | `094421dd9feb353754fe1bac2a21cac74230e1b867daadc017795e3d2987db5f` |
+| `pogo-xhci-bringup.patch` | `a058a4160dc327bc6f471e12984c5e8c4a8327378b8384adda4080a1622dc291` |
+| `release-recipe.toml` | `4fca0cd332b48058df7c4b8d63b4c4ccb66ad0eb1507061a5f475341c90c8129` |
+
+- **Image and transport.** Both FAT32 volumes are labeled `ELISHESP`. Their allocation chains had no cross-links or lost clusters. I read and hashed every file in both volumes. Only `EFI/UniXNU/Payloads/kernel.macho` changed. The ADT, GPU/audio/Wi-Fi/launchd addon, trustcache, `unixnu.toml`, and Data seed matched across the images. The supplied `board.toml` copies were byte-identical. All 20 differing Android v1 header bytes were inside the ID at `0x240`. The independently recomputed IDs were `9ea6783f7dace8dd25ac15449d4575d9533c5644` for Run 16 and `7d7291089e6fe373e53cd5eacf823c6f0aaa45a2` for Run 17. Both DarwinBoot payloads hashed to `c76e9f0bd0377f077e07899a748d480fa06af16c2d23dd6e9290dff1b9802a58`.
+- **Configuration and Stage 1.** The ADT encodes `elish-peripherals=3`. The boot arguments are 981 ASCII bytes, match `board.toml`, retain `t970-audio-mic=1`, `data-persist=2`, and `elish-gui-probe-seconds=300`, and contain zero forbidden flags. All 57 configured arguments had their expected consumer markers in the packed binaries. I verified the addon inventory, trust membership, launchd signature, and overlay rules against the packed bytes. The recorded `PASS (0 blocks)` agrees with the 616 passing report entries. The recipe diff reproduced exactly, the three pinned Run 17 scripts and patch matched their hashes, and the captured WSL protection records agreed across phases.
+- **Relink scope.** The Run 16 kernel hashed to `075898417b94781c2a88fe7bde94898c14766fad4719ec05f5bae44e923e2635`. The two link file lists matched byte for byte across 1,006 entries. In the supplied USB archives, `QcomDwc3.o` was byte-identical and only `QcomDwc3Host.o` changed. Both host objects matched their linked code at every word outside recorded relocation and linker optimization sites. The direct Mach-O comparison showed relocation and relaxation changes outside the host code, and the prelinked executable section was byte-identical. The six unchanged archives, including `libElishAudio.a`, and the shared object tree are represented by manifests and receipts. Their source bytes were outside the supplied evidence. The microphone patch pin was preserved, and its consumer marker remains linked.
+- **Kernel and USB1 bring-up.** LLVM reported ARM64 `EXECUTE`, `NOUNDEFS`, zero undefined symbols, and zero DIT instructions across the executable sections. All 26,487 external definitions were retained, including the required audio, peripheral, RTC, and Pogo exports. All five changed fingerprints reproduced from the binaries with identical opcodes and branch destinations. The patch applied forward against the baseline source and in reverse against the candidate source. The new path is confined to USB1 at `0x0a800000`, the PHY at `0x088e4000`, `USB30_SEC` clocks, and SID `0x20`. It installs guarded 4 KiB Stage-1 translation for a 64 KiB-aligned IOVA pool. The code checks `HCRST`, `CNR`, and read-only `PAGESIZE`, polls the event ring with interrupts disabled, preserves `PORTSC.PP`, and keeps `PED` clear in writes. It bounds slot enable, device addressing, and descriptor reads, checks SMMU faults, and gates DMA teardown on a successful halt. The supplied header still describes the Run 16 probe in the comments for `elish_pogo_host_start` and `elish_pogo_host_check`.
+
+### Hardware-only observations
+
+Run 17 hardware behavior remains unverified. That includes Pogo enumeration and descriptor readback, fault-free DMA and teardown, USB0 continuity, microphone capture, and persistent Data behavior across reboot.

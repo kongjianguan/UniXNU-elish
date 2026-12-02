@@ -1,0 +1,14 @@
+diff --git a/release-recipe.toml b/release-recipe.toml
+index 2335f91..e22eee6 100644
+--- a/release-recipe.toml
++++ b/release-recipe.toml
+@@ -182,7 +182,9 @@ elish-buttons = { binary = "kernel", evidence = "ButtonProbe.cpp" }
+ elish-backlight = { binary = "kernel", evidence = "ElishBacklight.cpp" }
+ elish-battery = { binary = "kernel", evidence = "ElishBattery.cpp" }
+ elish-hall = { binary = "kernel", evidence = "NativeHidInput.cpp and ButtonProbe.cpp" }
++elish-haptics = { binary = "kernel", evidence = "ElishHaptics.cpp" }
+ t970-fsid = { binary = "kernel", evidence = "XNU vfs_syscalls.c", pattern = "t970-fsid=1" }
++t970-sensors = { binary = "kernel", evidence = "T970Sensors.cpp and NativeHidInput.cpp" }
+ t970-adsp = { binary = "kernel", evidence = "T970Adsp.cpp" }
+ t970-audio = { binary = "kernel", evidence = "XNU kern_exec.c and T970Audio.cpp", pattern = "t970-audio=32" }
+ t970-bt = { binary = "kernel", evidence = "XNU kern_exec.c and T970Bluetooth.cpp", pattern = "t970-bt=257" }

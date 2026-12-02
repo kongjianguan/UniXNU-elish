@@ -1,0 +1,1907 @@
+diff --git a/drivers/ElishVenus/ElishVenusDma.cpp b/drivers/ElishVenus/ElishVenusDma.cpp
+index 7c8b34e7ea0af4730490fc11ccf8497c0518236b..4ec4fce8db49d3ddc0b0812d7e074bb2ca561a53 100644
+--- a/drivers/ElishVenus/ElishVenusDma.cpp
++++ b/drivers/ElishVenus/ElishVenusDma.cpp
+@@ -1,6 +1,6 @@
+ // SPDX-License-Identifier: BSD-2-Clause-Patent
+ #include "ElishVenusDma.h"
+-#include "ElishVenusProto.h"
++#include "ElishVenusSession.h"
+ #include "ArmSmmu4KContext.h"
+ #include "ElishAppsSmmu.h"
+ 
+@@ -12,7 +12,9 @@
+ namespace elish::venus {
+ namespace {
+ 
+-constexpr size_t kSmmuBytes = 0x100000, kPage = 4096, kTablePages = 8;
++constexpr size_t kSmmuBytes = 0x100000, kPage = 4096;
++static_assert(kIova + kRegionBytes <= kAvcArenaIova);
++static_assert(kAvcArenaIova + kAvcArenaBytes <= 0xe0000000);
+ constexpr uint32_t kSids[] = {0x2100, 0x2500};
+ 
+ bool syncContext(const Window &smmu, size_t context)
+@@ -26,6 +28,36 @@ bool syncContext(const Window &smmu, size_t context)
+     return false;
+ }
+ 
++ArmSmmu4KStatus buildTables(const Dma &dma, const ArmSmmu4KConfig &config, bool decode,
++                            size_t tablePages, ArmSmmu4KResult &result)
++{
++    constexpr unsigned permissions = ArmSmmu4KRead | ArmSmmu4KWrite;
++    const ArmSmmu4KRange queueRange = {kIova, dma.queues.physical, kRegionBytes, permissions, 0, 2};
++    auto *tables = reinterpret_cast<uint64_t *>(dma.tables.bytes);
++    if (!decode) return ArmSmmu4KBuild(&config, &queueRange, 1, tables, tablePages, &result);
++    constexpr size_t maxRanges = 1 + kAvcArenaBytes / kPage;
++    auto *ranges = static_cast<ArmSmmu4KRange *>(IOMallocData(maxRanges * sizeof(ArmSmmu4KRange)));
++    if (!ranges) return ArmSmmu4KCapacity;
++    ranges[0] = queueRange;
++    size_t count = 1, offset = 0;
++    const uint64_t limit = uint64_t(1) << config.output_bits;
++    while (offset < kAvcArenaBytes) {
++        IOByteCount available = 0;
++        const uint64_t physical = dma.session.descriptor->getPhysicalSegment(offset, &available,
++                                                                             kIOMemoryMapperNone);
++        const uint64_t remaining = kAvcArenaBytes - offset;
++        const uint64_t bytes = available < remaining ? available : remaining;
++        if (!physical || !bytes || ((physical | bytes) & (kPage - 1)) ||
++            physical >= limit || bytes > limit - physical) break;
++        ranges[count++] = {kAvcArenaIova + offset, physical, bytes, permissions, 0, 2};
++        offset += bytes;
++    }
++    const auto status = offset == kAvcArenaBytes
++        ? ArmSmmu4KBuild(&config, ranges, count, tables, tablePages, &result) : ArmSmmu4KBadRange;
++    IOFreeData(ranges, maxRanges * sizeof(ArmSmmu4KRange));
++    return status;
++}
++
+ } // namespace
+ 
+ bool Window::map(uint64_t base, size_t size, IOOptionBits cache)
+@@ -63,20 +95,25 @@ void clean(const void *memory, size_t size)
+     asm volatile("dsb sy" ::: "memory");
+ }
+ 
+-bool Buffer::allocate(size_t size, unsigned bits, IOOptionBits cache)
++bool Buffer::allocate(size_t size, unsigned bits, IOOptionBits cache, bool contiguous)
+ {
+     const auto limit = uint64_t(1) << bits;
+     const auto mask = (limit - 1) & ~uint64_t(kPage - 1);
+-    const auto options = IOOptionBits(kIODirectionInOut) | IOOptionBits(kIOMemoryPhysicallyContiguous) |
+-                         IOOptionBits(kIOMemoryMapperNone) | cache;
+-    descriptor = IOBufferMemoryDescriptor::inTaskWithPhysicalMask(kernel_task, options, size, mask);
++    const auto options = IOOptionBits(kIODirectionInOut) | IOOptionBits(kIOMemoryMapperNone) | cache;
++    descriptor = contiguous
++        ? IOBufferMemoryDescriptor::inTaskWithPhysicalMask(
++              kernel_task, options | IOOptionBits(kIOMemoryPhysicallyContiguous), size, mask)
++        : IOBufferMemoryDescriptor::inTaskWithOptions(kernel_task, options, size, PAGE_SIZE);
+     if (!descriptor || descriptor->prepare() != kIOReturnSuccess) return false;
+     prepared = true;
+     IOByteCount available = 0;
+-    physical = descriptor->getPhysicalSegment(0, &available, kIOMemoryMapperNone);
+     bytes = static_cast<uint8_t *>(descriptor->getBytesNoCopy());
+-    if (!bytes || !physical || (physical & (kPage - 1)) || available < size || physical > limit - size)
+-        return false;
++    if (!bytes) return false;
++    if (contiguous) {
++        physical = descriptor->getPhysicalSegment(0, &available, kIOMemoryMapperNone);
++        if (!physical || (physical & (kPage - 1)) || available < size || physical > limit - size)
++            return false;
++    }
+     bzero(bytes, size);
+     return true;
+ }
+@@ -88,7 +125,7 @@ void Buffer::release()
+     *this = {};
+ }
+ 
+-bool Dma::install()
++bool Dma::install(bool decode)
+ {
+     using namespace elish_smmu;
+     if (!smmu.map(0x15000000, kSmmuBytes, kIOMapInhibitCache)) return false;
+@@ -119,14 +156,14 @@ bool Dma::install()
+         if ((read(cb(index)) & 1) &&
+             ((read(cb(index) + 0x24) >> 16) == asid || (read(cb(index) + 0x2c) >> 16) == asid))
+             return false;
++    const size_t tablePages = decode ? 24 : 8;
+     if (!queues.allocate(kRegionBytes, widths[oas], kIOMapWriteCombineCache) ||
+-        !tables.allocate(kTablePages * kPage, widths[oas])) return false;
+-    const ArmSmmu4KConfig config = {widths[ias], widths[oas], tables.physical, kRegionBytes / kPage};
+-    const ArmSmmu4KRange range = {kIova, queues.physical, kRegionBytes,
+-                                 ArmSmmu4KRead | ArmSmmu4KWrite, 0, 2};
++        (decode && !session.allocate(kAvcArenaBytes, widths[oas], kIOMapWriteCombineCache, false)) ||
++        !tables.allocate(tablePages * kPage, widths[oas])) return false;
++    const size_t leaves = (kRegionBytes + (decode ? kAvcArenaBytes : 0)) / kPage;
++    const ArmSmmu4KConfig config = {widths[ias], widths[oas], tables.physical, leaves};
+     ArmSmmu4KResult built = {};
+-    const auto build = ArmSmmu4KBuild(&config, &range, 1, reinterpret_cast<uint64_t *>(tables.bytes),
+-                                      kTablePages, &built);
++    const auto build = buildTables(*this, config, decode, tablePages, built);
+     ArmSmmu4KContextImage image = {};
+     const ArmSmmu4KContextConfig context = {&config, nullptr, &built, nullptr, id0, id2, asid, 1, 0, 0, 0};
+     const auto encode = ArmSmmu4KEncodeContext(&context, &image);
+@@ -134,6 +171,8 @@ bool Dma::install()
+         log("SMMU table build=%d context=%d", int(build), int(encode));
+         return false;
+     }
++    if (built.leaf_pages != leaves) return false;
++    if (decode) log("session DMA IOVA=%#x bytes=%u leaves=%zu", kAvcArenaIova, kAvcArenaBytes, built.leaf_pages);
+     clean(tables.bytes, built.table_pages * kPage);
+     contextOffset = cb(bank);
+     const size_t offsets[] = {
+@@ -237,6 +276,7 @@ bool Dma::remove()
+ void Dma::release()
+ {
+     queues.release();
++    session.release();
+     tables.release();
+     smmu.unmap();
+ }
+diff --git a/drivers/ElishVenus/ElishVenusDma.h b/drivers/ElishVenus/ElishVenusDma.h
+index 1171ac7e782e6e613b804eee71411485eb586a82..bacc0bac8edeed0f2669de056f4fecd36e18aeba 100644
+--- a/drivers/ElishVenus/ElishVenusDma.h
++++ b/drivers/ElishVenus/ElishVenusDma.h
+@@ -25,13 +25,13 @@ struct Buffer {
+     uint64_t physical;
+     bool prepared;
+ 
+-    bool allocate(size_t size, unsigned bits, IOOptionBits cache = 0);
++    bool allocate(size_t size, unsigned bits, IOOptionBits cache = 0, bool contiguous = true);
+     void release();
+ };
+ 
+ struct Dma {
+     Window smmu;
+-    Buffer queues, tables;
++    Buffer queues, tables, session;
+     uint32_t bank, slots[2], savedSmr[2], savedS2cr[2];
+     uint32_t oldContext[11];
+     size_t contextRegisters[11];
+@@ -39,7 +39,7 @@ struct Dma {
+     uint32_t streamCount, neighborSmr[128], neighborS2cr[128];
+     bool owned;
+ 
+-    bool install();
++    bool install(bool decode);
+     bool remove();
+     void release();
+     uint32_t faults() const;
+diff --git a/drivers/ElishVenus/ElishVenusPlatform.cpp b/drivers/ElishVenus/ElishVenusPlatform.cpp
+index 4f9af1442bd9ee95c3d5a7b67cdd94cad37e593e..1978b03c37266c87f756021825645c60dc8c9deb 100644
+--- a/drivers/ElishVenus/ElishVenusPlatform.cpp
++++ b/drivers/ElishVenus/ElishVenusPlatform.cpp
+@@ -2,14 +2,17 @@
+ #include "ElishVenusFirmware.h"
+ #include "ElishVenusPower.h"
+ #include "ElishVenusProto.h"
++#include "ElishVenusSession.h"
+ #include "QcomRpmh.h"
+ #include "QcomScm.h"
+ 
+ #include <IOKit/IOLib.h>
+ #include <kern/thread.h>
++#include <libkern/crypto/sha2.h>
+ #include <libkern/libkern.h>
+ #include <mach/mach_time.h>
+ #include <mach/vm_param.h>
++#include <os/cpp_util.h>
+ #include <pexpert/device_tree.h>
+ #include <pexpert/pexpert.h>
+ #include <stdarg.h>
+@@ -19,6 +22,9 @@ extern "C" boolean_t pmap_valid_page(ppnum_t);
+ extern "C" int armcpu_spi_attach_scoped(uint32_t, bool, void (*)(void *), void *, uint32_t *, uint64_t *);
+ extern "C" int armcpu_spi_mask(uint32_t, bool);
+ extern "C" int armcpu_spi_detach_scoped(uint32_t);
++extern "C" int sheng_fw_open(const char *, void **, uint64_t *);
++extern "C" int sheng_fw_read(void *, uint64_t, void *, size_t);
++extern "C" void sheng_fw_close(void *);
+ extern "C" void elish_venus_probe_start();
+ 
+ namespace elish::venus {
+@@ -41,6 +47,29 @@ constexpr size_t kMetadataBytes = 8220;
+ constexpr char kStockVersion[] = "VIDEO.VPU.1.0-00099-PROD-1";
+ constexpr uint32_t kReplyUs = 300000;
+ constexpr uint32_t kIrqBudget = 32;
++constexpr uint32_t kDecodeIrqBudget = 4096;
++constexpr unsigned kAvcFrames = 24;
++constexpr uint64_t kAvcCycleUs = 8000000;
++constexpr uint32_t kAvcBitstreamBytes = 28296;
++constexpr AvcGeometry kAvcGeometry{320, 192, 320, 180};
++constexpr size_t kAvcPlanarBytes = 320 * 180 * 3 / 2;
++constexpr char kAvcFixturePath[] = "/private/var/ngpu/firmware/venus/venus.avc-test";
++
++struct AvcFixtureHeader {
++    char magic[8];
++    AvcGeometry geometry;
++    uint32_t count, bitstreamBytes;
++};
++
++struct AvcFixtureFrame {
++    uint32_t offset, size;
++    uint64_t pts;
++    uint8_t digest[SHA256_DIGEST_LENGTH];
++};
++
++static_assert(sizeof(AvcFixtureHeader) == 32 && sizeof(AvcFixtureFrame) == 48);
++constexpr size_t kAvcDataOffset = sizeof(AvcFixtureHeader) + kAvcFrames * sizeof(AvcFixtureFrame);
++constexpr size_t kAvcFixtureBytes = kAvcDataOffset + kAvcBitstreamBytes;
+ 
+ bool checkReservation()
+ {
+@@ -96,7 +125,11 @@ struct Probe {
+     Buffer metadata;
+     Hfi hfi;
+     Packet packet;
++    ElishVenusSession session;
++    AvcFixtureFrame reference[kAvcFrames];
++    uint8_t *fixture, *planar;
+     uint32_t irqCount, irqResponses, irqStatus;
++    unsigned frameIndex, irqLimit;
+     bool pasTouched, resetAttempted, irqRegistered;
+ };
+ 
+@@ -109,14 +142,19 @@ void onInterrupt(void *context)
+     __atomic_fetch_or(&probe.irqStatus, state, __ATOMIC_RELEASE);
+     if (state & kHostIrq) __atomic_add_fetch(&probe.irqResponses, 1, __ATOMIC_RELEASE);
+     const uint32_t count = __atomic_add_fetch(&probe.irqCount, 1, __ATOMIC_RELEASE);
+-    if ((state & kWatchdogIrq) || count >= kIrqBudget) armcpu_spi_mask(kIntid, true);
++    if ((state & kWatchdogIrq) || count >= probe.irqLimit) armcpu_spi_mask(kIntid, true);
++}
++
++bool transportHealthy(const Probe &probe)
++{
++    return !(__atomic_load_n(&probe.irqStatus, __ATOMIC_ACQUIRE) & kWatchdogIrq) &&
++        __atomic_load_n(&probe.irqCount, __ATOMIC_ACQUIRE) < probe.irqLimit && !probe.dma.faults();
+ }
+ 
+ bool exchange(Probe &probe, Reply reply)
+ {
+     const uint32_t before = __atomic_load_n(&probe.irqResponses, __ATOMIC_ACQUIRE);
+-    if (__atomic_load_n(&probe.irqCount, __ATOMIC_ACQUIRE) >= kIrqBudget ||
+-        (__atomic_load_n(&probe.irqStatus, __ATOMIC_ACQUIRE) & kWatchdogIrq)) return false;
++    if (!transportHealthy(probe)) return false;
+     Result result = probe.hfi.send(reply);
+     if (result != Result::ok) return false;
+     const uint64_t start = mach_absolute_time();
+@@ -124,8 +162,7 @@ bool exchange(Probe &probe, Reply reply)
+     for (;;) {
+         const uint32_t state = __atomic_load_n(&probe.irqStatus, __ATOMIC_ACQUIRE);
+         const uint32_t irqCount = __atomic_load_n(&probe.irqResponses, __ATOMIC_ACQUIRE);
+-        if ((state & kWatchdogIrq) || probe.dma.faults() ||
+-            __atomic_load_n(&probe.irqCount, __ATOMIC_ACQUIRE) >= kIrqBudget) {
++        if (!transportHealthy(probe)) {
+             result = Result::firmwareError;
+             break;
+         }
+@@ -153,6 +190,195 @@ bool exchange(Probe &probe, Reply reply)
+     return false;
+ }
+ 
++void hashBytes(const void *data, size_t size, uint8_t *digest)
++{
++    SHA256_CTX sha;
++    SHA256_Init(&sha);
++    SHA256_Update(&sha, data, size);
++    SHA256_Final(digest, &sha);
++}
++
++void hexDigest(const uint8_t *digest, char (&hex)[2 * SHA256_DIGEST_LENGTH + 1])
++{
++    constexpr char digits[] = "0123456789abcdef";
++    for (unsigned i = 0; i < SHA256_DIGEST_LENGTH; ++i) {
++        hex[2 * i] = digits[digest[i] >> 4];
++        hex[2 * i + 1] = digits[digest[i] & 15];
++    }
++    hex[2 * SHA256_DIGEST_LENGTH] = 0;
++}
++
++bool readFixture(Probe &probe)
++{
++    probe.fixture = static_cast<uint8_t *>(IOMallocData(kAvcFixtureBytes));
++    probe.planar = static_cast<uint8_t *>(IOMallocData(kAvcPlanarBytes));
++    if (!probe.fixture || !probe.planar) return false;
++    void *file = nullptr;
++    uint64_t size = 0;
++    if (sheng_fw_open(kAvcFixturePath, &file, &size)) return false;
++    const bool read = size == kAvcFixtureBytes && !sheng_fw_read(file, 0, probe.fixture, kAvcFixtureBytes);
++    sheng_fw_close(file);
++    if (!read) return false;
++    uint8_t digest[SHA256_DIGEST_LENGTH];
++    char hex[2 * SHA256_DIGEST_LENGTH + 1];
++    hashBytes(probe.fixture, kAvcFixtureBytes, digest);
++    hexDigest(digest, hex);
++    if (strcmp(hex, "411adeab91fe87d6877971562d3fec2cb85377d49ac5858cc4dd2ad497ebfed0")) return false;
++    AvcFixtureHeader header;
++    memcpy(&header, probe.fixture, sizeof(header));
++    if (memcmp(header.magic, "ELAVC002", sizeof(header.magic)) ||
++        memcmp(&header.geometry, &kAvcGeometry, sizeof(kAvcGeometry)) ||
++        header.count != kAvcFrames || header.bitstreamBytes != kAvcBitstreamBytes) return false;
++    memcpy(probe.reference, probe.fixture + sizeof(header), sizeof(probe.reference));
++    uint32_t end = 0;
++    for (unsigned index = 0; index < kAvcFrames; ++index) {
++        const auto &frame = probe.reference[index];
++        if (frame.offset != end || !frame.size || frame.size > kAvcBitstreamBytes - end ||
++            frame.pts != (uint64_t(index) * 1000000 + 15) / 30) return false;
++        end += frame.size;
++    }
++    return end == kAvcBitstreamBytes;
++}
++
++void releaseFixture(Probe &probe)
++{
++    if (probe.fixture) IOFreeData(probe.fixture, kAvcFixtureBytes);
++    if (probe.planar) IOFreeData(probe.planar, kAvcPlanarBytes);
++}
++
++Result sendSession(void *context, const uint32_t *words, uint32_t count)
++{
++    auto &probe = *static_cast<Probe *>(context);
++    return transportHealthy(probe) ? probe.hfi.sendPacket(words, count) : Result::firmwareError;
++}
++
++bool checkFrame(void *context, const AvcFrame &frame)
++{
++    auto &probe = *static_cast<Probe *>(context);
++    const unsigned index = probe.frameIndex;
++    if (index >= kAvcFrames || !unpackNv12(frame.geometry, frame.nv12, frame.bytes,
++                                         probe.planar, kAvcPlanarBytes)) return false;
++    uint8_t digest[SHA256_DIGEST_LENGTH];
++    char hex[2 * SHA256_DIGEST_LENGTH + 1];
++    hashBytes(probe.planar, kAvcPlanarBytes, digest);
++    hexDigest(digest, hex);
++    const auto &expected = probe.reference[index];
++    const bool pass = frame.ptsUs == expected.pts && !memcmp(digest, expected.digest, sizeof(digest));
++    log("AVC sid=%u frame=%u pts-us=%llu sha256=%s match=%u", probe.session.token(),
++        index, static_cast<unsigned long long>(frame.ptsUs), hex, unsigned(pass));
++    if (pass) ++probe.frameIndex;
++    return pass;
++}
++
++uint64_t nowUs()
++{
++    uint64_t ns = 0;
++    absolutetime_to_nanoseconds(mach_absolute_time(), &ns);
++    return ns / 1000;
++}
++
++void pumpSession(Probe &probe)
++{
++    auto &session = probe.session;
++    if (!transportHealthy(probe)) {
++        session.quarantine(Result::firmwareError);
++        return;
++    }
++    const auto now = nowUs();
++    if (session.tick(now) != Result::ok) return;
++    // Limit work per pass even if firmware continuously publishes packets.
++    for (unsigned n = 0; n < 128; ++n) {
++        const auto result = probe.hfi.receivePacket(probe.packet);
++        if (result == Result::empty) break;
++        if (result != Result::ok) {
++            session.quarantine(result);
++            break;
++        }
++        if (session.consume(probe.packet, now) != Result::ok) break;
++    }
++}
++
++bool waitSession(Probe &probe, AvcState wanted, uint64_t deadline)
++{
++    auto &session = probe.session;
++    while (session.state() != wanted && session.failure() == Result::ok) {
++        const uint64_t now = nowUs();
++        if (now >= deadline) {
++            session.cancel(Result::timeout, now);
++            return false;
++        }
++        pumpSession(probe);
++        if (session.state() != wanted && session.failure() == Result::ok) IOSleep(1);
++    }
++    return session.state() == wanted && session.failure() == Result::ok;
++}
++
++bool decodeFixture(Probe &probe)
++{
++    auto &session = probe.session;
++    const AvcArena arena{probe.dma.session.bytes, kAvcArenaIova, kAvcArenaBytes};
++    const AvcIo io{&probe, sendSession, checkFrame};
++    const auto irqBefore = __atomic_load_n(&probe.irqResponses, __ATOMIC_ACQUIRE);
++    const auto start = nowUs();
++    const auto deadline = start + kAvcCycleUs;
++    probe.frameIndex = 0;
++    if (session.open(arena, io, kAvcGeometry, start) != Result::ok ||
++        !waitSession(probe, AvcState::running, deadline)) return false;
++    for (unsigned index = 0; index <= kAvcFrames; ++index) {
++        for (;;) {
++            const auto now = nowUs();
++            if (now >= deadline) {
++                session.cancel(Result::timeout, now);
++                return false;
++            }
++            Result result;
++            if (index == kAvcFrames) result = session.drain(now);
++            else {
++                const auto &frame = probe.reference[index];
++                result = session.submit(probe.fixture + kAvcDataOffset + frame.offset,
++                                        frame.size, frame.pts, now);
++            }
++            if (result == Result::ok) break;
++            if (result != Result::busy || session.failure() != Result::ok) return false;
++            pumpSession(probe);
++            IOSleep(1);
++        }
++        pumpSession(probe);
++        if (session.failure() != Result::ok) return false;
++    }
++    if (!waitSession(probe, AvcState::drained, deadline) || session.close(nowUs()) != Result::ok ||
++        !waitSession(probe, AvcState::closed, deadline)) return false;
++    const auto &stats = session.stats();
++    const auto irqAfter = __atomic_load_n(&probe.irqResponses, __ATOMIC_ACQUIRE);
++    const bool pass = stats.frames == kAvcFrames && stats.eos == 1 &&
++        stats.submitted == kAvcFrames + 1 && stats.emptied == stats.submitted &&
++        stats.queued[0] == stats.filled[0] && stats.queued[1] == stats.filled[1] && irqAfter != irqBefore;
++    log("AVC sid=%u frames=%u EOS=%u ETB/EBD=%u/%u DPB=%u/%u OUTPUT2=%u/%u arena=%u IRQ=%u pass=%u",
++        session.token(), stats.frames, stats.eos, stats.submitted, stats.emptied,
++        stats.queued[0], stats.filled[0], stats.queued[1], stats.filled[1],
++        session.arenaUsed(), irqAfter - irqBefore, unsigned(pass));
++    return pass;
++}
++
++bool runAvc(Probe &probe)
++{
++    for (unsigned cycle = 0; cycle < 3; ++cycle) {
++        if (decodeFixture(probe)) continue;
++        auto &session = probe.session;
++        log("AVC failed sid=%u state=%u result=%d message=%#x firmware=%#x fsr=%#x",
++            session.token(), unsigned(session.state()), int(session.failure()),
++            session.lastMessage(), session.firmwareError(), probe.dma.faults());
++        session.cancel(Result::badPacket, nowUs());
++        while (session.state() == AvcState::aborting) {
++            pumpSession(probe);
++            if (session.state() == AvcState::aborting) IOSleep(1);
++        }
++        log("AVC recovery state=%u", unsigned(session.state()));
++        return false;
++    }
++    return true;
++}
++
+ const char *runProbe(Probe &probe)
+ {
+     if (!probe.power.enable()) return "power";
+@@ -196,7 +422,8 @@ const char *runProbe(Probe &probe)
+     log("HFI firmware=%s", probe.hfi.firmwareVersion);
+     const char *version = probe.hfi.firmwareVersion;
+     if (!strncmp(version, "14:", 3)) version += 3;
+-    return strcmp(version, kStockVersion) ? "HFI stock version mismatch" : nullptr;
++    if (strcmp(version, kStockVersion)) return "HFI stock version mismatch";
++    return probe.fixture && !runAvc(probe) ? "HFI H.264 session" : nullptr;
+ }
+ 
+ enum class Stop { restored, powerUnverified, quarantined };
+@@ -218,35 +445,46 @@ Stop stop(Probe &probe)
+     return probe.power.disable() ? Stop::restored : Stop::powerUnverified;
+ }
+ 
+-void worker(void *, wait_result_t)
++void worker(void *mode, wait_result_t)
+ {
+-    auto *probe = static_cast<Probe *>(IOMallocZeroData(sizeof(Probe)));
+-    if (!probe) {
++    auto *storage = IOMallocData(sizeof(Probe));
++    if (!storage) {
+         log("allocation failed");
+         return;
+     }
++    auto *probe = new (storage) Probe{};
++    const bool decode = mode != nullptr;
++    probe->irqLimit = decode ? kDecodeIrqBudget : kIrqBudget;
+     if (!checkReservation()) {
+         log("refused before hardware access: carveout ownership");
+         IOFreeData(probe, sizeof(Probe));
+         return;
+     }
++    if (decode && !readFixture(*probe)) {
++        log("refused before hardware access: AVC fixture");
++        releaseFixture(*probe);
++        IOFreeData(probe, sizeof(Probe));
++        return;
++    }
+     if (!probe->firmware.readAndVerify() || !probe->metadata.allocate(kMetadataBytes, 32) ||
+         !probe->firmware.copyMetadata(probe->metadata.bytes, kMetadataBytes)) {
+         log("refused before hardware access: stock firmware or PAS metadata");
+         probe->metadata.release();
+         probe->firmware.release();
++        releaseFixture(*probe);
+         IOFreeData(probe, sizeof(Probe));
+         return;
+     }
+     clean(probe->metadata.bytes, kMetadataBytes);
+     const char *error = "APPS SMMU";
+-    const bool routed = probe->dma.install();
++    const bool routed = probe->dma.install(decode);
+     t970_rpmh_lock();
+     if (routed) error = runProbe(*probe);
+     if (error) log("failed stage=%s", error);
+     const Stop teardown = stop(*probe);
+     t970_rpmh_unlock();
+     probe->firmware.release();
++    releaseFixture(*probe);
+     if (teardown == Stop::quarantined) {
+         log("quarantined: teardown ownership or hardware quiescence unverified");
+         return;
+@@ -255,7 +493,9 @@ void worker(void *, wait_result_t)
+     probe->metadata.release();
+     probe->power.release();
+     if (teardown == Stop::powerUnverified) log("teardown incomplete: power restoration unverified");
+-    else log(error ? "probe ended with rollback" : "Stage A SYS_INIT and version passed, resources restored");
++    else if (error) log("probe ended with rollback");
++    else log(decode ? "V2AVC three sessions passed, resources restored" :
++                     "Stage A SYS_INIT and version passed, resources restored");
+     IOFreeData(probe, sizeof(Probe));
+ }
+ 
+@@ -266,11 +506,12 @@ extern "C" void elish_venus_probe_start()
+ {
+     char value[3] = {};
+     if (!PE_parse_boot_arg_str("elish-venus-probe", value, sizeof(value)) ||
+-        value[0] != '1' || value[1]) return;
++        (value[0] != '1' && value[0] != '2') || value[1]) return;
+     static uint32_t scheduled;
++    static uint8_t decodeMode;
+     if (__atomic_exchange_n(&scheduled, 1, __ATOMIC_ACQ_REL)) return;
+     thread_t thread = nullptr;
+-    if (kernel_thread_start(elish::venus::worker, nullptr, &thread) == KERN_SUCCESS) {
++    if (kernel_thread_start(elish::venus::worker, value[0] == '2' ? &decodeMode : nullptr, &thread) == KERN_SUCCESS) {
+         thread_deallocate(thread);
+     } else {
+         elish::venus::log("worker creation failed");
+diff --git a/drivers/ElishVenus/ElishVenusProto.cpp b/drivers/ElishVenus/ElishVenusProto.cpp
+index ef0e89d7a363b4752a12dcf3d1d69ec40d7a5c3f..6de2033d2206351a8863449d7c76e3241a9c000e 100644
+--- a/drivers/ElishVenus/ElishVenusProto.cpp
++++ b/drivers/ElishVenus/ElishVenusProto.cpp
+@@ -94,7 +94,13 @@ Result Hfi::send(Reply reply)
+     constexpr uint32_t init[] = {12, 0x10001, 1};
+     constexpr uint32_t version[] = {16, 0x10006, 1, kImageVersionProperty};
+     const uint32_t *words = reply == Reply::init ? init : version;
+-    const uint32_t count = words[0] / 4;
++    return sendPacket(words, words[0] / 4);
++}
++
++Result Hfi::sendPacket(const uint32_t *words, uint32_t count)
++{
++    if (!words || count < 2 || count > kPacketWords || words[0] != count * 4)
++        return Result::badPacket;
+     auto &queue = table->queues[0];
+     table->queues[1].rxRequest = 1;
+     barrier();
+@@ -113,7 +119,7 @@ Result Hfi::send(Reply reply)
+     return Result::ok;
+ }
+ 
+-Result Hfi::receive(Packet &packet, Reply reply)
++Result Hfi::receivePacket(Packet &packet)
+ {
+     auto &queue = table->queues[1];
+     const uint32_t read = queue.read;
+@@ -136,6 +142,14 @@ Result Hfi::receive(Packet &packet, Reply reply)
+     queue.read = (read + packet.count) % kRingWords;
+     barrier();
+     if (queue.txRequest) ringDoorbell(registers);
++    return Result::ok;
++}
++
++Result Hfi::receive(Packet &packet, Reply reply)
++{
++    const auto result = receivePacket(packet);
++    if (result != Result::ok) return result;
++    const auto *words = packet.words;
+     if (words[1] == kSystemIdle) return Result::empty;
+     if (words[1] == kEvent && packet.count >= 6 && words[3] == kSystemError) {
+         firmwareError = words[4];
+diff --git a/drivers/ElishVenus/ElishVenusProto.h b/drivers/ElishVenus/ElishVenusProto.h
+index d1ecce6943c4a6bb25076763bdaac35ee79b049d..1330a77923d31d6402f4ecaa11103313e64e3c11 100644
+--- a/drivers/ElishVenus/ElishVenusProto.h
++++ b/drivers/ElishVenus/ElishVenusProto.h
+@@ -53,7 +53,9 @@ struct Hfi {
+     void initializeQueues();
+     Result start();
+     Result send(Reply reply);
++    Result sendPacket(const uint32_t *, uint32_t count);
+     Result receive(Packet &packet, Reply reply);
++    Result receivePacket(Packet &packet);
+     uint32_t sfrSize() const;
+ };
+ 
+diff --git a/drivers/ElishVenus/ElishVenusSession.cpp b/drivers/ElishVenus/ElishVenusSession.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..35f130426f186b0ee35e987cf56875d79930b431
+--- /dev/null
++++ b/drivers/ElishVenus/ElishVenusSession.cpp
+@@ -0,0 +1,613 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#include "ElishVenusSession.h"
++
++namespace elish::venus {
++namespace {
++
++// Elish HFI 6xx wire values (MiCode elish-r-oss, vidc_hfi{,_helper}.h).
++enum : uint32_t {
++    kInit = 0x10007, kEnd = 0x10008, kSetProperty = 0x11001, kSetBuffers = 0x11002,
++    kAbort = 0x210001, kLoad = 0x211001, kStart = 0x211002, kStop = 0x211003,
++    kEmpty = 0x211004, kFill = 0x211005, kFlush = 0x211008, kGetProperty = 0x211009,
++    kReleaseBuffers = 0x21100b, kRelease = 0x21100c, kContinue = 0x21100d,
++    kInitDone = 0x20006, kEndDone = 0x20007, kIdle = 0x20008, kEvent = 0x21001,
++    kAbortDone = 0x220004, kLoadDone = 0x221001, kStartDone = 0x221002,
++    kStopDone = 0x221003, kFlushDone = 0x221006, kEmptyDone = 0x221007,
++    kFillDone = 0x221008, kPropertyInfo = 0x221009, kReleaseDone = 0x22100a, kUnbindDone = 0x22100c,
++    kFrameSize = 0x1001, kFormat = 0x1003, kProfileLevel = 0x1005,
++    kNalFormat = 0x100b, kWorkMode = 0x1015, kWorkRoute = 0x1017,
++    kCountActual = 0x201001, kPlaneConstraints = 0x201002, kSizeMinimum = 0x20100c,
++    kRequirements = 0x202001, kCores = 0x202002, kMultiStream = 0x1003001,
++    kBitDepth = 0x1003007, kPicStruct = 0x1003009, kColour = 0x100300a,
++    kDpbCounts = 0x120300e, kEntropy = 0x1204004, kCrop = 0x0700000e,
++    kInput = 1, kDpb = 2, kOutput2 = 3, kPersist = 4, kPersist1 = 5,
++    kBin = 6, kComv = 7, kLine = 8, kRecon = 9,
++    kDpbExtra = 10, kOutputExtra = 11, kInputExtra = 12,
++    kSystemError = 1, kSessionError = 2, kSequenceChanged = 0x1000003,
++    kReleaseReference = 0x1000006, kFlushAll = 0x1000004,
++    kEos = 1, kEndOfFrame = 0x10, kReadOnly = 0x200, kOutputPending = 0x1001001,
++};
++constexpr uint32_t kGuardBytes = 64;
++constexpr uint8_t kGuardValue = 0xa5;
++constexpr uint64_t kControlUs = 1000000, kDecodeUs = 3000000;
++
++uint32_t alignUp(uint32_t value, uint32_t alignment)
++{
++    return (value + alignment - 1) & ~(alignment - 1);
++}
++
++uint32_t maximum(uint32_t a, uint32_t b)
++{
++    return a > b ? a : b;
++}
++
++bool filling(AvcState state)
++{
++    return state == AvcState::running || state == AvcState::draining;
++}
++
++uint32_t ubwcBytes(AvcGeometry geometry, uint32_t stride)
++{
++    const auto width = geometry.codedWidth;
++    const auto height = geometry.codedHeight;
++    const auto metaStride = alignUp((width + 31) / 32, 64);
++    const auto yMetadata = alignUp(metaStride * alignUp((height + 7) / 8, 16), 4096);
++    const auto uvMetadata = alignUp(metaStride * alignUp((height / 2 + 7) / 8, 16), 4096);
++    const auto pixels = stride * (alignUp(height, 32) + alignUp(height / 2, 32));
++    return alignUp(yMetadata + uvMetadata + pixels + maximum(16384, stride * 48), 4096);
++}
++
++} // namespace
++
++bool nv12Layout(AvcGeometry geometry, Nv12Layout &layout)
++{
++    if (!geometry.width || !geometry.height || ((geometry.width | geometry.height) & 1) ||
++        geometry.width > geometry.codedWidth || geometry.height > geometry.codedHeight ||
++        geometry.codedWidth > 1920 || geometry.codedHeight > 1088 ||
++        ((geometry.codedWidth | geometry.codedHeight) & 15)) return false;
++    const uint32_t stride = alignUp(geometry.codedWidth, 128);
++    const uint32_t yRows = alignUp(geometry.codedHeight, 32);
++    const uint32_t uvRows = alignUp(geometry.codedHeight / 2, 16);
++    const uint32_t uvOffset = stride * yRows;
++    layout = {stride, yRows, uvRows, uvOffset, uvOffset + stride * uvRows,
++              geometry.width * geometry.height * 3 / 2};
++    return true;
++}
++
++bool unpackNv12(AvcGeometry geometry, const uint8_t *source, size_t sourceBytes,
++                uint8_t *planar, size_t planarBytes)
++{
++    Nv12Layout layout;
++    if (!source || !planar || !nv12Layout(geometry, layout) ||
++        sourceBytes < layout.uvOffset + (geometry.height / 2 - 1) * layout.stride + geometry.width ||
++        planarBytes < layout.planarBytes) return false;
++    const auto width = geometry.width;
++    const auto height = geometry.height;
++    for (uint32_t row = 0; row < height; ++row)
++        __builtin_memcpy(planar + row * width, source + row * layout.stride, width);
++    auto *u = planar + width * height;
++    auto *v = u + width * height / 4;
++    for (uint32_t row = 0; row < height / 2; ++row) {
++        const auto *uv = source + layout.uvOffset + row * layout.stride;
++        for (uint32_t column = 0; column < width / 2; ++column) {
++            *u++ = uv[2 * column];
++            *v++ = uv[2 * column + 1];
++        }
++    }
++    return true;
++}
++
++Result ElishVenusSession::send(const uint32_t *packet, uint32_t n)
++{
++    return io_.send(io_.context, packet, n);
++}
++
++Result ElishVenusSession::command(uint32_t type)
++{
++    const uint32_t packet[] = {12, type, token_};
++    return send(packet, 3);
++}
++
++Result ElishVenusSession::property(uint32_t id, const uint32_t *body, uint32_t n)
++{
++    uint32_t packet[15] = {(5 + n) * 4, kSetProperty, token_, 1, id};
++    __builtin_memcpy(packet + 5, body, n * sizeof(uint32_t));
++    return send(packet, 5 + n);
++}
++
++Result ElishVenusSession::transition(AvcState state, uint32_t type, uint64_t nowUs)
++{
++    const auto result = command(type);
++    if (result != Result::ok) return cancel(result, nowUs);
++    state_ = state;
++    phaseStart_ = nowUs;
++    return Result::ok;
++}
++
++Result ElishVenusSession::open(AvcArena arena, AvcIo io, AvcGeometry geometry, uint64_t nowUs)
++{
++    if (state_ != AvcState::closed) return Result::busy;
++    Nv12Layout layout;
++    if (!io.send || !io.frame || !arena.bytes || !arena.size || arena.size > kAvcArenaBytes ||
++        (arena.iova & 4095) || arena.iova < kAvcArenaIova ||
++        arena.iova > 0xe0000000 - arena.size || token_ == UINT32_MAX ||
++        !nv12Layout(geometry, layout)) return Result::badPacket;
++    arena_ = arena;
++    io_ = io;
++    geometry_ = geometry;
++    layout_ = layout;
++    stats_ = {};
++    cursor_ = slotCount_ = nextTag_ = firmwareError_ = lastMessage_ = pendingInput_ = 0;
++    closing_ = false;
++    failure_ = Result::ok;
++    ++token_;
++    const uint32_t packet[] = {20, kInit, token_, 2, 2}; // H.264 decoder.
++    const auto result = send(packet, 5);
++    if (result != Result::ok) return result;
++    state_ = AvcState::initializing;
++    phaseStart_ = nowUs;
++    return Result::ok;
++}
++
++bool ElishVenusSession::allocate(Span &span, uint32_t size, uint32_t alignment)
++{
++    if (!size) return true;
++    if (alignment && (alignment & (alignment - 1))) return false;
++    alignment = maximum(alignment, 4096);
++    if (alignment > 1024 * 1024) return false;
++    const uint32_t offset = alignUp(arena_.iova + cursor_ + kGuardBytes, alignment) - arena_.iova;
++    if (offset > arena_.size || arena_.size - offset < kGuardBytes ||
++        size > arena_.size - offset - kGuardBytes) return false;
++    span = {offset, size};
++    __builtin_memset(arena_.bytes + offset - kGuardBytes, kGuardValue, kGuardBytes);
++    __builtin_memset(arena_.bytes + offset, 0, size);
++    __builtin_memset(arena_.bytes + offset + size, kGuardValue, kGuardBytes);
++    cursor_ = offset + size + kGuardBytes;
++    return true;
++}
++
++bool ElishVenusSession::guard(const Span &span) const
++{
++    if (!span.size) return true;
++    const auto *data = arena_.bytes + span.offset;
++    const auto *before = data - kGuardBytes;
++    for (uint32_t i = 0; i < kGuardBytes; ++i)
++        if (before[i] != kGuardValue || data[span.size + i] != kGuardValue)
++            return false;
++    return true;
++}
++
++bool ElishVenusSession::guards() const
++{
++    for (unsigned i = 0; i < slotCount_; ++i)
++        if (!guard(slots_[i].data) || !guard(slots_[i].extra)) return false;
++    return true;
++}
++
++bool ElishVenusSession::configure()
++{
++    const uint32_t properties[][12] = {
++        {kFrameSize, 3, kInput, geometry_.codedWidth, geometry_.codedHeight},
++        {kNalFormat, 1, 1},
++        {kWorkMode, 1, 2},
++        {kWorkRoute, 1, 1},
++        {kCores, 1, 1},
++        {kFormat, 2, kDpb, 0x8002},
++        {kFormat, 2, kOutput2, 2},
++        {kMultiStream, 2, kOutput2, 1},
++        {kMultiStream, 2, kDpb, 0},
++        {kFrameSize, 3, kOutput2, geometry_.codedWidth, geometry_.codedHeight},
++        {kPlaneConstraints, 10, kOutput2, 2, 128, 8192, 32, 256, 128, 8192, 16, 256},
++    };
++    for (const auto &prop : properties)
++        if (property(prop[0], prop + 2, prop[1]) != Result::ok) return false;
++    const uint32_t query[] = {20, kGetProperty, token_, 1, kRequirements};
++    return send(query, 5) == Result::ok;
++}
++
++bool ElishVenusSession::provision(const Packet &packet)
++{
++    const auto *p = packet.words;
++    if (packet.count < 13 || (packet.count - 5) % 8 || p[3] != 1 || p[4] != kRequirements)
++        return false;
++    struct Requirement { uint32_t size, minimum, count, alignment; };
++    Requirement req[kInputExtra + 1]{};
++    uint32_t seen = 0;
++    for (uint32_t i = 5; i < packet.count; i += 8) {
++        const auto type = p[i];
++        if (!type || type > kInputExtra || (seen & (1u << type))) return false;
++        seen |= 1u << type;
++        const uint32_t minimum = maximum(p[i + 3], p[i + 4]);
++        req[type] = {p[i + 1], minimum, maximum(minimum, p[i + 5]), p[i + 7]};
++    }
++    if (!req[kInput].size || !req[kDpb].size || !req[kOutput2].size) return false;
++    req[kDpb].size = maximum(req[kDpb].size, ubwcBytes(geometry_, layout_.stride));
++    req[kOutput2].size = maximum(req[kOutput2].size, alignUp(layout_.bytes + 12288, 4096));
++    req[kInput].count = maximum(req[kInput].count, 2);
++    req[kOutput2].count = maximum(req[kOutput2].count, 2);
++    for (uint32_t type = kInput; type <= kRecon; ++type) {
++        const auto &r = req[type];
++        first_[type] = slotCount_;
++        counts_[type] = 0;
++        if (!r.size) continue;
++        if (!r.count || r.count > kSlots - slotCount_) return false;
++        uint32_t extra = 0;
++        if (type == kInput) extra = kInputExtra;
++        if (type == kDpb) extra = kDpbExtra;
++        if (type == kOutput2) extra = kOutputExtra;
++        for (uint32_t index = 0; index < r.count; ++index) {
++            auto &slot = slots_[slotCount_++];
++            slot = {};
++            if (!allocate(slot.data, r.size, r.alignment) ||
++                !allocate(slot.extra, req[extra].size, req[extra].alignment)) return false;
++        }
++        counts_[type] = r.count;
++    }
++    for (uint32_t type = kInput; type <= kOutput2; ++type) {
++        const auto &r = req[type];
++        const uint32_t count[] = {type, r.count, r.minimum};
++        const uint32_t size[] = {type, r.size};
++        if (property(kCountActual, count, 3) != Result::ok ||
++            property(kSizeMinimum, size, 2) != Result::ok) return false;
++    }
++    // HFI 6xx takes dynamic frame buffers through ETB/FTB. SET_BUFFERS registers workspace.
++    for (uint32_t type = kPersist; type <= kRecon; ++type) {
++        for (unsigned i = first_[type]; i < first_[type] + counts_[type]; ++i) {
++            const auto &data = slots_[i].data;
++            const uint32_t set[] = {36, kSetBuffers, token_, type, data.size, 0, data.size, 1, address(data)};
++            if (send(set, 9) != Result::ok) return false;
++        }
++    }
++    return true;
++}
++
++Result ElishVenusSession::queue(Slot &slot, uint32_t stream)
++{
++    const uint32_t packet[] = {44, kFill, token_, stream, 0, slot.data.size, 0, 0,
++                               address(slot.data), address(slot.extra), slot.extra.size};
++    const auto result = send(packet, 11);
++    if (result == Result::ok) {
++        slot.owner = Owner::firmware;
++        ++stats_.queued[stream];
++    }
++    return result;
++}
++
++Result ElishVenusSession::empty(const uint8_t *bytes, uint32_t size, uint64_t ptsUs, uint64_t nowUs, bool eos)
++{
++    for (unsigned i = first_[kInput]; i < first_[kInput] + counts_[kInput]; ++i) {
++        auto &slot = slots_[i];
++        if (size > slot.data.size || nextTag_ == UINT32_MAX) return Result::badPacket;
++        if (slot.owner != Owner::host) continue;
++        if (!guard(slot.data) || !guard(slot.extra)) return cancel(Result::badPacket, nowUs);
++        if (size) __builtin_memcpy(arena_.bytes + slot.data.offset, bytes, size);
++        const uint32_t tag = nextTag_ + 1;
++        const uint32_t packet[] = {60, kEmpty, token_, uint32_t(ptsUs >> 32), uint32_t(ptsUs),
++                                   eos ? kEos : kEndOfFrame, 0, 0, 0, slot.data.size, size, tag,
++                                   address(slot.data), address(slot.extra), 0};
++        const auto result = send(packet, 15);
++        if (result == Result::busy) return result;
++        if (result != Result::ok) return cancel(result, nowUs);
++        slot.tag = nextTag_ = tag;
++        slot.submitted = size;
++        slot.sent = nowUs;
++        slot.owner = Owner::firmware;
++        ++pendingInput_;
++        ++stats_.submitted;
++        return Result::ok;
++    }
++    return Result::busy;
++}
++
++Result ElishVenusSession::submit(const uint8_t *bytes, uint32_t size, uint64_t ptsUs, uint64_t nowUs)
++{
++    if (state_ != AvcState::running) return Result::busy;
++    if (!bytes || !size) return Result::badPacket;
++    return empty(bytes, size, ptsUs, nowUs, false);
++}
++
++Result ElishVenusSession::drain(uint64_t nowUs)
++{
++    if (state_ != AvcState::running) return Result::busy;
++    const auto result = empty(nullptr, 0, 0, nowUs, true);
++    if (result == Result::ok) {
++        state_ = AvcState::draining;
++        phaseStart_ = nowUs;
++    }
++    return result;
++}
++
++Result ElishVenusSession::flush(uint64_t nowUs)
++{
++    if (!filling(state_) && state_ != AvcState::drained) return Result::busy;
++    const uint32_t packet[] = {16, kFlush, token_, kFlushAll};
++    const auto result = send(packet, 4);
++    if (result != Result::ok) return cancel(result, nowUs);
++    state_ = AvcState::flushing;
++    phaseStart_ = nowUs;
++    return Result::ok;
++}
++
++Result ElishVenusSession::close(uint64_t nowUs)
++{
++    if (state_ == AvcState::closed) return Result::ok;
++    if (state_ == AvcState::flushed) return transition(AvcState::stopping, kStop, nowUs);
++    if (state_ == AvcState::flushing) {
++        closing_ = true;
++        return Result::ok;
++    }
++    const auto result = flush(nowUs);
++    if (result == Result::ok) closing_ = true;
++    return result;
++}
++
++Result ElishVenusSession::cancel(Result reason, uint64_t nowUs)
++{
++    if (failure_ == Result::ok) failure_ = reason;
++    if (state_ != AvcState::closed && state_ != AvcState::aborting &&
++        state_ != AvcState::quarantined) {
++        if (command(kAbort) != Result::ok) quarantine(reason);
++        else {
++            state_ = AvcState::aborting;
++            phaseStart_ = nowUs;
++        }
++    }
++    return reason;
++}
++
++void ElishVenusSession::quarantine(Result reason)
++{
++    if (failure_ == Result::ok) failure_ = reason;
++    state_ = AvcState::quarantined;
++}
++
++Result ElishVenusSession::tick(uint64_t nowUs)
++{
++    switch (state_) {
++    case AvcState::closed:
++    case AvcState::drained:
++    case AvcState::flushed:
++    case AvcState::quarantined:
++        return Result::ok;
++    case AvcState::running:
++        for (unsigned i = first_[kInput]; i < first_[kInput] + counts_[kInput]; ++i)
++            if (slots_[i].owner == Owner::firmware && nowUs - slots_[i].sent >= kDecodeUs)
++                return cancel(Result::timeout, nowUs);
++        return Result::ok;
++    case AvcState::aborting:
++        if (nowUs - phaseStart_ < kControlUs) return Result::ok;
++        quarantine(Result::timeout);
++        return Result::timeout;
++    default:
++        if (nowUs - phaseStart_ < (state_ == AvcState::draining ? kDecodeUs : kControlUs))
++            return Result::ok;
++        return cancel(Result::timeout, nowUs);
++    }
++}
++
++Result ElishVenusSession::settle()
++{
++    const bool intact = guards();
++    state_ = AvcState::closed; // END_DONE or ABORT_DONE has returned DMA ownership.
++    pendingInput_ = 0;
++    if (!intact && failure_ == Result::ok) failure_ = Result::badPacket;
++    return failure_;
++}
++
++Result ElishVenusSession::unbind(uint64_t nowUs)
++{
++    while (unbindType_ <= kRecon && unbindSlot_ == first_[unbindType_] + counts_[unbindType_])
++        ++unbindType_;
++    if (unbindType_ > kRecon) return transition(AvcState::ending, kEnd, nowUs);
++    const auto &span = slots_[unbindSlot_].data;
++    const uint32_t packet[] = {36, kReleaseBuffers, token_, unbindType_, span.size, 0, 1, 1, address(span)};
++    const auto result = send(packet, 9);
++    if (result != Result::ok) return cancel(result, nowUs);
++    state_ = AvcState::unbinding;
++    phaseStart_ = nowUs;
++    return Result::ok;
++}
++
++Result ElishVenusSession::event(const Packet &packet, uint64_t nowUs)
++{
++    const auto *p = packet.words;
++    if (packet.count < 6) return cancel(Result::badPacket, nowUs);
++    if (p[3] == kSessionError) {
++        firmwareError_ = p[4];
++        return cancel(Result::firmwareError, nowUs);
++    }
++    if (p[3] == kReleaseReference) {
++        if (packet.count < 9) return cancel(Result::badPacket, nowUs);
++        for (unsigned i = first_[kDpb]; i < first_[kOutput2] + counts_[kOutput2]; ++i) {
++            auto &slot = slots_[i];
++            if (address(slot.data) != p[6]) continue;
++            if (slot.owner != Owner::reference || address(slot.extra) != p[7] ||
++                !guard(slot.data) || !guard(slot.extra)) break;
++            slot.owner = Owner::host;
++            ++stats_.releases;
++            if (filling(state_) && !stats_.eos) {
++                const auto result = queue(slot, i >= first_[kOutput2]);
++                if (result != Result::ok) return cancel(result, nowUs);
++            }
++            return Result::ok;
++        }
++        return cancel(Result::badPacket, nowUs);
++    }
++    if (p[3] != kSequenceChanged) return Result::ok;
++    if (!filling(state_) || p[4] != 0x1000001) return cancel(Result::badPacket, nowUs);
++    uint32_t cursor = 6;
++    if (!p[5]) return cancel(Result::badPacket, nowUs);
++    for (uint32_t n = 0; n < p[5]; ++n) {
++        if (cursor >= packet.count) return cancel(Result::badPacket, nowUs);
++        const uint32_t propertyId = p[cursor++];
++        const auto *data = p + cursor;
++        uint32_t words;
++        switch (propertyId) {
++        case kFrameSize: words = 3; break;
++        case kProfileLevel: words = 2; break;
++        case kBitDepth: case kPicStruct: case kColour: case kEntropy: words = 1; break;
++        case kDpbCounts: words = 5; break;
++        case kCrop: words = 7; break;
++        case kRequirements: words = 8; break;
++        default: return cancel(Result::badPacket, nowUs);
++        }
++        if (words > packet.count - cursor) return cancel(Result::badPacket, nowUs);
++        if ((propertyId == kFrameSize &&
++             (data[1] != geometry_.codedWidth ||
++              (data[2] != geometry_.codedHeight && data[2] != geometry_.height))) ||
++            (propertyId == kCrop &&
++             (data[3] || data[4] || data[5] != geometry_.width || data[6] != geometry_.height)) ||
++            (propertyId == kBitDepth && data[0]) ||
++            (propertyId == kPicStruct && data[0] != 1) ||
++            (propertyId == kDpbCounts && (data[3] || data[4] > counts_[kDpb])))
++            return cancel(Result::badPacket, nowUs);
++        cursor += words;
++    }
++    if (cursor != packet.count) return cancel(Result::badPacket, nowUs);
++    ++stats_.sequenceChanges;
++    const auto result = command(kContinue);
++    return result == Result::ok ? result : cancel(result, nowUs);
++}
++
++Result ElishVenusSession::emptyDone(const Packet &packet, uint64_t nowUs)
++{
++    const auto *p = packet.words;
++    if (packet.count < 10 || (p[3] && p[3] != kOutputPending)) {
++        if (packet.count >= 4) firmwareError_ = p[3];
++        return cancel(packet.count < 10 ? Result::badPacket : Result::firmwareError, nowUs);
++    }
++    for (unsigned i = first_[kInput]; i < first_[kInput] + counts_[kInput]; ++i) {
++        auto &slot = slots_[i];
++        if (slot.tag != p[6] || address(slot.data) != p[7]) continue;
++        if (slot.owner != Owner::firmware || p[4] > slot.submitted || p[5] > slot.submitted - p[4] ||
++            (p[8] && address(slot.extra) != p[8]) || !guard(slot.data) || !guard(slot.extra)) break;
++        slot.owner = Owner::host;
++        ++stats_.emptied;
++        --pendingInput_;
++        if (state_ == AvcState::draining && stats_.eos && !pendingInput_) state_ = AvcState::drained;
++        return Result::ok;
++    }
++    return cancel(Result::badPacket, nowUs);
++}
++
++Result ElishVenusSession::fillDone(const Packet &packet, uint64_t nowUs)
++{
++    const auto *p = packet.words;
++    if (packet.count < 25 || p[3] > 1) return cancel(Result::badPacket, nowUs);
++    if (p[5]) {
++        firmwareError_ = p[5];
++        return cancel(Result::firmwareError, nowUs);
++    }
++    const uint32_t type = p[3] ? kOutput2 : kDpb;
++    for (unsigned i = first_[type]; i < first_[type] + counts_[type]; ++i) {
++        auto &slot = slots_[i];
++        if (address(slot.data) != p[23]) continue;
++        if (slot.owner != Owner::firmware || p[12] > slot.data.size || p[14] > p[12] ||
++            p[13] > p[12] - p[14] || (p[24] && address(slot.extra) != p[24]) ||
++            !guard(slot.data) || !guard(slot.extra)) break;
++        slot.owner = p[8] & kReadOnly ? Owner::reference : Owner::host;
++        ++stats_.filled[p[3]];
++        if (p[3] && filling(state_)) {
++            if (p[8] & (0x8 | 0x20000000 | 0x40000000)) break; // Corrupt, dropped or TEI.
++            if (p[13]) {
++                const uint32_t activeBytes = layout_.uvOffset +
++                    (geometry_.height / 2 - 1) * layout_.stride + geometry_.width;
++                if (p[14] || p[13] < activeBytes || p[17] || p[18] || (p[8] & 0x100) ||
++                    (p[15] && p[15] != geometry_.codedWidth) ||
++                    (p[16] && p[16] != geometry_.codedHeight && p[16] != geometry_.height))
++                    break;
++                const AvcFrame frame{geometry_, arena_.bytes + slot.data.offset, p[13],
++                                     (uint64_t(p[6]) << 32) | p[7]};
++                if (!io_.frame(io_.context, frame)) break;
++                ++stats_.frames;
++            }
++            if (p[8] & kEos) {
++                if (state_ != AvcState::draining || stats_.eos) break;
++                ++stats_.eos;
++                if (!pendingInput_) state_ = AvcState::drained;
++            }
++        }
++        if (slot.owner == Owner::host && filling(state_) && !stats_.eos) {
++            const auto result = queue(slot, p[3]);
++            if (result != Result::ok) return cancel(result, nowUs);
++        }
++        return Result::ok;
++    }
++    return cancel(Result::badPacket, nowUs);
++}
++
++Result ElishVenusSession::consume(const Packet &packet, uint64_t nowUs)
++{
++    const auto *p = packet.words;
++    if (packet.count < 2 || packet.count > kPacketWords || p[0] != packet.count * 4)
++        return cancel(Result::badPacket, nowUs);
++    if (p[1] == kIdle) return Result::ok;
++    if (p[1] == kEvent && packet.count >= 6 && p[3] == kSystemError) {
++        firmwareError_ = p[4];
++        quarantine(Result::firmwareError);
++        return Result::firmwareError;
++    }
++    if (packet.count < 3) return cancel(Result::badPacket, nowUs);
++    if (p[2] != token_ || state_ == AvcState::closed || state_ == AvcState::quarantined)
++        return Result::ok;
++    lastMessage_ = p[1];
++    if (state_ == AvcState::aborting) {
++        if (p[1] != kAbortDone) return Result::ok;
++        if (packet.count >= 4 && !p[3]) return settle();
++        quarantine(Result::firmwareError);
++        return failure_;
++    }
++    if (p[1] == kEvent) return event(packet, nowUs);
++    if (p[1] == kEmptyDone && (filling(state_) || state_ == AvcState::flushing))
++        return emptyDone(packet, nowUs);
++    if (p[1] == kFillDone && (filling(state_) || state_ == AvcState::drained ||
++                             state_ == AvcState::flushing || state_ == AvcState::stopping))
++        return fillDone(packet, nowUs);
++    if (p[1] != kPropertyInfo) {
++        if (packet.count < 4) return cancel(Result::badPacket, nowUs);
++        if (p[3]) {
++            firmwareError_ = p[3];
++            return cancel(Result::firmwareError, nowUs);
++        }
++    }
++    if (state_ == AvcState::initializing && p[1] == kInitDone && packet.count >= 5) {
++        if (!configure()) return cancel(Result::badPacket, nowUs);
++        state_ = AvcState::requirements;
++        phaseStart_ = nowUs;
++        return Result::ok;
++    }
++    if (state_ == AvcState::requirements && p[1] == kPropertyInfo) {
++        if (!provision(packet)) return cancel(Result::badPacket, nowUs);
++        return transition(AvcState::loading, kLoad, nowUs);
++    }
++    if (state_ == AvcState::loading && p[1] == kLoadDone)
++        return transition(AvcState::starting, kStart, nowUs);
++    if (state_ == AvcState::starting && p[1] == kStartDone) {
++        state_ = AvcState::running;
++        for (unsigned i = first_[kDpb]; i < first_[kOutput2] + counts_[kOutput2]; ++i) {
++            const auto result = queue(slots_[i], i >= first_[kOutput2]);
++            if (result != Result::ok) return cancel(result, nowUs);
++        }
++        return Result::ok;
++    }
++    if (state_ == AvcState::flushing && p[1] == kFlushDone && packet.count == 5 && p[4] == kFlushAll) {
++        state_ = AvcState::flushed;
++        return closing_ ? close(nowUs) : Result::ok;
++    }
++    if (state_ == AvcState::stopping && p[1] == kStopDone)
++        return transition(AvcState::releasing, kRelease, nowUs);
++    if (state_ == AvcState::releasing && p[1] == kReleaseDone) {
++        unbindType_ = kPersist;
++        unbindSlot_ = first_[kPersist];
++        return unbind(nowUs);
++    }
++    if (state_ == AvcState::unbinding && p[1] == kUnbindDone && packet.count == 6 &&
++        p[4] == 1 && p[5] == address(slots_[unbindSlot_].data)) {
++        ++unbindSlot_;
++        return unbind(nowUs);
++    }
++    if (state_ == AvcState::ending && p[1] == kEndDone) return settle();
++    return cancel(Result::badPacket, nowUs);
++}
++
++} // namespace elish::venus
+diff --git a/drivers/ElishVenus/ElishVenusSession.h b/drivers/ElishVenus/ElishVenusSession.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..e98e1f29ab55747005ef2e1b31ec43ad5c1667a2
+--- /dev/null
++++ b/drivers/ElishVenus/ElishVenusSession.h
+@@ -0,0 +1,123 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#pragma once
++
++#include "ElishVenusProto.h"
++
++#include <stddef.h>
++
++namespace elish::venus {
++
++constexpr uint32_t kAvcArenaIova = 0x25c00000;
++constexpr uint32_t kAvcArenaBytes = 32 * 1024 * 1024;
++
++struct AvcGeometry {
++    uint32_t codedWidth, codedHeight;
++    uint32_t width, height;
++};
++
++struct Nv12Layout {
++    uint32_t stride, yRows, uvRows, uvOffset, bytes, planarBytes;
++};
++
++bool nv12Layout(AvcGeometry, Nv12Layout &);
++bool unpackNv12(AvcGeometry, const uint8_t *source, size_t sourceBytes,
++                uint8_t *planar, size_t planarBytes);
++
++struct AvcArena {
++    uint8_t *bytes;
++    uint32_t iova, size;
++};
++
++struct AvcFrame {
++    AvcGeometry geometry;
++    const uint8_t *nv12;
++    uint32_t bytes;
++    uint64_t ptsUs;
++};
++
++struct AvcIo {
++    void *context;
++    Result (*send)(void *, const uint32_t *, uint32_t);
++    // The frame is borrowed only for this synchronous callback.
++    bool (*frame)(void *, const AvcFrame &);
++};
++
++struct AvcStats {
++    uint32_t submitted, emptied, queued[2], filled[2], frames, eos, releases, sequenceChanges;
++};
++
++enum class AvcState {
++    closed, initializing, requirements, loading, starting, running,
++    draining, drained, flushing, flushed, stopping, releasing, unbinding, ending, aborting, quarantined
++};
++
++// All calls are serialized by the owner of the HFI command and message queues.
++class ElishVenusSession {
++public:
++    Result open(AvcArena, AvcIo, AvcGeometry, uint64_t nowUs);
++    Result submit(const uint8_t *, uint32_t bytes, uint64_t ptsUs, uint64_t nowUs);
++    Result drain(uint64_t nowUs);
++    Result flush(uint64_t nowUs);
++    Result close(uint64_t nowUs);
++    Result consume(const Packet &, uint64_t nowUs);
++    Result tick(uint64_t nowUs);
++    Result cancel(Result, uint64_t nowUs);
++    void quarantine(Result);
++
++    AvcState state() const { return state_; }
++    Result failure() const { return failure_; }
++    uint32_t firmwareError() const { return firmwareError_; }
++    uint32_t lastMessage() const { return lastMessage_; }
++    uint32_t token() const { return token_; }
++    uint32_t arenaUsed() const { return cursor_; }
++    const AvcStats &stats() const { return stats_; }
++
++private:
++    struct Span {
++        uint32_t offset, size;
++    };
++    enum class Owner : uint8_t { host, firmware, reference };
++    struct Slot {
++        Span data, extra;
++        uint64_t sent;
++        uint32_t tag, submitted;
++        Owner owner;
++    };
++
++    Result send(const uint32_t *, uint32_t);
++    Result command(uint32_t);
++    Result property(uint32_t, const uint32_t *, uint32_t);
++    Result transition(AvcState, uint32_t command, uint64_t nowUs);
++    bool provision(const Packet &);
++    bool configure();
++    bool allocate(Span &, uint32_t, uint32_t);
++    bool guard(const Span &) const;
++    bool guards() const;
++    uint32_t address(const Span &span) const { return span.size ? arena_.iova + span.offset : 0; }
++    Result queue(Slot &, uint32_t stream);
++    Result empty(const uint8_t *, uint32_t, uint64_t ptsUs, uint64_t nowUs, bool eos);
++    Result event(const Packet &, uint64_t nowUs);
++    Result emptyDone(const Packet &, uint64_t nowUs);
++    Result fillDone(const Packet &, uint64_t nowUs);
++    Result unbind(uint64_t nowUs);
++    Result settle();
++
++    static constexpr unsigned kSlots = 112;
++    Slot slots_[kSlots]{};
++    unsigned slotCount_{};
++    unsigned first_[10]{}, counts_[10]{};
++    AvcArena arena_{};
++    AvcIo io_{};
++    AvcGeometry geometry_{};
++    Nv12Layout layout_{};
++    AvcStats stats_{};
++    AvcState state_{AvcState::closed};
++    Result failure_{Result::ok};
++    uint32_t token_{}, cursor_{}, nextTag_{}, firmwareError_{}, lastMessage_{};
++    uint32_t pendingInput_{};
++    unsigned unbindSlot_{}, unbindType_{};
++    uint64_t phaseStart_{};
++    bool closing_{};
++};
++
++} // namespace elish::venus
+diff --git a/release-recipe.toml b/release-recipe.toml
+index 85194f4a2a128b1446b610e9a99983e924717fcf..4a4b1cc484c94ec61ed8249f6611f76481e2a85f 100644
+--- a/release-recipe.toml
++++ b/release-recipe.toml
+@@ -490,6 +490,10 @@ sha256 = "c2d679d4cfe0215ea186b746e49a600b548f96341d1f859c906870b89da9c273"
+ purpose = "Use MNT_RDONLY | MNT_UNION and probe lower and upper entries"
+ patterns = ['mov\s+w8, #0x21\b', '<_mount>', '<_vnode_lookup>']
+ 
++[venus.avc_fixture]
++bytes = 29480
++sha256 = "411adeab91fe87d6877971562d3fec2cb85377d49ac5858cc4dd2ad497ebfed0"
++
+ [venus.firmware]
+ "venus.mdt" = { bytes = 8220, sha256 = "2071cea28950b6b5621154fd43756b989b57ba38cffb3951f7dbd2c02413b130" }
+ "venus.b00" = { bytes = 692, sha256 = "7db9c355f1c3d68172223fd8005933cb251827540d795d7d5fd90aca30bbd2d3" }
+@@ -548,11 +552,11 @@ build-adreno = { path = "scripts/build-adreno650.py", sha256 = "48999bec2e41e479
+ build-wifi-probe = { path = "scripts/build-elish-wifi-probe.py", sha256 = "5e3c9b4eec21db7dedfcd2789e579b86536bf13e449c0d17a8389921319ebbaa" }
+ build-wifi = { path = "scripts/build-t970-wifi.py", sha256 = "fd48b83aef6e9d5b763a002507c5156a20ed7403968e3366c3dcbe79cfbe50ff" }
+ build-audio = { path = "scripts/build-elish-audio.py", sha256 = "0ed3b89be1e87b59be3891939cbf43b0e3c65bf5d6ed7edfee6d73ba446391d4" }
+-build-venus = { path = "scripts/build-elish-venus.py", sha256 = "66b4cda941ce3607ca9cdbd82943a348fc952354f0650f250bdbfb61802e8252" }
++build-venus = { path = "scripts/build-elish-venus.py", sha256 = "755831f5b8387e2dea729ef362ee5b3389cce8be9a6e4312224b16396a1c5bb8" }
+ build-bt = { path = "scripts/build-elish-bluetooth.py", sha256 = "a5e4ac869414672fe171e92a710cabe984d93b8c02899bd9b887b72f006855f7" }
+ build-hal = { path = "scripts/build-t970-audio-hal.py", sha256 = "485bfebb3852cdf437f28a45ca62870ddaf34f008986e751b68b43fbf312905c" }
+ audio-pack = { path = "scripts/t970-audio-pack.py", sha256 = "0e357ebf7acca9385cf2a0789a2cbfe9835c9f77a9e42b2ba73eca2e13019d3d" }
+-pack-daily-addon = { path = "scripts/pack-b2-daily-addon.py", sha256 = "cc320dbe9ed3471ce38ad4c8abd79eada3bcf461e05f41a56e5a9a43594c453d" }
++pack-daily-addon = { path = "scripts/pack-b2-daily-addon.py", sha256 = "21de9283214aeb54205c068ee0e3cc79e0b58bafee45c2220a8eb1c8405eefc7" }
+ build-loader = { path = "scripts/build-b2-daily-loader.py", sha256 = "01dce97121ceffcdb5a67bcd2d9060eda6119c083409992e854a0b4a957e3b01" }
+ pack-persist = { path = "scripts/pack-b2-persist.sh", sha256 = "f820395b61930be9ae26032be9e8e84fd6722788944008f0d64f3d17d05bd628" }
+ pack-image-verify = { path = "scripts/verify-b2-persist.py", sha256 = "4c29a4712e0c98f9a2427438c8396a385b58e8e68f9ce4d0208d355c4746a12d" }
+diff --git a/scripts/build-elish-venus.py b/scripts/build-elish-venus.py
+index af2204584d2d5b424804de865fb5e5399190ef0c..f455292fa58d00504e7f68a9594fcde8731ed118 100644
+--- a/scripts/build-elish-venus.py
++++ b/scripts/build-elish-venus.py
+@@ -28,7 +28,8 @@ def compile_source(source, output, directories, extra=()):
+ 
+ 
+ objects = []
+-for name in ("ElishVenusPlatform", "ElishVenusProto", "ElishVenusDma", "ElishVenusFirmware", "ElishVenusPower"):
++for name in ("ElishVenusPlatform", "ElishVenusProto", "ElishVenusDma", "ElishVenusFirmware",
++             "ElishVenusPower", "ElishVenusSession"):
+     output = OUT / f"{name}.o"
+     compile_source(SOURCE / f"{name}.cpp", output, (SOURCE, PACKAGE, SMMU))
+     objects.append(output)
+diff --git a/scripts/pack-b2-daily-addon.py b/scripts/pack-b2-daily-addon.py
+index 73f99de41d0965a4d157c5d2f031bdf1b4483038..0fb10cfb111bc21afc93a7e4d660cc7ad2f6c9e4 100644
+--- a/scripts/pack-b2-daily-addon.py
++++ b/scripts/pack-b2-daily-addon.py
+@@ -259,6 +259,16 @@ def venus_entries(directory):
+     return entries
+ 
+ 
++def venus_fixture_entry(path):
++    recipe = Path(__file__).resolve().parents[1] / 'release-recipe.toml'
++    spec = tomllib.loads(recipe.read_text())['venus']['avc_fixture']
++    with path.open('rb') as source:
++        data = source.read(spec['bytes'] + 1)
++    require(len(data) == spec['bytes'] and hashlib.sha256(data).hexdigest() == spec['sha256'],
++            'Unrecognized Venus AVC test fixture')
++    return {'firmware/venus/venus.avc-test': (0o444, data)}
++
++
+ def main():
+     parser = argparse.ArgumentParser(description=__doc__)
+     parser.add_argument('workspace', type=Path, help='parent directory containing the tested worktrees')
+@@ -270,7 +280,10 @@ def main():
+     parser.add_argument('--jetsam-policy', type=Path, required=True)
+     parser.add_argument('--metal', type=Path, required=True)
+     parser.add_argument('--venus-firmware', type=Path, help='directory with the stock split Venus firmware')
++    parser.add_argument('--venus-avc-fixture', type=Path, help='verified Venus mode-2 self-test data')
+     args = parser.parse_args()
++    if args.venus_avc_fixture and not args.venus_firmware:
++        parser.error('--venus-avc-fixture requires --venus-firmware')
+     core = args.workspace / 'UniXNU/scripts'
+     read_write = runpy.run_path(str(core / 'addon-add-dir.py'))
+     read, write = read_write['read'], read_write['write']
+@@ -354,6 +367,8 @@ def main():
+     addon.update(system_audio)
+     if args.venus_firmware:
+         venus = venus_entries(args.venus_firmware)
++        if args.venus_avc_fixture:
++            venus.update(venus_fixture_entry(args.venus_avc_fixture))
+         require(not (venus.keys() & addon.keys()), 'Duplicate Venus firmware addon paths')
+         addon.update(venus)
+     args.output.mkdir(parents=True, exist_ok=True)
+diff --git a/tests/build-elish-venus-avc-fixture.py b/tests/build-elish-venus-avc-fixture.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..2feeda8ca82fd54ecd18b534ab63f20b11ee29b7
+--- /dev/null
++++ b/tests/build-elish-venus-avc-fixture.py
+@@ -0,0 +1,47 @@
++import hashlib
++import json
++from pathlib import Path
++import struct
++import subprocess
++import sys
++
++
++def probe(file, *args):
++    return json.loads(subprocess.check_output(
++        ["ffprobe", "-v", "error", "-select_streams", "v:0", *args, "-of", "json", file]
++    ))
++
++
++def main():
++    source = Path(sys.argv[1])
++    target = Path(sys.argv[2])
++    annex_b = source / "avc.h264"
++    bitstream = annex_b.read_bytes()
++    reference = [
++        row.split(",") for row in (source / "avc.frames.sha256").read_text().splitlines()
++        if row and not row.startswith("#")
++    ]
++    assert "#tb 0: 1/30" in (source / "avc.frames.sha256").read_text().splitlines()
++    packets = probe(annex_b, "-show_packets", "-show_entries", "packet=pos,size")["packets"]
++    stream = probe(source / "avc.mp4", "-count_frames", "-show_entries",
++                   "stream=width,height,coded_width,coded_height,nb_read_frames,has_b_frames")["streams"][0]
++    assert (stream["width"], stream["height"], stream["coded_width"], stream["coded_height"]) == (320, 180, 320, 192)
++    assert stream["has_b_frames"] == 0 and int(stream["nb_read_frames"]) == len(reference) == len(packets) == 24
++    records = []
++    end = 0
++    for index, (packet, frame) in enumerate(zip(packets, reference, strict=True)):
++        offset, size = int(packet["pos"]), int(packet["size"])
++        pts = int(frame[2])
++        assert pts == index and int(frame[4]) == 86400
++        assert offset == end and size > 0 and offset + size <= len(bitstream)
++        records.append(struct.pack("<IIQ32s", offset, size, (pts * 1000000 + 15) // 30, bytes.fromhex(frame[5])))
++        end = offset + size
++    assert end == len(bitstream)
++    header = struct.pack("<8s6I", b"ELAVC002", 320, 192, 320, 180, len(records), len(bitstream))
++    data = header + b"".join(records) + bitstream
++    target.write_bytes(data)
++    print(f"{hashlib.sha256(data).hexdigest()}  {target.name} ({len(data)} bytes)")
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/tests/elish-venus-avc-session.cpp b/tests/elish-venus-avc-session.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..4a00880155dfe6c931369a8794532a6d2e8d7c52
+--- /dev/null
++++ b/tests/elish-venus-avc-session.cpp
+@@ -0,0 +1,364 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#include "ElishVenusSession.h"
++
++#include <algorithm>
++#include <array>
++#include <cassert>
++#include <cstdio>
++#include <cstring>
++#include <deque>
++#include <fstream>
++#include <initializer_list>
++#include <iterator>
++#include <span>
++#include <vector>
++
++using namespace elish::venus;
++
++namespace {
++
++constexpr AvcGeometry kGeometry{320, 192, 320, 180};
++constexpr uint32_t kPlanar = 86400, kPadded = 110592, kFrames = 24;
++using Words = std::vector<uint32_t>;
++
++std::vector<uint8_t> read(const char *path)
++{
++    std::ifstream input(path, std::ios::binary);
++    assert(input);
++    return {std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
++}
++
++// The test feeds independently specified replies into the production parser.
++// Its DMA pixels come from the checked FFmpeg decode of the supplied stream.
++struct Script {
++    ElishVenusSession session;
++    std::vector<uint8_t> arena = std::vector<uint8_t>(4 * 1024 * 1024);
++    std::deque<Words> outbound;
++    std::vector<uint8_t> planar;
++    std::vector<uint64_t> pts;
++    uint64_t clock = 100;
++
++    static Result send(void *context, const uint32_t *p, uint32_t count)
++    {
++        auto &self = *static_cast<Script *>(context);
++        assert(p[0] == count * 4);
++        self.outbound.emplace_back(p, p + count);
++        return Result::ok;
++    }
++
++    static bool frame(void *context, const AvcFrame &image)
++    {
++        auto &self = *static_cast<Script *>(context);
++        assert(image.geometry.width == 320 && image.geometry.height == 180);
++        const size_t offset = self.planar.size();
++        self.planar.resize(offset + kPlanar);
++        if (!unpackNv12(image.geometry, image.nv12, image.bytes, self.planar.data() + offset, kPlanar))
++            return false;
++        self.pts.push_back(image.ptsUs);
++        return true;
++    }
++
++    Result open()
++    {
++        return session.open({arena.data(), kAvcArenaIova, uint32_t(arena.size())},
++                            {this, send, frame}, kGeometry, clock);
++    }
++
++    Words take(uint32_t type)
++    {
++        assert(!outbound.empty());
++        auto packet = std::move(outbound.front());
++        outbound.pop_front();
++        assert(packet[1] == type && packet[2] == session.token());
++        return packet;
++    }
++
++    Result reply(uint32_t type, const Words &body)
++    {
++        Packet packet{};
++        packet.count = 3 + uint32_t(body.size());
++        packet.words[0] = packet.count * 4;
++        packet.words[1] = type;
++        packet.words[2] = session.token();
++        std::copy(body.begin(), body.end(), packet.words + 3);
++        return session.consume(packet, ++clock);
++    }
++
++    void ok(uint32_t type, const Words &body = {0})
++    {
++        assert(reply(type, body) == Result::ok);
++    }
++
++    void init()
++    {
++        assert(open() == Result::ok);
++        assert((take(0x10007) == Words{20, 0x10007, session.token(), 2, 2}));
++        ok(0x20006, {0, 0});
++        constexpr std::array ids{0x1001u, 0x100bu, 0x1015u, 0x1017u, 0x202002u, 0x1003u,
++                                 0x1003u, 0x1003001u, 0x1003001u, 0x1001u, 0x201002u};
++        for (unsigned i = 0; i < ids.size(); ++i) {
++            const auto cmd = take(0x11001);
++            assert(cmd[3] == 1 && cmd[4] == ids[i]);
++            if (i == 0)
++                assert((cmd == Words{32, 0x11001, session.token(), 1, 0x1001, 1, 320, 192}));
++            if (i == 5 || i == 6)
++                assert(cmd[5] == (i == 5 ? 2u : 3u) && cmd[6] == (i == 5 ? 0x8002u : 2u));
++        }
++        assert((take(0x211009) == Words{20, 0x211009, session.token(), 1, 0x202001}));
++    }
++
++    void requirements()
++    {
++        // type, size, region, firmware minimum, host minimum, actual count, contiguous, alignment.
++        ok(0x221009, {1, 0x202001,
++                      1, 32768, 0, 2, 2, 2, 1, 4096,
++                      2, 131072, 0, 2, 2, 2, 1, 4096,
++                      3, 122880, 0, 2, 2, 2, 1, 4096,
++                      4, 65536, 0, 1, 1, 1, 1, 4096,
++                      5, 4096, 0, 1, 1, 1, 1, 4096,
++                      6, 12288, 0, 1, 1, 1, 1, 8192,
++                      7, 8192, 0, 1, 1, 1, 1, 4096,
++                      8, 4096, 0, 1, 1, 1, 1, 4096,
++                      11, 4096, 0, 2, 2, 2, 1, 4096});
++        for (uint32_t type = 1; type <= 3; ++type) {
++            assert((take(0x11001) == Words{32, 0x11001, session.token(), 1, 0x201001, type, 2, 2}));
++            const auto size = take(0x11001);
++            assert(size[4] == 0x20100c && size[5] == type);
++        }
++    }
++
++    std::array<Words, 5> workspaces()
++    {
++        std::array<Words, 5> pools;
++        for (unsigned i = 0; i < pools.size(); ++i) {
++            pools[i] = take(0x11002);
++            const auto &packet = pools[i];
++            assert(packet.size() == 9 && packet[3] == 4 + i && packet[7] == 1);
++            assert(packet[8] % (packet[3] == 6 ? 8192 : 4096) == 0);
++        }
++        return pools;
++    }
++
++    std::array<Words, 4> start()
++    {
++        take(0x211001);
++        ok(0x221001);
++        take(0x211002);
++        ok(0x221002);
++        assert(session.state() == AvcState::running);
++        std::array<Words, 4> output;
++        for (unsigned i = 0; i < output.size(); ++i) {
++            output[i] = take(0x211005);
++            assert(output[i].size() == 11 && output[i][3] == i / 2 && output[i][8] >= kAvcArenaIova);
++        }
++        return output;
++    }
++
++    void emptyDone(const Words &etb, uint32_t status = 0)
++    {
++        ok(0x221007, {status, 0, etb[10], etb[11], etb[12], etb[13], etb[5]});
++    }
++
++    Words fillBody(const Words &ftb, std::span<const uint8_t> pixels, uint64_t timestamp, uint32_t flags)
++    {
++        const auto address = ftb[8] - kAvcArenaIova;
++        assert(address + pixels.size() <= arena.size() && pixels.size() <= ftb[5]);
++        if (!pixels.empty()) std::copy(pixels.begin(), pixels.end(), arena.begin() + address);
++        Words body(22);
++        body[0] = ftb[3];
++        body[3] = uint32_t(timestamp >> 32);
++        body[4] = uint32_t(timestamp);
++        body[5] = flags;
++        body[9] = ftb[5];
++        body[10] = uint32_t(pixels.size());
++        body[12] = 320;
++        body[13] = 192;
++        body[20] = ftb[8];
++        body[21] = ftb[9];
++        return body;
++    }
++
++    void fillDone(const Words &ftb, std::span<const uint8_t> pixels = {}, uint64_t ptsUs = 0, uint32_t flags = 0)
++    {
++        ok(0x221008, fillBody(ftb, pixels, ptsUs, flags));
++    }
++
++    void finish(const std::array<Words, 5> &pools)
++    {
++        ok(0x221006, {0, 0x1000004});
++        take(0x211003);
++        ok(0x221003);
++        take(0x21100c);
++        ok(0x22100a);
++        for (const auto &pool : pools) {
++            const auto cmd = take(0x21100b);
++            assert((cmd == Words{36, 0x21100b, session.token(), pool[3], pool[4], 0, 1, 1, pool[8]}));
++            ok(0x22100c, {0, 1, pool[8]});
++        }
++        take(0x10008);
++        ok(0x20007);
++        assert(outbound.empty() && session.state() == AvcState::closed);
++    }
++};
++
++struct Record {
++    uint32_t offset, size;
++    uint64_t pts;
++    uint8_t digest[32];
++};
++static_assert(sizeof(Record) == 48);
++
++void decode(Script &script, std::span<const uint8_t> fixture, std::span<const uint8_t> nv12)
++{
++    assert(fixture.size() == 29480 && !std::memcmp(fixture.data(), "ELAVC002", 8));
++    script.init();
++    script.requirements();
++    const auto pools = script.workspaces();
++    auto output = script.start();
++    script.planar.clear();
++    script.pts.clear();
++    for (unsigned i = 0; i < kFrames; ++i) {
++        Record record;
++        std::memcpy(&record, fixture.data() + 32 + i * sizeof(record), sizeof(record));
++        assert(record.size && (32 + kFrames * sizeof(record) + record.offset + record.size) <= fixture.size());
++        const auto *input = fixture.data() + 32 + kFrames * sizeof(record) + record.offset;
++        assert(script.session.submit(input, record.size, record.pts, ++script.clock) == Result::ok);
++        const auto etb = script.take(0x211004);
++        assert(etb.size() == 15 && etb[5] == 0x10 && etb[10] == record.size && etb[11] == i + 1);
++        assert(((uint64_t(etb[3]) << 32) | etb[4]) == record.pts);
++        assert(!std::memcmp(script.arena.data() + etb[12] - kAvcArenaIova, input, record.size));
++        if (i == 0) {
++            script.ok(0x21001, {0x1000003, 0x1000001, 3, 0x1001, 1, 320, 192,
++                               0x1003007, 0, 0x120300e, 2, 1, 2, 0, 2});
++            script.take(0x21100d);
++        }
++        script.emptyDone(etb, i == 0 ? 0x1001001 : 0);
++        script.fillDone(output[2], nv12.subspan(i * kPadded, kPadded), record.pts, i == 0 ? 0x200 : 0);
++        if (i == 0) {
++            assert(script.outbound.empty());
++            script.ok(0x21001, {0x1000006, 0, 0, output[2][8], output[2][9], 0});
++        }
++        output[2] = script.take(0x211005);
++    }
++    assert(script.session.drain(++script.clock) == Result::ok);
++    const auto eos = script.take(0x211004);
++    assert(eos[5] == 1 && !eos[10] && eos[11] == 25);
++    script.fillDone(output[2], {}, 0, 1);
++    assert(script.session.state() == AvcState::draining);
++    script.emptyDone(eos);
++    assert(script.session.state() == AvcState::drained);
++    assert(script.session.close(++script.clock) == Result::ok);
++    assert((script.take(0x211008) == Words{16, 0x211008, script.session.token(), 0x1000004}));
++    script.fillDone(output[0]);
++    script.fillDone(output[1]);
++    script.fillDone(output[3]);
++    script.finish(pools);
++    const auto &stats = script.session.stats();
++    assert(stats.submitted == 25 && stats.emptied == 25 && stats.frames == 24 && stats.eos == 1);
++    assert(stats.queued[0] == stats.filled[0] && stats.queued[1] == stats.filled[1]);
++    assert(stats.releases == 1 && stats.sequenceChanges == 1);
++    assert(script.pts.size() == kFrames);
++    for (uint64_t i = 0; i < kFrames; ++i) assert(script.pts[i] == (i * 1000000 + 15) / 30);
++    std::printf("PASS session=%u frames=%u ETB/EBD=%u/%u FTB/FBD=%u/%u,%u/%u EOS=%u guards=intact\n",
++                script.session.token(), stats.frames, stats.submitted, stats.emptied,
++                stats.queued[0], stats.filled[0], stats.queued[1], stats.filled[1], stats.eos);
++}
++
++void timeoutRecovery(Script &script)
++{
++    assert(script.open() == Result::ok);
++    const auto aborted = script.session.token();
++    script.take(0x10007);
++    script.clock += 1000000;
++    assert(script.session.tick(script.clock) == Result::timeout);
++    assert(script.session.state() == AvcState::aborting && script.open() == Result::busy);
++    script.take(0x210001);
++    script.ok(0x20006, {0, 0}); // INIT_DONE arriving after abort was requested.
++    assert(script.reply(0x220004, {0}) == Result::timeout);
++    assert(script.session.state() == AvcState::closed);
++    assert(script.open() == Result::ok);
++    script.take(0x10007);
++    Packet stale{{16, 0x220004, aborted, 0}, 4};
++    assert(script.session.consume(stale, ++script.clock) == Result::ok);
++    assert(script.session.state() == AvcState::initializing && script.outbound.empty());
++    assert(script.session.cancel(Result::badPacket, ++script.clock) == Result::badPacket);
++    script.take(0x210001);
++    assert(script.reply(0x220004, {0}) == Result::badPacket);
++    std::puts("PASS control timeout, ABORT_DONE, stale session reply, and reopen");
++}
++
++void negativeCases()
++{
++    {
++        Script script;
++        script.init();
++        assert(script.reply(0x221009, {1, 0x202001, 1, 32768}) == Result::badPacket);
++        script.take(0x210001);
++        assert(script.reply(0x220004, {0}) == Result::badPacket);
++    }
++    {
++        Script script;
++        script.init();
++        script.requirements();
++        script.workspaces();
++        script.start();
++        const uint8_t input[] = {0, 0, 1, 9};
++        assert(script.session.submit(input, sizeof(input), 1, script.clock) == Result::ok);
++        script.take(0x211004);
++        assert(script.session.submit(input, sizeof(input), 2, script.clock) == Result::ok);
++        script.take(0x211004);
++        assert(script.session.submit(input, sizeof(input), 3, script.clock) == Result::busy);
++        script.clock += 3000000;
++        assert(script.session.tick(script.clock) == Result::timeout);
++        script.take(0x210001);
++        script.clock += 1000000;
++        assert(script.session.tick(script.clock) == Result::timeout);
++        assert(script.session.state() == AvcState::quarantined && script.open() == Result::busy);
++    }
++    {
++        Script script;
++        script.init();
++        script.requirements();
++        script.workspaces();
++        const auto output = script.start();
++        const auto &opb = output[2];
++        script.arena[opb[8] - kAvcArenaIova + opb[5]] ^= 1;
++        assert(script.reply(0x221008, script.fillBody(opb, {}, 0, 0)) == Result::badPacket);
++        script.take(0x210001);
++        assert(script.reply(0x220004, {0}) == Result::badPacket);
++    }
++    std::puts("PASS truncated requirements, input backpressure, ETB timeout, abort timeout, and DMA guard");
++}
++
++} // namespace
++
++int main(int argc, char **argv)
++{
++    assert(argc == 4);
++    const auto fixture = read(argv[1]);
++    const auto nv12 = read(argv[2]);
++    assert(nv12.size() == kFrames * kPadded);
++    Nv12Layout layout;
++    assert(nv12Layout(kGeometry, layout));
++    assert(layout.stride == 384 && layout.yRows == 192 && layout.uvRows == 96 &&
++           layout.uvOffset == 73728 && layout.bytes == kPadded && layout.planarBytes == kPlanar);
++    std::vector<uint8_t> planar(kPlanar + 1, 0x5a);
++    assert(!unpackNv12(kGeometry, nv12.data(), 108223, planar.data(), kPlanar));
++    assert(!unpackNv12(kGeometry, nv12.data(), kPadded, planar.data(), kPlanar - 1));
++    assert(unpackNv12(kGeometry, nv12.data(), kPadded, planar.data(), kPlanar));
++    assert(planar[kPlanar] == 0x5a);
++    assert(!nv12Layout({320, 192, 321, 180}, layout));
++    std::puts("PASS NV12 stride=384 Y=192 UV=96 crop=320x180 and bounded unpack");
++    Script script;
++    decode(script, fixture, nv12);
++    const auto first = script.planar;
++    for (unsigned i = 1; i < 3; ++i) {
++        decode(script, fixture, nv12);
++        assert(script.planar == first);
++    }
++    std::ofstream output(argv[3], std::ios::binary);
++    output.write(reinterpret_cast<const char *>(script.planar.data()), std::streamsize(script.planar.size()));
++    assert(output);
++    timeoutRecovery(script);
++    negativeCases();
++}
+diff --git a/tests/run-elish-venus-avc-host.sh b/tests/run-elish-venus-avc-host.sh
+new file mode 100644
+index 0000000000000000000000000000000000000000..637e49a8849d0e84218d57d855fef86359fcfeec
+--- /dev/null
++++ b/tests/run-elish-venus-avc-host.sh
+@@ -0,0 +1,30 @@
++set -euo pipefail
++root=$(cd -- "$(dirname -- "$0")/.." && pwd)
++fixtures=$(realpath "${1:?fixture directory required}")
++output=$(realpath "${2:?output directory required}")
++export TMPDIR="$output" PYTHONDONTWRITEBYTECODE=1 LC_ALL=C
++cd "$output"
++(cd "$fixtures" && sha256sum --check SHA256SUMS)
++python3 "$root/tests/build-elish-venus-avc-fixture.py" "$fixtures" "$output/venus.avc-test"
++printf '%s  venus.avc-test\n' 411adeab91fe87d6877971562d3fec2cb85377d49ac5858cc4dd2ad497ebfed0 | sha256sum -c
++ffmpeg -version | awk 'NR == 1 { print }'
++ffmpeg -nostdin -hide_banner -loglevel error -y -hwaccel none -threads 1 -c:v h264 \
++    -i "$fixtures/avc.h264" -map 0:v:0 -filter_threads 1 -vf 'pad=384:192:0:0,format=nv12' \
++    -c:v rawvideo -threads:v 1 -f rawvideo padded.nv12
++driver="$root/drivers/ElishVenus"
++"${CXX:-clang++}" --version
++"${CXX:-clang++}" -std=c++20 -O1 -g -Wall -Wextra -Werror \
++    -fsanitize=undefined,address -fno-sanitize-recover=all -fno-omit-frame-pointer \
++    -I "$driver" "$driver/ElishVenusSession.cpp" "$root/tests/elish-venus-avc-session.cpp" \
++    -o elish-venus-avc-test
++UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ASAN_OPTIONS=halt_on_error=1 \
++    ./elish-venus-avc-test venus.avc-test padded.nv12 unpacked.yuv
++ffmpeg -nostdin -hide_banner -loglevel error -y -f rawvideo -pixel_format yuv420p \
++    -video_size 320x180 -framerate 30 -i unpacked.yuv \
++    -map 0:v:0 -f framehash -hash sha256 unpacked.frames.sha256
++awk '!/^#/ { gsub(/[[:space:]]/, ""); print }' unpacked.frames.sha256 > unpacked-frames.csv
++awk '!/^#/ { gsub(/[[:space:]]/, ""); print }' "$fixtures/avc.frames.sha256" > reference-frames.csv
++test "$(wc -l < unpacked-frames.csv)" -eq 24
++cmp unpacked-frames.csv reference-frames.csv
++sha256sum elish-venus-avc-test unpacked.yuv
++printf '%s\n' 'PASS UBSan and ASan, 24 timestamps and frame hashes match'

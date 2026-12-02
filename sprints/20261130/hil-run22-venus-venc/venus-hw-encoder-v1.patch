@@ -1,0 +1,3739 @@
+diff --git a/drivers/ElishVenus/ElishAveAbi.h b/drivers/ElishVenus/ElishAveAbi.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..02cb1a021195259e871d4ac8560dfed6154472ce
+--- /dev/null
++++ b/drivers/ElishVenus/ElishAveAbi.h
+@@ -0,0 +1,251 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#pragma once
++
++#include <stddef.h>
++#include <stdint.h>
++
++namespace elish::venus::ave {
++
++// 21H461 AppleAVE2 760.31.1 module and class names.
++inline constexpr char kModule[] = "AppleAVE2";
++inline constexpr char kService[] = "AppleAVE2Driver";
++inline constexpr char kUserClient[] = "AppleAVE2UserClient";
++inline constexpr char kProviderClass[] = "AppleARMIODevice";
++inline constexpr char kProviderMatch[] = "ave2";
++inline constexpr char kBootArgument[] = "elish-ave";
++
++enum class Selector : uint32_t {
++    open,
++    close,
++    setCallback,
++    prepare,
++    start,
++    stop,
++    process,
++    complete,
++    reset,
++};
++
++inline constexpr uint32_t kNamedSelectorCount = uint32_t(Selector::reset) + 1;
++inline constexpr uint32_t kMethodCount = 16;
++
++// IOKit dispatch entry fields are scalar input count, structure input size,
++// scalar output count, and structure output size. The 21H461 array has 16 entries.
++struct MethodShape {
++    uint32_t scalarInputs;
++    uint32_t structureIn;
++    uint32_t scalarOutputs;
++    uint32_t structureOut;
++};
++
++inline constexpr MethodShape kMethodShapes[kMethodCount] = {
++    {0, 0x408, 0, 0x08},
++    {0, 0x018, 0, 0x04},
++    {0, 0x028, 0, 0x04},
++    {0, 0x416a8, 0, 0x04},
++    {0, 0x416a8, 0, 0x04},
++    {0, 0x018, 0, 0x04},
++    {0, 0x018, 0, 0x04},
++    {0, 0x020, 0, 0x04},
++    {0, 0x018, 0, 0x04},
++    {},
++    {},
++    {},
++    {},
++    {},
++    {},
++    {},
++};
++
++// The client open prefix is verified from the 21H461 H264H9 and H9 encoders.
++// The AVE_DW_Get object and the remaining bytes stay opaque.
++struct OpenInput {
++    uint8_t opaquePrefix[0x10];
++    uint32_t codec;
++    uint32_t surfaceId;
++    uint8_t deviceWrapper[0x328];
++    uint8_t opaqueTail[0xc8];
++};
++struct CloseInput {
++    uint8_t bytes[0x018];
++};
++struct SetCallbackInput {
++    uint8_t bytes[0x028];
++};
++struct SessionInput {
++    uint8_t bytes[0x416a8];
++};
++struct StopInput {
++    uint8_t bytes[0x018];
++};
++struct ProcessInput {
++    uint8_t bytes[0x018];
++};
++struct CompleteInput {
++    uint8_t bytes[0x020];
++};
++struct ResetInput {
++    uint8_t bytes[0x018];
++};
++struct OpenOutput {
++    uint32_t deviceId;
++    uint32_t contextValue;
++};
++using U32Output = uint32_t;
++
++static_assert(sizeof(MethodShape) == 16);
++static_assert(kMethodShapes[0].structureIn == sizeof(OpenInput));
++static_assert(kMethodShapes[1].structureIn == sizeof(CloseInput));
++static_assert(kMethodShapes[2].structureIn == sizeof(SetCallbackInput));
++static_assert(kMethodShapes[3].structureIn == sizeof(SessionInput));
++static_assert(kMethodShapes[4].structureIn == sizeof(SessionInput));
++static_assert(kMethodShapes[5].structureIn == sizeof(StopInput));
++static_assert(kMethodShapes[6].structureIn == sizeof(ProcessInput));
++static_assert(kMethodShapes[7].structureIn == sizeof(CompleteInput));
++static_assert(kMethodShapes[8].structureIn == sizeof(ResetInput));
++static_assert(kMethodShapes[0].structureOut == sizeof(OpenOutput));
++static_assert(sizeof(U32Output) == 4);
++
++inline constexpr size_t kOpenCodecTypeOffset = 0x10;
++inline constexpr size_t kOpenSurfaceIdOffset = 0x14;
++inline constexpr size_t kOpenDeviceWrapperOffset = 0x18;
++inline constexpr size_t kOpenDeviceWrapperBytes = 0x328;
++inline constexpr size_t kOpenOpaqueTailOffset = 0x340;
++inline constexpr size_t kOpenOpaqueTailBytes = 0xc8;
++inline constexpr size_t kOpenDeviceIdOutputOffset = 0;
++inline constexpr size_t kOpenContextValueOutputOffset = 4;
++inline constexpr uint32_t kH264Codec = 0;
++inline constexpr uint32_t kHevcCodec = 1;
++
++static_assert(offsetof(OpenInput, codec) == kOpenCodecTypeOffset);
++static_assert(offsetof(OpenInput, surfaceId) == kOpenSurfaceIdOffset);
++static_assert(offsetof(OpenInput, deviceWrapper) == kOpenDeviceWrapperOffset);
++static_assert(offsetof(OpenInput, opaqueTail) == kOpenOpaqueTailOffset);
++static_assert(sizeof(OpenInput::deviceWrapper) == kOpenDeviceWrapperBytes);
++static_assert(sizeof(OpenInput::opaqueTail) == kOpenOpaqueTailBytes);
++static_assert(offsetof(OpenOutput, contextValue) == kOpenContextValueOutputOffset);
++
++inline constexpr bool isOpenCodec(uint32_t value)
++{
++    return value == kH264Codec || value == kHevcCodec;
++}
++
++inline constexpr bool allowsInputDescriptor(uint32_t selector)
++{
++    // The 21H461 handlers for Open, Prepare, and Start map a structure input descriptor.
++    return selector == uint32_t(Selector::open) ||
++           selector == uint32_t(Selector::prepare) ||
++           selector == uint32_t(Selector::start);
++}
++
++inline constexpr bool acceptsShape(uint32_t selector, uint32_t scalarInputs,
++                                   uint32_t structureIn, uint32_t scalarOutputs,
++                                   uint32_t structureOut)
++{
++    return selector < kMethodCount &&
++           scalarInputs == kMethodShapes[selector].scalarInputs &&
++           structureIn == kMethodShapes[selector].structureIn &&
++           scalarOutputs == kMethodShapes[selector].scalarOutputs &&
++           structureOut == kMethodShapes[selector].structureOut;
++}
++
++inline constexpr bool fits(uint64_t length, uint64_t offset, uint64_t bytes)
++{
++    return offset <= length && bytes <= length - offset;
++}
++
++inline constexpr uint64_t alignUp(uint64_t value, uint64_t alignment)
++{
++    return (value + alignment - 1) & ~(alignment - 1);
++}
++
++struct Plane {
++    uint64_t offset;
++    uint64_t stride;
++    uint64_t widthSamples;
++    uint64_t rows;
++};
++
++struct Nv12Surface {
++    uint64_t width;
++    uint64_t height;
++    uint64_t allocation;
++    uint32_t format;
++    uint32_t planeCount;
++    Plane planes[2];
++};
++
++struct ZeroCopyLayout {
++    uint32_t stride;
++    uint32_t yRows;
++    uint32_t uvRows;
++    uint32_t uvOffset;
++    uint32_t bytes;
++};
++
++inline constexpr uint32_t kVideoRangeNv12 = 0x34323076; // 420v
++inline constexpr uint32_t kFullRangeNv12 = 0x34323066; // 420f
++inline constexpr uint64_t kMaxNv12Width = 4096;
++inline constexpr uint64_t kMaxNv12Height = 2304;
++inline constexpr uint64_t kMaxNv12Bytes = 64ull << 20;
++
++inline bool validateNv12Surface(const Nv12Surface &surface, uint64_t descriptorBytes)
++{
++    if ((surface.format != kVideoRangeNv12 && surface.format != kFullRangeNv12) ||
++        surface.planeCount != 2 || !surface.width || !surface.height ||
++        surface.width > kMaxNv12Width || surface.height > kMaxNv12Height ||
++        ((surface.width | surface.height) & 1) || !surface.allocation ||
++        surface.allocation > descriptorBytes || descriptorBytes > kMaxNv12Bytes) {
++        return false;
++    }
++
++    const Plane &y = surface.planes[0];
++    const Plane &uv = surface.planes[1];
++    if (y.widthSamples != surface.width ||
++        uv.widthSamples != surface.width / 2 ||
++        y.rows < surface.height || uv.rows < surface.height / 2 ||
++        y.stride < surface.width || uv.stride < surface.width ||
++        !y.stride || !uv.stride ||
++        y.rows > UINT64_MAX / y.stride ||
++        uv.rows > UINT64_MAX / uv.stride) {
++        return false;
++    }
++
++    const uint64_t yBytes = y.stride * y.rows;
++    const uint64_t uvBytes = uv.stride * uv.rows;
++    return fits(surface.allocation, y.offset, yBytes) &&
++           fits(surface.allocation, uv.offset, uvBytes) &&
++           (y.offset + yBytes <= uv.offset || uv.offset + uvBytes <= y.offset);
++}
++
++// Exact Venus NV12 qualification. General IOSurfaces that fail this predicate
++// remain valid inputs through the backend's copy fallback.
++inline bool zeroCopyLayout(const Nv12Surface &surface, ZeroCopyLayout &layout)
++{
++    if (!validateNv12Surface(surface, surface.allocation) ||
++        surface.width > uint32_t(-1) || surface.height > uint32_t(-1)) {
++        return false;
++    }
++
++    const uint32_t width = uint32_t(surface.width);
++    const uint32_t height = uint32_t(surface.height);
++    const uint32_t stride = uint32_t(alignUp(width, 128));
++    const uint32_t yRows = uint32_t(alignUp(height, 32));
++    const uint32_t uvRows = uint32_t(alignUp(height / 2, 16));
++    const uint64_t uvOffset = uint64_t(stride) * yRows;
++    const uint64_t bytes = uvOffset + uint64_t(stride) * uvRows;
++    if (bytes > UINT32_MAX || bytes > surface.allocation ||
++        surface.planes[0].offset != 0 ||
++        surface.planes[0].stride != stride ||
++        surface.planes[0].rows != yRows ||
++        surface.planes[1].offset != uvOffset ||
++        surface.planes[1].stride != stride ||
++        surface.planes[1].rows != uvRows) {
++        return false;
++    }
++
++    layout = {stride, yRows, uvRows, uint32_t(uvOffset), uint32_t(bytes)};
++    return true;
++}
++
++} // namespace elish::venus::ave
+diff --git a/drivers/ElishVenus/ElishAveService.cpp b/drivers/ElishVenus/ElishAveService.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..14ba84b8b0dab5175c569decd3b07f63d2f3a1b0
+--- /dev/null
++++ b/drivers/ElishVenus/ElishAveService.cpp
+@@ -0,0 +1,205 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#include "ElishAveService.h"
++
++#include <IOKit/IOLocks.h>
++#include <IOKit/IOMemoryDescriptor.h>
++#include <kern/task.h>
++#include <libkern/libkern.h>
++#include <pexpert/pexpert.h>
++
++OSDefineMetaClassAndStructors(AppleAVE2Driver, IOService)
++OSDefineMetaClassAndStructors(AppleAVE2UserClient, IOUserClient)
++
++using namespace elish::venus::ave;
++
++namespace {
++
++bool enabled(const char *name)
++{
++    char value[3]{};
++    return PE_parse_boot_arg_str(name, value, sizeof(value)) &&
++           value[0] == '1' && value[1] == '\0';
++}
++
++bool legacyProbeEnabled()
++{
++    char value[3]{};
++    return PE_parse_boot_arg_str("elish-venus-probe", value, sizeof(value)) &&
++           value[0] >= '1' && value[0] <= '3' && value[1] == '\0';
++}
++
++bool publicationEnabled()
++{
++    return enabled(kBootArgument) &&
++           !enabled("elish-d5500") &&
++           !legacyProbeEnabled() &&
++           !enabled("elish-venus-enc-probe");
++}
++
++bool structureInputValid(const IOExternalMethodArguments &arguments,
++                         const MethodShape &shape, uint32_t selector)
++{
++    if (arguments.structureInput) {
++        return !arguments.structureInputDescriptor &&
++               arguments.structureInputSize == shape.structureIn;
++    }
++    return allowsInputDescriptor(selector) && arguments.structureInputDescriptor &&
++           shape.structureIn != 0 &&
++           arguments.structureInputDescriptor->getLength() == shape.structureIn;
++}
++
++bool structureOutputValid(const IOExternalMethodArguments &arguments,
++                          const MethodShape &shape)
++{
++    if (!shape.structureOut) {
++        return !arguments.structureOutput && !arguments.structureOutputDescriptor;
++    }
++    return arguments.structureOutput &&
++           !arguments.structureOutputDescriptor &&
++           arguments.structureOutputSize == shape.structureOut;
++}
++
++} // namespace
++
++extern "C" IOReturn ElishAveService()
++{
++    if (!publicationEnabled()) return kIOReturnNotReady;
++
++    static uint32_t publishing;
++    if (__atomic_exchange_n(&publishing, 1, __ATOMIC_ACQ_REL))
++        return kIOReturnExclusiveAccess;
++    auto resetPublishing = [] {
++        __atomic_store_n(&publishing, 0, __ATOMIC_RELEASE);
++    };
++
++    IOService *provider = IOService::getResourceService();
++    auto matching = OSSharedPtr<OSDictionary>(IOService::serviceMatching(kService), OSNoRetain);
++    if (!provider || !matching) {
++        resetPublishing();
++        return kIOReturnNotReady;
++    }
++    const auto matches = OSSharedPtr<OSIterator>(IOService::getMatchingServices(matching.get()),
++                                                OSNoRetain);
++    if (matches && matches->getNextObject()) {
++        resetPublishing();
++        return kIOReturnExclusiveAccess;
++    }
++
++    auto service = OSSharedPtr<AppleAVE2Driver>(OSTypeAlloc(AppleAVE2Driver), OSNoRetain);
++    if (!service || !service->configure() || !service->attach(provider)) {
++        resetPublishing();
++        return kIOReturnNoResources;
++    }
++    if (!service->start(provider)) {
++        service->detach(provider);
++        resetPublishing();
++        return kIOReturnNotReady;
++    }
++    service->registerService();
++    return kIOReturnSuccess;
++}
++
++bool AppleAVE2Driver::configure()
++{
++    if (!IOService::init() ||
++        !setProperty("IOProviderClass", kProviderClass) ||
++        !setProperty("IONameMatch", kProviderMatch) ||
++        !setProperty("IOUserClientClass", kUserClient)) {
++        return false;
++    }
++    return true;
++}
++
++IOReturn AppleAVE2Driver::newUserClient(task_t owner, void *, UInt32, OSDictionary *,
++                                       IOUserClient **handler)
++{
++    using namespace elish::venus::ave;
++    if (!handler) return kIOReturnBadArgument;
++    *handler = nullptr;
++    if (!owner) return kIOReturnBadArgument;
++
++    // The user-side client type comes from FIG storage and has no fixed value in
++    // DriverCreate. The 21H461 entitlement and class-exception contracts also
++    // remain unproven. Client creation stays closed until those checks pass.
++    return kIOReturnNotPermitted;
++}
++
++bool AppleAVE2UserClient::configure(task_t task, void *security, UInt32 type)
++{
++    if (!IOUserClient::initWithTask(task, security, type, nullptr)) return false;
++    lock_ = IOLockAlloc();
++    if (!lock_) return false;
++    task_reference(task);
++    owner_ = task;
++    return true;
++}
++
++IOService *AppleAVE2UserClient::getService()
++{
++    return getProvider();
++}
++
++IOReturn AppleAVE2UserClient::externalMethod(
++    uint32_t selector, IOExternalMethodArguments *arguments,
++    IOExternalMethodDispatch *, OSObject *, void *)
++{
++    if (selector >= kMethodCount) return kIOReturnUnsupported;
++    if (!arguments) return kIOReturnBadArgument;
++    if (selector >= kNamedSelectorCount) return kIOReturnUnsupported;
++    if (!owner_ || owner_ != current_task()) return kIOReturnNotPermitted;
++
++    const MethodShape &shape = kMethodShapes[selector];
++    if (arguments->scalarInputCount != shape.scalarInputs ||
++        arguments->scalarOutputCount != shape.scalarOutputs ||
++        !structureInputValid(*arguments, shape, selector) ||
++        !structureOutputValid(*arguments, shape)) {
++        return kIOReturnBadArgument;
++    }
++
++    // The 0x416a8 session, process, completion, and callback payloads are not
++    // decoded in this version. Returning before touching a payload prevents a
++    // guessed layout from reaching the encoder backend.
++    return kIOReturnUnsupported;
++}
++
++void AppleAVE2UserClient::shutdown()
++{
++    if (!lock_) return;
++    IOLockLock(lock_);
++    if (closed_) {
++        IOLockUnlock(lock_);
++        return;
++    }
++    if (owner_) task_deallocate(owner_);
++    owner_ = nullptr;
++    closed_ = true;
++    IOLockUnlock(lock_);
++}
++
++IOReturn AppleAVE2UserClient::clientClose()
++{
++    shutdown();
++    if (!isInactive()) terminate();
++    return kIOReturnSuccess;
++}
++
++IOReturn AppleAVE2UserClient::clientDied()
++{
++    shutdown();
++    terminate();
++    return kIOReturnSuccess;
++}
++
++void AppleAVE2UserClient::stop(IOService *provider)
++{
++    shutdown();
++    IOUserClient::stop(provider);
++}
++
++void AppleAVE2UserClient::free()
++{
++    shutdown();
++    if (lock_) IOLockFree(lock_);
++    lock_ = nullptr;
++    IOUserClient::free();
++}
+diff --git a/drivers/ElishVenus/ElishAveService.h b/drivers/ElishVenus/ElishAveService.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..aa5896febf5593d604df9580f635d956ec9adbff
+--- /dev/null
++++ b/drivers/ElishVenus/ElishAveService.h
+@@ -0,0 +1,42 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#pragma once
++
++#include "ElishAveAbi.h"
++
++#include <IOKit/IOLocks.h>
++#include <IOKit/IOService.h>
++#include <IOKit/IOUserClient.h>
++
++// Sole publication entry. The exported C symbol is also the platform hook.
++extern "C" IOReturn ElishAveService();
++
++class AppleAVE2Driver final : public IOService {
++    OSDeclareDefaultStructors(AppleAVE2Driver)
++
++public:
++    using IOService::newUserClient;
++    bool configure();
++    IOReturn newUserClient(task_t, void *, UInt32, OSDictionary *,
++                           IOUserClient **) override;
++};
++
++class AppleAVE2UserClient final : public IOUserClient {
++    OSDeclareDefaultStructors(AppleAVE2UserClient)
++
++public:
++    bool configure(task_t, void *, UInt32);
++    IOReturn externalMethod(uint32_t, IOExternalMethodArguments *,
++                            IOExternalMethodDispatch *, OSObject *, void *) override;
++    IOReturn clientClose() override;
++    IOReturn clientDied() override;
++    IOService *getService() override;
++    void stop(IOService *) override;
++    void free() override;
++
++private:
++    void shutdown();
++
++    task_t owner_ = nullptr;
++    IOLock *lock_ = nullptr;
++    bool closed_ = false;
++};
+diff --git a/drivers/ElishVenus/ElishVenusEncBuffers.h b/drivers/ElishVenus/ElishVenusEncBuffers.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..fe4ebdee10a63eb1623a5f974d6ac8684b5f935d
+--- /dev/null
++++ b/drivers/ElishVenus/ElishVenusEncBuffers.h
+@@ -0,0 +1,437 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#pragma once
++
++#include "ElishVenusSession.h"
++
++#include <stdint.h>
++
++namespace elish::venus {
++
++struct EncoderBufferRequirements {
++    uint32_t input;
++    uint32_t output;
++    uint32_t scratch;
++    uint32_t scratch1;
++    uint32_t scratch2;
++    uint32_t persist;
++    uint32_t persist1;
++    uint32_t nv12Stride;
++    uint32_t nv12YRows;
++    uint32_t nv12UvRows;
++};
++
++namespace enc_buffers_detail {
++
++constexpr uint64_t kDmaAlignment = 256;
++constexpr uint64_t kPageAlignment = 4096;
++constexpr uint64_t kNumMbs720p = ((1280 + 15) >> 4) * ((720 + 15) >> 4);
++constexpr uint64_t kNumMbs4k = ((4096 + 15) >> 4) * ((2304 + 15) >> 4);
++constexpr uint64_t kNumVppPipes = 4;
++constexpr uint64_t kNumRef = 1;
++constexpr uint64_t kPersist = 204800;
++
++inline bool add(uint64_t left, uint64_t right, uint64_t &result)
++{
++    if (left > UINT32_MAX || right > UINT32_MAX - left)
++        return false;
++    result = left + right;
++    return true;
++}
++
++inline bool multiply(uint64_t left, uint64_t right, uint64_t &result)
++{
++    if (left > UINT32_MAX || (left && right > UINT32_MAX / left))
++        return false;
++    result = left * right;
++    return true;
++}
++
++inline bool alignUp(uint64_t value, uint64_t alignment, uint64_t &result)
++{
++    const uint64_t mask = alignment - 1;
++    if (value > UINT32_MAX - mask)
++        return false;
++    result = (value + mask) & ~mask;
++    return true;
++}
++
++inline uint64_t divideRoundUp(uint64_t value, uint64_t divisor)
++{
++    return (value + divisor - 1) / divisor;
++}
++
++inline uint32_t maximum(uint64_t left, uint64_t right)
++{
++    return left > right ? static_cast<uint32_t>(left) : static_cast<uint32_t>(right);
++}
++
++inline uint32_t calculateOutputFrameSize(uint32_t width, uint32_t height, bool rateControlOff)
++{
++    uint64_t alignedWidth;
++    uint64_t alignedHeight;
++    uint64_t alignedArea;
++    uint64_t frameSize;
++    if (!alignUp(width, 32, alignedWidth) ||
++        !alignUp(height, 32, alignedHeight) ||
++        !multiply(alignedWidth, alignedHeight, alignedArea))
++        return UINT32_MAX;
++    const uint64_t mbsPerFrame = alignedArea / 256;
++    if (!multiply(width, height, frameSize) ||
++        !multiply(frameSize, 3, frameSize))
++        return UINT32_MAX;
++    if (mbsPerFrame < kNumMbs720p)
++        frameSize <<= 1;
++    else if (mbsPerFrame <= kNumMbs4k)
++        frameSize >>= 2;
++    else
++        frameSize >>= 3;
++    if ((rateControlOff && !multiply(frameSize, 2, frameSize)) ||
++        !multiply(frameSize, 5, frameSize))
++        return UINT32_MAX;
++    frameSize /= 4;
++    if (!alignUp(frameSize, kPageAlignment, frameSize))
++        return UINT32_MAX;
++    return static_cast<uint32_t>(frameSize);
++}
++
++inline uint32_t calculateScratch(uint32_t width, uint32_t height,
++                                 uint32_t outputFrameSize, uint32_t lcuSize, uint32_t workMode)
++{
++    uint64_t bitbinSize;
++    uint64_t singlePipe;
++    uint64_t saoBinBufferSize;
++    uint64_t size;
++    const uint32_t buffers = workMode == 2 ? 3 : 1;
++    if (workMode == 2) {
++        if (!multiply(outputFrameSize, 17, bitbinSize)) return UINT32_MAX;
++        bitbinSize /= 10;
++    } else {
++        uint64_t alignedWidth;
++        uint64_t alignedHeight;
++        if (!alignUp(width, lcuSize, alignedWidth) ||
++            !alignUp(height, lcuSize, alignedHeight) ||
++            !multiply(alignedWidth, alignedHeight, bitbinSize) ||
++            !multiply(bitbinSize, 3, bitbinSize)) return UINT32_MAX;
++    }
++    if (!alignUp(bitbinSize, kDmaAlignment, bitbinSize) ||
++        !alignUp(bitbinSize / 2, kDmaAlignment, singlePipe) ||
++        !add(width, 32, saoBinBufferSize) ||
++        !multiply(saoBinBufferSize, static_cast<uint64_t>(height) + 32,
++                  saoBinBufferSize))
++        return UINT32_MAX;
++    saoBinBufferSize >>= 10;
++    if (!multiply(saoBinBufferSize, 64, saoBinBufferSize) ||
++        !add(saoBinBufferSize, 384, saoBinBufferSize) ||
++        !add(singlePipe, saoBinBufferSize, singlePipe) ||
++        !alignUp(singlePipe, kDmaAlignment, singlePipe) ||
++        !multiply(singlePipe, kNumVppPipes, bitbinSize) ||
++        !alignUp(bitbinSize, kDmaAlignment, bitbinSize) ||
++        !multiply(bitbinSize, buffers, size) ||
++        !add(size, 512, size))
++        return UINT32_MAX;
++    return static_cast<uint32_t>(size);
++}
++
++inline uint32_t calculateScratch1(uint32_t width, uint32_t height, uint32_t lcuSize,
++                                  bool isH265)
++{
++    const uint64_t widthLcuNum = divideRoundUp(width, lcuSize);
++    const uint64_t heightLcuNum = divideRoundUp(height, lcuSize);
++    const uint64_t frameNumLcu = widthLcuNum * heightLcuNum;
++    const uint64_t widthCoded = widthLcuNum * lcuSize;
++    const uint64_t heightCoded = heightLcuNum * lcuSize;
++    const uint64_t numLcuMb = heightLcuNum * (widthLcuNum + 8);
++
++    uint64_t sliceInfoBufsize;
++    uint64_t lineBufCtrlSize;
++    uint64_t lineBufCtrlSizeBuffid2;
++    uint64_t lineBufDataSize;
++    uint64_t lineWidthWord;
++    uint64_t halfLineWidthWord;
++    uint64_t leftLineBufCtrlSize;
++    uint64_t leftLineBufReconPixSize;
++    uint64_t topLineBufCtrlSizeFe;
++    uint64_t leftLineBufCtrlSizeFe;
++    uint64_t leftLineBufMetaRecony;
++    uint64_t lineBufMetaReconUv;
++    uint64_t lineBufReconPixSize;
++    uint64_t colMvBufSize;
++    uint64_t h265eColRcBufSize;
++    uint64_t h265eFrameRcBufSize;
++    uint64_t h265eLcuBitcntBufsize;
++    uint64_t h265eLcuBitmapBufsize;
++    uint64_t lineBufSdeSize;
++    uint64_t seStatsBufsize;
++    uint64_t overrideBufferSize;
++    uint64_t irBufferSize;
++    uint64_t vpssLineBufferSize1;
++    uint64_t vpssLineBuf;
++    uint64_t topLineBufSizeFe1stgSao;
++    uint64_t size = 0;
++
++    if (!multiply(frameNumLcu, 16, sliceInfoBufsize) ||
++        !add(256, sliceInfoBufsize, sliceInfoBufsize) ||
++        !alignUp(sliceInfoBufsize, kDmaAlignment, sliceInfoBufsize) ||
++        !alignUp(widthCoded, kDmaAlignment, lineBufCtrlSize))
++        return UINT32_MAX;
++    lineBufCtrlSizeBuffid2 = lineBufCtrlSize;
++
++    if (!multiply(widthCoded, 8, lineWidthWord) ||
++        !add(lineWidthWord, 1024, lineWidthWord))
++        return UINT32_MAX;
++    halfLineWidthWord = lineWidthWord >> 1;
++    if (!alignUp(lineWidthWord, kDmaAlignment, lineWidthWord) ||
++        !alignUp(halfLineWidthWord, kDmaAlignment, halfLineWidthWord) ||
++        !multiply(halfLineWidthWord, 2, halfLineWidthWord) ||
++        !add(lineWidthWord, halfLineWidthWord, lineBufDataSize))
++        return UINT32_MAX;
++
++    if (isH265)
++        leftLineBufCtrlSize = ((heightCoded + 32) / 32) * 4 * 16;
++    else
++        leftLineBufCtrlSize = ((heightCoded + 15) / 16) * 5 * 16;
++    if (!add(leftLineBufCtrlSize, 512, leftLineBufCtrlSize) ||
++        !alignUp(leftLineBufCtrlSize, 512, leftLineBufCtrlSize) ||
++        !multiply(leftLineBufCtrlSize, kNumVppPipes, leftLineBufCtrlSize) ||
++        !alignUp(leftLineBufCtrlSize, kDmaAlignment, leftLineBufCtrlSize))
++        return UINT32_MAX;
++
++    if (!multiply(heightCoded, 2, leftLineBufReconPixSize) ||
++        !add(leftLineBufReconPixSize, kDmaAlignment, leftLineBufReconPixSize) ||
++        !alignUp(leftLineBufReconPixSize, kDmaAlignment << 3,
++                 leftLineBufReconPixSize))
++        return UINT32_MAX;
++
++    if (isH265)
++        topLineBufCtrlSizeFe = 64 * (widthCoded >> 5);
++    else
++        topLineBufCtrlSizeFe = kDmaAlignment + 16 * (widthCoded >> 4);
++    if (!alignUp(topLineBufCtrlSizeFe, kDmaAlignment, topLineBufCtrlSizeFe) ||
++        !multiply(heightCoded >> 4, 64, leftLineBufCtrlSizeFe) ||
++        !add(leftLineBufCtrlSizeFe, kDmaAlignment,
++             leftLineBufCtrlSizeFe) ||
++        !alignUp(leftLineBufCtrlSizeFe, kDmaAlignment << 3,
++                 leftLineBufCtrlSizeFe) ||
++        !multiply(leftLineBufCtrlSizeFe, kNumVppPipes,
++                  leftLineBufCtrlSizeFe))
++        return UINT32_MAX;
++
++    if (!multiply(heightCoded / 64, 64, leftLineBufMetaRecony) ||
++        !add(leftLineBufMetaRecony, kDmaAlignment, leftLineBufMetaRecony) ||
++        !alignUp(leftLineBufMetaRecony, kDmaAlignment,
++                 leftLineBufMetaRecony) ||
++        !multiply(leftLineBufMetaRecony, kNumVppPipes,
++                  leftLineBufMetaRecony) ||
++        !multiply(heightCoded / 32, 64, lineBufMetaReconUv) ||
++        !add(lineBufMetaReconUv, kDmaAlignment, lineBufMetaReconUv) ||
++        !alignUp(lineBufMetaReconUv, kDmaAlignment, lineBufMetaReconUv) ||
++        !multiply(lineBufMetaReconUv, kNumVppPipes, lineBufMetaReconUv) ||
++        !multiply(widthCoded, 2, lineBufReconPixSize) ||
++        !alignUp(lineBufReconPixSize, kDmaAlignment, lineBufReconPixSize))
++        return UINT32_MAX;
++
++    if (isH265)
++        colMvBufSize = 16 * ((frameNumLcu << 2) + 32);
++    else
++        colMvBufSize = 3 * 16 * (frameNumLcu + 32);
++    if (!alignUp(colMvBufSize, kDmaAlignment, colMvBufSize) ||
++        !multiply(colMvBufSize, kNumRef + 1, colMvBufSize))
++        return UINT32_MAX;
++
++    h265eColRcBufSize =
++        ((widthLcuNum + 7) >> 3) * 16 * 2 * heightLcuNum;
++    if (!alignUp(h265eColRcBufSize, kDmaAlignment, h265eColRcBufSize) ||
++        !multiply(h265eColRcBufSize, kNumVppPipes, h265eColRcBufSize) ||
++        !alignUp(h265eColRcBufSize, kDmaAlignment, h265eColRcBufSize) ||
++        !multiply(h265eColRcBufSize, 6, h265eColRcBufSize))
++        return UINT32_MAX;
++
++    if (isH265)
++        h265eFrameRcBufSize =
++            256 + 16 * (14 + divideRoundUp(heightCoded >> 5, 8));
++    else
++        h265eFrameRcBufSize =
++            256 + 16 * (14 + divideRoundUp(heightCoded >> 4, 8));
++    if (!multiply(h265eFrameRcBufSize, 6, h265eFrameRcBufSize) ||
++        !alignUp(h265eFrameRcBufSize, kDmaAlignment, h265eFrameRcBufSize) ||
++        !multiply(h265eFrameRcBufSize, kNumVppPipes,
++                  h265eFrameRcBufSize) ||
++        !alignUp(h265eFrameRcBufSize, 512, h265eFrameRcBufSize) ||
++        !multiply(h265eFrameRcBufSize, 6, h265eFrameRcBufSize) ||
++        !multiply(frameNumLcu, 4, h265eLcuBitcntBufsize) ||
++        !add(h265eLcuBitcntBufsize, 256, h265eLcuBitcntBufsize) ||
++        !alignUp(h265eLcuBitcntBufsize, kDmaAlignment,
++                 h265eLcuBitcntBufsize) ||
++        !add(256, frameNumLcu >> 3, h265eLcuBitmapBufsize) ||
++        !alignUp(h265eLcuBitmapBufsize, kDmaAlignment,
++                 h265eLcuBitmapBufsize) ||
++        !multiply(widthCoded >> 4, 16, lineBufSdeSize) ||
++        !add(lineBufSdeSize, 256, lineBufSdeSize) ||
++        !alignUp(lineBufSdeSize, kDmaAlignment, lineBufSdeSize))
++        return UINT32_MAX;
++
++    if (widthCoded * heightCoded > 4096 * 2160)
++        seStatsBufsize = 0;
++    else if (widthCoded * heightCoded > 1920 * 1088)
++        seStatsBufsize = 40 * 4 * frameNumLcu + 256 + 256;
++    else
++        seStatsBufsize = 1024 * frameNumLcu + 256 + 256;
++    if (!alignUp(seStatsBufsize, kDmaAlignment, seStatsBufsize) ||
++        !multiply(seStatsBufsize, 2, seStatsBufsize) ||
++        !multiply(divideRoundUp(numLcuMb, 8), 16, overrideBufferSize) ||
++        !alignUp(overrideBufferSize, kDmaAlignment, overrideBufferSize) ||
++        !multiply(overrideBufferSize, 2, overrideBufferSize) ||
++        !alignUp(frameNumLcu << 1, 8, irBufferSize) ||
++        !multiply(irBufferSize, 3, irBufferSize))
++        return UINT32_MAX;
++
++    vpssLineBufferSize1 = (((8192 >> 2) << 5) * kNumVppPipes) + 64;
++    vpssLineBuf =
++        (((maximum(widthCoded, heightCoded) + 3) >> 2 << 5) + 256) * 16 +
++        vpssLineBufferSize1;
++    if (!multiply(widthCoded >> 5, 16, topLineBufSizeFe1stgSao) ||
++        !alignUp(topLineBufSizeFe1stgSao, kDmaAlignment,
++                 topLineBufSizeFe1stgSao))
++        return UINT32_MAX;
++
++    const uint64_t terms[] = {
++        lineBufCtrlSize,
++        lineBufDataSize,
++        lineBufCtrlSizeBuffid2,
++        leftLineBufCtrlSize,
++        vpssLineBuf,
++        colMvBufSize,
++        topLineBufCtrlSizeFe,
++        leftLineBufCtrlSizeFe,
++        lineBufReconPixSize,
++        leftLineBufReconPixSize,
++        leftLineBufMetaRecony,
++        lineBufMetaReconUv,
++        h265eColRcBufSize,
++        h265eFrameRcBufSize,
++        h265eLcuBitcntBufsize,
++        h265eLcuBitmapBufsize,
++        lineBufSdeSize,
++        topLineBufSizeFe1stgSao,
++        overrideBufferSize,
++        16384,
++        163840,
++        6144,
++        20480,
++        196608,
++        irBufferSize,
++        sliceInfoBufsize,
++        2816,
++        seStatsBufsize,
++        1024,
++    };
++    for (uint64_t term : terms) {
++        if (!add(size, term, size))
++            return UINT32_MAX;
++    }
++    return static_cast<uint32_t>(size);
++}
++
++inline uint32_t calculateScratch2(uint32_t width, uint32_t height)
++{
++    uint64_t alignedWidth;
++    uint64_t alignedHeight;
++    uint64_t chromaHeight;
++    uint64_t metadataStride;
++    uint64_t metadataHeight;
++    uint64_t metadataSizeY;
++    uint64_t metadataSizeC;
++    uint64_t planeBytes;
++    uint64_t size;
++    if (!alignUp(width, 128, alignedWidth) ||
++        !alignUp(height, 32, alignedHeight) ||
++        !alignUp(height >> 1, 32, chromaHeight) ||
++        !alignUp(divideRoundUp(width, 32), 64, metadataStride) ||
++        !alignUp(divideRoundUp(height, 8), 16, metadataHeight) ||
++        !multiply(metadataStride, metadataHeight, metadataSizeY) ||
++        !alignUp(metadataSizeY, kPageAlignment, metadataSizeY))
++        return UINT32_MAX;
++    metadataSizeC = metadataSizeY;
++    if (!add(alignedHeight, chromaHeight, planeBytes) ||
++        !multiply(planeBytes, alignedWidth, planeBytes) ||
++        !add(planeBytes, metadataSizeY, size) ||
++        !add(size, metadataSizeC, size) ||
++        !multiply(size, kNumRef + 3, size) ||
++        !add(size, kPageAlignment, size))
++        return UINT32_MAX;
++    return static_cast<uint32_t>(size);
++}
++
++inline bool calculate(Codec codec, uint32_t width, uint32_t height, bool rateControlOff,
++                      uint32_t workMode, EncoderBufferRequirements &out) noexcept
++{
++    out = {};
++    if ((codec != Codec::avc && codec != Codec::hevc) ||
++        width == 0 || height == 0 ||
++        (width & 1) || (height & 1) ||
++        width > 4096 || height > 2304)
++        return false;
++
++    uint64_t stride;
++    uint64_t yRows;
++    uint64_t uvRows;
++    uint64_t yPlane;
++    uint64_t uvPlane;
++    uint64_t input;
++    if (!enc_buffers_detail::alignUp(width, 128, stride) ||
++        !enc_buffers_detail::alignUp(height, 32, yRows) ||
++        !enc_buffers_detail::alignUp(height >> 1, 16, uvRows) ||
++        !enc_buffers_detail::multiply(stride, yRows, yPlane) ||
++        !enc_buffers_detail::multiply(stride, uvRows, uvPlane) ||
++        !enc_buffers_detail::add(uvPlane, 4096, uvPlane) ||
++        !enc_buffers_detail::add(yPlane, uvPlane, input) ||
++        !enc_buffers_detail::add(input, 8192, input) ||
++        !enc_buffers_detail::alignUp(input, 4096, input))
++        return false;
++
++    const bool hevc = codec == Codec::hevc;
++    const uint32_t lcuSize = hevc ? 32 : 16;
++    const uint32_t output = calculateOutputFrameSize(width, height, rateControlOff);
++    if (output == UINT32_MAX) return false;
++    const uint32_t scratch = calculateScratch(width, height, output, lcuSize, workMode);
++    const uint32_t scratch1 = enc_buffers_detail::calculateScratch1(
++        width, height, lcuSize, hevc);
++    const uint32_t scratch2 =
++        enc_buffers_detail::calculateScratch2(width, height);
++    if (scratch == UINT32_MAX || scratch1 == UINT32_MAX || scratch2 == UINT32_MAX)
++        return false;
++
++    out.input = static_cast<uint32_t>(input);
++    out.output = output;
++    out.scratch = scratch;
++    out.scratch1 = scratch1;
++    out.scratch2 = scratch2;
++    out.persist = enc_buffers_detail::kPersist;
++    out.persist1 = 0;
++    out.nv12Stride = static_cast<uint32_t>(stride);
++    out.nv12YRows = static_cast<uint32_t>(yRows);
++    out.nv12UvRows = static_cast<uint32_t>(uvRows);
++    return true;
++}
++
++} // namespace enc_buffers_detail
++
++inline bool encoderBufferRequirements(Codec codec, uint32_t width, uint32_t height,
++                                      EncoderBufferRequirements &out) noexcept
++{
++    return enc_buffers_detail::calculate(codec, width, height, true, 2, out);
++}
++
++inline uint32_t encoderWorkMode(uint32_t width, uint32_t height)
++{
++    const uint64_t macroblocks = ((uint64_t(width) + 15) / 16) * ((uint64_t(height) + 15) / 16);
++    return macroblocks <= 3600 ? 1 : 2;
++}
++
++inline bool encoderSessionBufferRequirements(Codec codec, uint32_t width, uint32_t height,
++                                              EncoderBufferRequirements &out) noexcept
++{
++    return enc_buffers_detail::calculate(codec, width, height, false, encoderWorkMode(width, height), out);
++}
++
++} // namespace elish::venus
+diff --git a/drivers/ElishVenus/ElishVenusEncProbe.cpp b/drivers/ElishVenus/ElishVenusEncProbe.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..4fdf307739e02d74b04feb60281801123a388615
+--- /dev/null
++++ b/drivers/ElishVenus/ElishVenusEncProbe.cpp
+@@ -0,0 +1,365 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#include "ElishVenusEncProbe.h"
++
++namespace elish::venus {
++namespace {
++
++constexpr uint32_t kCrc32Polynomial = 0xedb88320u;
++constexpr uint32_t kLogFractionBits = 24;
++constexpr uint64_t kLogOne = uint64_t(1) << kLogFractionBits;
++constexpr uint64_t kLogTwo = kLogOne << 1;
++
++struct NalRange {
++    size_t offset;
++    size_t payload;
++    size_t end;
++    uint32_t type;
++};
++
++bool sameLayout(const Nv12Layout &a, const Nv12Layout &b)
++{
++    return a.stride == b.stride && a.yRows == b.yRows && a.uvRows == b.uvRows &&
++        a.uvOffset == b.uvOffset && a.bytes == b.bytes && a.planarBytes == b.planarBytes;
++}
++
++bool findStartCode(const uint8_t *bytes, size_t begin, size_t end,
++                   size_t &offset, size_t &length)
++{
++    if (begin > end) return false;
++    for (size_t i = begin; i + 2 < end; ++i) {
++        if (bytes[i] || bytes[i + 1]) continue;
++        if (bytes[i + 2] == 1) {
++            offset = i;
++            length = 3;
++            return true;
++        }
++        if (i + 3 < end && bytes[i + 2] == 0 && bytes[i + 3] == 1) {
++            offset = i;
++            length = 4;
++            return true;
++        }
++    }
++    return false;
++}
++
++bool allZero(const uint8_t *bytes, size_t length)
++{
++    for (size_t i = 0; i < length; ++i)
++        if (bytes[i]) return false;
++    return true;
++}
++
++bool h264HeaderValid(uint32_t type)
++{
++    return type == 1 || (type >= 5 && type <= 12);
++}
++
++bool hevcHeaderValid(const uint8_t *payload, size_t length, uint32_t &type)
++{
++    if (length < 2 || (payload[0] & 0x80)) return false;
++    type = (payload[0] >> 1) & 0x3f;
++    const uint32_t layer = (uint32_t(payload[0] & 1u) << 5) | (payload[1] >> 3);
++    const uint32_t temporalPlusOne = payload[1] & 7;
++    const bool supported = type == 0 || type == 1 || type == 19 || type == 20 ||
++        (type >= 32 && type <= 40);
++    return layer == 0 && temporalPlusOne && supported;
++}
++
++bool parseNalRange(const uint8_t *bytes, size_t size, size_t start, size_t prefix,
++                   size_t &cursor, NalRange &nal)
++{
++    const size_t payload = start + prefix;
++    size_t next = size;
++    size_t nextPrefix = 0;
++    findStartCode(bytes, payload, size, next, nextPrefix);
++    size_t end = next;
++    while (end > payload && !bytes[end - 1]) --end;
++    if (end == payload) return false;
++    nal = {start, payload, end, 0};
++    cursor = next;
++    return next == size || nextPrefix == 3 || nextPrefix == 4;
++}
++
++bool validateHeaders(Codec codec, const uint8_t *bytes, size_t size, size_t start,
++                     size_t prefix, size_t &cursor, NalRange &nal)
++{
++    if (!parseNalRange(bytes, size, start, prefix, cursor, nal)) return false;
++    const size_t payloadBytes = nal.end - nal.payload;
++    if (codec == Codec::avc) {
++        if (payloadBytes < 2 || (bytes[nal.payload] & 0x80)) return false;
++        nal.type = bytes[nal.payload] & 0x1f;
++        return h264HeaderValid(nal.type);
++    }
++    if (codec == Codec::hevc) {
++        if (!hevcHeaderValid(bytes + nal.payload, payloadBytes, nal.type)) return false;
++        return (nal.type == 36 || nal.type == 37) ? payloadBytes >= 2 : payloadBytes >= 3;
++    }
++    return false;
++}
++
++uint32_t integerLog2Q24(uint64_t value)
++{
++    if (!value) return 0;
++    const uint32_t exponent = 63u - uint32_t(__builtin_clzll(value));
++    uint64_t normalized = exponent >= kLogFractionBits
++        ? value >> (exponent - kLogFractionBits)
++        : value << (kLogFractionBits - exponent);
++    uint64_t fraction = 0;
++    for (int bit = int(kLogFractionBits) - 1; bit >= 0; --bit) {
++        uint64_t square = normalized * normalized;
++        normalized = square >> kLogFractionBits;
++        if (normalized >= kLogTwo) {
++            normalized >>= 1;
++            fraction |= uint64_t(1) << bit;
++        }
++    }
++    return (exponent << kLogFractionBits) | uint32_t(fraction);
++}
++
++uint32_t psnrCentiDb(uint64_t squaredError, uint64_t samples)
++{
++    if (!squaredError) return kPerfectPsnrCentiDb;
++    const uint64_t signal = uint64_t(255u * 255u) * samples;
++    const uint32_t logRatio = integerLog2Q24(signal) - integerLog2Q24(squaredError);
++    constexpr uint64_t kLog10TwoHundredThousandths = 30103;
++    const uint64_t numerator = uint64_t(logRatio) * kLog10TwoHundredThousandths;
++    const uint64_t denominator = 100 * kLogOne;
++    return uint32_t((numerator + denominator / 2) / denominator);
++}
++
++uint64_t maximumSquaredError(uint64_t samples)
++{
++    constexpr uint64_t kWhole = 103;
++    constexpr uint64_t kRemainder =
++        kPsnr28MseNumerator - kWhole * kPsnr28MseDenominator;
++    return samples * kWhole + (samples * kRemainder) / kPsnr28MseDenominator;
++}
++
++uint64_t meanScaled(uint64_t total, uint64_t samples)
++{
++    return (total * 1000u + samples / 2u) / samples;
++}
++
++size_t activeNv12ByteCount(const AvcGeometry &geometry, const Nv12Layout &layout)
++{
++    const size_t lastUvRow = size_t(geometry.top) / 2u + geometry.height / 2u - 1u;
++    return size_t(layout.uvOffset) + lastUvRow * layout.stride +
++        geometry.left + geometry.width;
++}
++
++} // namespace
++
++bool ElishVenusEncProbe::layout(const AvcGeometry &geometry, Nv12Layout &output)
++{
++    return nv12Layout(geometry, output);
++}
++
++bool ElishVenusEncProbe::generate(uint32_t frameIndex, const AvcGeometry &geometry,
++                                  uint8_t *destination, size_t capacity, Nv12Layout &layout)
++{
++    if (frameIndex >= kAnimatedFrameCount || !destination ||
++        !ElishVenusEncProbe::layout(geometry, layout) || capacity < layout.bytes) return false;
++
++    volatile uint8_t *clear = destination;
++    for (uint32_t i = 0; i < layout.bytes; ++i) clear[i] = 0;
++    const uint32_t width = geometry.width;
++    const uint32_t height = geometry.height;
++    const uint32_t shiftX = (frameIndex * 11u) % width;
++    const uint32_t shiftY = (frameIndex * 5u) % height;
++    for (uint32_t y = 0; y < height; ++y) {
++        uint8_t *row = destination + (geometry.top + y) * layout.stride + geometry.left;
++        for (uint32_t x = 0; x < width; ++x) {
++            uint32_t value = (x * 5u + y * 3u + frameIndex * 17u) & 0xffu;
++            const uint32_t vertical = ((x + frameIndex * 13u) / 32u) & 1u;
++            const uint32_t horizontal = ((y + frameIndex * 7u) / 24u) & 1u;
++            value = (value + (vertical ? 96u : 0u) + (horizontal ? 32u : 0u)) & 0xffu;
++
++            const uint32_t moveX = x >= shiftX ? x - shiftX : x + width - shiftX;
++            const uint32_t moveY = y >= shiftY ? y - shiftY : y + height - shiftY;
++            if (moveX < 48 && moveY < 48) {
++                const bool checker = (((moveX / 8u) + (moveY / 8u)) & 1u) != 0;
++                value = checker ? 16u : 240u;
++            }
++            row[x] = uint8_t(value);
++        }
++    }
++
++    for (uint32_t y = 0; y < height / 2u; ++y) {
++        uint8_t *row = destination + layout.uvOffset +
++            (geometry.top / 2u + y) * layout.stride + geometry.left;
++        for (uint32_t x = 0; x < width; x += 2u) {
++            const uint32_t bar = ((x + frameIndex * 9u) / 40u) % 4u;
++            const uint32_t stripe = ((y + frameIndex * 3u) / 20u) & 1u;
++            row[x] = uint8_t(64u + bar * 43u + stripe * 9u);
++            row[x + 1u] = uint8_t(192u - bar * 37u + stripe * 11u);
++        }
++    }
++    return true;
++}
++
++uint32_t ElishVenusEncProbe::crc32(const uint8_t *bytes, size_t size)
++{
++    uint32_t crc = UINT32_MAX;
++    for (size_t i = 0; i < size; ++i) {
++        crc ^= bytes[i];
++        for (unsigned bit = 0; bit < 8; ++bit)
++            crc = (crc >> 1) ^ (kCrc32Polynomial & (0u - (crc & 1u)));
++    }
++    return ~crc;
++}
++
++void ElishVenusEncProbe::begin(AnnexBValidationState &state, Codec codec)
++{
++    state = {};
++    state.codec = codec;
++}
++
++bool ElishVenusEncProbe::validate(AnnexBValidationState &state, const uint8_t *bytes,
++                                  size_t allocLength, size_t filledLength, uint64_t ptsUs,
++                                  AnnexBValidation &validation)
++{
++    validation = {};
++    validation.result = Result::badPacket;
++    if (!bytes || !filledLength || filledLength > allocLength || filledLength > UINT32_MAX)
++        return false;
++    validation.bytes = uint32_t(filledLength);
++    validation.crc32 = ElishVenusEncProbe::crc32(bytes, filledLength);
++    if (state.codec != Codec::avc && state.codec != Codec::hevc) return false;
++    if (state.haveLastPts && ptsUs <= state.lastPtsUs) return false;
++
++    size_t first = 0;
++    size_t prefix = 0;
++    if (!findStartCode(bytes, 0, filledLength, first, prefix) || !allZero(bytes, first))
++        return false;
++
++    bool sawSps = false;
++    bool sawPps = false;
++    bool sawVps = false;
++    bool firstNal = true;
++    size_t cursor = first;
++    while (cursor < filledLength) {
++        size_t start = 0;
++        if (!findStartCode(bytes, cursor, filledLength, start, prefix) || start != cursor)
++            return false;
++
++        NalRange nal{};
++        size_t nextCursor = filledLength;
++        if (!validateHeaders(state.codec, bytes, filledLength, start, prefix, nextCursor, nal))
++            return false;
++        ++validation.nalUnits;
++        if (firstNal) {
++            validation.firstNalType = nal.type;
++            firstNal = false;
++        }
++        validation.lastNalType = nal.type;
++
++        if (state.codec == Codec::avc) {
++            if (nal.type == 7) sawSps = true;
++            if (nal.type == 8) sawPps = true;
++            if (nal.type == 1) {
++                ++validation.slices;
++                ++validation.nonKeyFrameSlices;
++            }
++            if (nal.type == 5) {
++                ++validation.slices;
++                ++validation.keyFrameSlices;
++            }
++        } else {
++            if (nal.type == 32) sawVps = true;
++            if (nal.type == 33) sawSps = true;
++            if (nal.type == 34) sawPps = true;
++            if (nal.type == 0 || nal.type == 1) {
++                ++validation.slices;
++                ++validation.nonKeyFrameSlices;
++            }
++            if (nal.type == 19 || nal.type == 20) {
++                ++validation.slices;
++                ++validation.keyFrameSlices;
++            }
++        }
++        cursor = nextCursor;
++        if (cursor == start) return false;
++    }
++
++    validation.sequenceHeader = state.codec == Codec::avc
++        ? sawSps && sawPps
++        : sawVps && sawSps && sawPps;
++    validation.parameterSets = uint32_t(sawVps) + uint32_t(sawSps) + uint32_t(sawPps);
++    validation.keyFrame = validation.keyFrameSlices != 0;
++
++    if (!validation.nalUnits || !validation.slices) return false;
++    if (state.accessUnits == 0 && !validation.keyFrame) return false;
++    if (validation.keyFrame) {
++        if (!validation.sequenceHeader || validation.nonKeyFrameSlices) return false;
++    } else if (!validation.nonKeyFrameSlices) return false;
++
++    state.lastPtsUs = ptsUs;
++    state.haveLastPts = true;
++    ++state.accessUnits;
++    validation.valid = true;
++    validation.result = Result::ok;
++    return true;
++}
++
++bool ElishVenusEncProbe::compare(const AvcGeometry &geometry,
++                                 const Nv12Layout &referenceLayout,
++                                 const uint8_t *reference, size_t referenceBytes,
++                                 const Nv12Layout &decodedLayout,
++                                 const uint8_t *decoded, size_t decodedBytes,
++                                 Nv12LoopbackMetrics &metrics)
++{
++    metrics = {};
++    Nv12Layout expected;
++    if (!reference || !decoded || !ElishVenusEncProbe::layout(geometry, expected) ||
++        !sameLayout(referenceLayout, expected) || !sameLayout(decodedLayout, expected) ||
++        referenceBytes < activeNv12ByteCount(geometry, referenceLayout) ||
++        decodedBytes < activeNv12ByteCount(geometry, decodedLayout))
++        return false;
++
++    const uint32_t width = geometry.width;
++    const uint32_t height = geometry.height;
++    metrics.samplesY = uint64_t(width) * height;
++    metrics.samplesUv = uint64_t(width) * height / 2u;
++    for (uint32_t y = 0; y < height; ++y) {
++        const uint8_t *referenceRow = reference +
++            (geometry.top + y) * referenceLayout.stride + geometry.left;
++        const uint8_t *decodedRow = decoded +
++            (geometry.top + y) * decodedLayout.stride + geometry.left;
++        for (uint32_t x = 0; x < width; ++x) {
++            const uint32_t difference = referenceRow[x] > decodedRow[x]
++                ? uint32_t(referenceRow[x] - decodedRow[x])
++                : uint32_t(decodedRow[x] - referenceRow[x]);
++            metrics.sadY += difference;
++            metrics.squaredErrorY += uint64_t(difference) * difference;
++        }
++    }
++    for (uint32_t y = 0; y < height / 2u; ++y) {
++        const uint8_t *referenceRow = reference + referenceLayout.uvOffset +
++            (geometry.top / 2u + y) * referenceLayout.stride + geometry.left;
++        const uint8_t *decodedRow = decoded + decodedLayout.uvOffset +
++            (geometry.top / 2u + y) * decodedLayout.stride + geometry.left;
++        for (uint32_t x = 0; x < width; ++x) {
++            const uint32_t difference = referenceRow[x] > decodedRow[x]
++                ? uint32_t(referenceRow[x] - decodedRow[x])
++                : uint32_t(decodedRow[x] - referenceRow[x]);
++            metrics.sadUv += difference;
++            metrics.squaredErrorUv += uint64_t(difference) * difference;
++        }
++    }
++
++    metrics.mseYMilli = meanScaled(metrics.squaredErrorY, metrics.samplesY);
++    metrics.mseUvMilli = meanScaled(metrics.squaredErrorUv, metrics.samplesUv);
++    metrics.maximumSquaredErrorY = maximumSquaredError(metrics.samplesY);
++    metrics.maximumSquaredErrorUv = maximumSquaredError(metrics.samplesUv);
++    metrics.psnrCentiDbY = psnrCentiDb(metrics.squaredErrorY, metrics.samplesY);
++    metrics.psnrCentiDbUv = psnrCentiDb(metrics.squaredErrorUv, metrics.samplesUv);
++    metrics.psnrPassY = metrics.squaredErrorY <= metrics.maximumSquaredErrorY;
++    metrics.psnrPassUv = metrics.squaredErrorUv <= metrics.maximumSquaredErrorUv;
++    metrics.sadPassY = metrics.sadY <= metrics.samplesY * kLoopbackSadLimit;
++    metrics.sadPassUv = metrics.sadUv <= metrics.samplesUv * kLoopbackSadLimit;
++    metrics.passed = metrics.psnrPassY && metrics.psnrPassUv &&
++        metrics.sadPassY && metrics.sadPassUv;
++    return metrics.passed;
++}
++
++} // namespace elish::venus
+diff --git a/drivers/ElishVenus/ElishVenusEncProbe.h b/drivers/ElishVenus/ElishVenusEncProbe.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..7d18c0610ba595a74e98c06f52a41767876d3636
+--- /dev/null
++++ b/drivers/ElishVenus/ElishVenusEncProbe.h
+@@ -0,0 +1,121 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#pragma once
++
++#include "ElishVenusSession.h"
++
++#include <stddef.h>
++
++namespace elish::venus {
++
++constexpr uint32_t kAnimatedFrameCount = 16;
++// Conservative rational lower bound for 255^2 / 10^(28/10).
++constexpr uint64_t kPsnr28MseNumerator = 103057679839783ull;
++constexpr uint64_t kPsnr28MseDenominator = 1000000000000ull;
++constexpr uint64_t kLoopbackSadLimit = 12;
++constexpr uint32_t kPerfectPsnrCentiDb = 10000;
++
++struct AnnexBValidationState {
++    Codec codec;
++    uint64_t lastPtsUs;
++    uint32_t accessUnits;
++    bool haveLastPts;
++};
++
++struct AnnexBValidation {
++    uint32_t bytes;
++    uint32_t nalUnits;
++    uint32_t parameterSets;
++    uint32_t slices;
++    uint32_t keyFrameSlices;
++    uint32_t nonKeyFrameSlices;
++    uint32_t crc32;
++    uint32_t firstNalType;
++    uint32_t lastNalType;
++    Result result;
++    bool sequenceHeader;
++    bool keyFrame;
++    bool valid;
++};
++
++struct Nv12LoopbackMetrics {
++    uint64_t sadY;
++    uint64_t sadUv;
++    uint64_t squaredErrorY;
++    uint64_t squaredErrorUv;
++    uint64_t samplesY;
++    uint64_t samplesUv;
++    uint64_t mseYMilli;
++    uint64_t mseUvMilli;
++    uint64_t maximumSquaredErrorY;
++    uint64_t maximumSquaredErrorUv;
++    uint32_t psnrCentiDbY;
++    uint32_t psnrCentiDbUv;
++    bool psnrPassY;
++    bool psnrPassUv;
++    bool sadPassY;
++    bool sadPassUv;
++    bool passed;
++};
++
++class ElishVenusEncProbe {
++public:
++    static bool layout(const AvcGeometry &, Nv12Layout &);
++    static bool generate(uint32_t frameIndex, const AvcGeometry &, uint8_t *,
++                         size_t capacity, Nv12Layout &);
++    static uint32_t crc32(const uint8_t *, size_t);
++    static void begin(AnnexBValidationState &, Codec);
++
++    // allocLength bounds valid memory. Validation reads only filledLength.
++    // CODECCONFIG bytes may precede the regular frame when both are Annex-B.
++    static bool validate(AnnexBValidationState &, const uint8_t *, size_t allocLength,
++                         size_t filledLength, uint64_t ptsUs, AnnexBValidation &);
++
++    // Each buffer must span through the final active UV sample. Its backing length
++    // may end before the full padded layout byte count.
++    static bool compare(const AvcGeometry &, const Nv12Layout &referenceLayout,
++                        const uint8_t *reference, size_t referenceBytes,
++                        const Nv12Layout &decodedLayout, const uint8_t *decoded,
++                        size_t decodedBytes, Nv12LoopbackMetrics &);
++};
++
++inline bool nv12ProbeLayout(const AvcGeometry &geometry, Nv12Layout &layout)
++{
++    return ElishVenusEncProbe::layout(geometry, layout);
++}
++
++inline bool generateAnimatedNv12Frame(uint32_t frameIndex, const AvcGeometry &geometry,
++                                      uint8_t *destination, size_t capacity, Nv12Layout &layout)
++{
++    return ElishVenusEncProbe::generate(frameIndex, geometry, destination, capacity, layout);
++}
++
++inline uint32_t encodedAccessUnitCrc32(const uint8_t *bytes, size_t size)
++{
++    return ElishVenusEncProbe::crc32(bytes, size);
++}
++
++inline void beginAnnexBValidation(AnnexBValidationState &state, Codec codec)
++{
++    ElishVenusEncProbe::begin(state, codec);
++}
++
++inline bool validateEncodedAccessUnit(AnnexBValidationState &state, const uint8_t *bytes,
++                                      size_t allocLength, size_t filledLength, uint64_t ptsUs,
++                                      AnnexBValidation &validation)
++{
++    return ElishVenusEncProbe::validate(state, bytes, allocLength, filledLength, ptsUs,
++                                        validation);
++}
++
++inline bool compareNv12Loopback(const AvcGeometry &geometry,
++                                const Nv12Layout &referenceLayout,
++                                const uint8_t *reference, size_t referenceBytes,
++                                const Nv12Layout &decodedLayout,
++                                const uint8_t *decoded, size_t decodedBytes,
++                                Nv12LoopbackMetrics &metrics)
++{
++    return ElishVenusEncProbe::compare(geometry, referenceLayout, reference, referenceBytes,
++                                       decodedLayout, decoded, decodedBytes, metrics);
++}
++
++} // namespace elish::venus
+diff --git a/drivers/ElishVenus/ElishVenusEncoder.cpp b/drivers/ElishVenus/ElishVenusEncoder.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..66eb8833f2b684ab101292c1ffefde91c75884d2
+--- /dev/null
++++ b/drivers/ElishVenus/ElishVenusEncoder.cpp
+@@ -0,0 +1,489 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#include "ElishVenusEncoder.h"
++#include "ElishVenusEncBuffers.h"
++
++namespace elish::venus {
++namespace {
++
++enum : uint32_t {
++    kInit = 0x10007, kEnd = 0x10008, kSetProperty = 0x11001, kSetBuffers = 0x11002,
++    kAbort = 0x210001, kLoad = 0x211001, kStart = 0x211002, kStop = 0x211003,
++    kEmpty = 0x211004, kFill = 0x211005, kFlush = 0x211008,
++    kReleaseBuffers = 0x21100b, kRelease = 0x21100c,
++    kInitDone = 0x20006, kEndDone = 0x20007, kIdle = 0x20008, kEvent = 0x21001,
++    kAbortDone = 0x220004, kLoadDone = 0x221001, kStartDone = 0x221002,
++    kStopDone = 0x221003, kFlushDone = 0x221006, kEmptyDone = 0x221007,
++    kFillDone = 0x221008, kReleaseDone = 0x22100a, kUnbindDone = 0x22100c,
++    kFrameSize = 0x1001, kFormat = 0x1003, kProfileLevel = 0x1005,
++    kNalFormat = 0x100b, kWorkMode = 0x1015, kWorkRoute = 0x1017,
++    kFrameRate = 0x2001, kCores = 0x2002,
++    kCountActual = 0x201001, kPlaneConstraints = 0x201002, kSizeActual = 0x20100c,
++    kEntropy = 0x2005002, kRateControl = 0x2005004, kMaxBFrames = 0x2005020,
++    kTargetBitrate = 0x2006001, kIdrPeriod = 0x2006002, kIntraPeriod = 0x2006003,
++    kSequenceHeader = 0x2006008, kInput = 1, kOutput = 2, kNv12 = 2,
++    kSystemError = 1, kSessionError = 2, kFlushAll = 0x1000004,
++    kEndOfFrame = 0x10, kDataCorrupt = 8, kTimestampInvalid = 0x100,
++    kDropFrame = 0x20000000, kVbrCfr = 0x1000003,
++};
++constexpr uint32_t kGuardBytes = 64;
++constexpr uint8_t kGuardValue = 0xa5;
++constexpr uint64_t kControlUs = 1000000, kFrameTimeoutUs = 3000000;
++constexpr uint32_t kWorkspaceTypes[] = {4, 5, 6, 7, 8};
++
++bool active(EncState state)
++{
++    return state == EncState::running || state == EncState::draining;
++}
++
++} // namespace
++
++bool ElishVenusEncoder::allocate(Span &span, uint32_t &cursor, uint32_t size)
++{
++    span = {};
++    if (!size) return true;
++    const uint64_t base = uint64_t(arena_.iova) + cursor + kGuardBytes;
++    const uint64_t offset = ((base + 4095) & ~uint64_t(4095)) - arena_.iova;
++    const uint64_t end = offset + size + kGuardBytes;
++    if (end > arena_.size || end > kAvcArenaBytes) return false;
++    span = {uint32_t(offset), size};
++    cursor = uint32_t(end);
++    return true;
++}
++
++bool ElishVenusEncoder::guard(Span span) const
++{
++    if (!span.size) return true;
++    const auto *before = arena_.bytes + span.offset - kGuardBytes;
++    const auto *after = arena_.bytes + span.offset + span.size;
++    for (unsigned i = 0; i < kGuardBytes; ++i)
++        if (before[i] != kGuardValue || after[i] != kGuardValue) return false;
++    return true;
++}
++
++bool ElishVenusEncoder::guards() const
++{
++    for (const auto &slot : input_) if (!guard(slot.span)) return false;
++    for (const auto &slot : output_) if (!guard(slot.span)) return false;
++    for (const auto span : work_) if (!guard(span)) return false;
++    return true;
++}
++
++Result ElishVenusEncoder::send(const uint32_t *packet, uint32_t count)
++{
++    return io_.send(io_.context, packet, count);
++}
++
++Result ElishVenusEncoder::command(uint32_t type)
++{
++    const uint32_t packet[] = {12, type, token_};
++    return send(packet, 3);
++}
++
++Result ElishVenusEncoder::property(uint32_t id, const uint32_t *data, uint32_t count)
++{
++    uint32_t packet[15] = {4 * (5 + count), kSetProperty, token_, 1, id};
++    for (unsigned i = 0; i < count; ++i) packet[5 + i] = data[i];
++    return send(packet, 5 + count);
++}
++
++Result ElishVenusEncoder::open(AvcArena arena, EncIo io, EncConfig config, uint64_t nowUs)
++{
++    if (state_ != EncState::closed) return Result::busy;
++    EncoderBufferRequirements sizes{};
++    if (!arena.bytes || !arena.size || !arena.iova || (arena.iova & 4095) ||
++        uint64_t(arena.iova) + arena.size > 0xe0000000u ||
++        !io.send || !io.accessUnit || token_ == UINT32_MAX || !config.fps || config.fps > 60 ||
++        !config.bitrate || config.bitrate > 20000000 || !config.gop || config.gop > 600 ||
++        !encoderSessionBufferRequirements(config.codec, config.width, config.height, sizes))
++        return Result::badPacket;
++
++    arena_ = arena;
++    uint32_t cursor = 0;
++    for (auto &slot : input_) {
++        slot = {};
++        if (!allocate(slot.span, cursor, sizes.input)) return Result::badPacket;
++    }
++    for (auto &slot : output_) {
++        slot = {};
++        if (!allocate(slot.span, cursor, sizes.output)) return Result::badPacket;
++    }
++    const uint32_t workSizes[] = {sizes.persist, sizes.persist1, sizes.scratch, sizes.scratch1, sizes.scratch2};
++    for (unsigned i = 0; i < kWorkspaces; ++i)
++        if (!allocate(work_[i], cursor, workSizes[i])) return Result::badPacket;
++
++    const auto prepare = [&](Span span) {
++        if (!span.size) return;
++        auto *bytes = arena_.bytes + span.offset;
++        __builtin_memset(bytes - kGuardBytes, kGuardValue, kGuardBytes);
++        __builtin_memset(bytes, 0, span.size);
++        __builtin_memset(bytes + span.size, kGuardValue, kGuardBytes);
++    };
++    for (const auto &slot : input_) prepare(slot.span);
++    for (const auto &slot : output_) prepare(slot.span);
++    for (const auto span : work_) prepare(span);
++
++    used_ = cursor;
++    io_ = io;
++    config_ = config;
++    stats_ = {};
++    failure_ = Result::ok;
++    firmwareError_ = lastMessage_ = nextTag_ = 0;
++    outstanding_ = pendingHead_ = pendingCount_ = 0;
++    closing_ = havePts_ = false;
++    since_ = nowUs;
++    ++token_;
++    const uint32_t packet[] = {20, kInit, token_, 1, uint32_t(config.codec)};
++    const auto result = send(packet, 5);
++    if (result == Result::ok) state_ = EncState::initializing;
++    return result;
++}
++
++Result ElishVenusEncoder::configure(uint64_t nowUs)
++{
++    const auto &[codec, width, height, fps, bitrate, gop] = config_;
++    const bool avc = codec == Codec::avc;
++    struct Property { uint32_t id, count, words[10]; };
++    const Property properties[] = {
++        {kFrameSize, 3, {kInput, width, height}},
++        {kFrameSize, 3, {kOutput, width, height}},
++        {kFormat, 2, {kInput, kNv12}},
++        {kPlaneConstraints, 10, {kInput, 2, 128, 8192, 32, 256, 128, 8192, 16, 256}},
++        {kFrameRate, 2, {kInput, fps << 16}},
++        {kProfileLevel, 2, {avc ? 4u : 1u, avc ? 0x800u : 0x20u}},
++        {kTargetBitrate, 2, {bitrate, 0}},
++        {kRateControl, 1, {kVbrCfr}},
++        {kIntraPeriod, 2, {gop - 1, 0}},
++        {kMaxBFrames, 1, {0}},
++        {kIdrPeriod, 1, {1}},
++        {kEntropy, 2, {2, 1}},
++        {kNalFormat, 1, {1}},
++        {kSequenceHeader, 1, {1}},
++        {kWorkMode, 1, {encoderWorkMode(width, height)}},
++        {kWorkRoute, 1, {4}},
++        {kCores, 1, {1}},
++        {kCountActual, 3, {kInput, kSlots, kSlots}},
++        {kCountActual, 3, {kOutput, kSlots, kSlots}},
++        {kSizeActual, 2, {kInput, input_[0].span.size}},
++        {kSizeActual, 2, {kOutput, output_[0].span.size}},
++    };
++    for (const auto &item : properties) {
++        if (item.id == kEntropy && !avc) continue;
++        const auto result = property(item.id, item.words, item.count);
++        if (result != Result::ok) return cancel(result, nowUs);
++    }
++    for (unsigned i = 0; i < kWorkspaces; ++i) {
++        const auto span = work_[i];
++        if (!span.size) continue;
++        const uint32_t packet[] = {36, kSetBuffers, token_, kWorkspaceTypes[i],
++                                   span.size, 0, span.size, 1, address(span)};
++        const auto result = send(packet, 9);
++        if (result != Result::ok) return cancel(result, nowUs);
++    }
++    return transition(EncState::loading, kLoad, nowUs);
++}
++
++Result ElishVenusEncoder::transition(EncState state, uint32_t type, uint64_t nowUs)
++{
++    const auto result = command(type);
++    if (result != Result::ok) return cancel(result, nowUs);
++    state_ = state;
++    since_ = nowUs;
++    return Result::ok;
++}
++
++Result ElishVenusEncoder::enqueue(Slot &slot, uint64_t nowUs)
++{
++    if (nextTag_ == UINT32_MAX || slot.owned || !guard(slot.span))
++        return cancel(Result::badPacket, nowUs);
++    const uint32_t tag = ++nextTag_;
++    const uint32_t packet[] = {44, kFill, token_, 0, 0, slot.span.size, 0, tag,
++                               address(slot.span), 0, 0};
++    const auto result = send(packet, 11);
++    if (result != Result::ok) return cancel(result, nowUs);
++    slot.tag = tag;
++    slot.owned = true;
++    ++stats_.queued;
++    return Result::ok;
++}
++
++Result ElishVenusEncoder::empty(const uint8_t *data, uint32_t bytes, uint64_t pts,
++                                uint64_t nowUs, bool eos)
++{
++    if (nextTag_ == UINT32_MAX) return cancel(Result::badPacket, nowUs);
++    if (!eos && pendingCount_ == kPending) return Result::busy;
++    for (auto &slot : input_) {
++        if (slot.owned) continue;
++        if (!guard(slot.span)) return cancel(Result::badPacket, nowUs);
++        if (bytes) __builtin_memcpy(arena_.bytes + slot.span.offset, data, bytes);
++        const uint32_t tag = ++nextTag_;
++        const uint32_t packet[] = {64, kEmpty, token_, 0, uint32_t(pts >> 32), uint32_t(pts),
++            eos ? kEncEos : kEndOfFrame, 0, 0, slot.span.size, bytes, 0, tag, address(slot.span), 0, 0};
++        const auto result = send(packet, 16);
++        if (result == Result::busy) return result;
++        if (result != Result::ok) return cancel(result, nowUs);
++        slot.since = nowUs;
++        slot.tag = tag;
++        slot.size = bytes;
++        slot.owned = true;
++        ++stats_.submitted;
++        ++outstanding_;
++        if (!eos) {
++            pending_[(pendingHead_ + pendingCount_) % kPending] = {pts, nowUs};
++            ++pendingCount_;
++            havePts_ = true;
++            lastPts_ = pts;
++        }
++        return Result::ok;
++    }
++    return Result::busy;
++}
++
++Result ElishVenusEncoder::submit(const uint8_t *data, uint32_t bytes, uint64_t pts, uint64_t nowUs)
++{
++    if (state_ != EncState::running) return Result::busy;
++    if (!data || bytes != input_[0].span.size || (havePts_ && pts <= lastPts_))
++        return Result::badPacket;
++    return empty(data, bytes, pts, nowUs, false);
++}
++
++Result ElishVenusEncoder::drain(uint64_t nowUs)
++{
++    if (state_ != EncState::running) return Result::busy;
++    const auto result = empty(nullptr, 0, 0, nowUs, true);
++    if (result == Result::ok) {
++        state_ = EncState::draining;
++        since_ = nowUs;
++    }
++    return result;
++}
++
++Result ElishVenusEncoder::flush(uint64_t nowUs)
++{
++    if (!active(state_) && state_ != EncState::drained) return Result::busy;
++    const uint32_t packet[] = {16, kFlush, token_, kFlushAll};
++    const auto result = send(packet, 4);
++    if (result != Result::ok) return cancel(result, nowUs);
++    state_ = EncState::flushing;
++    since_ = nowUs;
++    return Result::ok;
++}
++
++Result ElishVenusEncoder::close(uint64_t nowUs)
++{
++    if (state_ == EncState::closed) return Result::ok;
++    if (state_ == EncState::flushed) return transition(EncState::stopping, kStop, nowUs);
++    const auto result = state_ == EncState::flushing ? Result::ok : flush(nowUs);
++    if (result == Result::ok) closing_ = true;
++    return result;
++}
++
++Result ElishVenusEncoder::cancel(Result reason, uint64_t nowUs)
++{
++    if (failure_ == Result::ok) failure_ = reason;
++    if (state_ == EncState::closed || state_ == EncState::quarantined || state_ == EncState::aborting)
++        return reason;
++    if (command(kAbort) != Result::ok) quarantine(reason);
++    else {
++        state_ = EncState::aborting;
++        since_ = nowUs;
++    }
++    return reason;
++}
++
++void ElishVenusEncoder::quarantine(Result reason)
++{
++    if (failure_ == Result::ok) failure_ = reason;
++    state_ = EncState::quarantined;
++}
++
++Result ElishVenusEncoder::tick(uint64_t nowUs)
++{
++    if (active(state_)) {
++        for (const auto &slot : input_)
++            if (slot.owned && nowUs - slot.since >= kFrameTimeoutUs)
++                return cancel(Result::timeout, nowUs);
++        if ((pendingCount_ && nowUs - pending_[pendingHead_].since >= kFrameTimeoutUs) ||
++            (state_ == EncState::draining && nowUs - since_ >= kFrameTimeoutUs))
++            return cancel(Result::timeout, nowUs);
++        return Result::ok;
++    }
++    if (state_ == EncState::closed || state_ == EncState::drained || state_ == EncState::flushed ||
++        state_ == EncState::quarantined || nowUs - since_ < kControlUs)
++        return Result::ok;
++    if (state_ == EncState::aborting) {
++        quarantine(Result::timeout);
++        return Result::timeout;
++    }
++    return cancel(Result::timeout, nowUs);
++}
++
++void ElishVenusEncoder::finishDrain()
++{
++    if (state_ == EncState::draining && stats_.eos && !outstanding_ && !pendingCount_)
++        state_ = EncState::drained;
++}
++
++Result ElishVenusEncoder::emptyDone(const Packet &packet, uint64_t nowUs)
++{
++    const auto *p = packet.words;
++    if (packet.count < 9) return cancel(Result::badPacket, nowUs);
++    if (p[3]) {
++        firmwareError_ = p[3];
++        return cancel(Result::firmwareError, nowUs);
++    }
++    for (auto &slot : input_) {
++        if (!slot.owned || slot.tag != p[6]) continue;
++        if (p[7] != address(slot.span) || p[8] || p[4] > slot.size ||
++            p[5] > slot.size - p[4] || !guard(slot.span))
++            return cancel(Result::badPacket, nowUs);
++        slot.owned = false;
++        --outstanding_;
++        ++stats_.emptied;
++        finishDrain();
++        return Result::ok;
++    }
++    return cancel(Result::badPacket, nowUs);
++}
++
++Result ElishVenusEncoder::fillDone(const Packet &packet, uint64_t nowUs)
++{
++    const auto *p = packet.words;
++    if (packet.count < 18) return cancel(Result::badPacket, nowUs);
++    if (p[5]) {
++        firmwareError_ = p[5];
++        return cancel(Result::firmwareError, nowUs);
++    }
++    for (auto &slot : output_) {
++        if (!slot.owned || slot.tag != p[14]) continue;
++        const uint32_t flags = p[6], offset = p[10], capacity = p[11], bytes = p[12];
++        if (p[16] != address(slot.span) || p[17] || capacity > slot.span.size ||
++            offset > capacity || bytes > capacity - offset || !guard(slot.span) ||
++            (flags & (kDataCorrupt | kDropFrame)))
++            return cancel(Result::badPacket, nowUs);
++        slot.owned = false;
++        ++stats_.filled;
++        const bool eos = flags & kEncEos;
++        if (eos && (state_ != EncState::draining || stats_.eos))
++            return cancel(Result::badPacket, nowUs);
++        if (bytes && active(state_)) {
++            const uint64_t pts = (uint64_t(p[3]) << 32) | p[4];
++            if (!(flags & kEncCodecConfig)) {
++                if ((flags & kTimestampInvalid) || !pendingCount_ || pending_[pendingHead_].pts != pts)
++                    return cancel(Result::badPacket, nowUs);
++                pendingHead_ = (pendingHead_ + 1) % kPending;
++                --pendingCount_;
++                ++stats_.frames;
++            }
++            const EncAccessUnit unit{arena_.bytes + slot.span.offset + offset, bytes, capacity - offset,
++                                     pts, flags};
++            if (!io_.accessUnit(io_.context, unit)) return cancel(Result::badPacket, nowUs);
++        }
++        if (eos) {
++            if (pendingCount_) return cancel(Result::badPacket, nowUs);
++            ++stats_.eos;
++            finishDrain();
++        }
++        return active(state_) && !stats_.eos ? enqueue(slot, nowUs) : Result::ok;
++    }
++    return cancel(Result::badPacket, nowUs);
++}
++
++Result ElishVenusEncoder::unbind(uint64_t nowUs)
++{
++    while (unbind_ < kWorkspaces && !work_[unbind_].size) ++unbind_;
++    if (unbind_ == kWorkspaces) return transition(EncState::ending, kEnd, nowUs);
++    const auto span = work_[unbind_];
++    const uint32_t packet[] = {36, kReleaseBuffers, token_, kWorkspaceTypes[unbind_],
++                               span.size, 0, 1, 1, address(span)};
++    const auto result = send(packet, 9);
++    if (result != Result::ok) return cancel(result, nowUs);
++    state_ = EncState::unbinding;
++    since_ = nowUs;
++    return Result::ok;
++}
++
++Result ElishVenusEncoder::settle()
++{
++    if (!guards()) {
++        quarantine(Result::badPacket);
++        return Result::badPacket;
++    }
++    state_ = EncState::closed;
++    return failure_;
++}
++
++Result ElishVenusEncoder::consume(const Packet &packet, uint64_t nowUs)
++{
++    if (state_ == EncState::closed || state_ == EncState::quarantined) return Result::ok;
++    const auto *p = packet.words;
++    const unsigned count = packet.count;
++    if (count < 2 || count > kPacketWords || p[0] != count * 4)
++        return cancel(Result::badPacket, nowUs);
++    if (p[1] == kIdle) return count == 2 ? Result::ok : cancel(Result::badPacket, nowUs);
++    if (p[1] == kEvent && count >= 6 && p[3] == kSystemError) {
++        firmwareError_ = p[4];
++        quarantine(Result::firmwareError);
++        return Result::firmwareError;
++    }
++    if (count < 3) return cancel(Result::badPacket, nowUs);
++    if (p[2] != token_) return Result::ok;
++    lastMessage_ = p[1];
++    if (state_ == EncState::aborting) {
++        if (p[1] != kAbortDone) return Result::ok;
++        if (count == 4 && !p[3]) return settle();
++        quarantine(Result::firmwareError);
++        return failure_;
++    }
++    if (p[1] == kEvent) {
++        if (count >= 6 && p[3] == kSessionError) {
++            firmwareError_ = p[4];
++            return cancel(Result::firmwareError, nowUs);
++        }
++        return cancel(Result::badPacket, nowUs);
++    }
++    const bool returning = active(state_) || state_ == EncState::drained ||
++                           state_ == EncState::flushing || state_ == EncState::stopping;
++    if (returning && p[1] == kEmptyDone) return emptyDone(packet, nowUs);
++    if (returning && p[1] == kFillDone) return fillDone(packet, nowUs);
++    if (count < 4) return cancel(Result::badPacket, nowUs);
++    if (p[3]) {
++        firmwareError_ = p[3];
++        return cancel(Result::firmwareError, nowUs);
++    }
++    if (p[1] == kInitDone && state_ == EncState::initializing && count >= 5)
++        return configure(nowUs);
++    if (p[1] == kLoadDone && state_ == EncState::loading && count == 4)
++        return transition(EncState::starting, kStart, nowUs);
++    if (p[1] == kStartDone && state_ == EncState::starting && count == 4) {
++        state_ = EncState::running;
++        for (auto &slot : output_) {
++            const auto result = enqueue(slot, nowUs);
++            if (result != Result::ok) return result;
++        }
++        return Result::ok;
++    }
++    if (p[1] == kFlushDone && state_ == EncState::flushing && count == 5 && p[4] == kFlushAll) {
++        if (!guards()) return cancel(Result::badPacket, nowUs);
++        state_ = EncState::flushed;
++        return closing_ ? close(nowUs) : Result::ok;
++    }
++    if (p[1] == kStopDone && state_ == EncState::stopping && count == 4)
++        return transition(EncState::releasing, kRelease, nowUs);
++    if (p[1] == kReleaseDone && state_ == EncState::releasing && count == 4) {
++        unbind_ = 0;
++        return unbind(nowUs);
++    }
++    if (p[1] == kUnbindDone && state_ == EncState::unbinding && count >= 5 && count <= 7) {
++        const auto span = work_[unbind_];
++        if (p[4] > 1 || (count >= 6 && p[5] && p[5] != address(span)) ||
++            (count == 7 && p[6]) || !guard(span))
++            return cancel(Result::badPacket, nowUs);
++        ++stats_.releases;
++        ++unbind_;
++        return unbind(nowUs);
++    }
++    if (p[1] == kEndDone && state_ == EncState::ending && count == 4) return settle();
++    return cancel(Result::badPacket, nowUs);
++}
++
++} // namespace elish::venus
+diff --git a/drivers/ElishVenus/ElishVenusEncoder.h b/drivers/ElishVenus/ElishVenusEncoder.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..537a419afa3272588a5dc6534adf8b80ffdfa637
+--- /dev/null
++++ b/drivers/ElishVenus/ElishVenusEncoder.h
+@@ -0,0 +1,101 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#pragma once
++
++#include "ElishVenusSession.h"
++
++namespace elish::venus {
++
++struct EncConfig {
++    Codec codec;
++    uint32_t width, height, fps, bitrate, gop;
++};
++
++inline constexpr uint32_t kEncEos = 1, kEncSyncFrame = 0x20, kEncCodecConfig = 0x80;
++
++struct EncAccessUnit {
++    const uint8_t *data;
++    uint32_t bytes, capacity;
++    uint64_t ptsUs;
++    uint32_t flags;
++};
++
++struct EncIo {
++    void *context;
++    Result (*send)(void *, const uint32_t *, uint32_t);
++    // The compressed output is borrowed only during this callback.
++    bool (*accessUnit)(void *, const EncAccessUnit &);
++};
++
++struct EncStats {
++    uint32_t submitted, emptied, queued, filled, frames, eos, releases;
++};
++
++enum class EncState {
++    closed, initializing, loading, starting, running, draining, drained, flushing,
++    flushed, stopping, releasing, unbinding, ending, aborting, quarantined
++};
++
++// Serialize on the owner of the HFI command and message queues.
++class ElishVenusEncoder {
++public:
++    Result open(AvcArena, EncIo, EncConfig, uint64_t nowUs);
++    Result submit(const uint8_t *, uint32_t bytes, uint64_t ptsUs, uint64_t nowUs);
++    Result drain(uint64_t nowUs);
++    Result flush(uint64_t nowUs);
++    Result close(uint64_t nowUs);
++    Result consume(const Packet &, uint64_t nowUs);
++    Result tick(uint64_t nowUs);
++    Result cancel(Result, uint64_t nowUs);
++    void quarantine(Result);
++
++    EncState state() const { return state_; }
++    Result failure() const { return failure_; }
++    const EncStats &stats() const { return stats_; }
++    uint32_t token() const { return token_; }
++    uint32_t arenaUsed() const { return used_; }
++    uint32_t firmwareError() const { return firmwareError_; }
++    uint32_t lastMessage() const { return lastMessage_; }
++
++private:
++    struct Span { uint32_t offset, size; };
++    struct Slot {
++        Span span;
++        uint64_t since;
++        uint32_t tag, size;
++        bool owned;
++    };
++    static constexpr unsigned kSlots = 4, kWorkspaces = 5, kPending = 32;
++    struct Pending { uint64_t pts, since; };
++    Slot input_[kSlots]{}, output_[kSlots]{};
++    Span work_[kWorkspaces]{};
++    Pending pending_[kPending]{};
++    AvcArena arena_{};
++    EncIo io_{};
++    EncConfig config_{};
++    EncStats stats_{};
++    EncState state_{EncState::closed};
++    Result failure_{Result::ok};
++    uint64_t since_{}, lastPts_{};
++    uint32_t token_{0x80000000u}, used_{}, nextTag_{}, firmwareError_{}, lastMessage_{};
++    unsigned unbind_{}, outstanding_{}, pendingHead_{}, pendingCount_{};
++    bool closing_{}, havePts_{};
++
++    uint32_t address(Span span) const { return arena_.iova + span.offset; }
++    bool allocate(Span &, uint32_t &cursor, uint32_t size);
++    bool guard(Span) const;
++    bool guards() const;
++    Result send(const uint32_t *, uint32_t);
++    Result command(uint32_t);
++    Result property(uint32_t, const uint32_t *, uint32_t);
++    Result configure(uint64_t nowUs);
++    Result transition(EncState, uint32_t, uint64_t nowUs);
++    Result enqueue(Slot &, uint64_t nowUs);
++    Result empty(const uint8_t *, uint32_t, uint64_t, uint64_t, bool eos);
++    Result emptyDone(const Packet &, uint64_t nowUs);
++    Result fillDone(const Packet &, uint64_t nowUs);
++    Result unbind(uint64_t nowUs);
++    Result settle();
++    void finishDrain();
++};
++
++} // namespace elish::venus
+diff --git a/drivers/ElishVenus/ElishVenusPlatform.cpp b/drivers/ElishVenus/ElishVenusPlatform.cpp
+index 9557c7b2f1321dbbafff8bc196899f07c63069e7..698096e4b3f8abb1216b6157c18046c21a7dd928 100644
+--- a/drivers/ElishVenus/ElishVenusPlatform.cpp
++++ b/drivers/ElishVenus/ElishVenusPlatform.cpp
+@@ -3,6 +3,10 @@
+ #include "ElishVenusPower.h"
+ #include "ElishVenusProto.h"
+ #include "ElishVenusSession.h"
++#include "ElishVenusEncoder.h"
++#include "ElishVenusEncBuffers.h"
++#include "ElishVenusEncProbe.h"
++#include "ElishAveService.h"
+ #include "ElishD5500Service.h"
+ #include "D5500Stream.h"
+ #include "QcomRpmh.h"
+@@ -71,6 +75,11 @@ constexpr uint64_t kDecodeCycleUs = 15000000;
+ constexpr size_t kFixturePlanarBytes = 320 * 180 * 3 / 2;
+ constexpr uint64_t kFrameUs = 3000000;
+ constexpr size_t kParameterBytes = 64u << 10;
++constexpr AvcGeometry kLoopbackGeometry{320, 192, 320, 192};
++constexpr uint32_t kLoopbackFrameBytes = 384 * (192 + 96) + 4096 + 8192;
++constexpr uint32_t kLoopbackAuLimit = 262144;
++constexpr uint32_t kLoopbackStoreBytes = kAnimatedFrameCount * kLoopbackAuLimit;
++constexpr uint64_t kEncodePtsInterval = 33333;
+ enum SpiQuiesce : unsigned { maskAndWait, clearPending };
+ 
+ // Shared by diagnostic probe and resident backend; quarantined hardware stays claimed.
+@@ -118,6 +127,16 @@ struct Fixture {
+     FixtureFrame reference[kFixtureFrames];
+ };
+ 
++struct EncoderLoopback {
++    ElishVenusEncoder encoder;
++    AnnexBValidationState annexB;
++    Nv12Layout layout;
++    uint8_t *frames;
++    uint8_t *pattern;
++    uint32_t sizes[kAnimatedFrameCount];
++    uint32_t encoded, decoded, fragments, inter;
++};
++
+ bool checkReservation()
+ {
+     DTEntry chosen;
+@@ -204,6 +223,7 @@ struct Probe {
+     Hfi hfi;
+     Packet packet;
+     ElishVenusSession session;
++    EncoderLoopback *loopback;
+     Fixture avc, hevc;
+     const Fixture *active;
+     uint8_t *planar;
+@@ -505,6 +525,203 @@ bool waitSession(Probe &probe, AvcState wanted, uint64_t deadline)
+     return session.state() == wanted && session.failure() == Result::ok;
+ }
+ 
++bool collectEncoded(void *context, const EncAccessUnit &unit)
++{
++    auto &loopback = *static_cast<Probe *>(context)->loopback;
++    if (loopback.encoded >= kAnimatedFrameCount || !unit.bytes || unit.bytes > unit.capacity ||
++        unit.bytes > kLoopbackAuLimit - loopback.fragments)
++        return false;
++    auto *destination = loopback.frames + loopback.encoded * kLoopbackAuLimit;
++    memcpy(destination + loopback.fragments, unit.data, unit.bytes);
++    loopback.fragments += unit.bytes;
++    if (unit.flags & kEncCodecConfig) return true;
++    AnnexBValidation validation{};
++    if (!validateEncodedAccessUnit(loopback.annexB, destination, kLoopbackAuLimit,
++                                   loopback.fragments, unit.ptsUs, validation))
++        return false;
++    const unsigned index = loopback.encoded++;
++    loopback.sizes[index] = loopback.fragments;
++    loopback.fragments = 0;
++    loopback.inter += validation.nonKeyFrameSlices != 0;
++    log("ENC codec=%#x frame=%u pts-us=%llu bytes=%u nals=%u crc32=%08x sync=%u",
++        uint32_t(loopback.annexB.codec), index, static_cast<unsigned long long>(unit.ptsUs),
++        validation.bytes, validation.nalUnits, validation.crc32, unsigned(validation.keyFrame));
++    return true;
++}
++
++bool checkLoopbackFrame(void *context, const AvcFrame &frame)
++{
++    auto &loopback = *static_cast<Probe *>(context)->loopback;
++    const auto &g = frame.geometry;
++    const unsigned index = loopback.decoded;
++    if (index >= loopback.encoded || frame.ptsUs != (index + 1) * kEncodePtsInterval ||
++        g.codedWidth != kLoopbackGeometry.codedWidth || g.codedHeight != kLoopbackGeometry.codedHeight ||
++        g.width != kLoopbackGeometry.width || g.height != kLoopbackGeometry.height || g.left || g.top ||
++        !generateAnimatedNv12Frame(index, g, loopback.pattern,
++                                   kLoopbackFrameBytes, loopback.layout)) return false;
++    Nv12LoopbackMetrics metrics{};
++    const bool pass = compareNv12Loopback(g, loopback.layout, loopback.pattern, kLoopbackFrameBytes,
++        loopback.layout, frame.nv12, frame.bytes, metrics);
++    log("ENC loopback frame=%u SAD=%llu/%llu MSE-milli=%llu/%llu PSNR-centi-dB=%u/%u pass=%u",
++        index, static_cast<unsigned long long>(metrics.sadY),
++        static_cast<unsigned long long>(metrics.sadUv),
++        static_cast<unsigned long long>(metrics.mseYMilli),
++        static_cast<unsigned long long>(metrics.mseUvMilli), metrics.psnrCentiDbY,
++        metrics.psnrCentiDbUv, unsigned(pass));
++    if (pass) ++loopback.decoded;
++    return pass;
++}
++
++void pumpEncoder(Probe &probe)
++{
++    auto &encoder = probe.loopback->encoder;
++    if (!transportHealthy(probe)) {
++        encoder.quarantine(Result::firmwareError);
++        return;
++    }
++    const uint64_t now = nowUs();
++    if (encoder.tick(now) != Result::ok) return;
++    for (unsigned n = 0; n < 128; ++n) {
++        const auto result = probe.hfi.receivePacket(probe.packet);
++        if (result == Result::empty) break;
++        if (result != Result::ok) {
++            encoder.quarantine(result);
++            break;
++        }
++        if (encoder.consume(probe.packet, now) != Result::ok) break;
++    }
++}
++
++bool waitEncoder(Probe &probe, EncState wanted, uint64_t deadline)
++{
++    auto &encoder = probe.loopback->encoder;
++    while (encoder.state() != wanted && encoder.failure() == Result::ok) {
++        const auto now = nowUs();
++        if (now >= deadline) {
++            encoder.cancel(Result::timeout, now);
++            return false;
++        }
++        pumpEncoder(probe);
++        if (encoder.state() != wanted && encoder.failure() == Result::ok) IOSleep(1);
++    }
++    return encoder.state() == wanted && encoder.failure() == Result::ok;
++}
++
++template <typename Session, typename Submit, typename Pump>
++bool submitLoopback(Session &session, Probe &probe, uint64_t deadline, Submit submit, Pump pump)
++{
++    while (session.failure() == Result::ok) {
++        const auto now = nowUs();
++        if (now >= deadline) {
++            session.cancel(Result::timeout, now);
++            return false;
++        }
++        const auto result = submit(now);
++        if (result != Result::ok && result != Result::busy) return false;
++        pump(probe);
++        if (result == Result::ok) return session.failure() == Result::ok;
++        IOSleep(1);
++    }
++    return false;
++}
++
++bool encodeLoopback(Probe &probe, AvcArena arena, Codec codec)
++{
++    auto &loopback = *probe.loopback;
++    auto &encoder = loopback.encoder;
++    const auto start = nowUs();
++    const auto deadline = start + kDecodeCycleUs;
++    const auto irqBefore = readIrqResponses(probe);
++    const EncIo io{&probe, sendSession, collectEncoded};
++    const EncConfig config{codec, kLoopbackGeometry.width, kLoopbackGeometry.height, 30, 2500000, 16};
++    EncoderBufferRequirements requirements{};
++    if (!encoderSessionBufferRequirements(codec, config.width, config.height, requirements) ||
++        requirements.input != kLoopbackFrameBytes) return false;
++    beginAnnexBValidation(loopback.annexB, codec);
++    loopback.encoded = loopback.decoded = loopback.fragments = loopback.inter = 0;
++    if (encoder.open(arena, io, config, start) != Result::ok ||
++        !waitEncoder(probe, EncState::running, deadline)) return false;
++    for (unsigned index = 0; index < kAnimatedFrameCount; ++index) {
++        if (!generateAnimatedNv12Frame(index, kLoopbackGeometry, loopback.pattern,
++                                       kLoopbackFrameBytes, loopback.layout) ||
++            !submitLoopback(encoder, probe, deadline, [&](uint64_t now) {
++                return encoder.submit(loopback.pattern, kLoopbackFrameBytes,
++                                      (index + 1) * kEncodePtsInterval, now);
++            }, pumpEncoder)) return false;
++    }
++    if (!submitLoopback(encoder, probe, deadline, [&](uint64_t now) { return encoder.drain(now); }, pumpEncoder) ||
++        !waitEncoder(probe, EncState::drained, deadline) || encoder.close(nowUs()) != Result::ok ||
++        !waitEncoder(probe, EncState::closed, deadline)) return false;
++    const auto &stats = encoder.stats();
++    const auto irqs = readIrqResponses(probe) - irqBefore;
++    const bool pass = stats.frames == kAnimatedFrameCount && stats.eos == 1 &&
++        stats.emptied == kAnimatedFrameCount + 1 && stats.filled == stats.queued &&
++        loopback.encoded == kAnimatedFrameCount && loopback.inter == kAnimatedFrameCount - 1 &&
++        !loopback.fragments && irqs;
++    log("ENC codec=%#x frames=%u inter=%u EOS=%u ETB/EBD=%u/%u FTB/FBD=%u/%u arena=%u IRQ=%u pass=%u",
++        uint32_t(codec), stats.frames, loopback.inter, stats.eos, stats.submitted, stats.emptied,
++        stats.queued, stats.filled, encoder.arenaUsed(), irqs, unsigned(pass));
++    return pass;
++}
++
++bool decodeLoopback(Probe &probe, AvcArena arena, Codec codec)
++{
++    auto &loopback = *probe.loopback;
++    auto &session = probe.session;
++    const auto start = nowUs();
++    const auto deadline = start + kDecodeCycleUs;
++    const auto irqBefore = readIrqResponses(probe);
++    const AvcIo io{&probe, sendSession, checkLoopbackFrame};
++    if (session.open(arena, io, kLoopbackGeometry, start, codec) != Result::ok ||
++        !waitSession(probe, AvcState::running, deadline)) return false;
++    for (unsigned index = 0; index < kAnimatedFrameCount; ++index)
++        if (!submitLoopback(session, probe, deadline, [&](uint64_t now) {
++            return session.submit(loopback.frames + index * kLoopbackAuLimit, loopback.sizes[index],
++                                  (index + 1) * kEncodePtsInterval, now);
++        }, pumpSession)) return false;
++    if (!submitLoopback(session, probe, deadline, [&](uint64_t now) { return session.drain(now); }, pumpSession) ||
++        !waitSession(probe, AvcState::drained, deadline) || session.close(nowUs()) != Result::ok ||
++        !waitSession(probe, AvcState::closed, deadline)) return false;
++    const auto &stats = session.stats();
++    const auto irqs = readIrqResponses(probe) - irqBefore;
++    const bool pass = transportHealthy(probe) && stats.frames == kAnimatedFrameCount && stats.eos == 1 &&
++        stats.emptied == kAnimatedFrameCount + 1 && stats.queued[0] == stats.filled[0] &&
++        stats.queued[1] == stats.filled[1] && loopback.decoded == kAnimatedFrameCount && irqs;
++    log("ENC loopback codec=%#x decoded=%u EOS=%u IRQ=%u pass=%u", uint32_t(codec),
++        loopback.decoded, stats.eos, irqs, unsigned(pass));
++    return pass;
++}
++
++bool runEncoderLoopback(Probe &probe)
++{
++    if (armcpu_spi_mask(kIntid, false)) return false;
++    const AvcArena arena{probe.dma.session.bytes, kAvcArenaIova, kAvcArenaBytes};
++    bool pass = true;
++    const Codec codecs[] = {Codec::avc, Codec::hevc};
++    for (const auto codec : codecs) {
++        if (encodeLoopback(probe, arena, codec) && decodeLoopback(probe, arena, codec)) continue;
++        auto &encoder = probe.loopback->encoder;
++        auto &decoder = probe.session;
++        log("ENC codec=%#x state=%u/%u failure=%d/%d HFI=%#x/%#x error=%#x/%#x",
++            uint32_t(codec), unsigned(encoder.state()), unsigned(decoder.state()),
++            int(encoder.failure()), int(decoder.failure()), encoder.lastMessage(), decoder.lastMessage(),
++            encoder.firmwareError(), decoder.firmwareError());
++        if (encoder.state() != EncState::closed) encoder.cancel(Result::badPacket, nowUs());
++        while (encoder.state() == EncState::aborting) {
++            pumpEncoder(probe);
++            if (encoder.state() == EncState::aborting) IOSleep(1);
++        }
++        if (decoder.state() != AvcState::closed) decoder.cancel(Result::badPacket, nowUs());
++        while (decoder.state() == AvcState::aborting) {
++            pumpSession(probe);
++            if (decoder.state() == AvcState::aborting) IOSleep(1);
++        }
++        pass = false;
++        break;
++    }
++    return armcpu_spi_mask(kIntid, true) == 0 && pass;
++}
++
+ void logPowerSnapshot(const Probe &probe, const char *name)
+ {
+     if (!probe.power.vcc.words) return;
+@@ -768,10 +985,21 @@ bool claimHardware()
+     return !__atomic_exchange_n(&hardwareClaimed, 1, __ATOMIC_ACQ_REL);
+ }
+ 
++void releaseLoopback(Probe &probe)
++{
++    auto *loopback = probe.loopback;
++    if (!loopback) return;
++    if (loopback->frames) IOFreeData(loopback->frames, kLoopbackStoreBytes);
++    if (loopback->pattern) IOFreeData(loopback->pattern, kLoopbackFrameBytes);
++    IOFreeData(loopback, sizeof(*loopback));
++    probe.loopback = nullptr;
++}
++
+ bool releaseProbe(Probe &probe, Stop teardown)
+ {
+     probe.firmware.release();
+     releaseFixtures(probe);
++    releaseLoopback(probe);
+     if (teardown == Stop::quarantined) {
+         log("quarantined: teardown ownership or hardware quiescence unverified");
+         return false;
+@@ -789,14 +1017,29 @@ bool runDiagnostic(void *mode)
+     }
+     auto *probe = new (storage) Probe{};
+     const bool decode = mode != nullptr;
+-    const bool hevc = decode && *static_cast<const uint8_t *>(mode) == 3;
++    const auto diagnosticMode = decode ? *static_cast<const uint8_t *>(mode) : 1;
++    const bool hevc = diagnosticMode == 3;
++    const bool encode = diagnosticMode == 4;
+     probe->irqLimit = decode ? kDecodeIrqBudget : kIrqBudget;
+     if (!checkReservation()) {
+         log("refused before hardware access: carveout ownership");
+         IOFreeData(probe, sizeof(Probe));
+         return true;
+     }
+-    if (decode) {
++    if (encode) {
++        auto *loopbackStorage = IOMallocZeroData(sizeof(EncoderLoopback));
++        if (loopbackStorage) {
++            probe->loopback = new (loopbackStorage) EncoderLoopback{};
++            probe->loopback->frames = static_cast<uint8_t *>(IOMallocData(kLoopbackStoreBytes));
++            probe->loopback->pattern = static_cast<uint8_t *>(IOMallocZeroData(kLoopbackFrameBytes));
++        }
++        if (!probe->loopback || !probe->loopback->frames || !probe->loopback->pattern) {
++            log("refused before hardware access: encoder loopback allocation");
++            releaseLoopback(*probe);
++            IOFreeData(probe, sizeof(Probe));
++            return true;
++        }
++    } else if (decode) {
+         probe->planar = static_cast<uint8_t *>(IOMallocData(kFixturePlanarBytes));
+         if (!probe->planar || !readFixture(probe->avc, kAvcFixture) ||
+             (hevc && !readFixture(probe->hevc, kHevcFixture))) {
+@@ -809,6 +1052,7 @@ bool runDiagnostic(void *mode)
+     if (!loadFirmware(*probe)) {
+         log("refused before hardware access: stock firmware or PAS metadata");
+         releaseFixtures(*probe);
++        releaseLoopback(*probe);
+         IOFreeData(probe, sizeof(Probe));
+         return true;
+     }
+@@ -818,6 +1062,7 @@ bool runDiagnostic(void *mode)
+         probe->metadata.release();
+         probe->firmware.release();
+         releaseFixtures(*probe);
++        releaseLoopback(*probe);
+         IOFreeData(probe, sizeof(Probe));
+         return true;
+     }
+@@ -825,13 +1070,15 @@ bool runDiagnostic(void *mode)
+     t970_rpmh_lock();
+     if (!error && !probe->power.validateIdle()) error = "VideoCC ownership";
+     if (!error) error = probe->dma.install(decode) ? runProbe(*probe, decode) : "APPS SMMU";
+-    if (!error && decode && !runDecode(*probe)) error = "HFI decode session";
++    if (!error && encode && !runEncoderLoopback(*probe)) error = "HFI encoder loopback";
++    if (!error && decode && !encode && !runDecode(*probe)) error = "HFI decode session";
+     if (error) log("failed stage=%s", error);
+     const Stop teardown = stop(*probe);
+     t970_rpmh_unlock();
+     if (!releaseProbe(*probe, teardown)) return false;
+     if (teardown == Stop::restored) {
+         if (error) log("probe ended with rollback");
++        else if (encode) log("H.264 and HEVC encoder loopback passed, resources restored");
+         else if (hevc) log("V2HEVC three AVC/HEVC cycles passed, resources restored");
+         else if (decode) log("V2AVC three sessions passed, resources restored");
+         else log("Stage A SYS_INIT and version passed, resources restored");
+@@ -1152,13 +1399,21 @@ extern "C" void elish_venus_probe_start()
+     char value[3] = {};
+     const bool diagnostic = PE_parse_boot_arg_str("elish-venus-probe", value, sizeof(value)) &&
+         value[0] >= '1' && value[0] <= '3' && !value[1];
+-    if (!enable && !diagnostic) return;
++    char encoderValue[3]{};
++    const bool encoderProbe = PE_parse_boot_arg_str("elish-venus-enc-probe", encoderValue, sizeof(encoderValue)) &&
++        encoderValue[0] == '1' && !encoderValue[1];
++    char aveValue[3]{};
++    const bool enableAve = PE_parse_boot_arg_str(ave::kBootArgument, aveValue, sizeof(aveValue)) &&
++        aveValue[0] == '1' && !aveValue[1];
++    if (!enable && !diagnostic && !encoderProbe && !enableAve) return;
+     static uint32_t scheduled;
+-    static uint8_t decodeModes[] = {2, 3};
++    static uint8_t decodeModes[] = {2, 3, 4};
+     if (__atomic_exchange_n(&scheduled, 1, __ATOMIC_ACQ_REL)) return;
+-    if (diagnostic && claimHardware()) {
++    const bool runEncoder = encoderProbe && !diagnostic && !enable;
++    if (encoderProbe && !runEncoder) log("encoder probe refused: competing Venus boot arguments");
++    if ((diagnostic || runEncoder) && claimHardware()) {
+         thread_t thread = nullptr;
+-        void *mode = value[0] == '1' ? nullptr : &decodeModes[value[0] - '2'];
++        void *mode = runEncoder ? &decodeModes[2] : value[0] == '1' ? nullptr : &decodeModes[value[0] - '2'];
+         if (kernel_thread_start(worker, mode, &thread) == KERN_SUCCESS) {
+             thread_deallocate(thread);
+         } else {
+@@ -1171,4 +1426,12 @@ extern "C" void elish_venus_probe_start()
+         publishResident();
+         if (__atomic_load_n(&providerState, __ATOMIC_ACQUIRE) != 2) log("resident awaiting IOSurface provider");
+     }
++    if (enableAve) {
++        if (enable || diagnostic || encoderProbe) {
++            log("AVE refused: competing Venus boot arguments");
++        } else {
++            const auto result = ElishAveService();
++            log("AVE publication status=%#x", result);
++        }
++    }
+ }
+diff --git a/scripts/build-elish-venus.py b/scripts/build-elish-venus.py
+index af2204584d2d5b424804de865fb5e5399190ef0c..0dabb44a29de6bd442ef3c831775a95d36a78bb9 100644
+--- a/scripts/build-elish-venus.py
++++ b/scripts/build-elish-venus.py
+@@ -28,11 +28,25 @@ def compile_source(source, output, directories, extra=()):
+ 
+ 
+ objects = []
+-for name in ("ElishVenusPlatform", "ElishVenusProto", "ElishVenusDma", "ElishVenusFirmware", "ElishVenusPower"):
++for name in (
++    "ElishVenusPlatform",
++    "ElishVenusProto",
++    "ElishVenusDma",
++    "ElishVenusFirmware",
++    "ElishVenusPower",
++    "ElishVenusSession",
++    "ElishVenusEncoder",
++    "ElishVenusEncProbe",
++):
+     output = OUT / f"{name}.o"
+     compile_source(SOURCE / f"{name}.cpp", output, (SOURCE, PACKAGE, SMMU))
+     objects.append(output)
+ 
++for name in ("ElishD5500Service", "ElishD5500UserClient", "ElishAveService"):
++    output = OUT / f"{name}.o"
++    compile_source(SOURCE / f"{name}.cpp", output, (SOURCE,))
++    objects.append(output)
++
+ armcpu_source = OUT / "ArmCpu.cpp"
+ shutil.copyfile(ARMCPU / "ArmCpu.cpp", armcpu_source)
+ subprocess.run([
+diff --git a/tests/elish_venus_encoder_test.cpp b/tests/elish_venus_encoder_test.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..681e8fbb2ca4879a4849db7aebf819d14263a362
+--- /dev/null
++++ b/tests/elish_venus_encoder_test.cpp
+@@ -0,0 +1,1091 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#include "ElishVenusEncoder.h"
++#include "ElishVenusEncBuffers.h"
++#include "ElishVenusEncProbe.h"
++#include "ElishAveAbi.h"
++
++#include <algorithm>
++#include <array>
++#include <cassert>
++#include <cstdint>
++#include <cstdio>
++#include <cstring>
++#include <deque>
++#include <filesystem>
++#include <fstream>
++#include <iterator>
++#include <limits>
++#include <memory>
++#include <set>
++#include <span>
++#include <string_view>
++#include <tuple>
++#include <vector>
++
++using namespace elish::venus;
++
++namespace {
++
++constexpr uint32_t kWidth = 320;
++constexpr uint32_t kHeight = 192;
++constexpr uint32_t kFrames = 16;
++constexpr uint32_t kFuzzCases = 4096;
++using Words = std::vector<uint32_t>;
++
++std::vector<uint8_t> readFile(const std::filesystem::path &path)
++{
++    std::ifstream input(path, std::ios::binary);
++    assert(input);
++    return {std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
++}
++
++constexpr AvcGeometry kProbeGeometry{kWidth, kHeight, kWidth, kHeight};
++
++std::vector<size_t> readPacketSizes(const std::filesystem::path &path)
++{
++    std::ifstream input(path);
++    assert(input);
++    std::vector<size_t> sizes;
++    std::string line;
++    while (std::getline(input, line)) {
++        if (line.empty()) continue;
++        size_t comma = line.find(',');
++        sizes.push_back(std::stoull(line.substr(0, comma)));
++    }
++    assert(sizes.size() == kFrames);
++    return sizes;
++}
++
++void checkRealAnnexB(const char *avcPath, const char *hevcPath,
++                     const char *avcPacketsPath, const char *hevcPacketsPath)
++{
++    struct Input {
++        const char *path;
++        const char *packetsPath;
++        Codec codec;
++    };
++    const std::array<Input, 2> inputs{{
++        {avcPath, avcPacketsPath, Codec::avc},
++        {hevcPath, hevcPacketsPath, Codec::hevc},
++    }};
++    for (const auto &[path, packetsPath, codec] : inputs) {
++        const auto stream = readFile(path);
++        const auto packetSizes = readPacketSizes(packetsPath);
++        AnnexBValidationState state;
++        beginAnnexBValidation(state, codec);
++        size_t offset = 0;
++        uint32_t keyframes = 0;
++        uint32_t nonKeyframes = 0;
++        uint32_t nalUnits = 0;
++        for (const size_t size : packetSizes) {
++            assert(size && offset + size <= stream.size());
++            AnnexBValidation validation;
++            assert(validateEncodedAccessUnit(state, stream.data() + offset, size, size,
++                                             1 + offset, validation));
++            assert(validation.valid && validation.slices && validation.crc32);
++            if (validation.keyFrame) {
++                assert(validation.sequenceHeader);
++                ++keyframes;
++            } else {
++                ++nonKeyframes;
++            }
++            nalUnits += validation.nalUnits;
++            offset += size;
++        }
++        assert(offset == stream.size() && keyframes == 1 && nonKeyframes == 15);
++        std::printf("PASS ElishVenusEncProbe real ffmpeg %s Annex-B: 16 AUs, %u NAL units, "
++                    "1 keyframe, 15 inter frames\n",
++                    codec == Codec::avc ? "libx264" : "libx265", nalUnits);
++    }
++}
++
++void generateProbeNv12(const char *path)
++{
++    Nv12Layout layout;
++    assert(nv12ProbeLayout(kProbeGeometry, layout));
++    assert(layout.stride == 384 && layout.yRows == 192 &&
++           layout.uvRows == 96 && layout.bytes == 110592);
++    std::vector<uint8_t> all(size_t(layout.bytes) * kFrames);
++    uint32_t crc = 0;
++    for (uint32_t frame = 0; frame < kFrames; ++frame) {
++        auto *destination = all.data() + size_t(frame) * layout.bytes;
++        assert(generateAnimatedNv12Frame(frame, kProbeGeometry, destination,
++                                         layout.bytes, layout));
++        crc ^= encodedAccessUnitCrc32(destination, layout.bytes);
++    }
++    std::ofstream output(path, std::ios::binary);
++    assert(output);
++    output.write(reinterpret_cast<const char *>(all.data()),
++                 static_cast<std::streamsize>(all.size()));
++    assert(output);
++    std::printf("PASS ElishVenusEncProbe generated 16 animated NV12 frames: %zu bytes CRC32=%08x\n",
++                all.size(), crc);
++}
++
++struct SplitMix64 {
++    uint64_t state;
++    uint64_t next()
++    {
++        uint64_t value = (state += 0x9e3779b97f4a7c15ULL);
++        value = (value ^ (value >> 30)) * 0xbf58476d1ce4e5b9ULL;
++        value = (value ^ (value >> 27)) * 0x94d049bb133111ebULL;
++        return value ^ (value >> 31);
++    }
++    uint32_t word() { return static_cast<uint32_t>(next()); }
++};
++
++void checkAnnexBFuzz()
++{
++    SplitMix64 random{0xaa550001ULL};
++    uint32_t rejected = 0;
++    for (uint32_t index = 0; index < kFuzzCases; ++index) {
++        std::vector<uint8_t> bytes;
++        const Codec codec = index & 1 ? Codec::hevc : Codec::avc;
++        switch (index % 10) {
++        case 0:
++            break;
++        case 1:
++            bytes.resize(static_cast<size_t>(random.next() % 64) + 1);
++            for (auto &value : bytes) value = static_cast<uint8_t>(random.word());
++            break;
++        case 2:
++            bytes = {0, 0, 1};
++            break;
++        case 3:
++            bytes = {0, 0, 0, 1};
++            break;
++        case 4:
++            bytes = {0, 0, 1, 0x80, 0x55};
++            break;
++        case 5:
++            bytes = {0, 0, 1, 0x1f, 0x55};
++            break;
++        case 6:
++            bytes = {0, 0, 1, 0x80, 0x55, 0x66};
++            break;
++        case 7:
++            bytes = {0, 0, 1, 0x42, 0, 0x55};
++            break;
++        case 8:
++            bytes = {0, 0};
++            break;
++        case 9:
++            bytes = {0, 0, 0, 1, static_cast<uint8_t>(random.word())};
++            break;
++        }
++        AnnexBValidationState state;
++        beginAnnexBValidation(state, codec);
++        AnnexBValidation validation;
++        if (!validateEncodedAccessUnit(state, bytes.data(), bytes.size(), bytes.size(),
++                                       index + 1, validation))
++            ++rejected;
++    }
++    assert(rejected == kFuzzCases);
++    std::printf("PASS ElishVenusEncProbe Annex-B adversarial corpus: %u malformed cases rejected\n",
++                rejected);
++}
++
++enum : uint32_t {
++    kEbd = 0x221007,
++    kFbd = 0x221008,
++    kEvent = 0x21001,
++    kReleaseBuffersDone = 0x22100c,
++    kAbortDone = 0x220004,
++};
++
++EncoderBufferRequirements requirements(Codec codec)
++{
++    EncoderBufferRequirements result{};
++    assert(encoderBufferRequirements(codec, kWidth, kHeight, result));
++    return result;
++}
++
++EncoderBufferRequirements sessionRequirements(Codec codec)
++{
++    EncoderBufferRequirements result{};
++    assert(encoderSessionBufferRequirements(codec, kWidth, kHeight, result));
++    return result;
++}
++
++void checkBufferRequirements()
++{
++    struct Reference {
++        uint32_t width, height, input, output, scratch, scratchAvc, scratchHevc, scratch2;
++        uint32_t stride, yRows, uvRows;
++    };
++    constexpr Reference linuxV612[] = {
++        {320, 192, 122880, 921600, 9465344, 1378784, 966568, 479232, 384, 192, 96},
++        {640, 360, 380928, 3457024, 35466752, 2979536, 1434592, 1511424, 640, 384, 192},
++        {1280, 720, 1425408, 1728512, 18380288, 9186720, 3113680, 5804032, 1280, 736, 368},
++        {1920, 1080, 3145728, 3891200, 41325056, 19661952, 5824528, 12636160, 1920, 1088, 544},
++        {3840, 2160, 12546048, 15552512, 165009920, 19066784, 6139264, 50434048, 3840, 2176, 1088},
++    };
++    for (const Codec codec : {Codec::avc, Codec::hevc}) {
++        for (const auto &expected : linuxV612) {
++            EncoderBufferRequirements actual{};
++            assert(encoderBufferRequirements(codec, expected.width, expected.height, actual));
++            assert(actual.input == expected.input && actual.output == expected.output &&
++                   actual.scratch == expected.scratch && actual.scratch2 == expected.scratch2 &&
++                   actual.scratch1 == (codec == Codec::avc ? expected.scratchAvc : expected.scratchHevc) &&
++                   actual.persist == 204800 && actual.persist1 == 0 &&
++                   actual.nv12Stride == expected.stride && actual.nv12YRows == expected.yRows &&
++                   actual.nv12UvRows == expected.uvRows);
++        }
++        const auto sizes = requirements(codec);
++        const auto session = sessionRequirements(codec);
++        std::printf("SIZE %s default(output=%u scratch=%u) session(output=%u scratch=%u)\n",
++                    codec == Codec::avc ? "AVC" : "HEVC", sizes.output, sizes.scratch,
++                    session.output, session.scratch);
++        assert(sizes.input && sizes.output && sizes.scratch && sizes.persist);
++        assert(!(sizes.input % 4096) && !(sizes.output % 4096));
++        assert(sizes.input == 122880);
++        assert(sizes.output == 921600);
++        assert(sizes.scratch == 9465344);
++        assert(sizes.nv12Stride == 384 && sizes.nv12YRows == 192 &&
++               sizes.nv12UvRows == 96);
++        assert(session.input && session.output && session.scratch &&
++               session.scratch1 && session.scratch2 && session.persist &&
++               !session.persist1);
++        assert(session.input == 122880);
++        assert(session.output == 462848);
++        assert(session.scratch == 390656);
++        assert(session.nv12Stride == 384 && session.nv12YRows == 192 &&
++               session.nv12UvRows == 96);
++        assert(encoderWorkMode(kWidth, kHeight) == 1);
++    }
++    for (const auto [width, height] :
++         std::array<std::array<uint32_t, 2>, 9>{
++             {{{0, 192}}, {{321, 192}}, {{320, 0}}, {{4098, 192}},
++              {{4097, 192}}, {{65536, 192}},
++              {{320, 2306}}, {{std::numeric_limits<uint32_t>::max(), 192}},
++              {{4096, 2304}}}}) {
++        EncoderBufferRequirements sizes{};
++        const bool accepted = encoderBufferRequirements(Codec::avc, width, height, sizes);
++        if (width == 4096 && height == 2304)
++            assert(accepted);
++        else
++            assert(!accepted);
++    }
++    std::puts("PASS Linux v6.12 buffer reference: 2 codecs x 5 resolutions x 10 fields");
++    std::puts("PASS VBR-CFR session sizing, work mode 1, and geometry bounds");
++
++    std::vector<uint8_t> arena(kAvcArenaBytes + 4096, 0x5a);
++    unsigned commands = 0;
++    const EncIo io{
++        &commands,
++        [](void *context, const uint32_t *, uint32_t) {
++            ++*static_cast<unsigned *>(context);
++            return Result::ok;
++        },
++        [](void *, const EncAccessUnit &) { return true; },
++    };
++    for (const Codec codec : {Codec::avc, Codec::hevc}) {
++        ElishVenusEncoder encoder;
++        assert(encoder.open({arena.data(), kAvcArenaIova, uint32_t(arena.size())}, io,
++                            {codec, 3840, 2160, 30, 2500000, 16}, 1) == Result::badPacket);
++        assert(encoder.open({arena.data(), kAvcArenaIova, 4096}, io,
++                            {codec, 320, 192, 30, 2500000, 16}, 1) == Result::badPacket);
++        assert(encoder.state() == EncState::closed);
++    }
++    assert(commands == 0 && std::all_of(arena.begin(), arena.end(), [](uint8_t byte) {
++        return byte == 0x5a;
++    }));
++    std::puts("PASS guarded session arena rejects oversized 4K and undersized backing before DMA writes");
++}
++
++void checkAveAbi()
++{
++    namespace ave = elish::venus::ave;
++    constexpr ave::MethodShape expected[] = {
++        {0, 0x408, 0, 0x08},
++        {0, 0x018, 0, 0x04},
++        {0, 0x028, 0, 0x04},
++        {0, 0x416a8, 0, 0x04},
++        {0, 0x416a8, 0, 0x04},
++        {0, 0x018, 0, 0x04},
++        {0, 0x018, 0, 0x04},
++        {0, 0x020, 0, 0x04},
++        {0, 0x018, 0, 0x04},
++        {},
++        {},
++        {},
++        {},
++        {},
++        {},
++        {},
++    };
++    static_assert(std::size(expected) == ave::kMethodCount);
++    assert(std::string_view(ave::kModule) == "AppleAVE2");
++    assert(std::string_view(ave::kService) == "AppleAVE2Driver");
++    assert(std::string_view(ave::kUserClient) == "AppleAVE2UserClient");
++    assert(std::string_view(ave::kProviderClass) == "AppleARMIODevice");
++    assert(std::string_view(ave::kProviderMatch) == "ave2");
++    assert(ave::kNamedSelectorCount == 9 && ave::kMethodCount == 16);
++    assert(ave::kOpenCodecTypeOffset == 0x10);
++    assert(ave::kOpenSurfaceIdOffset == 0x14);
++    assert(ave::kOpenDeviceWrapperOffset == 0x18);
++    assert(ave::kOpenDeviceWrapperBytes == 0x328);
++    assert(ave::kOpenOpaqueTailOffset == 0x340);
++    assert(ave::kOpenOpaqueTailBytes == 0xc8);
++    assert(ave::kOpenDeviceIdOutputOffset == 0);
++    assert(ave::kOpenContextValueOutputOffset == 4);
++    assert(ave::kH264Codec == 0 && ave::kHevcCodec == 1);
++    for (uint32_t selector = 0; selector < ave::kMethodCount; ++selector) {
++        const auto &shape = expected[selector];
++        assert(ave::acceptsShape(selector, shape.scalarInputs, shape.structureIn,
++                                 shape.scalarOutputs, shape.structureOut));
++        assert(std::memcmp(&ave::kMethodShapes[selector], &shape, sizeof(shape)) == 0);
++        assert(!ave::acceptsShape(selector, shape.scalarInputs + 1, shape.structureIn,
++                                  shape.scalarOutputs, shape.structureOut));
++        assert(!ave::acceptsShape(selector, shape.scalarInputs, shape.structureIn + 1,
++                                  shape.scalarOutputs, shape.structureOut));
++        assert(!ave::acceptsShape(selector, shape.scalarInputs, shape.structureIn,
++                                  shape.scalarOutputs + 1, shape.structureOut));
++        assert(!ave::acceptsShape(selector, shape.scalarInputs, shape.structureIn,
++                                  shape.scalarOutputs, shape.structureOut + 1));
++    }
++    assert(!ave::acceptsShape(ave::kMethodCount, 0, 0, 0, 0));
++    assert(!ave::acceptsShape(UINT32_MAX, 0, 0, 0, 0));
++    assert(!ave::allowsInputDescriptor(uint32_t(ave::Selector::close)));
++    assert(ave::allowsInputDescriptor(uint32_t(ave::Selector::open)));
++    assert(ave::allowsInputDescriptor(uint32_t(ave::Selector::prepare)));
++    assert(ave::allowsInputDescriptor(uint32_t(ave::Selector::start)));
++    assert(!ave::isOpenCodec(2) && ave::isOpenCodec(0) && ave::isOpenCodec(1));
++    assert(!ave::fits(UINT64_MAX, UINT64_MAX, 1));
++    assert(ave::fits(16, 8, 8) && !ave::fits(16, 8, 9));
++
++    ave::Nv12Surface exact{};
++    exact.width = kWidth;
++    exact.height = kHeight;
++    exact.allocation = 110592;
++    exact.format = ave::kVideoRangeNv12;
++    exact.planeCount = 2;
++    exact.planes[0] = {0, 384, kWidth, 192};
++    exact.planes[1] = {73728, 384, kWidth / 2, 96};
++    ave::ZeroCopyLayout layout{};
++    assert(ave::validateNv12Surface(exact, exact.allocation));
++    assert(ave::zeroCopyLayout(exact, layout));
++    assert(layout.stride == 384 && layout.yRows == 192 && layout.uvRows == 96 &&
++           layout.uvOffset == 73728 && layout.bytes == 110592);
++
++    auto fullRange = exact;
++    fullRange.format = ave::kFullRangeNv12;
++    assert(ave::zeroCopyLayout(fullRange, layout));
++    auto copyFallback = exact;
++    copyFallback.allocation = 92160;
++    copyFallback.planes[0] = {0, 320, kWidth, 192};
++    copyFallback.planes[1] = {61440, 320, kWidth / 2, 96};
++    assert(ave::validateNv12Surface(copyFallback, copyFallback.allocation));
++    assert(!ave::zeroCopyLayout(copyFallback, layout));
++
++    auto invalid = exact;
++    invalid.width = 321;
++    assert(!ave::validateNv12Surface(invalid, invalid.allocation));
++    invalid = exact;
++    invalid.planes[1].offset = 73727;
++    assert(!ave::validateNv12Surface(invalid, invalid.allocation));
++    assert(!ave::zeroCopyLayout(invalid, layout));
++    invalid = exact;
++    invalid.planes[1].offset = 70000;
++    assert(!ave::validateNv12Surface(invalid, invalid.allocation));
++    invalid = exact;
++    invalid.planes[0].stride = UINT64_MAX;
++    invalid.planes[0].rows = 2;
++    assert(!ave::validateNv12Surface(invalid, invalid.allocation));
++    invalid = exact;
++    invalid.allocation = exact.allocation + 1;
++    assert(!ave::validateNv12Surface(invalid, exact.allocation));
++    invalid = exact;
++    invalid.format = 0;
++    assert(!ave::validateNv12Surface(invalid, invalid.allocation));
++    std::puts("PASS HOST-ONLY AppleAVE2 ABI shapes, selectors, authorization-specific "
++              "surface validation, and zero-copy boundary");
++}
++
++struct Transcript {
++    std::unique_ptr<uint8_t[]> ownedArena;
++    std::span<uint8_t> arena;
++    ElishVenusEncoder encoder;
++    std::deque<Words> outbound;
++    std::vector<std::vector<uint8_t>> accessUnits;
++    std::set<uint32_t> fillTags;
++    std::vector<uint32_t> fillAddresses;
++    std::vector<std::array<uint32_t, 2>> initialFills;
++    EncoderBufferRequirements sizes{};
++    uint64_t clock = 1000;
++    uint32_t lastFillTag{};
++    uint32_t lastEbdTag{};
++    uint32_t lastEbdAddress{};
++
++    Transcript()
++        : ownedArena(std::make_unique<uint8_t[]>(kAvcArenaBytes)),
++          arena(ownedArena.get(), kAvcArenaBytes)
++    {
++    }
++
++    explicit Transcript(uint8_t *reusedArena)
++        : arena(reusedArena, kAvcArenaBytes)
++    {
++    }
++
++    static Result send(void *context, const uint32_t *words, uint32_t count)
++    {
++        auto &self = *static_cast<Transcript *>(context);
++        assert(words && count >= 2 && count <= kPacketWords);
++        assert(words[0] == count * 4);
++        assert(!(words[1] == 0x211009 && count >= 5 && words[4] == 0x202001));
++        self.outbound.emplace_back(words, words + count);
++        return Result::ok;
++    }
++
++    static bool accessUnit(void *context, const EncAccessUnit &unit)
++    {
++        auto &self = *static_cast<Transcript *>(context);
++        assert(unit.data && unit.bytes && unit.bytes <= unit.capacity);
++        self.accessUnits.emplace_back(unit.data, unit.data + unit.bytes);
++        return true;
++    }
++
++    Result open(Codec codec)
++    {
++        sizes = sessionRequirements(codec);
++        accessUnits.clear();
++        fillTags.clear();
++        fillAddresses.clear();
++        lastFillTag = lastEbdTag = lastEbdAddress = 0;
++        const EncConfig config{codec, kWidth, kHeight, 30, 640000, 16};
++        return encoder.open({arena.data(), kAvcArenaIova, uint32_t(arena.size())},
++                            {this, send, accessUnit}, config, clock);
++    }
++
++    Words take(uint32_t type)
++    {
++        assert(!outbound.empty());
++        auto packet = std::move(outbound.front());
++        outbound.pop_front();
++        assert(packet.size() >= 3 && packet[1] == type && packet[2] == encoder.token());
++        return packet;
++    }
++
++    Result reply(uint32_t type, const Words &body)
++    {
++        Packet packet{};
++        assert(3 + body.size() <= kPacketWords);
++        packet.count = 3 + uint32_t(body.size());
++        packet.words[0] = packet.count * 4;
++        packet.words[1] = type;
++        packet.words[2] = encoder.token();
++        std::copy(body.begin(), body.end(), packet.words + 3);
++        return encoder.consume(packet, ++clock);
++    }
++
++    void ok(uint32_t type, const Words &body = {0})
++    {
++        assert(reply(type, body) == Result::ok);
++    }
++
++    std::vector<std::array<uint32_t, 2>> takeFills()
++    {
++        std::vector<std::array<uint32_t, 2>> replacements;
++        while (!outbound.empty() && outbound.front()[1] == 0x211005) {
++            auto packet = take(0x211005);
++            assert(packet.size() == 11 && packet[3] == 0 && packet[5] > 0 &&
++                   packet[7] && packet[7] != UINT32_MAX &&
++                   packet[8] >= kAvcArenaIova && packet[9] == 0 && packet[10] == 0);
++            assert(fillTags.insert(packet[7]).second);
++            assert(!lastFillTag || packet[7] > lastFillTag);
++            lastFillTag = packet[7];
++            fillAddresses.push_back(packet[8]);
++            replacements.push_back({packet[7], packet[8]});
++        }
++        return replacements;
++    }
++
++    void start()
++    {
++        assert(open(publicCodec) == Result::ok);
++        assert((take(0x10007) == Words{20, 0x10007, encoder.token(), 1, uint32_t(publicCodec)}));
++        ok(0x20006, {0, 0});
++        std::vector<Words> workspaces;
++        std::set<uint32_t> propertyIds;
++        while (!outbound.empty() && outbound.front()[1] != 0x211001) {
++            if (outbound.front()[1] == 0x11001) {
++                const auto property = take(0x11001);
++                assert(property[3] == 1 && property.size() >= 6);
++                propertyIds.insert(property[4]);
++                if (property[4] == 0x1015)
++                    assert(property[5] == 1);
++                if (property[4] == 0x2005004)
++                    assert(property.size() == 6 && property[5] == 0x1000003);
++                if (property[4] == 0x1003) {
++                    assert(property.size() == 7);
++                }
++            } else if (outbound.front()[1] == 0x11002) {
++                workspaces.push_back(take(0x11002));
++            } else {
++                assert(false);
++            }
++        }
++        assert(!propertyIds.empty());
++        assert(!propertyIds.contains(0x202001));
++        assert(workspaces.size() == 4);
++        const uint32_t expectedTypes[] = {4, 6, 7, 8};
++        const uint32_t expectedSizes[] = {sizes.persist, sizes.scratch,
++                                          sizes.scratch1, sizes.scratch2};
++        for (size_t i = 0; i < workspaces.size(); ++i) {
++            assert(workspaces[i].size() == 9 && workspaces[i][3] == expectedTypes[i] &&
++                   workspaces[i][4] == expectedSizes[i] && workspaces[i][8] % 4096 == 0);
++        }
++        take(0x211001);
++        ok(0x221001, {0});
++        take(0x211002);
++        ok(0x221002, {0});
++        initialFills = takeFills();
++        assert(initialFills.size() == 4);
++        assert(encoder.state() == EncState::running);
++    }
++
++    Codec publicCodec{Codec::avc};
++
++    Words submitPending(uint32_t index)
++    {
++        std::vector<uint8_t> input(sizes.input);
++        for (size_t i = 0; i < input.size(); ++i)
++            input[i] = static_cast<uint8_t>((i * 37 + index * 53) & 0xff);
++        const uint64_t pts = 33333 + uint64_t(index) * 33333;
++        assert(encoder.submit(input.data(), uint32_t(input.size()), pts, ++clock) == Result::ok);
++        auto packet = take(0x211004);
++        assert(packet.size() == 16 && packet[3] == 0);
++        assert(packet[6] == 0x10 && packet[9] == sizes.input &&
++               packet[10] == sizes.input && packet[12] &&
++               packet[13] >= kAvcArenaIova && packet[13] - kAvcArenaIova + sizes.input <= arena.size());
++        assert(((uint64_t(packet[4]) << 32) | packet[5]) == pts);
++        lastEbdTag = packet[12];
++        lastEbdAddress = packet[13];
++        return packet;
++    }
++
++    void acknowledgeInput(const Words &packet)
++    {
++        assert(packet.size() == 16 && packet[6] == 0x10);
++        ok(0x221007, {0, 0, sizes.input, packet[12], packet[13], 0});
++    }
++
++    Words submit(uint32_t index)
++    {
++        auto packet = submitPending(index);
++        acknowledgeInput(packet);
++        return packet;
++    }
++
++    std::array<uint32_t, 2> fill(uint32_t outputTag, uint32_t outputAddress,
++                                 uint64_t pts, uint32_t flags, uint32_t outputCapacity,
++                                 uint32_t bytes = 6)
++    {
++        const Words body{
++            uint32_t(pts >> 32), uint32_t(pts), 0, flags, 0, 0, 0,
++            0, outputCapacity, bytes, lastEbdTag, outputTag, flags & kEncSyncFrame ? 8u : 2u,
++            outputAddress, 0,
++        };
++        assert(reply(0x221008, body) == Result::ok || flags & kEncEos);
++        const auto replacements = takeFills();
++        assert(replacements.size() == (flags & kEncEos ? 0u : 1u));
++        std::array<uint32_t, 2> next{};
++        if (replacements.size() == 1) next = replacements[0];
++        return next;
++    }
++
++};
++
++void checkProtocolCycle(Codec codec)
++{
++    Transcript script;
++    script.publicCodec = codec;
++    script.start();
++    assert(script.fillTags.size() == 4);
++    std::vector<std::array<uint32_t, 2>> current;
++    current = script.initialFills;
++    assert(current.size() == 4);
++    std::array<Words, 4> inputs;
++    std::set<uint32_t> inputAddresses;
++    for (uint32_t index = 0; index < 4; ++index) {
++        inputs[index] = script.submitPending(index);
++        assert(inputAddresses.insert(inputs[index][13]).second);
++        for (const auto &fill : current)
++            assert(inputs[index][13] < fill[1]);
++    }
++    for (uint32_t index = 0; index < kFrames; ++index) {
++        Words input;
++        if (index < inputs.size()) {
++            input = inputs[index];
++        } else {
++            input = script.submitPending(index);
++        }
++        script.acknowledgeInput(input);
++        const uint64_t pts = 33333 + uint64_t(index) * 33333;
++        const auto previous = script.fillTags.size();
++        const auto &slot = current[index % current.size()];
++        const auto replacement = script.fill(slot[0], slot[1], pts,
++                                             index == 0 ? kEncSyncFrame : 0,
++                                             script.sizes.output);
++        assert(script.fillTags.size() == previous + 1);
++        assert(replacement[0] && replacement[1]);
++        current[index % current.size()] = replacement;
++    }
++    assert(script.encoder.stats().frames == kFrames);
++    assert(script.accessUnits.size() == kFrames);
++    assert(script.encoder.drain(++script.clock) == Result::ok);
++    const auto eos = script.take(0x211004);
++    assert(eos.size() == 16 && (eos[6] & kEncEos) && !eos[10]);
++    assert(script.fill(current[0][0], current[0][1], 0, kEncEos, script.sizes.output, 0)[0] == 0);
++    assert(script.reply(0x221007, {0, 0, 0, eos[12], eos[13], 0}) == Result::ok);
++    assert(script.encoder.state() == EncState::drained);
++    for (unsigned i = 1; i < 4; ++i) {
++        const Words body{0, 0, 0, 0, 0, 0, 0, 0, script.sizes.output, 0,
++                         script.lastEbdTag, current[i][0], 1, current[i][1], 0};
++        assert(script.reply(0x221008, body) == Result::ok);
++    }
++    assert(script.encoder.close(++script.clock) == Result::ok);
++    script.take(0x211008);
++    script.ok(0x221006, {0, 0x1000004});
++    script.take(0x211003);
++    script.ok(0x221003, {0});
++    script.take(0x21100c);
++    script.ok(0x22100a, {0});
++    while (!script.outbound.empty() && script.outbound.front()[1] == 0x21100b) {
++        script.take(0x21100b);
++        script.ok(0x22100c, {0, 0});
++    }
++    script.take(0x10008);
++    script.ok(0x20007, {0});
++    assert(script.encoder.state() == EncState::closed);
++    assert(script.encoder.stats().frames == kFrames && script.encoder.stats().eos == 1);
++    std::printf("PASS HOST-ONLY %s 16-frame HFI transcript: 4 input/output slots, "
++                "unique FTB tags, "
++                "FBD tag/address/PTS, EBD echo, workspace types 4/6/7/8, VBR-CFR, "
++                "work mode 1, clean teardown\n",
++                codec == Codec::avc ? "AVC" : "HEVC");
++}
++
++void checkLiveHfiMutationFuzz()
++{
++    constexpr uint32_t kCategoryCases = kFuzzCases / 4;
++    static_assert(kCategoryCases * 4 == kFuzzCases);
++    auto arena = std::make_unique<uint8_t[]>(kAvcArenaBytes);
++    SplitMix64 random{0xa55a0001ULL};
++    uint32_t consumedCases = 0;
++    const auto exercise = [&](Transcript &base, const char *name, auto build) {
++        for (uint32_t index = 0; index < kCategoryCases; ++index) {
++            base.outbound.clear();
++            base.accessUnits.clear();
++            Words words = build(index);
++            assert(!words.empty() && words.size() <= kPacketWords);
++            Packet packet{};
++            packet.count = static_cast<uint32_t>(words.size());
++            std::copy(words.begin(), words.end(), packet.words);
++            ElishVenusEncoder candidate = base.encoder;
++            const auto result = candidate.consume(packet, ++base.clock);
++            assert(result != Result::ok);
++            assert(candidate.token() == base.encoder.token());
++            assert(candidate.state() != base.encoder.state());
++        }
++        consumedCases += kCategoryCases;
++        std::printf("PASS HOST-ONLY production consume %s: %u live-state mutations rejected\n",
++                    name, kCategoryCases);
++    };
++
++    {
++        Transcript base(arena.get());
++        base.start();
++        const Words etb = base.submitPending(0);
++        const uint64_t pts = 33333;
++        exercise(base, "EBD", [&](uint32_t index) {
++            Words words{36, kEbd, base.encoder.token(), 0, 0, base.sizes.input,
++                        base.lastEbdTag, base.lastEbdAddress, 0};
++            switch (index % 12) {
++            case 0:
++                words[0] = 28 + 4 * (index & 3);
++                break;
++            case 1:
++                words.pop_back();
++                break;
++            case 2:
++                words[1] = 0xdead0000u | (index & 0xff);
++                break;
++            case 3:
++                words[3] = 1 + (index & 7);
++                break;
++            case 4:
++                words[4] = base.sizes.input + 1 + (index & 0xff);
++                break;
++            case 5:
++                words[5] = UINT32_MAX - (index & 0xff);
++                break;
++            case 6:
++                words[6] = base.lastEbdTag ^ (random.word() | 1);
++                break;
++            case 7:
++                words[7] = base.lastEbdAddress ^ (0x1000u << (index & 3));
++                break;
++            case 8:
++                words[8] = 1 + (index & 0xff);
++                break;
++            case 9:
++                words[4] = UINT32_MAX - (index & 0xff);
++                break;
++            case 10:
++                words[5] = UINT32_MAX - (index & 0xff);
++                break;
++            default:
++                words[1] = kFbd;
++                break;
++            }
++            assert(etb.size() == 16 && pts == 33333);
++            return words;
++        });
++    }
++
++    {
++        Transcript base(arena.get());
++        base.start();
++        const Words etb = base.submitPending(0);
++        const auto fill = base.initialFills.front();
++        constexpr uint64_t pts = 33333;
++        exercise(base, "FBD", [&](uint32_t index) {
++            Words words{72, kFbd, base.encoder.token(),
++                        uint32_t(pts >> 32), uint32_t(pts),
++                        0, 0, 0, 0, 0, 0, base.sizes.output, 6,
++                        base.lastEbdTag, fill[0], 2,
++                        fill[1], 0};
++            switch (index % 13) {
++            case 0:
++                words[0] = 68;
++                break;
++            case 1:
++                words.pop_back();
++                break;
++            case 2:
++                words[1] = 0xdead0000u | (index & 0xff);
++                break;
++            case 3:
++                words[5] = 1 + (index & 0xff);
++                break;
++            case 4:
++                words[14] = fill[0] ^ (random.word() | 1);
++                break;
++            case 5:
++                words[16] = fill[1] ^ (0x40u << (index & 3));
++                break;
++            case 6:
++                words[17] = 1 + (index & 0xff);
++                break;
++            case 7:
++                words[11] = base.sizes.output + 1 + (index & 0xff);
++                break;
++            case 8:
++                words[10] = base.sizes.output + 1 + (index & 0xff);
++                break;
++            case 9:
++                words[12] = base.sizes.output + 1 + (index & 0xff);
++                break;
++            case 10:
++                words[6] = 8;
++                break;
++            case 11:
++                words[6] = 0x20000000u;
++                break;
++            default:
++                words[3] = uint32_t((pts + 1) >> 32);
++                words[4] = uint32_t(pts + 1);
++                break;
++            }
++            assert(etb.size() == 16 && base.encoder.state() == EncState::running);
++            return words;
++        });
++    }
++
++    {
++        Transcript base(arena.get());
++        base.start();
++        exercise(base, "EVENT", [&](uint32_t index) {
++            Words words{24, kEvent, base.encoder.token(), 3,
++                        0x1001u + (index & 0xff), 0};
++            switch (index % 12) {
++            case 0:
++                words[0] = 20;
++                break;
++            case 1:
++                words.pop_back();
++                break;
++            case 2:
++                words[1] = 0xdead0000u | (index & 0xff);
++                break;
++            case 3:
++                words[3] = 0;
++                break;
++            case 4:
++                words[3] = 1;
++                break;
++            case 5:
++                words[3] = 2;
++                break;
++            case 6:
++                words[3] = 3;
++                break;
++            case 7:
++                words[3] = 4;
++                break;
++            case 8:
++                words[3] = UINT32_MAX - (index & 0xff);
++                break;
++            case 9:
++                words[0] = 0;
++                break;
++            case 10:
++                words.resize(3);
++                break;
++            default:
++                words[1] = kAbortDone;
++                break;
++            }
++            return words;
++        });
++    }
++
++    {
++        Transcript base(arena.get());
++        base.start();
++        assert(base.encoder.close(++base.clock) == Result::ok);
++        base.take(0x211008);
++        base.ok(0x221006, {0, 0x1000004});
++        base.take(0x211003);
++        base.ok(0x221003, {0});
++        base.take(0x21100c);
++        base.ok(0x22100a, {0});
++        const Words release = base.take(0x21100b);
++        assert(base.encoder.state() == EncState::unbinding);
++        exercise(base, "UNBIND", [&](uint32_t index) {
++            Words words{20, kReleaseBuffersDone, base.encoder.token(), 0, 0};
++            switch (index % 12) {
++            case 0:
++                words[0] = 16;
++                break;
++            case 1:
++                words.pop_back();
++                break;
++            case 2:
++                words[1] = 0xdead0000u | (index & 0xff);
++                break;
++            case 3:
++                words[3] = 1 + (index & 0xff);
++                break;
++            case 4:
++                words[4] = 2;
++                break;
++            case 5:
++                words.push_back(release[8] ^ 0x1000);
++                words[0] = words.size() * 4;
++                break;
++            case 6:
++                words.push_back(release[8]);
++                words.push_back(1 + (index & 0xff));
++                words[0] = words.size() * 4;
++                break;
++            case 7:
++                words.push_back(release[8]);
++                words.push_back(0);
++                words.push_back(1);
++                words[0] = words.size() * 4;
++                break;
++            case 8:
++                words.push_back(1);
++                words.push_back(0x1234);
++                words.push_back(0x5678);
++                words[0] = words.size() * 4;
++                break;
++            case 9:
++                words[0] = UINT32_MAX;
++                break;
++            case 10:
++                words.resize(4);
++                words[0] = words.size() * 4;
++                break;
++            default:
++                words[1] = kReleaseBuffersDone + 1;
++                break;
++            }
++            assert(release.size() == 9 && base.encoder.state() == EncState::unbinding);
++            return words;
++        });
++    }
++
++    assert(consumedCases == kFuzzCases);
++    std::printf("PASS HOST-ONLY production consume live-state HFI fuzz: %u mutations, "
++                "heap arena reuse retained, delivered-state snapshots per case\n",
++                consumedCases);
++}
++
++void expectAbortAndClose(Transcript &script, Result expected, EncState expectedEnd)
++{
++    script.take(0x210001);
++    assert(script.reply(0x220004, {0}) == expected);
++    assert(script.encoder.failure() == expected);
++    assert(script.encoder.state() == expectedEnd);
++}
++
++void checkNegativeTranscripts()
++{
++    {
++        Transcript script;
++        script.publicCodec = Codec::avc;
++        script.start();
++        const auto &packet = script.initialFills.front();
++        assert(script.reply(0x221008, {0, 0, 0, 0, 0, 0, 0, 0, script.sizes.output, 0,
++                                      script.lastEbdTag, packet[0] + 1, 1, packet[1], 0}) ==
++               Result::badPacket);
++        expectAbortAndClose(script, Result::badPacket, EncState::closed);
++        std::puts("PASS HOST-ONLY wrong FBD output tag enters ABORT and closes cleanly");
++    }
++    {
++        Transcript script;
++        script.publicCodec = Codec::hevc;
++        script.start();
++        const auto &packet = script.initialFills.front();
++        assert(script.reply(0x221008, {0, 0, 0, 0, 0, 0, 0, 0, script.sizes.output, 0,
++                                      script.lastEbdTag, packet[0], 1, packet[1] ^ 0x40, 0}) ==
++               Result::badPacket);
++        expectAbortAndClose(script, Result::badPacket, EncState::closed);
++        std::puts("PASS HOST-ONLY wrong FBD address enters ABORT and closes cleanly");
++    }
++    {
++        Transcript script;
++        script.publicCodec = Codec::avc;
++        script.start();
++        script.submit(0);
++        const auto &packet = script.initialFills.front();
++        assert(script.reply(0x221008, {0, 66666, 0, 0, 0, 0, 0, 0,
++                                      script.sizes.output, 6, script.lastEbdTag, packet[0], 1,
++                                      packet[1], 0}) == Result::badPacket);
++        expectAbortAndClose(script, Result::badPacket, EncState::closed);
++        std::puts("PASS HOST-ONLY out-of-order FBD PTS is rejected against the oldest input");
++    }
++    {
++        Transcript script;
++        script.publicCodec = Codec::hevc;
++        script.start();
++        script.submit(0);
++        assert(script.reply(0x221007, {0, 0, script.sizes.input,
++                                      script.lastEbdTag + 1, script.lastEbdAddress, 0}) ==
++               Result::badPacket);
++        expectAbortAndClose(script, Result::badPacket, EncState::closed);
++        std::puts("PASS HOST-ONLY EBD tag/address echo mismatch enters ABORT and closes cleanly");
++    }
++    {
++        Transcript script;
++        script.publicCodec = Codec::avc;
++        script.start();
++        const auto &packet = script.initialFills.front();
++        script.arena[packet[1] - kAvcArenaIova + script.sizes.output] ^= 1;
++        assert(script.reply(0x221008, {0, 0, 0, 0, 0, 0, 0, 0,
++                                      script.sizes.output, 0, script.lastEbdTag, packet[0], 1,
++                                      packet[1], 0}) == Result::badPacket);
++        script.take(0x210001);
++        assert(script.reply(0x220004, {0}) == Result::badPacket);
++        assert(script.encoder.state() == EncState::quarantined);
++        assert(script.encoder.failure() == Result::badPacket);
++        assert(script.open(Codec::avc) == Result::busy);
++        std::puts("PASS HOST-ONLY guard corruption remains quarantined after ABORT_DONE");
++    }
++}
++
++void checkSoftwareRoundTripFiles(const char *avcNv12, const char *hevcNv12,
++                                 const char *avcDecoded, const char *hevcDecoded)
++{
++    Nv12Layout layout;
++    assert(nv12ProbeLayout(kProbeGeometry, layout));
++    const size_t expectedBytes = size_t(layout.bytes) * kFrames;
++    const auto avcInput = readFile(avcNv12);
++    const auto hevcInput = readFile(hevcNv12);
++    const auto avcDecodedBytes = readFile(avcDecoded);
++    const auto hevcDecodedBytes = readFile(hevcDecoded);
++    assert(avcInput.size() == expectedBytes && hevcInput.size() == expectedBytes);
++    assert(avcDecodedBytes.size() == expectedBytes && hevcDecodedBytes.size() == expectedBytes);
++    assert(avcDecodedBytes != avcInput && hevcDecodedBytes != hevcInput);
++
++    Nv12LoopbackMetrics metrics;
++    assert(compareNv12Loopback(kProbeGeometry, layout, avcInput.data(), layout.bytes,
++                               layout, avcInput.data(), layout.bytes, metrics));
++    assert(metrics.passed && metrics.sadY == 0 && metrics.sadUv == 0 &&
++           metrics.psnrCentiDbY == kPerfectPsnrCentiDb);
++    std::array<uint8_t, 110592> noisy{};
++    std::copy_n(avcInput.begin(), noisy.size(), noisy.begin());
++    for (uint8_t &value : noisy)
++        value = value == UINT8_MAX ? UINT8_MAX - 1 : uint8_t(value + 1);
++    assert(compareNv12Loopback(kProbeGeometry, layout, avcInput.data(), layout.bytes,
++                               layout, noisy.data(), noisy.size(), metrics));
++    assert(metrics.passed && metrics.sadY == metrics.samplesY &&
++           metrics.sadUv == metrics.samplesUv);
++    std::array<uint8_t, 110592> corrupted{};
++    std::copy_n(avcInput.begin(), corrupted.size(), corrupted.begin());
++    for (uint32_t y = 0; y < kHeight; ++y) {
++        for (uint32_t x = (y & 1) ? 0 : 1; x < kWidth; x += 2)
++            corrupted[size_t(y) * layout.stride + x] ^= 0xff;
++    }
++    assert(!compareNv12Loopback(kProbeGeometry, layout, avcInput.data(), layout.bytes,
++                                layout, corrupted.data(), corrupted.size(), metrics));
++    assert(!metrics.passed);
++
++    struct RoundTrip {
++        const std::vector<uint8_t> *input;
++        const std::vector<uint8_t> *decoded;
++        const char *name;
++    };
++    const std::array<RoundTrip, 2> roundTrips{{
++        {&avcInput, &avcDecodedBytes, "AVC"},
++        {&hevcInput, &hevcDecodedBytes, "HEVC"},
++    }};
++    for (const auto &[input, decoded, name] : roundTrips) {
++        uint64_t totalSadY = 0, totalSadUv = 0;
++        uint64_t minimumPsnrY = UINT64_MAX, minimumPsnrUv = UINT64_MAX;
++        for (uint32_t frame = 0; frame < kFrames; ++frame) {
++            const auto *reference = input->data() + size_t(frame) * layout.bytes;
++            const auto *result = decoded->data() + size_t(frame) * layout.bytes;
++            assert(compareNv12Loopback(kProbeGeometry, layout, reference, layout.bytes,
++                                       layout, result, layout.bytes, metrics));
++            assert(metrics.passed && metrics.samplesY == size_t(kWidth) * kHeight &&
++                   metrics.samplesUv == size_t(kWidth) * kHeight / 2);
++            totalSadY += metrics.sadY;
++            totalSadUv += metrics.sadUv;
++            minimumPsnrY = std::min(minimumPsnrY, uint64_t(metrics.psnrCentiDbY));
++            minimumPsnrUv = std::min(minimumPsnrUv, uint64_t(metrics.psnrCentiDbUv));
++        }
++        std::printf("PASS compareNv12Loopback %s: 16/16, SAD Y=%llu UV=%llu, "
++                    "minimum PSNR Y=%.2f dV UV=%.2f dV\n",
++                    name,
++                    static_cast<unsigned long long>(totalSadY),
++                    static_cast<unsigned long long>(totalSadUv),
++                    double(minimumPsnrY) / 100.0, double(minimumPsnrUv) / 100.0);
++    }
++}
++
++} // namespace
++
++int main(int argc, char **argv)
++{
++    if (argc == 3 && std::string_view(argv[1]) == "--generate-nv12") {
++        generateProbeNv12(argv[2]);
++        return 0;
++    }
++    assert(argc == 11);
++    checkBufferRequirements();
++    checkAveAbi();
++    checkRealAnnexB(argv[1], argv[2], argv[3], argv[4]);
++    checkSoftwareRoundTripFiles(argv[5], argv[6], argv[7], argv[8]);
++    checkAnnexBFuzz();
++    checkLiveHfiMutationFuzz();
++    checkProtocolCycle(Codec::avc);
++    checkProtocolCycle(Codec::hevc);
++    checkNegativeTranscripts();
++    std::printf("PASS host sanitizer suite, output evidence: %s\n", argv[9]);
++    return 0;
++}
+diff --git a/tests/run-venus-encoder-tests.sh b/tests/run-venus-encoder-tests.sh
+new file mode 100755
+index 0000000000000000000000000000000000000000..7062bb402225cc0546d6be91075d58341ef566ea
+--- /dev/null
++++ b/tests/run-venus-encoder-tests.sh
+@@ -0,0 +1,164 @@
++#!/bin/bash
++set -euo pipefail
++
++script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
++root=$(CDPATH= cd -- "$script_dir/.." && pwd)
++if [ "$(basename "$root")" = src ] && [ "$(basename "$(dirname "$root")")" = work ]; then
++    output_root=$(CDPATH= cd -- "$root/../.." && pwd)
++    artifacts="$output_root/work/artifacts/venus-encoder"
++else
++    output_root="$root"
++    artifacts="$root/artifacts/venus-encoder"
++fi
++logs="$output_root/logs"
++mkdir -p "$artifacts" "$logs"
++log="$logs/host-asan-ubsan.log"
++: >"$log"
++
++exec 3>&1
++exec 4>&2
++exec > >(tee -a "$log") 2>&1
++
++fail()
++{
++    printf 'FAIL %s\n' "$1" >&2
++    exit 1
++}
++
++cleanup()
++{
++    exec 1>&3 2>&4
++}
++trap cleanup EXIT
++
++printf '%s\n' 'HOST-ONLY verification: no silicon evidence is produced by this run.'
++
++for tool in ffmpeg ffprobe c++ shasum; do
++    command -v "$tool" >/dev/null 2>&1 || fail "missing host tool: $tool"
++done
++
++ffmpeg -hide_banner -encoders 2>/dev/null | grep 'libx264' >/dev/null ||
++    fail 'ffmpeg lacks libx264'
++ffmpeg -hide_banner -encoders 2>/dev/null | grep 'libx265' >/dev/null ||
++    fail 'ffmpeg lacks libx265'
++
++driver="$root/drivers/ElishVenus"
++compiler=${CXX:-c++}
++"$compiler" --version | sed -n '1p'
++"$compiler" -std=c++20 -O1 -g -Wall -Wextra -Werror \
++    -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all \
++    -I "$driver" "$driver/ElishVenusSession.cpp" "$driver/ElishVenusEncoder.cpp" \
++    "$driver/ElishVenusEncProbe.cpp" "$root/tests/elish_venus_encoder_test.cpp" \
++    -o "$artifacts/elish-venus-encoder-test"
++
++printf '%s\n' 'Generating 16 NV12 frames with ElishVenusEncProbe and encoding with local ffmpeg.'
++"$artifacts/elish-venus-encoder-test" --generate-nv12 "$artifacts/input-avc.nv12"
++cp "$artifacts/input-avc.nv12" "$artifacts/input-hevc.nv12"
++
++ffmpeg -nostdin -hide_banner -loglevel error -y \
++    -f rawvideo -pixel_format nv12 -video_size 384x192 -framerate 30 \
++    -i "$artifacts/input-avc.nv12" -frames:v 16 \
++    -vf 'crop=320:192:0:0,format=nv12' \
++    -c:v libx264 -preset slow -tune zerolatency -threads:v 1 \
++    -b:v 640k -x264-params 'keyint=16:min-keyint=16:scenecut=0:bframes=0:repeat-headers=1:aud=1' \
++    -f h264 "$artifacts/avc.h264"
++
++ffmpeg -nostdin -hide_banner -loglevel error -y \
++    -f rawvideo -pixel_format nv12 -video_size 384x192 -framerate 30 \
++    -i "$artifacts/input-hevc.nv12" -frames:v 16 \
++    -vf 'crop=320:192:0:0,format=nv12' \
++    -c:v libx265 -preset slow -threads:v 1 -b:v 640k \
++    -x265-params 'pools=none:frame-threads=1:keyint=16:min-keyint=16:scenecut=0:open-gop=0:bframes=0:b-adapt=0:repeat-headers=1:aud=1:info=0:log-level=error' \
++    -f hevc "$artifacts/hevc.hevc"
++
++for codec in avc hevc; do
++    input="$artifacts/$codec.h264"
++    decoder=h264
++    if [ "$codec" = hevc ]; then
++        input="$artifacts/hevc.hevc"
++        decoder=hevc
++    fi
++    frames=$(ffprobe -v error -count_frames -select_streams v:0 \
++        -show_entries stream=nb_read_frames -of default=nk=1:nw=1 "$input")
++    [ "$frames" = 16 ] || fail "$codec stream contains $frames frames"
++    ffprobe -v error -select_streams v:0 -show_entries packet=size,flags \
++        -of csv=p=0 "$input" >"$artifacts/$codec.packets.csv"
++    ffmpeg -nostdin -hide_banner -loglevel error -y -c:v "$decoder" \
++        -i "$input" -vf 'pad=384:192:0:0,format=nv12' -frames:v 16 \
++        -f rawvideo "$artifacts/decoded-$codec.nv12"
++    expected=1769472
++    actual=$(wc -c <"$artifacts/decoded-$codec.nv12" | tr -d ' ')
++    [ "$actual" = "$expected" ] || fail "$codec decoded byte count is $actual"
++done
++
++asan_options=halt_on_error=1
++if [ "$(uname -s)" = Linux ]; then
++    asan_options="$asan_options:detect_leaks=1"
++else
++    printf '%s\n' 'Leak detection is unavailable in Apple Clang AddressSanitizer; platform host run omits that subcheck.'
++fi
++
++ASAN_OPTIONS="$asan_options" \
++UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
++    "$artifacts/elish-venus-encoder-test" \
++    "$artifacts/avc.h264" "$artifacts/hevc.hevc" \
++    "$artifacts/avc.packets.csv" "$artifacts/hevc.packets.csv" \
++    "$artifacts/input-avc.nv12" "$artifacts/input-hevc.nv12" \
++    "$artifacts/decoded-avc.nv12" "$artifacts/decoded-hevc.nv12" \
++    "$artifacts" "$artifacts"
++
++checksum_files=("$artifacts/avc.h264" "$artifacts/hevc.hevc"
++    "$artifacts/decoded-avc.nv12" "$artifacts/decoded-hevc.nv12"
++    "$artifacts/elish-venus-encoder-test")
++if [ "$(uname -s)" = Linux ]; then
++    # Standalone fixtures default to tests/fixtures/run15e under the test root.
++    # Staged or external checkouts can set ELISH_VENUS_REGRESSION_DIR explicitly.
++    regression=${ELISH_VENUS_REGRESSION_DIR:-"$root/tests/fixtures/run15e"}
++    for fixture in venus.avc-test padded.nv12 venus.hevc-test hevc.nv12 \
++        bframes.fixture bframes.nv12 resize.fixture resize.nv12; do
++        [ -f "$regression/$fixture" ] ||
++            fail "missing regression fixture: $regression/$fixture"
++    done
++
++    "$compiler" -std=c++20 -O1 -g -Wall -Wextra -Werror \
++        -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all \
++        -I "$driver" "$driver/tests/D5500AbiTests.cpp" \
++        -o "$artifacts/d5500-abi-test"
++    "$compiler" -std=c++20 -O1 -g -Wall -Wextra -Werror \
++        -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all \
++        -I "$driver" "$driver/ElishVenusSession.cpp" \
++        "$root/tests/elish-venus-avc-session.cpp" \
++        -o "$artifacts/elish-venus-avc-session-test"
++
++    test_output="$artifacts/regression-output"
++    mkdir -p "$test_output"
++    ASAN_OPTIONS="$asan_options" \
++    UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
++        "$artifacts/d5500-abi-test"
++    ASAN_OPTIONS="$asan_options" \
++    UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
++        "$artifacts/elish-venus-avc-session-test" \
++        "$regression/venus.avc-test" "$regression/padded.nv12" \
++        "$test_output/unpacked.yuv"
++    ASAN_OPTIONS="$asan_options" \
++    UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
++        "$artifacts/elish-venus-avc-session-test" \
++        "$regression/venus.avc-test" "$regression/padded.nv12" \
++        "$regression/venus.hevc-test" "$regression/hevc.nv12" \
++        "$regression/bframes.fixture" "$regression/bframes.nv12" \
++        "$regression/resize.fixture" "$regression/resize.nv12" \
++        "$test_output"
++
++    checksum_files+=("$artifacts/d5500-abi-test"
++        "$artifacts/elish-venus-avc-session-test"
++        "$test_output/unpacked.yuv"
++        "$test_output/hevc.unpacked.yuv"
++        "$test_output/bframes.unpacked.yuv"
++        "$test_output/resize.unpacked.yuv")
++else
++    printf '%s\n' 'SKIP D5500/AVC/HEVC memfd and eventfd regressions: this host is not Linux.'
++fi
++
++printf '%s\n' 'PASS host-only encoder sanitizer and adversarial suite'
++shasum -a 256 "${checksum_files[@]}" >"$artifacts/SHA256SUMS"
++shasum -a 256 -c "$artifacts/SHA256SUMS"

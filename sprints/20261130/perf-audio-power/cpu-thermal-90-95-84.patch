@@ -1,0 +1,13 @@
+diff --git a/package/CpuFreqProbe.cpp b/package/CpuFreqProbe.cpp
+index eb06b9b..5e27819 100644
+--- a/package/CpuFreqProbe.cpp
++++ b/package/CpuFreqProbe.cpp
+@@ -27,7 +27,7 @@ constexpr unsigned kLutEntries = 40;
+ constexpr unsigned kMaxCapMHz = 3200;
+ constexpr uint32_t kXoKHz = 19200;
+ constexpr uint32_t kGpllHalfKHz = 300000;
+-constexpr int kHotC = 88, kWarmC = 80, kCoolC = 74;
++constexpr int kHotC = 95, kWarmC = 90, kCoolC = 84;
+ constexpr int kInvalidTemp = -1000;
+ 
+ struct Window {

@@ -1,0 +1,48 @@
+diff --git a/drivers/ShengHidInput/NativeHidInput.cpp b/drivers/ShengHidInput/NativeHidInput.cpp
+--- a/drivers/ShengHidInput/NativeHidInput.cpp
++++ b/drivers/ShengHidInput/NativeHidInput.cpp
+@@
+ #include "OriginalHidDeviceABI.h"
++#include "../../package/ElishPeripherals.h"
++#include "../../package/ElishPogo.h"
++namespace elish_stylus {
++uint8_t penFlags(uint64_t packed);
++void putPenAxes(uint8_t *axes, uint64_t packed);
++void putStylus(uint8_t *stylus, uint64_t packed);
++}
+@@
+     bool down=false;
+     uint8_t buttons=0;   // report 2 bits held by the hardware buttons
++    uint8_t pogoConsumer=0;
++    bool pogoEnabled=false;
++    bool pogoSinkActive=false;
++    bool keyboardPending=false;
++    bool consumerPending=false;
++    uint8_t keyboardReport[8]={1};
+@@
+     uint64_t penDelivered=0;
+     bool penStylus() const {return penMerged && !penAsFinger;}
++    uint8_t touchReportId() const {return elishPen?11:3;}
+@@
+-        unsigned char report[kTouchReportStylus] = {3};
++        unsigned char report[kTouchReportStylus] = {};
++        report[0]=touchReportId();
+@@
+-        if (penStylus()) putStylus(report + kTouchReport);
++        if (penStylus()) elish_stylus::putStylus(report + kTouchReport,penState);
+@@
+-        unsigned char report[kTouchReportStylus]={3};
++        unsigned char report[kTouchReportStylus]={};
++        report[0]=touchReportId();
+@@
+-            putStylus(report+kTouchReport);
++            elish_stylus::putStylus(report+kTouchReport,penState);
+@@
+-        if(touchOnly){size=sizeof(touchDescriptor);memcpy(combined,touchDescriptor,size);}
++        size_t touchOffset=0;
++        if(touchOnly){size=sizeof(touchDescriptor);memcpy(combined,touchDescriptor,size);}
+@@
+-            if(touchEnabled){memcpy(combined+size,touchDescriptor,sizeof(touchDescriptor));size+=sizeof(touchDescriptor);}
++            if(touchEnabled){touchOffset=size;memcpy(combined+size,touchDescriptor,sizeof(touchDescriptor));size+=sizeof(touchDescriptor);}
+         }
++        if(elishPen && (touchOnly||touchEnabled))combined[touchOffset+7]=11;

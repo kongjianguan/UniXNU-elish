@@ -1,0 +1,499 @@
+diff --git a/hal/T970AudioPlugIn.c b/hal/T970AudioPlugIn.c
+index 740e41b..b68cfda 100644
+--- a/hal/T970AudioPlugIn.c
++++ b/hal/T970AudioPlugIn.c
+@@ -1,13 +1,9 @@
+ // SPDX-License-Identifier: BSD-2-Clause-Patent
+-// The gts7xlwifi built-in speakers for the iOS audio server. UniXNU-sheng's hal/ShengAudioPlugIn.c (same iPadOS 17.7.11 audio server)
+-// with the input stream removed (no capture path on this board yet): one device with a stereo output stream (the four CS35L41
+-// amplifiers, left and right) and its volume control. Samples move through a ring shared with the kernel service T970Audio
+-// (package/T970AudioAbi.h, package/T970Audio.cpp); the service feeds the audio DSP. The original comment, for the parts kept:
+-// The sheng built-in audio device for the iOS audio server: one device with a stereo output stream (the six speakers) and a mono input
+-// stream (the microphones). Samples move through rings shared with the kernel service T970Audio (package/T970AudioAbi.h); the service
+-// feeds the audio DSP. Objects: the plug-in (1), the device (2), the output stream (3), the input stream (4), the output volume (5).
++// Elish speaker and microphone devices for the iOS audio server.
++// PCM moves through rings shared with the T970Audio kernel service.
+ #include <CoreAudio/AudioServerPlugIn.h>
+ #include <CoreFoundation/CoreFoundation.h>
++#include <dispatch/dispatch.h>
+ #include <dlfcn.h>
+ #if __has_feature(ptrauth_calls)
+ #include <ptrauth.h>
+@@ -24,10 +20,11 @@
+ #include <os/log.h>
+ #include "T970AudioAbi.h"
+ 
+-enum {kPlugIn = kAudioObjectPlugInObject, kDevice = 2, kOutStream = 3, kInStream = 4, kVolume = 5};
++enum {kPlugIn = kAudioObjectPlugInObject, kDevice = 2, kOutStream = 3, kInStream = 4, kVolume = 5, kMicDevice = 6};
+ #define kPlugInBundleID "org.unixnu.t970.audio"
+ #define kDeviceUID "T970AudioDevice"
+ #define kModelUID "T970AudioModel"
++#define kMicUID "T970AudioMicrophone"
+ static const Float64 kRate = T970_AUDIO_RATE;
+ // The time stamp period. It must exceed the safety offset plus an IO cycle, or the audio server never runs IO (i543: 8192, no writes).
+ static const UInt32 kZeroPeriod = T970_AUDIO_RING_FRAMES;
+@@ -35,7 +32,7 @@ static const UInt32 kZeroPeriod = T970_AUDIO_RING_FRAMES;
+ // stamp, up to a period old, for the start, and wrote that much late (least write-ahead -734 frames with a 16384 period, i539; about
+ // -9700 with 65536, i540 to i542). Sample times stay those of the shared timeline. Playback is smooth this way (i544); i545 went back to
+ // the grid with a 32768 period and SimpleIIR, and both directions stuttered.
+-static uint64_t gZeroOrigin, gZeroSeed;
++static _Atomic uint64_t gZeroOrigin[2], gZeroSeed[2];
+ 
+ static AudioServerPlugInHostRef gHost;
+ static pthread_mutex_t gLock = PTHREAD_MUTEX_INITIALIZER;
+@@ -47,27 +44,41 @@ static T970AudioPeriod *gPeriods;
+ static T970AudioLatency *gLatency;
+ static uint32_t gPeriodFrames, gPeriodSlots;
+ static atomic_uint gPeriodWriters[T970_AUDIO_MAX_PERIODS];
+-static int16_t *gIn;   // the capture ring (mono), mapped only when the service captures (control in_channels)
+-static UInt32 gIoUsers;
++static _Atomic(const int16_t *) gIn;
++static atomic_uint gIoUsers[2];
+ static Float32 gVolume = 1.0f;   // the volume control's scalar (slider position)
+ static void publishVolume(void);
+ static Float64 gHostTicksPerFrame;
+ static void setHostClock(void);
+ 
+ // ---- Kernel service ------------------------------------------------------------------------------------------------------------
+-static int mapType(uint32_t type, size_t bytes, void **out) {
++static int mapType(uint32_t type, mach_vm_size_t required, void **out) {
+     mach_vm_address_t address = 0;
+     mach_vm_size_t size = 0;
+-    if (IOConnectMapMemory64(gConnect, type, mach_task_self(), &address, &size, kIOMapAnywhere) != kIOReturnSuccess) return -1;
+-    if (size < bytes) {
++    const IOOptionBits options = kIOMapAnywhere | (type == T970AudioMemoryInput ? kIOMapReadOnly : 0);
++    if (IOConnectMapMemory64(gConnect, type, mach_task_self(), &address, &size, options) != kIOReturnSuccess) return -1;
++    if (size < required) {
+         IOConnectUnmapMemory64(gConnect, type, mach_task_self(), address);
+         return -1;
+     }
+     *out = (void *)(uintptr_t)address;
+     return 0;
+ }
++static int mapInput(void) {
++    T970AudioControl *c = gControl;
++    if (!c || !T970_AUDIO_IN_CHANNELS || c->in_channels != T970_AUDIO_IN_CHANNELS ||
++        !(__atomic_load_n(&c->state, __ATOMIC_ACQUIRE) & T970AudioInputReady)) return -1;
++    if (atomic_load_explicit(&gIn, memory_order_acquire)) return 0;
++    void *in = NULL;
++    if (mapType(T970AudioMemoryInput, T970_AUDIO_RING_FRAMES * sizeof(int16_t), &in)) return -1;
++    atomic_store_explicit(&gIn, in, memory_order_release);
++    return 1;
++}
+ static int connectService(void) {
+-    if (gControl) return 0;
++    if (gControl) {
++        mapInput();
++        return 0;
++    }
+     io_service_t service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching(T970_AUDIO_CLASS));
+     if (!service) return -1;
+     kern_return_t kr = IOServiceOpen(service, mach_task_self(), 0, &gConnect);
+@@ -81,12 +92,11 @@ static int connectService(void) {
+     T970AudioControl *c = control;
+     if (__atomic_load_n(&c->magic, __ATOMIC_ACQUIRE) != T970_AUDIO_MAGIC || c->version != T970_AUDIO_VERSION ||
+         c->rate != T970_AUDIO_RATE || c->out_channels != T970_AUDIO_OUT_CHANNELS ||
++        (c->in_channels && c->in_channels != T970_AUDIO_IN_CHANNELS) ||
+         (c->period_frames != T970_AUDIO_PERIOD_FRAMES && c->period_frames != T970_AUDIO_LOWLAT_FRAMES) ||
+         c->ring_frames != T970_AUDIO_RING_FRAMES / c->period_frames * c->period_frames) {
+         IOServiceClose(gConnect); gConnect = 0; return -1;
+     }
+-    void *in = NULL;
+-    if (c->in_channels && !mapType(T970AudioMemoryInput, T970_AUDIO_RING_FRAMES * sizeof(*gIn), &in)) gIn = in;
+     gPeriodFrames = c->period_frames;
+     gPeriodSlots = c->ring_frames / gPeriodFrames;
+     gPeriods = (T970AudioPeriod *)((uint8_t *)out + T970_AUDIO_OUT_PCM_BYTES);
+@@ -95,8 +105,10 @@ static int connectService(void) {
+     gHostTicksPerFrame = (Float64)c->ticks_per_frame_q32 / 4294967296.0;
+     setHostClock();
+     publishVolume();
++    mapInput();
+     return 0;
+ }
++
+ static kern_return_t call(uint32_t selector) {return gConnect ? IOConnectCallScalarMethod(gConnect, selector, NULL, 0, NULL, NULL) : KERN_FAILURE;}
+ 
+ // CoreAudio's host clock frequency is a constant of 24 MHz (Apple's timer) that its IO clock and IO thread read directly; this board's timer
+@@ -145,6 +157,21 @@ static UInt32 periodFrames(void) {return gControl ? gPeriodFrames : T970_AUDIO_P
+ static UInt32 leadFrames(void) {
+     return gControl ? __atomic_load_n(&gControl->lead_frames, __ATOMIC_ACQUIRE) : 2 * T970_AUDIO_PERIOD_FRAMES;
+ }
++static Boolean inputAvailable(void) {
++    T970AudioControl *c = gControl;
++    return c && atomic_load_explicit(&gIn, memory_order_acquire) &&
++           c->in_channels == T970_AUDIO_IN_CHANNELS &&
++           (__atomic_load_n(&c->state, __ATOMIC_ACQUIRE) & T970AudioInputReady);
++}
++static void notifyInputDevice(void *context) {
++    (void)context;
++    const AudioObjectPropertyAddress address = {
++        kAudioPlugInPropertyDeviceList, kAudioObjectPropertyScopeGlobal,
++        kAudioObjectPropertyElementMain
++    };
++    gHost->PropertiesChanged(gHost, kPlugIn, 1, &address);
++}
++
+ 
+ // ---- IUnknown --------------------------------------------------------------------------------------------------------------------
+ static HRESULT QueryInterface(void *self, REFIID uuid, LPVOID *out);
+@@ -194,7 +221,8 @@ static OSStatus IsPropertySettable(AudioServerPlugInDriverRef d, AudioObjectID o
+     *out = (o == kVolume && (a->mSelector == kAudioLevelControlPropertyScalarValue || a->mSelector == kAudioLevelControlPropertyDecibelValue)) ||
+            ((o == kOutStream || o == kInStream) && (a->mSelector == kAudioStreamPropertyVirtualFormat || a->mSelector == kAudioStreamPropertyPhysicalFormat ||
+                                                      a->mSelector == kAudioStreamPropertyIsActive)) ||
+-           (o == kDevice && a->mSelector == kAudioDevicePropertyNominalSampleRate);
++           ((o == kDevice || o == kMicDevice) &&
++            a->mSelector == kAudioDevicePropertyNominalSampleRate);
+     return HasProperty(d, o, pid, a) ? 0 : kAudioHardwareUnknownPropertyError;
+ }
+ 
+@@ -242,7 +270,8 @@ static OSStatus setProperty(AudioObjectID o, const AudioObjectPropertyAddress *a
+         const AudioStreamBasicDescription *f = data;
+         return size >= sizeof *f && f->mSampleRate == kRate && f->mChannelsPerFrame == (o == kOutStream ? 2u : 1u) ? 0 : kAudioDeviceUnsupportedFormatError;
+     }
+-    if (o == kDevice && a->mSelector == kAudioDevicePropertyNominalSampleRate)
++    if ((o == kDevice || o == kMicDevice) &&
++        a->mSelector == kAudioDevicePropertyNominalSampleRate)
+         return size >= sizeof(Float64) && *(const Float64 *)data == kRate ? 0 : kAudioDeviceUnsupportedFormatError;
+     // The audio server turns streams it does not use off and on (i530); both streams stay running, so this only acknowledges it.
+     if ((o == kOutStream || o == kInStream) && a->mSelector == kAudioStreamPropertyIsActive) return size >= sizeof(UInt32) ? 0 : kAudioHardwareBadPropertySizeError;
+@@ -273,11 +302,14 @@ static OSStatus GetPropertyDataSize(AudioServerPlugInDriverRef d, AudioObjectID
+ 
+ static UInt32 objects(AudioObjectID o, AudioObjectPropertyScope scope, AudioObjectID *list) {
+     UInt32 n = 0;
+-    if (o == kPlugIn) list[n++] = kDevice;
+-    else if (o == kDevice) {
++    if (o == kPlugIn) {
++        list[n++] = kDevice;
++        if (inputAvailable()) list[n++] = kMicDevice;
++    } else if (o == kDevice) {
+         if (scope != kAudioObjectPropertyScopeInput) list[n++] = kOutStream;
+-        if (scope != kAudioObjectPropertyScopeOutput && gIn) list[n++] = kInStream;   // the microphone, when the service captures
+         if (scope != kAudioObjectPropertyScopeInput) list[n++] = kVolume;
++    } else if (o == kMicDevice && scope != kAudioObjectPropertyScopeOutput) {
++        list[n++] = kInStream;
+     }
+     return n;
+ }
+@@ -285,9 +317,13 @@ static UInt32 objects(AudioObjectID o, AudioObjectPropertyScope scope, AudioObje
+ static OSStatus propertyData(AudioObjectID o, const AudioObjectPropertyAddress *a, UInt32 qs, const void *q, UInt32 inDataSize,
+                              UInt32 *outDataSize, void *outData) {
+     const AudioObjectPropertySelector s = a->mSelector;
++    const Boolean isMic = o == kMicDevice;
++    if ((isMic || o == kInStream) && !inputAvailable() &&
++        s != kAudioDevicePropertyDeviceIsAlive)
++        return kAudioHardwareBadObjectError;
+     // Lists every object answers, empty here: custom properties ('cust'), and on the plug-in its boxes and clock devices. The audio
+     // server's device manager reads them for each new device and drops a device whose answer is an unknown-property error (i525).
+-    if (o <= kVolume && (s == kAudioObjectPropertyCustomPropertyInfoList || ((s == kAudioPlugInPropertyBoxList ||
++    if ( o <= kMicDevice && (s == kAudioObjectPropertyCustomPropertyInfoList || ((s == kAudioPlugInPropertyBoxList ||
+         s == kAudioPlugInPropertyClockDeviceList) && o == kPlugIn) || ((s == 'taps') && (o == kOutStream || o == kInStream)))) {
+         *outDataSize = 0;
+         return 0;
+@@ -301,26 +337,34 @@ static OSStatus propertyData(AudioObjectID o, const AudioObjectPropertyAddress *
+         case kAudioObjectPropertyManufacturer: REPLY_STR("UniXNU");
+         case kAudioObjectPropertyOwnedObjects:
+         case kAudioPlugInPropertyDeviceList: {
+-            if (inDataSize < sizeof(AudioObjectID)) {*outDataSize = 0; return 0;}
+-            ((AudioObjectID *)outData)[0] = kDevice; *outDataSize = sizeof(AudioObjectID); return 0;
++            AudioObjectID list[2];
++            const UInt32 count = objects(kPlugIn, a->mScope, list);
++            const UInt32 bytes = count * sizeof(AudioObjectID);
++            if (inDataSize < bytes) return kAudioHardwareBadPropertySizeError;
++            memcpy(outData, list, bytes);
++            *outDataSize = bytes;
++            return 0;
+         }
+         case kAudioPlugInPropertyTranslateUIDToDevice: {
+             CFStringRef uid = qs >= sizeof(CFStringRef) ? *(const CFStringRef *)q : NULL;
++            if (uid && inputAvailable() && CFEqual(uid, CFSTR(kMicUID)))
++                REPLY(AudioObjectID, kMicDevice);
+             REPLY(AudioObjectID, uid && CFStringCompare(uid, CFSTR(kDeviceUID), 0) == kCFCompareEqualTo ? kDevice : kAudioObjectUnknown);
+         }
+         case kAudioPlugInPropertyResourceBundle: REPLY_STR("");
+         default: return kAudioHardwareUnknownPropertyError;
+         }
+     case kDevice:
++    case kMicDevice:
+         switch (s) {
+         case kAudioObjectPropertyBaseClass: REPLY(AudioClassID, kAudioObjectClassID);
+         case kAudioObjectPropertyClass: REPLY(AudioClassID, kAudioDeviceClassID);
+         case kAudioObjectPropertyOwner: REPLY(AudioObjectID, kPlugIn);
+-        case kAudioObjectPropertyName: REPLY_STR("Speaker");
++        case kAudioObjectPropertyName: if (isMic) REPLY_STR("Microphone"); REPLY_STR("Speaker");
+         case kAudioObjectPropertyManufacturer: REPLY_STR("UniXNU");
+-        case kAudioDevicePropertyDeviceUID: REPLY_STR(kDeviceUID);
+-        case kAudioDevicePropertyModelUID: REPLY_STR(kModelUID);
+-        case kAudioObjectPropertyModelName: REPLY_STR("Speaker");
++        case kAudioDevicePropertyDeviceUID: if (isMic) REPLY_STR(kMicUID); REPLY_STR(kDeviceUID);
++        case kAudioDevicePropertyModelUID: if (isMic) REPLY_STR(kMicUID); REPLY_STR(kModelUID);
++        case kAudioObjectPropertyModelName: if (isMic) REPLY_STR("Microphone"); REPLY_STR("Speaker");
+         case kAudioObjectPropertySerialNumber: REPLY_STR("0001");
+         case kAudioObjectPropertyFirmwareVersion: REPLY_STR("1.0");
+         case kAudioObjectPropertyIdentify: REPLY(UInt32, 0);
+@@ -333,15 +377,21 @@ static OSStatus propertyData(AudioObjectID o, const AudioObjectPropertyAddress *
+         // port of its own. Built-in devices are only used through Apple's port descriptions, and a USB device must carry a USB location
+         // ('lcID') that the HAL does not take from a plug-in (i529).
+         case kAudioDevicePropertyTransportType: REPLY(UInt32, kAudioDeviceTransportTypeThunderbolt);
+-        case kAudioDevicePropertyRelatedDevices: REPLY(AudioObjectID, kDevice);
++        case kAudioDevicePropertyRelatedDevices: REPLY(AudioObjectID, o);
+         case kAudioDevicePropertyClockDomain: REPLY(UInt32, 0);
+-        case kAudioDevicePropertyDeviceIsAlive: REPLY(UInt32, 1);
+-        case kAudioDevicePropertyDeviceIsRunning: REPLY(UInt32, gIoUsers > 0);
+-        case kAudioDevicePropertyDeviceCanBeDefaultDevice: REPLY(UInt32, 1);
+-        case kAudioDevicePropertyDeviceCanBeDefaultSystemDevice: REPLY(UInt32, 1);
+-        case kAudioDevicePropertyLatency: REPLY(UInt32, periodFrames() == T970_AUDIO_LOWLAT_FRAMES ? 0 : leadFrames());
++        case kAudioDevicePropertyDeviceIsAlive:
++            REPLY(UInt32, !isMic || inputAvailable());
++        case kAudioDevicePropertyDeviceIsRunning: REPLY(UInt32, atomic_load(&gIoUsers[isMic]) > 0);
++        case kAudioDevicePropertyDeviceCanBeDefaultDevice:
++            REPLY(UInt32, !isMic || a->mScope != kAudioObjectPropertyScopeOutput);
++        case kAudioDevicePropertyDeviceCanBeDefaultSystemDevice: REPLY(UInt32, !isMic);
++        case kAudioDevicePropertyLatency:
++            REPLY(UInt32, isMic ? gControl->in_latency_frames :
++                  (periodFrames() == T970_AUDIO_LOWLAT_FRAMES ? 0 : leadFrames()));
+         case kAudioDevicePropertySafetyOffset:
+-            REPLY(UInt32, leadFrames() + (periodFrames() == T970_AUDIO_LOWLAT_FRAMES ? 0 : 2 * periodFrames()));
++            REPLY(UInt32, isMic ? gControl->in_safety_frames :
++                  leadFrames() + (periodFrames() == T970_AUDIO_LOWLAT_FRAMES ? 0 :
++                                  2 * periodFrames()));
+         case kAudioDevicePropertyNominalSampleRate: REPLY(Float64, kRate);
+         case kAudioDevicePropertyAvailableNominalSampleRates: REPLY(AudioValueRange, ((AudioValueRange){kRate, kRate}));
+         case kAudioDevicePropertyIsHidden: REPLY(UInt32, 0);
+@@ -350,12 +400,14 @@ static OSStatus propertyData(AudioObjectID o, const AudioObjectPropertyAddress *
+         // Raw: the zero time stamps are exact (one host clock), so smoothing only delays the audio server's view of them.
+         case kAudioDevicePropertyClockAlgorithm: REPLY(UInt32, kAudioDeviceClockAlgorithmRaw);
+         case kAudioDevicePropertyPreferredChannelsForStereo: {
+-            if (inDataSize < 2 * sizeof(UInt32)) return kAudioHardwareBadPropertySizeError;
+-            ((UInt32 *)outData)[0] = 1; ((UInt32 *)outData)[1] = a->mScope == kAudioObjectPropertyScopeInput ? 1 : 2;
++            ((UInt32 *)outData)[0] = 1;
++            ((UInt32 *)outData)[1] = isMic ||
++                a->mScope == kAudioObjectPropertyScopeInput ? 1 : 2;
+             *outDataSize = 2 * sizeof(UInt32); return 0;
+         }
+         case kAudioDevicePropertyPreferredChannelLayout: {
+-            const UInt32 channels = a->mScope == kAudioObjectPropertyScopeInput ? 1 : 2;
++            const UInt32 channels = isMic ||
++                a->mScope == kAudioObjectPropertyScopeInput ? 1 : 2;
+             const UInt32 bytes = (UInt32)(offsetof(AudioChannelLayout, mChannelDescriptions) + channels * sizeof(AudioChannelDescription));
+             if (inDataSize < bytes) return kAudioHardwareBadPropertySizeError;
+             AudioChannelLayout *l = outData;
+@@ -370,7 +422,7 @@ static OSStatus propertyData(AudioObjectID o, const AudioObjectPropertyAddress *
+         case kAudioDevicePropertyStreams:
+         case kAudioObjectPropertyControlList: {
+             AudioObjectID list[4];
+-            UInt32 n = objects(kDevice, a->mScope, list), out = 0;
++            UInt32 n = objects(o, a->mScope, list), out = 0;
+             for (UInt32 i = 0; i < n; ++i) {
+                 if (s == kAudioDevicePropertyStreams && list[i] == kVolume) continue;
+                 if (s == kAudioObjectPropertyControlList && list[i] != kVolume) continue;
+@@ -382,14 +434,12 @@ static OSStatus propertyData(AudioObjectID o, const AudioObjectPropertyAddress *
+         default: return kAudioHardwareUnknownPropertyError;
+         }
+     case kInStream:
+-        if (!gIn) return kAudioHardwareBadObjectError;
+-        /* fall through */
+     case kOutStream: {
+         const UInt32 channels = o == kOutStream ? 2 : 1;
+         switch (s) {
+         case kAudioObjectPropertyBaseClass: REPLY(AudioClassID, kAudioObjectClassID);
+         case kAudioObjectPropertyClass: REPLY(AudioClassID, kAudioStreamClassID);
+-        case kAudioObjectPropertyOwner: REPLY(AudioObjectID, kDevice);
++        case kAudioObjectPropertyOwner: REPLY(AudioObjectID, o == kInStream ? kMicDevice : kDevice);
+         case kAudioObjectPropertyName: if (o == kOutStream) REPLY_STR("Speaker"); REPLY_STR("Microphone");
+         case kAudioObjectPropertyOwnedObjects: *outDataSize = 0; return 0;
+         case kAudioStreamPropertyIsActive: REPLY(UInt32, 1);
+@@ -578,56 +628,87 @@ __attribute__((constructor)) static void watchAudioServer(void) {_dyld_register_
+ // ---- IO ----------------------------------------------------------------------------------------------------------------------------
+ static OSStatus StartIO(AudioServerPlugInDriverRef d, AudioObjectID o, UInt32 client) {
+     (void)d; (void)client;
+-    if (o != kDevice) return kAudioHardwareBadObjectError;
++    const Boolean isMic = o == kMicDevice;
++    if (o != kDevice && !isMic) return kAudioHardwareBadObjectError;
+     pthread_mutex_lock(&gLock);
++    const Boolean inputWasAvailable = inputAvailable();
+     OSStatus r = 0;
+-    if (gIoUsers == 0) {
++    if (!atomic_load_explicit(&gIoUsers[isMic], memory_order_acquire)) {
+         if (connectService()) r = kAudioHardwareNotRunningError;
+-        else if (!gControl) r = kAudioHardwareNotRunningError;
++        else if (isMic && !inputAvailable()) r = kAudioHardwareNotRunningError;
++        else if (call(isMic ? T970AudioStartInput : T970AudioStartOutput) != KERN_SUCCESS)
++            r = kAudioHardwareNotRunningError;
+         else {
+-            setHostClock();   // again: the shared page may have been read back from disk since
+-            if (call(T970AudioStartOutput) != KERN_SUCCESS) r = kAudioHardwareNotRunningError;
+-            else {
+-                if (gIn) call(T970AudioStartInput);
+-                const uint64_t host = mach_absolute_time(), anchor = gControl->out_anchor_host;
+-                gZeroOrigin = host > anchor ? (uint64_t)((Float64)(host - anchor) / gHostTicksPerFrame) : 0;
+-                gZeroSeed++;
+-            }
++            volatile uint32_t *seqp = isMic ? &gControl->in_seq : &gControl->out_seq;
++            volatile uint64_t *anchorp = isMic ? &gControl->in_anchor_host : &gControl->out_anchor_host;
++            uint32_t seq;
++            uint64_t anchor;
++            do {
++                seq = __atomic_load_n(seqp, __ATOMIC_ACQUIRE);
++                if (seq & 1) continue;
++                anchor = __atomic_load_n(anchorp, __ATOMIC_RELAXED);
++            } while ((seq & 1) || seq != __atomic_load_n(seqp, __ATOMIC_ACQUIRE));
++            const uint64_t host = mach_absolute_time();
++            const uint64_t origin = host > anchor
++                ? (uint64_t)((Float64)(host - anchor) / gHostTicksPerFrame) : 0;
++            atomic_store_explicit(&gZeroOrigin[isMic], origin, memory_order_release);
++            atomic_fetch_add_explicit(&gZeroSeed[isMic], 1, memory_order_release);
+         }
+     }
+-    if (!r) gIoUsers++;
++    if (!r) atomic_fetch_add_explicit(&gIoUsers[isMic], 1, memory_order_release);
++    const Boolean notify = !inputWasAvailable && inputAvailable();
+     pthread_mutex_unlock(&gLock);
++    if (notify && gHost)
++        dispatch_async_f(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0),
++                          NULL, notifyInputDevice);
+     return r;
+ }
+ static OSStatus StopIO(AudioServerPlugInDriverRef d, AudioObjectID o, UInt32 client) {
+     (void)d; (void)client;
+-    if (o != kDevice) return kAudioHardwareBadObjectError;
++    const Boolean isMic = o == kMicDevice;
++    if (o != kDevice && !isMic) return kAudioHardwareBadObjectError;
+     pthread_mutex_lock(&gLock);
+-    if (gIoUsers && --gIoUsers == 0) {call(T970AudioStopOutput); if (gIn) call(T970AudioStopInput);}
++    if (atomic_load_explicit(&gIoUsers[isMic], memory_order_acquire) &&
++        atomic_fetch_sub_explicit(&gIoUsers[isMic], 1, memory_order_acq_rel) == 1)
++        call(isMic ? T970AudioStopInput : T970AudioStopOutput);
+     pthread_mutex_unlock(&gLock);
+     return 0;
+ }
+-static OSStatus GetZeroTimeStamp(AudioServerPlugInDriverRef d, AudioObjectID o, UInt32 client, Float64 *sampleTime, UInt64 *hostTime, UInt64 *seed) {
+-    (void)d; (void)o; (void)client;
++static OSStatus GetZeroTimeStamp(AudioServerPlugInDriverRef d, AudioObjectID o, UInt32 client,
++                                 Float64 *sampleTime, UInt64 *hostTime, UInt64 *seed) {
++    (void)d; (void)client;
++    const Boolean isMic = o == kMicDevice;
++    if (o != kDevice && !isMic) return kAudioHardwareBadObjectError;
+     if (!gControl) return kAudioHardwareNotRunningError;
++    volatile uint32_t *seqp = isMic ? &gControl->in_seq : &gControl->out_seq;
++    volatile uint64_t *anchorp = isMic ? &gControl->in_anchor_host : &gControl->out_anchor_host;
+     uint32_t seq;
+     uint64_t anchor;
+-    do {seq = gControl->out_seq; anchor = gControl->out_anchor_host;} while ((seq & 1) || seq != gControl->out_seq);
++    do {
++        seq = __atomic_load_n(seqp, __ATOMIC_ACQUIRE);
++        if (seq & 1) continue;
++        anchor = __atomic_load_n(anchorp, __ATOMIC_RELAXED);
++    } while ((seq & 1) || seq != __atomic_load_n(seqp, __ATOMIC_ACQUIRE));
++    const uint64_t zero = atomic_load_explicit(&gZeroOrigin[isMic], memory_order_acquire);
+     const uint64_t now = mach_absolute_time();
+     const Float64 period = gHostTicksPerFrame * kZeroPeriod;
+-    const uint64_t origin = anchor + (uint64_t)((Float64)gZeroOrigin * gHostTicksPerFrame);
++    const uint64_t origin = anchor + (uint64_t)((Float64)zero * gHostTicksPerFrame);
+     const uint64_t wraps = now > origin ? (uint64_t)((Float64)(now - origin) / period) : 0;
+-    *sampleTime = (Float64)(gZeroOrigin + wraps * kZeroPeriod);
++    *sampleTime = (Float64)(zero + wraps * kZeroPeriod);
+     *hostTime = origin + (uint64_t)((Float64)wraps * period);
+-    *seed = 1 + seq / 2 + gZeroSeed;
++    *seed = 1 + seq / 2 + atomic_load_explicit(&gZeroSeed[isMic], memory_order_acquire);
+     return 0;
+ }
+-static OSStatus WillDoIOOperation(AudioServerPlugInDriverRef d, AudioObjectID o, UInt32 client, UInt32 op, Boolean *will, Boolean *inPlace) {
+-    (void)d; (void)o; (void)client;
+-    *will = op == kAudioServerPlugInIOOperationWriteMix || (gIn && op == kAudioServerPlugInIOOperationReadInput);
++static OSStatus WillDoIOOperation(AudioServerPlugInDriverRef d, AudioObjectID o, UInt32 client,
++                                  UInt32 op, Boolean *will, Boolean *inPlace) {
++    (void)d; (void)client;
++    *will = (o == kDevice && op == kAudioServerPlugInIOOperationWriteMix) ||
++            (o == kMicDevice && inputAvailable() &&
++             op == kAudioServerPlugInIOOperationReadInput);
+     *inPlace = true;
+     return 0;
+ }
++
+ static OSStatus BeginIOOperation(AudioServerPlugInDriverRef d, AudioObjectID o, UInt32 client, UInt32 op, UInt32 frames, const AudioServerPlugInIOCycleInfo *info) {
+     (void)d; (void)o; (void)client; (void)op; (void)frames; (void)info; return 0;
+ }
+@@ -742,13 +823,14 @@ static void writePeriods(const Float32 *src, uint32_t frames, uint64_t t, uint64
+ 
+ static OSStatus DoIOOperation(AudioServerPlugInDriverRef d, AudioObjectID o, AudioObjectID stream, UInt32 client, UInt32 op, UInt32 frames,
+                               const AudioServerPlugInIOCycleInfo *info, void *main, void *secondary) {
+-    (void)d; (void)o; (void)client; (void)secondary;
++    (void)d; (void)client; (void)secondary;
+     if (!gControl) return 0;
+     // The play position now, on the timeline GetZeroTimeStamp gives the audio server.
+     const uint64_t host = mach_absolute_time(), anchor = gControl->out_anchor_host;
+     const int64_t nowFrames = host > anchor ? (int64_t)((Float64)(host - anchor) / gHostTicksPerFrame) : 0;
+     T970AudioDiag *diag = (T970AudioDiag *)((uint8_t *)gControl + T970_AUDIO_DIAG_OFFSET);
+-    if (op == kAudioServerPlugInIOOperationWriteMix && stream == kOutStream) {
++    if (o == kDevice && op == kAudioServerPlugInIOOperationWriteMix &&
++        stream == kOutStream) {
+         const uint64_t generation = __atomic_load_n(&gControl->out_generation, __ATOMIC_ACQUIRE);
+         if (!(generation & 1) || !frames || frames > T970_AUDIO_RING_FRAMES ||
+             !(info->mOutputTime.mSampleTime >= 0 && info->mOutputTime.mSampleTime < (Float64)INT64_MAX)) return 0;
+@@ -855,19 +937,59 @@ static OSStatus DoIOOperation(AudioServerPlugInDriverRef d, AudioObjectID o, Aud
+         writePeriods(src, frames, t, host, (uint64_t)nowFrames, g, generation);
+         if (t + frames > written)
+             __atomic_compare_exchange_n(&gControl->out_written, &written, t + frames, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED);
+-    } else if (op == kAudioServerPlugInIOOperationReadInput && stream == kInStream && gIn) {
+-        // The microphone ring, mono 16-bit, on the same timeline: frames the service has not captured yet read as silence (counted).
++    } else if (o == kMicDevice &&
++               op == kAudioServerPlugInIOOperationReadInput && stream == kInStream) {
++        const int16_t *in = atomic_load_explicit(&gIn, memory_order_acquire);
+         Float32 *dst = main;
+-        uint64_t t = (uint64_t)info->mInputTime.mSampleTime;
++        const Float64 sampleTime = info->mInputTime.mSampleTime;
++        const Boolean timeValid = sampleTime >= 0 && sampleTime < 0x1p63;
++        const uint64_t t = timeValid ? (uint64_t)sampleTime : 0;
++        const Boolean rangeValid = timeValid && t <= (uint64_t)INT64_MAX - frames;
++        const uint64_t end = rangeValid ? t + frames : 0;
++        const uint32_t seq = __atomic_load_n(&gControl->in_seq, __ATOMIC_ACQUIRE);
+         const uint64_t written = __atomic_load_n(&gControl->in_written, __ATOMIC_ACQUIRE);
+-        const int32_t behind = (int32_t)((int64_t)written - (int64_t)(t + frames));
++        const uint64_t oldest = __atomic_load_n(&gControl->in_oldest, __ATOMIC_ACQUIRE);
++        const uint32_t state = __atomic_load_n(&gControl->state, __ATOMIC_ACQUIRE);
++        int32_t behind = 0;
++        if (rangeValid && written >= end)
++            behind = written - end > INT32_MAX ? INT32_MAX : (int32_t)(written - end);
++        else if (rangeValid)
++            behind = end - written > INT32_MAX ? -INT32_MAX : -(int32_t)(end - written);
+         if (!diag->mic_reads || behind < diag->mic_behind_min) diag->mic_behind_min = behind;
+         if (!diag->mic_reads || behind > diag->mic_behind_max) diag->mic_behind_max = behind;
+         diag->mic_reads += 1;
+-        if (t + frames > written) diag->mic_short += 1;
+-        for (UInt32 i = 0; i < frames; ++i, ++t)
+-            dst[i] = t < written && written - t <= T970_AUDIO_RING_FRAMES ? gIn[t % T970_AUDIO_RING_FRAMES] / 32768.0f : 0.0f;
++        if (!in || !rangeValid || (seq & 1) || !atomic_load_explicit(&gIoUsers[1], memory_order_acquire) ||
++            !(state & T970AudioInputReady) || !(state & T970AudioInputRunning)) {
++            diag->mic_short += 1;
++            memset(dst, 0, (size_t)frames * sizeof(*dst));
++            return 0;
++        }
++        Boolean shortRead = false;
++        for (UInt32 i = 0; i < frames; ++i) {
++            const uint64_t frame = t + i;
++            if (frame >= oldest && frame < written && written - frame <= T970_AUDIO_RING_FRAMES)
++                dst[i] = __atomic_load_n(&in[frame % T970_AUDIO_RING_FRAMES], __ATOMIC_RELAXED) / 32768.0f;
++            else {
++                dst[i] = 0.0f;
++                shortRead = true;
++            }
++        }
++        __atomic_thread_fence(__ATOMIC_ACQUIRE);
++        const uint32_t afterSeq = __atomic_load_n(&gControl->in_seq, __ATOMIC_ACQUIRE);
++        const uint64_t afterOldest = __atomic_load_n(&gControl->in_oldest, __ATOMIC_ACQUIRE);
++        const uint32_t afterState = __atomic_load_n(&gControl->state, __ATOMIC_ACQUIRE);
++        if (afterSeq != seq || t < afterOldest || !(afterState & T970AudioInputRunning)) {
++            diag->mic_short += 1;
++            memset(dst, 0, (size_t)frames * sizeof(*dst));
++            return 0;
++        }
++        if (shortRead) diag->mic_short += 1;
++        uint64_t consumed = __atomic_load_n(&gControl->in_read, __ATOMIC_RELAXED);
++        while (end > consumed &&
++               !__atomic_compare_exchange_n(&gControl->in_read, &consumed, end, false,
++                                            __ATOMIC_RELEASE, __ATOMIC_RELAXED)) {}
+     }
++
+     return 0;
+ }
+ static OSStatus EndIOOperation(AudioServerPlugInDriverRef d, AudioObjectID o, UInt32 client, UInt32 op, UInt32 frames, const AudioServerPlugInIOCycleInfo *info) {

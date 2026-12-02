@@ -1,0 +1,3086 @@
+diff --git a/board.toml b/board.toml
+index 7c4c934..d004700 100644
+--- a/board.toml
++++ b/board.toml
+@@ -198,6 +198,7 @@ owned_memory_outside_reserved = [
+ 
+ [adt.chosen.u32]
+ display-scale = 2
++elish-peripherals = 0
+ 
+ [adt.product.string]
+ artwork-display-gamut = "sRGB"
+diff --git a/drivers/ElishUfs/ElishUfs.cpp b/drivers/ElishUfs/ElishUfs.cpp
+index b4c375e..c1b5a61 100644
+--- a/drivers/ElishUfs/ElishUfs.cpp
++++ b/drivers/ElishUfs/ElishUfs.cpp
+@@ -808,6 +808,7 @@ static void runUsbCdcProbe()
+     OSSharedPtr<IOMemoryMap> smmuMap;
+     const uintptr_t smmu = mapRegisters(kAppsSmmuBase, APPS_SMMU_SIZE, smmuMap);
+     if (smmu) {
++      elish_smmu::Guard guard;
+       const uint32_t id0 = read32(smmu, 0x20);
+       const uint32_t id1 = read32(smmu, 0x24);
+       const unsigned numSmrg = id0 & 0xff;
+@@ -937,6 +938,7 @@ static void elishUsbLogWorker(void *, wait_result_t)
+     OSSharedPtr<IOMemoryMap> smmuMap;
+     const uintptr_t smmu = mapRegisters(kAppsSmmuBase, APPS_SMMU_SIZE, smmuMap);
+     if (smmu) {
++      elish_smmu::Guard guard;
+       const uint32_t id0 = read32(smmu, 0x20);
+       const uint32_t id1 = read32(smmu, 0x24);
+       const unsigned numSmrg = id0 & 0xff;
+@@ -2023,6 +2025,8 @@ extern "C" void elish_ufs_publish_root()
+   unsigned legacyDisp = 0;
+   elish_touch_start_thread();
+   elish_haptics_start();
++  elish_pen_charger_start();
++  elish_pogo_start();
+ 
+   if (PE_parse_boot_argn("elish-legacy-display-probe", &legacyDisp, sizeof(legacyDisp)) && legacyDisp == 1) {
+     runLegacyDisplayProbe();
+diff --git a/drivers/NovatekNT36523/ElishStylus.cpp b/drivers/NovatekNT36523/ElishStylus.cpp
+new file mode 100644
+index 0000000..feff5cd
+--- /dev/null
++++ b/drivers/NovatekNT36523/ElishStylus.cpp
+@@ -0,0 +1,181 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#include "ElishStylus.h"
++
++namespace elish_stylus {
++namespace {
++constexpr unsigned kHidMaximum = 32767;
++constexpr unsigned kPressureMaximum = 4095;
++constexpr uint64_t kPositionMask = (uint64_t{1} << 30) - 1;
++constexpr uint64_t kTiltMask = uint64_t{0x3fff} << 42;
++
++unsigned clamp(unsigned value, unsigned maximum)
++{
++    return value > maximum ? maximum : value;
++}
++
++bool validChecksum(const uint8_t *bytes, size_t count)
++{
++    uint8_t sum = 0;
++    for (size_t i = 0; i < count; ++i) sum = static_cast<uint8_t>(sum + bytes[i]);
++    return sum == 0;
++}
++
++uint16_t bigEndian16(const uint8_t *bytes)
++{
++    return static_cast<uint16_t>((unsigned(bytes[0]) << 8) | bytes[1]);
++}
++
++int signedField(unsigned value, unsigned sign)
++{
++    return int(value ^ sign) - int(sign);
++}
++
++uint8_t packedTilt(int tilt)
++{
++    constexpr int limit = 60;
++    if (tilt < -limit) tilt = -limit;
++    if (tilt > limit) tilt = limit;
++    return static_cast<uint8_t>(tilt) & 0x7f;
++}
++
++bool signalsFirmwareReset(const uint8_t *report)
++{
++    bool watchdog = true;
++    bool handshake = true;
++    for (unsigned i = 0; i < 6; ++i) {
++        watchdog &= report[i] == 0xfd || report[i] == 0xfe;
++        handshake &= report[i] == 0x77;
++    }
++    return watchdog || handshake;
++}
++}
++
++int decodeFingerReport(const uint8_t *report, ElishTouchFrame &frame)
++{
++    frame = {};
++    if (signalsFirmwareReset(report)) return kElishTouchFirmwareReset;
++    if (!validChecksum(report, kElishTouchReportBytes)) return kElishTouchBadReport;
++
++    unsigned seen = 0;
++    for (unsigned slot = 0; slot < kElishTouchContacts; ++slot) {
++        const uint8_t *point = report + 6 * slot;
++        const unsigned state = point[0] & 7;
++        const unsigned id = point[0] >> 3;
++        if ((state != 1 && state != 2) || id == 0 || id > kElishTouchContacts) continue;
++        const unsigned x = (point[1] << 4) | (point[3] >> 4);
++        const unsigned y = (point[2] << 4) | (point[3] & 15);
++        if (x >= kElishTouchWidth || y >= kElishTouchHeight) continue;
++        const unsigned bit = 1u << (id - 1);
++        if (seen & bit) return kElishTouchBadReport;
++        seen |= bit;
++        unsigned pressure = point[5];
++        if (slot < 2) pressure |= unsigned(report[62 + slot]) << 8;
++        auto &contact = frame.contacts[frame.count++];
++        contact.x = x;
++        contact.y = y;
++        contact.id = id;
++        contact.width = point[4] ? point[4] : 1;
++        contact.pressure = pressure ? clamp(pressure, 1000) : 1;
++    }
++    return 0;
++}
++
++bool parsePenPacket(const uint8_t *report, size_t length, bool validateChecksum, PenPacket *out)
++{
++    if (!report || !out || length < kReportBytes ||
++        !validChecksum(report, kElishTouchReportBytes)) return false;
++    const auto *pen = report + kElishTouchReportBytes;
++    if (validateChecksum && !validChecksum(pen, kPenBytes)) return false;
++
++    *out = {};
++    switch (pen[0]) {
++    case 0xff:
++        return true;
++    case 0xf0:
++        out->kind = PenPacketKind::Identity;
++        for (unsigned i = 0; i < sizeof(out->identity); ++i) out->identity[i] = pen[i + 1];
++        return true;
++    case 0x01: {
++        out->kind = PenPacketKind::Coordinate;
++        auto &sample = out->coordinate;
++        sample.x = bigEndian16(pen + 1);
++        sample.y = bigEndian16(pen + 3);
++        if (sample.x >= 2 * kElishTouchWidth - 1) --sample.x;
++        if (sample.y >= 2 * kElishTouchHeight - 1) --sample.y;
++        sample.pressure = bigEndian16(pen + 5);
++        sample.tiltX = static_cast<int8_t>(signedField(pen[7], 0x80));
++        sample.tiltY = static_cast<int8_t>(signedField(pen[8], 0x80));
++        sample.distance = bigEndian16(pen + 9);
++        sample.barrelButton1 = (pen[11] & 1) != 0;
++        sample.barrelButton2 = (pen[11] & 2) != 0;
++        sample.batteryRaw = pen[12];
++        sample.tipDown = sample.pressure != 0;
++        sample.inRange = sample.tipDown || sample.distance != 0;
++        return true;
++    }
++    default:
++        return false;
++    }
++}
++
++uint64_t packStylusEvent(const PenSample &sample, unsigned hidX, unsigned hidY, bool suppressed)
++{
++    const bool range = !suppressed && sample.inRange;
++    const bool tip = range && sample.tipDown;
++    return uint64_t(clamp(hidX, kHidMaximum)) |
++        (uint64_t(clamp(hidY, kHidMaximum)) << 15) |
++        (uint64_t(tip ? clamp(sample.pressure, kPressureMaximum) : 0) << 30) |
++        (uint64_t(packedTilt(sample.tiltX)) << 42) |
++        (uint64_t(packedTilt(sample.tiltY)) << 49) |
++        (uint64_t(tip) << 56) | (uint64_t(range && sample.barrelButton1) << 57) |
++        (uint64_t(range) << 58);
++}
++
++uint64_t releasePen(uint64_t previous)
++{
++    return previous & (kPositionMask | kTiltMask);
++}
++
++uint64_t applyPenPacket(uint64_t previous, const PenPacket &packet)
++{
++    if (packet.kind == PenPacketKind::None) return releasePen(previous);
++    if (packet.kind == PenPacketKind::Identity) return previous;
++    const auto &sample = packet.coordinate;
++    // Finger and pen both follow the sensor axes without swapping or inversion.
++    const unsigned x = clamp(sample.x, kWgpXMax) * kHidMaximum / kWgpXMax;
++    const unsigned y = clamp(sample.y, kWgpYMax) * kHidMaximum / kWgpYMax;
++    return packStylusEvent(sample, x, y, false);
++}
++
++uint8_t penFlags(uint64_t packed)
++{
++    const bool tip = (packed >> 56) & 1;
++    const bool barrel = (packed >> 57) & 1;
++    const bool range = (packed >> 58) & 1;
++    const bool eraser = (packed >> 59) & 1;
++    return (tip && !eraser ? 1 : 0) | (barrel ? 2 : 0) |
++        (eraser && range ? 4 : 0) | (tip && eraser ? 8 : 0) | (range ? 16 : 0);
++}
++
++void putPenAxes(uint8_t *axes, uint64_t packed)
++{
++    const unsigned x = packed & 0x7fff;
++    const unsigned y = (packed >> 15) & 0x7fff;
++    const unsigned pressure = (packed >> 30) & 0xfff;
++    axes[0] = static_cast<uint8_t>(x);
++    axes[1] = static_cast<uint8_t>(x >> 8);
++    axes[2] = static_cast<uint8_t>(y);
++    axes[3] = static_cast<uint8_t>(y >> 8);
++    axes[4] = static_cast<uint8_t>(pressure);
++    axes[5] = static_cast<uint8_t>(pressure >> 8);
++    axes[6] = static_cast<uint8_t>(signedField((packed >> 42) & 0x7f, 0x40));
++    axes[7] = static_cast<uint8_t>(signedField((packed >> 49) & 0x7f, 0x40));
++}
++
++void putStylus(uint8_t *stylus, uint64_t packed)
++{
++    stylus[0] = penFlags(packed);
++    stylus[1] = kPenContact;
++    putPenAxes(stylus + 2, packed);
++}
++}
+diff --git a/drivers/NovatekNT36523/ElishStylus.h b/drivers/NovatekNT36523/ElishStylus.h
+new file mode 100644
+index 0000000..e858f50
+--- /dev/null
++++ b/drivers/NovatekNT36523/ElishStylus.h
+@@ -0,0 +1,46 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#pragma once
++
++#include "NovatekNT36523.h"
++
++namespace elish_stylus {
++
++constexpr size_t kPenBytes = 14;
++constexpr size_t kReportBytes = kElishTouchReportBytes + kPenBytes;
++constexpr unsigned kPenContact = 11;
++constexpr unsigned kStylusBytes = 10;
++constexpr unsigned kWgpXMax = 12799;
++constexpr unsigned kWgpYMax = 20479;
++static_assert(kPenContact > kElishTouchContacts && kPenContact < 31, "pen contact ID");
++
++struct PenSample {
++    uint16_t x;
++    uint16_t y;
++    uint16_t pressure;
++    uint16_t distance;
++    int8_t tiltX;
++    int8_t tiltY;
++    uint8_t batteryRaw;
++    bool barrelButton1;
++    bool barrelButton2;
++    bool inRange;
++    bool tipDown;
++};
++
++enum class PenPacketKind { None, Coordinate, Identity };
++struct PenPacket {
++    PenPacketKind kind;
++    PenSample coordinate;
++    uint8_t identity[12];
++};
++
++int decodeFingerReport(const uint8_t *report, ElishTouchFrame &frame);
++bool parsePenPacket(const uint8_t *report, size_t length, bool validateChecksum, PenPacket *out);
++uint64_t packStylusEvent(const PenSample &sample, unsigned hidX, unsigned hidY, bool suppressed);
++uint64_t applyPenPacket(uint64_t previous, const PenPacket &packet);
++uint64_t releasePen(uint64_t previous);
++uint8_t penFlags(uint64_t packed);
++void putPenAxes(uint8_t *axes, uint64_t packed);
++void putStylus(uint8_t *stylus, uint64_t packed);
++
++}
+diff --git a/drivers/NovatekNT36523/NovatekNT36523.cpp b/drivers/NovatekNT36523/NovatekNT36523.cpp
+index dde374a..e058898 100755
+--- a/drivers/NovatekNT36523/NovatekNT36523.cpp
++++ b/drivers/NovatekNT36523/NovatekNT36523.cpp
+@@ -1,8 +1,12 @@
+ #include "NovatekNT36523.h"
++#include "ElishStylus.h"
++#include "../../package/ElishPeripherals.h"
+ 
+ #include <IOKit/IOLib.h>
+ #include <IOKit/IODeviceMemory.h>
+ #include <IOKit/IOMemoryDescriptor.h>
++#include <IOKit/IOMessage.h>
++#include <IOKit/pwr_mgt/RootDomain.h>
+ extern "C" void elish_ramoops_log(const char *text);
+ extern "C" int snprintf(char *buf, size_t size, const char *fmt, ...);
+ #include <kern/locks.h>
+@@ -71,6 +75,12 @@ bool gReady;
+ bool gHasFrame;
+ bool gPublishedActive;
+ bool gEngineConfigured;
++bool gPenEnabled;
++bool gPenSuppressed;
++bool gPenModeApplied;
++bool gTouchSuspended;
++IONotifier *gTouchPowerNotifier;
++uint64_t gPenModeLastTry;
+ bool gHasReport;
+ uint8_t gLastReport[kElishTouchReportBytes];
+ 
+@@ -608,9 +618,46 @@ int downloadFirmware()
+     return validateFirmwareInfo();
+ }
+ 
+-int decodeReport(const uint8_t *report, ElishTouchFrame &frame);
+ void publish(ElishTouchFrame &frame);
+ 
++int applyPenMode(bool suppressed)
++{
++    gPenModeLastTry = readCntpct();
++    IOSleep(35);
++    const uint8_t command[] = {0x7b, static_cast<uint8_t>(suppressed ? 1 : 0)};
++    const int result = writeSensorBytes(kHostCommand, command, sizeof(command));
++    gPenModeApplied = result == 0;
++    return result;
++}
++
++void releasePen()
++{
++    elishTouchPublishPen(elish_stylus::releasePen(elishTouchCurrentPen()));
++}
++
++IOReturn touchPowerMessage(void *, void *, UInt32 message, IOService *, void *argument, vm_size_t)
++{
++    if (message == kIOMessageSystemWillSleep) {
++        lck_mtx_lock(&gTouchLock);
++        gTouchSuspended = true;
++        releasePen();
++        if (gReady && !gPenSuppressed) applyPenMode(true);
++        lck_mtx_unlock(&gTouchLock);
++    }
++    if (message == kIOMessageCanSystemSleep || message == kIOMessageSystemWillSleep) {
++        auto *note = static_cast<sleepWakeNote *>(argument);
++        note->returnValue = 0;
++        return acknowledgeSleepWakeNotification(note->powerRef);
++    }
++    if (message == kIOMessageSystemHasPoweredOn) {
++        lck_mtx_lock(&gTouchLock);
++        gTouchSuspended = false;
++        if (gReady) applyPenMode(gPenSuppressed);
++        lck_mtx_unlock(&gTouchLock);
++    }
++    return kIOReturnSuccess;
++}
++
+ int checkFirmware()
+ {
+     int clockRc = geni_spi_set_clock(&gSpi, 1000000, 19200000, 0);
+@@ -952,7 +999,14 @@ int elishTouchStart(unsigned sourceHz, unsigned sourceIndex)
+             snprintf(b, sizeof(b), "[touch-fw] check/download failed rc=%d", result);
+             elish_ramoops_log(b);
+             releaseBus();
+-        } else gReady = true;
++        } else {
++            gPenEnabled = (elish_peripheral_flags() & kElishPeripheralStylus) != 0;
++            if (gPenEnabled && !gTouchPowerNotifier)
++                gTouchPowerNotifier = registerSleepWakeInterest(touchPowerMessage, nullptr);
++            if (gPenEnabled && applyPenMode(gPenSuppressed) != 0)
++                elish_ramoops_log("[elish-pen] initial host command failed");
++            gReady = true;
++        }
+     }
+     lck_mtx_unlock(&gTouchLock);
+     return result;
+@@ -962,10 +1016,26 @@ void elishTouchStop()
+ {
+     lck_mtx_lock(&gTouchLock);
+     releaseContacts();
++    if (gPenEnabled) {
++        releasePen();
++        if (gReady && !gTouchSuspended && !gPenSuppressed) applyPenMode(true);
++    }
+     releaseBus();
+     lck_mtx_unlock(&gTouchLock);
+ }
+ 
++extern "C" int elishTouchSetPenSuppressed(bool suppressed)
++{
++    lck_mtx_lock(&gTouchLock);
++    if (gPenSuppressed != suppressed) gPenModeApplied = false;
++    gPenSuppressed = suppressed;
++    if (suppressed) releasePen();
++    const int result = gReady && gPenEnabled && !gTouchSuspended && !gPenModeApplied ?
++        applyPenMode(gPenSuppressed) : 0;
++    lck_mtx_unlock(&gTouchLock);
++    return result;
++}
++
+ int elishTouchCheckReady()
+ {
+     lck_mtx_lock(&gTouchLock);
+@@ -982,6 +1052,7 @@ void elishTouchReleaseContacts()
+ {
+     lck_mtx_lock(&gTouchLock);
+     releaseContacts();
++    if (gPenEnabled) releasePen();
+     gHasReport = false;
+     lck_mtx_unlock(&gTouchLock);
+ }
+@@ -989,28 +1060,49 @@ void elishTouchReleaseContacts()
+ int elishTouchRefresh(uint32_t irqGeneration, uint64_t irqTime)
+ {
+     lck_mtx_lock(&gTouchLock);
+-    int result = GENI_ERR_NODEV;
+-    if (gReady) {
+-        uint8_t report[kElishTouchReportBytes] = {};
++    int result = gTouchSuspended ? kElishTouchNoFrame : GENI_ERR_NODEV;
++    if (gReady && !gTouchSuspended) {
++        uint8_t report[elish_stylus::kReportBytes] = {};
++        const size_t length = gPenEnabled ? sizeof(report) : kElishTouchReportBytes;
+         ElishTouchFrame next = {};
+-        result = readSensor(kEventBuffer, report, sizeof(report));
++        result = readSensor(kEventBuffer, report, length);
+         const bool timeValid = irqTime && irqGeneration == elishTouchIrqGeneration();
+         if (result == 0) result = decodeReport(report, next);
+         if (result == 0) {
+-            if (gHasReport && memcmp(gLastReport, report, sizeof(report)) == 0) {
+-                result = kElishTouchNoFrame;
+-            } else {
+-                memcpy(gLastReport, report, sizeof(report));
++            bool penChanged = false;
++            uint64_t packed = 0;
++            if (gPenEnabled && gPenModeApplied && !gPenSuppressed) {
++                elish_stylus::PenPacket packet = {};
++                if (elish_stylus::parsePenPacket(report, length, false, &packet)) {
++                    packed = elish_stylus::applyPenPacket(elishTouchCurrentPen(), packet);
++                    penChanged = elishTouchStorePen(packed);
++                }
++            }
++            const bool touchChanged = !gHasReport ||
++                memcmp(gLastReport, report, kElishTouchReportBytes) != 0;
++            if (touchChanged) {
++                memcpy(gLastReport, report, kElishTouchReportBytes);
+                 gHasReport = true;
+                 if (next.count || gPublishedActive) {
+                     next.irqGeneration = irqGeneration;
+                     next.irqTime = timeValid ? irqTime : 0;
+                     publish(next);
+-                } else result = kElishTouchNoFrame;
++                }
+             }
++            if (!touchChanged && !penChanged) result = kElishTouchNoFrame;
++            if (penChanged) elishTouchNotifyPen(packed);
++            if (gPenEnabled && !gPenModeApplied &&
++                elapsedMsSince(gPenModeLastTry, readCntfrq()) >= 500)
++                applyPenMode(gPenSuppressed);
+         } else if (result == kElishTouchFirmwareReset) {
+-            releaseContacts();
++            if (gPublishedActive) releaseContacts();
+             gHasReport = false;
++            if (gPenEnabled) {
++                releasePen();
++                gPenModeApplied = false;
++            }
++        } else if (result != 0 && result != kElishTouchNoFrame && gPenEnabled) {
++            releasePen();
+         }
+     }
+     lck_mtx_unlock(&gTouchLock);
+diff --git a/drivers/NovatekNT36523/NovatekNT36523.h b/drivers/NovatekNT36523/NovatekNT36523.h
+index 51e8abf..e08a59f 100755
+--- a/drivers/NovatekNT36523/NovatekNT36523.h
++++ b/drivers/NovatekNT36523/NovatekNT36523.h
+@@ -40,6 +40,7 @@ enum ElishTouchStatus {
+ // before calling Start. Keep those resources active until Stop returns.
+ extern "C" int elishTouchStart(unsigned sourceHz, unsigned sourceIndex);
+ extern "C" void elishTouchStop();
++extern "C" int elishTouchSetPenSuppressed(bool suppressed);
+ int elishTouchCheckReady();
+ void elishTouchReleaseContacts();
+ 
+@@ -51,6 +52,11 @@ extern "C" int elishTouchCopyFrame(ElishTouchFrame *frame);
+ extern "C" void elishTouchMapCoordinate(unsigned x, unsigned y,
+     unsigned *hidX, unsigned *hidY);
+ extern "C" void elishTouchPublishFrame(const ElishTouchFrame &frame);
++extern "C" void native_pen_set_sink(void (*sink)(void *, uint64_t), void *context);
++void elishTouchPublishPen(uint64_t packed);
++bool elishTouchStorePen(uint64_t packed);
++void elishTouchNotifyPen(uint64_t packed);
++uint64_t elishTouchCurrentPen();
+ 
+ void elishTouchQueueFrame(const ElishTouchFrame &frame);
+ void elishTouchSetSink(void (*signal)(void *), void *context);
+diff --git a/drivers/NovatekNT36523/TouchState.cpp b/drivers/NovatekNT36523/TouchState.cpp
+index d9c771a..c2b4489 100644
+--- a/drivers/NovatekNT36523/TouchState.cpp
++++ b/drivers/NovatekNT36523/TouchState.cpp
+@@ -4,6 +4,7 @@
+ #include <kern/clock.h>
+ #include <kern/locks.h>
+ #include <libkern/libkern.h>
++#include <libkern/c++/OSObject.h>
+ 
+ extern "C" {
+ volatile uint32_t native_touch_seq, native_touch_count, native_touch_hid_reports;
+@@ -21,6 +22,11 @@ void (*gSignal)(void *);
+ void *gContext;
+ uint64_t gOverflow, gHidErrors, gSamples, gMaxUs;
+ uint64_t gLatency[8];
++void (*gPenSink)(void *, uint64_t);
++OSObject *gPenContext;
++uint64_t gPenState;
++LCK_GRP_DECLARE(gPenLockGroup, "ElishPenSink");
++LCK_MTX_DECLARE(gPenLock, &gPenLockGroup);
+ 
+ void append(const ElishTouchFrame &frame)
+ {
+@@ -29,6 +35,40 @@ void append(const ElishTouchFrame &frame)
+ }
+ }
+ 
++extern "C" void native_pen_set_sink(void (*sink)(void *, uint64_t), void *context)
++{
++    lck_mtx_lock(&gPenLock);
++    gPenSink = sink;
++    gPenContext = sink ? static_cast<OSObject *>(context) : nullptr;
++    lck_mtx_unlock(&gPenLock);
++}
++
++uint64_t elishTouchCurrentPen()
++{
++    return __atomic_load_n(&gPenState, __ATOMIC_ACQUIRE);
++}
++
++void elishTouchPublishPen(uint64_t packed)
++{
++    if (elishTouchStorePen(packed)) elishTouchNotifyPen(packed);
++}
++
++bool elishTouchStorePen(uint64_t packed)
++{
++    return __atomic_exchange_n(&gPenState, packed, __ATOMIC_ACQ_REL) != packed;
++}
++
++void elishTouchNotifyPen(uint64_t packed)
++{
++    lck_mtx_lock(&gPenLock);
++    auto *sink = gPenSink;
++    auto *context = gPenContext;
++    if (context) context->retain();
++    lck_mtx_unlock(&gPenLock);
++    if (sink && context) sink(context, packed);
++    if (context) context->release();
++}
++
+ void elishTouchQueueFrame(const ElishTouchFrame &frame)
+ {
+     lck_mtx_lock(&gQueueLock);
+diff --git a/drivers/QcomDwc3Host/QcomDwc3Host.cpp b/drivers/QcomDwc3Host/QcomDwc3Host.cpp
+new file mode 100644
+index 0000000..7a2ea6a
+--- /dev/null
++++ b/drivers/QcomDwc3Host/QcomDwc3Host.cpp
+@@ -0,0 +1,476 @@
++#include "QcomDwc3Host.h"
++
++#include <IOKit/IODeviceMemory.h>
++#include <IOKit/IOLib.h>
++#include <IOKit/IOMemoryDescriptor.h>
++#include <kern/locks.h>
++#include <libkern/c++/OSSharedPtr.h>
++#include <stdarg.h>
++
++#include "../../package/ElishPeripherals.h"
++
++extern "C" void elish_ramoops_log(const char *text);
++extern "C" int vsnprintf(char *buffer, size_t size, const char *format, va_list args);
++
++namespace {
++
++constexpr uintptr_t kCoreBase = 0x0a800000;
++constexpr size_t kCoreSize = 0x100000;
++constexpr uint32_t kQscratchOffset = 0xf8800;
++
++constexpr uintptr_t kGccBase = 0x00100000;
++constexpr size_t kGccSize = 0x1f0000;
++
++constexpr uintptr_t kPhyBase = 0x088e4000;
++constexpr size_t kPhySize = 0x1000;
++
++// Elish USB1 core interrupt: GIC SPI 138, level high.
++constexpr uint32_t kGicIntid = 32 + 138;
++
++// gcc-sm8250.c USB30_SEC and QUSB2PHY_SEC register offsets.
++constexpr uint32_t kGccUsb30SecBcr = 0x10000;
++constexpr uint32_t kGccUsb30SecGdsc = 0x10004;
++constexpr uint32_t kGccUsb30SecMasterHalt = 0x10010;
++constexpr uint32_t kGccUsb30SecSleepHalt = 0x10018;
++constexpr uint32_t kGccUsb30SecUtmiClkHalt = 0x1001c;
++constexpr uint32_t kGccUsb30SecMasterRcg = 0x10020;
++constexpr uint32_t kGccUsb30SecUtmiClkRcg = 0x10038;
++constexpr uint32_t kGccUsb30SecUtmiClkPostdiv = 0x10050;
++constexpr uint32_t kGccUsb30SecCfgNocHalt = 0x1007c;
++constexpr uint32_t kGccUsb30SecAggreHalt = 0x10080;
++constexpr uint32_t kGccQusb2PhySecBcr = 0x12004;
++
++// DWC3 global and device register offsets, relative to kCoreBase.
++constexpr uint32_t kGctl = 0xc110;
++constexpr uint32_t kGsnpsid = 0xc120;
++constexpr uint32_t kGusb2PhyCfg0 = 0xc200;
++constexpr uint32_t kDctl = 0xc704;
++constexpr uint32_t kDctlCsftrst = 1u << 30;
++constexpr uint32_t kGctlPrtcapMask = 3u << 12;
++constexpr uint32_t kGctlPrtcapHost = 1u << 12;
++constexpr uint32_t kGctlDsblClkGtng = 1u << 0;
++constexpr uint32_t kGusb2PhyCfgSusphy = 1u << 6;
++constexpr uint32_t kGusb2PhyCfgPhySoftRst = 1u << 31;
++constexpr uint32_t kGusb2PhyCfgLowPower = 1u << 8;
++
++// QSCRATCH fields.
++constexpr uint32_t kQsGeneral = 0x08;
++constexpr uint32_t kQsPipeUtmiDisable = 1u << 8;
++
++// Femto USB2 PHY register offsets.
++constexpr uint32_t kPhyUtmiCtrl0 = 0x3c;
++constexpr uint32_t kPhyUtmiCtrl5 = 0x50;
++constexpr uint32_t kPhyCommon0 = 0x54;
++constexpr uint32_t kPhyCommon1 = 0x58;
++constexpr uint32_t kPhyCommon2 = 0x5c;
++constexpr uint32_t kPhyCtrl1 = 0x60;
++constexpr uint32_t kPhyCtrl2 = 0x64;
++constexpr uint32_t kPhyOverride1 = 0x70;
++constexpr uint32_t kPhyCfg0 = 0x94;
++constexpr uint32_t kPhyRefclk = 0xa0;
++constexpr uint32_t kPhyTuneOverride1 = 0x43;
++
++// xHCI operational registers begin after CAPLENGTH. At +0x08 sits PAGESIZE,
++// which is capability-programmed and must stay untouched. Halt clears the
++// USBCMD RS, INTE and HSEE bits instead.
++constexpr uint32_t kXhciUsbcmd = 0x00;
++constexpr uint32_t kXhciUsbsts = 0x04;
++constexpr uint32_t kXhciCmdRun = 1u << 0;
++constexpr uint32_t kXhciCmdInte = 1u << 2;
++constexpr uint32_t kXhciCmdHsee = 1u << 3;
++constexpr uint32_t kXhciStsHch = 1u << 0;
++constexpr uint32_t kXhciStsEint = 1u << 3;
++
++OSSharedPtr<IOMemoryMap> gCore;
++OSSharedPtr<IOMemoryMap> gGcc;
++OSSharedPtr<IOMemoryMap> gPhy;
++
++bool gControllerClocked;
++bool gControllerReady;
++bool gStarted;
++bool gHostOwned;
++
++LCK_GRP_DECLARE(gHostGroup, "ElishPogoHost");
++LCK_MTX_DECLARE(gHostLock, &gHostGroup);
++
++class Guard {
++public:
++    Guard() { lck_mtx_lock(&gHostLock); }
++    ~Guard() { lck_mtx_unlock(&gHostLock); }
++    Guard(const Guard &) = delete;
++    Guard &operator=(const Guard &) = delete;
++};
++
++void hostLog(const char *format, ...)
++{
++    char buffer[192];
++    va_list args;
++    va_start(args, format);
++    vsnprintf(buffer, sizeof(buffer), format, args);
++    va_end(args);
++    elish_ramoops_log(buffer);
++}
++
++OSSharedPtr<IOMemoryMap> mapRegisters(uintptr_t base, size_t size)
++{
++    OSSharedPtr<IODeviceMemory> memory(IODeviceMemory::withRange(base, size), OSNoRetain);
++    if (!memory) return nullptr;
++    return OSSharedPtr<IOMemoryMap>(
++        memory->map(kIOMapAnywhere | kIOMapInhibitCache), OSNoRetain);
++}
++
++inline uint32_t readAt(uintptr_t base, uint64_t offset)
++{
++    return *reinterpret_cast<volatile uint32_t *>(base + offset);
++}
++
++inline void writeAt(uintptr_t base, uint64_t offset, uint32_t value)
++{
++    *reinterpret_cast<volatile uint32_t *>(base + offset) = value;
++    __asm__ volatile("dsb sy" ::: "memory");
++}
++
++inline uint32_t readMap(const OSSharedPtr<IOMemoryMap> &map, uint64_t offset)
++{
++    return readAt(map->getVirtualAddress(), offset);
++}
++
++inline void writeMap(const OSSharedPtr<IOMemoryMap> &map, uint64_t offset, uint32_t value)
++{
++    writeAt(map->getVirtualAddress(), offset, value);
++}
++
++uint32_t coreRead(uint32_t offset) { return readMap(gCore, offset); }
++void coreWrite(uint32_t offset, uint32_t value) { writeMap(gCore, offset, value); }
++uint32_t gccRead(uint32_t offset) { return readMap(gGcc, offset); }
++void gccWrite(uint32_t offset, uint32_t value) { writeMap(gGcc, offset, value); }
++
++void rmwMap(const OSSharedPtr<IOMemoryMap> &map, uint64_t offset,
++    uint32_t clear, uint32_t set)
++{
++    writeMap(map, offset, (readMap(map, offset) & ~clear) | set);
++}
++
++bool waitBitsMap(const OSSharedPtr<IOMemoryMap> &map, uint64_t offset,
++    uint32_t mask, uint32_t value, unsigned milliseconds)
++{
++    const unsigned ticks = milliseconds * 10u;
++    for (unsigned tick = 0; tick < ticks; ++tick) {
++        if ((readMap(map, offset) & mask) == value) return true;
++        IODelay(100);
++    }
++    return (readMap(map, offset) & mask) == value;
++}
++
++// ---- USB30_SEC clocks, resets and GDSC ----
++
++bool gdscOn(uint32_t offset)
++{
++    rmwMap(gGcc, offset, 1u, 0);
++    return waitBitsMap(gGcc, offset, 0x80000000u, 0x80000000u, 100);
++}
++
++bool branchOn(uint32_t offset)
++{
++    rmwMap(gGcc, offset, 0, 1u);
++    for (unsigned tick = 0; tick < 1000; ++tick) {
++        const uint32_t value = gccRead(offset);
++        if (!(value & (1u << 31)) || (value & 2u)) return true;
++        IODelay(1);
++    }
++    const uint32_t value = gccRead(offset);
++    return !(value & (1u << 31)) || (value & 2u);
++}
++
++bool rcgSet(uint32_t commandOffset, uint32_t configBits)
++{
++    if ((gccRead(commandOffset + 4) & 0x71fu) != configBits) {
++        gccWrite(commandOffset + 4,
++            (gccRead(commandOffset + 4) & ~0x71fu) | configBits);
++        gccWrite(commandOffset, gccRead(commandOffset) | 1u);
++        if (!waitBitsMap(gGcc, commandOffset, 1u, 0, 10)) return false;
++    }
++    return true;
++}
++
++bool clockAndResetBringup()
++{
++    rmwMap(gGcc, kGccUsb30SecBcr, 0, 1u);
++    IODelay(20);
++    rmwMap(gGcc, kGccUsb30SecBcr, 1u, 0);
++
++    if (!rcgSet(kGccUsb30SecMasterRcg, (1u << 8) | 5u)) return false;
++    if (!rcgSet(kGccUsb30SecUtmiClkRcg, 0)) return false;
++    gccWrite(kGccUsb30SecUtmiClkPostdiv, 0);
++
++    if (!branchOn(kGccUsb30SecCfgNocHalt)) return false;
++    if (!branchOn(kGccUsb30SecAggreHalt)) return false;
++    if (!branchOn(kGccUsb30SecMasterHalt)) return false;
++    if (!branchOn(kGccUsb30SecSleepHalt)) return false;
++    if (!branchOn(kGccUsb30SecUtmiClkHalt)) return false;
++
++    rmwMap(gGcc, kGccQusb2PhySecBcr, 0, 1u);
++    IODelay(150);
++    rmwMap(gGcc, kGccQusb2PhySecBcr, 1u, 0);
++    return true;
++}
++
++// ---- Femto USB2 PHY and UTMI host path ----
++
++void phyInit()
++{
++    rmwMap(gPhy, kPhyCfg0, 0, 1u << 1);
++    rmwMap(gPhy, kPhyUtmiCtrl5, 0, 1u << 1);
++    rmwMap(gPhy, kPhyCommon0, 7u << 4, 3u << 4);
++    rmwMap(gPhy, kPhyCommon1, 0, (1u << 5) | (1u << 4));
++    rmwMap(gPhy, kPhyRefclk, 3u, 2u);
++    rmwMap(gPhy, kPhyCommon2, 0, 1u);
++    rmwMap(gPhy, kPhyCtrl1, 0, 1u);
++    rmwMap(gPhy, kPhyCtrl2, 0, (1u << 3) | (1u << 2));
++    writeMap(gPhy, kPhyOverride1, kPhyTuneOverride1);
++    rmwMap(gPhy, kPhyUtmiCtrl0, 0, 1u);
++    rmwMap(gPhy, kPhyCommon0, 1u << 2, 0);
++    IODelay(20);
++    rmwMap(gPhy, kPhyUtmiCtrl5, 1u << 1, 0);
++    IODelay(20);
++    rmwMap(gPhy, kPhyCtrl2, 1u << 3, 0);
++    rmwMap(gPhy, kPhyCfg0, 1u << 1, 0);
++    IODelay(200);
++}
++
++void selectUtmiClock()
++{
++    rmwMap(gCore, kQscratchOffset + kQsGeneral, 0, kQsPipeUtmiDisable);
++    IOSleep(1);
++    rmwMap(gCore, kQscratchOffset + kQsGeneral, 0, 1u | (1u << 3));
++    IOSleep(1);
++    rmwMap(gCore, kQscratchOffset + kQsGeneral, kQsPipeUtmiDisable, 0);
++}
++
++// ---- DWC3 host role and xHCI quiesce ----
++
++bool dwc3CoreReset()
++{
++    coreWrite(kDctl, coreRead(kDctl) | kDctlCsftrst);
++    return waitBitsMap(gCore, kDctl, kDctlCsftrst, 0, 100);
++}
++
++bool dwc3HostRole()
++{
++    const uint32_t gctl = coreRead(kGctl);
++    coreWrite(kGctl,
++        (gctl & ~kGctlPrtcapMask) | kGctlPrtcapHost | kGctlDsblClkGtng);
++    rmwMap(gCore, kGusb2PhyCfg0,
++        kGusb2PhyCfgLowPower | kGusb2PhyCfgSusphy |
++            kGusb2PhyCfgPhySoftRst,
++        0);
++    return (coreRead(kGctl) & kGctlPrtcapMask) == kGctlPrtcapHost;
++}
++
++bool xhciCapabilitiesSane(uint32_t *caplengthOut, uint32_t *hciversionOut)
++{
++    const uint32_t capability = coreRead(0x0);
++    const uint32_t caplength = capability & 0xffu;
++    const uint32_t hciversion = (capability >> 16) & 0xffffu;
++    if (caplengthOut) *caplengthOut = caplength;
++    if (hciversionOut) *hciversionOut = hciversion;
++    return caplength >= 0x20u && caplength <= 0x200u &&
++        hciversion >= 0x0100u && hciversion <= 0x0120u;
++}
++
++bool haltXhci()
++{
++    if (!gControllerReady) return true;
++    const uint32_t caplength = coreRead(0x0) & 0xffu;
++    if (caplength < 0x20u || caplength > 0x200u) return false;
++
++    const uint32_t operational = caplength;
++    const uint32_t command = coreRead(operational + kXhciUsbcmd);
++    coreWrite(operational + kXhciUsbcmd,
++        command & ~(kXhciCmdRun | kXhciCmdInte | kXhciCmdHsee));
++    if (!waitBitsMap(gCore, operational + kXhciUsbsts, kXhciStsHch,
++            kXhciStsHch, 500)) {
++        return false;
++    }
++
++    // USBSTS.EINT is RW1C. PAGESIZE at +0x08 is never written here.
++    coreWrite(operational + kXhciUsbsts, kXhciStsEint);
++    return true;
++}
++
++// Locate the USB2 root-port range from the xHCI Supported Protocol extended
++// capabilities. Returns false when the list is absent or malformed so the
++// caller falls back to the operational root-port scan.
++bool findUsb2Ports(uint32_t maxPorts, uint32_t *firstPort, uint32_t *portCount)
++{
++    const uint32_t caplength = coreRead(0x0) & 0xffu;
++    if (caplength < 0x20u || caplength > 0x200u) return false;
++    uint32_t pointer = ((coreRead(0x10) >> 16) & 0xffffu) * 4u;
++    for (unsigned guard = 0; guard < 64u && pointer; ++guard) {
++        if (pointer + 12u > 0xc000) return false;
++        const uint32_t header = coreRead(pointer);
++        if ((header & 0xffu) == 2u && (header >> 24) == 2u) {
++            const uint32_t ports = coreRead(pointer + 8);
++            const uint32_t offset = ports & 0xffu;
++            const uint32_t count = (ports >> 8) & 0xffu;
++            if (!offset || !count || offset + count - 1 > maxPorts) return false;
++            *firstPort = offset;
++            *portCount = count;
++            return true;
++        }
++        const uint32_t next = ((header >> 8) & 0xffu) * 4u;
++        if (!next) break;
++        pointer += next;
++    }
++    return false;
++}
++
++int releaseAll()
++{
++    if (gControllerClocked && gControllerReady && !haltXhci()) {
++        hostLog("[pogo-host] xHCI did not halt; retaining controller mappings");
++        return ELISH_POGO_HOST_TIMED_OUT;
++    }
++
++    if (gControllerClocked && gCore) {
++        coreWrite(kDctl, coreRead(kDctl) | kDctlCsftrst);
++    }
++
++    gPhy.reset();
++    gGcc.reset();
++    gCore.reset();
++    gControllerClocked = false;
++    gControllerReady = false;
++    gStarted = false;
++    gHostOwned = false;
++    return ELISH_POGO_HOST_OK;
++}
++
++} // namespace
++
++extern "C" int elish_pogo_host_start(void)
++{
++    if (!(elish_peripheral_flags() & kElishPeripheralPogo)) {
++        return ELISH_POGO_HOST_DISABLED;
++    }
++
++    Guard guard;
++    if (gStarted || gHostOwned) return ELISH_POGO_HOST_BUSY;
++    gHostOwned = true;
++
++    gCore = mapRegisters(kCoreBase, kCoreSize);
++    gGcc = mapRegisters(kGccBase, kGccSize);
++    gPhy = mapRegisters(kPhyBase, kPhySize);
++    if (!gCore || !gGcc || !gPhy) {
++        hostLog("[pogo-host] register mapping failed");
++        const int cleanup = releaseAll();
++        return cleanup == ELISH_POGO_HOST_OK ? ELISH_POGO_HOST_IO_ERROR : cleanup;
++    }
++
++    if (!gdscOn(kGccUsb30SecGdsc)) {
++        hostLog("[pogo-host] USB30_SEC GDSC did not power on");
++        releaseAll();
++        return ELISH_POGO_HOST_TIMED_OUT;
++    }
++    if (!clockAndResetBringup()) {
++        hostLog("[pogo-host] USB1 clock/reset bring-up failed");
++        releaseAll();
++        return ELISH_POGO_HOST_TIMED_OUT;
++    }
++    gControllerClocked = true;
++
++    const uint32_t snps = coreRead(kGsnpsid) >> 16;
++    if (snps != 0x5533u && snps != 0x3331u && snps != 0x3332u) {
++        hostLog("[pogo-host] USB1 identity mismatch GSNPSID=0x%08x",
++            coreRead(kGsnpsid));
++        const int cleanup = releaseAll();
++        return cleanup == ELISH_POGO_HOST_OK ? ELISH_POGO_HOST_IO_ERROR : cleanup;
++    }
++
++    phyInit();
++    IOSleep(2);
++    selectUtmiClock();
++
++    if (!dwc3CoreReset()) {
++        hostLog("[pogo-host] USB1 core soft reset timed out");
++        const int cleanup = releaseAll();
++        return cleanup == ELISH_POGO_HOST_OK ? ELISH_POGO_HOST_TIMED_OUT : cleanup;
++    }
++    if (!dwc3HostRole()) {
++        hostLog("[pogo-host] USB1 host role did not stick GCTL=0x%08x",
++            coreRead(kGctl));
++        const int cleanup = releaseAll();
++        return cleanup == ELISH_POGO_HOST_OK ? ELISH_POGO_HOST_IO_ERROR : cleanup;
++    }
++
++    uint32_t caplength = 0;
++    uint32_t hciversion = 0;
++    if (!xhciCapabilitiesSane(&caplength, &hciversion)) {
++        hostLog("[pogo-host] xHCI capabilities invalid CAP=0x%08x",
++            coreRead(0x0));
++        const int cleanup = releaseAll();
++        return cleanup == ELISH_POGO_HOST_OK ? ELISH_POGO_HOST_IO_ERROR : cleanup;
++    }
++    gControllerReady = true;
++
++    if (!haltXhci()) {
++        hostLog("[pogo-host] USB1 probe requires a halted xHCI controller");
++        const int cleanup = releaseAll();
++        return cleanup == ELISH_POGO_HOST_OK ? ELISH_POGO_HOST_TIMED_OUT : cleanup;
++    }
++
++    gStarted = true;
++    hostLog("[pogo-host] USB1 register probe snps=%04x gctl=%08x caps=%02x "
++            "rev=%04x irq-intid=%u xhci=halted",
++        snps, coreRead(kGctl), caplength, hciversion, kGicIntid);
++    return ELISH_POGO_HOST_OK;
++}
++
++extern "C" int elish_pogo_host_stop(void)
++{
++    Guard guard;
++    if (!gHostOwned) return ELISH_POGO_HOST_OK;
++    const int result = releaseAll();
++    if (result != ELISH_POGO_HOST_OK) {
++        hostLog("[pogo-host] stop failed rc=%d", result);
++    }
++    return result;
++}
++
++extern "C" void elish_pogo_host_check(void)
++{
++    Guard guard;
++    if (!gStarted || !gControllerReady || !gCore) return;
++
++    const uint32_t caplength = coreRead(0x0) & 0xffu;
++    if (caplength < 0x20u || caplength > 0x200u) {
++        hostLog("[pogo-host] check rejected CAPLENGTH=0x%x", caplength);
++        return;
++    }
++    const uint32_t portsc = coreRead(caplength + 0x400u);
++    hostLog("[pogo-host] gpio83 hint PORTSC=0x%08x ccs=%u csc=%u ped=%u",
++        portsc, portsc & 1u, (portsc >> 17) & 1u, (portsc >> 1) & 1u);
++}
++
++extern "C" int elish_pogo_host_connected(void)
++{
++    Guard guard;
++    if (!gStarted || !gControllerReady || !gCore) return ELISH_POGO_HOST_IO_ERROR;
++
++    const uint32_t caplength = coreRead(0x0) & 0xffu;
++    if (caplength < 0x20u || caplength > 0x200u) return ELISH_POGO_HOST_IO_ERROR;
++
++    uint32_t firstPort = 1;
++    uint32_t portCount = 0;
++    const uint32_t maxPorts = (coreRead(0x04) >> 24) & 0xffu;
++    if (!findUsb2Ports(maxPorts, &firstPort, &portCount))
++        return ELISH_POGO_HOST_IO_ERROR;
++
++    for (uint32_t index = 0; index < portCount; ++index) {
++        const uint32_t port = firstPort + index;
++        const uint32_t portsc =
++            coreRead(caplength + 0x400u + 0x10u * (port - 1u));
++        if (portsc & 1u) return 1;
++    }
++    return 0;
++}
+diff --git a/drivers/QcomDwc3Host/QcomDwc3Host.h b/drivers/QcomDwc3Host/QcomDwc3Host.h
+new file mode 100644
+index 0000000..da44486
+--- /dev/null
++++ b/drivers/QcomDwc3Host/QcomDwc3Host.h
+@@ -0,0 +1,52 @@
++#ifndef ELISH_QCOM_DWC3_HOST_H
++#define ELISH_QCOM_DWC3_HOST_H
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++/*
++ * USB1 is the second SM8250 DWC3 wrapper at 0x0a800000. It owns USB30_SEC
++ * clocks, the QUSB2PHY_SEC reset and the femto USB2 PHY at 0x088e4000.
++ * Its APPS SMMU stream is 0x20.
++ */
++enum {
++    ELISH_POGO_HOST_OK = 0,
++    ELISH_POGO_HOST_BUSY = -1,
++    ELISH_POGO_HOST_IO_ERROR = -2,
++    ELISH_POGO_HOST_TIMED_OUT = -3,
++    ELISH_POGO_HOST_DISABLED = -4,
++};
++
++/*
++ * Call after ElishPogo has enabled the HS PHY rails, driven GPIO 127 high,
++ * then driven GPIO 141 high. The Pogo flag authorizes a register probe with
++ * xHCI halted. The probe uses CPU MMIO and leaves SID 0x20 untouched.
++ */
++int elish_pogo_host_start(void);
++
++/*
++ * Halt xHCI before releasing the controller mappings. A halt timeout retains
++ * the mappings and GPIO power for another stop attempt. Safe to call when
++ * already stopped.
++ */
++int elish_pogo_host_stop(void);
++
++/*
++ * Read-only USB2 Current Connect Status from the xHCI Supported Protocol
++ * port range. Returns 1 for connected, 0 for disconnected, or a negative
++ * error when the controller or the USB2 port range is unavailable.
++ */
++int elish_pogo_host_connected(void);
++
++/*
++ * GPIO 83 rising-edge latched hint. USB enumeration owns attachment state, so
++ * this only samples PORTSC and never changes attachment state.
++ */
++void elish_pogo_host_check(void);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif
+diff --git a/drivers/ShengHidInput/NativeHidInput.cpp b/drivers/ShengHidInput/NativeHidInput.cpp
+index 030c584..ea4f663 100644
+--- a/drivers/ShengHidInput/NativeHidInput.cpp
++++ b/drivers/ShengHidInput/NativeHidInput.cpp
+@@ -3,6 +3,8 @@
+ // HID parser and event dispatch; no user-client entitlement is substituted.
+ #include "OriginalHidDeviceABI.h"
+ #include "../NovatekNT36523/NovatekNT36523.h"
++#include "../../package/ElishPeripherals.h"
++#include "../../package/ElishPogo.h"
+ #include <IOKit/IOBufferMemoryDescriptor.h>
+ #include <IOKit/IOInterruptEventSource.h>
+ #include <IOKit/IOWorkLoop.h>
+@@ -54,6 +56,11 @@ static const unsigned char touchDescriptor[]={
+     0x09,0x54,0x75,0x08,0x95,0x01,0x15,0x00,0x26,0xff,0x00,0x81,0x02,0xc0
+ };
+ static constexpr unsigned TOUCH_FINGERS = kElishTouchContacts;
++namespace elish_stylus {
++uint8_t penFlags(uint64_t packed);
++void putPenAxes(uint8_t *axes, uint64_t packed);
++void putStylus(uint8_t *stylus, uint64_t packed);
++}
+ // gts7xlwifi: the motion sensors (package/T970Sensors.cpp) as two devices of their own, in the form the original IOHIDEventDriver
+ // takes them. Its "HID SensorEvent Driver" personality (IOHIDFamily 2031, iPadOS 17) matches the Sensor page application collections
+ // 0x20/0x73 (Accelerometer 3D) and 0x20/0x8a (Device Orientation), among others; nothing matches Apple vendor page 0xff00/3, which is
+@@ -157,7 +164,6 @@ static const unsigned char stylusCollection[]={
+ enum {kPenContact=kElishPenContact,kTouchReport=1+TOUCH_FINGERS*6+1,kStylusBytes=10,kTouchReportStylus=kTouchReport+kStylusBytes};
+ // The pen driver hands every coordinate packet over packed (T970Pen.cpp pack()): x 0..14, y 15..29, pressure 30..41, tilt x 42..48,
+ // tilt y 49..55 (7-bit signed), 56 tip, 57 barrel, 58 in range, 59 eraser end.
+-extern "C" void native_pen_set_sink(void (*)(void *, uint64_t), void *) __attribute__((weak_import));
+ extern "C" void t970_pen_note(const char *) __attribute__((weak_import));
+ // [0] 1 separate device started (2 its event driver found and stamped), 3 in the touch device's report 3 as a stylus, 4 as a finger;
+ // [1] reports sent, [2] refused, [3] dropped (no event driver yet, or ten fingers down for the finger), [4] last result
+@@ -299,6 +305,12 @@ class NativeHidInput : public IOHIDDevice {
+     IOTimerEventSource *touchTimer=nullptr;
+     bool down=false;
+     uint8_t buttons=0;   // report 2 bits held by the hardware buttons
++    uint8_t pogoConsumer=0;
++    bool pogoEnabled=false;
++    bool pogoSinkActive=false;
++    bool keyboardPending=false;
++    bool consumerPending=false;
++    uint8_t keyboardReport[elish_pogo::kKeyboardReportBytes]={1};
+     bool touchEnabled=false;
+     // The digitizer is a separate service from the keyboard: backboardd matches digitizers by primary usage page/usage
+     // (Digitizer/Touch Screen) and the Built-In flag, which a combined keyboard-first descriptor would not provide.
+@@ -316,27 +328,18 @@ class NativeHidInput : public IOHIDDevice {
+     // The touch device carrying the S Pen in its report 3 (t970-pen bit 4 without 2048): penAsFinger with bit 8, else the stylus
+     // collection. penState: the pen's last packet (T970Pen.cpp packing); penRange: the stylus was in range in the last report.
+     bool penMerged=false,penAsFinger=false,penRange=false;
++    bool elishPen=false;
++    bool penSinkActive=false;
+     unsigned penNoted=0,penTicks=0;   // the separate device's last noted client count + 1; seconds since start (tick)
+     uint64_t penState=0;
++    uint64_t penDelivered=0;
+     bool penStylus() const {return penMerged && !penAsFinger;}
++    uint8_t touchReportId() const {return elishPen ? 11 : 3;}
+     // The pen as one more finger, at its last position: down while the tip is, then one tip-up entry.
+     void putPenFinger(unsigned char *f,bool pressed) const {
+         const unsigned x=unsigned(penState&0x7fff),y=unsigned((penState>>15)&0x7fff);
+         f[0]=pressed?3:2;f[1]=kPenContact;f[2]=(unsigned char)x;f[3]=(unsigned char)(x>>8);f[4]=(unsigned char)y;f[5]=(unsigned char)(y>>8);
+     }
+-    // The stylus fields (report 7 of the separate device and the stylus collection of report 3 alike, after the flags and with the
+-    // contact identifier only in report 3). The eraser end: Invert while in range, Eraser instead of Tip Switch while pressed.
+-    static unsigned char penFlags(uint64_t v) {
+-        const bool tip=(v>>56)&1,barrel=(v>>57)&1,range=(v>>58)&1,eraser=(v>>59)&1;
+-        return (unsigned char)((tip && !eraser?1:0)|(barrel?2:0)|(eraser && range?4:0)|(tip && eraser?8:0)|(range?16:0));
+-    }
+-    static void putPenAxes(unsigned char *a,uint64_t v) {
+-        const unsigned x=unsigned(v&0x7fff),y=unsigned((v>>15)&0x7fff),p=unsigned((v>>30)&0xfff);
+-        const int tx=int((v>>42)&0x7f)<<25>>25,ty=int((v>>49)&0x7f)<<25>>25;
+-        a[0]=(unsigned char)x;a[1]=(unsigned char)(x>>8);a[2]=(unsigned char)y;a[3]=(unsigned char)(y>>8);
+-        a[4]=(unsigned char)p;a[5]=(unsigned char)(p>>8);a[6]=(unsigned char)(signed char)tx;a[7]=(unsigned char)(signed char)ty;
+-    }
+-    void putStylus(unsigned char *s) const {s[0]=penFlags(penState);s[1]=kPenContact;putPenAxes(s+2,penState);}
+     // The orientation last asked for, and whether it reached an event driver: the drivers attach late (IOMatchDefer, ~47 s into
+     // combo2), so the state decided before then is sent once the driver is there.
+     uint64_t lastOrient=0;
+@@ -414,7 +417,8 @@ class NativeHidInput : public IOHIDDevice {
+     }
+ 
+     bool sendTouchReport(const FingerSet &downSet, bool nextPenTip, uint64_t &sentAt) {
+-        unsigned char report[kTouchReportStylus] = {3};
++        unsigned char report[kTouchReportStylus] = {};
++        report[0] = touchReportId();
+         unsigned slot = 0, lifts = 0;
+         for (unsigned i = 0; i < downSet.count; ++i)
+             putFinger(report, slot++, downSet.fingers[i], true);
+@@ -428,7 +432,7 @@ class NativeHidInput : public IOHIDDevice {
+         if (penAsFinger && (penTip || nextPenTip))
+             putPenFinger(report + 1 + slot++ * 6, nextPenTip);
+         if (!slot && !(penStylus() && penRange)) return true;
+-        if (penStylus()) putStylus(report + kTouchReport);
++        if (penStylus()) elish_stylus::putStylus(report + kTouchReport, penState);
+         report[1 + TOUCH_FINGERS * 6] = slot;
+         const unsigned size = penStylus() ? kTouchReportStylus : kTouchReport;
+         auto *buffer = IOBufferMemoryDescriptor::withBytes(report, size, kIODirectionNone);
+@@ -446,7 +450,10 @@ class NativeHidInput : public IOHIDDevice {
+             edge::native_touch_hid_multi[0] = edge::native_touch_hid_multi[0] + 1;
+         if (downSet.count > edge::native_touch_hid_multi[1])
+             edge::native_touch_hid_multi[1] = downSet.count;
+-        if (penStylus()) penRange = (penState >> 58) & 1;
++        if (penStylus()) {
++            penRange = (penState >> 58) & 1;
++            penDelivered = penState;
++        }
+         if (penAsFinger) penTip = nextPenTip;
+         deliveredFingers = downSet;
+         return true;
+@@ -516,13 +523,54 @@ class NativeHidInput : public IOHIDDevice {
+     }
+     static IOReturn buttonsAction(OSObject *owner,void *mask,void *,void *,void *) {
+         NativeHidInput *self=OSDynamicCast(NativeHidInput,owner);if(!self)return kIOReturnSuccess;
+-        self->buttons=static_cast<uint8_t>(uintptr_t(mask)&0xe);
+-        if(!self->hasEventDriverCached())return kIOReturnSuccess;
+-        unsigned char report[]={2,static_cast<unsigned char>((self->down?1:0)|self->buttons)};
++        self->buttons=static_cast<uint8_t>(uintptr_t(mask)&elish_pogo::kConsumerMask);
++        self->consumerPending=true;
++        self->sendConsumer();
++        return kIOReturnSuccess;
++    }
++    void sendConsumer() {
++        if(!hasEventDriverCached())return;
++        unsigned char report[]={2,elish_pogo::mergedConsumerMask(buttons,pogoConsumer,down)};
+         IOBufferMemoryDescriptor *buffer=IOBufferMemoryDescriptor::withBytes(report,sizeof(report),kIODirectionNone);
+-        IOReturn result=buffer?self->handleReport(buffer,0,0):kIOReturnNoMemory;
++        IOReturn result=buffer?handleReport(buffer,0,0):kIOReturnNoMemory;
+         OSSafeReleaseNULL(buffer);
+         native_hid_input_observed(4,result);
++        consumerPending=result!=kIOReturnSuccess;
++    }
++    static void keyboardNotify(void *context,const uint8_t *report,size_t length) {
++        auto *self=static_cast<NativeHidInput *>(context);
++        if(self && self->inputLoop && report && length==elish_pogo::kKeyboardReportBytes
++            && report[0]==1 && report[2]==0)
++            self->inputLoop->runAction(&NativeHidInput::keyboardAction,self,const_cast<uint8_t *>(report));
++    }
++    static IOReturn keyboardAction(OSObject *owner,void *report,void *,void *,void *) {
++        auto *self=OSDynamicCast(NativeHidInput,owner);
++        if(self && __atomic_load_n(&self->pogoSinkActive,__ATOMIC_ACQUIRE)) {
++            memcpy(self->keyboardReport,report,sizeof(self->keyboardReport));
++            self->keyboardPending=true;
++            self->sendKeyboard();
++        }
++        return kIOReturnSuccess;
++    }
++    void sendKeyboard() {
++        if(!hasEventDriverCached())return;
++        auto *buffer=IOBufferMemoryDescriptor::withBytes(keyboardReport,sizeof(keyboardReport),kIODirectionNone);
++        const IOReturn result=buffer?handleReport(buffer,0,0):kIOReturnNoMemory;
++        OSSafeReleaseNULL(buffer);
++        keyboardPending=result!=kIOReturnSuccess;
++    }
++    static void pogoConsumerNotify(void *context,uint32_t mask) {
++        auto *self=static_cast<NativeHidInput *>(context);
++        if(self && self->inputLoop)
++            self->inputLoop->runAction(&NativeHidInput::pogoConsumerAction,self,reinterpret_cast<void *>(uintptr_t(mask)));
++    }
++    static IOReturn pogoConsumerAction(OSObject *owner,void *mask,void *,void *,void *) {
++        auto *self=OSDynamicCast(NativeHidInput,owner);
++        if(self && __atomic_load_n(&self->pogoSinkActive,__ATOMIC_ACQUIRE)) {
++            self->pogoConsumer=static_cast<uint8_t>(uintptr_t(mask)&elish_pogo::kConsumerMask);
++            self->consumerPending=true;
++            self->sendConsumer();
++        }
+         return kIOReturnSuccess;
+     }
+     static void hallNotify(void *context, uint32_t previous, uint32_t state) {
+@@ -585,8 +633,10 @@ class NativeHidInput : public IOHIDDevice {
+     }
+     static IOReturn penAction(OSObject *owner,void *packed,void *,void *,void *) {
+         NativeHidInput *self=OSDynamicCast(NativeHidInput,owner);if(!self)return kIOReturnSuccess;
++        if(!__atomic_load_n(&self->penSinkActive,__ATOMIC_ACQUIRE))return kIOReturnSuccess;
++        const uint64_t v=self->elishPen?elishTouchCurrentPen():uintptr_t(packed);
++        if(self->penMerged)self->penState=v;
+         if(!self->hasEventDriverCached()){native_pen_hid[3]=native_pen_hid[3]+1;return kIOReturnSuccess;}
+-        const uint64_t v=uintptr_t(packed);
+         if(self->penMerged)return self->penMergedSend(v);
+         const unsigned x=unsigned(v&0x7fff),y=unsigned((v>>15)&0x7fff);
+         const bool tip=(v>>56)&1;
+@@ -600,7 +650,7 @@ class NativeHidInput : public IOHIDDevice {
+             report[7]=1;length=8;
+             self->penTip=tip;
+         } else {
+-            report[0]=7;report[1]=penFlags(v);putPenAxes(report+2,v);
++            report[0]=7;report[1]=elish_stylus::penFlags(v);elish_stylus::putPenAxes(report+2,v);
+             length=10;
+         }
+         IOBufferMemoryDescriptor *buffer=IOBufferMemoryDescriptor::withBytes(report,length,kIODirectionNone);
+@@ -618,8 +668,10 @@ class NativeHidInput : public IOHIDDevice {
+         if (touchStopping) return kIOReturnSuccess;
+         penState=v;
+         const bool tip=(v>>56)&1,range=(v>>58)&1;
++        if(elishPen && v==penDelivered)return kIOReturnSuccess;
+         if(penAsFinger ? (!tip && !penTip) : (!range && !penRange))return kIOReturnSuccess;
+-        unsigned char report[kTouchReportStylus]={3};
++        unsigned char report[kTouchReportStylus]={};
++        report[0] = touchReportId();
+         unsigned slot=0;
+         for (unsigned i = 0; i < deliveredFingers.count; ++i)
+             putFinger(report, slot++, deliveredFingers.fingers[i], true);
+@@ -627,7 +679,7 @@ class NativeHidInput : public IOHIDDevice {
+             if(slot>=TOUCH_FINGERS){native_pen_hid[3]=native_pen_hid[3]+1;return kIOReturnSuccess;}
+             putPenFinger(report+1+slot*6,tip);++slot;
+         } else {
+-            putStylus(report+kTouchReport);
++            elish_stylus::putStylus(report+kTouchReport,penState);
+         }
+         report[1+TOUCH_FINGERS*6]=(unsigned char)slot;
+         IOBufferMemoryDescriptor *buffer=IOBufferMemoryDescriptor::withBytes(report,penAsFinger?kTouchReport:kTouchReportStylus,kIODirectionNone);
+@@ -636,7 +688,10 @@ class NativeHidInput : public IOHIDDevice {
+         native_hid_input_observed(8,result);
+         if (result == kIOReturnSuccess) {
+             if (penAsFinger) penTip = tip;
+-            else penRange = range;
++            else {
++                penRange = range;
++                penDelivered = v;
++            }
+             native_pen_hid[1] = native_pen_hid[1] + 1;
+         } else native_pen_hid[2] = native_pen_hid[2] + 1;
+         native_pen_hid[4]=(uint32_t)result;
+@@ -791,6 +846,14 @@ class NativeHidInput : public IOHIDDevice {
+             source->setTimeoutMS(1000);return;
+         }
+         native_hid_live_checkpoint(self);
++        if(self->penMerged && __atomic_load_n(&self->penSinkActive,__ATOMIC_ACQUIRE) &&
++            self->hasEventDriverCached()) {
++            if(self->elishPen)self->penState=elishTouchCurrentPen();
++            touchDrain(self,self->touchTimer);
++            self->penMergedSend(self->penState);
++        }
++        if(self->keyboardPending)self->sendKeyboard();
++        if(self->consumerPending)self->sendConsumer();
+         if(self->penBits && (self->touchEnabled||self->touchOnly) && hasEventDriver(self,4))self->noteDriver("touch",false);
+         if(self->touchOnly){source->setTimeoutMS(1000);return;}
+         if(!self->down && !hasEventDriver(self,4)) {
+@@ -800,7 +863,7 @@ class NativeHidInput : public IOHIDDevice {
+         }
+         native_hid_input_observed(3,1);
+         if(!self->down && !native_hid_input_requested()) {source->setTimeoutMS(1000);return;}
+-        unsigned char report[]={2,static_cast<unsigned char>((self->down?0:1)|self->buttons)};
++        unsigned char report[]={2,elish_pogo::mergedConsumerMask(self->buttons,self->pogoConsumer,!self->down)};
+         IOBufferMemoryDescriptor *buffer=IOBufferMemoryDescriptor::withBytes(report,sizeof(report),kIODirectionNone);
+         IOReturn result=buffer?self->handleReport(buffer,0,0):kIOReturnNoMemory;
+         OSSafeReleaseNULL(buffer);
+@@ -859,13 +922,15 @@ public:
+             *out=IOBufferMemoryDescriptor::withBytes(both,sizeof(descriptor)+motionSize,kIODirectionNone);
+             return *out?kIOReturnSuccess:kIOReturnNoMemory;
+         }
++        size_t touchOffset=0;
+         if(touchOnly){size=sizeof(touchDescriptor);memcpy(combined,touchDescriptor,size);}
+         else{
+             size=sizeof(descriptor);memcpy(combined,descriptor,size);
+             // Default: one device, keyboard collection first, digitizer second (the arrangement whose event driver
+             // and user client attach on hardware); the separate digitizer device is the opt-in touch-split.
+-            if(touchEnabled){memcpy(combined+size,touchDescriptor,sizeof(touchDescriptor));size+=sizeof(touchDescriptor);}
++            if(touchEnabled){touchOffset=size;memcpy(combined+size,touchDescriptor,sizeof(touchDescriptor));size+=sizeof(touchDescriptor);}
+         }
++        if(elishPen && (touchOnly||touchEnabled))combined[touchOffset+7]=11;
+         // The S Pen's stylus collection goes inside the Touch Screen application collection, before its closing 0xc0.
+         if((touchOnly||touchEnabled) && penStylus()) {
+             --size;
+@@ -891,6 +956,9 @@ public:
+         unsigned split=0;
+         if(!touchOnly && PE_parse_boot_argn("touch-split",&split,sizeof(split)) && split==1)touchEnabled=false;
+         if(accelOnly||orientOnly||gyroOnly||penOnly)touchEnabled=false;
++        const uint32_t peripherals=elish_peripheral_flags();
++        pogoEnabled=!touchOnly && !accelOnly && !orientOnly && !gyroOnly && !penOnly &&
++            (peripherals&kElishPeripheralPogo);
+         unsigned hall = 0;
+         hallEnabled = !touchOnly && !accelOnly && !orientOnly && !gyroOnly && !penOnly &&
+             PE_parse_boot_argn("elish-hall", &hall, sizeof(hall)) && hall == 1;
+@@ -912,9 +980,12 @@ public:
+         // IOHIDDevice::start, which asks for the report descriptor.
+         if(touchOnly||touchEnabled) {
+             unsigned bits=0;
+-            if(PE_parse_boot_argn("t970-pen",&bits,sizeof(bits)) && (bits&4)) {
++            if(peripherals&kElishPeripheralStylus) {
++                elishPen=true;
++                penMerged=true;
++            } else if(PE_parse_boot_argn("t970-pen",&bits,sizeof(bits)) && (bits&4)) {
+                 penBits=bits;   // also turns on the touch device's driver line (noteDriver), the control for the pen device
+-                if(!(bits&2048) && &native_pen_set_sink){penMerged=true;penAsFinger=(bits&8)!=0;}
++                if(!(bits&2048)){penMerged=true;penAsFinger=(bits&8)!=0;}
+             }
+         }
+         // The motion devices are Built-In from the start: IOHIDInterface copies Built-In from the device and IOHIDEventService from the
+@@ -945,21 +1016,43 @@ public:
+             deliveredFingers = {};
+             penTip = penRange = false;
+             penState = 0;
++            penDelivered = 0;
+             elishTouchSetSink(touchNotify, this);
+-            if(penMerged){native_pen_set_sink(&NativeHidInput::penNotify,this);native_pen_hid[0]=penAsFinger?4:3;}
++            if(penMerged) {
++                __atomic_store_n(&penSinkActive,true,__ATOMIC_RELEASE);
++                native_pen_set_sink(&NativeHidInput::penNotify,this);
++                native_pen_hid[0]=penAsFinger?4:3;
++            }
+         }
+         if(accelOnly){if(&native_accel_set_sink)native_accel_set_sink(&NativeHidInput::accelNotify,this);native_accel_hid[0]=1;}
+         else if(orientOnly){if(&native_orient_set_sink)native_orient_set_sink(&NativeHidInput::accelNotify,this);native_orient_hid[0]=1;}
+         else if(gyroOnly){if(&native_gyro_set_sink)native_gyro_set_sink(&NativeHidInput::accelNotify,this);native_gyro_hid[0]=1;}
+-        else if(penOnly){if(&native_pen_set_sink)native_pen_set_sink(&NativeHidInput::penNotify,this);native_pen_hid[0]=1;}
++        else if(penOnly) {
++            __atomic_store_n(&penSinkActive,true,__ATOMIC_RELEASE);
++            native_pen_set_sink(&NativeHidInput::penNotify,this);
++            native_pen_hid[0]=1;
++        }
+         else if(!touchOnly && &native_buttons_set_sink)native_buttons_set_sink(&NativeHidInput::buttonsNotify,this);
++        if(pogoEnabled) {
++            __atomic_store_n(&pogoSinkActive,true,__ATOMIC_RELEASE);
++            native_keyboard_set_sink(&NativeHidInput::keyboardNotify,this);
++            native_pogo_consumer_set_sink(&NativeHidInput::pogoConsumerNotify,this);
++        }
+         if (hallEnabled) elish_hall_set_sink(&NativeHidInput::hallNotify, this);
+         setProperty("OfflineInputProbe",true);
+         native_hid_input_observed(2,0);
+         timer->setTimeoutMS(1000);return true;
+     }
+     void stop(IOService *provider) override {
+-        if(penMerged && &native_pen_set_sink)native_pen_set_sink(nullptr,nullptr);
++        if(penMerged||penOnly) {
++            __atomic_store_n(&penSinkActive,false,__ATOMIC_RELEASE);
++            native_pen_set_sink(nullptr,nullptr);
++        }
++        if(pogoEnabled) {
++            __atomic_store_n(&pogoSinkActive,false,__ATOMIC_RELEASE);
++            native_keyboard_set_sink(nullptr,nullptr);
++            native_pogo_consumer_set_sink(nullptr,nullptr);
++        }
+         if (touchTimer) {
+             elishTouchSetSink(nullptr, this);
+             inputLoop->runAction(touchStop, this);
+@@ -972,8 +1065,7 @@ public:
+         if(accelOnly){if(&native_accel_set_sink)native_accel_set_sink(nullptr,nullptr);}
+         else if(orientOnly){if(&native_orient_set_sink)native_orient_set_sink(nullptr,nullptr);}
+         else if(gyroOnly){if(&native_gyro_set_sink)native_gyro_set_sink(nullptr,nullptr);}
+-        else if(penOnly){if(&native_pen_set_sink)native_pen_set_sink(nullptr,nullptr);}
+-        else if(!touchOnly && &native_buttons_set_sink)native_buttons_set_sink(nullptr,nullptr);
++        else if(!penOnly && !touchOnly && &native_buttons_set_sink)native_buttons_set_sink(nullptr,nullptr);
+         if (hallEnabled) elish_hall_set_sink(nullptr, nullptr);
+         if(timer){timer->cancelTimeout();inputLoop->removeEventSource(timer);OSSafeReleaseNULL(timer);}
+         IOHIDDevice::stop(provider);
+diff --git a/package/ButtonProbe.cpp b/package/ButtonProbe.cpp
+index 8df3681..55587c1 100644
+--- a/package/ButtonProbe.cpp
++++ b/package/ButtonProbe.cpp
+@@ -7,6 +7,8 @@
+ #include <kern/thread.h>
+ #include <pexpert/pexpert.h>
+ #include "ButtonsCore.h"
++#include "ElishPenCharger.h"
++#include "ElishPeripherals.h"
+ #include "ElishPowerLog.h"
+ 
+ extern "C" int armcpu_spi_attach(uint32_t, bool, void (*)(void *), void *, uint32_t *, uint64_t *)
+@@ -71,6 +73,9 @@ bool gArbiterAttempted;
+ bool gButtonsStarted;
+ bool gHallStarted;
+ uint32_t gHallState;
++bool gDcPolicyOwned;
++uint8_t gOriginalDcCommand;
++uint8_t gOriginalDcPulldown;
+ 
+ bool mapWindow(Window &window, uint64_t base, uint64_t size) {
+     IODeviceMemory *memory = IODeviceMemory::withRange(base, size);
+@@ -259,8 +264,7 @@ uint32_t readHallPins() {
+ }
+ 
+ void deliverHallState(uint32_t state) {
+-    const uint32_t previous = gHallState;
+-    gHallState = state;
++    const uint32_t previous = __atomic_exchange_n(&gHallState, state, __ATOMIC_ACQ_REL);
+     elish_hall_stats[1] = state;
+     elish_power_log("[c3-hall] lid=%u tablet=%u",
+           (state & BT_HALL_LID) != 0, (state & BT_HALL_TABLET) != 0);
+@@ -360,7 +364,7 @@ void hallThread(void *, wait_result_t) {
+     uint32_t stable = readHallPins();
+     elish_hall_stats[0] = 1;
+     elish_hall_stats[1] = stable;
+-    gHallState = stable;
++    __atomic_store_n(&gHallState, stable, __ATOMIC_RELEASE);
+     elish_power_log("[c3-hall] GPIO 110 cfg=0x%x GPIO 121 cfg=0x%x lid=%u tablet=%u initial",
+           gLid.va[0], gTablet.va[0], (stable & BT_HALL_LID) != 0, (stable & BT_HALL_TABLET) != 0);
+     for (;;) {
+@@ -405,6 +409,37 @@ extern "C" bool elish_power_spmi_set_usb_icl(bool raised, bool *attempted) {
+         elish_power_spmi_read(kUsbInPpid, kUsbInCurrentLimitCfg, &actual) && actual == target;
+ }
+ 
++extern "C" bool elish_wireless_set_reverse_policy(bool reverse) {
++    // elish PM8150B DCIN, SID 2 and peripheral 0x14.
++    constexpr uint16_t ppid = 0x214;
++    constexpr uint8_t command = 0x40, pulldown = 0x45;
++    constexpr uint8_t suspend = 1u, overrideEnable = 2u;
++    constexpr uint8_t commandMask = 7u, pulldownMask = 3u;
++    if (!reverse && !gDcPolicyOwned) return true;
++    if (!gArbiterReady) return false;
++    const int reader = findApid(ppid, true);
++    const int writer = findApid(ppid);
++    if (reader < 0 || writer < 0) return false;
++    auto update = [reader, writer](uint8_t reg, uint8_t mask, uint8_t value) {
++        uint8_t current = 0;
++        return read8(reader, reg, &current) == 0 &&
++            write8(writer, reg, (current & ~mask) | (value & mask)) == 0 &&
++            read8(reader, reg, &current) == 0 && (current & mask) == (value & mask);
++    };
++    if (!gDcPolicyOwned) {
++        if (read8(reader, command, &gOriginalDcCommand) ||
++            read8(reader, pulldown, &gOriginalDcPulldown)) return false;
++        gDcPolicyOwned = true;
++    }
++    if (!update(command, suspend, suspend) ||
++        !update(command, commandMask & ~suspend, reverse ? overrideEnable : gOriginalDcCommand) ||
++        !update(pulldown, pulldownMask, reverse ? pulldownMask : gOriginalDcPulldown)) return false;
++    IOSleep(10);
++    if (!update(command, suspend, gOriginalDcCommand)) return false;
++    if (!reverse) gDcPolicyOwned = false;
++    return true;
++}
++
+ extern "C" void native_buttons_set_sink(void (*sender)(void *, uint32_t), void *context) {
+     lockSender(&gSenderLock);
+     gSenderContext = context;
+@@ -419,11 +454,16 @@ extern "C" void elish_hall_set_sink(void (*sender)(void *, uint32_t, uint32_t),
+     unlockSender(&gHallSenderLock);
+ }
+ 
++extern "C" uint32_t elish_hall_state(void) {
++    return __atomic_load_n(&gHallState, __ATOMIC_ACQUIRE);
++}
++
+ extern "C" void elish_buttons_probe(void) {
+     unsigned enabled = 0, battery = 0;
+     PE_parse_boot_argn("elish-buttons", &enabled, sizeof(enabled));
+     PE_parse_boot_argn("elish-battery", &battery, sizeof(battery));
+-    if ((enabled || battery) && !initializeArbiter()) elish_power_log("[c3-buttons] SPMI initialization failed");
++    const bool stylus = (elish_peripheral_flags() & kElishPeripheralStylus) != 0;
++    if ((enabled || battery || stylus) && !initializeArbiter()) elish_power_log("[c3-buttons] SPMI initialization failed");
+     if (!enabled || enabled > 2) return;
+     if (__atomic_test_and_set(&gButtonsStarted, __ATOMIC_ACQ_REL)) return;
+     native_buttons_stats[0] = 1;
+diff --git a/package/ButtonsCore.h b/package/ButtonsCore.h
+index f074a4e..4a91a96 100644
+--- a/package/ButtonsCore.h
++++ b/package/ButtonsCore.h
+@@ -12,6 +12,7 @@ bool elish_power_spmi_read(uint16_t ppid, uint8_t reg, uint8_t *value);
+ bool elish_power_spmi_set_usb_icl(bool raised, bool *attempted);
+ void elish_buttons_probe(void);
+ void elish_hall_probe(void);
++uint32_t elish_hall_state(void);
+ void elish_hall_set_sink(void (*sender)(void *, uint32_t, uint32_t), void *context);
+ #ifdef __cplusplus
+ }
+diff --git a/package/ElishPenCharger.cpp b/package/ElishPenCharger.cpp
+new file mode 100644
+index 0000000..c90076c
+--- /dev/null
++++ b/package/ElishPenCharger.cpp
+@@ -0,0 +1,332 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#include "ElishPenCharger.h"
++#include "ElishPeripherals.h"
++#include "ElishPowerI2c.h"
++#include "ElishPowerLog.h"
++#include "../drivers/NovatekNT36523/NovatekNT36523.h"
++
++#include <IOKit/IODeviceMemory.h>
++#include <IOKit/IOLib.h>
++#include <IOKit/IOLocks.h>
++#include <kern/thread.h>
++
++namespace {
++using elish_pen_charger::Fault;
++using elish_pen_charger::Operations;
++using elish_pen_charger::Phase;
++using elish_pen_charger::Pin;
++using elish_pen_charger::Snapshot;
++using elish_pen_charger::StateMachine;
++using elish_pen_charger::SupplyPolicy;
++
++constexpr uintptr_t kTlmm = 0x0f000000;
++constexpr uintptr_t kNorth = 0x900000;
++constexpr uintptr_t kWest = 0x100000;
++constexpr uintptr_t kSouth = 0x500000;
++constexpr uint32_t kGpioMuxMask = 0xfu << 2;
++constexpr uint32_t kGpioDriveMask = 0x7u << 6;
++constexpr uint32_t kGpioPullMask = 0x3u;
++constexpr uint32_t kGpioPullUp = 0x3u;
++constexpr uint32_t kGpioPullDown = 0x1u;
++constexpr uint32_t kGpioDrive8mA = 0x3u << 6;
++constexpr uint32_t kGpioOutputEnable = 1u << 9;
++constexpr unsigned kShutdownWaitMs = 10000;
++
++struct PinWindow {
++    IOMemoryMap *mapping;
++    volatile uint32_t *registers;
++};
++
++PinWindow gPins[6];
++IOLock *gStateLock;
++StateMachine *gMachine;
++volatile bool gWorkerRunning;
++volatile uint32_t gStopRequested;
++Snapshot gPublished;
++
++uintptr_t physicalForPin(Pin pin) {
++    switch (pin) {
++    case Pin::Interrupt:
++        return kTlmm + kNorth + 113u * 0x1000u;
++    case Pin::DockLow:
++        return kTlmm + kWest + 136u * 0x1000u;
++    case Pin::DockHigh:
++        return kTlmm + kWest + 138u * 0x1000u;
++    case Pin::WirelessDetect:
++        return kTlmm + kWest + 145u * 0x1000u;
++    case Pin::BoostEnable:
++        return kTlmm + kNorth + 22u * 0x1000u;
++    case Pin::ReverseEnable:
++        return kTlmm + kSouth + 47u * 0x1000u;
++    }
++    return 0;
++}
++
++PinWindow *windowForPin(Pin pin) {
++    return &gPins[static_cast<unsigned>(pin)];
++}
++
++void releasePins() {
++    for (auto &window : gPins) {
++        if (window.mapping) {
++            window.mapping->release();
++            window.mapping = nullptr;
++        }
++        window.registers = nullptr;
++    }
++}
++
++bool mapPins() {
++    for (unsigned index = 0; index < sizeof(gPins) / sizeof(gPins[0]); ++index) {
++        const uintptr_t physical = physicalForPin(static_cast<Pin>(index));
++        IODeviceMemory *memory = IODeviceMemory::withRange(physical, 0x1000);
++        IOMemoryMap *mapping = memory ? memory->map(kIOMapInhibitCache) : nullptr;
++        OSSafeReleaseNULL(memory);
++        if (!mapping) {
++            releasePins();
++            return false;
++        }
++        gPins[index].mapping = mapping;
++        gPins[index].registers =
++            reinterpret_cast<volatile uint32_t *>(mapping->getVirtualAddress());
++    }
++    return true;
++}
++
++bool readPin(void *, Pin pin, bool *high) {
++    if (!high) return false;
++    PinWindow *window = windowForPin(pin);
++    if (!window || !window->registers) return false;
++    *high = (window->registers[1] & 1u) != 0;
++    return true;
++}
++
++bool writePin(void *, Pin pin, bool high) {
++    PinWindow *window = windowForPin(pin);
++    if (!window || !window->registers) return false;
++    uint32_t config = window->registers[0];
++    config &= ~kGpioMuxMask;
++    config &= ~kGpioDriveMask;
++    config |= kGpioDrive8mA;
++    config &= ~kGpioOutputEnable;
++    window->registers[0] = config;
++    __asm__ volatile("dsb sy" ::: "memory");
++    window->registers[1] = high ? 2u : 0u;  // preload the output latch
++    __asm__ volatile("dsb sy" ::: "memory");
++    window->registers[0] = config | kGpioOutputEnable;
++    __asm__ volatile("dsb sy" ::: "memory");
++    return true;
++}
++
++uint32_t pullForInput(Pin pin) {
++    return pin == Pin::WirelessDetect ? kGpioPullDown : kGpioPullUp;
++}
++
++bool configureInput(Pin pin) {
++    PinWindow *window = windowForPin(pin);
++    if (!window || !window->registers) return false;
++    uint32_t config = window->registers[0];
++    config &= ~kGpioMuxMask;
++    config &= ~kGpioOutputEnable;  // clear output enable: this pad is an input
++    config &= ~kGpioPullMask;
++    config |= pullForInput(pin);
++    window->registers[0] = config;
++    __asm__ volatile("dsb sy" ::: "memory");
++    return true;
++}
++
++bool readRegister(void *, uint16_t reg, uint8_t *data, unsigned count) {
++    return elish_p9418_read(reg, data, count);
++}
++
++bool writeRegister(void *, uint16_t reg, uint8_t value) {
++    return elish_p9418_write(reg, value);
++}
++
++bool setSupplyPolicy(void *, SupplyPolicy policy) {
++    return elish_wireless_set_reverse_policy(policy == SupplyPolicy::Reverse);
++}
++
++bool setPenSuppressed(void *, bool suppress) {
++    return elishTouchSetPenSuppressed(suppress) == 0;
++}
++
++void delayMs(void *, unsigned milliseconds) {
++    IOSleep(milliseconds);
++}
++
++uint64_t nowMs(void *) {
++    uint64_t nanoseconds = 0;
++    absolutetime_to_nanoseconds(mach_absolute_time(), &nanoseconds);
++    return nanoseconds / 1000000u;
++}
++
++const char *phaseName(Phase phase) {
++    switch (phase) {
++    case Phase::Detached: return "detached";
++    case Phase::Preparing: return "prepare";
++    case Phase::BoostRise: return "boost";
++    case Phase::ReverseRise: return "reverse";
++    case Phase::CheckingRxMode: return "rx-check";
++    case Phase::ProgrammingFod: return "fod";
++    case Phase::EnablingTx: return "tx-enable";
++    case Phase::WaitingForTx: return "tx-wait";
++    case Phase::Charging: return "charging";
++    case Phase::Stopping: return "stopping";
++    case Phase::FaultLatched: return "fault";
++    case Phase::ChargeComplete: return "complete";
++    case Phase::Shutdown: return "shutdown";
++    }
++    return "invalid";
++}
++
++void publish(const Snapshot &snapshot) {
++    if (!gStateLock) return;
++    IOLockLock(gStateLock);
++    gPublished = snapshot;
++    IOLockUnlock(gStateLock);
++}
++
++void worker(void *, wait_result_t) {
++    thread_set_thread_name(current_thread(), "elish-pen-power");
++    Phase previousPhase = Phase::Detached;
++    Fault previousFault = Fault::None;
++    for (;;) {
++        if (__atomic_load_n(&gStopRequested, __ATOMIC_ACQUIRE)) {
++            IOLockLock(gStateLock);
++            gMachine->shutdown();
++            const Snapshot final = gMachine->snapshot();
++            IOLockUnlock(gStateLock);
++            publish(final);
++            elish_power_log("[b27-pen] shutdown reverse=%u boost=%u pen-suppressed=%u",
++                            final.reverseEnabled, final.boostEnabled, final.penSuppressed);
++            break;
++        }
++
++        const Snapshot snapshot = gMachine->poll();
++        publish(snapshot);
++        if (snapshot.phase != previousPhase || snapshot.fault != previousFault) {
++            elish_power_log("[b27-pen] phase=%s fault=%u docked=%u wpc=%u soc=%d tx=%u attempts=%u",
++                            phaseName(snapshot.phase), static_cast<unsigned>(snapshot.fault),
++                            snapshot.docked, snapshot.wirelessDetected,
++                            snapshot.stateOfCharge, snapshot.transmitting, snapshot.txAttempts);
++            previousPhase = snapshot.phase;
++            previousFault = snapshot.fault;
++        }
++        IOSleep(elish_pen_charger::kPollPeriodMs);
++    }
++    __atomic_store_n(&gWorkerRunning, false, __ATOMIC_RELEASE);
++}
++}
++
++extern "C" void elish_pen_charger_start(void) {
++    if (!(elish_peripheral_flags() & kElishPeripheralStylus)) return;
++    if (__atomic_load_n(&gWorkerRunning, __ATOMIC_ACQUIRE)) return;
++    if (!elish_p9418_ready()) {
++        elish_power_log("[b27-pen] SE8 is not initialized");
++        return;
++    }
++    if (!mapPins()) {
++        elish_power_log("[b27-pen] GPIO map failed");
++        return;
++    }
++    const Pin inputs[] = {
++        Pin::Interrupt, Pin::DockLow, Pin::DockHigh, Pin::WirelessDetect,
++    };
++    for (Pin pin : inputs) {
++        if (!configureInput(pin)) {
++            elish_power_log("[b27-pen] GPIO input setup failed pin=%u", static_cast<unsigned>(pin));
++            releasePins();
++            return;
++        }
++    }
++    // Hold both enable pins low before the worker can raise them.
++    if (!writePin(nullptr, Pin::ReverseEnable, false) ||
++        !writePin(nullptr, Pin::BoostEnable, false)) {
++        elish_power_log("[b27-pen] GPIO output setup failed");
++        releasePins();
++        return;
++    }
++
++    const Operations operations = {
++        nullptr,
++        readRegister,
++        writeRegister,
++        readPin,
++        writePin,
++        setSupplyPolicy,
++        setPenSuppressed,
++        delayMs,
++        nowMs,
++    };
++    gMachine = new StateMachine(operations);
++    gStateLock = IOLockAlloc();
++    if (!gMachine || !gStateLock) {
++        if (gStateLock) {
++            IOLockFree(gStateLock);
++            gStateLock = nullptr;
++        }
++        delete gMachine;
++        gMachine = nullptr;
++        releasePins();
++        elish_power_log("[b27-pen] worker allocation failed");
++        return;
++    }
++    gPublished = gMachine->snapshot();
++    __atomic_store_n(&gStopRequested, 0, __ATOMIC_RELEASE);
++    __atomic_store_n(&gWorkerRunning, true, __ATOMIC_RELEASE);
++
++    uint8_t chipLow = 0, chipHigh = 0;
++    elish_power_log("[b27-pen] SE8=0x00a80000 addr=0x3b irq=113 hall=136/138 wpc=145 boost=22 reverse=47");
++    elish_power_log("[b27-pen] limits timeout=%llu tx=%u confirm=%u full=%u",
++                   static_cast<unsigned long long>(elish_pen_charger::kChargeTimeoutMs),
++                   elish_pen_charger::kTxAttemptLimit,
++                   elish_pen_charger::kTxConfirmDelayMs,
++                   elish_pen_charger::kFullSamplesToStop);
++    elish_power_log("[b27-pen] chip probe=%u/%u",
++                   elish_p9418_read(0x0000, &chipLow, 1) && elish_p9418_read(0x0001, &chipHigh, 1),
++                   static_cast<unsigned>(chipLow) | (static_cast<unsigned>(chipHigh) << 8));
++
++    thread_t thread = nullptr;
++    if (kernel_thread_start(worker, nullptr, &thread) != KERN_SUCCESS) {
++        __atomic_store_n(&gWorkerRunning, false, __ATOMIC_RELEASE);
++        IOLockFree(gStateLock);
++        gStateLock = nullptr;
++        delete gMachine;
++        gMachine = nullptr;
++        releasePins();
++        elish_power_log("[b27-pen] worker start failed");
++        return;
++    }
++    thread_deallocate(thread);
++}
++
++extern "C" void elish_pen_charger_shutdown(void) {
++    if (!gMachine || !gStateLock ||
++        !__atomic_load_n(&gWorkerRunning, __ATOMIC_ACQUIRE)) return;
++    __atomic_store_n(&gStopRequested, 1, __ATOMIC_RELEASE);
++    for (unsigned waited = 0;
++         waited < kShutdownWaitMs && __atomic_load_n(&gWorkerRunning, __ATOMIC_ACQUIRE);
++         waited += 10) {
++        IOSleep(10);
++    }
++    if (__atomic_load_n(&gWorkerRunning, __ATOMIC_ACQUIRE)) {
++        elish_power_log("[b27-pen] worker shutdown did not complete");
++        return;
++    }
++    elish_power_log("[b27-pen] worker stopped");
++}
++
++extern "C" bool elish_pen_charger_get_status(ElishPenChargerStatus *status) {
++    if (!status || !gStateLock) return false;
++    IOLockLock(gStateLock);
++    const Snapshot snapshot = gPublished;
++    IOLockUnlock(gStateLock);
++    status->docked = snapshot.docked;
++    status->wirelessDetected = snapshot.wirelessDetected;
++    status->transmitting = snapshot.transmitting;
++    status->stateOfCharge = snapshot.stateOfCharge;
++    status->phase = static_cast<unsigned>(snapshot.phase);
++    status->fault = static_cast<unsigned>(snapshot.fault);
++    return true;
++}
+diff --git a/package/ElishPenCharger.h b/package/ElishPenCharger.h
+new file mode 100644
+index 0000000..ef21b97
+--- /dev/null
++++ b/package/ElishPenCharger.h
+@@ -0,0 +1,499 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#pragma once
++
++#include <stdint.h>
++
++namespace elish_pen_charger {
++
++enum class Phase : uint8_t {
++    Detached,
++    Preparing,
++    BoostRise,
++    ReverseRise,
++    CheckingRxMode,
++    ProgrammingFod,
++    EnablingTx,
++    WaitingForTx,
++    Charging,
++    Stopping,
++    FaultLatched,
++    ChargeComplete,
++    Shutdown,
++};
++
++enum class Fault : uint8_t {
++    None,
++    Transport,
++    DockSense,
++    PenSuppression,
++    SupplyPolicy,
++    PinControl,
++    RxMode,
++    TxStartTimeout,
++    TxStopped,
++    OverTemperature,
++    OverVoltage,
++    OverCurrent,
++    ForeignObject,
++    LowVoltage,
++    PeakOverCurrent,
++    IdentityAuthentication,
++    RemoteDping,
++    ReceiverTimeout,
++    ChargeTimeout,
++};
++
++enum class StopReason : uint8_t {
++    None,
++    Detached,
++    Fault,
++    FullyCharged,
++    Shutdown,
++};
++
++enum class Pin : uint8_t {
++    Interrupt,
++    DockLow,
++    DockHigh,
++    WirelessDetect,
++    BoostEnable,
++    ReverseEnable,
++};
++
++enum class SupplyPolicy : uint8_t {
++    Receive,
++    Reverse,
++};
++
++// Runtime limits shared by the kernel worker and the host tests.
++constexpr uint64_t kChargeTimeoutMs = 30u * 60u * 1000u;
++constexpr unsigned kTxAttemptLimit = 3;
++constexpr unsigned kTxConfirmDelayMs = 50;
++constexpr unsigned kFullSamplesToStop = 6;
++constexpr unsigned kTransportFaultLimit = 3;
++constexpr unsigned kPollPeriodMs = 100;
++
++struct Operations {
++    void *context;
++    bool (*read)(void *context, uint16_t reg, uint8_t *data, unsigned count);
++    bool (*write)(void *context, uint16_t reg, uint8_t value);
++    bool (*readPin)(void *context, Pin pin, bool *high);
++    bool (*writePin)(void *context, Pin pin, bool high);
++    bool (*setSupplyPolicy)(void *context, SupplyPolicy policy);
++    bool (*setPenSuppressed)(void *context, bool suppress);
++    void (*delayMs)(void *context, unsigned milliseconds);
++    uint64_t (*nowMs)(void *context);
++};
++
++struct Snapshot {
++    Phase phase;
++    Fault fault;
++    StopReason stopReason;
++    bool docked;
++    bool wirelessDetected;
++    bool penSuppressed;
++    bool reverseEnabled;
++    bool boostEnabled;
++    bool transmitting;
++    int16_t stateOfCharge;
++    uint8_t txAttempts;
++    uint8_t fullSamples;
++    uint8_t transportFailures;
++    uint64_t chargingSinceMs;
++};
++
++class StateMachine {
++public:
++    explicit StateMachine(const Operations &operations) :
++        operations_(operations),
++        snapshot_() {
++        snapshot_.phase = Phase::Detached;
++        snapshot_.fault = Fault::None;
++        snapshot_.stopReason = StopReason::None;
++        snapshot_.stateOfCharge = -1;
++    }
++
++    Snapshot snapshot() const {
++        return snapshot_;
++    }
++
++    Snapshot poll() {
++        if (snapshot_.phase == Phase::Shutdown) return snapshot_;
++        if (!validOperations()) {
++            snapshot_.phase = Phase::FaultLatched;
++            snapshot_.fault = Fault::Transport;
++            snapshot_.stopReason = StopReason::Fault;
++            return snapshot_;
++        }
++
++        bool dockLowHigh = true;
++        bool dockHighHigh = true;
++        bool wirelessHigh = false;
++        if (!operations_.readPin(operations_.context, Pin::DockLow, &dockLowHigh) ||
++            !operations_.readPin(operations_.context, Pin::DockHigh, &dockHighHigh) ||
++            !operations_.readPin(operations_.context, Pin::WirelessDetect, &wirelessHigh)) {
++            latch(Fault::DockSense);
++            runStop();
++            return snapshot_;
++        }
++
++        snapshot_.docked = !dockLowHigh || !dockHighHigh;
++        snapshot_.wirelessDetected = wirelessHigh;
++
++        if (!snapshot_.docked) {
++            if (snapshot_.phase == Phase::FaultLatched || snapshot_.phase == Phase::ChargeComplete) {
++                releaseDetached();
++                return snapshot_;
++            }
++            if (snapshot_.phase != Phase::Detached && snapshot_.phase != Phase::Stopping) {
++                snapshot_.stopReason = StopReason::Detached;
++                snapshot_.phase = Phase::Stopping;
++            }
++        }
++
++        switch (snapshot_.phase) {
++        case Phase::Detached:
++            if (snapshot_.docked) beginStart();
++            break;
++        case Phase::Preparing:
++            snapshot_.boostEnabled = true;
++            if (!operations_.writePin(operations_.context, Pin::BoostEnable, true)) {
++                latch(Fault::PinControl);
++                break;
++            }
++            operations_.delayMs(operations_.context, 600);
++            snapshot_.phase = Phase::BoostRise;
++            break;
++        case Phase::BoostRise:
++            snapshot_.reverseEnabled = true;
++            if (!operations_.writePin(operations_.context, Pin::ReverseEnable, true)) {
++                latch(Fault::PinControl);
++                break;
++            }
++            operations_.delayMs(operations_.context, 3000);
++            snapshot_.phase = Phase::ReverseRise;
++            break;
++        case Phase::ReverseRise:
++            checkRxMode();
++            break;
++        case Phase::CheckingRxMode:
++            programFod();
++            break;
++        case Phase::ProgrammingFod:
++            snapshot_.txAttempts = 0;
++            snapshot_.phase = Phase::EnablingTx;
++            break;
++        case Phase::EnablingTx:
++            enableTx();
++            break;
++        case Phase::WaitingForTx:
++            confirmTx();
++            break;
++        case Phase::Charging:
++            monitorCharge();
++            break;
++        case Phase::Stopping:
++        case Phase::FaultLatched:
++        case Phase::ChargeComplete:
++            break;
++        case Phase::Shutdown:
++            break;
++        }
++
++        if (snapshot_.phase == Phase::Stopping) runStop();
++        return snapshot_;
++    }
++
++    void shutdown() {
++        if (snapshot_.phase == Phase::Shutdown) return;
++        snapshot_.stopReason = StopReason::Shutdown;
++        stopHardware(true);
++        snapshot_.phase = Phase::Shutdown;
++        snapshot_.docked = false;
++        snapshot_.wirelessDetected = false;
++        snapshot_.stateOfCharge = -1;
++    }
++
++private:
++    enum : uint16_t {
++        kRegChargeStatus = 0x003a,
++        kRegWpcMode = 0x004d,
++        kRegEptType = 0x0074,
++        kRegTxCommand = 0x0076,
++        kRegTxData = 0x0078,
++        kRegFodLow = 0x0092,
++        kRegFodHigh = 0x0093,
++    };
++
++    enum : uint8_t {
++        kTxEnable = 1u << 0,
++        kTxClearInterrupt = 1u << 1,
++        kTxDisable = 1u << 2,
++        kTxFodEnable = 1u << 5,
++        kTxActiveBit = 1u << 0,
++        kFod500mWLow = 0xf4,
++        kFod500mWHigh = 0x01,
++    };
++
++    enum : uint16_t {
++        kEptPeakOverCurrent = 1u << 15,
++        kEptOverTemperature = 1u << 14,
++        kEptForeignObject = 1u << 13,
++        kEptLowVoltage = 1u << 12,
++        kEptOverVoltage = 1u << 11,
++        kEptOverCurrent = 1u << 10,
++        kEptRppTimeout = 1u << 9,
++        kEptCepTimeout = 1u << 8,
++        kEptIdentityAuthentication = 1u << 3,
++        kEptCommand = 1u << 0,
++    };
++
++    Operations operations_;
++    Snapshot snapshot_;
++
++    bool validOperations() const {
++        return operations_.read && operations_.write && operations_.readPin &&
++            operations_.writePin && operations_.setSupplyPolicy &&
++            operations_.setPenSuppressed && operations_.delayMs && operations_.nowMs;
++    }
++
++    void beginStart() {
++        snapshot_.penSuppressed = true;
++        snapshot_.stateOfCharge = -1;
++        snapshot_.txAttempts = 0;
++        snapshot_.fullSamples = 0;
++        snapshot_.transportFailures = 0;
++        if (!operations_.setPenSuppressed(operations_.context, true)) {
++            latch(Fault::PenSuppression);
++            return;
++        }
++        snapshot_.reverseEnabled = false;
++        snapshot_.boostEnabled = false;
++        snapshot_.transmitting = false;
++        if (!operations_.writePin(operations_.context, Pin::ReverseEnable, false) ||
++            !operations_.writePin(operations_.context, Pin::BoostEnable, false)) {
++            latch(Fault::PinControl);
++            return;
++        }
++        if (!operations_.setSupplyPolicy(operations_.context, SupplyPolicy::Reverse)) {
++            latch(Fault::SupplyPolicy);
++            return;
++        }
++        operations_.delayMs(operations_.context, 100);
++        snapshot_.phase = Phase::Preparing;
++    }
++
++    void checkRxMode() {
++        uint8_t mode = 0;
++        if (!readRegister(kRegWpcMode, &mode)) return;
++        if (mode & 1u) {
++            latch(Fault::RxMode);
++            return;
++        }
++        snapshot_.phase = Phase::CheckingRxMode;
++    }
++
++    void programFod() {
++        if (!writeRegister(kRegFodLow, kFod500mWLow) ||
++            !writeRegister(kRegFodHigh, kFod500mWHigh)) return;
++        snapshot_.phase = Phase::ProgrammingFod;
++    }
++
++    void enableTx() {
++        if (!writeRegister(kRegTxCommand, kTxEnable | kTxFodEnable)) return;
++        operations_.delayMs(operations_.context, kTxConfirmDelayMs);
++        if (snapshot_.txAttempts < 255) ++snapshot_.txAttempts;
++        snapshot_.phase = Phase::WaitingForTx;
++    }
++
++    void confirmTx() {
++        uint8_t data = 0;
++        if (!readRegister(kRegTxData, &data)) return;
++        if (data & 1u) {
++            snapshot_.transmitting = true;
++            snapshot_.chargingSinceMs = operations_.nowMs(operations_.context);
++            snapshot_.fullSamples = 0;
++            snapshot_.phase = Phase::Charging;
++            return;
++        }
++        if (snapshot_.txAttempts < kTxAttemptLimit) {
++            snapshot_.phase = Phase::EnablingTx;
++            return;
++        }
++        latch(Fault::TxStartTimeout);
++    }
++
++    // In reverse (TX) mode register 0x0074 latches the EPT fault type and
++    // register 0x0030 carries TRX status bits rather than receiver interrupts,
++    // so the EPT register is the authoritative fault source on this path.
++    void monitorCharge() {
++        uint8_t eptBytes[2] = {};
++        if (!readBytes(kRegEptType, eptBytes, 2)) return;
++        const uint16_t ept = static_cast<uint16_t>(eptBytes[0]) |
++            (static_cast<uint16_t>(eptBytes[1]) << 8);
++        const Fault eptFault = eptFaultFor(ept);
++        if (eptFault != Fault::None) {
++            latch(eptFault);
++            return;
++        }
++
++        uint8_t txData = 0;
++        if (!readRegister(kRegTxData, &txData)) return;
++        if (!(txData & kTxActiveBit)) {
++            latch(Fault::TxStopped);
++            return;
++        }
++
++        uint8_t soc = 0xff;
++        if (!readRegister(kRegChargeStatus, &soc)) return;
++        if (soc <= 100) {
++            snapshot_.stateOfCharge = static_cast<int16_t>(soc);
++            if (soc == 100 && snapshot_.fullSamples < 255) ++snapshot_.fullSamples;
++            else if (soc != 100) snapshot_.fullSamples = 0;
++        } else if (soc == 0xff) {
++            snapshot_.stateOfCharge = -1;
++            snapshot_.fullSamples = 0;
++        } else {
++            transportFailure();
++            return;
++        }
++
++        if (snapshot_.fullSamples >= kFullSamplesToStop) {
++            snapshot_.stopReason = StopReason::FullyCharged;
++            snapshot_.phase = Phase::Stopping;
++            return;
++        }
++        const uint64_t now = operations_.nowMs(operations_.context);
++        if (now >= snapshot_.chargingSinceMs &&
++            now - snapshot_.chargingSinceMs >= kChargeTimeoutMs) {
++            latch(Fault::ChargeTimeout);
++        }
++    }
++
++    bool readRegister(uint16_t reg, uint8_t *value) {
++        return readBytes(reg, value, 1);
++    }
++
++    bool readBytes(uint16_t reg, uint8_t *bytes, unsigned count) {
++        if (!operations_.read(operations_.context, reg, bytes, count)) {
++            transportFailure();
++            return false;
++        }
++        snapshot_.transportFailures = 0;
++        return true;
++    }
++
++    bool writeRegister(uint16_t reg, uint8_t value) {
++        if (!operations_.write(operations_.context, reg, value)) {
++            transportFailure();
++            return false;
++        }
++        snapshot_.transportFailures = 0;
++        return true;
++    }
++
++    void transportFailure() {
++        if (snapshot_.transportFailures < 255) ++snapshot_.transportFailures;
++        if (snapshot_.transportFailures >= kTransportFaultLimit) latch(Fault::Transport);
++    }
++
++    void latch(Fault fault) {
++        snapshot_.fault = fault;
++        snapshot_.stopReason = StopReason::Fault;
++        snapshot_.phase = Phase::Stopping;
++    }
++
++    void runStop() {
++        if (!stopHardware(false)) {
++            snapshot_.phase = Phase::Stopping;
++            return;
++        }
++        if (snapshot_.stopReason == StopReason::Fault) {
++            snapshot_.phase = Phase::FaultLatched;
++        } else if (snapshot_.stopReason == StopReason::FullyCharged) {
++            snapshot_.phase = Phase::ChargeComplete;
++        } else {
++            snapshot_.phase = Phase::Detached;
++            snapshot_.fault = Fault::None;
++            snapshot_.stopReason = StopReason::None;
++            snapshot_.stateOfCharge = -1;
++            snapshot_.txAttempts = 0;
++            snapshot_.fullSamples = 0;
++            snapshot_.transportFailures = 0;
++        }
++    }
++
++    bool stopHardware(bool force) {
++        bool ok = true;
++        const bool txPathPowered = snapshot_.transmitting ||
++            snapshot_.reverseEnabled || snapshot_.boostEnabled;
++        if (txPathPowered &&
++            !operations_.write(operations_.context, kRegTxCommand,
++                               kTxClearInterrupt | kTxDisable)) {
++            ok = false;
++        }
++        if (txPathPowered) operations_.delayMs(operations_.context, 10);
++        snapshot_.transmitting = false;
++
++        if (!operations_.writePin(operations_.context, Pin::ReverseEnable, false)) ok = false;
++        snapshot_.reverseEnabled = false;
++        if (!operations_.writePin(operations_.context, Pin::BoostEnable, false)) ok = false;
++        snapshot_.boostEnabled = false;
++        if (!operations_.setSupplyPolicy(operations_.context, SupplyPolicy::Receive)) ok = false;
++
++        if (!snapshot_.docked) {
++            if (!operations_.setPenSuppressed(operations_.context, false)) return false;
++            snapshot_.penSuppressed = false;
++        }
++        if (!ok && !force) {
++            if (snapshot_.fault == Fault::None) snapshot_.fault = Fault::Transport;
++            return false;
++        }
++        return true;
++    }
++
++    void releaseDetached() {
++        if (!operations_.setPenSuppressed(operations_.context, false)) return;
++        snapshot_ = Snapshot();
++        snapshot_.phase = Phase::Detached;
++        snapshot_.fault = Fault::None;
++        snapshot_.stopReason = StopReason::None;
++        snapshot_.stateOfCharge = -1;
++    }
++
++    static Fault eptFaultFor(uint16_t ept) {
++        if (ept & kEptForeignObject) return Fault::ForeignObject;
++        if (ept & kEptOverTemperature) return Fault::OverTemperature;
++        if (ept & kEptOverVoltage) return Fault::OverVoltage;
++        if (ept & kEptOverCurrent) return Fault::OverCurrent;
++        if (ept & kEptLowVoltage) return Fault::LowVoltage;
++        if (ept & kEptPeakOverCurrent) return Fault::PeakOverCurrent;
++        if (ept & kEptIdentityAuthentication) return Fault::IdentityAuthentication;
++        if (ept & kEptCommand) return Fault::TxStartTimeout;
++        if (ept & kEptRppTimeout || ept & kEptCepTimeout) return Fault::ReceiverTimeout;
++        return Fault::None;
++    }
++
++};
++
++}
++
++struct ElishPenChargerStatus {
++    bool docked;
++    bool wirelessDetected;
++    bool transmitting;
++    int stateOfCharge;
++    unsigned phase;
++    unsigned fault;
++};
++
++// Board-provided wireless power-path hook. It must synchronously disable the
++// DC input path when reverse is true and restore the receive policy when false,
++// returning true only after the requested policy is applied. The worker never
++// raises the boost or reverse-enable pins unless this hook first accepts
++// reverse mode; a false result latches SupplyPolicy and keeps the pen path off.
++extern "C" bool elish_wireless_set_reverse_policy(bool reverse);
++
++extern "C" void elish_pen_charger_start(void);
++extern "C" void elish_pen_charger_shutdown(void);
++extern "C" bool elish_pen_charger_get_status(ElishPenChargerStatus *status);
+diff --git a/package/ElishPeripherals.cpp b/package/ElishPeripherals.cpp
+new file mode 100644
+index 0000000..0bbd76f
+--- /dev/null
++++ b/package/ElishPeripherals.cpp
+@@ -0,0 +1,17 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#include "ElishPeripherals.h"
++
++#include <IOKit/IORegistryEntry.h>
++#include <IOKit/IODeviceTreeSupport.h>
++#include <libkern/c++/OSData.h>
++
++extern "C" uint32_t elish_peripheral_flags(void)
++{
++    auto *chosen = IORegistryEntry::fromPath("/chosen", gIODTPlane);
++    if (!chosen) return 0;
++    auto *property = OSDynamicCast(OSData, chosen->getProperty("elish-peripherals"));
++    const uint32_t flags = property ?
++        elish_decode_peripheral_flags(property->getBytesNoCopy(), property->getLength()) : 0;
++    chosen->release();
++    return flags;
++}
+diff --git a/package/ElishPeripherals.h b/package/ElishPeripherals.h
+new file mode 100644
+index 0000000..84809d1
+--- /dev/null
++++ b/package/ElishPeripherals.h
+@@ -0,0 +1,18 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#pragma once
++
++#include <stddef.h>
++#include <stdint.h>
++
++constexpr uint32_t kElishPeripheralStylus = 1u << 0;
++constexpr uint32_t kElishPeripheralPogo = 1u << 1;
++
++// ADT u32 properties use little-endian byte order.
++inline uint32_t elish_decode_peripheral_flags(const void *bytes, size_t length)
++{
++    if (!bytes || length != sizeof(uint32_t)) return 0;
++    const auto *value = static_cast<const uint8_t *>(bytes);
++    return uint32_t(value[0]) & (kElishPeripheralStylus | kElishPeripheralPogo);
++}
++
++extern "C" uint32_t elish_peripheral_flags(void);
+diff --git a/package/ElishPogo.cpp b/package/ElishPogo.cpp
+new file mode 100644
+index 0000000..14b5b11
+--- /dev/null
++++ b/package/ElishPogo.cpp
+@@ -0,0 +1,309 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#include "ElishPogo.h"
++
++namespace elish_pogo {
++namespace {
++constexpr unsigned kVddPin = 127;
++constexpr unsigned kResetPin = 141;
++}
++
++void setPower(const PowerOps &ops, bool enabled)
++{
++    if (enabled) {
++        ops.output(ops.context, kVddPin, true);
++        ops.delayMs(ops.context, 1);
++        ops.output(ops.context, kResetPin, true);
++        ops.irq(ops.context, true);
++        ops.delayMs(ops.context, 2);
++        ops.pull(ops.context, true);
++    } else {
++        ops.pull(ops.context, false);
++        ops.output(ops.context, kResetPin, false);
++        ops.irq(ops.context, false);
++        ops.output(ops.context, kVddPin, false);
++    }
++}
++
++bool Keyboard::receiveBootReport(const uint8_t *bytes, size_t length)
++{
++    if (!bytes || length != kBootReportBytes || bytes[1] != 0) return false;
++    // The boot protocol reports rollover with usages 1 through 3.
++    for (size_t i = 2; i < length; ++i) {
++        if ((bytes[i] != 0 && bytes[i] < 4) || bytes[i] > 0x65) return false;
++    }
++    bool changed = false;
++    for (size_t i = 0; i < length; ++i) {
++        changed |= report[i + 1] != bytes[i];
++        report[i + 1] = bytes[i];
++    }
++    return changed;
++}
++
++bool Keyboard::receiveConsumerMask(uint32_t mask)
++{
++    mask &= kConsumerMask;
++    const bool changed = consumer != mask;
++    consumer = mask;
++    return changed;
++}
++
++unsigned Keyboard::detach()
++{
++    const uint8_t released[kBootReportBytes] = {};
++    const bool keysChanged = receiveBootReport(released, sizeof(released));
++    const bool consumerChanged = receiveConsumerMask(0);
++    return unsigned(keysChanged) | (unsigned(consumerChanged) << 1);
++}
++}
++
++#ifdef KERNEL
++#include "ElishPeripherals.h"
++#include "ElishPowerLog.h"
++#include "../drivers/QcomDwc3Host/QcomDwc3Host.h"
++
++#include <IOKit/IOLib.h>
++#include <IOKit/IODeviceMemory.h>
++#include <IOKit/IOMemoryDescriptor.h>
++#include <IOKit/IOMessage.h>
++#include <IOKit/pwr_mgt/RootDomain.h>
++#include <kern/locks.h>
++#include <kern/thread.h>
++
++extern "C" int t970_rpmh_write(const char *name, uint32_t word, uint32_t value);
++
++namespace {
++constexpr uintptr_t kNorth = 0x0f900000;
++constexpr uintptr_t kSouth = 0x0f500000;
++constexpr uintptr_t kWest = 0x0f100000;
++constexpr unsigned kIrqPin = 83;
++constexpr unsigned kMcuPin = 155;
++constexpr uint32_t kOutputEnable = 1u << 9;
++constexpr uint32_t kRisingEdgeLatch = (1u << 4) | (1u << 2) | (1u << 1);
++constexpr uint32_t kEightMilliamp = 3u << 6;
++
++struct Pin {
++    IOMemoryMap *map = nullptr;
++    volatile uint32_t *regs = nullptr;
++
++    bool mapGpio(uintptr_t tile, unsigned pin)
++    {
++        auto *memory = IODeviceMemory::withRange(tile + pin * 0x1000, 0x1000);
++        if (!memory) return false;
++        map = memory->map(kIOMapAnywhere | kIOMapInhibitCache);
++        memory->release();
++        if (!map) return false;
++        regs = reinterpret_cast<volatile uint32_t *>(map->getVirtualAddress());
++        return regs != nullptr;
++    }
++
++    ~Pin() { if (map) map->release(); }
++};
++
++struct Pins { Pin vdd, reset, irq, mcu; };
++bool gStarted;
++bool gSleeping;
++void *gSleepReference;
++
++void pinOutput(void *context, unsigned pin, bool high)
++{
++    auto &pins = *static_cast<Pins *>(context);
++    auto *regs = pin == elish_pogo::kVddPin ? pins.vdd.regs : pins.reset.regs;
++    regs[1] = high ? 2 : 0;
++    regs[0] = kOutputEnable;
++    __asm__ volatile("dsb sy" ::: "memory");
++}
++
++void pinIrq(void *context, bool armed)
++{
++    auto *regs = static_cast<Pins *>(context)->irq.regs;
++    regs[0] = 0;
++    regs[2] = 0;
++    regs[3] = 0;
++    if (armed) regs[2] = kRisingEdgeLatch;
++    __asm__ volatile("dsb sy" ::: "memory");
++}
++
++void pinPull(void *context, bool active)
++{
++    static_cast<Pins *>(context)->mcu.regs[0] = kEightMilliamp | (active ? 3u : 1u);
++    __asm__ volatile("dsb sy" ::: "memory");
++}
++
++void powerDelay(void *, unsigned ms) { IOSleep(ms); }
++
++bool enableUsb2PhyRails()
++{
++    // These active votes are shared with USB0. Keep the rails enabled across
++    // USB1 stop and restore the active votes on wake.
++    constexpr struct { const char *name; uint32_t millivolts; } rails[] = {
++        {"ldoa5", 880}, {"ldoa12", 1800}, {"ldoa2", 3000},
++    };
++    for (const auto &rail : rails) {
++        if (t970_rpmh_write(rail.name, 0, rail.millivolts) ||
++            t970_rpmh_write(rail.name, 4, 1)) return false;
++    }
++    return true;
++}
++
++LCK_GRP_DECLARE(gKeyboardLockGroup, "ElishPogoKeyboard");
++LCK_MTX_DECLARE(gKeyboardLock, &gKeyboardLockGroup);
++elish_pogo::Keyboard gKeyboard;
++void (*gKeysSink)(void *, const uint8_t *, size_t);
++void (*gConsumerSink)(void *, uint32_t);
++OSObject *gKeysContext;
++OSObject *gConsumerContext;
++
++IOReturn powerMessage(void *, void *, UInt32 message, IOService *, void *argument, vm_size_t)
++{
++    if (message == kIOMessageSystemWillSleep) {
++        auto *note = static_cast<sleepWakeNote *>(argument);
++        note->returnValue = 2 * 1000 * 1000;
++        __atomic_store_n(&gSleepReference, note->powerRef, __ATOMIC_RELEASE);
++        __atomic_store_n(&gSleeping, true, __ATOMIC_RELEASE);
++    } else if (message == kIOMessageCanSystemSleep) {
++        auto *note = static_cast<sleepWakeNote *>(argument);
++        note->returnValue = 0;
++        acknowledgeSleepWakeNotification(note->powerRef);
++    } else if (message == kIOMessageSystemHasPoweredOn) {
++        __atomic_store_n(&gSleeping, false, __ATOMIC_RELEASE);
++    }
++    return kIOReturnSuccess;
++}
++
++void keyboardWorker(void *, wait_result_t)
++{
++    Pins pins;
++    if (!pins.vdd.mapGpio(kSouth, elish_pogo::kVddPin) ||
++        !pins.reset.mapGpio(kWest, elish_pogo::kResetPin) ||
++        !pins.irq.mapGpio(kNorth, kIrqPin) || !pins.mcu.mapGpio(kWest, kMcuPin)) {
++        elish_power_log("[elish-pogo] GPIO mapping failed");
++        return;
++    }
++    const elish_pogo::PowerOps ops = {&pins, pinOutput, pinIrq, pinPull, powerDelay};
++    elish_pogo::setPower(ops, false);
++    if (!registerSleepWakeInterest(powerMessage, nullptr)) {
++        elish_power_log("[elish-pogo] sleep/wake notifier registration failed");
++        return;
++    }
++    bool powered = false;
++    bool attempted = false;
++    bool connected = false;
++    for (;;) {
++        if (__atomic_load_n(&gSleeping, __ATOMIC_ACQUIRE)) {
++            if (powered) {
++                elish_pogo_keyboard_detached();
++                const int status = elish_pogo_host_stop();
++                if (status != ELISH_POGO_HOST_OK) {
++                    elish_power_log("[elish-pogo] USB1 stop failed rc=%d", status);
++                    IOSleep(20);
++                    continue;
++                }
++                elish_pogo::setPower(ops, false);
++                powered = false;
++                connected = false;
++            }
++            attempted = false;
++            if (void *reference = __atomic_exchange_n(&gSleepReference, nullptr, __ATOMIC_ACQ_REL))
++                acknowledgeSleepWakeNotification(reference);
++        } else if (!attempted) {
++            attempted = true;
++            if (enableUsb2PhyRails()) {
++                elish_pogo::setPower(ops, true);
++                const int status = elish_pogo_host_start();
++                powered = status == ELISH_POGO_HOST_OK;
++                if (status != ELISH_POGO_HOST_OK) {
++                    powered = elish_pogo_host_stop() != ELISH_POGO_HOST_OK;
++                    if (!powered) elish_pogo::setPower(ops, false);
++                    elish_power_log("[elish-pogo] USB1 host start failed rc=%d", status);
++                }
++            } else {
++                elish_power_log("[elish-pogo] USB2 PHY rail vote failed");
++            }
++        }
++        // Consume the TLMM rising-edge latch. USB1 supplies attachment state.
++        if (powered && (pins.irq.regs[3] & 1u)) {
++            pins.irq.regs[3] = 0;
++            __asm__ volatile("dsb sy" ::: "memory");
++            elish_pogo_host_check();
++        }
++        if (powered) {
++            const int attachment = elish_pogo_host_connected();
++            if (attachment >= 0) {
++                if (connected && attachment == 0) elish_pogo_keyboard_detached();
++                connected = attachment != 0;
++            }
++        }
++        IOSleep(20);
++    }
++}
++}
++
++extern "C" void native_keyboard_set_sink(void (*sink)(void *, const uint8_t *, size_t), void *context)
++{
++    lck_mtx_lock(&gKeyboardLock);
++    gKeysSink = sink;
++    gKeysContext = sink ? static_cast<OSObject *>(context) : nullptr;
++    lck_mtx_unlock(&gKeyboardLock);
++}
++
++extern "C" void native_pogo_consumer_set_sink(void (*sink)(void *, uint32_t), void *context)
++{
++    lck_mtx_lock(&gKeyboardLock);
++    gConsumerSink = sink;
++    gConsumerContext = sink ? static_cast<OSObject *>(context) : nullptr;
++    lck_mtx_unlock(&gKeyboardLock);
++}
++
++extern "C" void elish_pogo_keyboard_boot(const uint8_t *bytes, size_t length)
++{
++    uint8_t report[elish_pogo::kKeyboardReportBytes];
++    lck_mtx_lock(&gKeyboardLock);
++    const bool changed = gKeyboard.receiveBootReport(bytes, length);
++    auto *sink = changed ? gKeysSink : nullptr;
++    auto *context = sink ? gKeysContext : nullptr;
++    if (context) {
++        context->retain();
++        memcpy(report, gKeyboard.keys(), sizeof(report));
++    }
++    lck_mtx_unlock(&gKeyboardLock);
++    if (context) {
++        sink(context, report, sizeof(report));
++        context->release();
++    }
++}
++
++extern "C" void elish_pogo_keyboard_consumer(uint32_t mask)
++{
++    lck_mtx_lock(&gKeyboardLock);
++    const bool changed = gKeyboard.receiveConsumerMask(mask);
++    auto *sink = changed ? gConsumerSink : nullptr;
++    auto *context = sink ? gConsumerContext : nullptr;
++    mask = gKeyboard.consumerMask();
++    if (context) context->retain();
++    lck_mtx_unlock(&gKeyboardLock);
++    if (context) {
++        sink(context, mask);
++        context->release();
++    }
++}
++
++extern "C" void elish_pogo_keyboard_detached(void)
++{
++    const uint8_t released[elish_pogo::kBootReportBytes] = {};
++    elish_pogo_keyboard_boot(released, sizeof(released));
++    elish_pogo_keyboard_consumer(0);
++}
++
++extern "C" void elish_pogo_start(void)
++{
++    if (!(elish_peripheral_flags() & kElishPeripheralPogo) ||
++        __atomic_test_and_set(&gStarted, __ATOMIC_ACQ_REL)) return;
++    thread_t thread = nullptr;
++    if (kernel_thread_start(keyboardWorker, nullptr, &thread) == KERN_SUCCESS) {
++        thread_deallocate(thread);
++    } else {
++        __atomic_clear(&gStarted, __ATOMIC_RELEASE);
++        elish_power_log("[elish-pogo] worker start failed");
++    }
++}
++#endif
+diff --git a/package/ElishPogo.h b/package/ElishPogo.h
+new file mode 100644
+index 0000000..171f790
+--- /dev/null
++++ b/package/ElishPogo.h
+@@ -0,0 +1,48 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#pragma once
++
++#include <stddef.h>
++#include <stdint.h>
++
++namespace elish_pogo {
++
++constexpr size_t kBootReportBytes = 8;
++constexpr size_t kKeyboardReportBytes = 1 + kBootReportBytes;
++constexpr uint32_t kConsumerMask = 0x0e;
++
++struct PowerOps {
++    void *context;
++    void (*output)(void *, unsigned pin, bool high);
++    void (*irq)(void *, bool armed);
++    void (*pull)(void *, bool active);
++    void (*delayMs)(void *, unsigned);
++};
++
++void setPower(const PowerOps &ops, bool enabled);
++
++class Keyboard {
++    uint8_t report[kKeyboardReportBytes] = {1};
++    uint32_t consumer = 0;
++
++public:
++    bool receiveBootReport(const uint8_t *bytes, size_t length);
++    bool receiveConsumerMask(uint32_t mask);
++    unsigned detach();
++    const uint8_t *keys() const { return report; }
++    uint32_t consumerMask() const { return consumer; }
++};
++
++constexpr uint8_t mergedConsumerMask(uint32_t pmic, uint32_t pogo, bool home)
++{
++    return static_cast<uint8_t>(((pmic | pogo) & kConsumerMask) | unsigned(home));
++}
++}
++
++extern "C" void elish_pogo_start(void);
++extern "C" void native_keyboard_set_sink(void (*sink)(void *, const uint8_t *, size_t), void *context);
++extern "C" void native_pogo_consumer_set_sink(void (*sink)(void *, uint32_t), void *context);
++
++// Called by a USB input owner that claims the corresponding collection.
++extern "C" void elish_pogo_keyboard_boot(const uint8_t *bytes, size_t length);
++extern "C" void elish_pogo_keyboard_consumer(uint32_t mask);
++extern "C" void elish_pogo_keyboard_detached(void);
+diff --git a/package/ElishPowerI2c.cpp b/package/ElishPowerI2c.cpp
+index 2ad1a77..2b931b0 100644
+--- a/package/ElishPowerI2c.cpp
++++ b/package/ElishPowerI2c.cpp
+@@ -1,6 +1,7 @@
+ // SPDX-License-Identifier: BSD-2-Clause-Patent
+ #include "ElishPowerI2c.h"
+ #include "ElishPowerLog.h"
++#include "ElishPeripherals.h"
+ 
+ #include <IOKit/IODeviceMemory.h>
+ #include <IOKit/IOLib.h>
+@@ -28,7 +29,9 @@ constexpr unsigned kSouth = 0x500000;
+ constexpr unsigned kGccVote = 0x52008;
+ constexpr uint32_t kWrap0Votes = 0xfu << 6;
+ constexpr uint32_t kWrap1Votes = 0xfu << 18;
+-constexpr unsigned kMaxBytes = 4;
++constexpr unsigned kMaxTransferBytes = 4;
++constexpr unsigned kP9418Bus = 8;
++constexpr uint8_t kP9418Address = 0x3b;
+ constexpr unsigned kPollCount = 1000;
+ 
+ enum Register : unsigned {
+@@ -90,6 +93,7 @@ struct Bus {
+ 
+ Bus buses[] = {
+     {0,  0x980000, kNorth, 28, 0x17010, 0x1700c, kWrap0Votes | (1u << 10), nullptr, nullptr},
++    {8,  0xa80000, kSouth, 24, 0x18010, 0x1800c, kWrap1Votes | (1u << 22), nullptr, nullptr},
+     {11, 0xa8c000, kSouth, 60, 0x183a0, 0x1839c, kWrap1Votes | (1u << 25), nullptr, nullptr},
+     {13, 0xa94000, kSouth, 36, 0x18600, 0x185fc, kWrap1Votes | (1u << 27), nullptr, nullptr},
+ };
+@@ -181,8 +185,9 @@ bool initBus(Bus &bus, IOMemoryMap *gcc) {
+ }
+ 
+ Bus *readyBus(unsigned id, uint8_t address, const void *data, unsigned count) {
+-    if (!data || !count || count > kMaxBytes) return nullptr;
+-    if (address != (id == 11 ? 0x11 : 0x55)) return nullptr;
++    if (!data || !count || count > kMaxTransferBytes) return nullptr;
++    const uint8_t expected = id == 8 ? kP9418Address : id == 11 ? 0x11 : 0x55;
++    if (address != expected) return nullptr;
+     for (auto &bus : buses) {
+         if (bus.id == id && bus.lock) return &bus;
+     }
+@@ -230,14 +235,16 @@ void elish_power_i2c_init(void) {
+     unsigned backlight = 0, battery = 0;
+     PE_parse_boot_argn("elish-backlight", &backlight, sizeof(backlight));
+     PE_parse_boot_argn("elish-battery", &battery, sizeof(battery));
+-    if (!backlight && !battery) return;
++    const bool stylus = (elish_peripheral_flags() & kElishPeripheralStylus) != 0;
++    if (!backlight && !battery && !stylus) return;
+     IOMemoryMap *gcc = map(kGcc, 0x53000);
+     if (!gcc) {
+         elish_power_log("[c3-i2c] GCC map failed");
+         return;
+     }
+     for (auto &bus : buses) {
+-        if (!(bus.id == 11 ? backlight : battery)) continue;
++        const bool enabled = bus.id == 8 ? stylus : bus.id == 11 ? backlight : battery;
++        if (!enabled) continue;
+         if (!initBus(bus, gcc)) {
+             OSSafeReleaseNULL(bus.mapping);
+             elish_power_log("[c3-i2c] SE%u unavailable", bus.id);
+@@ -273,3 +280,53 @@ bool elish_power_i2c_write(unsigned id, uint8_t address, uint8_t reg, const uint
+     IOLockUnlock(bus->lock);
+     return ok;
+ }
++
++bool elish_p9418_ready(void) {
++    for (auto &candidate : buses) {
++        if (candidate.id == kP9418Bus) return candidate.lock != nullptr && candidate.mapping != nullptr;
++    }
++    return false;
++}
++
++bool elish_p9418_read(uint16_t reg, uint8_t *data, unsigned count) {
++    if (!data || !count || count > 12 || reg + count - 1 > 0xffffu) return false;
++    Bus *bus = readyBus(kP9418Bus, kP9418Address, data, 1);
++    if (!bus) return false;
++
++    IOLockLock(bus->lock);
++    bool ok = true;
++    while (ok && count) {
++        const unsigned chunk = count < kMaxTransferBytes ? count : kMaxTransferBytes;
++        const uint32_t address = static_cast<uint32_t>(kP9418Address) << 9;
++        uint32_t word = (static_cast<uint32_t>(reg >> 8) & 0xffu) |
++                        ((static_cast<uint32_t>(reg) & 0xffu) << 8);
++        ok = !(get(bus->mapping, kStatus) & kCommandActive) &&
++            command(*bus, kWrite, address | kHoldForRead, 2, &word) &&
++            command(*bus, kRead, address, chunk, &word);
++        if (ok) {
++            for (unsigned index = 0; index < chunk; ++index) {
++                data[index] = static_cast<uint8_t>(word >> (index * 8));
++            }
++        }
++        data += chunk;
++        count -= chunk;
++        reg = static_cast<uint16_t>(reg + chunk);
++    }
++    IOLockUnlock(bus->lock);
++    return ok;
++}
++
++bool elish_p9418_write(uint16_t reg, uint8_t value) {
++    if (reg != 0x0028 && reg != 0x0076 && reg != 0x0092 && reg != 0x0093) return false;
++    Bus *bus = readyBus(kP9418Bus, kP9418Address, &value, 1);
++    if (!bus) return false;
++    const uint32_t address = static_cast<uint32_t>(kP9418Address) << 9;
++    uint32_t word = (static_cast<uint32_t>(reg >> 8) & 0xffu) |
++                    ((static_cast<uint32_t>(reg) & 0xffu) << 8) |
++                    (static_cast<uint32_t>(value) << 16);
++    IOLockLock(bus->lock);
++    const bool ok = !(get(bus->mapping, kStatus) & kCommandActive) &&
++        command(*bus, kWrite, address, 3, &word);
++    IOLockUnlock(bus->lock);
++    return ok;
++}
+diff --git a/package/ElishPowerI2c.h b/package/ElishPowerI2c.h
+index b83a10b..ae40afd 100644
+--- a/package/ElishPowerI2c.h
++++ b/package/ElishPowerI2c.h
+@@ -6,3 +6,6 @@
+ extern "C" void elish_power_i2c_init(void);
+ bool elish_power_i2c_read(unsigned bus, uint8_t addr, uint8_t reg, uint8_t *data, unsigned count);
+ bool elish_power_i2c_write(unsigned bus, uint8_t addr, uint8_t reg, const uint8_t *data, unsigned count);
++bool elish_p9418_ready(void);
++bool elish_p9418_read(uint16_t reg, uint8_t *data, unsigned count);
++bool elish_p9418_write(uint16_t reg, uint8_t value);
+diff --git a/package/HidInputProbe.cpp b/package/HidInputProbe.cpp
+index 956d368..6a16257 100644
+--- a/package/HidInputProbe.cpp
++++ b/package/HidInputProbe.cpp
+@@ -23,6 +23,7 @@
+ #include <libkern/c++/OSSymbol.h>
+ #include <pexpert/pexpert.h>
+ #include <mach/kmod.h>
++#include "ElishPeripherals.h"
+ 
+ extern kmod_info_t g_kernel_kmod_info;
+ // The static initialiser of the publisher, globalised by build-sheng-hid-input.py so that a
+@@ -195,7 +196,8 @@ extern "C" int native_hid_input_probe(void) {
+   // with bit 2048 a fourth IOHIDDevice, the stylus digitizer (or with bit 8 a one-contact touch screen), as in combo23/24b, whose
+   // service backboardd never listed. It stamps its own event driver (NativeHidInput stampPen), not through native_hid_live_checkpoint.
+   unsigned pen = 0;
+-  if (PE_parse_boot_argn("t970-pen", &pen, sizeof pen) && (pen & 4) && (pen & 2048)) {
++  if (!(elish_peripheral_flags() & kElishPeripheralStylus) &&
++      PE_parse_boot_argn("t970-pen", &pen, sizeof pen) && (pen & 4) && (pen & 2048)) {
+     IOService *stylus = native_hid_pen_allocate();
+     bool penStarted = stylus && stylus->metaCast("IOHIDDevice") && stylus->init() && stylus->attach(resource) && stylus->start(resource);
+     if (!penStarted && stylus) {
+diff --git a/package/ShengPlatformPower.cpp b/package/ShengPlatformPower.cpp
+index ff3c0db..ea8b046 100644
+--- a/package/ShengPlatformPower.cpp
++++ b/package/ShengPlatformPower.cpp
+@@ -3,6 +3,7 @@
+ // unpublished objects, 2 publishes the original nub, 3 tests power refusal.
+ // No clocks, sleep, reset or secondary-CPU success is advertised.
+ #include "OriginalPMGRABI.h"
++#include "ElishPenCharger.h"
+ #include <IOKit/IOLib.h>
+ #include <IOKit/IOPlatformExpert.h>
+ #include <libkern/c++/OSSymbol.h>
+@@ -48,7 +49,10 @@ static int t970_halt_restart(unsigned type)
+       return 0;
+   }
+   t970_halt_restart_seen[0] = type;
+-  if (type != kPEPanicRestartCPU && t970_audio_quiesce) t970_audio_quiesce();
++  if (type != kPEPanicRestartCPU) {
++    elish_pen_charger_shutdown();
++    if (t970_audio_quiesce) t970_audio_quiesce();
++  }
+   register uint64_t x0 __asm__("x0") = function;
+   register uint64_t x1 __asm__("x1") = 0;
+   register uint64_t x2 __asm__("x2") = 0;
+diff --git a/scripts/build-elish-power-ux.py b/scripts/build-elish-power-ux.py
+index 53bafba..b8809a0 100644
+--- a/scripts/build-elish-power-ux.py
++++ b/scripts/build-elish-power-ux.py
+@@ -13,7 +13,8 @@ recipe = root / "build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/I
+ record = json.loads(recipe.read_text().strip().rstrip(","))
+ compile_command = runpy.run_path(str(root / "scripts/build-sheng-source-drivers.py"))["compile_command"]
+ objects = []
+-for name in ("ButtonProbe", "ElishPowerI2c", "ElishBacklight", "ElishBattery"):
++for name in ("ButtonProbe", "ElishPowerI2c", "ElishBacklight", "ElishBattery",
++             "ElishPeripherals", "ElishPenCharger", "ElishPogo"):
+     source = package / f"{name}.cpp"
+     obj = out / f"{name}.o"
+     extra = ["-mgeneral-regs-only", "-Wno-missing-designated-field-initializers"]
+diff --git a/scripts/build-elish-touch.py b/scripts/build-elish-touch.py
+index 98af094..9ea2df1 100644
+--- a/scripts/build-elish-touch.py
++++ b/scripts/build-elish-touch.py
+@@ -32,6 +32,7 @@ fw_c.write_text(
+ touch_dir = DEVICE / "drivers/NovatekNT36523"
+ recipes = [
+     (touch_dir / "NovatekNT36523.cpp", OBJ / "iokit/DEVELOPMENT/IOPlatformExpert.cpo.json", "NovatekNT36523.o"),
++    (touch_dir / "ElishStylus.cpp", OBJ / "iokit/DEVELOPMENT/IOPlatformExpert.cpo.json", "ElishStylus.o"),
+     (touch_dir / "ElishTouchBridge.cpp", OBJ / "iokit/DEVELOPMENT/IOPlatformExpert.cpo.json", "ElishTouchBridge.o"),
+     (touch_dir / "TouchState.cpp", OBJ / "iokit/DEVELOPMENT/IOPlatformExpert.cpo.json", "TouchState.o"),
+     (fw_c, OBJ / "osfmk/DEVELOPMENT/startup.o.json", "NvtElishFw.o"),
+diff --git a/scripts/build-elish-usb.py b/scripts/build-elish-usb.py
+index a097463..39bec9a 100644
+--- a/scripts/build-elish-usb.py
++++ b/scripts/build-elish-usb.py
+@@ -12,15 +12,19 @@ OUT = ROOT / "build/elish-usb"
+ OUT.mkdir(parents=True, exist_ok=True)
+ 
+ compile_command = runpy.run_path(str(ROOT / "scripts/build-sheng-source-drivers.py"))["compile_command"]
+-usb_dir = DEVICE / "drivers/UsbCdcAcm"
+ record = json.loads((OBJ / "iokit/DEVELOPMENT/IOPlatformExpert.cpo.json").read_text().strip().rstrip(","))
+-dest = OUT / "QcomDwc3.o"
+-cmd = compile_command(record, usb_dir / "QcomDwc3.cpp", dest, ["-I", str(usb_dir)], ["-Wno-missing-designated-field-initializers"])
+-subprocess.run(cmd, cwd=Path(record["directory"]), check=True)
++objects = []
++for directory, name in (("UsbCdcAcm", "QcomDwc3"), ("QcomDwc3Host", "QcomDwc3Host")):
++    source = DEVICE / "drivers" / directory / f"{name}.cpp"
++    dest = OUT / f"{name}.o"
++    cmd = compile_command(record, source, dest, ["-I", str(source.parent)],
++                          ["-Wno-missing-designated-field-initializers"])
++    subprocess.run(cmd, cwd=Path(record["directory"]), check=True)
++    objects.append(dest)
+ 
+ archive = OUT / "libUsbCdcAcm.a"
+ pending = OUT / "libUsbCdcAcm.pending.a"
+ pending.unlink(missing_ok=True)
+-subprocess.run(["xcrun", "ar", "rcs", str(pending), str(dest)], check=True)
++subprocess.run(["xcrun", "ar", "rcs", str(pending), *map(str, objects)], check=True)
+ pending.replace(archive)
+ print(f"UsbCdcAcm archived -> {archive} ({archive.stat().st_size} bytes)")
+diff --git a/scripts/verify-b2-persist.py b/scripts/verify-b2-persist.py
+index 72b0465..75efbe8 100644
+--- a/scripts/verify-b2-persist.py
++++ b/scripts/verify-b2-persist.py
+@@ -164,7 +164,7 @@ def audit_addon(device, directory, system_audio, jetsam_policy):
+     return report
+ 
+ 
+-def audit_adt(core, base, actual):
++def audit_adt(core, base, actual, peripheral_flags):
+     read_node = runpy.run_path(str(core / 'local-tools/adt-chosen.py'))['read_node']
+ 
+     def values(node):
+@@ -180,6 +180,9 @@ def audit_adt(core, base, actual):
+         props = {key: value for key, value, _ in chosen[0]}
+         require(('ephemeral-storage' in props) == ephemeral and len(props['random-seed']) == 256,
+                 'persistent Data ADT marker')
++        if not ephemeral:
++            require(props.get('elish-peripherals') == struct.pack('<I', peripheral_flags),
++                    'elish peripheral flags ADT u32')
+         fixups = props['text-fixups'].split(b'\0')
+         remaining = [fixup for fixup in fixups if not fixup.startswith(BT_AUDIO_FIXUP)]
+         require(all(fixup.startswith(b'dyld_shared_cache') for fixup in remaining if fixup) and
+@@ -190,7 +193,8 @@ def audit_adt(core, base, actual):
+             key == 'name' and value.rstrip(b'\0') == b'memory-map' for key, value, _ in node[0]))
+         require(any(key == 'PackedRAMDisk' and len(value) == 16 for key, value, _ in mapping[0]),
+                 'PackedRAMDisk loader entry')
+-        chosen[0][:] = [prop for prop in chosen[0] if prop[0] not in {'ephemeral-storage', 'random-seed'}]
++        chosen[0][:] = [prop for prop in chosen[0] if prop[0] not in
++                        {'ephemeral-storage', 'random-seed', 'elish-peripherals'}]
+         trees.append(values(tree))
+     require(trees[0] == trees[1], 'ADT must preserve the B2 platform and memory configuration')
+ 
+@@ -237,8 +241,11 @@ def pack_and_audit(args):
+     config_file.write_text(nodog_config)
+     run('mcopy', '-o', '-i', nodog_payload, config_file, config_path)
+     payloads = '::/EFI/UniXNU/Payloads/'
++    peripheral_flags = board['adt']['chosen']['u32']['elish-peripherals']
++    require(type(peripheral_flags) is int and 0 <= peripheral_flags <= 3,
++            'valid elish peripheral bitmap in board configuration')
+     audit_adt(core, (args.baseline / 'EFI/UniXNU/Payloads/kernel.macho.adt').read_bytes(),
+-              run('mtype', '-i', source, payloads + 'kernel.macho.adt'))
++              run('mtype', '-i', source, payloads + 'kernel.macho.adt'), peripheral_flags)
+     compare = {
+         'kernel.macho': kernel_hash,
+         'kernel.macho.adt': payload_report['adt_sha256'],

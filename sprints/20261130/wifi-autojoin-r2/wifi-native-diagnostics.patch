@@ -1,0 +1,164 @@
+diff --git a/package/data/com.apple.MobileWiFi.debug.plist b/package/data/com.apple.MobileWiFi.debug.plist
+new file mode 100644
+index 0000000..7babd67
+--- /dev/null
++++ b/package/data/com.apple.MobileWiFi.debug.plist
+@@ -0,0 +1,8 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
++<plist version="1.0">
++<dict>
++  <key>WiFiManagerLoggingEnabled</key>
++  <string>true</string>
++</dict>
++</plist>
+diff --git a/scripts/wifi-prefs-summary.c b/scripts/wifi-prefs-summary.c
+new file mode 100644
+index 0000000..ab3bf01
+--- /dev/null
++++ b/scripts/wifi-prefs-summary.c
+@@ -0,0 +1,144 @@
++#include <CoreFoundation/CoreFoundation.h>
++#include <errno.h>
++#include <fcntl.h>
++#include <stdbool.h>
++#include <stdio.h>
++#include <sys/stat.h>
++#include <unistd.h>
++
++enum { max_plist_size = 2 * 1024 * 1024 };
++enum flag_state { flag_missing, flag_false, flag_true, flag_invalid, flag_count };
++
++static CFDictionaryRef read_plist(int dir, const char *name)
++{
++    int fd = openat(dir, name, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
++    if (fd < 0) {
++        printf("[wifi-ajprefs] file=%s open_errno=%d\n", name, errno);
++        return NULL;
++    }
++
++    struct stat info;
++    if (fstat(fd, &info) != 0 || !S_ISREG(info.st_mode) ||
++        info.st_size <= 0 || info.st_size > max_plist_size) {
++        printf("[wifi-ajprefs] file=%s input=rejected\n", name);
++        close(fd);
++        return NULL;
++    }
++
++    const size_t length = (size_t)info.st_size;
++    CFMutableDataRef data = CFDataCreateMutable(NULL, (CFIndex)length);
++    if (!data) {
++        printf("[wifi-ajprefs] file=%s input=allocation_failed\n", name);
++        close(fd);
++        return NULL;
++    }
++    CFDataSetLength(data, (CFIndex)length);
++    UInt8 *bytes = CFDataGetMutableBytePtr(data);
++    size_t offset = 0;
++    while (offset < length) {
++        ssize_t count = read(fd, bytes + offset, length - offset);
++        if (count < 0 && errno == EINTR) continue;
++        if (count <= 0) break;
++        offset += (size_t)count;
++    }
++    close(fd);
++
++    if (offset != length) {
++        printf("[wifi-ajprefs] file=%s input=incomplete_read\n", name);
++        CFRelease(data);
++        return NULL;
++    }
++    CFPropertyListRef plist = CFPropertyListCreateWithData(NULL, data, kCFPropertyListImmutable, NULL, NULL);
++    CFRelease(data);
++
++    if (!plist || CFGetTypeID(plist) != CFDictionaryGetTypeID()) {
++        printf("[wifi-ajprefs] file=%s input=invalid_plist\n", name);
++        if (plist) CFRelease(plist);
++        return NULL;
++    }
++    return (CFDictionaryRef)plist;
++}
++
++static enum flag_state flag(CFDictionaryRef dictionary, CFStringRef key)
++{
++    CFTypeRef value = CFDictionaryGetValue(dictionary, key);
++    if (!value) return flag_missing;
++    if (value == kCFBooleanTrue) return flag_true;
++    if (value == kCFBooleanFalse) return flag_false;
++    return flag_invalid;
++}
++
++static const char *user_auto_join(CFDictionaryRef prefs)
++{
++    CFTypeRef value = CFDictionaryGetValue(prefs, CFSTR("UserAutoJoinState"));
++    if (!value) return "missing";
++    if (value == kCFBooleanTrue) return "true";
++    if (value == kCFBooleanFalse) return "false";
++
++    int number;
++    if (CFGetTypeID(value) == CFStringGetTypeID())
++        return CFStringGetIntValue((CFStringRef)value) != 0 ? "true" : "false";
++    if (CFGetTypeID(value) == CFNumberGetTypeID() &&
++        CFNumberGetValue((CFNumberRef)value, kCFNumberIntType, &number))
++        return number != 0 ? "true" : "false";
++    return "invalid";
++}
++
++static void print_counts(const char *key, const unsigned counts[flag_count])
++{
++    printf("[wifi-ajprefs] field=%s true=%u false=%u missing=%u invalid=%u\n",
++           key, counts[flag_true], counts[flag_false], counts[flag_missing], counts[flag_invalid]);
++}
++
++static bool print_networks(CFDictionaryRef prefs)
++{
++    const char *names[] = {"AutoJoin", "enabled", "DisableWiFiAutoJoinUntilFirstUserJoin"};
++    CFStringRef keys[] = {CFSTR("AutoJoin"), CFSTR("enabled"), CFSTR("DisableWiFiAutoJoinUntilFirstUserJoin")};
++    CFTypeRef list = CFDictionaryGetValue(prefs, CFSTR("List of known networks"));
++    if (!list || CFGetTypeID(list) != CFArrayGetTypeID()) {
++        printf("[wifi-ajprefs] disk_known_networks=%s\n", list ? "invalid" : "missing");
++        return false;
++    }
++
++    unsigned counts[sizeof keys / sizeof keys[0]][flag_count] = {{0}};
++    unsigned invalid_entries = 0;
++    const CFIndex length = CFArrayGetCount(list);
++    for (CFIndex index = 0; index < length; ++index) {
++        CFTypeRef entry = CFArrayGetValueAtIndex(list, index);
++        if (CFGetTypeID(entry) != CFDictionaryGetTypeID()) {
++            ++invalid_entries;
++            continue;
++        }
++        for (size_t key = 0; key < sizeof keys / sizeof keys[0]; ++key)
++            ++counts[key][flag((CFDictionaryRef)entry, keys[key])];
++    }
++    printf("[wifi-ajprefs] disk_known_networks=%ld invalid_entries=%u\n", (long)length, invalid_entries);
++    for (size_t key = 0; key < sizeof keys / sizeof keys[0]; ++key)
++        print_counts(names[key], counts[key]);
++    return invalid_entries == 0;
++}
++
++int main(int argc, char **argv)
++{
++    if (argc != 2) {
++        fputs("usage: wifi-prefs-summary <SystemConfiguration-directory>\n", stderr);
++        return 2;
++    }
++    int dir = open(argv[1], O_RDONLY | O_DIRECTORY | O_CLOEXEC);
++    if (dir < 0) {
++        printf("[wifi-ajprefs] directory_open_errno=%d\n", errno);
++        return 1;
++    }
++    CFDictionaryRef config = read_plist(dir, "com.apple.wifi.plist");
++    const bool have_config = config != NULL;
++    if (config) {
++        printf("[wifi-ajprefs] user_auto_join=%s\n", user_auto_join(config));
++        CFRelease(config);
++    }
++    CFDictionaryRef networks = read_plist(dir, "com.apple.wifi-networks.plist");
++    close(dir);
++    if (!networks) return 1;
++    bool valid = print_networks(networks);
++    CFRelease(networks);
++    return have_config && valid && fflush(stdout) != EOF ? 0 : 1;
++}

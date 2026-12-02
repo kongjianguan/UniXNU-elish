@@ -1,0 +1,23 @@
+PASS (0 BLOCKs)
+
+## Offline findings
+
+- **Image and boot configuration.** I followed the FAT32 cluster chains in both images and independently hashed all six files. The only file-content changes were `EFI/UniXNU/Payloads/kernel.macho` and `EFI/UniXNU/unixnu.toml`. The boot-sector backups and FAT mirrors matched, and the file and directory chains accounted for all 79,851 allocated clusters without overlap. The free-cluster count matched FSInfo. The embedded ADT, GPU/audio/Wi-Fi/launchd addon, trustcache, and scratch image matched Run 20. The DarwinBoot transport was byte-identical with SHA-256 `c76e9f0bd0377f077e07899a748d480fa06af16c2d23dd6e9290dff1b9802a58`.
+- **Boot arguments.** Both TOML comparisons showed only `elish-haptics=1` changing to `elish-haptics=2`. The embedded XNU argument string is **981 ASCII bytes** and contains 57 unique, permitted argument names. It retains `t970-audio-mic=1`, `data-persist=2`, and `elish-gui-probe-seconds=300`. The unchanged ADT contains `/chosen/elish-peripherals=3`, and the boot argument string omits that property.
+- **PM8150B haptics.** The source and linked instructions agree on the active-mode gate, the shared `gActuationLock` with shutdown, and read-only PMIC transactions in default mode. Active playback programs VMAX code 10 (`1160 mV`, OVD clear), zeroes the brake pattern, sets `BRAKE_EN`, and caps polling at 25 ms. The waveform has at most three nonzero samples at 6.665 ms each, for **19.995 ms nominal active time**. The linked default request programs two samples, for 13.330 ms nominal active time. After enable and a 1 ms settle, the code captures `prePlayStatus1` and rejects `SC_DET`, unexpected `BUSY`, or a shutdown request before `PLAY`. Polling checks shutdown and `SC_DET` and exits early when `BUSY` clears. Every path after programming begins runs `PLAY=0`, a 2 ms delay, `EN_CTL1=0`, and stop readback. A final short-circuit indication prevents restoration, records an unsuccessful tick, and triggers the VMAX-zero write and readback. Restoration of VMAX, SEL, rate, BRAKE, and EN_CTL2 requires a verified stop with no observed short circuit.
+- **P9418 stylus.** The linked SE8 diagnostic holds the bus lock and performs four GENI reads at `0x68`, `0x40`, `0x610`, and `0x804`, with zero register writes or I2C commands. Startup holds boost GPIO 22 and reverse GPIO 47 low, samples IRQ 113, hall 136/138, and WPC 145, and includes both requested log records. The P9418 boot probe remains gated on `wpcHigh`.
+- **Relink and release evidence.** I checked all 1,006 filelist objects and 22 shared inputs against the supplied hashes and compared all seven archive pairs. `libElishAudio.a`, `libNovatekNT36523.a`, `libShengUfs.a`, `libUsbCdcAcm.a`, and `libShengPlatformPower.a` matched byte for byte. Only the three authorized archive members changed, and each matched its loose object. The Run 20 replay matched 50 of 51 shipped sections, with the section difference confined to `PrelinkKCID` metadata. The candidate is ARM64 `EXECUTE` with `NOUNDEFS`, zero undefined symbols, zero DIT instructions, and the required exports. I regenerated the five changed function disassemblies from both kernels. Their opcode sequences and control flow match, with differences confined to relocated address operands. The release recipe diff, build and pack receipt hashes, 624 recorded Stage 1 passes, protected before/after snapshots, and mount records agreed with the checks above. The full Stage 1 invocation and host test suite were reviewed as recorded evidence.
+
+## Independently computed SHA-256
+
+| Artifact | SHA-256 |
+|---|---|
+| Run 23 candidate image | `449704fd8116dfdc7855cb094dc454dd6708c2410e324356e67c987172a27fc6` |
+| Run 20 baseline image | `830582d37e3a8018e6f1f355b575b62d37860d5db10c299a07701a98bb8196ec` |
+| Embedded Run 23 kernel Mach-O | `9a3033f2e616081c402782683a687d9ac0d3fd6f9273a049e6353a8d6260eb4f` |
+| `haptics-stylus-active-v2.patch` | `41ca9c98f270f7e1b0bfc414b9d366211f80d6a94cb155a44b414c911040607d` |
+| `release-recipe.toml` | `0788e88ea70bc6e6151cdc20369067896ec937c811101c5caf5783d6f15ed2b9` |
+
+## Hardware-only observations
+
+This audit collected no hardware observations. Actual actuator voltage, pulse duration, autonomous stop behavior, PMIC status and teardown readback, GPIO levels, SE8 register values, and Run 23 boot behavior require device observation. The supplied host tests simulate register behavior and establish software branch coverage only.
