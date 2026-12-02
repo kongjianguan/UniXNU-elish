@@ -12,7 +12,8 @@
   - 预检技能：[SKILL.md](.agents/skills/elish-release-preflight/SKILL.md)
   - 本地 31 GB 供体与历史 HIL 缓存已迁入 `.local/elish-display`（已在 `.gitignore` 中排除；原 `/Users/he/workspace/agentspace/.scratch/elish-display` 保留软链兼容旧脚本）。
 - **独立 iPadOS `21H461` 上游逆向 Code Wiki**：`/Users/he/workspace/git_repo/iPadOS-21H461-wiki`
-  - 已完成全部 14 篇核心文档（11 篇子系统逆向百科 + `docs/architecture.md` + 离线逆向手册 + 系统复盘）及 3,354 条 `dsc-21H461` 镜像、779 条 `J120` Jetsam 机器生成目录，全部通过 `verify_project_docs.py`、`lint_prose.py` 与 `git diff --check`。
+  - 已完成全部两波构建（共 27 篇文档 / 5,989 行 / 727 KB，涵盖 **17 个核心子系统** + 升级版 `docs/architecture.md` + 离线逆向手册 + 系统复盘），以及 4 份确定性机器生成目录（3,354 条 `dsc-21H461` 镜像、779 条 `J120` Jetsam、**31 个独立守护进程二进制 + 523 份 LaunchDaemons plist** 提取的 `daemons-entitlements.md`、供体哈希溯源）。
+  - 全部通过 `verify_project_docs.py`、`lint_prose.py` 与 `git diff --check`，且已用真实 `securityd`、`keybagd`、`chronod`、`pkd`、`lsd`、`thermalmonitord`、`timed`、`BlueTool`、`lockdownd`、`locationd`、`mediaserverd`、`dietapplecamerad`、`amfid` 二进制完成服务端回填。
 - **WSL 编译与受保护基线（`ssh -T Laptop-Misaka` -> `wsl -d Ubuntu`）**：
   - 受保护只读树（严禁修改）：
     - `/home/misaka/workspace/unixnu-elish-build/wt-b2-persist`（`HEAD = c581af28b1be8bb5b2e68ddf3bfb6106c57c1058`，干净）
