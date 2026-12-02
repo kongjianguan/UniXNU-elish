@@ -39,3 +39,9 @@ Before booting any candidate image on `551038f4`, both gates must pass (see `.ag
 
 - Tracked in Git: `AGENTS.md`, `README.md`, `docs/`, `notes/`, `specs/`, `.agents/`, `sprints/` (pure-text patches, reports, verdicts, ABI specs only).
 - Gitignored local cache: `.local/` (holds large binary artifacts, donor `dyld_shared_cache_arm64`, HIL logs, and historical staging archives).
+
+## 6. Upstream Research and iPadOS Code Wiki
+
+- **Proactively search GitHub and the web**: Before debugging unfamiliar subsystems or writing drivers from scratch, actively check GitHub for existing UniXNU (`elish`, `SM8250`, `pipa`, `sheng`, `gts7xlwifi`, `AdrenoMetal`, `QcaBluetooth`, `ath12k`) commits, PRs, forks, and upstream fixes. Maintain periodic upstream watch notes under `notes/upstream-github-watch.md`.
+- **Cross-reference the iPadOS Code Wiki**: Consult `/Users/he/workspace/git_repo/iPadOS-21H461-wiki` as the single source of truth for `21H461` userspace/framework/IOKit contracts instead of re-disassembling from scratch.
+
