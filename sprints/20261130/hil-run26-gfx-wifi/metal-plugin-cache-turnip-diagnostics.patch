@@ -1,0 +1,139 @@
+--- a/drivers/AdrenoMetal/NativeAdrenoMetalPlugin.mm
++++ b/drivers/AdrenoMetal/NativeAdrenoMetalPlugin.mm
+@@ -8,6 +8,7 @@
+ // gets its own native device too (its own driver connection, GPU address space and shader cache), as every process does with Apple's
+ // own GPU plugin.
+ #import <Foundation/Foundation.h>
++#include <memory>
+ #include <string>
+ #include <sys/stat.h>
+ #include <dirent.h>
+@@ -209,6 +210,43 @@
+ }
+ static unsigned gClientPort;
+ static const char *gTuDebugSource = "none";
++static std::unique_ptr<Gpu> gElishDiagnosticGpu;
++
++extern "C" const char *native_bridge_elish_diagnostic_process(void) {
++    static const char *name = []() -> const char * {
++        const char *process = getprogname();
++        NSString *bundle = NSBundle.mainBundle.bundleIdentifier;
++        if (!strcmp(process, "WidgetRenderer_Default") ||
++            [bundle isEqualToString:@"com.apple.chrono.WidgetRenderer-Default"]) return "Widget";
++        if (!strcmp(process, "chronod") || [bundle isEqualToString:@"com.apple.chronoservices"]) return "chronod";
++        if (!strcmp(process, "com.apple.WebKit.GPU") ||
++            [bundle isEqualToString:@"com.apple.WebKit.GPU"]) return "WebKit.GPU";
++        return nullptr;
++    }();
++    return name;
++}
++
++extern "C" void native_bridge_elish_diagnostic(const char *text) {
++    if (!gElishDiagnosticGpu) return;
++    pthread_mutex_lock(&gStreamLock);
++    gElishDiagnosticGpu->mark(0x7ffd);
++    for (unsigned i = 0; i < 63 && text[i]; ++i)
++        gElishDiagnosticGpu->mark(0x7200 | static_cast<uint8_t>(text[i]));
++    gElishDiagnosticGpu->mark(0x7ffc);
++    pthread_mutex_unlock(&gStreamLock);
++}
++
++static void reportElishDevice(const char *cache, bool opened) {
++    const char *name = native_bridge_elish_diagnostic_process();
++    if (!name) return;
++    char text[64];
++    snprintf(text, sizeof text, "r26 cache=%s device=%s", cache, opened ? "open" : "nil");
++    native_bridge_elish_diagnostic(text);
++    const char *debug = getenv("TU_DEBUG");
++    snprintf(text, sizeof text, "r26 tu=%.32s via=%s", debug ? debug : "", gTuDebugSource);
++    native_bridge_elish_diagnostic(text);
++}
++
+ // One bounded line per process: the effective settings, before a device's first open, and what the open produced. The A/B images
+ // changed tu-debug= but none of their logs could say whether the target processes read it; this file answers that directly.
+ static void writeEffectiveState(const char *cache, bool opened, const char *failure) {
+@@ -255,7 +293,11 @@
+ }
+ static id clientDevice(unsigned port) {
+     char turnip[1024];
+-    if (!turnip::libraryPath(turnip, sizeof turnip) || access(turnip, R_OK) != 0) {clientFailure(port, "no-turnip", ""); return nil;}
++    if (!turnip::libraryPath(turnip, sizeof turnip) || access(turnip, R_OK) != 0) {
++        reportElishDevice("no-turnip", false);
++        clientFailure(port, "no-turnip", "");
++        return nil;
++    }
+     uint64_t registryID = 0;
+     if (void *iokit = dlopen("/System/Library/Frameworks/IOKit.framework/IOKit", RTLD_NOW | RTLD_LOCAL)) {
+         if (auto retain = (int (*)(unsigned))dlsym(iokit, "IOObjectRetain")) retain(port);
+@@ -286,8 +328,10 @@
+     }
+ #endif
+     id device = nil;
+-    const char *lastError = "";
+-    bool genericCacheAvailable = false;
++    std::string lastError;
++    unsigned usable = 0;
++    const char *cacheMode = "retry";
++    const char *const cacheModes[] = {"user", "temp", "shared", "chrono"};
+     char selected[512] = {};
+     for (unsigned i : {3u, 2u, 0u, 1u}) {
+         if (device) break;
+@@ -301,31 +345,34 @@
+         if (i < 2) strlcat(candidates[i], "m2v", sizeof candidates[i]);
+         if (i != 3) mkdir(candidates[i], 0700);
+         if (access(candidates[i], W_OK) != 0) continue;
+-        // A failed WidgetRenderer private-cache open leaves the baseline retry eligible.
+-        if (i != 3) genericCacheAvailable = true;
++        ++usable;
+         @try {
+             device = native_bridge_metal_open(turnip, candidates[i], registryID, nullptr);
+         } @catch (NSException *exception) {
+             device = nil;
+             lastError = "exception";
+         }
+-        if (device) strlcpy(selected, candidates[i], sizeof selected);
+-        if (!device && !lastError[0]) lastError = nmb_last_error();
++        if (device) {
++            strlcpy(selected, candidates[i], sizeof selected);
++            cacheMode = cacheModes[i];
++        }
++        if (!device && lastError.empty()) lastError = nmb_last_error();
+     }
+-    if (!device && !genericCacheAvailable) {
++    if (!device) {
+         setenv("METAL2VULKAN_SHADER_CACHE_OPTIONAL", "1", 1);
+         const char *path = candidates[0][0] ? candidates[0] : candidates[1][0] ? candidates[1] : "/var/mobile/tmp/m2v";
+         strlcpy(selected, path, sizeof selected);
+         @try {
+             device = native_bridge_metal_open(turnip, path, registryID, nullptr);
++            if (!device) lastError = nmb_last_error();
+         } @catch (NSException *exception) {
+             device = nil;
+             lastError = "exception";
+         }
+-        if (!device && !lastError[0]) lastError = nmb_last_error();
+     }
+-    writeEffectiveState(selected, device != nil, device ? nullptr : lastError);
+-    if (!device) clientFailure(port, genericCacheAvailable ? "no-device" : "no-cachedir", lastError);
++    reportElishDevice(cacheMode, device != nil);
++    writeEffectiveState(selected, device != nil, device ? nullptr : lastError.c_str());
++    if (!device) clientFailure(port, usable ? "no-device" : "no-cachedir", lastError.c_str());
+     // The client's first problem, once, on the same text line, sent from the thread that hit it: WidgetRenderer crashed on a nil render
+     // encoder with no reason anywhere readable (its own log lines need the plugin's format strings, which the device does not keep), and a
+     // once-a-second reader never ran before the crash (i568).
+@@ -379,8 +426,14 @@
+     @synchronized([NativeAdrenoMetalDeviceBase class]) {
+         if (tried) return device;
+         tried = true;
++        if (native_bridge_elish_diagnostic_process()) gElishDiagnosticGpu.reset(makeGpu(port));
+         exceptiondiag::start(); // the throw site of an uncaught exception, for the kernel's THROW row (ExceptionDiag.h)
+-        gTuDebugSource = "none";
++        gTuDebugSource = getenv("TU_DEBUG") ? "env" : "none";
++        const std::string turnipDebug = acceleratorString(port, CFSTR("NativeTurnipDebug"));
++        if (!turnipDebug.empty()) {
++            setenv("TU_DEBUG", turnipDebug.c_str(), 1);
++            gTuDebugSource = "registry";
++        }
+         // /private/var/ngpu/tu_debug, when present, holds TU_DEBUG for every Metal process (the boot argument tu-debug= comes after it).
+         if (FILE *flags = fopen("/private/var/ngpu/tu_debug", "r")) {
+             char line[128] = {};

@@ -1,0 +1,49 @@
+--- a/scripts/verify-release-invariants.py
++++ b/scripts/verify-release-invariants.py
+@@ -565,6 +565,21 @@
+                         job.get('EnablePressuredExit') is False and entry.get('EnablePressuredExit') is False,
+                         {'job': job.get('POSIXSpawnType'), 'job_pressure_exit': job.get('EnablePressuredExit'),
+                          'j120_pressure_exit': entry.get('EnablePressuredExit')})
++        for label, rule in policy.get('launchd_programs', {}).items():
++            with audit.inspect(5, f'launchd.program.{label}', (plistlib.InvalidFileException,)):
++                job = jobs.get(f'/System/Library/LaunchDaemons/{label}.plist', {})
++                argv = job.get('ProgramArguments', [])
++                matches = sum(item.get('Label') == label for item in jobs.values())
++                audit.check(5, f'launchd.program.{label}',
++                            matches == 1 and job.get('Label') == label and argv == rule['arguments'],
++                            {'expected': rule['arguments'], 'packed': argv, 'matching_jobs': matches})
++                if 'addon_executable' in rule:
++                    executable = rule['addon_executable']
++                    plist = plistlib.loads(files[f'daemons/{label}.plist'])
++                    audit.check(5, f'launchd.overlay_program.{label}',
++                                plist.get('Label') == label and plist.get('ProgramArguments') == argv and
++                                argv[:1] == [MOUNT_ROOT + executable] and executable in snapshot['cdhashes'],
++                                {'program': plist.get('ProgramArguments'), 'addon_executable': executable})
+         providers = sorted(name for name, job in jobs.items() if 'com.apple.BlueTool' in job.get('MachServices', {}))
+         audit.check(5, 'launchd.bluetool_provider',
+                     providers == ['/System/Library/LaunchDaemons/org.unixnu.bluetooth.bluetool.plist'], providers)
+@@ -602,7 +617,7 @@
+ 
+ 
+ def markdown(report):
+-    lines = ['# Elish release preflight', '', f'**{report["verdict"]}**', '',
++    lines = ['# Elish release preflight', '', f'**{report["summary"]}**', '',
+              f'- Recipe SHA-256 `{report["recipe_sha256"]}`',
+              f'- Target `{report["target"]["image"]}` SHA-256 `{report["target"]["image_sha256"]}`']
+     if report['baseline']:
+@@ -680,12 +695,13 @@
+             audit.check(6, 'baseline.semantic_diff', sections <= baseline.keys() & target.keys(),
+                         {'changes': len(changes), 'sections': sorted(sections)})
+     blocked = sum(item['verdict'] == 'BLOCK' for checks in audit.results.values() for item in checks)
+-    report = {'verdict': 'BLOCK' if blocked else 'PASS', 'blocks': blocked, 'suites': audit.results,
++    verdict = 'BLOCK' if blocked else 'PASS'
++    report = {'verdict': verdict, 'blocks': blocked, 'summary': f'{verdict} ({blocked} blocks)', 'suites': audit.results,
+               'recipe_sha256': file_sha(ROOT / 'release-recipe.toml'),
+               'target': target, 'baseline': baseline, 'changes': changes}
+     (args.output / 'report.json').write_text(dumps(report) + '\n')
+     (args.output / 'report.md').write_text(markdown(report))
+-    print(f'{report["verdict"]} ({blocked} blocks) {args.output / "report.md"}')
++    print(f'{report["summary"]} {args.output / "report.md"}')
+     return int(bool(blocked))
+ 
+ 

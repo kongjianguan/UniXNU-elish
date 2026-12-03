@@ -1,0 +1,363 @@
+--- a/overlay/xnu/bsd/kern/kern_exec.c
++++ b/overlay/xnu/bsd/kern/kern_exec.c
+@@ -134,12 +134,15 @@
+ #include <mach/mach_vm.h>
+ #include <mach/vm_param.h>
+ #include <mach_debug/mach_debug_types.h>
++#include <miscfs/bindfs/bindfs.h>
+ 
+ #include <kern/sched_prim.h> /* thread_wakeup() */
+ #include <kern/affinity.h>
+ #include <kern/assert.h>
++#include <kern/clock.h>
+ #include <kern/task.h>
+ #include <kern/thread.h>
++#include <kern/thread_call.h>
+ #include <kern/coalition.h>
+ #include <kern/policy_internal.h>
+ #include <kern/kalloc.h>
+@@ -7213,8 +7216,100 @@
+ volatile int native_gpu_addon3_status = -1;
+ static volatile int elish_services_stage;
+ static volatile int elish_services_error = ENOENT;
++extern bool elish_wifi_autojoin_trace_enabled(void);
++extern void elish_ramoops_enqueue(const char *);
++void elish_wifi_service_mount_status(int *stage, int *error);
++void elish_wifi_fileop_trace_start(void);
+ bool elish_bluetooth_launch_ready(void);
++
++void
++elish_wifi_service_mount_status(int *stage, int *error)
++{
++	*stage = elish_services_stage;
++	*error = elish_services_error;
++}
++
++static int
++elish_wifi_fileop_trace(kauth_cred_t cred __unused, void *context __unused,
++    kauth_action_t action, uintptr_t arg0 __unused, uintptr_t arg1,
++    uintptr_t arg2, uintptr_t arg3 __unused)
++{
++	const char *operation;
++	switch (action) {
++	case KAUTH_FILEOP_EXEC: operation = "exec"; break;
++	case KAUTH_FILEOP_OPEN: operation = "open"; break;
++	case KAUTH_FILEOP_RENAME: operation = "rename"; break;
++	case KAUTH_FILEOP_CLOSE:
++		if (!(arg2 & KAUTH_FILEOP_CLOSE_MODIFIED)) {
++			return KAUTH_RESULT_DEFER;
++		}
++		operation = "close-modified";
++		break;
++	default: return KAUTH_RESULT_DEFER;
++	}
++	const char *path = (const char *)arg1;
++	if (path == NULL) {
++		return KAUTH_RESULT_DEFER;
++	}
++	const char *leaf = strrchr(path, '/');
++	leaf = leaf ? leaf + 1 : path;
++	bool service = strcmp(leaf, "wifi-prefs-summary") == 0 ||
++	    strcmp(leaf, "org.unixnu.elish.wifi-prefs-summary.plist") == 0;
++	bool daemon = strcmp(leaf, "wifid") == 0;
++	bool preference = strcmp(leaf, "com.apple.MobileWiFi.debug.plist") == 0 ||
++	    strcmp(leaf, "com.apple.wifi.plist") == 0 ||
++	    strcmp(leaf, "com.apple.wifi-networks.plist") == 0 ||
++	    strcmp(leaf, "com.apple.wifi.known-networks.plist") == 0 ||
++	    strcmp(leaf, "com.apple.wifi.known-networks") == 0 ||
++	    strcmp(leaf, "com.apple.wifi.manager.plist") == 0;
++	if (action == KAUTH_FILEOP_EXEC ? !(service || daemon) : !(service || preference)) {
++		return KAUTH_RESULT_DEFER;
++	}
++
++	char process[33] = {0};
++	proc_selfname(process, sizeof(process));
++	if (preference && strcmp(process, "wifid") != 0 &&
++	    strcmp(process, "cfprefsd") != 0 &&
++	    strcmp(process, "wifi-prefs-summary") != 0) {
++		return KAUTH_RESULT_DEFER;
++	}
++	static unsigned records;
++	unsigned count = __atomic_load_n(&records, __ATOMIC_RELAXED);
++	if (count >= 128 || !__atomic_compare_exchange_n(&records, &count, count + 1, true,
++	    __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
++		return KAUTH_RESULT_DEFER;
++	}
++	uint64_t now;
++	absolutetime_to_nanoseconds(mach_continuous_time(), &now);
++	char line[144];
++	snprintf(line, sizeof(line), "[wifi-ajtrace] file ms=%llu pid=%d proc=%.22s %s %.52s",
++	    (unsigned long long)(now / 1000000), proc_selfpid(), process, operation, leaf);
++	elish_ramoops_enqueue(line);
++	return KAUTH_RESULT_DEFER;
++}
+ 
++static void
++elish_wifi_fileop_trace_stop(thread_call_param_t listener, thread_call_param_t unused __unused)
++{
++	kauth_unlisten_scope((kauth_listener_t)listener);
++}
++
++void
++elish_wifi_fileop_trace_start(void)
++{
++	if (!elish_wifi_autojoin_trace_enabled()) {
++		return;
++	}
++	kauth_listener_t listener = kauth_listen_scope(KAUTH_SCOPE_FILEOP, elish_wifi_fileop_trace, NULL);
++	if (listener == NULL) {
++		elish_ramoops_enqueue("[wifi-ajtrace] file listener unavailable");
++		return;
++	}
++	uint64_t deadline;
++	clock_interval_to_deadline(300, NSEC_PER_SEC, &deadline);
++	thread_call_func_delayed(elish_wifi_fileop_trace_stop, listener, deadline);
++}
++
+ bool
+ elish_bluetooth_launch_ready(void)
+ {
+@@ -7274,7 +7369,7 @@
+ /* The GPU addon of the boot payload (scripts/make-gpu-addon.py, handed over by the loader as /chosen/memory-map/GpuAddon): every file
+  * whose content or mode differs from the mounted Data volume is written there before the addon mounts, so the plugin no longer has to
+  * be part of the Data seed and the seed's persistent store survives a plugin rebuild. Missing directories below /private/var/ngpu are
+- * created. A malformed addon or a failure preparing a launchd service file aborts boot.
++ * created. A malformed addon or a failure preparing the Metal bundle or a launchd service file aborts boot.
+  * Counters for the boot log: files in the addon (-1 none), files written, files already equal, failures and the last error. */
+ extern int native_ram_block_gpu_addon(const uint8_t **, uint64_t *) __attribute__((weak_import));
+ #include <libkern/zlib.h>
+@@ -7427,11 +7522,45 @@
+ 		if (error && error != EEXIST) {
+ 			return error;
+ 		}
++	}
++	return 0;
++}
++
++static const char *const native_gpu_metal_files[] = {
++	"addons/NativeAdrenoMetal.bundle/NativeAdrenoMetal",
++	"addons/NativeAdrenoMetal.bundle/_CodeSignature/CodeResources",
++};
++
++static int
++native_gpu_metal_file_index(const char *name)
++{
++	for (unsigned i = 0; i < sizeof(native_gpu_metal_files) / sizeof(native_gpu_metal_files[0]); i++) {
++		if (strcasecmp(name, native_gpu_metal_files[i]) == 0) {
++			return (int)i;
++		}
++	}
++	return -1;
++}
++
++static int
++native_gpu_addon_readback(const char *path, const uint8_t *data, uint64_t size, uint32_t mode,
++    vfs_context_t ctx, vnode_t *verified)
++{
++	vnode_t vp = NULLVP;
++	int error = vnode_lookup(path, VNODE_LOOKUP_NOFOLLOW, &vp, ctx);
++	if (error) {
++		return error;
+ 	}
++	if (!vnode_isreg(vp) || !native_gpu_addon_equal(vp, data, size, mode, ctx)) {
++		vnode_put(vp);
++		return EIO;
++	}
++	*verified = vp;
+ 	return 0;
+ }
++
+ static void
+-native_gpu_addon_install(proc_t p, user_addr_t scratch)
++native_gpu_addon_install(proc_t p, user_addr_t scratch, vnode_t *verified_metal)
+ {
+ 	static const char *const required[] = {
+ 		"daemons/org.unixnu.elish.rtc-sync.plist",
+@@ -7442,6 +7571,7 @@
+ 		"wifi-bin/wifi-prefs-summary",
+ 	};
+ 	bool present[sizeof(required) / sizeof(required[0])] = {false};
++	bool metal_present[sizeof(native_gpu_metal_files) / sizeof(native_gpu_metal_files[0])] = {false};
+ 	const uint8_t *addon = NULL;
+ 	uint64_t bytes = 0;
+ 	if (!native_ram_block_gpu_addon || !native_ram_block_gpu_addon(&addon, &bytes)) {
+@@ -7481,6 +7611,13 @@
+ 				panic("elish: invalid launchd addon path in entry %u", i);
+ 			}
+ 		}
++		int metal_index = native_gpu_metal_file_index(name);
++		if (metal_index >= 0) {
++			if (!size || metal_present[metal_index]) {
++				panic("elish: invalid or duplicate Metal addon file %s", name);
++			}
++			metal_present[metal_index] = true;
++		}
+ 		for (size_t j = 0; j < sizeof(present) / sizeof(present[0]); j++) {
+ 			if (strcasecmp(name, required[j]) == 0) {
+ 				if (present[j]) {
+@@ -7500,6 +7637,11 @@
+ 			panic("elish: missing required launchd addon file %s", required[j]);
+ 		}
+ 	}
++	for (size_t j = 0; j < sizeof(metal_present) / sizeof(metal_present[0]); j++) {
++		if (!metal_present[j]) {
++			panic("elish: missing required Metal addon file %s", native_gpu_metal_files[j]);
++		}
++	}
+ 	native_gpu_addon_files = (int)count;
+ 	vfs_context_t ctx = vfs_context_current();
+ 	char path[192];
+@@ -7523,12 +7665,24 @@
+ 				error = native_gpu_addon_write(path, data, size, mode, ctx);
+ 			}
+ 		}
++		int metal_index = native_gpu_metal_file_index(name);
++		if (error <= 0 && metal_index >= 0) {
++			int read_error = native_gpu_addon_readback(path, data, size, mode, ctx,
++			    &verified_metal[metal_index]);
++			if (read_error) {
++				panic("elish: Metal addon readback failed for %s (status %d)", name, read_error);
++			}
++		}
+ 		if (data) {
+ 			kfree_data(data, size ? size : 1);
+ 		}
+ 		if (error < 0) {
+ 			native_gpu_addon_same++;
+ 		} else if (error) {
++			if (strncasecmp(name, "addons/NativeAdrenoMetal.bundle/",
++			    sizeof("addons/NativeAdrenoMetal.bundle/") - 1) == 0) {
++				panic("elish: Metal addon write failed for %s (status %d)", name, error);
++			}
+ 			if (strncasecmp(name, "daemons/", sizeof("daemons/") - 1) == 0 ||
+ 			    strncasecmp(name, "xpc/", sizeof("xpc/") - 1) == 0 ||
+ 			    strcasecmp(name, "bin/elish-rtc-sync") == 0 ||
+@@ -7543,6 +7697,69 @@
+ 		at += (packed + 7) & ~7ULL;
+ 	}
+ }
++
++extern int unlink1(vfs_context_t, vnode_t, user_addr_t, enum uio_seg, int);
++
++static int
++native_gpu_addon_remove_fdr_alias(vnode_t data_root)
++{
++	static const char *const components[] = {"ngpu", "daemons"};
++	static const char basename[] = "com.apple.iomfb_fdr_loader.plist";
++	vfs_context_t ctx = vfs_context_current();
++	mount_t data_mount = vnode_mount(data_root);
++	vnode_t directory = NULLVP;
++	int error = 0;
++	for (size_t i = 0; i < sizeof(components) / sizeof(components[0]); ++i) {
++		vnode_t child = NULLVP;
++		error = vnode_lookupat(components[i], VNODE_LOOKUP_NOFOLLOW | VNODE_LOOKUP_NOCROSSMOUNT,
++		    &child, ctx, directory ? directory : data_root);
++		if (error) {
++			break;
++		}
++		if (directory) {
++			vnode_put(directory);
++		}
++		directory = child;
++		if (vnode_vtype(directory) != VDIR) {
++			error = ENOTDIR;
++			break;
++		}
++		if (vnode_mount(directory) != data_mount || vnode_mountedhere(directory)) {
++			error = EXDEV;
++			break;
++		}
++	}
++	if (!error) {
++		/* Unlink resolves the basename in the held directory and removes a final symlink itself. */
++		error = unlink1(ctx, directory, CAST_USER_ADDR_T(basename), UIO_SYSSPACE, VNODE_REMOVE_NOFOLLOW_ANY);
++	}
++	if (directory) {
++		vnode_put(directory);
++	}
++	return error == ENOENT ? 0 : error;
++}
++
++static void
++native_gpu_addon_check_metal_mount(const char *mount_path, vnode_t *verified_metal)
++{
++	vfs_context_t ctx = vfs_context_current();
++	for (size_t i = 0; i < sizeof(native_gpu_metal_files) / sizeof(native_gpu_metal_files[0]); i++) {
++		char path[192];
++		snprintf(path, sizeof(path), "%s/%s", mount_path, native_gpu_metal_files[i] + sizeof("addons/") - 1);
++		vnode_t visible = NULLVP, backing = NULLVP;
++		int error = vnode_lookup(path, VNODE_LOOKUP_NOFOLLOW, &visible, ctx);
++		if (!error) {
++			error = bindfs_getbackingvnode(visible, &backing);
++		}
++		if (error || backing != verified_metal[i]) {
++			panic("elish: Metal addon path %s does not resolve to verified Data (status %d)",
++			    path, error ? error : EIO);
++		}
++		vnode_put(backing);
++		vnode_put(visible);
++		vnode_put(verified_metal[i]);
++	}
++}
+ /* The OS cryptex where iPadOS looks for it. The root volume's entries for cryptex content are links into /System/Cryptexes/OS, which
+  * leads to /private/preboot/Cryptexes/OS; WebKit's processes are ExtensionKit extensions reached that way
+  * (/System/Library/ExtensionKit/Extensions/WebContentExtension.appex and its Networking and GPU siblings), so with the path missing
+@@ -7698,14 +7915,20 @@
+ 	(void)native_gpu_addon_write(marker, (const uint8_t *)"1\n", 2, 0644, ctx);
+ 	native_ls_store_status = removed;
+ }
+-static void
+-native_gpu_addon_prepare(proc_t p, user_addr_t scratch)
++static int
++native_gpu_addon_prepare(proc_t p, user_addr_t scratch, vnode_t data_root)
+ {
+ 	uint32_t enabled = 0;
+ 	if (!PE_parse_boot_argn("gpu-addon", &enabled, sizeof(enabled)) || enabled != 1) {
+-		return;
++		return 0;
+ 	}
+-	native_gpu_addon_install(p, scratch);
++	int cleanup_error = native_gpu_addon_remove_fdr_alias(data_root);
++	if (cleanup_error) {
++		printf("elish: cannot remove persistent FDR overlay (status %d)\n", cleanup_error);
++		return cleanup_error;
++	}
++	vnode_t verified_metal[sizeof(native_gpu_metal_files) / sizeof(native_gpu_metal_files[0])] = {NULLVP};
++	native_gpu_addon_install(p, scratch, verified_metal);
+ 	extern void t970_adsp_start(void);
+ 	extern void t970_audio_start(void);
+ 	t970_adsp_start();
+@@ -7716,6 +7939,11 @@
+ 	    sizeof(extensions_point), "/System/Library/Extensions/AGXMetalA10.bundle",
+ 	    "/System/Library/Extensions/NativeAdrenoMetal.bundle/Info.plist", &native_gpu_addon_stage,
+ 	    &native_gpu_addon_status);
++	if (native_gpu_addon_stage != 5 || native_gpu_addon_status != 0) {
++		panic("elish: Extensions union mount failed (stage %d, status %d)",
++		    native_gpu_addon_stage, native_gpu_addon_status);
++	}
++	native_gpu_addon_check_metal_mount(extensions_point, verified_metal);
+ 	native_gpu_addon_mount(p, scratch, 0x600, daemons_source, sizeof(daemons_source), daemons_point, sizeof(daemons_point),
+ 	    "/System/Library/LaunchDaemons/com.apple.backboardd.plist",
+ 	    "/System/Library/LaunchDaemons/org.blu-sharky.adrenoprobed.plist", &native_gpu_addon2_stage, &native_gpu_addon2_status);
+@@ -7785,6 +8013,7 @@
+ 	native_cryptex_os_view(p, scratch);
+ 	native_gestalt_cache_drop(p, scratch);
+ 	native_ls_store_drop(p, scratch);
++	return 0;
+ }
+ 
+ /* The deletable system apps (Weather, Notes, Calendar, ...) ship in the OS volume's /private/var/staged_system_apps. A restore copies
+@@ -8149,10 +8378,11 @@
+ 	if (device_node) vnode_put(device_node);
+ 	native_owner_data_device = actual;
+ 	native_owner_data_readonly = (vfs_flags(data_mount) & MNT_RDONLY) != 0;
+-	if (actual != device || (vfs_flags(data_mount) & MNT_RDONLY) ||
++	if (!vnode_isvroot(data_root) || !vnode_isdir(data_root) ||
++	    actual != device || (vfs_flags(data_mount) & MNT_RDONLY) ||
+ 	    strcmp(vfs_statfs(data_mount)->f_fstypename, "apfs")) error = EINVAL;
+ 	if (!error) native_owner_data_stage = 4;
+-	if (!error) native_gpu_addon_prepare(p, scratch);
++	if (!error) error = native_gpu_addon_prepare(p, scratch, data_root);
+ 	if (!error) native_staged_apps_prepare(p, scratch, data_mount);
+ done:
+ 	if (data_root) vnode_put(data_root);

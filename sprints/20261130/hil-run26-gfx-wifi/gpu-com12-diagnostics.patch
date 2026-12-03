@@ -1,0 +1,99 @@
+--- a/drivers/Adreno650/NativeAdrenoPublish.cpp
++++ b/drivers/Adreno650/NativeAdrenoPublish.cpp
+@@ -71,6 +71,31 @@
+  * the time the log is read. [0] the step code, [1] the user client's pid, [2..5] reserved. */
+ extern "C" {volatile uint32_t native_adreno_close_step[8];}
+ extern "C" int proc_selfpid(void);
++extern "C" void elish_ramoops_enqueue(const char *);
++
++static const char *elishGpuDiagnosticProcess()
++{
++    char name[33]{};
++    proc_selfname(name,sizeof name);
++    if(!strcmp(name,"WidgetRenderer_Default"))return "Widget";
++    if(!strcmp(name,"chronod"))return "chronod";
++    if(!strcmp(name,"com.apple.WebKit.GPU") || !strcmp(name,"WebKit.GPU"))return "WebKit.GPU";
++    return nullptr;
++}
++
++static void elishGpuPublishRejected(IOReturn status)
++{
++    const char *process=elishGpuDiagnosticProcess();
++    if(!process)return;
++    static unsigned records;
++    unsigned count=__atomic_load_n(&records,__ATOMIC_RELAXED);
++    if(count>=16 || !__atomic_compare_exchange_n(&records,&count,count+1,true,
++        __ATOMIC_RELAXED,__ATOMIC_RELAXED))return;
++    char line[96];
++    snprintf(line,sizeof line,"[gpu-note] %s pid=%d BoPublish ior=0x%x",
++             process,proc_selfpid(),unsigned(status));
++    elish_ramoops_enqueue(line);
++}
+ extern "C" void native_adreno_close_step_set(uint32_t n) {native_adreno_close_step[0]=n; native_adreno_close_step[1]=uint32_t(proc_selfpid());}
+ static inline void closeStep(uint32_t n) {native_adreno_close_step_set(n);}
+ namespace {
+@@ -807,7 +832,9 @@
+             NativeAdrenoAbiBoPublish publish{};
+             publish.count=note.count/wordsPerRange;
+             memcpy(publish.ranges,note.words,note.count*sizeof(note.words[0]));
+-            return runCore(this,NativeAdrenoMethodBoPublish,&publish,sizeof(publish),nullptr,0,lockWait);
++            const IOReturn status=runCore(this,NativeAdrenoMethodBoPublish,&publish,sizeof(publish),nullptr,0,lockWait);
++            if(status!=kIOReturnSuccess)elishGpuPublishRejected(status);
++            return status;
+         }
+         /* gts7xlwifi gpufault4: Turnip (t970-bo-safe) did not send a submission naming a freed BO: counted for the board's row 28,
+          * [0] drops, [1..2] the first freed handle of the latest, [3] its pid, [4] its stale entries. */
+@@ -929,7 +956,42 @@
+         target?target:this,reference);
+     native_adreno_metal_diag.ext_status=uint32_t(result);
+     return result;
++}
++static void elishGpuDiagnostic(uint32_t value)
++{
++    const char *process=elishGpuDiagnosticProcess();
++    if(!process)return;
++    static unsigned records;
++    unsigned count=__atomic_load_n(&records,__ATOMIC_RELAXED);
++    if(count>=96)return;
++    struct Row {uint32_t busy; int pid; unsigned length; bool active; char text[64];};
++    static Row rows[16]{};
++    const int pid=proc_selfpid();
++    Row &row=rows[unsigned(pid)%16];
++    uint32_t unlocked=0;
++    if(!__atomic_compare_exchange_n(&row.busy,&unlocked,1,true,__ATOMIC_ACQUIRE,__ATOMIC_RELAXED))return;
++    char line[112]{};
++    if(value==0x7ffd) {
++        row.pid=pid;
++        row.length=0;
++        row.active=true;
++    } else if(row.active && row.pid==pid) {
++        if(value==0x7ffc) {
++            row.active=false;
++            if(row.length && __atomic_compare_exchange_n(&records,&count,count+1,true,
++                __ATOMIC_RELAXED,__ATOMIC_RELAXED)) {
++                row.text[row.length]=0;
++                snprintf(line,sizeof line,"[gpu-note] %s pid=%d %s",process,pid,row.text);
++            }
++        } else if(row.length<sizeof row.text-1) {
++            const unsigned ch=value&0xff;
++            row.text[row.length++]=ch>=0x20 && ch<=0x7e ? char(ch) : '?';
++        }
++    }
++    __atomic_store_n(&row.busy,0,__ATOMIC_RELEASE);
++    if(line[0])elish_ramoops_enqueue(line);
+ }
++
+ /* limit > 0 caps the connections ever granted: a plugin that crashes its host process on every launch (the process respawns and
+  * loads it again) must not be able to keep a system process in a crash loop, so after the cap further opens are refused. */
+ extern "C" IOReturn native_adreno_new_user_client(IOService *provider,task_t owningTask,void *securityID,UInt32 type,
+@@ -941,6 +1003,10 @@
+      * that a sandbox that admits neither selectors nor mapping, or a crash, still leaves a trace of how far it got. */
+     if((type>>16)==NativeAdrenoPluginOpenType && (type&0xffff)) {
+         const uint32_t value=type&0xffff,slot=native_adreno_metal_diag.marks_total&15;
++        if(value==0x7ffd || value==0x7ffc || (value&0xff00)==0x7200) {
++            elishGpuDiagnostic(value);
++            return kIOReturnUnsupported;
++        }
+         /* Text stream into report2, one character per marker: 0x7fff starts a line, 0x70cc appends character cc. It needs no connection,
+          * so the plugin's Turnip watchdog can report while Turnip itself holds its connection slot. Not counted as markers. */
+         if(value>=0x8000) {

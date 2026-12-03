@@ -1,0 +1,401 @@
+--- a/drivers/ElishUfs/ElishUfs.cpp
++++ b/drivers/ElishUfs/ElishUfs.cpp
+@@ -42,6 +42,11 @@
+ extern kmod_info_t g_kernel_kmod_info;
+ extern "C" void elish_ufs_class_init() __asm__("__GLOBAL__sub_I_ElishUfs.cpp");
+ extern "C" void elish_ramoops_log(const char *text);
++extern "C" void elish_ramoops_enqueue(const char *text);
++extern "C" bool elish_ramoops_start(void);
++extern "C" bool elish_ramoops_mapped(void);
++extern "C" void elish_ramoops_append(const char *bytes, size_t length, bool add_newline);
++extern "C" kern_return_t kernel_thread_start_priority(thread_continue_t, void *, integer_t, thread_t *);
+ extern "C" void elish_memory_outside_report(void);
+ extern "C" {
+ volatile uint32_t native_ufs_dpu_smmu[24] = {};
+@@ -121,40 +126,43 @@
+ 
+ #include "DpuWindow.h"
+ 
+-static constexpr uint64_t kRamoopsConsoleBase = 0xB0000000ULL;
+-static constexpr uint64_t kRamoopsConsoleSize = 0x200000ULL;
+-static constexpr uint32_t kRamoopsSignature = 0x43474244U;
+-static constexpr uint32_t kRamoopsHeaderSize = 12U;
+-static constexpr uint32_t kRamoopsDataSize = static_cast<uint32_t>(kRamoopsConsoleSize) - kRamoopsHeaderSize;
++static constexpr unsigned kRamoopsQueueSize = 64;
++static constexpr unsigned kRamoopsRecordSize = 240;
++static constexpr integer_t kRamoopsWorkerPriority = 20; // XNU BASEPRI_UTILITY
++static char gRamoopsQueue[kRamoopsQueueSize][kRamoopsRecordSize];
++static unsigned gRamoopsHead, gRamoopsTail;
++static unsigned gRamoopsQueueBusy;
++static bool gRamoopsQueueReady;
+ 
+-static OSSharedPtr<IOMemoryMap> gRamoopsMap;
+-static uintptr_t gRamoopsBase = 0;
+-static volatile int gRamoopsLock = 0;
+-
+ static constexpr uint32_t kUsbLogRingSize = 131072U;
+ static uint8_t gUsbLogRing[kUsbLogRingSize];
+ static uint32_t gUsbLogHead = 0;
+ static uint32_t gUsbLogTail = 0;
+ static uint32_t gUsbLogDrops = 0;
+ static uint32_t gUsbLogTxBytes = 0;
+-static volatile int gUsbLogLock = 0;
++static unsigned gUsbLogBusy;
+ static volatile int gUsbLogEnabled = 0;
+ static volatile int gUsbLogStop = 0;
+ static volatile int gUfsSkipPerBlockVerify = 0;
+ 
++static bool tryLogLock(unsigned *busy)
++{
++  unsigned unlocked = 0;
++  return __atomic_compare_exchange_n(busy, &unlocked, 1, true,
++      __ATOMIC_ACQUIRE, __ATOMIC_RELAXED);
++}
++
+ static void usbLogRingAppend(const char *text)
+ {
+-  if (!text || !__atomic_load_n(&gUsbLogEnabled, __ATOMIC_ACQUIRE)) return;
+-  while (__atomic_exchange_n(&gUsbLogLock, 1, __ATOMIC_ACQUIRE)) {
+-    __asm__ volatile("yield" ::: "memory");
+-  }
++  if (!__atomic_load_n(&gUsbLogEnabled, __ATOMIC_ACQUIRE) || !tryLogLock(&gUsbLogBusy)) return;
+   uint32_t head = gUsbLogHead;
+   uint32_t tail = gUsbLogTail;
++  uint32_t drops = __atomic_load_n(&gUsbLogDrops, __ATOMIC_RELAXED);
+   auto pushByte = [&](uint8_t b) {
+     uint32_t next = (head + 1U) & (kUsbLogRingSize - 1U);
+     if (next == tail) {
+       tail = (tail + 1U) & (kUsbLogRingSize - 1U);
+-      ++gUsbLogDrops;
++      ++drops;
+     }
+     gUsbLogRing[head] = b;
+     head = next;
+@@ -166,11 +174,62 @@
+   pushByte(static_cast<uint8_t>('\n'));
+   gUsbLogHead = head;
+   gUsbLogTail = tail;
+-  __atomic_store_n(&gUsbLogLock, 0, __ATOMIC_RELEASE);
++  __atomic_store_n(&gUsbLogDrops, drops, __ATOMIC_RELAXED);
++  __atomic_store_n(&gUsbLogBusy, 0, __ATOMIC_RELEASE);
+ }
+ 
+ static void ramoopsWriteLine(const char *text);
+ extern "C" void elish_ramoops_log(const char *text) { ramoopsWriteLine(text); }
++
++extern "C" void elish_ramoops_enqueue(const char *text)
++{
++  if (!text || !__atomic_load_n(&gRamoopsQueueReady, __ATOMIC_ACQUIRE) || !tryLogLock(&gRamoopsQueueBusy)) return;
++  const unsigned next = (gRamoopsHead + 1) % kRamoopsQueueSize;
++  if (next != gRamoopsTail) {
++    char *record = gRamoopsQueue[gRamoopsHead];
++    const size_t length = strnlen(text, kRamoopsRecordSize - 1);
++    memcpy(record, text, length);
++    record[length] = '\0';
++    gRamoopsHead = next;
++  }
++  __atomic_store_n(&gRamoopsQueueBusy, 0, __ATOMIC_RELEASE);
++}
++
++static void ramoopsWorker(void *, wait_result_t)
++{
++  for (;;) {
++    for (unsigned drained = 0; drained < kRamoopsQueueSize && tryLogLock(&gRamoopsQueueBusy); ++drained) {
++      if (gRamoopsTail == gRamoopsHead) {
++        __atomic_store_n(&gRamoopsQueueBusy, 0, __ATOMIC_RELEASE);
++        break;
++      }
++      char record[kRamoopsRecordSize];
++      memcpy(record, gRamoopsQueue[gRamoopsTail], sizeof(record));
++      gRamoopsTail = (gRamoopsTail + 1) % kRamoopsQueueSize;
++      __atomic_store_n(&gRamoopsQueueBusy, 0, __ATOMIC_RELEASE);
++      ramoopsWriteLine(record);
++    }
++    IOSleep(50);
++  }
++}
++
++extern "C" bool elish_ramoops_start(void)
++{
++  // BSD startup calls this once before registering fileops or starting the UFS and GPU producers.
++  if (!elish_ramoops_mapped()) {
++    IOLog("elish: early ramoops mapping unavailable\n");
++    return false;
++  }
++  thread_t worker = nullptr;
++  if (kernel_thread_start_priority(ramoopsWorker, nullptr, kRamoopsWorkerPriority, &worker) != KERN_SUCCESS) {
++    IOLog("elish: ramoops worker creation failed\n");
++    return false;
++  }
++  thread_deallocate(worker);
++  __atomic_store_n(&gRamoopsQueueReady, true, __ATOMIC_RELEASE);
++  return true;
++}
++
+ static volatile uint64_t gUfsReadBlocks = 0;
+ static volatile uint64_t gUfsReadErrs = 0;
+ static unsigned gGuiProbeSeconds = 0;
+@@ -224,43 +283,7 @@
+ static void ramoopsWriteLine(const char *text)
+ {
+   if (!text) return;
+-  if (!gRamoopsBase) {
+-    const uintptr_t mapped = mapRegisters(kRamoopsConsoleBase, kRamoopsConsoleSize, gRamoopsMap);
+-    if (!mapped) return;
+-    __atomic_store_n(&gRamoopsBase, mapped, __ATOMIC_RELEASE);
+-  }
+-  while (__atomic_exchange_n(&gRamoopsLock, 1, __ATOMIC_ACQUIRE)) {
+-    __asm__ volatile("yield" ::: "memory");
+-  }
+-  const uintptr_t base = gRamoopsBase;
+-  auto *sig = reinterpret_cast<volatile uint32_t *>(base + 0);
+-  auto *startPtr = reinterpret_cast<volatile uint32_t *>(base + 4);
+-  auto *sizePtr = reinterpret_cast<volatile uint32_t *>(base + 8);
+-  auto *data = reinterpret_cast<volatile uint8_t *>(base + kRamoopsHeaderSize);
+-
+-  uint32_t start = *startPtr;
+-  uint32_t size = *sizePtr;
+-  if (*sig != kRamoopsSignature || start >= kRamoopsDataSize || size > kRamoopsDataSize) {
+-    *sig = kRamoopsSignature;
+-    start = 0;
+-    size = 0;
+-    *startPtr = 0;
+-    *sizePtr = 0;
+-  }
+-  for (const char *ptr = text; *ptr != '\0'; ++ptr) {
+-    data[start] = static_cast<uint8_t>(*ptr);
+-    start = (start + 1U == kRamoopsDataSize) ? 0U : (start + 1U);
+-    if (size < kRamoopsDataSize) ++size;
+-  }
+-  data[start] = static_cast<uint8_t>('\n');
+-  start = (start + 1U == kRamoopsDataSize) ? 0U : (start + 1U);
+-  if (size < kRamoopsDataSize) ++size;
+-
+-  asm volatile("dsb sy" ::: "memory");
+-  *startPtr = start;
+-  *sizePtr = size;
+-  asm volatile("dsb sy" ::: "memory");
+-  __atomic_store_n(&gRamoopsLock, 0, __ATOMIC_RELEASE);
++  elish_ramoops_append(text, strlen(text), true);
+   usbLogRingAppend(text);
+ }
+ 
+@@ -993,6 +1016,8 @@
+   uint8_t rxDiscard[64];
+   unsigned pollCount = 0;
+   unsigned pollErrs = 0;
++  uint32_t pending = 0;
++  uint32_t sent = 0;
+   while (!__atomic_load_n(&gUsbLogStop, __ATOMIC_ACQUIRE)) {
+     const int prc = elish_usb_cdc_poll();
+     if (prc == 0) ++pollCount;
+@@ -1001,41 +1026,34 @@
+     (void)usb_cdc_read(rxDiscard, sizeof(rxDiscard));
+ 
+     for (unsigned burst = 0; burst < 8; ++burst) {
+-      uint32_t n = 0;
+-      while (__atomic_exchange_n(&gUsbLogLock, 1, __ATOMIC_ACQUIRE)) {
+-        __asm__ volatile("yield" ::: "memory");
+-      }
+-      uint32_t tail = gUsbLogTail;
+-      const uint32_t head = gUsbLogHead;
+-      while (tail != head && n < sizeof(chunk)) {
+-        chunk[n++] = gUsbLogRing[tail];
+-        tail = (tail + 1U) & (kUsbLogRingSize - 1U);
++      if (sent == pending) {
++        if (!tryLogLock(&gUsbLogBusy)) break;
++        sent = 0;
++        pending = 0;
++        uint32_t tail = gUsbLogTail;
++        const uint32_t head = gUsbLogHead;
++        while (tail != head && pending < sizeof(chunk)) {
++          chunk[pending++] = gUsbLogRing[tail];
++          tail = (tail + 1U) & (kUsbLogRingSize - 1U);
++        }
++        gUsbLogTail = tail;
++        __atomic_store_n(&gUsbLogBusy, 0, __ATOMIC_RELEASE);
++        if (!pending) break;
+       }
+-      __atomic_store_n(&gUsbLogLock, 0, __ATOMIC_RELEASE);
+-      if (n == 0) break;
+ 
+-      const int wrc = usb_cdc_write(chunk, n);
+-      if (wrc > 0) {
+-        while (__atomic_exchange_n(&gUsbLogLock, 1, __ATOMIC_ACQUIRE)) {
+-          __asm__ volatile("yield" ::: "memory");
+-        }
+-        uint32_t curTail = gUsbLogTail;
+-        const uint32_t curHead = gUsbLogHead;
+-        const uint32_t avail = (curHead - curTail) & (kUsbLogRingSize - 1U);
+-        const uint32_t adv = (static_cast<uint32_t>(wrc) <= avail) ? static_cast<uint32_t>(wrc) : avail;
+-        gUsbLogTail = (curTail + adv) & (kUsbLogRingSize - 1U);
+-        gUsbLogTxBytes += adv;
+-        __atomic_store_n(&gUsbLogLock, 0, __ATOMIC_RELEASE);
+-        (void)elish_usb_cdc_poll();
+-      } else {
+-        break;
+-      }
++      // Keep this chunk until the device accepts all of its bytes.
++      const int wrc = usb_cdc_write(chunk + sent, pending - sent);
++      if (wrc <= 0) break;
++      sent += static_cast<uint32_t>(wrc);
++      gUsbLogTxBytes += static_cast<uint32_t>(wrc);
++      (void)elish_usb_cdc_poll();
+     }
+     IOSleep(2);
+   }
+ 
+   snprintf(line, sizeof(line), "[c3-usb] stop tx_bytes=%u drops=%u polls=%u errs=%u",
+-           static_cast<unsigned>(gUsbLogTxBytes), static_cast<unsigned>(gUsbLogDrops), pollCount, pollErrs);
++           static_cast<unsigned>(gUsbLogTxBytes),
++           __atomic_load_n(&gUsbLogDrops, __ATOMIC_RELAXED), pollCount, pollErrs);
+   ramoopsWriteLine(line);
+   elish_usb_cdc_stop();
+   if (dmaMap) dmaMap->release();
+@@ -1997,7 +2015,8 @@
+     ramoopsWriteLine("[c3-ufs] elish-ufs-fast=1 (skip per-block sha256; readonly=1)");
+   }
+   unsigned usbLog = 0;
+-  if (PE_parse_boot_argn("elish-usb-log", &usbLog, sizeof(usbLog)) && usbLog == 1U) {
++  if (__atomic_load_n(&gRamoopsQueueReady, __ATOMIC_ACQUIRE) &&
++      PE_parse_boot_argn("elish-usb-log", &usbLog, sizeof(usbLog)) && usbLog == 1U) {
+     __atomic_store_n(&gUsbLogEnabled, 1, __ATOMIC_RELEASE);
+     thread_t usbThread = nullptr;
+     if (kernel_thread_start(elishUsbLogWorker, nullptr, &usbThread) == KERN_SUCCESS) {
+--- a/overlay/xnu/pexpert/arm/pe_kprintf.c
++++ b/overlay/xnu/pexpert/arm/pe_kprintf.c
+@@ -33,20 +33,36 @@
+ #define ELISH_RAMOOPS_SIZE 0x200000ULL
+ #define ELISH_RAMOOPS_SIG  0x43474244U
+ #define ELISH_RAMOOPS_HDR  12U
+-#define ELISH_RAMOOPS_DATA (0x200000U - 12U)
++#define ELISH_RAMOOPS_DATA (ELISH_RAMOOPS_SIZE - ELISH_RAMOOPS_HDR)
+ 
+-static vm_offset_t elish_ramoops_va = 0;
++static vm_offset_t elish_ramoops_va;
++static unsigned elish_ramoops_busy;
+ 
+-static void
+-elish_ramoops_putc(char c)
++bool elish_ramoops_mapped(void);
++void elish_ramoops_append(const char *bytes, size_t length, bool add_newline);
++
++bool
++elish_ramoops_mapped(void)
+ {
+-	if (!elish_ramoops_va || c == '\r') {
++	return __atomic_load_n(&elish_ramoops_va, __ATOMIC_ACQUIRE) != 0;
++}
++
++/* The early console and BSD worker use this mapping and the same try-lock.
++ * An interrupt or panic that interrupts the writer drops its record immediately. */
++__attribute__((noinline))
++void
++elish_ramoops_append(const char *bytes, size_t length, bool add_newline)
++{
++	vm_offset_t base = __atomic_load_n(&elish_ramoops_va, __ATOMIC_ACQUIRE);
++	unsigned unlocked = 0;
++	if (!base || !__atomic_compare_exchange_n(&elish_ramoops_busy, &unlocked, 1,
++	    true, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
+ 		return;
+ 	}
+-	volatile uint32_t *sig = (volatile uint32_t *)(elish_ramoops_va + 0);
+-	volatile uint32_t *startp = (volatile uint32_t *)(elish_ramoops_va + 4);
+-	volatile uint32_t *sizep = (volatile uint32_t *)(elish_ramoops_va + 8);
+-	volatile uint8_t *data = (volatile uint8_t *)(elish_ramoops_va + ELISH_RAMOOPS_HDR);
++	volatile uint32_t *sig = (volatile uint32_t *)(base + 0);
++	volatile uint32_t *startp = (volatile uint32_t *)(base + 4);
++	volatile uint32_t *sizep = (volatile uint32_t *)(base + 8);
++	volatile uint8_t *data = (volatile uint8_t *)(base + ELISH_RAMOOPS_HDR);
+ 	uint32_t start = *startp;
+ 	uint32_t size = *sizep;
+ 	if (*sig != ELISH_RAMOOPS_SIG || start >= ELISH_RAMOOPS_DATA || size > ELISH_RAMOOPS_DATA) {
+@@ -54,20 +70,26 @@
+ 		start = 0;
+ 		size = 0;
+ 	}
+-	data[start] = (uint8_t)c;
+-	start = (start + 1U == ELISH_RAMOOPS_DATA) ? 0U : (start + 1U);
+-	if (size < ELISH_RAMOOPS_DATA) {
+-		size++;
++	for (size_t i = 0; i < length + add_newline; i++) {
++		data[start] = (i < length) ? (uint8_t)bytes[i] : '\n';
++		start = (start + 1U == ELISH_RAMOOPS_DATA) ? 0U : (start + 1U);
++		if (size < ELISH_RAMOOPS_DATA) {
++			size++;
++		}
+ 	}
++	__asm__ volatile("dsb sy" ::: "memory");
+ 	*startp = start;
+ 	*sizep = size;
++	__asm__ volatile("dsb sy" ::: "memory");
++	__atomic_store_n(&elish_ramoops_busy, 0, __ATOMIC_RELEASE);
+ }
+ 
+ static void
+ elish_ramoops_console_putc(char c)
+ {
+-	elish_ramoops_putc(c);
+-	console_write_unbuffered(c);
++	if (c != '\r') {
++		elish_ramoops_append(&c, 1, false);
++	}
+ }
+ 
+ static void serial_putc_crlf(char c);
+@@ -100,24 +122,16 @@
+ static void
+ PE_init_kprintf(void)
+ {
+-	if (!elish_ramoops_va) {
+-		elish_ramoops_va = ml_io_map(ELISH_RAMOOPS_BASE, (vm_size_t)ELISH_RAMOOPS_SIZE);
+-		if (elish_ramoops_va) {
+-			const char *banner = "\n[elish-v2] PE_init_kprintf ramoops online\n";
+-			while (*banner) {
+-				elish_ramoops_putc(*banner++);
+-			}
+-		}
++	vm_offset_t base = ml_io_map(ELISH_RAMOOPS_BASE, (vm_size_t)ELISH_RAMOOPS_SIZE);
++	__atomic_store_n(&elish_ramoops_va, base, __ATOMIC_RELEASE);
++	if (base) {
++		static const char banner[] = "\n[elish-v2] PE_init_kprintf ramoops online\n";
++		elish_ramoops_append(banner, sizeof(banner) - 1, false);
+ 	}
+ 	if (boot_progress_active()) { PE_kputc = boot_progress_putc; return; }
+ 	if (serial_init()) {
+ 		PE_kputc = serial_putc_crlf;
+ 	} else {
+-		/**
+-		 * If serial failed to initialize then fall back to using the console,
+-		 * and assume the console is using the video console (because clearly
+-		 * serial doesn't work).
+-		 */
+ 		PE_kputc = elish_ramoops_console_putc;
+ 	}
+ }
+@@ -208,7 +222,7 @@
+ static void
+ serial_putc_crlf(char c)
+ {
+-	elish_ramoops_putc(c);
++	elish_ramoops_console_putc(c);
+ 	if (c == '\n') {
+ 		uart_putc('\r');
+ 	}
+@@ -218,14 +232,14 @@
+ void
+ serial_putc_options(char c, bool poll)
+ {
+-	elish_ramoops_putc(c);
++	elish_ramoops_console_putc(c);
+ 	uart_putc_options(c, poll);
+ }
+ 
+ void
+ serial_putc(char c)
+ {
+-	elish_ramoops_putc(c);
++	elish_ramoops_console_putc(c);
+ 	uart_putc(c);
+ }
+ 

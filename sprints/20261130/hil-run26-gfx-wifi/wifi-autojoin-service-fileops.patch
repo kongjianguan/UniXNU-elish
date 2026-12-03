@@ -1,0 +1,65 @@
+--- a/package/T970WifiStack.cpp
++++ b/package/T970WifiStack.cpp
+@@ -41,6 +41,8 @@
+                                  uint32_t *, uint64_t *)
+     __attribute__((weak_import));
+ extern "C" void elish_ramoops_log(const char *text);
++extern "C" bool elish_wifi_autojoin_trace_enabled(void);
++extern "C" void elish_wifi_service_mount_status(int *stage, int *error);
+ extern "C" void flush_dcache64(addr64_t address, unsigned count, int physical);
+ extern "C" uint64_t kvtophys(vm_offset_t address);
+ extern kmod_info_t g_kernel_kmod_info;
+@@ -1444,9 +1446,29 @@
+ uint64_t gEcaBap;
+ 
+ extern "C" {
+-__attribute__((weak)) volatile int native_gpu_addon4_stage = 0;
+-__attribute__((weak)) volatile int native_gpu_addon4_status = -1;
++static void reportWifiPrefsVisibility()
++{
++	static const char *const paths[] = {
++		"/private/var/Managed Preferences/mobile/com.apple.MobileWiFi.debug.plist",
++		"/System/Library/LaunchDaemons/org.unixnu.elish.wifi-prefs-summary.plist",
++		"/private/var/ngpu/wifi-bin/wifi-prefs-summary",
++	};
++	for (const char *path : paths) {
++		vnode_t node = nullptr;
++		int error = vnode_lookup(path, VNODE_LOOKUP_NOFOLLOW, &node,
++		                         vfs_context_kernel());
++		if (!error) {
++			if (!vnode_isreg(node))
++				error = EINVAL;
++			vnode_put(node);
++		}
++		char line[180];
++		snprintf(line, sizeof line, "[wifi-ajtrace] visible %s rc=%d",
++		         path, error);
++		elish_ramoops_log(line);
++	}
+ }
++}
+ 
+ void ringLog(void)
+ {
+@@ -2230,11 +2252,19 @@
+ 			if (link[0])
+ 				t970_wifi_logf(6, "link %s", link);
+ 			ringLog();
++			int servicesStage, servicesError;
++			elish_wifi_service_mount_status(&servicesStage, &servicesError);
++			static bool prefsVisibilityReported;
++			if (!prefsVisibilityReported && servicesStage == 5 &&
++			    servicesError == 0 && elish_wifi_autojoin_trace_enabled()) {
++				prefsVisibilityReported = true;
++				reportWifiPrefsVisibility();
++			}
+ 			t970_wifi_logf(
+ 				6,
+ 				"service xpc mount %d/%d; network %s",
+-				native_gpu_addon4_stage,
+-				native_gpu_addon4_status,
++				servicesStage,
++				servicesError,
+ 				stage == 5 ? "withheld" :
+ 				(networkAttached ? "attached" : "pending"));
+ 		}

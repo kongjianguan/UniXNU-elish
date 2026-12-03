@@ -1,0 +1,140 @@
+--- a/package/T970WifiNet.cpp
++++ b/package/T970WifiNet.cpp
+@@ -37,6 +37,7 @@
+ extern "C" int t970_wifi_file(const char *name, const uint8_t **data, size_t *size);
+ extern "C" void t970_wifi_wake(void);
+ extern "C" bool elish_wifi_autojoin_trace_enabled(void);
++extern "C" void elish_ramoops_enqueue(const char *);
+ extern "C" void elish_ramoops_log(const char *text);
+ 
+ #define SIOCSA80211 0x802869c8UL
+@@ -195,7 +196,9 @@
+   if (op == kScanResult && !error && info.index % 32) return;
+   static unsigned requests, results;
+   unsigned *budget = op == kScanResult ? &results : &requests;
+-  if (__atomic_fetch_add(budget, 1u, __ATOMIC_RELAXED) >= 192) return;
++  unsigned count = __atomic_load_n(budget, __ATOMIC_RELAXED);
++  if (count >= 192 || !__atomic_compare_exchange_n(budget, &count, count + 1, true,
++      __ATOMIC_RELAXED, __ATOMIC_RELAXED)) return;
+   char name[MAXCOMLEN + 1]{}, line[240];
+   proc_selfname(name, sizeof name);
+   snprintf(line, sizeof line,
+@@ -203,7 +206,35 @@
+            name, caller.pid, static_cast<unsigned long long>(caller.process), op, source,
+            static_cast<unsigned long long>(info.generation), info.index,
+            static_cast<unsigned long long>(info.snapshotAgeMs), info.bssAgeMs, error);
+-  elish_ramoops_log(line);
++  elish_ramoops_enqueue(line);
++}
++
++void trace_autojoin_ioctl(const apple80211req &rq, bool set, uint32_t inputLength,
++                          int error, unsigned channels, unsigned flags) {
++  if (!elish_wifi_autojoin_trace_enabled() || (rq.req_type == kScanResult && !error)) return;
++  constexpr int observed[] = {kScanReq, kScanResult, kCardCaps, kPower, kAssociate,
++      kAssociateResult, kDisassociate, kCountryCode, kChannelsInfo, kHwSupportedChannels,
++      382, 422, 481, 483};
++  static unsigned seen[sizeof observed / sizeof *observed];
++  unsigned slot = 0;
++  while (slot < sizeof observed / sizeof *observed && observed[slot] != rq.req_type) ++slot;
++  if (slot == sizeof observed / sizeof *observed) return;
++  char process[MAXCOMLEN + 1]{};
++  proc_selfname(process, sizeof process);
++  if (strcmp(process, "wifid") != 0) return;
++  unsigned count = __atomic_load_n(&seen[slot], __ATOMIC_RELAXED);
++  if (count >= 48 || !__atomic_compare_exchange_n(&seen[slot], &count, count + 1, true,
++      __ATOMIC_RELAXED, __ATOMIC_RELAXED)) return;
++  static unsigned sequence;
++  unsigned previous = __atomic_load_n(&sequence, __ATOMIC_RELAXED);
++  if (!__atomic_compare_exchange_n(&sequence, &previous, previous + 1, true,
++      __ATOMIC_RELAXED, __ATOMIC_RELAXED)) return;
++  char line[176];
++  snprintf(line, sizeof line,
++           "[wifi-ajtrace] ioctl seq=%u ms=%llu pid=%d type=%d %s rc=%d in=%u out=%u channels=%u if_flags=%#x",
++           previous + 1, static_cast<unsigned long long>(scan_now_ms()), proc_selfpid(), rq.req_type,
++           set ? "set" : "get", error, inputLength, rq.req_len, channels, flags);
++  elish_ramoops_enqueue(line);
+ }
+ 
+ void log(int level, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+@@ -588,7 +619,10 @@
+     target = 24;
+   if (!target || !trace_wifid()) return;
+   static unsigned seen[2];
+-  if (__atomic_fetch_add(&seen[target == 5], 1u, __ATOMIC_RELAXED) >= 8) return;
++  unsigned *budget = &seen[target == 5];
++  unsigned count = __atomic_load_n(budget, __ATOMIC_RELAXED);
++  if (count >= 8 || !__atomic_compare_exchange_n(budget, &count, count + 1, true,
++      __ATOMIC_RELAXED, __ATOMIC_RELAXED)) return;
+ 
+   const uint8_t *mac = result.bssid;
+   const bool validBssid = !(mac[0] & 1) && (mac[0] | mac[1] | mac[2] | mac[3] | mac[4] | mac[5]);
+@@ -603,7 +637,7 @@
+            static_cast<unsigned>(result.capability), static_cast<unsigned>(result.elements_length),
+            static_cast<unsigned>(validBssid), result.age_ms, static_cast<unsigned>(result.rate_count),
+            static_cast<unsigned>(result.flags), static_cast<unsigned>(hasRsn), static_cast<unsigned>(hasWpa));
+-  elish_ramoops_log(line);
++  elish_ramoops_enqueue(line);
+ }
+ 
+ int copy_out(const apple80211req &rq, const void *src, size_t size) {
+@@ -791,7 +825,7 @@
+ }
+ int map_state(unsigned s) { switch (s) { case NW_STA_SCANNING: return 1; case NW_STA_AUTH: return 2; case NW_STA_ASSOC: case NW_STA_KEYS: return 3; case NW_STA_UP: return 4; default: return 0; } }
+ 
+-int apple80211(bool set, apple80211req &rq) {
++int apple80211(bool set, apple80211req &rq, unsigned &channelCount) {
+   nw_wifi_status st; visible_status(st);
+   const int type = rq.req_type;
+   union Out { uint8_t raw[5120]; channels_list chans; scan_result res; };
+@@ -899,7 +933,8 @@
+     out.chans.version = 1; unsigned n = 0;
+     static const uint16_t known[] = { 2412, 2417, 2422, 2427, 2432, 2437, 2442, 2447, 2452, 2457, 2462, 5180, 5200, 5220, 5240, 5745, 5765, 5785, 5805, 5825 };
+     for (uint16_t f : known) { fill_channel(*reinterpret_cast<channel *>(&out.chans.list[n]), f); out.chans.list[n].flags |= 0x80; n++; }
+-    out.chans.count = n; return copy_out(rq, &out.chans, sizeof out.chans); }
++    out.chans.count = n; channelCount = n;
++    return copy_out(rq, &out.chans, sizeof out.chans); }
+   case kScanResult: return read_scan_result(rq, out.res);
+   case kCurrentNetwork: {
+     if (st.state < NW_STA_ASSOC) return ENOENT;
+@@ -919,7 +954,10 @@
+   case SIOCGA80211: case SIOCSA80211: {
+     apple80211req *rq = static_cast<apple80211req *>(data);
+     const uint32_t len = rq->req_len; const int32_t val = rq->req_val;
+-    int e = apple80211(cmd == SIOCSA80211, *rq);
++    const bool set = cmd == SIOCSA80211;
++    unsigned channelCount = 0;
++    int e = apple80211(set, *rq, channelCount);
++    trace_autojoin_ioctl(*rq, set, len, e, channelCount, ifnet_flags(interface));
+     static unsigned shown; const int type = rq->req_type; const bool first = type >= 0 && type < 256 && !(gLogged[type / 32] & (1u << (type % 32)));
+     if (type >= 0 && type < 256) gLogged[type / 32] |= 1u << (type % 32);
+     const bool joinState = type == kAssociate || type == kAssociateResult || type == kAuthType || type == kState || type == kDisassociate;
+--- a/overlay/xnu/bsd/net/if.c
++++ b/overlay/xnu/bsd/net/if.c
+@@ -3689,7 +3689,7 @@
+ }
+ 
+ extern bool elish_wifi_autojoin_trace_enabled(void);
+-extern void elish_ramoops_log(const char *text);
++extern void elish_ramoops_enqueue(const char *text);
+ 
+ static void
+ elish_wifi_trace_ifflags(struct proc *p, const struct ifreq *ifr, int error)
+@@ -3700,14 +3700,16 @@
+ 		return;
+ 	}
+ 	static unsigned seen;
+-	if (os_atomic_inc_orig(&seen, relaxed) >= 20) {
++	unsigned count = __atomic_load_n(&seen, __ATOMIC_RELAXED);
++	if (count >= 20 || !__atomic_compare_exchange_n(&seen, &count, count + 1,
++	    true, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
+ 		return;
+ 	}
+ 	char line[100];
+ 	snprintf(line, sizeof(line), "[wifi-ajtrace] ifflags pid=%d rc=%d up=%u running=%u",
+ 	    proc_pid(p), error, (unsigned)(!error && (ifr->ifr_flags & IFF_UP)),
+ 	    (unsigned)(!error && (ifr->ifr_flags & IFF_RUNNING)));
+-	elish_ramoops_log(line);
++	elish_ramoops_enqueue(line);
+ }
+ 
+ static __attribute__((noinline)) int
