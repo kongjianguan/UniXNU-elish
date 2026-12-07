@@ -1,0 +1,14 @@
+--- a/drivers/AdrenoMetal/NativeBridgeMetalFrontend.mm
++++ b/drivers/AdrenoMetal/NativeBridgeMetalFrontend.mm
+@@ -3509,6 +3509,11 @@
+  [(id<MTLCommandBuffer>)self commit];
+  encodeDrain();
+  if(self.failedLocally || !self.submitted)return NO;
++ static const bool webKitGpu=strcmp(getprogname(),"com.apple.WebKit.GPU")==0;
++ if(webKitGpu) {
++  if(nmb_command_buffer_wait(_handle,2000)!=0)return NO;
++  return self.status==MTLCommandBufferStatusCompleted;
++ }
+  // Force any held coalesced batch onto the single kernel GPU ring without stalling on GPU completion.
+  if(nmb_command_buffer_wait_submitted(_handle,2000)!=0)return NO;
+  return !self.failedLocally && self.status!=MTLCommandBufferStatusError;

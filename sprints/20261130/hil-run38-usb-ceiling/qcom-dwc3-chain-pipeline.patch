@@ -1,0 +1,374 @@
+--- a/drivers/UsbCdcAcm/QcomDwc3.cpp
++++ b/drivers/UsbCdcAcm/QcomDwc3.cpp
+@@ -9,6 +9,12 @@
+ extern "C" void elish_ramoops_log(const char *text);
+ extern "C" int snprintf(char *buf, size_t size, const char *fmt, ...);
+ 
++static void diagLog(const char *text)
++{
++    elish_ramoops_log(text);
++    kprintf("%s", text);
++}
++
+ namespace {
+ 
+ constexpr uintptr_t kCoreBase = 0x0a600000;
+@@ -33,14 +39,16 @@
+ constexpr uint32_t kSetConfig = 1, kSetResource = 2, kSetStall = 4, kClearStall = 5;
+ constexpr uint32_t kStartTransfer = 6, kEndTransfer = 8, kStartConfig = 9;
+ constexpr unsigned kCommandComplete = 7;
+-constexpr uint32_t kTrbOwned = 1, kTrbLast = 2, kTrbIoc = 1u << 11;
+-constexpr unsigned kNormal = 1, kSetup = 2, kStatus2 = 3, kStatus3 = 4, kData = 5;
++constexpr uint32_t kTrbOwned = 1, kTrbLast = 2, kTrbChain = 4, kTrbIoc = 1u << 11;
++constexpr unsigned kNormal = 1, kSetup = 2, kStatus2 = 3, kStatus3 = 4, kLinkTrb = 8, kData = 5;
+ constexpr unsigned kNotification = 3, kBulkOut = 4, kBulkIn = 5, kEndpointCount = 6;
+ constexpr unsigned kControlPacket = 64, kHighBulk = 512, kFullBulk = 64;
+ constexpr unsigned kInterruptPacket = 16, kEventWords = 256;
+-constexpr unsigned kDmaTxBytes = 16 * 1024;
++constexpr unsigned kDmaTxBytes = 32 * 1024;
++constexpr unsigned kTransferRingSize = ELISH_USB_TX_RING_SIZE;
++constexpr unsigned kDmaTxSlots = kTransferRingSize - 1;
+ constexpr uint32_t kWaitUs = 10000;
+-constexpr uint32_t kTransferTimeoutMs = 500;
++constexpr uint32_t kTransferTimeoutMs = 2000;
+ constexpr uint32_t kRestartIntervalMs = 750;
+ 
+ constexpr uint32_t PHY_UTMI_CTRL0 = 0x3c, PHY_UTMI_CTRL5 = 0x50;
+@@ -79,12 +87,14 @@
+ struct DmaPage {
+     uint32_t events[kEventWords];
+     Trb trbs[kEndpointCount];
++    Trb txRing[kTransferRingSize];
+     alignas(64) uint8_t control[128];
+     alignas(64) uint8_t rx[kHighBulk];
+-    alignas(64) uint8_t tx[kDmaTxBytes];
++    alignas(64) uint8_t tx[kDmaTxBytes * kDmaTxSlots];
+     alignas(64) uint8_t notification[kInterruptPacket];
+ };
+ static_assert(sizeof(Trb) == 16 && offsetof(DmaPage, trbs) % 16 == 0);
++static_assert(offsetof(DmaPage, txRing) % 16 == 0);
+ static_assert(sizeof(DmaPage) <= ELISH_USB_DMA_BYTES);
+ 
+ enum class ControlPhase { Setup, Data, WaitStatus, Status };
+@@ -106,6 +116,12 @@
+     unsigned eventIndex;
+     unsigned rxLength;
+     unsigned rxOffset;
++    unsigned txHead;
++    unsigned txTail;
++    unsigned txSubmitted;
++    uint64_t txDone;
++    unsigned txLoggedMib;
++    unsigned txLength[kDmaTxSlots];
+     unsigned bulkPacket;
+     unsigned statusEp;
+     ControlPhase phase;
+@@ -120,7 +136,6 @@
+     bool connected;
+     bool threeStage;
+     bool receiveLine;
+-    bool txZlp;
+     bool bulkFault;
+     bool restarting;
+     int error;
+@@ -180,7 +195,10 @@
+ void resetDataStream()
+ {
+     g.rxLength = g.rxOffset = 0;
+-    g.txZlp = false;
++    g.txHead = g.txTail = g.txSubmitted = 0;
++    g.txDone = 0;
++    g.txLoggedMib = 0;
++    memset(g.txLength, 0, sizeof(g.txLength));
+     __atomic_add_fetch(&gEpoch, 1, __ATOMIC_RELEASE);
+ }
+ 
+@@ -235,7 +253,7 @@
+     }
+     const uint32_t result = read(base + 12);
+     if ((result >> 12) & 0xf) {
+-        { char b[96]; snprintf(b, sizeof(b), "[usb-dbg] cmd err ep=%u op=%u res=0x%x", ep, op, result); elish_ramoops_log(b); }
++        { char b[96]; snprintf(b, sizeof(b), "[usb-dbg] cmd err ep=%u op=%u res=0x%x", ep, op, result); diagLog(b); }
+         g.error = ELISH_USB_IO_ERROR;
+         return false;
+     }
+@@ -266,26 +284,76 @@
+     return g.bus + (reinterpret_cast<uintptr_t>(buffer) - reinterpret_cast<uintptr_t>(g.dma));
+ }
+ 
+-bool startTransfer(unsigned ep, const void *buffer, unsigned length, unsigned type)
++void prepareTrb(Trb &trb, const void *buffer, unsigned length, unsigned type, bool last)
+ {
+-    auto &trb = g.dma->trbs[ep];
+     const uint64_t address = dmaAddress(buffer);
+     trb.low = static_cast<uint32_t>(address);
+     trb.high = static_cast<uint32_t>(address >> 32);
+     trb.size = length;
+     __asm__ volatile("dmb oshst" ::: "memory");
+-    trb.control = (type << 4) | kTrbOwned | kTrbLast | kTrbIoc;
++    trb.control = (type << 4) | kTrbOwned | (last ? (kTrbIoc | kTrbLast) : kTrbChain);
+     cacheCleanInv(buffer, length ? length : 64);
+     cacheCleanInv(&trb, sizeof(trb));
+-    g.endpoints[ep].length = length;
+-    g.endpoints[ep].deadline = 0;
+-    if (ep == kBulkIn) {
+-        clock_interval_to_deadline(kTransferTimeoutMs, kMillisecondScale, &g.endpoints[ep].deadline);
+-    }
++}
++
++bool submitTrb(unsigned ep, Trb &trb)
++{
+     const uint64_t trbAddress = dmaAddress(&trb);
+     return command(ep, kStartTransfer, trbAddress >> 32, static_cast<uint32_t>(trbAddress));
+ }
+ 
++void prepareLinkTrb()
++{
++    Trb &trb = g.dma->txRing[kTransferRingSize - 1];
++    const uint64_t address = dmaAddress(&g.dma->txRing[0]);
++    trb.low = static_cast<uint32_t>(address);
++    trb.high = static_cast<uint32_t>(address >> 32);
++    trb.size = 0;
++    __asm__ volatile("dmb oshst" ::: "memory");
++    trb.control = (kLinkTrb << 4) | kTrbOwned;
++    cacheCleanInv(&trb, sizeof(trb));
++}
++
++bool submitQueuedTx()
++{
++    auto &endpoint = g.endpoints[kBulkIn];
++    if (endpoint.active || g.txSubmitted == g.txHead) {
++        return true;
++    }
++    const unsigned first = g.txSubmitted % kDmaTxSlots;
++    const unsigned room = kDmaTxSlots - first;
++    unsigned count = g.txHead - g.txSubmitted;
++    if (count > room) count = room;
++    for (unsigned index = 0; index < count; ++index) {
++        Trb &trb = g.dma->txRing[(first + index) % kDmaTxSlots];
++        const bool last = index + 1 == count;
++        trb.control = (kNormal << 4) | kTrbOwned | (last ? (kTrbIoc | kTrbLast) : kTrbChain);
++        cacheCleanInv(&trb, sizeof(trb));
++    }
++    if (!submitTrb(kBulkIn, g.dma->txRing[first])) {
++        g.bulkFault = true;
++        g.error = ELISH_USB_IO_ERROR;
++        return false;
++    }
++    g.txSubmitted += count;
++    endpoint.active = true;
++    endpoint.resource = 0;
++    clock_interval_to_deadline(kTransferTimeoutMs, kMillisecondScale, &endpoint.deadline);
++    return true;
++}
++
++bool startTransfer(unsigned ep, const void *buffer, unsigned length, unsigned type)
++{
++    if (ep == kBulkIn) {
++        return false;
++    }
++    auto &trb = g.dma->trbs[ep];
++    prepareTrb(trb, buffer, length, type, true);
++    g.endpoints[ep].length = length;
++    g.endpoints[ep].deadline = 0;
++    return submitTrb(ep, trb);
++}
++
+ bool endTransfer(unsigned ep)
+ {
+     auto &endpoint = g.endpoints[ep];
+@@ -444,9 +512,6 @@
+             return false;
+         }
+         endpoint.stalled = true;
+-        if (ep == kBulkIn) {
+-            g.txZlp = false;
+-        }
+         return true;
+     }
+     if (!command(ep, kClearStall)) {
+@@ -553,18 +618,58 @@
+     if (!endpoint.active) {
+         return true;
+     }
+-    cacheCleanInv(&g.dma->trbs[ep], sizeof(Trb));
++    unsigned txSlot = 0;
++    Trb *trb = nullptr;
++    if (ep == kBulkIn) {
++        if (g.txTail == g.txSubmitted) {
++            return true;
++        }
++        txSlot = (g.txSubmitted - 1) % kDmaTxSlots;
++        trb = &g.dma->txRing[txSlot];
++    } else {
++        trb = &g.dma->trbs[ep];
++    }
++    cacheCleanInv(trb, sizeof(Trb));
+     cacheCleanInv(g.dma->control, sizeof(g.dma->control));
+     cacheCleanInv(g.dma->rx, sizeof(g.dma->rx));
+-    const auto &trb = g.dma->trbs[ep];
+-    if (trb.control & kTrbOwned) {
++    if (trb->control & kTrbOwned) {
+         return true;
+     }
++    const unsigned trbStatus = trb->size >> 28;
++    const unsigned remaining = trb->size & 0xffffff;
++    if (ep == kBulkIn) {
++        if ((status & 1) || remaining > g.txLength[txSlot] || trbStatus) {
++            g.bulkFault = true;
++            g.error = ELISH_USB_IO_ERROR;
++            return false;
++        }
++        unsigned chainBytes = 0;
++        for (unsigned slot = g.txTail; slot != g.txSubmitted; ++slot) {
++            chainBytes += g.txLength[slot % kDmaTxSlots];
++        }
++        g.txDone += chainBytes;
++        const unsigned chainSlots = g.txSubmitted - g.txTail;
++        g.txTail = g.txSubmitted;
++        const unsigned mib = static_cast<unsigned>(g.txDone >> 20);
++        if (mib != g.txLoggedMib) {
++            g.txLoggedMib = mib;
++            char b[160];
++            snprintf(b, sizeof(b), "[usb-tx] mib=%u bytes=%llu slots=%u chain=%u head=%u tail=%u",
++                mib, static_cast<unsigned long long>(g.txDone), chainSlots, chainBytes,
++                g.txHead, g.txTail);
++            diagLog(b);
++        }
++        endpoint.active = false;
++        endpoint.resource = 0;
++        endpoint.deadline = 0;
++        if (g.txTail == g.txHead) {
++            return true;
++        }
++        return submitQueuedTx();
++    }
+     endpoint.active = false;
+     endpoint.resource = 0;
+     endpoint.deadline = 0;
+-    const unsigned remaining = trb.size & 0xffffff;
+-    const unsigned trbStatus = trb.size >> 28;
+     if ((status & 1) || remaining > endpoint.length || trbStatus) {
+         if (ep < 2 && trbStatus == 2) {
+             return stallSetup();
+@@ -599,10 +704,6 @@
+         g.rxOffset = 0;
+         return g.rxLength || armRx();
+     }
+-    if (ep == kBulkIn && g.configured && g.txZlp) {
+-        g.txZlp = false;
+-        return startTransfer(ep, g.dma->tx, 0, kNormal);
+-    }
+     return ep != kNotification || !g.configured || notify();
+ }
+ 
+@@ -643,7 +744,7 @@
+             char b[96];
+             snprintf(b, sizeof(b), "[c3-usb] link speed=%s bulk_packet=%u",
+                      speed == 0 ? "high" : "full", g.bulkPacket);
+-            elish_ramoops_log(b);
++            diagLog(b);
+             g.connected = true;
+             return configure(0, 0, kControlPacket, 0, true) &&
+                 configure(1, 0, kControlPacket, 0, true);
+@@ -725,6 +826,7 @@
+     resetDataStream();
+     memcpy(g.line, kDefaultLine, sizeof(g.line));
+     bzero(g.dma, sizeof(*g.dma));
++    prepareLinkTrb();
+     cacheCleanInv(g.dma, sizeof(*g.dma));
+     // The SuperSpeed PHY is disabled. Select the USB2 UTMI clock.
+     update(*gScratch, QSCRATCH_GENERAL, 0, kPipeUtmiDisable);
+@@ -768,7 +870,7 @@
+     char line[96];
+     snprintf(line, sizeof(line), "[usb-restore] cause=%d result=%d epoch=%u",
+         error, g.error, __atomic_load_n(&gEpoch, __ATOMIC_RELAXED));
+-    elish_ramoops_log(line);
++    diagLog(line);
+     return g.error;
+ }
+ 
+@@ -799,7 +901,7 @@
+     for (unsigned bytes = 0; bytes < pending; bytes += sizeof(uint32_t)) {
+         const uint32_t event = eventAt(g.eventIndex);
+         static unsigned evLogCnt = 0;
+-        if (evLogCnt < 16) { ++evLogCnt; char b[96]; snprintf(b, sizeof(b), "[usb-ev] #%u ev=0x%x dsts=0x%x", evLogCnt, event, read(DSTS)); elish_ramoops_log(b); }
++        if (evLogCnt < 16) { ++evLogCnt; char b[96]; snprintf(b, sizeof(b), "[usb-ev] #%u ev=0x%x dsts=0x%x", evLogCnt, event, read(DSTS)); diagLog(b); }
+         g.eventIndex = (g.eventIndex + 1) % kEventWords;
+         ++g.eventsRead;
+         write(GEVNTCOUNT, sizeof(uint32_t));
+@@ -866,7 +968,7 @@
+     update(*gCore, GUSB2PHYCFG, (1u << 8) | (1u << 6), 0);
+     update(*gCore, GUSB3PIPECTL, 0, 1u << 17);
+     g.restarting = !startController();
+-    { char b[160]; snprintf(b, sizeof(b), "[usb-dbg] running dsts=0x%x dctl=0x%x qhs=0x%x qgen=0x%x evcnt=0x%x", read(DSTS), read(DCTL), readReg(*gScratch, QSCRATCH_HS_PHY), readReg(*gScratch, QSCRATCH_GENERAL), read(GEVNTCOUNT)); elish_ramoops_log(b); }
++    { char b[160]; snprintf(b, sizeof(b), "[usb-dbg] running dsts=0x%x dctl=0x%x qhs=0x%x qgen=0x%x evcnt=0x%x", read(DSTS), read(DCTL), readReg(*gScratch, QSCRATCH_HS_PHY), readReg(*gScratch, QSCRATCH_GENERAL), read(GEVNTCOUNT)); diagLog(b); }
+     return g.error;
+ }
+ 
+@@ -916,6 +1018,21 @@
+     return __atomic_load_n(&gEpoch, __ATOMIC_ACQUIRE);
+ }
+ 
++bool enqueueTx(const void *bytes, unsigned count, unsigned &accepted)
++{
++    if (g.txHead - g.txTail >= kDmaTxSlots) {
++        return false;
++    }
++    const unsigned length = count < kDmaTxBytes ? count : kDmaTxBytes;
++    const unsigned slot = g.txHead % kDmaTxSlots;
++    memcpy(g.dma->tx + slot * kDmaTxBytes, bytes, length);
++    g.txLength[slot] = length;
++    prepareTrb(g.dma->txRing[slot], g.dma->tx + slot * kDmaTxBytes, length, kNormal, false);
++    ++g.txHead;
++    accepted = length;
++    return true;
++}
++
+ extern "C" int usb_cdc_write(const void *bytes, size_t count)
+ {
+     Guard guard;
+@@ -932,19 +1049,36 @@
+     if (epoch != elish_usb_cdc_epoch()) {
+         return ELISH_USB_NOT_READY;
+     }
+-    const auto &ep = g.endpoints[kBulkIn];
+-    if (!g.configured || ep.stalled) {
++    if (!g.configured || g.endpoints[kBulkIn].stalled) {
+         return ELISH_USB_NOT_READY;
+     }
+-    if (ep.active) {
++    if (count > static_cast<size_t>(kDmaTxBytes) * kDmaTxSlots) {
++        return ELISH_USB_INVALID;
++    }
++    const unsigned needed = static_cast<unsigned>((count + kDmaTxBytes - 1) / kDmaTxBytes);
++    if (g.txHead - g.txTail + needed > kDmaTxSlots) {
+         return 0;
+     }
+-    const unsigned length = count < kDmaTxBytes ? static_cast<unsigned>(count) : kDmaTxBytes;
+-    memcpy(g.dma->tx, bytes, length);
+-    g.txZlp = length == count && (length % g.bulkPacket) == 0;
+-    return startTransfer(kBulkIn, g.dma->tx, length, kNormal) ? static_cast<int>(length) : g.error;
++    const uint8_t *cursor = static_cast<const uint8_t *>(bytes);
++    unsigned consumed = 0;
++    while (consumed < count) {
++        unsigned accepted = 0;
++        if (!enqueueTx(cursor + consumed, static_cast<unsigned>(count - consumed), accepted)) {
++            return 0;
++        }
++        consumed += accepted;
++    }
++    if (!submitQueuedTx()) {
++        return g.error;
++    }
++    return static_cast<int>(consumed);
+ }
+ 
++extern "C" int usb_cdc_tx_inflight(void)
++{
++    return static_cast<int>(g.txHead - g.txTail);
++}
++
+ extern "C" int usb_cdc_read(void *bytes, size_t count)
+ {
+     Guard guard;

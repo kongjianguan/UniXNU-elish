@@ -1,0 +1,77 @@
+--- a/drivers/AdrenoMetal/NativeBridgeMetalFrontend.mm
++++ b/drivers/AdrenoMetal/NativeBridgeMetalFrontend.mm
+@@ -1122,6 +1122,7 @@
+ @property(nonatomic,strong) NBBuffer *buffer;
+ @property(nonatomic) IOSurfaceRef surface;
+ @property(nonatomic) NSUInteger offset,rowBytes;
++@property(nonatomic) NSUInteger surfacePlane;
+ @property(nonatomic,strong) id<MTLTexture> parent;
+ @property(nonatomic,strong) id<MTLHeap> parentHeap;
+ @property(nonatomic) NSUInteger heapOffset;
+@@ -1446,7 +1447,7 @@
+ - (BOOL)isDrawable {return _descriptor.is_drawable!=0;}
+ - (BOOL)allowGPUOptimizedContents {return _descriptor.allow_gpu_optimized_contents!=0;}
+ - (IOSurfaceRef)iosurface {return _surface;}
+-- (NSUInteger)iosurfacePlane {return 0;}
++- (NSUInteger)iosurfacePlane {return _surfacePlane;}
+ - (id<MTLBuffer>)buffer {return _surface?nil:(id<MTLBuffer>)_buffer;}
+ - (NBBuffer *)surfaceImport {return _surface?_buffer:nil;}
+ - (NSUInteger)bufferOffset {return _offset;}
+@@ -1461,7 +1462,10 @@
+  if(!handle){NBLOG(@"native-metal: texture view refused: %@",lastError());return nil;}
+  NBTexture *view=[NBTexture new];view.handle=handle;NmbTextureDescriptor descriptor;nmb_texture_describe(handle,&descriptor);view.descriptor=descriptor;
+  view.parent=(id<MTLTexture>)self;view.buffer=_buffer;view.offset=_offset;view.rowBytes=_rowBytes;
+- if(_surface)view.surface=(IOSurfaceRef)CFRetain(_surface);
++ if(_surface) {
++  view.surface=(IOSurfaceRef)CFRetain(_surface);
++  view.surfacePlane=_surfacePlane;
++ }
+  return (id<MTLTexture>)view;
+ }
+ - (id<MTLTexture>)newTextureViewWithPixelFormat:(MTLPixelFormat)format {
+@@ -2819,6 +2823,11 @@
+ }
+ - (void)useResource:(id<MTLResource>)r usage:(MTLResourceUsage)u {
+  [self.commandBuffer trackIndirectResource:r usage:u];
++}
++- (void)useResources:(const id<MTLResource> __unsafe_unretained [])resources
++              count:(NSUInteger)count usage:(MTLResourceUsage)usage {
++ if(!count || !resources)return;
++ for(NSUInteger index=0;index<count;++index)[self useResource:resources[index] usage:usage];
+ }
+ - (void)memoryBarrierWithScope:(MTLBarrierScope)s {(void)s;}
+ @end
+@@ -3100,6 +3109,16 @@
+  (void)s;
+  [self useResource:r usage:u];
+ }
++- (void)useResources:(const id<MTLResource> __unsafe_unretained [])resources
++              count:(NSUInteger)count usage:(MTLResourceUsage)usage {
++ if(!count || !resources)return;
++ for(NSUInteger index=0;index<count;++index)[self useResource:resources[index] usage:usage];
++}
++- (void)useResources:(const id<MTLResource> __unsafe_unretained [])resources
++              count:(NSUInteger)count usage:(MTLResourceUsage)usage stages:(MTLRenderStages)stages {
++ if(!count || !resources)return;
++ for(NSUInteger index=0;index<count;++index)[self useResource:resources[index] usage:usage stages:stages];
++}
+ - (void)updateFence:(id<MTLFence>)fence afterStages:(MTLRenderStages)stages {[self fence:fence stages:stages update:true];}
+ - (void)waitForFence:(id<MTLFence>)fence beforeStages:(MTLRenderStages)stages {[self fence:fence stages:stages update:false];}
+ @end
+@@ -3496,7 +3515,7 @@
+  [self own:texture];
+  if(texture.surface) {
+   [_surfaces addObject:texture];
+-  if((usage&MTLResourceUsageRead)!=0)[_readSurfaces addObject:texture];
++  if((usage&(MTLResourceUsageRead|MTLResourceUsageSample))!=0)[_readSurfaces addObject:texture];
+  }
+ }
+ // The resources go: the command buffer completed, was refused, or was released without a commit.
+@@ -4959,6 +4978,7 @@
+  NBTexture *texture=planes>=2?textureOnSurface(buffer,d,surface,plane,start-(uintptr_t)base,row):textureOnBuffer(buffer,d,start-(uintptr_t)base,row,true);
+  if(!texture){refuseSurface(5,surface,d,plane,start-(uintptr_t)base,row);return nil;}
+  if(gLogTextures)logTexture("iosurface",d,surface,plane,base,start-(uintptr_t)base,row,texture!=nil);
++ texture.surfacePlane=plane;
+  gSurfaceTextures++;texture.surface=(IOSurfaceRef)CFRetain(surface);return (id<MTLTexture>)texture;
+ }
+ - (id<MTLLibrary>)newLibraryWithData:(dispatch_data_t)data error:(NSError **)error {

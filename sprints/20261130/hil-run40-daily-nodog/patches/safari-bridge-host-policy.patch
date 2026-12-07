@@ -1,0 +1,48 @@
+--- a/drivers/AdrenoMetal/bridge/NativeMetalObjects.h
++++ b/drivers/AdrenoMetal/bridge/NativeMetalObjects.h
+@@ -36,6 +36,8 @@
+ 
+ /* loader: a library exporting vkGetInstanceProcAddr (Turnip on the tablet). cache: a writable directory for translated shaders. */
+ NmbDevice *nmb_device_open(const char *loader, const char *cache);
++/* Open with explicit HostPageTexturePolicy: 0 = InPlaceWrites (default/render server), 1 = InPlace, 2 = Shadow (client textures). */
++NmbDevice *nmb_device_open_with_policy(const char *loader, const char *cache, uint32_t host_page_policy);
+ void nmb_device_release(NmbDevice *);
+ size_t nmb_device_name(const NmbDevice *, char *out, size_t size);
+ uint64_t nmb_device_max_buffer_length(const NmbDevice *);
+--- a/drivers/AdrenoMetal/bridge/NativeMetalObjects.rs
++++ b/drivers/AdrenoMetal/bridge/NativeMetalObjects.rs
+@@ -256,18 +256,32 @@
+ /// `loader` and `cache` are C strings.
+ #[unsafe(no_mangle)]
+ pub unsafe extern "C" fn nmb_device_open(loader: *const c_char, cache: *const c_char) -> *mut NmbDevice {
++    // SAFETY: forwarded directly to `nmb_device_open_with_policy` with the default board policy (`InPlaceWrites`).
++    unsafe { nmb_device_open_with_policy(loader, cache, 0) }
++}
++
++/// # Safety
++/// `loader` and `cache` are C strings; `host_page_policy`: 0 = InPlaceWrites, 1 = InPlace, 2 = Shadow.
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn nmb_device_open_with_policy(loader: *const c_char, cache: *const c_char, host_page_policy: u32) -> *mut NmbDevice {
+     guard(std::ptr::null_mut(), || {
+         if loader.is_null() || cache.is_null() {
+             return Err("loader and cache are required".into());
+         }
++        let host_page_policy = match host_page_policy {
++            0 => metal2vulkan::device::HostPageTexturePolicy::InPlaceWrites,
++            1 => metal2vulkan::device::HostPageTexturePolicy::InPlace,
++            2 => metal2vulkan::device::HostPageTexturePolicy::Shadow,
++            _ => return Err(format!("unknown host_page_policy {host_page_policy}")),
++        };
+         // SAFETY: the caller's contract.
+         let (loader, cache) = unsafe { (CStr::from_ptr(loader), CStr::from_ptr(cache)) };
+         let mut options = DeviceOptions::default();
+         options.loader = Some(PathBuf::from(loader.to_string_lossy().into_owned()));
+         options.shader_cache = metal2vulkan_runtime::ShaderCacheOptions::in_directory(cache.to_string_lossy().into_owned());
+         options.messages = Some(MessageSink::new(observe_message));
+-        // Render imported surfaces and padded buffers directly under the board policy.
+-        options.policy.host_page_textures = metal2vulkan::device::HostPageTexturePolicy::InPlaceWrites;
++        // Render imported surfaces and padded buffers directly under the selected policy.
++        options.policy.host_page_textures = host_page_policy;
+         options.policy.pipeline_waits = metal2vulkan::device::PipelineWaitPolicy::Exact;
+         // Render encoder calls are checked at the call and lowered on the device's lowering thread, so the program's thread does not
+         // pay for them (the render server's main thread spent most of the plugin's CPU time lowering). A refusal only the lowering

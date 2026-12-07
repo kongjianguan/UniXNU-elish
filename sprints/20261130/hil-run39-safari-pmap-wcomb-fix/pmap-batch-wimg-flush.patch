@@ -1,0 +1,46 @@
+--- a/osfmk/arm/pmap/pmap.c
++++ b/osfmk/arm/pmap/pmap.c
+@@ -10817,7 +10817,14 @@
+ 				pmap_update_pp_attr_wimg_bits_locked(pai, cacheattr);
+ 			}
+ 
+-			if (wimg_bits_new == VM_WIMG_RT && wimg_bits_prev != VM_WIMG_RT) {
++			if ((wimg_bits_new == VM_WIMG_RT && wimg_bits_prev != VM_WIMG_RT)
++#if !defined(APPLE_ARM64_ARCH_FAMILY)
++			    || ((wimg_bits_prev != wimg_bits_new)
++			        && ((wimg_bits_prev == VM_WIMG_COPYBACK)
++			            || ((wimg_bits_prev == VM_WIMG_INNERWBACK) && (wimg_bits_new != VM_WIMG_COPYBACK))
++			            || ((wimg_bits_prev == VM_WIMG_WTHRU) && ((wimg_bits_new != VM_WIMG_COPYBACK) || (wimg_bits_new != VM_WIMG_INNERWBACK)))))
++#endif /* !defined(APPLE_ARM64_ARCH_FAMILY) */
++			    ) {
+ 				rt_cache_flush_pass_needed = true;
+ 			}
+ 
+@@ -10919,6 +10926,19 @@
+ 	if (state == PMAP_BATCH_SET_CACHE_ATTRIBUTES_CACHEFLUSH_PASS) {
+ 		/* Pass 3: Flush the cache if the page is recently set to RT */
+ 		PMAP_TRACE(2, PMAP_CODE(PMAP__BATCH_UPDATE_CACHING), page_cnt, cacheattr, 0xCECC0DE3, page_index);
++#if !defined(APPLE_ARM64_ARCH_FAMILY) && !XNU_MONITOR
++		while (page_index < page_cnt) {
++			const ppnum_t pn = user_page_list[page_index].phys_addr;
++			const pmap_paddr_t paddr = ptoa(pn);
++			if (!pa_valid(paddr)) {
++				panic("%s: page is not managed; addr: 0x%016llx", __func__, paddr);
++			}
++			pmap_sync_page_attributes_phys(pn);
++			page_index++;
++		}
++		state = PMAP_BATCH_SET_CACHE_ATTRIBUTES_DONE;
++		page_index = 0;
++#else
+ #if !XNU_MONITOR
+ 		/**
+ 		 * On non-PPL platforms, we disable preemption to ensure we are not preempted
+@@ -10969,6 +10989,7 @@
+ 
+ 		state = PMAP_BATCH_SET_CACHE_ATTRIBUTES_DONE;
+ 		page_index = 0;
++#endif /* !defined(APPLE_ARM64_ARCH_FAMILY) && !XNU_MONITOR */
+ 	}
+ 
+ #if XNU_MONITOR

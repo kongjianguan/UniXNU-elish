@@ -1,0 +1,1262 @@
+--- a/overlay/xnu/bsd/kern/kern_exec.c
++++ b/overlay/xnu/bsd/kern/kern_exec.c
+@@ -97,6 +97,8 @@
+ #include <sys/vnode_internal.h>
+ #include <sys/file_internal.h>
+ #include <sys/stat.h>
++#include <sys/fcntl.h>
++#include <sys/stdio.h>
+ #include <sys/uio_internal.h>
+ #include <sys/acct.h>
+ #include <sys/exec.h>
+@@ -7839,81 +7841,607 @@
+ 	}
+ 	native_gestalt_cache_status = error;
+ }
+-/* LaunchServices' database of this Data store was built while /System/Cryptexes/OS led nowhere, so it never registered what lies behind
+- * it (WebKit's extensions among them) and lsd does not register system content again on a later boot of the same OS build. Its files
+- * are removed once, so lsd builds the database again with the path in place; the marker file keeps later boots from repeating it.
+- * Status for the boot log: files removed, or -2 done before, or -errno. */
+ #include <sys/dirent.h>
+-volatile int native_ls_store_status = -1;
+-static void
+-native_ls_store_drop(proc_t p, user_addr_t scratch)
++
++static int
++native_boot_child(vnode_t parent, const char *name, enum vtype type, vnode_t *child, vfs_context_t ctx)
+ {
+-	static const char marker[] = "/private/var/ngpu/ls-store-rebuilt-1";
+-	static const char caches[] = "/private/var/mobile/Containers/Data/InternalDaemon/5C583048-0C53-456F-B110-BB12068B787F/Library/Caches";
+-	static const char prefix[] = "com.apple.LaunchServices-";
+-	vfs_context_t ctx = vfs_context_current();
+-	vnode_t vp = NULLVP;
+-	if (!vnode_lookup(marker, 0, &vp, ctx)) {
+-		vnode_put(vp);
+-		native_ls_store_status = -2;
+-		return;
++	int error = vnode_lookupat(name, VNODE_LOOKUP_NOFOLLOW | VNODE_LOOKUP_NOCROSSMOUNT, child, ctx, parent);
++	if (error) {
++		return error;
++	}
++	if (vnode_mount(*child) != vnode_mount(parent) || vnode_mountedhere(*child)) {
++		error = EXDEV;
++	} else if (vnode_vtype(*child) != type) {
++		error = vnode_islnk(*child) ? ELOOP : EINVAL;
+ 	}
+-	int error = vnode_lookup(caches, 0, &vp, ctx);
+ 	if (error) {
+-		native_ls_store_status = -error;
+-		return;
++		vnode_put(*child);
++		*child = NULLVP;
+ 	}
+-	char names[8][64];
+-	unsigned found = 0;
+-	char *buffer = kalloc_data(4096, Z_WAITOK);
+-	uio_t uio = buffer ? uio_create(1, 0, UIO_SYSSPACE, UIO_READ) : NULL;
+-	int eof = 0;
+-	while (uio && !eof && found < 8) {
+-		uio_reset(uio, uio_offset(uio), UIO_SYSSPACE, UIO_READ);
+-		uio_addiov(uio, CAST_USER_ADDR_T(buffer), 4096);
+-		int entries = 0;
+-		if ((error = VNOP_READDIR(vp, uio, 0, &eof, &entries, ctx))) {
+-			break;
+-		}
+-		const size_t used = 4096 - (size_t)uio_resid(uio);
+-		if (!used) {
+-			break;
+-		}
+-		for (size_t at = 0; at + sizeof(struct dirent) - sizeof(((struct dirent *)0)->d_name) <= used && found < 8;) {
+-			const struct dirent *entry = (const struct dirent *)(buffer + at);
+-			if (!entry->d_reclen) {
++	return error;
++}
++
++static int
++native_boot_directory(vnode_t root, const char *path, vnode_t *output, vfs_context_t ctx)
++{
++	int error = vnode_getwithvid(root, vnode_vid(root));
++	if (error) {
++		return error;
++	}
++	vnode_t current = root;
++	while (*path) {
++		const char *slash = strchr(path, '/');
++		size_t bytes = slash ? (size_t)(slash - path) : strlen(path);
++		char name[NAME_MAX + 1];
++		if (!bytes || bytes >= sizeof(name)) {
++			error = ENAMETOOLONG;
++			break;
++		}
++		memcpy(name, path, bytes);
++		name[bytes] = '\0';
++		if (!strcmp(name, ".") || !strcmp(name, "..")) {
++			error = EINVAL;
++			break;
++		}
++		vnode_t child = NULLVP;
++		error = native_boot_child(current, name, VDIR, &child, ctx);
++		if (error) {
++			break;
++		}
++		vnode_put(current);
++		current = child;
++		path += bytes + (slash != NULL);
++	}
++	if (error) {
++		vnode_put(current);
++	} else {
++		*output = current;
++	}
++	return error;
++}
++
++static int
++native_boot_create_file(vnode_t parent, const char *name, int mode, vnode_t *file, vfs_context_t ctx)
++{
++	struct nameidata *nd = kalloc_type(struct nameidata, Z_WAITOK);
++	if (!nd) {
++		return ENOMEM;
++	}
++	NDINIT(nd, LOOKUP, OP_OPEN, USEDVP | NOFOLLOW | NOCROSSMOUNT, UIO_SYSSPACE, CAST_USER_ADDR_T(name), ctx);
++	nd->ni_dvp = parent;
++	int error = vn_open(nd, FWRITE | O_CREAT | O_EXCL | O_NOFOLLOW, mode);
++	if (!error) {
++		*file = nd->ni_vp;
++	}
++	kfree_type(struct nameidata, nd);
++	return error;
++}
++
++static int
++native_boot_marker_status(vnode_t parent, const char *name, vfs_context_t ctx)
++{
++	vnode_t marker = NULLVP;
++	int error = native_boot_child(parent, name, VREG, &marker, ctx);
++	if (!error) {
++		struct vnode_attr attr;
++		VATTR_INIT(&attr);
++		VATTR_WANTED(&attr, va_uid);
++		VATTR_WANTED(&attr, va_mode);
++		VATTR_WANTED(&attr, va_nlink);
++		VATTR_WANTED(&attr, va_data_size);
++		error = vnode_getattr(marker, &attr, ctx);
++		if (!error && (!VATTR_IS_SUPPORTED(&attr, va_uid) || attr.va_uid != 0 ||
++		    !VATTR_IS_SUPPORTED(&attr, va_mode) || (attr.va_mode & 022) ||
++		    !VATTR_IS_SUPPORTED(&attr, va_nlink) || attr.va_nlink != 1 ||
++		    !VATTR_IS_SUPPORTED(&attr, va_data_size) || attr.va_data_size != 0)) {
++			error = EINVAL;
++		}
++		vnode_put(marker);
++	}
++	return error;
++}
++
++static int
++native_boot_marker_create(vnode_t parent, const char *name, vfs_context_t ctx)
++{
++	vnode_t marker = NULLVP;
++	int error = native_boot_create_file(parent, name, 0644, &marker, ctx);
++	if (!error) {
++		error = VNOP_FSYNC(marker, MNT_WAIT, ctx);
++		int close_error = vnode_close(marker, FWRITE, ctx);
++		if (!error) {
++			error = close_error;
++		}
++		if (!error) {
++			error = VNOP_FSYNC(parent, MNT_WAIT, ctx);
++		}
++		if (error) {
++			int remove_error = unlink1(ctx, parent, CAST_USER_ADDR_T(name), UIO_SYSSPACE, VNODE_REMOVE_NOFOLLOW_ANY);
++			if (remove_error && remove_error != ENOENT) {
++				error = remove_error;
++			}
++		}
++	}
++	return error;
++}
++
++typedef int (*native_boot_dir_visitor)(vnode_t, const char *, void *, vfs_context_t);
++
++static int
++native_boot_visit_directory(vnode_t dir, native_boot_dir_visitor visit, void *arg, vfs_context_t ctx)
++{
++	const size_t capacity = 8192;
++	uint8_t *entries = kalloc_data(capacity, Z_WAITOK);
++	if (!entries) {
++		return ENOMEM;
++	}
++	uio_t uio = uio_create(1, 0, UIO_SYSSPACE, UIO_READ);
++	int error = uio ? VNOP_OPEN(dir, FREAD, ctx) : ENOMEM;
++	if (!error) {
++		for (int eof = 0; !eof && !error;) {
++			off_t offset = uio_offset(uio);
++			uio_reset(uio, offset, UIO_SYSSPACE, UIO_READ);
++			error = uio_addiov(uio, CAST_USER_ADDR_T(entries), capacity);
++			if (error) {
+ 				break;
+ 			}
+-			if (entry->d_namlen < sizeof(names[0]) && !strncmp(entry->d_name, prefix, sizeof(prefix) - 1)) {
+-				memcpy(names[found], entry->d_name, entry->d_namlen);
+-				names[found++][entry->d_namlen] = 0;
++			int count = 0;
++			error = vnode_readdir64(dir, uio, VNODE_READDIR_EXTENDED, &eof, &count, ctx);
++			const size_t used = capacity - (size_t)uio_resid(uio);
++			if (!error && !eof && (!used || offset == uio_offset(uio))) {
++				error = EIO;
++			}
++			for (size_t at = 0; !error && at < used;) {
++				const struct direntry *entry = (const struct direntry *)(entries + at);
++				const size_t header = offsetof(struct direntry, d_name);
++				if (used - at <= header || entry->d_reclen > used - at ||
++				    entry->d_reclen <= header + entry->d_namlen || (entry->d_reclen & 3) ||
++				    entry->d_namlen > NAME_MAX ||
++				    strnlen(entry->d_name, entry->d_namlen + 1) != entry->d_namlen) {
++					error = EIO;
++					break;
++				}
++				at += entry->d_reclen;
++				const char *name = entry->d_name;
++				if (!entry->d_ino || !strcmp(name, ".") || !strcmp(name, "..")) {
++					continue;
++				}
++				error = !*name || strchr(name, '/') ? EINVAL : visit(dir, name, arg, ctx);
+ 			}
+-			at += entry->d_reclen;
++		}
++		int close_error = VNOP_CLOSE(dir, FREAD, ctx);
++		if (!error) {
++			error = close_error;
+ 		}
+ 	}
+ 	if (uio) {
+ 		uio_free(uio);
+ 	}
+-	if (buffer) {
+-		kfree_data(buffer, 4096);
++	kfree_data(entries, capacity);
++	return error;
++}
++
++static int
++native_boot_rmdir(vnode_t parent, const char *name, vfs_context_t ctx)
++{
++	struct nameidata *nd = kalloc_type(struct nameidata, Z_WAITOK);
++	if (!nd) {
++		return ENOMEM;
++	}
++	int error = 0;
++	for (int tries = 0; tries < 3; tries++) {
++		NDINIT(nd, DELETE, OP_RMDIR, USEDVP | NOFOLLOW | NOCROSSMOUNT | LOCKPARENT,
++		    UIO_SYSSPACE, CAST_USER_ADDR_T(name), ctx);
++		nd->ni_dvp = parent;
++		nd->ni_flag = NAMEI_COMPOUNDRMDIR | NAMEI_NOFOLLOW_ANY;
++		int restart = 0;
++		for (;;) {
++			error = namei(nd);
++			if (error) {
++				break;
++			}
++			vnode_t dvp = nd->ni_dvp;
++			vnode_t vp = nd->ni_vp;
++			int batched = 1;
++			if (dvp != parent) {
++				error = EXDEV;
++			} else if (vp) {
++				batched = vnode_compound_rmdir_available(vp);
++				if ((vp->v_flag & VROOT) || vnode_mount(vp) != vnode_mount(dvp) || vnode_mountedhere(vp)) {
++					error = (vp->v_flag & VROOT) ? EBUSY : EXDEV;
++				} else if (!batched) {
++					error = vn_authorize_rmdir(dvp, vp, &nd->ni_cnd, ctx, NULL);
++					if (error == ENOENT) {
++						restart = 1;
++					}
++				}
++			} else if (!vnode_compound_rmdir_available(dvp)) {
++				error = ENOTSUP;
++			}
++			if (!error && !restart) {
++				error = vn_rmdir(dvp, &vp, nd, NULL, ctx);
++				nd->ni_vp = vp;
++				if (vp && error == EKEEPLOOKING && batched && (nd->ni_flag & NAMEI_CONTLOOKUP)) {
++					continue;
++				}
++				if (vp && batched && error == ENOENT) {
++					restart = 1;
++				}
++			}
++			nameidone(nd);
++			vnode_put(dvp);
++			if (vp) {
++				vnode_put(vp);
++			}
++			break;
++		}
++		if (!restart) {
++			break;
++		}
++	}
++	kfree_type(struct nameidata, nd);
++	return error;
++}
++
++struct native_boot_remove_state {
++	unsigned removed;
++	int has_subdir;
++	char subdir[NAME_MAX + 1];
++};
++
++static int
++native_boot_remove_entry(vnode_t dir, const char *name, void *arg, vfs_context_t ctx)
++{
++	struct native_boot_remove_state *state = arg;
++	vnode_t child = NULLVP;
++	int error = vnode_lookupat(name, VNODE_LOOKUP_NOFOLLOW | VNODE_LOOKUP_NOCROSSMOUNT, &child, ctx, dir);
++	if (error) {
++		return error == ENOENT ? 0 : error;
++	}
++	if (vnode_mount(child) != vnode_mount(dir) || vnode_mountedhere(child)) {
++		vnode_put(child);
++		return EXDEV;
++	}
++	int is_dir = vnode_isdir(child);
++	vnode_put(child);
++	if (is_dir) {
++		error = native_boot_rmdir(dir, name, ctx);
++		if (!error) {
++			state->removed++;
++			return 0;
++		}
++		if (error == ENOENT) {
++			return 0;
++		}
++		if (error == ENOTEMPTY || error == EEXIST) {
++			if (!state->has_subdir) {
++				if (strlcpy(state->subdir, name, sizeof(state->subdir)) >= sizeof(state->subdir)) {
++					return ENAMETOOLONG;
++				}
++				state->has_subdir = 1;
++			}
++			return 0;
++		}
++		return error;
++	}
++	error = unlink1(ctx, dir, CAST_USER_ADDR_T(name), UIO_SYSSPACE, VNODE_REMOVE_NOFOLLOW_ANY);
++	if (!error) {
++		state->removed++;
++	}
++	return error == ENOENT ? 0 : error;
++}
++
++#define NATIVE_BOOT_REMOVE_MAX_DEPTH 64
++struct native_boot_remove_frame {
++	vnode_t dir;
++	char name[NAME_MAX + 1];
++};
++
++static int
++native_boot_remove_tree(vnode_t root_parent, const char *root_name, vfs_context_t ctx)
++{
++	vnode_t root = NULLVP;
++	int error = vnode_lookupat(root_name, VNODE_LOOKUP_NOFOLLOW | VNODE_LOOKUP_NOCROSSMOUNT, &root, ctx, root_parent);
++	if (error) {
++		return error == ENOENT ? 0 : error;
++	}
++	if (vnode_mount(root) != vnode_mount(root_parent) || vnode_mountedhere(root)) {
++		vnode_put(root);
++		return EXDEV;
++	}
++	if (!vnode_isdir(root)) {
++		vnode_put(root);
++		error = unlink1(ctx, root_parent, CAST_USER_ADDR_T(root_name), UIO_SYSSPACE, VNODE_REMOVE_NOFOLLOW_ANY);
++		return error == ENOENT ? 0 : error;
++	}
++	struct native_boot_remove_frame *stack =
++	    kalloc_data(NATIVE_BOOT_REMOVE_MAX_DEPTH * sizeof(*stack), Z_WAITOK);
++	if (!stack) {
++		vnode_put(root);
++		return ENOMEM;
++	}
++	size_t depth = 1;
++	stack[0].dir = root;
++	if (strlcpy(stack[0].name, root_name, sizeof(stack[0].name)) >= sizeof(stack[0].name)) {
++		vnode_put(root);
++		kfree_data(stack, NATIVE_BOOT_REMOVE_MAX_DEPTH * sizeof(*stack));
++		return ENAMETOOLONG;
++	}
++	while (!error && depth > 0) {
++		struct native_boot_remove_frame *frame = &stack[depth - 1];
++		struct native_boot_remove_state state = {0};
++		error = native_boot_visit_directory(frame->dir, native_boot_remove_entry, &state, ctx);
++		if (error) {
++			break;
++		}
++		if (state.has_subdir) {
++			if (depth == NATIVE_BOOT_REMOVE_MAX_DEPTH) {
++				error = ELOOP;
++				break;
++			}
++			vnode_t sub = NULLVP;
++			error = native_boot_child(frame->dir, state.subdir, VDIR, &sub, ctx);
++			if (error == ENOENT) {
++				error = 0;
++				continue;
++			}
++			if (error) {
++				break;
++			}
++			stack[depth].dir = sub;
++			strlcpy(stack[depth].name, state.subdir, sizeof(stack[depth].name));
++			depth++;
++			continue;
++		}
++		if (state.removed) {
++			continue;
++		}
++		char name[NAME_MAX + 1];
++		strlcpy(name, frame->name, sizeof(name));
++		vnode_put(frame->dir);
++		frame->dir = NULLVP;
++		depth--;
++		vnode_t parent = depth > 0 ? stack[depth - 1].dir : root_parent;
++		error = native_boot_rmdir(parent, name, ctx);
++		if (error == ENOENT) {
++			error = 0;
++		}
++	}
++	while (depth > 0) {
++		vnode_put(stack[--depth].dir);
++	}
++	kfree_data(stack, NATIVE_BOOT_REMOVE_MAX_DEPTH * sizeof(*stack));
++	return error;
++}
++
++static const char native_ls_store_marker[] = "ls-store-rebuilt-2";
++volatile int native_ls_store_status = -1;
++
++struct native_ls_store_scan {
++	unsigned lsd_containers;
++	unsigned removed;
++};
++
++static const uint8_t *
++native_memmem(const uint8_t *haystack, size_t hlen, const void *needle, size_t nlen)
++{
++	if (!nlen || hlen < nlen) {
++		return NULL;
++	}
++	const uint8_t *n = needle;
++	for (size_t i = 0; i <= hlen - nlen; ++i) {
++		if (haystack[i] == n[0] && memcmp(haystack + i, n, nlen) == 0) {
++			return haystack + i;
++		}
++	}
++	return NULL;
++}
++
++static bool
++native_ls_store_match_name(const char *name)
++{
++	static const char user_prefix[] = "com.apple.LaunchServices-";
++	static const char sys_prefix[] = "System-com.apple.LaunchServices-";
++	static const char suffix[] = "-v2.csstore";
++	const char *p = NULL;
++	if (!strncmp(name, user_prefix, sizeof(user_prefix) - 1)) {
++		p = name + sizeof(user_prefix) - 1;
++	} else if (!strncmp(name, sys_prefix, sizeof(sys_prefix) - 1)) {
++		p = name + sizeof(sys_prefix) - 1;
++	} else {
++		return false;
++	}
++	if (*p < '0' || *p > '9') {
++		return false;
++	}
++	while (*p >= '0' && *p <= '9') {
++		p++;
++	}
++	return strcmp(p, suffix) == 0;
++}
++
++static int
++native_ls_store_is_lsd_container(vnode_t container, vfs_context_t ctx, bool *is_lsd)
++{
++	*is_lsd = false;
++	vnode_t meta = NULLVP;
++	int error = vnode_lookupat(".com.apple.mobile_container_manager.metadata.plist",
++	    VNODE_LOOKUP_NOFOLLOW | VNODE_LOOKUP_NOCROSSMOUNT, &meta, ctx, container);
++	if (error) {
++		return error == ENOENT ? 0 : error;
++	}
++	if (vnode_mount(meta) != vnode_mount(container) || vnode_mountedhere(meta) || !vnode_isreg(meta)) {
++		vnode_put(meta);
++		return 0;
++	}
++	struct vnode_attr va;
++	VATTR_INIT(&va);
++	VATTR_WANTED(&va, va_data_size);
++	error = vnode_getattr(meta, &va, ctx);
++	if (error || !VATTR_IS_SUPPORTED(&va, va_data_size) || va.va_data_size == 0 || va.va_data_size > 16384) {
++		vnode_put(meta);
++		return error;
++	}
++	const size_t size = (size_t)va.va_data_size;
++	uint8_t *buf = kalloc_data(size + 1, Z_WAITOK);
++	uio_t uio = uio_create(1, 0, UIO_SYSSPACE, UIO_READ);
++	if (!buf || !uio) {
++		if (uio) uio_free(uio);
++		if (buf) kfree_data(buf, size + 1);
++		vnode_put(meta);
++		return ENOMEM;
++	}
++	error = VNOP_OPEN(meta, FREAD, ctx);
++	if (!error) {
++		user_ssize_t total = 0;
++		while (!error && (size_t)total < size) {
++			uio_reset(uio, total, UIO_SYSSPACE, UIO_READ);
++			error = uio_addiov(uio, CAST_USER_ADDR_T(buf + total), size - (size_t)total);
++			if (!error) {
++				error = VNOP_READ(meta, uio, 0, ctx);
++			}
++			if (!error) {
++				user_ssize_t got = (user_ssize_t)(size - (size_t)total) - uio_resid(uio);
++				if (got <= 0) {
++					break;
++				}
++				total += got;
++			}
++		}
++		int close_err = VNOP_CLOSE(meta, FREAD, ctx);
++		if (!error) error = close_err;
++		if (!error && (size_t)total != size) error = EIO;
++		if (!error) {
++			buf[total] = '\0';
++			if ((size_t)total >= 8 && memcmp(buf, "bplist00", 8) == 0) {
++				static const uint8_t bkey[] = {
++					0x5f, 0x10, 0x15, 'M','C','M','M','e','t','a','d','a','t','a','I','d','e','n','t','i','f','i','e','r'
++				};
++				static const uint8_t bval[] = {
++					0x5d, 'c','o','m','.','a','p','p','l','e','.','l','s','d'
++				};
++				if (native_memmem(buf, (size_t)total, bkey, sizeof(bkey)) &&
++				    native_memmem(buf, (size_t)total, bval, sizeof(bval))) {
++					*is_lsd = true;
++				}
++			} else {
++				static const char xkey[] = "<key>MCMMetadataIdentifier</key>";
++				static const char xval[] = "<string>com.apple.lsd</string>";
++				const uint8_t *hit = native_memmem(buf, (size_t)total, xkey, sizeof(xkey) - 1);
++				if (hit) {
++					const char *p = (const char *)(hit + sizeof(xkey) - 1);
++					while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
++					if (strncmp(p, xval, sizeof(xval) - 1) == 0) {
++						*is_lsd = true;
++					}
++				}
++			}
++		}
++	}
++	uio_free(uio);
++	kfree_data(buf, size + 1);
++	vnode_put(meta);
++	return error;
++}
++
++static int
++native_ls_store_unlink(vnode_t dir, const char *name, void *arg, vfs_context_t ctx)
++{
++	if (!native_ls_store_match_name(name)) {
++		return 0;
+ 	}
+-	vnode_put(vp);
++	int error = unlink1(ctx, dir, CAST_USER_ADDR_T(name), UIO_SYSSPACE, VNODE_REMOVE_NOFOLLOW_ANY);
++	if (!error) {
++		struct native_ls_store_scan *scan = arg;
++		scan->removed++;
++	}
++	return error == ENOENT ? 0 : error;
++}
++
++static int
++native_ls_store_scan_uuid(vnode_t dir, const char *name, void *arg, vfs_context_t ctx)
++{
++	uuid_t uuid;
++	if (uuid_parse(name, uuid)) {
++		return 0;
++	}
++	vnode_t container = NULLVP;
++	int error = native_boot_child(dir, name, VDIR, &container, ctx);
++	if (error) {
++		return error == ENOENT ? 0 : error;
++	}
++	bool is_lsd = false;
++	error = native_ls_store_is_lsd_container(container, ctx, &is_lsd);
++	if (error || !is_lsd) {
++		vnode_put(container);
++		return error;
++	}
++	struct native_ls_store_scan *scan = arg;
++	scan->lsd_containers++;
++	vnode_t caches = NULLVP;
++	error = native_boot_directory(container, "Library/Caches", &caches, ctx);
++	vnode_put(container);
++	if (error == ENOENT) {
++		return 0;
++	}
++	if (!error) {
++		unsigned before;
++		do {
++			before = scan->removed;
++			error = native_boot_visit_directory(caches, native_ls_store_unlink, scan, ctx);
++		} while (!error && scan->removed != before);
++		if (!error) {
++			error = VNOP_FSYNC(caches, MNT_WAIT, ctx);
++		}
++		vnode_put(caches);
++	}
++	return error;
++}
++
++/* Rebuild the Data volume's com.apple.lsd LaunchServices store before launchd can open it. */
++static int
++native_ls_store_drop(vnode_t data_root, vfs_context_t ctx)
++{
++	vnode_t ngpu = NULLVP;
++	int error = native_boot_child(data_root, "ngpu", VDIR, &ngpu, ctx);
+ 	if (error) {
+ 		native_ls_store_status = -error;
+-		return;
++		return error;
+ 	}
+-	int removed = 0;
+-	char path[192];
+-	for (unsigned i = 0; i < found; ++i) {
+-		snprintf(path, sizeof(path), "%s/%s", caches, names[i]);
+-		struct unlink_args request = {.path = scratch + 0xc00};
+-		int32_t result = 0;
+-		if (!copyout(path, request.path, strlen(path) + 1) && !unlink(p, &request, &result)) {
+-			removed++;
++	error = native_boot_marker_status(ngpu, native_ls_store_marker, ctx);
++	if (!error) {
++		native_ls_store_status = -2;
++	} else if (error == ENOENT) {
++		vnode_t internal = NULLVP;
++		struct native_ls_store_scan scan = {0};
++		error = native_boot_directory(data_root, "mobile/Containers/Data/InternalDaemon", &internal, ctx);
++		if (error == ENOENT) {
++			/* First boot before any InternalDaemon container exists: nothing stale to drop yet. */
++			native_ls_store_status = 0;
++			vnode_put(ngpu);
++			return 0;
+ 		}
++		if (!error) {
++			error = native_boot_visit_directory(internal, native_ls_store_scan_uuid, &scan, ctx);
++			vnode_put(internal);
++		}
++		if (!error) {
++			if (scan.lsd_containers > 0) {
++				error = native_boot_marker_create(ngpu, native_ls_store_marker, ctx);
++				native_ls_store_status = error ? -error : (int)scan.removed;
++			} else {
++				/* com.apple.lsd container not provisioned yet; defer marker until a real container is seen. */
++				native_ls_store_status = 0;
++			}
++		} else {
++			native_ls_store_status = -error;
++		}
++	} else {
++		native_ls_store_status = -error;
+ 	}
+-	(void)native_gpu_addon_write(marker, (const uint8_t *)"1\n", 2, 0644, ctx);
+-	native_ls_store_status = removed;
++	vnode_put(ngpu);
++	return error;
+ }
+ static int
+ native_gpu_addon_prepare(proc_t p, user_addr_t scratch, vnode_t data_root)
+@@ -8012,7 +8540,6 @@
+ 
+ 	native_cryptex_os_view(p, scratch);
+ 	native_gestalt_cache_drop(p, scratch);
+-	native_ls_store_drop(p, scratch);
+ 	return 0;
+ }
+ 
+@@ -8025,7 +8552,6 @@
+  * which move and remove them, run as mobile.
+  * Counters for the boot log: stage (1 copying, 2 copied, 3 copied before, -1 no
+  * source, -2 out of memory), directories, files, MiB, failures and the last error. */
+-#include <sys/dirent.h>
+ volatile int native_staged_apps_stage = 0;
+ volatile int native_staged_apps_dirs = 0;
+ volatile int native_staged_apps_files = 0;
+@@ -8034,7 +8560,8 @@
+ volatile int native_staged_apps_error = 0;
+ static uint64_t native_staged_apps_bytes;
+ char native_staged_apps_path[96];   /* the file being copied, for the boot log */
+-static const char native_staged_apps_marker[] = "/private/var/db/.sheng-staged-apps";
++static const char native_staged_apps_marker[] = ".sheng-staged-apps-v2";
++static const char native_staged_apps_legacy_marker[] = ".sheng-staged-apps";
+ #define NATIVE_STAGED_APPS_OWNER 501
+ static void
+ native_staged_apps_fail(int error)
+@@ -8043,43 +8570,78 @@
+ 	native_staged_apps_error = error;
+ }
+ static int
+-native_staged_apps_mkdir(proc_t p, user_addr_t scratch, const char *path)
++native_staged_apps_mkdir(vnode_t parent, const char *name, vnode_t *directory, vfs_context_t ctx)
+ {
+-	/* The scratch is one 4 KiB page; the mount arguments above end below 0xa00. */
+-	struct mkdir_args request = {.path = scratch + 0xa00, .mode = 0755};
+-	int32_t result = 0;
+-	int error = copyout(path, request.path, strlen(path) + 1);
+-	if (!error) {
+-		error = mkdir(p, &request, &result);
+-	}
+-	if (error && error != EEXIST) {
+-		return error;
+-	}
+-	vnode_t vp = NULLVP;
+-	error = vnode_lookup(path, VNODE_LOOKUP_NOFOLLOW, &vp, vfs_context_current());
++	int error = native_boot_child(parent, name, VDIR, directory, ctx);
+ 	if (!error) {
+ 		struct vnode_attr va;
+ 		VATTR_INIT(&va);
+ 		VATTR_SET(&va, va_uid, NATIVE_STAGED_APPS_OWNER);
+ 		VATTR_SET(&va, va_gid, NATIVE_STAGED_APPS_OWNER);
+-		error = vnode_setattr(vp, &va, vfs_context_current());
+-		vnode_put(vp);
++		error = vnode_setattr(*directory, &va, ctx);
++		if (error) {
++			vnode_put(*directory);
++			*directory = NULLVP;
++		}
++		return error;
++	}
++	if (error != ENOENT) {
++		return error;
++	}
++	struct nameidata *nd = kalloc_type(struct nameidata, Z_WAITOK);
++	if (!nd) {
++		return ENOMEM;
++	}
++	NDINIT(nd, CREATE, OP_MKDIR, USEDVP | NOFOLLOW | NOCROSSMOUNT | LOCKPARENT | WILLBEDIR,
++	    UIO_SYSSPACE, CAST_USER_ADDR_T(name), ctx);
++	nd->ni_dvp = parent;
++	error = namei(nd);
++	if (!error) {
++		vnode_t lookup_parent = nd->ni_dvp;
++		if (nd->ni_vp) {
++			vnode_put(nd->ni_vp);
++			error = EEXIST;
++		} else if (lookup_parent != parent) {
++			error = EXDEV;
++		} else {
++			struct vnode_attr va;
++			VATTR_INIT(&va);
++			VATTR_SET(&va, va_type, VDIR);
++			VATTR_SET(&va, va_mode, 0755);
++			VATTR_SET(&va, va_uid, NATIVE_STAGED_APPS_OWNER);
++			VATTR_SET(&va, va_gid, NATIVE_STAGED_APPS_OWNER);
++			error = vn_authorize_mkdir(parent, &nd->ni_cnd, &va, ctx, NULL);
++			if (!error) {
++				error = vn_create(parent, directory, nd, &va, 0, 0, NULL, ctx);
++			}
++		}
++		nameidone(nd);
++		vnode_put(lookup_parent);
+ 	}
++	kfree_type(struct nameidata, nd);
+ 	return error;
+ }
+-/* Reads to the end of the source rather than trusting a size: most of these files are compressed on the OS volume. */
++
++/* Read the ordinary vnode stream so compressed OS volume files are expanded. */
+ static int
+-native_staged_apps_file(vnode_t source, const char *path, int mode, uint8_t *buffer, uint32_t chunk, vfs_context_t ctx)
++native_staged_apps_file(vnode_t source, vnode_t parent, const char *name, int mode,
++    uint8_t *buffer, uint32_t chunk, vfs_context_t ctx)
+ {
+-	int error = VNOP_OPEN(source, FREAD, ctx);
++	vnode_t existing = NULLVP;
++	int error = native_boot_child(parent, name, VREG, &existing, ctx);
++	if (!error) {
++		vnode_put(existing);
++		error = unlink1(ctx, parent, CAST_USER_ADDR_T(name), UIO_SYSSPACE, VNODE_REMOVE_NOFOLLOW_ANY);
++	}
++	if (error && error != ENOENT) {
++		return error;
++	}
++	error = VNOP_OPEN(source, FREAD, ctx);
+ 	if (error) {
+ 		return error;
+ 	}
+ 	vnode_t vp = NULLVP;
+-	size_t length = strlen(path);
+-	strlcpy(native_staged_apps_path, path + (length > sizeof(native_staged_apps_path) - 1 ? length - (sizeof(native_staged_apps_path) - 1) : 0),
+-	    sizeof(native_staged_apps_path));
+-	error = vnode_open(path, O_CREAT | O_TRUNC | FWRITE | O_NOFOLLOW, mode, 0, &vp, ctx);
++	error = native_boot_create_file(parent, name, mode, &vp, ctx);
+ 	for (off_t at = 0; !error;) {
+ 		int resid = 0;
+ 		error = vn_rdwr(UIO_READ, source, (caddr_t)buffer, (int)chunk, at, UIO_SYSSPACE, IO_NOAUTH, vfs_context_ucred(ctx), &resid,
+@@ -8114,143 +8676,116 @@
+ 			error = close_error;
+ 		}
+ 	}
+-	VNOP_CLOSE(source, FREAD, ctx);
+-	return error;
++	int close_error = VNOP_CLOSE(source, FREAD, ctx);
++	return error ? error : close_error;
+ }
+-/* Directories still to copy, as paths relative to the staged directory: the walk is iterative, because APFS operations need much of the
+- * kernel stack and a recursion as deep as the app bundles overflowed it (int-221). */
++
++/* Keep the APFS directory walk iterative to bound kernel stack use. */
+ struct native_staged_apps_pending {
+ 	char *pool;
+ 	uint32_t *at;
+ 	uint32_t used, count;
++	vnode_t destination;
++	const char *relative;
++	uint8_t *buffer;
++	uint32_t chunk;
+ };
+ #define NATIVE_STAGED_APPS_POOL (2 * 1024 * 1024)
+ #define NATIVE_STAGED_APPS_DIRS 16384
+-/* Copies the entries of DIR into the Data directory PATH (appending each name to PATH and cutting it off again) and queues its
+- * subdirectories, whose source-relative paths start at REL inside PATH. */
+-static void
+-native_staged_apps_dir(proc_t p, user_addr_t scratch, vnode_t dir, char *path, size_t path_size, size_t rel,
+-    struct native_staged_apps_pending *pending, uint8_t *entries, uint32_t entries_size, uint8_t *buffer, uint32_t chunk, vfs_context_t ctx)
++
++static int
++native_staged_apps_copy_entry(vnode_t dir, const char *name, void *arg, vfs_context_t ctx)
+ {
+-	size_t base = strlen(path);
+-	int error = VNOP_OPEN(dir, FREAD, ctx);
++	struct native_staged_apps_pending *pending = arg;
++	vnode_t child = NULLVP;
++	int error = vnode_lookupat(name, VNODE_LOOKUP_NOFOLLOW | VNODE_LOOKUP_NOCROSSMOUNT, &child, ctx, dir);
+ 	if (error) {
+-		native_staged_apps_fail(error);
+-		return;
++		return error;
+ 	}
+-	off_t offset = 0;
+-	for (int eof = 0; !error && !eof;) {
+-		uio_t uio = uio_create(1, offset, UIO_SYSSPACE, UIO_READ);
+-		if (!uio) {
+-			error = ENOMEM;
+-			break;
++	if (vnode_mount(child) != vnode_mount(dir) || vnode_mountedhere(child)) {
++		error = EXDEV;
++	} else if (vnode_isdir(child)) {
++		size_t base = strlen(pending->relative);
++		size_t length = base + (base != 0) + strlen(name) + 1;
++		if (length > MAXPATHLEN) {
++			error = ENAMETOOLONG;
++		} else if (pending->count == NATIVE_STAGED_APPS_DIRS || length > NATIVE_STAGED_APPS_POOL - pending->used) {
++			error = ENOSPC;
++		} else {
++			vnode_t output = NULLVP;
++			error = native_staged_apps_mkdir(pending->destination, name, &output, ctx);
++			if (!error) {
++				vnode_put(output);
++				snprintf(pending->pool + pending->used, length, "%s%s%s",
++				    pending->relative, base ? "/" : "", name);
++				pending->at[pending->count++] = pending->used;
++				pending->used += (uint32_t)length;
++				native_staged_apps_dirs++;
++			}
+ 		}
+-		uio_addiov(uio, CAST_USER_ADDR_T(entries), entries_size);
+-		int count = 0;
+-		error = vnode_readdir64(dir, uio, VNODE_READDIR_EXTENDED, &eof, &count, ctx);
+-		uint32_t filled = entries_size - (uint32_t)uio_resid(uio);
+-		offset = uio_offset(uio);
+-		uio_free(uio);
+-		if (error || !filled) {
+-			break;
++	} else if (vnode_isreg(child)) {
++		strlcpy(native_staged_apps_path, name, sizeof(native_staged_apps_path));
++		struct vnode_attr va;
++		VATTR_INIT(&va);
++		VATTR_WANTED(&va, va_mode);
++		error = vnode_getattr(child, &va, ctx);
++		if (!error && !VATTR_IS_SUPPORTED(&va, va_mode)) {
++			error = ENOTSUP;
+ 		}
+-		for (uint32_t at = 0; at + offsetof(struct direntry, d_name) < filled;) {
+-			struct direntry *entry = (struct direntry *)(entries + at);
+-			if (!entry->d_reclen || at + entry->d_reclen > filled) {
+-				error = EINVAL;
+-				break;
+-			}
+-			at += entry->d_reclen;
+-			const char *name = entry->d_name;
+-			if (!entry->d_ino || !strcmp(name, ".") || !strcmp(name, "..")) {
+-				continue;
+-			}
+-			if (base + 1 + strlen(name) >= path_size) {
+-				native_staged_apps_fail(ENAMETOOLONG);
+-				continue;
+-			}
+-			path[base] = '/';
+-			strlcpy(path + base + 1, name, path_size - base - 1);
+-			vnode_t child = NULLVP;
+-			int child_error = vnode_lookupat(name, VNODE_LOOKUP_NOFOLLOW | VNODE_LOOKUP_NOCROSSMOUNT, &child, ctx, dir);
+-			if (!child_error) {
+-				struct vnode_attr va;
+-				VATTR_INIT(&va);
+-				VATTR_WANTED(&va, va_mode);
+-				child_error = vnode_getattr(child, &va, ctx);
+-				int mode = VATTR_IS_SUPPORTED(&va, va_mode) ? (int)(va.va_mode & 0777) : 0644;
+-				if (child_error) {
+-				} else if (vnode_vtype(child) == VDIR) {
+-					child_error = native_staged_apps_mkdir(p, scratch, path);
+-					size_t length = strlen(path + rel) + 1;
+-					if (!child_error && (pending->count == NATIVE_STAGED_APPS_DIRS || NATIVE_STAGED_APPS_POOL - pending->used < length)) {
+-						child_error = ENOSPC;
+-					}
+-					if (!child_error) {
+-						memcpy(pending->pool + pending->used, path + rel, length);
+-						pending->at[pending->count++] = pending->used;
+-						pending->used += (uint32_t)length;
+-						native_staged_apps_dirs++;
+-					}
+-				} else if (vnode_vtype(child) == VREG) {
+-					child_error = native_staged_apps_file(child, path, mode, buffer, chunk, ctx);
+-					if (!child_error) {
+-						native_staged_apps_files++;
+-						native_staged_apps_mib = (int)(native_staged_apps_bytes >> 20);
+-					}
+-				} else {
+-					child_error = ENOTSUP;
+-				}
+-				vnode_put(child);
+-			}
+-			if (child_error) {
+-				native_staged_apps_fail(child_error);
+-			}
+-			path[base] = '\0';
++		if (!error) {
++			error = native_staged_apps_file(child, pending->destination, name, (int)(va.va_mode & 0777),
++			    pending->buffer, pending->chunk, ctx);
+ 		}
++		if (!error) {
++			native_staged_apps_files++;
++			native_staged_apps_mib = (int)(native_staged_apps_bytes >> 20);
++		}
++	} else {
++		error = ENOTSUP;
+ 	}
+-	if (error) {
+-		native_staged_apps_fail(error);
+-	}
+-	VNOP_CLOSE(dir, FREAD, ctx);
++	vnode_put(child);
++	return error;
+ }
+-/* Copies the tree below SOURCE into the Data directory PATH, which exists. */
+-static void
+-native_staged_apps_walk(proc_t p, user_addr_t scratch, vnode_t source, char *path, size_t path_size, uint8_t *buffer, uint32_t chunk,
+-    vfs_context_t ctx)
++
++static int
++native_staged_apps_walk(vnode_t source, vnode_t destination, vfs_context_t ctx)
+ {
+-	const uint32_t entries_size = 8192;
++	const uint32_t chunk = 1024 * 1024;
+ 	struct native_staged_apps_pending pending = {
+ 		.pool = kalloc_data(NATIVE_STAGED_APPS_POOL, Z_WAITOK),
+ 		.at = kalloc_data(NATIVE_STAGED_APPS_DIRS * sizeof(uint32_t), Z_WAITOK),
++		.destination = destination,
++		.relative = "",
++		.buffer = kalloc_data(chunk, Z_WAITOK),
++		.chunk = chunk,
+ 	};
+-	uint8_t *entries = kalloc_data(entries_size, Z_WAITOK);
+-	size_t root = strlen(path);
+-	if (pending.pool && pending.at && entries) {
+-		native_staged_apps_dir(p, scratch, source, path, path_size, root + 1, &pending, entries, entries_size, buffer, chunk, ctx);
+-		while (pending.count) {
+-			const char *rel = pending.pool + pending.at[--pending.count];
+-			if (root + 1 + strlen(rel) >= path_size) {
+-				native_staged_apps_fail(ENAMETOOLONG);
+-				continue;
++	int error = ENOMEM;
++	if (pending.pool && pending.at && pending.buffer) {
++		error = native_boot_visit_directory(source, native_staged_apps_copy_entry, &pending, ctx);
++		while (!error && pending.count) {
++			pending.relative = pending.pool + pending.at[--pending.count];
++			vnode_t dir = NULLVP, output = NULLVP;
++			error = native_boot_directory(source, pending.relative, &dir, ctx);
++			if (!error) {
++				error = native_boot_directory(destination, pending.relative, &output, ctx);
+ 			}
+-			path[root] = '/';
+-			strlcpy(path + root + 1, rel, path_size - root - 1);
+-			vnode_t dir = NULLVP;
+-			int error = vnode_lookupat(rel, VNODE_LOOKUP_NOFOLLOW | VNODE_LOOKUP_NOCROSSMOUNT, &dir, ctx, source);
+ 			if (!error) {
+-				native_staged_apps_dir(p, scratch, dir, path, path_size, root + 1, &pending, entries, entries_size, buffer, chunk, ctx);
++				pending.destination = output;
++				error = native_boot_visit_directory(dir, native_staged_apps_copy_entry, &pending, ctx);
++				if (!error) {
++					error = VNOP_FSYNC(output, MNT_WAIT, ctx);
++				}
++			}
++			if (output) {
++				vnode_put(output);
++			}
++			if (dir) {
+ 				vnode_put(dir);
+-			} else {
+-				native_staged_apps_fail(error);
+ 			}
+-			path[root] = '\0';
+ 		}
+-	} else {
+-		native_staged_apps_fail(ENOMEM);
+ 	}
+-	if (entries) {
+-		kfree_data(entries, entries_size);
++	if (pending.buffer) {
++		kfree_data(pending.buffer, chunk);
+ 	}
+ 	if (pending.at) {
+ 		kfree_data(pending.at, NATIVE_STAGED_APPS_DIRS * sizeof(uint32_t));
+@@ -8258,69 +8793,172 @@
+ 	if (pending.pool) {
+ 		kfree_data(pending.pool, NATIVE_STAGED_APPS_POOL);
+ 	}
++	return error;
+ }
+-static void
+-native_staged_apps_prepare(proc_t p, user_addr_t scratch, mount_t data_mount)
++
++static int
++native_staged_apps_prepare(proc_t p, user_addr_t scratch, vnode_t data_root, vfs_context_t ctx)
+ {
+ 	uint32_t enabled = 0;
+ 	if (!PE_parse_boot_argn("staged-apps", &enabled, sizeof(enabled)) || enabled != 1) {
+-		return;
++		return 0;
+ 	}
+-	vfs_context_t ctx = vfs_context_current();
+-	vnode_t vp = NULLVP, covered = data_mount->mnt_vnodecovered;
+-	if (!vnode_lookup(native_staged_apps_marker, VNODE_LOOKUP_NOFOLLOW, &vp, ctx)) {
+-		vnode_put(vp);
+-		native_staged_apps_stage = 3;
+-		return;
++	vnode_t db = NULLVP, source = NULLVP, destination = NULLVP, ngpu = NULLVP, existing = NULLVP;
++	vnode_t covered = vnode_mount(data_root)->mnt_vnodecovered;
++	int error = native_boot_child(data_root, "db", VDIR, &db, ctx);
++	if (!error) {
++		error = native_boot_marker_status(db, native_staged_apps_marker, ctx);
++		if (!error) {
++			native_staged_apps_stage = 3;
++			goto out;
++		}
++		if (error == ENOENT) {
++			error = covered ? vnode_getwithref(covered) : ENOENT;
++			if (!error) {
++				error = native_boot_child(covered, "staged_system_apps", VDIR, &source, ctx);
++				vnode_put(covered);
++			}
++		}
++	}
++	if (error) {
++		goto out;
+ 	}
+-	int error = covered ? vnode_getwithref(covered) : ENOENT;
++	native_staged_apps_stage = 1;
++	/* Stage into a temporary directory first so any copy error leaves an existing staged_system_apps intact. */
++	error = native_boot_remove_tree(data_root, "staged_system_apps.new", ctx);
+ 	if (!error) {
+-		error = vnode_lookupat("staged_system_apps", VNODE_LOOKUP_NOFOLLOW | VNODE_LOOKUP_NOCROSSMOUNT, &vp, ctx, covered);
+-		vnode_put(covered);
++		error = native_boot_remove_tree(data_root, "staged_system_apps.old", ctx);
+ 	}
+-	if (!error && vnode_vtype(vp) != VDIR) {
+-		vnode_put(vp);
+-		error = ENOTDIR;
++	if (!error) {
++		error = VNOP_FSYNC(data_root, MNT_WAIT, ctx);
++	}
++	if (!error) {
++		error = native_staged_apps_mkdir(data_root, "staged_system_apps.new", &destination, ctx);
++	}
++	if (!error) {
++		error = native_staged_apps_walk(source, destination, ctx);
++	}
++	if (!error) {
++		error = native_staged_apps_files && native_staged_apps_dirs ? VNOP_FSYNC(destination, MNT_WAIT, ctx) : ENOENT;
++	}
++	if (destination) {
++		vnode_put(destination);
++		destination = NULLVP;
+ 	}
+ 	if (error) {
+-		native_staged_apps_error = error;
+-		native_staged_apps_stage = -1;
+-		return;
++		(void)native_boot_remove_tree(data_root, "staged_system_apps.new", ctx);
++		goto out;
+ 	}
+-	const uint32_t chunk = 1024 * 1024;
+-	uint8_t *buffer = kalloc_data(chunk, Z_WAITOK);
+-	char *path = kalloc_data(MAXPATHLEN, Z_WAITOK);
+-	if (buffer && path) {
+-		native_staged_apps_stage = 1;
+-		strlcpy(path, "/private/var/staged_system_apps", MAXPATHLEN);
+-		error = native_staged_apps_mkdir(p, scratch, path);
+-		if (error) {
+-			native_staged_apps_fail(error);
+-		} else {
+-			native_staged_apps_walk(p, scratch, vp, path, MAXPATHLEN, buffer, chunk, ctx);
++	/* Invalidate the LS marker before swapping the staged tree so an interruption keeps a rebuild pending. */
++	error = native_boot_child(data_root, "ngpu", VDIR, &ngpu, ctx);
++	if (!error) {
++		error = unlink1(ctx, ngpu, CAST_USER_ADDR_T(native_ls_store_marker), UIO_SYSSPACE, VNODE_REMOVE_NOFOLLOW_ANY);
++		if (!error) {
++			error = VNOP_FSYNC(ngpu, MNT_WAIT, ctx);
+ 		}
+-		if (!native_staged_apps_failed) {
+-			vnode_t marker = NULLVP;
+-			error = vnode_open(native_staged_apps_marker, O_CREAT | O_TRUNC | FWRITE | O_NOFOLLOW, 0644, 0, &marker, ctx);
++	}
++	if (error == ENOENT) {
++		error = 0;
++	}
++	if (!error) {
++		int lookup_err = vnode_lookupat("staged_system_apps",
++		    VNODE_LOOKUP_NOFOLLOW | VNODE_LOOKUP_NOCROSSMOUNT, &existing, ctx, data_root);
++		if (lookup_err == ENOENT) {
++			existing = NULLVP;
++		} else if (lookup_err) {
++			error = lookup_err;
++		} else if (vnode_mount(existing) != vnode_mount(data_root) || vnode_mountedhere(existing)) {
++			error = EXDEV;
++		} else if (!vnode_isdir(existing)) {
++			vnode_put(existing);
++			existing = NULLVP;
++			error = native_boot_remove_tree(data_root, "staged_system_apps", ctx);
+ 			if (!error) {
+-				error = vnode_close(marker, FWRITE, ctx);
++				error = VNOP_FSYNC(data_root, MNT_WAIT, ctx);
+ 			}
+-			if (error) {
+-				native_staged_apps_fail(error);
+-			} else {
+-				native_staged_apps_stage = 2;
++		}
++	}
++	if (existing) {
++		vnode_put(existing);
++		existing = NULLVP;
++		if (!error) {
++			static const char src_path[] = "/private/var/staged_system_apps.new";
++			static const char dst_path[] = "/private/var/staged_system_apps";
++			struct renameatx_np_args req = {
++				.fromfd = AT_FDCWD,
++				.from = scratch + 0xd00,
++				.tofd = AT_FDCWD,
++				.to = scratch + 0xd40,
++				.flags = RENAME_SWAP | RENAME_NOFOLLOW_ANY,
++			};
++			int32_t result = 0;
++			if (!(error = copyout(src_path, req.from, sizeof(src_path))) &&
++			    !(error = copyout(dst_path, req.to, sizeof(dst_path)))) {
++				error = renameatx_np(p, &req, &result);
+ 			}
+ 		}
+-	} else {
+-		native_staged_apps_stage = -2;
++		if (!error) {
++			error = VNOP_FSYNC(data_root, MNT_WAIT, ctx);
++		}
++		if (!error) {
++			error = native_boot_remove_tree(data_root, "staged_system_apps.new", ctx);
++		}
++	} else if (!error) {
++		static const char src_path[] = "/private/var/staged_system_apps.new";
++		static const char dst_path[] = "/private/var/staged_system_apps";
++		struct renameatx_np_args req = {
++			.fromfd = AT_FDCWD,
++			.from = scratch + 0xd00,
++			.tofd = AT_FDCWD,
++			.to = scratch + 0xd40,
++			.flags = RENAME_EXCL | RENAME_NOFOLLOW_ANY,
++		};
++		int32_t result = 0;
++		if (!(error = copyout(src_path, req.from, sizeof(src_path))) &&
++		    !(error = copyout(dst_path, req.to, sizeof(dst_path)))) {
++			error = renameatx_np(p, &req, &result);
++		}
++		if (!error) {
++			error = VNOP_FSYNC(data_root, MNT_WAIT, ctx);
++		}
++	}
++	if (!error) {
++		error = native_boot_marker_create(db, native_staged_apps_marker, ctx);
++		if (!error) {
++			int legacy_err = unlink1(ctx, db, CAST_USER_ADDR_T(native_staged_apps_legacy_marker),
++			    UIO_SYSSPACE, VNODE_REMOVE_NOFOLLOW_ANY);
++			if (!legacy_err) {
++				legacy_err = VNOP_FSYNC(db, MNT_WAIT, ctx);
++			} else if (legacy_err == ENOENT) {
++				legacy_err = 0;
++			}
++			error = legacy_err;
++		}
++		if (!error) {
++			native_staged_apps_stage = 2;
++		}
++	}
++out:
++	if (error) {
++		native_staged_apps_fail(error);
++		native_staged_apps_stage = error == ENOMEM ? -2 : -1;
++	}
++	if (existing) {
++		vnode_put(existing);
++	}
++	if (destination) {
++		vnode_put(destination);
+ 	}
+-	if (buffer) {
+-		kfree_data(buffer, chunk);
++	if (source) {
++		vnode_put(source);
+ 	}
+-	if (path) {
+-		kfree_data(path, MAXPATHLEN);
++	if (ngpu) {
++		vnode_put(ngpu);
+ 	}
+-	vnode_put(vp);
++	if (db) {
++		vnode_put(db);
++	}
++	return error;
+ }
+ 
+ #if defined(ELISH_DEBUG_HIL) && ELISH_DEBUG_HIL
+@@ -8387,7 +9025,14 @@
+ 	    strcmp(vfs_statfs(data_mount)->f_fstypename, "apfs")) error = EINVAL;
+ 	if (!error) native_owner_data_stage = 4;
+ 	if (!error) error = native_gpu_addon_prepare(p, scratch, data_root);
+-	if (!error) native_staged_apps_prepare(p, scratch, data_mount);
++	if (!error) {
++		vfs_context_t ctx = vfs_context_current();
++		error = native_staged_apps_prepare(p, scratch, data_root, ctx);
++		if (!error && native_gpu_addon_stage == 5 &&
++		    native_cryptex_os_stage == 5 && native_cryptex_os_status == 0) {
++			error = native_ls_store_drop(data_root, ctx);
++		}
++	}
+ done:
+ 	if (data_root) vnode_put(data_root);
+ 	native_owner_data_status = error;

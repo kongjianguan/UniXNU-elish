@@ -1,0 +1,22 @@
+--- a/drivers/AdrenoMetal/NativeBridgeMetalFrontend.mm
++++ b/drivers/AdrenoMetal/NativeBridgeMetalFrontend.mm
+@@ -3588,15 +3588,11 @@
+ - (CFTimeInterval)kernelEndTime {return 0;}
+ - (BOOL)commitAndWaitUntilSubmitted {
+  [(id<MTLCommandBuffer>)self commit];
+- if(strcmp(getprogname(),"com.apple.WebKit.GPU")!=0) {
+-  [self waitUntilScheduled];
+-  return !self.failedLocally;
+- }
+- // QuartzCore shares the drawn IOSurface as soon as this selector returns.
+- // Waiting for completion here also forces any queued writeback to be submitted.
+  encodeDrain();
+- if(self.failedLocally || !self.submitted || nmb_command_buffer_wait(_handle,0)!=0)return NO;
+- return self.status==MTLCommandBufferStatusCompleted;
++ if(self.failedLocally || !self.submitted)return NO;
++ // Force any held coalesced batch onto the single kernel GPU ring without stalling on GPU completion.
++ if(nmb_command_buffer_wait_submitted(_handle,2000)!=0)return NO;
++ return !self.failedLocally && self.status!=MTLCommandBufferStatusError;
+ }
+ - (CFTimeInterval)GPUStartTime {return self.submitted && !self.failedLocally?nmb_command_buffer_gpu_time(_handle,false):0;}
+ - (CFTimeInterval)GPUEndTime {return self.submitted && !self.failedLocally?nmb_command_buffer_gpu_time(_handle,true):0;}

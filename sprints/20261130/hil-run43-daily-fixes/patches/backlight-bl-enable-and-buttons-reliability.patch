@@ -1,0 +1,166 @@
+diff --git a/package/ButtonProbe.cpp b/package/ButtonProbe.cpp
+index 6ffe058..1967fda 100644
+--- a/package/ButtonProbe.cpp
++++ b/package/ButtonProbe.cpp
+@@ -74,6 +74,7 @@ PowerPeripheral gPowerPeripherals[] = {
+ };
+ int gUsbInWriteApid = -1;
+ volatile uint32_t gEvents;
++volatile uint32_t gIrqButtonMask = 0;
+ IOLock *gObserverLock;
+ uint8_t gSenderLock;
+ uint8_t gHallSenderLock;
+@@ -312,6 +313,14 @@ void buttonsIrq(void *) {
+             const uint32_t status = channel[gLayout.irq_status / 4];
+             channel[gLayout.irq_clear / 4] = status;
+             if (status) write8(apid, kLatchedClr, (uint8_t)status);
++            uint32_t irqBits = 0;
++            if (apid == gPonApid) {
++                if (status & (1u << 0)) irqBits |= BT_REPORT_POWER;
++                if (status & (1u << 1)) irqBits |= BT_REPORT_VOLUME_DOWN;
++            } else if (apid == gGpioApid) {
++                if (status & (1u << 0)) irqBits |= BT_REPORT_VOLUME_UP;
++            }
++            if (irqBits) __atomic_fetch_or(&gIrqButtonMask, irqBits, __ATOMIC_RELEASE);
+             ours = true;
+         }
+     }
+@@ -401,8 +410,19 @@ void buttonsThread(void *, wait_result_t) {
+             native_buttons_stats[8] = -12;
+             native_buttons_stats[0] = 4;
+         } else {
+-            int result = armPeripheral(gPonApid, kPonBits);
+-            if (!result && gGpioApid >= 0) result = armPeripheral(gGpioApid, kGpioBit);
++            int result = 0;
++            for (unsigned attempt = 0; attempt < 10; ++attempt) {
++                result = armPeripheral(gPonApid, kPonBits);
++                if (!result) break;
++                IOSleep(50);
++            }
++            if (!result && gGpioApid >= 0) {
++                for (unsigned attempt = 0; attempt < 10; ++attempt) {
++                    result = armPeripheral(gGpioApid, kGpioBit);
++                    if (!result) break;
++                    IOSleep(50);
++                }
++            }
+             if (result) {
+                 native_buttons_stats[8] = result;
+                 native_buttons_stats[0] = 4;
+@@ -435,14 +455,41 @@ void buttonsThread(void *, wait_result_t) {
+               BT_SPI, native_buttons_stats[0], native_buttons_stats[8]);
+     }
+ 
++    uint64_t releaseGuard[8] = {};
+     uint32_t previous = 0;
+     uint32_t observedEvents = gEvents;
+     for (;;) {
++        const uint32_t edge = __atomic_exchange_n(&gIrqButtonMask, 0, __ATOMIC_ACQ_REL);
+         const uint32_t current = pressedMask();
++        const uint64_t now = mach_absolute_time();
+         if (current != previous) {
++            const uint32_t released = previous & ~current;
++            if (released) {
++                uint64_t guardDeadline = 0;
++                clock_interval_to_deadline(40, kMillisecondScale, &guardDeadline);
++                for (unsigned bit = 0; bit < 8; ++bit) {
++                    if (released & (1u << bit)) releaseGuard[bit] = guardDeadline;
++                }
++            }
+             previous = current;
+             native_buttons_stats[3] = (int32_t)current;
+             deliverButtonMask(current);
++        } else {
++            uint32_t missed = edge & ~previous & ~current;
++            for (unsigned bit = 0; bit < 8; ++bit) {
++                const uint32_t mask = 1u << bit;
++                if ((missed & mask) && now < releaseGuard[bit]) missed &= ~mask;
++            }
++            if (missed) {
++                deliverButtonMask(previous | missed);
++                IOSleep(20);
++                deliverButtonMask(current);
++                uint64_t guardDeadline = 0;
++                clock_interval_to_deadline(40, kMillisecondScale, &guardDeadline);
++                for (unsigned bit = 0; bit < 8; ++bit) {
++                    if (missed & (1u << bit)) releaseGuard[bit] = guardDeadline;
++                }
++            }
+         }
+         assert_wait_timeout((event_t)&gEvents, THREAD_UNINT, 50, NSEC_PER_MSEC);
+         if (gEvents != observedEvents) clear_wait(current_thread(), THREAD_AWAKENED);
+diff --git a/package/ElishBacklight.cpp b/package/ElishBacklight.cpp
+index 12287b9..984cf7f 100644
+--- a/package/ElishBacklight.cpp
++++ b/package/ElishBacklight.cpp
+@@ -100,6 +100,23 @@ bool writeBrightness(uint32_t value) {
+     gBrightnessVerified = true;
+     return true;
+ }
++
++bool writeEnable(uint8_t value) {
++    if (!elish_power_i2c_write(kSe11, kKtzAddress, kRegBlEnable, &value, 1)) {
++        elish_power_log("[c3-backlight] KTZ8866 write BL_EN failed requested=0x%02x", value);
++        return false;
++    }
++    uint8_t actual = 0;
++    if (!readRegister(kRegBlEnable, &actual)) {
++        elish_power_log("[c3-backlight] KTZ8866 readback BL_EN failed requested=0x%02x", value);
++        return false;
++    }
++    if (actual != value) {
++        elish_power_log("[c3-backlight] KTZ8866 BL_EN mismatch requested=0x%02x actual=0x%02x", value, actual);
++        return false;
++    }
++    return true;
++}
+ }  // namespace
+ 
+ class ElishBacklight : public IOService {
+@@ -301,21 +318,28 @@ extern "C" bool elish_backlight_set_blank(bool blank) {
+ 
+     IOLockLock(gBrightnessLock);
+     unsigned attempts = 0;
++    const uint8_t targetEnable = blank ? static_cast<uint8_t>(gBlEnable & static_cast<uint8_t>(~0x40u)) : gBlEnable;
+     if (blank != gDisplayBlank || !gBrightnessVerified) {
+         gDisplayBlank = blank;
+-        // KTZ8866 latches the 11-bit code on the MSB write. Zero disables the backlight boost and sinks.
+-        const uint32_t target = blank ? 0 : gCurrentBrightness;
++        gBrightnessVerified = false;
+         // Retry the entire write and readback before the display work loop completes the transition.
+         do {
+             ++attempts;
+-            if (writeBrightness(target)) break;
++            const bool ok = blank
++                ? (writeBrightness(0) && writeEnable(targetEnable))
++                : (writeEnable(targetEnable) && writeBrightness(gCurrentBrightness));
++            if (ok) {
++                gBrightnessVerified = true;
++                break;
++            }
++            gBrightnessVerified = false;
+         } while (attempts < kTransitionAttempts);
+     }
+     const bool verified = gBrightnessVerified;
+     const unsigned saved = gCurrentBrightness;
+     IOLockUnlock(gBrightnessLock);
+-    elish_power_log("[c3-backlight] display blank=%d saved=%u verified=%d attempts=%u",
+-                    int(blank), saved, int(verified), attempts);
++    elish_power_log("[c3-backlight] display blank=%d saved=%u en=0x%02x verified=%d attempts=%u",
++                    int(blank), saved, targetEnable, int(verified), attempts);
+     return verified;
+ }
+ 
+diff --git a/package/ElishPowerI2c.cpp b/package/ElishPowerI2c.cpp
+index 2b931b0..30f0e2e 100644
+--- a/package/ElishPowerI2c.cpp
++++ b/package/ElishPowerI2c.cpp
+@@ -270,7 +270,7 @@ bool elish_power_i2c_read(unsigned id, uint8_t address, uint8_t reg, uint8_t *da
+ }
+ 
+ bool elish_power_i2c_write(unsigned id, uint8_t address, uint8_t reg, const uint8_t *data, unsigned count) {
+-    if (id != 11 || count != 1 || (reg != 0x04 && reg != 0x05)) return false;
++    if (id != 11 || address != 0x11 || count != 1 || (reg != 0x04 && reg != 0x05 && reg != 0x08)) return false;
+     Bus *bus = readyBus(id, address, data, count);
+     if (!bus) return false;
+     uint32_t word = reg | (static_cast<uint32_t>(data[0]) << 8);

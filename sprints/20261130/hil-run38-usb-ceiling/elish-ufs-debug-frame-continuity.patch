@@ -1,0 +1,63 @@
+--- a/drivers/ElishUfs/ElishUfs.cpp
++++ b/drivers/ElishUfs/ElishUfs.cpp
+@@ -773,6 +773,7 @@
+ extern "C" uint32_t elish_usb_cdc_epoch(void);
+ extern "C" int usb_cdc_write(const void *bytes, size_t count);
+ extern "C" int usb_cdc_read(void *bytes, size_t count);
++extern "C" int usb_cdc_tx_inflight(void);
+ #if defined(ELISH_DEBUG_HIL) && ELISH_DEBUG_HIL
+ extern "C" int elish_debug_device_start(void);
+ extern "C" void elish_debug_device_receive(const uint8_t *, size_t, uint32_t);
+@@ -780,14 +781,14 @@
+ extern "C" void elish_debug_device_sent(uint32_t, size_t);
+ #endif
+ 
+-static constexpr size_t kUsbDmaBytes = 32U * 1024U;
++static constexpr size_t kUsbDmaBytes = 512U * 1024U;
+ static constexpr size_t kUsbReceiveBytes = 4U * 1024U;
+-static constexpr size_t kUsbResponseBytes = 16U * 1024U;
++static constexpr size_t kUsbResponseBytes = 160U * 1024U;
+ 
+ // Stream 0x0000 is the DWC3 controller. UEFI leaves it on a context bank that
+ // bypasses stage 1 (SCTLR.M=0) with 64-bit bypass (CBA2R[0]=1), so the bus
+ // address of the DMA buffer is the address the controller sees. Check that
+-// state and the whole 32 KiB window instead of assuming it, and turn stage 1
++// state and the whole DMA window instead of assuming it, and turn stage 1
+ // off when the bank still has it on. On success `line` describes the mapping.
+ static bool prepareUsbDmaWindow(uint64_t dmaBus, char *line, size_t size)
+ {
+@@ -1082,7 +1083,7 @@
+     return;
+   }
+ 
+-  uint8_t chunk[256];
++  static uint8_t chunk[16U * 1024U];
+   static uint8_t receive[kUsbReceiveBytes];
+ #if defined(ELISH_DEBUG_HIL) && ELISH_DEBUG_HIL
+   int debugStartRc = elish_debug_device_start();
+@@ -1145,9 +1146,16 @@
+           elish_debug_device_sent(generation, (size_t)accepted);
+           continue;
+         }
++        if (usb_cdc_tx_inflight() > 0) {
++          progressed = true;
++          break;
++        }
+       }
+ #endif
+       if (sent == pending) {
++        uint8_t guardByte = 0;
++        uint32_t guardGeneration = 0;
++        if (debug && elish_debug_device_peek(&guardByte, 1, elish_usb_cdc_epoch(), &guardGeneration)) break;
+         if (!tryLogLock(&gUsbLogBusy)) break;
+         sent = 0;
+         pending = 0;
+@@ -1175,7 +1183,7 @@
+       (void)elish_usb_cdc_poll();
+     }
+     if (progressed) {
+-      IODelay(50);
++      IODelay(usb_cdc_tx_inflight() > 0 ? 1 : 50);
+     } else {
+       IOSleep(2);
+     }

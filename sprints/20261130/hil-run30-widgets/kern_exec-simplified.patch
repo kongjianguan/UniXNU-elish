@@ -1,0 +1,742 @@
+--- sources/kern_exec.orig.c	2026-12-04 17:30:42.318318492 +0800
++++ sources/kern_exec.c	2026-12-05 00:54:36.057038034 +0800
+@@ -8233,19 +8233,13 @@
+ static const char native_ls_store_marker[] = "ls-store-rebuilt-2";
+ volatile int native_ls_store_status = -1;
+ 
+-#define NATIVE_LS_STORE_MAX_ITEMS 64
+-struct native_ls_store_item {
+-	char uuid[40];
+-	char name[NAME_MAX + 1];
+-};
+ struct native_ls_store_scan {
+ 	unsigned lsd_containers;
+ 	unsigned unconfirmed_ls_dirs;
+-	unsigned item_count;
+ 	unsigned removed;
+ 	bool found_csstore;
++	bool unlink_failed;
+ 	const char *current_uuid;
+-	struct native_ls_store_item *items;
+ };
+ 
+ static bool
+@@ -9191,53 +9185,6 @@
+ }
+ 
+ static int
+-native_ls_store_build_paths(const char *uuid, const char *name, unsigned idx,
+-    char *orig, size_t orig_sz, char *staged, size_t staged_sz)
+-{
+-	int olen = snprintf(orig, orig_sz,
+-	    "/private/var/mobile/Containers/Data/InternalDaemon/%s/Library/Caches/%s",
+-	    uuid, name);
+-	int slen = snprintf(staged, staged_sz,
+-	    "/private/var/ngpu/ls-drop.tmp/%u-%s",
+-	    idx, name);
+-	if (olen <= 0 || (size_t)olen >= orig_sz || slen <= 0 || (size_t)slen >= staged_sz) {
+-		return ENAMETOOLONG;
+-	}
+-	return 0;
+-}
+-
+-static int
+-native_ls_store_collect_entry(vnode_t dir, const char *name, void *arg, vfs_context_t ctx)
+-{
+-	if (!native_ls_store_match_name(name)) {
+-		return 0;
+-	}
+-	vnode_t target = NULLVP;
+-	int error = native_ls_store_check_reg_file(dir, name, ctx, &target, NULL);
+-	if (error) {
+-		return error;
+-	}
+-	vnode_put(target);
+-	struct native_ls_store_scan *scan = arg;
+-	if (scan->item_count >= NATIVE_LS_STORE_MAX_ITEMS) {
+-		return ENOSPC;
+-	}
+-	char orig[384], staged[384];
+-	error = native_ls_store_build_paths(scan->current_uuid, name, scan->item_count,
+-	    orig, sizeof(orig), staged, sizeof(staged));
+-	if (error) {
+-		return error;
+-	}
+-	struct native_ls_store_item *item = &scan->items[scan->item_count];
+-	if (strlcpy(item->uuid, scan->current_uuid, sizeof(item->uuid)) >= sizeof(item->uuid) ||
+-	    strlcpy(item->name, name, sizeof(item->name)) >= sizeof(item->name)) {
+-		return ENAMETOOLONG;
+-	}
+-	scan->item_count++;
+-	return 0;
+-}
+-
+-static int
+ native_ls_store_check_uuid(vnode_t dir, const char *name, vfs_context_t ctx,
+     vnode_t *container_out, bool *is_lsd_out, bool *confirmed_out)
+ {
+@@ -9272,29 +9219,26 @@
+ 		return error;
+ 	}
+ 	struct native_ls_store_scan *scan = arg;
++	if (confirmed) {
++		if (is_lsd) {
++			scan->lsd_containers++;
++		}
++		vnode_put(container);
++		return 0;
++	}
+ 	vnode_t caches = NULLVP;
+ 	error = native_boot_directory(container, "Library/Caches", &caches, ctx);
+ 	vnode_put(container);
+ 	if (error == ENOENT) {
+-		if (confirmed && is_lsd) {
+-			scan->lsd_containers++;
+-		}
+ 		return 0;
+ 	}
+ 	if (error) {
+ 		return error;
+ 	}
+-	if (confirmed && is_lsd) {
+-		scan->lsd_containers++;
+-		scan->current_uuid = name;
+-		error = native_boot_visit_directory(caches, native_ls_store_collect_entry, scan, ctx);
+-		scan->current_uuid = NULL;
+-	} else if (!confirmed) {
+-		scan->found_csstore = false;
+-		error = native_boot_visit_directory(caches, native_ls_store_detect_csstore, scan, ctx);
+-		if (!error && scan->found_csstore) {
+-			scan->unconfirmed_ls_dirs++;
+-		}
++	scan->found_csstore = false;
++	error = native_boot_visit_directory(caches, native_ls_store_detect_csstore, scan, ctx);
++	if (!error && scan->found_csstore) {
++		scan->unconfirmed_ls_dirs++;
+ 	}
+ 	vnode_put(caches);
+ 	return error;
+@@ -9326,380 +9270,102 @@
+ 	return error;
+ }
+ 
++/* Directly unlink confirmed com.apple.lsd LaunchServices cache files inside one
++ * confirmed lsd container's Library/Caches, fsync that directory, and count the
++ * removals. A non-zero result or unlink_failed suppresses the rebuild marker. */
+ static int
+-native_ls_store_write_manifest(proc_t p, user_addr_t scratch, vnode_t tmp_dir,
+-    const struct native_ls_store_item *items, unsigned count, vfs_context_t ctx)
++native_ls_store_unlink_csstore(vnode_t dir, const char *name, void *arg, vfs_context_t ctx)
+ {
+-	(void)unlink1(ctx, tmp_dir, CAST_USER_ADDR_T("manifest.tmp"), UIO_SYSSPACE, VNODE_REMOVE_NOFOLLOW_ANY);
+-	const size_t cap = 16384;
+-	char *buf = kalloc_data(cap, Z_WAITOK);
+-	if (!buf) {
+-		return ENOMEM;
+-	}
+-	size_t used = 0;
+-	int error = 0;
+-	for (unsigned i = 0; !error && i < count; ++i) {
+-		int n = snprintf(buf + used, cap - used, "%u %s %s\n", i, items[i].uuid, items[i].name);
+-		if (n <= 0 || (size_t)n >= cap - used) {
+-			error = ENOSPC;
+-		} else {
+-			used += (size_t)n;
+-		}
+-	}
+-	if (!error) {
+-		vnode_t mf = NULLVP;
+-		error = native_boot_create_file(tmp_dir, "manifest.tmp", 0600, &mf, ctx);
+-		if (!error) {
+-			uio_t uio = uio_create(1, 0, UIO_SYSSPACE, UIO_WRITE);
+-			if (!uio) {
+-				error = ENOMEM;
+-			} else {
+-				uio_reset(uio, 0, UIO_SYSSPACE, UIO_WRITE);
+-				error = uio_addiov(uio, CAST_USER_ADDR_T(buf), used);
+-				if (!error) error = VNOP_WRITE(mf, uio, 0, ctx);
+-				if (!error && uio_resid(uio) != 0) error = EIO;
+-				uio_free(uio);
+-			}
+-			if (!error) error = VNOP_FSYNC(mf, MNT_WAIT, ctx);
+-			int close_err = vnode_close(mf, FWRITE, ctx);
+-			if (!error) error = close_err;
+-			if (!error) error = VNOP_FSYNC(tmp_dir, MNT_WAIT, ctx);
+-			if (!error) {
+-				error = native_ls_store_rename_path(p, scratch,
+-				    "/private/var/ngpu/ls-drop.tmp/manifest.tmp",
+-				    "/private/var/ngpu/ls-drop.tmp/manifest");
+-			}
+-			if (!error) error = VNOP_FSYNC(tmp_dir, MNT_WAIT, ctx);
+-			if (error) {
+-				(void)unlink1(ctx, tmp_dir, CAST_USER_ADDR_T("manifest.tmp"), UIO_SYSSPACE, VNODE_REMOVE_NOFOLLOW_ANY);
+-			}
+-		}
++	if (!native_ls_store_match_name(name)) {
++		return 0;
+ 	}
+-	kfree_data(buf, cap);
+-	return error;
+-}
+-
+-static int
+-native_ls_store_unlink_tmp_file(vnode_t tmp, const char *name, vfs_context_t ctx)
+-{
++	struct native_ls_store_scan *scan = arg;
+ 	vnode_t vp = NULLVP;
+-	int error = native_ls_store_check_reg_file(tmp, name, ctx, &vp, NULL);
+-	if (error) {
+-		return error == ENOENT ? 0 : error;
+-	}
+-	vnode_put(vp);
+-	error = unlink1(ctx, tmp, CAST_USER_ADDR_T(name), UIO_SYSSPACE, VNODE_REMOVE_NOFOLLOW_ANY);
+-	return error == ENOENT ? 0 : error;
+-}
+-
+-static int
+-native_ls_store_parse_manifest_line(const char *line, unsigned expected_idx,
+-    char *uuid_out, size_t uuid_sz, char *name_out, size_t name_sz)
+-{
+-	const char *sp1 = strchr(line, ' ');
+-	const char *sp2 = sp1 ? strchr(sp1 + 1, ' ') : NULL;
+-	if (!sp1 || !sp2 || sp1 == line) {
+-		return EINVAL;
+-	}
+-	unsigned idx_v = 0;
+-	for (const char *q = line; q < sp1; ++q) {
+-		if (*q < '0' || *q > '9' || idx_v >= NATIVE_LS_STORE_MAX_ITEMS) {
+-			return EINVAL;
+-		}
+-		idx_v = idx_v * 10 + (unsigned)(*q - '0');
+-	}
+-	if (idx_v != expected_idx || idx_v >= NATIVE_LS_STORE_MAX_ITEMS) {
+-		return EINVAL;
+-	}
+-	size_t ulen = (size_t)(sp2 - (sp1 + 1));
+-	if (ulen != 36 || ulen >= uuid_sz) {
+-		return EINVAL;
+-	}
+-	memcpy(uuid_out, sp1 + 1, 36);
+-	uuid_out[36] = '\0';
+-	uuid_t u;
+-	if (uuid_parse(uuid_out, u) != 0) {
+-		return EINVAL;
+-	}
+-	const char *name_s = sp2 + 1;
+-	if (!native_ls_store_match_name(name_s) || strlcpy(name_out, name_s, name_sz) >= name_sz) {
+-		return EINVAL;
++	int error = native_ls_store_check_reg_file(dir, name, ctx, &vp, NULL);
++	if (error == ENOENT) {
++		return 0;
+ 	}
+-	return 0;
+-}
+-
+-static int
+-native_ls_store_open_tmp(vnode_t ngpu, vfs_context_t ctx, vnode_t *tmp_out)
+-{
+-	*tmp_out = NULLVP;
+-	vnode_t tmp = NULLVP;
+-	int error = native_boot_child(ngpu, "ls-drop.tmp", VDIR, &tmp, ctx);
+ 	if (error) {
++		scan->unlink_failed = true;
+ 		return error;
+ 	}
+-	struct vnode_attr attr;
+-	VATTR_INIT(&attr);
+-	VATTR_WANTED(&attr, va_uid);
+-	VATTR_WANTED(&attr, va_gid);
+-	VATTR_WANTED(&attr, va_mode);
+-	error = vnode_getattr(tmp, &attr, ctx);
+-	if (!error && (!VATTR_IS_SUPPORTED(&attr, va_uid) || attr.va_uid != 0 ||
+-	    !VATTR_IS_SUPPORTED(&attr, va_gid) || attr.va_gid != 0 ||
+-	    !VATTR_IS_SUPPORTED(&attr, va_mode) || (attr.va_mode & 0777) != 0700)) {
+-		error = EEXIST;
+-	}
+-	if (error) {
+-		vnode_put(tmp);
++	vnode_put(vp);
++	error = unlink1(ctx, dir, CAST_USER_ADDR_T(name), UIO_SYSSPACE, VNODE_REMOVE_NOFOLLOW_ANY);
++	if (error && error != ENOENT) {
++		scan->unlink_failed = true;
+ 		return error;
+ 	}
+-	*tmp_out = tmp;
++	if (!error) {
++		scan->removed++;
++	}
+ 	return 0;
+ }
+ 
+ static int
+-native_ls_store_read_manifest(vnode_t tmp, vfs_context_t ctx, char **buf_out, size_t *sz_out)
++native_ls_store_unlink_uuid(vnode_t dir, const char *name, void *arg, vfs_context_t ctx)
+ {
+-	*buf_out = NULL;
+-	*sz_out = 0;
+-	vnode_t mf = NULLVP;
+-	int error = native_boot_child(tmp, "manifest", VREG, &mf, ctx);
+-	if (error) {
+-		return error;
+-	}
+-	struct vnode_attr mva;
+-	VATTR_INIT(&mva);
+-	VATTR_WANTED(&mva, va_uid);
+-	VATTR_WANTED(&mva, va_mode);
+-	VATTR_WANTED(&mva, va_nlink);
+-	VATTR_WANTED(&mva, va_data_size);
+-	error = vnode_getattr(mf, &mva, ctx);
+-	if (!error && (!VATTR_IS_SUPPORTED(&mva, va_uid) || mva.va_uid != 0 ||
+-	    !VATTR_IS_SUPPORTED(&mva, va_mode) || (mva.va_mode & 077) != 0 ||
+-	    !VATTR_IS_SUPPORTED(&mva, va_nlink) || mva.va_nlink != 1 ||
+-	    !VATTR_IS_SUPPORTED(&mva, va_data_size) || mva.va_data_size == 0 || mva.va_data_size > 16384)) {
+-		error = EINVAL;
+-	}
+-	if (error) {
+-		vnode_put(mf);
++	vnode_t container = NULLVP;
++	bool is_lsd = false, confirmed = false;
++	int error = native_ls_store_check_uuid(dir, name, ctx, &container, &is_lsd, &confirmed);
++	if (error || !container) {
+ 		return error;
+ 	}
+-	const size_t sz = (size_t)mva.va_data_size;
+-	char *buf = kalloc_data(sz + 1, Z_WAITOK);
+-	uio_t uio = uio_create(1, 0, UIO_SYSSPACE, UIO_READ);
+-	if (!buf || !uio) {
+-		if (uio) uio_free(uio);
+-		if (buf) kfree_data(buf, sz + 1);
+-		vnode_put(mf);
+-		return ENOMEM;
+-	}
+-	error = VNOP_OPEN(mf, FREAD, ctx);
+-	if (!error) {
+-		uio_reset(uio, 0, UIO_SYSSPACE, UIO_READ);
+-		error = uio_addiov(uio, CAST_USER_ADDR_T(buf), sz);
+-		if (!error) error = VNOP_READ(mf, uio, 0, ctx);
+-		int cerr = VNOP_CLOSE(mf, FREAD, ctx);
+-		if (!error) error = cerr;
+-		if (!error && uio_resid(uio) != 0) error = EIO;
+-	}
+-	uio_free(uio);
+-	vnode_put(mf);
+-	if (error) {
+-		kfree_data(buf, sz + 1);
+-		return error;
++	if (!(confirmed && is_lsd)) {
++		vnode_put(container);
++		return 0;
+ 	}
+-	buf[sz] = '\0';
+-	*buf_out = buf;
+-	*sz_out = sz;
+-	return 0;
+-}
+-
+-static int
+-native_ls_store_cleanup_tmp_exact(vnode_t ngpu, vfs_context_t ctx)
+-{
+-	vnode_t tmp = NULLVP;
+-	int error = native_ls_store_open_tmp(ngpu, ctx, &tmp);
++	struct native_ls_store_scan *scan = arg;
++	vnode_t caches = NULLVP;
++	error = native_boot_directory(container, "Library/Caches", &caches, ctx);
++	vnode_put(container);
+ 	if (error == ENOENT) {
+ 		return 0;
+ 	}
+ 	if (error) {
+ 		return error;
+ 	}
+-	char *buf = NULL;
+-	size_t sz = 0;
+-	error = native_ls_store_read_manifest(tmp, ctx, &buf, &sz);
++	error = native_boot_visit_directory(caches, native_ls_store_unlink_csstore, scan, ctx);
+ 	if (!error) {
+-		const char *cur = buf;
+-		unsigned expected_idx = 0;
+-		while (!error && *cur) {
+-			const char *nl = strchr(cur, '\n');
+-			size_t l = nl ? (size_t)(nl - cur) : strlen(cur);
+-			if (!nl && l == 0) break;
+-			if (l >= 320) {
+-				error = EINVAL;
+-				break;
+-			}
+-			char line[320];
+-			memcpy(line, cur, l);
+-			line[l] = '\0';
+-			cur = nl ? nl + 1 : cur + l;
+-			char uuid_s[40], name_s[NAME_MAX + 1];
+-			error = native_ls_store_parse_manifest_line(line, expected_idx,
+-			    uuid_s, sizeof(uuid_s), name_s, sizeof(name_s));
+-			if (!error) {
+-				char staged_name[NAME_MAX + 1];
+-				int sn = snprintf(staged_name, sizeof(staged_name), "%u-%s", expected_idx, name_s);
+-				if (sn <= 0 || (size_t)sn >= sizeof(staged_name)) {
+-					error = ENAMETOOLONG;
+-				} else {
+-					error = native_ls_store_unlink_tmp_file(tmp, staged_name, ctx);
+-				}
+-			}
+-			expected_idx++;
+-		}
+-		kfree_data(buf, sz + 1);
+-		if (!error) {
+-			error = native_ls_store_unlink_tmp_file(tmp, "manifest", ctx);
+-		}
+-	} else if (error == ENOENT) {
+-		error = 0;
+-	}
+-	if (!error) {
+-		error = native_ls_store_unlink_tmp_file(tmp, "manifest.tmp", ctx);
+-	}
+-	if (!error) {
+-		error = VNOP_FSYNC(tmp, MNT_WAIT, ctx);
+-	}
+-	vnode_put(tmp);
+-	if (!error) {
+-		/* rmdir refuses (ENOTEMPTY) if any unlisted entry remains inside ls-drop.tmp. */
+-		error = native_boot_rmdir(ngpu, "ls-drop.tmp", ctx);
+-		if (error == ENOENT) {
+-			error = 0;
+-		}
+-		if (!error) {
+-			error = VNOP_FSYNC(ngpu, MNT_WAIT, ctx);
+-		}
++		error = VNOP_FSYNC(caches, MNT_WAIT, ctx);
+ 	}
++	vnode_put(caches);
+ 	return error;
+ }
+ 
++/* Commit /private/var/ngpu/ls-store-rebuilt-2 atomically: create a zero-byte
++ * temporary file, fsync it and the parent, rename it into place with
++ * RENAME_EXCL | RENAME_NOFOLLOW_ANY, then fsync the parent again. */
+ static int
+-native_ls_store_recover_tmp(proc_t p, user_addr_t scratch, vnode_t ngpu, vnode_t data_root, vfs_context_t ctx)
++native_ls_store_marker_commit(proc_t p, user_addr_t scratch, vnode_t ngpu, vfs_context_t ctx)
+ {
+-	vnode_t tmp = NULLVP;
+-	int error = native_ls_store_open_tmp(ngpu, ctx, &tmp);
+-	if (error == ENOENT) {
+-		return 0;
+-	}
+-	if (error) {
+-		return error;
+-	}
+-	char *buf = NULL;
+-	size_t sz = 0;
+-	error = native_ls_store_read_manifest(tmp, ctx, &buf, &sz);
+-	if (error == ENOENT) {
+-		vnode_put(tmp);
+-		return native_ls_store_cleanup_tmp_exact(ngpu, ctx);
+-	}
+-	if (error) {
+-		vnode_put(tmp);
+-		return error;
+-	}
+-	vnode_t internal = NULLVP;
+-	bool internal_missing = false;
+-	int ierr = native_boot_directory(data_root, "mobile/Containers/Data/InternalDaemon", &internal, ctx);
+-	if (ierr == ENOENT) {
+-		internal_missing = true;
+-	} else if (ierr) {
+-		kfree_data(buf, sz + 1);
+-		vnode_put(tmp);
+-		return ierr;
+-	}
+-	const char *cur = buf;
+-	unsigned expected_idx = 0;
+-	while (!error && *cur) {
+-		const char *nl = strchr(cur, '\n');
+-		size_t l = nl ? (size_t)(nl - cur) : strlen(cur);
+-		if (!nl && l == 0) break;
+-		if (l >= 320) {
+-			error = EINVAL;
+-			break;
+-		}
+-		char line[320];
+-		memcpy(line, cur, l);
+-		line[l] = '\0';
+-		cur = nl ? nl + 1 : cur + l;
+-		char uuid_s[40], name_s[NAME_MAX + 1];
+-		error = native_ls_store_parse_manifest_line(line, expected_idx,
+-		    uuid_s, sizeof(uuid_s), name_s, sizeof(name_s));
+-		if (error) {
+-			break;
+-		}
+-		char staged_name[NAME_MAX + 1];
+-		int sn = snprintf(staged_name, sizeof(staged_name), "%u-%s", expected_idx, name_s);
+-		if (sn <= 0 || (size_t)sn >= sizeof(staged_name)) {
+-			error = ENAMETOOLONG;
+-			break;
+-		}
+-		vnode_t qvp = NULLVP;
+-		int qerr = native_ls_store_check_reg_file(tmp, staged_name, ctx, &qvp, NULL);
+-		if (qerr == ENOENT) {
+-			expected_idx++;
+-			continue;
+-		}
+-		if (qerr) {
+-			error = qerr;
+-			break;
+-		}
+-		vnode_put(qvp);
+-		if (internal_missing) {
+-			error = ENOENT;
+-			break;
+-		}
+-		vnode_t container = NULLVP;
+-		bool is_lsd = false, confirmed = false;
+-		error = native_ls_store_check_uuid(internal, uuid_s, ctx, &container, &is_lsd, &confirmed);
+-		if (!error && (!container || !confirmed || !is_lsd)) {
+-			error = EINVAL;
++	static const char tmp_name[] = ".ls-store-rebuilt-2.tmp";
++	(void)unlink1(ctx, ngpu, CAST_USER_ADDR_T(tmp_name), UIO_SYSSPACE, VNODE_REMOVE_NOFOLLOW_ANY);
++	vnode_t marker = NULLVP;
++	int error = native_boot_create_file(ngpu, tmp_name, 0644, &marker, ctx);
++	if (!error) {
++		error = VNOP_FSYNC(marker, MNT_WAIT, ctx);
++		int close_error = vnode_close(marker, FWRITE, ctx);
++		if (!error) {
++			error = close_error;
+ 		}
+-		vnode_t caches = NULLVP;
+ 		if (!error) {
+-			error = native_boot_directory(container, "Library/Caches", &caches, ctx);
++			error = VNOP_FSYNC(ngpu, MNT_WAIT, ctx);
+ 		}
+-		if (container) vnode_put(container);
+ 		if (!error) {
+-			vnode_t live = NULLVP;
+-			int lerr = native_ls_store_check_reg_file(caches, name_s, ctx, &live, NULL);
+-			vnode_put(caches);
+-			if (lerr == 0) {
+-				/* lsd already recreated the live store; discard only this superseded quarantined copy. */
+-				vnode_put(live);
+-				error = native_ls_store_unlink_tmp_file(tmp, staged_name, ctx);
+-			} else if (lerr == ENOENT) {
+-				char orig[384], staged[384];
+-				error = native_ls_store_build_paths(uuid_s, name_s, expected_idx,
+-				    orig, sizeof(orig), staged, sizeof(staged));
+-				if (!error) {
+-					error = native_ls_store_rename_path(p, scratch, staged, orig);
+-				}
+-			} else {
+-				error = lerr;
++			static const char from_path[] = "/private/var/ngpu/.ls-store-rebuilt-2.tmp";
++			static const char to_path[] = "/private/var/ngpu/ls-store-rebuilt-2";
++			error = native_ls_store_rename_path(p, scratch, from_path, to_path);
++			if (!error) {
++				error = VNOP_FSYNC(ngpu, MNT_WAIT, ctx);
+ 			}
+ 		}
+-		expected_idx++;
+-	}
+-	if (internal) vnode_put(internal);
+-	kfree_data(buf, sz + 1);
+-	vnode_put(tmp);
+-	if (!error) {
+-		error = native_ls_store_cleanup_tmp_exact(ngpu, ctx);
++		if (error) {
++			(void)unlink1(ctx, ngpu, CAST_USER_ADDR_T(tmp_name), UIO_SYSSPACE, VNODE_REMOVE_NOFOLLOW_ANY);
++		}
+ 	}
+ 	return error;
+ }
+ 
+-static int
+-native_ls_store_create_root_dir(vnode_t parent, const char *name, vfs_context_t ctx, vnode_t *dir_out);
+-
+ /* Rebuild the Data volume's com.apple.lsd LaunchServices store before launchd can open it. */
+ static int
+ native_ls_store_drop(proc_t p, user_addr_t scratch, vnode_t data_root, vfs_context_t ctx)
+@@ -9710,104 +9376,52 @@
+ 		native_ls_store_status = -error;
+ 		return error;
+ 	}
+-	error = native_boot_marker_status(ngpu, native_ls_store_marker, ctx);
+-	if (!error) {
+-		(void)native_ls_store_cleanup_tmp_exact(ngpu, ctx);
++	int marker_err = native_boot_marker_status(ngpu, native_ls_store_marker, ctx);
++	if (marker_err == 0) {
++		/* Already rebuilt on a previous boot. */
+ 		native_ls_store_status = -2;
+-	} else if (error == ENOENT) {
+-		error = native_ls_store_recover_tmp(p, scratch, ngpu, data_root, ctx);
+-		if (error) {
+-			native_ls_store_status = -error;
+-			vnode_put(ngpu);
+-			return error;
+-		}
+-		vnode_t internal = NULLVP;
+-		error = native_boot_directory(data_root, "mobile/Containers/Data/InternalDaemon", &internal, ctx);
+-		if (error == ENOENT) {
+-			/* First boot before any InternalDaemon container exists: nothing stale to drop yet. */
+-			native_ls_store_status = 0;
+-			vnode_put(ngpu);
+-			return 0;
+-		}
+-		if (!error) {
+-			const size_t items_bytes = NATIVE_LS_STORE_MAX_ITEMS * sizeof(struct native_ls_store_item);
+-			struct native_ls_store_scan scan = {
+-				.items = kalloc_data(items_bytes, Z_WAITOK),
+-			};
+-			if (!scan.items) {
+-				error = ENOMEM;
+-			} else {
+-				error = native_boot_visit_directory(internal, native_ls_store_probe_uuid, &scan, ctx);
+-				if (!error && scan.unconfirmed_ls_dirs > 0) {
+-					error = EINVAL;
+-				} else if (!error && scan.lsd_containers > 0) {
+-					if (scan.item_count > 0) {
+-						vnode_t tmp_dir = NULLVP;
+-						error = native_ls_store_create_root_dir(ngpu, "ls-drop.tmp", ctx, &tmp_dir);
+-						if (!error) {
+-							error = native_ls_store_write_manifest(p, scratch, tmp_dir,
+-							    scan.items, scan.item_count, ctx);
+-						}
+-						unsigned moved = 0;
+-						char orig[384], staged[384];
+-						while (!error && moved < scan.item_count) {
+-							error = native_ls_store_build_paths(scan.items[moved].uuid,
+-							    scan.items[moved].name, moved, orig, sizeof(orig), staged, sizeof(staged));
+-							if (!error) {
+-								error = native_ls_store_rename_path(p, scratch, orig, staged);
+-							}
+-							if (!error) {
+-								moved++;
+-							}
+-						}
+-						if (!error) {
+-							error = VNOP_FSYNC(tmp_dir, MNT_WAIT, ctx);
+-						}
+-						if (!error) {
+-							error = VNOP_FSYNC(ngpu, MNT_WAIT, ctx);
+-						}
+-						if (!error) {
+-							error = native_boot_marker_create(ngpu, native_ls_store_marker, ctx);
+-						}
+-						if (tmp_dir) {
+-							vnode_put(tmp_dir);
+-							tmp_dir = NULLVP;
+-						}
+-						if (error) {
+-							int rollback_err = 0;
+-							while (moved > 0) {
+-								moved--;
+-								int perr = native_ls_store_build_paths(scan.items[moved].uuid,
+-								    scan.items[moved].name, moved, orig, sizeof(orig), staged, sizeof(staged));
+-								if (!perr) {
+-									perr = native_ls_store_rename_path(p, scratch, staged, orig);
+-								}
+-								if (perr && !rollback_err) {
+-									rollback_err = perr;
+-								}
+-							}
+-							if (!rollback_err) {
+-								(void)native_ls_store_cleanup_tmp_exact(ngpu, ctx);
+-							}
+-						} else {
+-							scan.removed = moved;
+-							(void)native_ls_store_cleanup_tmp_exact(ngpu, ctx);
+-						}
+-					} else {
+-						/* Confirmed lsd container with zero stale .csstore files: record rebuild marker cleanly. */
+-						error = native_boot_marker_create(ngpu, native_ls_store_marker, ctx);
+-					}
+-				}
+-				kfree_data(scan.items, items_bytes);
+-			}
+-			native_ls_store_status = error ? -error : (int)scan.removed;
+-			vnode_put(internal);
+-		} else {
+-			native_ls_store_status = -error;
++		vnode_put(ngpu);
++		return 0;
++	}
++	if (marker_err != ENOENT) {
++		native_ls_store_status = -marker_err;
++		vnode_put(ngpu);
++		return marker_err;
++	}
++	vnode_t internal = NULLVP;
++	int ierr = native_boot_directory(data_root, "mobile/Containers/Data/InternalDaemon", &internal, ctx);
++	if (ierr == ENOENT) {
++		/* 21H461 may also expose the InternalDaemon containers without the "mobile" prefix. */
++		ierr = native_boot_directory(data_root, "containers/Data/InternalDaemon", &internal, ctx);
++	}
++	if (ierr == ENOENT) {
++		/* First boot before any InternalDaemon container exists: nothing stale to drop yet. */
++		native_ls_store_status = 0;
++		vnode_put(ngpu);
++		return 0;
++	}
++	if (ierr) {
++		native_ls_store_status = -ierr;
++		vnode_put(ngpu);
++		return ierr;
++	}
++	struct native_ls_store_scan scan = {};
++	error = native_boot_visit_directory(internal, native_ls_store_probe_uuid, &scan, ctx);
++	if (!error && scan.unconfirmed_ls_dirs > 0) {
++		/* An unconfirmed LaunchServices directory exists: drop nothing and leave no marker. */
++		native_ls_store_status = -EINVAL;
++		vnode_put(internal);
++		vnode_put(ngpu);
++		return 0;
++	}
++	if (!error && scan.lsd_containers > 0) {
++		error = native_boot_visit_directory(internal, native_ls_store_unlink_uuid, &scan, ctx);
++		if (!error && !scan.unlink_failed) {
++			error = native_ls_store_marker_commit(p, scratch, ngpu, ctx);
+ 		}
+-	} else {
+-		native_ls_store_status = -error;
+ 	}
++	native_ls_store_status = error ? -error : (int)scan.removed;
++	vnode_put(internal);
+ 	vnode_put(ngpu);
+ 	return error;
+ }
+@@ -10477,12 +10091,6 @@
+ static const char native_staged_apps_staging_marker[] = ".sheng-staged-apps-staging";
+ 
+ static int
+-native_ls_store_create_root_dir(vnode_t parent, const char *name, vfs_context_t ctx, vnode_t *dir_out)
+-{
+-	return native_staged_apps_mkdir_attrs(parent, name, 0, 0, 0700, false, dir_out, ctx);
+-}
+-
+-static int
+ native_staged_apps_get_fileid(vnode_t dir, vfs_context_t ctx, uint64_t *fileid_out)
+ {
+ 	struct vnode_attr va;
+@@ -10719,6 +10327,26 @@
+ 						if (!error && !dir_ok) {
+ 							error = EEXIST;
+ 						}
++						if (!error) {
++							error = native_staged_apps_get_fileid(post, ctx, &post_fileid);
++						}
++						if (!error && post_fileid != marker_fileid) {
++							error = EEXIST;
++						}
++						if (!error) {
++							error = covered ? vnode_getwithref(covered) : ENOENT;
++							if (!error) {
++								error = native_boot_child(covered, "staged_system_apps", VDIR, &source, ctx);
++								vnode_put(covered);
++							}
++						}
++						if (!error) {
++							bool matches = false;
++							error = native_staged_apps_verify(source, post, NULL, false, ctx, &matches);
++							if (!error && !matches) {
++								error = EEXIST;
++							}
++						}
+ 					}
+ 				}
+ 				if (post) vnode_put(post);

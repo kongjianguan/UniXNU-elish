@@ -1,0 +1,1371 @@
+--- a/drivers/QcomDwc3/QcomDwc3.cpp
++++ b/drivers/QcomDwc3/QcomDwc3.cpp
+@@ -3,6 +3,7 @@
+ #include <IOKit/IOLib.h>
+ #include <IOKit/IODeviceMemory.h>
+ #include <IOKit/IOMemoryDescriptor.h>
++#include <kern/clock.h>
+ #include <kern/locks.h>
+ #include <libkern/c++/OSSharedPtr.h>
+ extern "C" void elish_ramoops_log(const char *text);
+@@ -28,15 +29,18 @@
+ constexpr uint32_t kRun = 1u << 31, kSoftReset = 1u << 30, kHalted = 1u << 22;
+ constexpr uint32_t kEventMask = 1u << 31, kEventCountMask = 0xfffc;
+ constexpr uint32_t kAddressMask = 0x7f << 3;
+-constexpr uint32_t kCommandActive = 1u << 10, kForceRemove = 1u << 11;
++constexpr uint32_t kCommandIoc = 1u << 8, kCommandActive = 1u << 10, kForceRemove = 1u << 11;
+ constexpr uint32_t kSetConfig = 1, kSetResource = 2, kSetStall = 4, kClearStall = 5;
+ constexpr uint32_t kStartTransfer = 6, kEndTransfer = 8, kStartConfig = 9;
++constexpr unsigned kCommandComplete = 7;
+ constexpr uint32_t kTrbOwned = 1, kTrbLast = 2, kTrbIoc = 1u << 11;
+ constexpr unsigned kNormal = 1, kSetup = 2, kStatus2 = 3, kStatus3 = 4, kData = 5;
+ constexpr unsigned kNotification = 3, kBulkOut = 4, kBulkIn = 5, kEndpointCount = 6;
+ constexpr unsigned kControlPacket = 64, kHighBulk = 512, kFullBulk = 64;
+ constexpr unsigned kInterruptPacket = 16, kEventWords = 256;
+ constexpr uint32_t kWaitUs = 10000;
++constexpr uint32_t kTransferTimeoutMs = 500;
++constexpr uint32_t kRestartIntervalMs = 750;
+ 
+ constexpr uint32_t PHY_UTMI_CTRL0 = 0x3c, PHY_UTMI_CTRL5 = 0x50;
+ constexpr uint32_t PHY_COMMON0 = 0x54, PHY_COMMON1 = 0x58, PHY_COMMON2 = 0x5c;
+@@ -85,6 +89,7 @@
+ enum class ControlPhase { Setup, Data, WaitStatus, Status };
+ 
+ struct Endpoint {
++    uint64_t deadline;
+     unsigned resource;
+     unsigned length;
+     bool active;
+@@ -95,6 +100,8 @@
+     DmaPage *dma;
+     uint64_t bus;
+     Endpoint endpoints[kEndpointCount];
++    uint64_t eventsRead;
++    uint64_t discardThrough[kEndpointCount];
+     unsigned eventIndex;
+     unsigned rxLength;
+     unsigned rxOffset;
+@@ -113,10 +120,14 @@
+     bool threeStage;
+     bool receiveLine;
+     bool txZlp;
++    bool bulkFault;
++    bool restarting;
+     int error;
+ };
+ 
+ State g;
++uint32_t gEpoch;
++uint64_t gNextRestart;
+ OSSharedPtr<IOMemoryMap> gCore;
+ OSSharedPtr<IOMemoryMap> gScratch;
+ LCK_GRP_DECLARE(gUsbGroup, "ElishUsbCdc");
+@@ -157,6 +168,20 @@
+ 
+ uint32_t read(uint32_t offset) { return readReg(*gCore, offset); }
+ void write(uint32_t offset, uint32_t value) { writeReg(*gCore, offset, value); }
++
++uint32_t eventAt(unsigned index)
++{
++    auto *event = &g.dma->events[index % kEventWords];
++    cacheCleanInv(event, sizeof(*event));
++    return *reinterpret_cast<volatile uint32_t *>(event);
++}
++
++void resetDataStream()
++{
++    g.rxLength = g.rxOffset = 0;
++    g.txZlp = false;
++    __atomic_add_fetch(&gEpoch, 1, __ATOMIC_RELEASE);
++}
+ 
+ OSSharedPtr<IOMemoryMap> mapRegisters(uintptr_t base, size_t size)
+ {
+@@ -228,7 +253,7 @@
+         config |= (ep / 2) << 17;
+     }
+     const uint32_t events = (ep << 25) | (interval << 16) | (1u << 8) |
+-        (ep < 2 ? 1u << 10 : 0);
++        (ep < 2 || ep == kBulkOut ? 1u << 10 : 0);
+     if (modify) {
+         return command(ep, kSetConfig, config | (2u << 30), events);
+     }
+@@ -252,6 +277,10 @@
+     cacheCleanInv(buffer, length ? length : 64);
+     cacheCleanInv(&trb, sizeof(trb));
+     g.endpoints[ep].length = length;
++    g.endpoints[ep].deadline = 0;
++    if (ep == kBulkIn) {
++        clock_interval_to_deadline(kTransferTimeoutMs, kMillisecondScale, &g.endpoints[ep].deadline);
++    }
+     const uint64_t trbAddress = dmaAddress(&trb);
+     return command(ep, kStartTransfer, trbAddress >> 32, static_cast<uint32_t>(trbAddress));
+ }
+@@ -259,16 +288,35 @@
+ bool endTransfer(unsigned ep)
+ {
+     auto &endpoint = g.endpoints[ep];
+-    if (endpoint.active) {
+-        if (!command(ep, kEndTransfer | kForceRemove | (endpoint.resource << 16))) {
++    if (!endpoint.active) {
++        return true;
++    }
++    unsigned seen = (read(GEVNTCOUNT) & kEventCountMask) / sizeof(uint32_t);
++    if (!command(ep, kEndTransfer | kCommandIoc | kForceRemove | (endpoint.resource << 16))) {
++        return false;
++    }
++    // Leave unrelated events queued for service(). A completion fences TRB reuse.
++    for (unsigned elapsed = 0; elapsed < kWaitUs; ++elapsed) {
++        const unsigned pending = (read(GEVNTCOUNT) & kEventCountMask) / sizeof(uint32_t);
++        if (pending > kEventWords) {
++            g.error = ELISH_USB_IO_ERROR;
+             return false;
+         }
+-        // ENDTRANSFER completion without CMDIOC does not fence outstanding DMA.
+-        IODelay(1000);
+-        endpoint.active = false;
+-        endpoint.resource = 0;
++        for (; seen < pending; ++seen) {
++            const uint32_t event = eventAt(g.eventIndex + seen);
++            if (!(event & 1) && ((event >> 1) & 0x1f) == ep &&
++                ((event >> 6) & 0xf) == kCommandComplete && ((event >> 24) & 0xf) == kEndTransfer) {
++                g.discardThrough[ep] = g.eventsRead + seen + 1;
++                endpoint.active = false;
++                endpoint.resource = 0;
++                endpoint.deadline = 0;
++                return true;
++            }
++        }
++        IODelay(1);
+     }
+-    return true;
++    g.error = ELISH_USB_TIMED_OUT;
++    return false;
+ }
+ 
+ bool armSetup()
+@@ -285,7 +333,7 @@
+ 
+ bool armRx()
+ {
+-    return g.endpoints[kBulkOut].stalled ||
++    return g.endpoints[kBulkOut].stalled || g.endpoints[kBulkOut].active ||
+         startTransfer(kBulkOut, g.dma->rx, g.bulkPacket, kNormal);
+ }
+ 
+@@ -305,19 +353,16 @@
+ 
+ bool configureData(bool enable)
+ {
+-    if (g.configured) {
+-        for (unsigned ep = kNotification; ep < kEndpointCount; ++ep) {
+-            if (!endTransfer(ep) || (g.endpoints[ep].stalled && !command(ep, kClearStall))) {
+-                return false;
+-            }
+-            g.endpoints[ep] = {};
+-        }
+-        write(DALEPENA, 3);
++    resetDataStream();
++    for (unsigned ep = kNotification; ep < kEndpointCount; ++ep) {
++        if (!endTransfer(ep) || (g.endpoints[ep].stalled && !command(ep, kClearStall))) {
++            return false;
++        }
++        g.endpoints[ep] = {};
+     }
++    write(DALEPENA, 3);
+     g.configured = false;
+-    g.rxLength = g.rxOffset = 0;
+     g.serialState = g.notifiedState = g.controlLines = 0;
+-    g.txZlp = false;
+     if (!enable) {
+         return true;
+     }
+@@ -483,8 +528,18 @@
+             return reply(g.line, sizeof(g.line), length);
+         }
+         if (type == 0x21 && request == 0x22 && value <= 3 && !length) {
++            if ((g.controlLines & 1) && !(value & 1)) {
++                resetDataStream();
++                if (!g.endpoints[kBulkOut].stalled && !g.endpoints[kBulkOut].active && !armRx()) {
++                    return false;
++                }
++            }
+             g.controlLines = value;
+             g.serialState = (g.controlLines & 1) ? 3 : 0;
++            if ((g.controlLines & 1) && !g.rxLength &&
++                !g.endpoints[kBulkOut].stalled && !g.endpoints[kBulkOut].active && !armRx()) {
++                return false;
++            }
+             return notify();
+         }
+     }
+@@ -506,12 +561,14 @@
+     }
+     endpoint.active = false;
+     endpoint.resource = 0;
++    endpoint.deadline = 0;
+     const unsigned remaining = trb.size & 0xffffff;
+     const unsigned trbStatus = trb.size >> 28;
+     if ((status & 1) || remaining > endpoint.length || trbStatus) {
+         if (ep < 2 && trbStatus == 2) {
+             return stallSetup();
+         }
++        g.bulkFault = ep == kBulkIn || ep == kBulkOut;
+         g.error = ELISH_USB_IO_ERROR;
+         return false;
+     }
+@@ -548,6 +605,23 @@
+     return ep != kNotification || !g.configured || notify();
+ }
+ 
++bool resetConnection()
++{
++    g.error = 0;
++    g.bulkFault = false;
++    g.connected = false;
++    g.address = 0;
++    update(*gCore, DCFG, kAddressMask, 0);
++    memcpy(g.line, kDefaultLine, sizeof(g.line));
++    if (!configureData(false)) {
++        return false;
++    }
++    if (g.phase == ControlPhase::Setup && g.endpoints[0].active) {
++        return true;
++    }
++    return endTransfer(0) && endTransfer(1) && armSetup();
++}
++
+ bool handleEvent(uint32_t event)
+ {
+     if (event & 1) {
+@@ -556,14 +630,8 @@
+         }
+         switch ((event >> 8) & 0xf) {
+         case 0:
+-        case 1: {
+-            g.connected = false;
+-            g.address = 0;
+-            update(*gCore, DCFG, kAddressMask, 0);
+-            memcpy(g.line, kDefaultLine, sizeof(g.line));
+-            return configureData(false) &&
+-                (g.phase == ControlPhase::Setup && g.endpoints[0].active ? true : stallSetup());
+-        }
++        case 1:
++            return resetConnection();
+         case 2: {
+             const unsigned speed = read(DSTS) & 7;
+             if (speed != 0 && speed != 1) {
+@@ -586,12 +654,17 @@
+     const unsigned ep = (event >> 1) & 0x1f;
+     const unsigned kind = (event >> 6) & 0xf;
+     const unsigned status = (event >> 12) & 0xf;
+-    if (ep >= kEndpointCount) {
++    if (ep >= kEndpointCount || g.eventsRead <= g.discardThrough[ep]) {
+         return true;
+     }
+     if (kind == 1) {
+         return epComplete(ep, status);
+     }
++    if (ep == kBulkOut && kind == 3 && (status & 8) &&
++        g.endpoints[ep].active && !g.endpoints[ep].deadline) {
++        // A receive TRB waiting on an idle host has no deadline.
++        clock_interval_to_deadline(kTransferTimeoutMs, kMillisecondScale, &g.endpoints[ep].deadline);
++    }
+     if (ep < 2 && kind == 3 && g.connected) {
+         if ((status & 3) == 1 && g.phase == ControlPhase::Data && ep == g.statusEp) {
+             return stallSetup();
+@@ -607,31 +680,139 @@
+     return true;
+ }
+ 
++bool haltController()
++{
++    write(DCTL, 0);
++    for (unsigned elapsed = 0; elapsed < kWaitUs; ++elapsed) {
++        if (read(DSTS) & kHalted) {
++            return true;
++        }
++        const uint32_t pending = read(GEVNTCOUNT) & kEventCountMask;
++        if (pending) write(GEVNTCOUNT, pending);
++        IODelay(1);
++    }
++    return false;
++}
++
++bool startController()
++{
++    write(DEVTEN, 0);
++    if (!haltController()) {
++        g.error = ELISH_USB_TIMED_OUT;
++        return false;
++    }
++    write(DCTL, kSoftReset);
++    if (!waitFor(DCTL, kSoftReset, 0)) {
++        g.error = ELISH_USB_TIMED_OUT;
++        return false;
++    }
++    IODelay(50000);
++    g.error = 0;
++    g.bulkFault = false;
++    g.connected = g.configured = false;
++    g.address = 0;
++    g.eventIndex = 0;
++    g.eventsRead = 0;
++    g.bulkPacket = kHighBulk;
++    g.serialState = g.notifiedState = g.controlLines = 0;
++    for (auto &endpoint : g.endpoints) endpoint = {};
++    for (auto &sequence : g.discardThrough) sequence = 0;
++    resetDataStream();
++    memcpy(g.line, kDefaultLine, sizeof(g.line));
++    bzero(g.dma, sizeof(*g.dma));
++    cacheCleanInv(g.dma, sizeof(*g.dma));
++    // The SuperSpeed PHY is disabled. Select the USB2 UTMI clock.
++    update(*gScratch, QSCRATCH_GENERAL, 0, kPipeUtmiDisable);
++    IODelay(5);
++    update(*gScratch, QSCRATCH_GENERAL, 0, (1u << 3) | 1u);
++    IODelay(5);
++    update(*gScratch, QSCRATCH_GENERAL, kPipeUtmiDisable, 0);
++    update(*gScratch, QSCRATCH_HS_PHY, 0, kVbusValid);
++    write(DCFG, 1u << 17);
++    write(GEVNTSIZ, kEventMask);
++    write(GEVNTCOUNT, read(GEVNTCOUNT) & kEventCountMask);
++    write(GEVNTADRLO, static_cast<uint32_t>(g.bus));
++    write(GEVNTADRHI, static_cast<uint32_t>(g.bus >> 32));
++    write(GEVNTSIZ, kEventMask | sizeof(g.dma->events));
++    write(DEVTEN, (1u << 11) | (1u << 9) | 7u);
++    write(DALEPENA, 0);
++    if (!command(0, kStartConfig) || !configure(0, 0, kControlPacket) || !configure(1, 0, kControlPacket)) {
++        return false;
++    }
++    write(DALEPENA, 3);
++    if (!armSetup()) {
++        return false;
++    }
++    write(DCTL, kRun);
++    if (!waitFor(DSTS, kHalted, 0)) {
++        g.error = ELISH_USB_TIMED_OUT;
++        return false;
++    }
++    return true;
++}
++
++int restartController()
++{
++    g.restarting = true;
++    if (mach_absolute_time() < gNextRestart) {
++        return g.error;
++    }
++    clock_interval_to_deadline(kRestartIntervalMs, kMillisecondScale, &gNextRestart);
++    const int error = g.error;
++    g.restarting = !startController();
++    char line[96];
++    snprintf(line, sizeof(line), "[usb-restore] cause=%d result=%d epoch=%u",
++        error, g.error, __atomic_load_n(&gEpoch, __ATOMIC_RELAXED));
++    elish_ramoops_log(line);
++    return g.error;
++}
++
++bool recoverBulk()
++{
++    resetDataStream();
++    if (!endTransfer(kBulkOut) || !endTransfer(kBulkIn)) {
++        return false;
++    }
++    g.error = 0;
++    g.bulkFault = false;
++    return armRx();
++}
++
+ int service()
+ {
+     if (!gCore) {
+         return ELISH_USB_NOT_READY;
+     }
+-    if (g.error) {
+-        return g.error;
++    if (g.restarting) {
++        return restartController();
+     }
+     const unsigned pending = read(GEVNTCOUNT) & kEventCountMask;
+     if (pending > sizeof(g.dma->events)) {
+         g.error = ELISH_USB_IO_ERROR;
+-        return g.error;
++        return restartController();
+     }
+     for (unsigned bytes = 0; bytes < pending; bytes += sizeof(uint32_t)) {
+-        cacheCleanInv(&g.dma->events[g.eventIndex], sizeof(uint32_t));
+-        const uint32_t event = *reinterpret_cast<volatile uint32_t *>(&g.dma->events[g.eventIndex]);
++        const uint32_t event = eventAt(g.eventIndex);
+         static unsigned evLogCnt = 0;
+         if (evLogCnt < 16) { ++evLogCnt; char b[96]; snprintf(b, sizeof(b), "[usb-ev] #%u ev=0x%x dsts=0x%x", evLogCnt, event, read(DSTS)); elish_ramoops_log(b); }
+         g.eventIndex = (g.eventIndex + 1) % kEventWords;
+-        const bool handled = handleEvent(event);
++        ++g.eventsRead;
+         write(GEVNTCOUNT, sizeof(uint32_t));
+-        if (!handled) {
+-            return g.error;
++        const bool resetOrDisconnect = (event & 0xff) == 1 && ((event >> 8) & 0xf) <= 1;
++        if (!g.error || resetOrDisconnect) {
++            (void)handleEvent(event);
+         }
+     }
++    const uint64_t now = mach_absolute_time();
++    for (unsigned ep = kBulkOut; ep <= kBulkIn; ++ep) {
++        if (g.endpoints[ep].active && g.endpoints[ep].deadline && now >= g.endpoints[ep].deadline && !g.error) {
++            g.bulkFault = true;
++            g.error = ELISH_USB_TIMED_OUT;
++        }
++    }
++    if (g.error && !(g.configured && g.bulkFault && recoverBulk())) {
++        return restartController();
++    }
+     return 0;
+ }
+ 
+@@ -672,52 +853,13 @@
+     g.bus = config->dma_bus;
+     g.vid = config->vendor_id;
+     g.pid = config->product_id;
+-    g.bulkPacket = kHighBulk;
+-    memcpy(g.line, kDefaultLine, sizeof(g.line));
+-    bzero(g.dma, sizeof(*g.dma));
+-    cacheCleanInv(g.dma, sizeof(*g.dma));
+     initPhy(*phy, config->global_phy_tuning);
+ 
+     // Keep the core clock and USB2 PHY on during polled transfers.
+     update(*gCore, GCTL, (3u << 12) | (3u << 4) | (1u << 1), (2u << 12) | 1u);
+     update(*gCore, GUSB2PHYCFG, (1u << 8) | (1u << 6), 0);
+     update(*gCore, GUSB3PIPECTL, 0, 1u << 17);
+-    write(DCTL, kSoftReset);
+-    if (!waitFor(DCTL, kSoftReset, 0)) {
+-        g.error = ELISH_USB_TIMED_OUT;
+-        return g.error;
+-    }
+-    IODelay(50000);
+-    // The disabled SuperSpeed PHY supplies no PIPE clock.
+-    update(*gScratch, QSCRATCH_GENERAL, 0, kPipeUtmiDisable);
+-    IODelay(5);
+-    update(*gScratch, QSCRATCH_GENERAL, 0, (1u << 3) | 1u);
+-    IODelay(5);
+-    update(*gScratch, QSCRATCH_GENERAL, kPipeUtmiDisable, 0);
+-    update(*gScratch, QSCRATCH_HS_PHY, 0, kVbusValid);
+-    write(DCFG, 1u << 17);
+-    write(GEVNTSIZ, kEventMask);
+-    write(GEVNTCOUNT, read(GEVNTCOUNT) & kEventCountMask);
+-    write(GEVNTADRLO, static_cast<uint32_t>(g.bus));
+-    write(GEVNTADRHI, static_cast<uint32_t>(g.bus >> 32));
+-    write(GEVNTSIZ, kEventMask | sizeof(g.dma->events));
+-    write(DEVTEN, (1u << 11) | (1u << 9) | 7u);
+-    write(DALEPENA, 0);
+-    { char b[128]; snprintf(b, sizeof(b), "[usb-dbg] post-reset dsts=0x%x dctl=0x%x gctl=0x%x", read(DSTS), read(DCTL), read(GCTL)); elish_ramoops_log(b); }
+-    if (!command(0, kStartConfig) || !configure(0, 0, kControlPacket) ||
+-        !configure(1, 0, kControlPacket)) {
+-        { char b[64]; snprintf(b, sizeof(b), "[usb-dbg] ep0 cfg fail err=%d", g.error); elish_ramoops_log(b); }
+-        return g.error;
+-    }
+-    write(DALEPENA, 3);
+-    if (!armSetup()) {
+-        { char b[64]; snprintf(b, sizeof(b), "[usb-dbg] armSetup fail err=%d", g.error); elish_ramoops_log(b); }
+-        return g.error;
+-    }
+-    write(DCTL, kRun);
+-    if (!waitFor(DSTS, kHalted, 0)) {
+-        g.error = ELISH_USB_TIMED_OUT;
+-    }
++    g.restarting = !startController();
+     { char b[160]; snprintf(b, sizeof(b), "[usb-dbg] running dsts=0x%x dctl=0x%x qhs=0x%x qgen=0x%x evcnt=0x%x", read(DSTS), read(DCTL), readReg(*gScratch, QSCRATCH_HS_PHY), readReg(*gScratch, QSCRATCH_GENERAL), read(GEVNTCOUNT)); elish_ramoops_log(b); }
+     return g.error;
+ }
+@@ -736,7 +878,7 @@
+             }
+         }
+     }
+-    write(DCTL, 0);
++    (void)haltController();
+     update(*gScratch, QSCRATCH_HS_PHY, kVbusValid, 0);
+     // A completed reset fences DMA even if an endpoint command timed out.
+     write(DCTL, kSoftReset);
+@@ -750,6 +892,8 @@
+     write(GEVNTADRLO, 0);
+     write(GEVNTADRHI, 0);
+     g = {};
++    resetDataStream();
++    gNextRestart = 0;
+     gScratch.reset();
+     gCore.reset();
+     return 0;
+@@ -761,6 +905,11 @@
+     return service();
+ }
+ 
++extern "C" uint32_t elish_usb_cdc_epoch(void)
++{
++    return __atomic_load_n(&gEpoch, __ATOMIC_ACQUIRE);
++}
++
+ extern "C" int usb_cdc_write(const void *bytes, size_t count)
+ {
+     Guard guard;
+@@ -770,9 +919,13 @@
+     if (!bytes) {
+         return ELISH_USB_INVALID;
+     }
++    const uint32_t epoch = elish_usb_cdc_epoch();
+     if (const int error = service()) {
+         return error;
+     }
++    if (epoch != elish_usb_cdc_epoch()) {
++        return ELISH_USB_NOT_READY;
++    }
+     const auto &ep = g.endpoints[kBulkIn];
+     if (!g.configured || ep.stalled) {
+         return ELISH_USB_NOT_READY;
+--- a/drivers/QcomDwc3/QcomDwc3.h
++++ b/drivers/QcomDwc3/QcomDwc3.h
+@@ -38,6 +38,7 @@
+ 
+ // Schedule periodically on a kernel thread while running. Events are polled.
+ int elish_usb_cdc_poll(void);
++uint32_t elish_usb_cdc_epoch(void);
+ 
+ // Non-blocking byte stream. Returns bytes accepted/read, zero when idle,
+ // or a negative error. A write can accept fewer bytes than requested.
+--- a/drivers/ElishUfs/ElishUfs.cpp
++++ b/drivers/ElishUfs/ElishUfs.cpp
+@@ -4,6 +4,7 @@
+ #include <IOKit/IOLib.h>
+ #include <IOKit/IOLocks.h>
+ #include <IOKit/IOMessage.h>
++#include <IOKit/IOWorkLoop.h>
+ #include <IOKit/pwr_mgt/RootDomain.h>
+ #include <IOKit/storage/IOBlockStorageDevice.h>
+ #include <kern/clock.h>
+@@ -13,6 +14,7 @@
+ #include <libkern/crypto/sha2.h>
+ #include <mach/kmod.h>
+ #include <pexpert/pexpert.h>
++#include <sys/errno.h>
+ #include <sys/param.h>
+ #include <uuid/uuid.h>
+ #include <vm/vm_kern.h>
+@@ -767,8 +769,15 @@
+ extern "C" int elish_usb_cdc_start(const ElishUsbCdcConfig *config);
+ extern "C" int elish_usb_cdc_stop(void);
+ extern "C" int elish_usb_cdc_poll(void);
++extern "C" uint32_t elish_usb_cdc_epoch(void);
+ extern "C" int usb_cdc_write(const void *bytes, size_t count);
+ extern "C" int usb_cdc_read(void *bytes, size_t count);
++#if defined(ELISH_DEBUG_HIL) && ELISH_DEBUG_HIL
++extern "C" int elish_debug_device_start(void);
++extern "C" void elish_debug_device_receive(const uint8_t *, size_t, uint32_t);
++extern "C" size_t elish_debug_device_peek(uint8_t *, size_t, uint32_t, uint32_t *);
++extern "C" void elish_debug_device_sent(uint32_t, size_t);
++#endif
+ 
+ static void runUsbCdcProbe()
+ {
+@@ -1007,25 +1016,77 @@
+   snprintf(line, sizeof(line), "[c3-usb] start_rc=%d", startRc);
+   ramoopsWriteLine(line);
+   if (startRc != 0) {
++    if (startRc != -2 && elish_usb_cdc_stop() != 0) {
++      ramoopsWriteLine("[c3-usb] DMA retained after failed controller stop");
++      return;
++    }
+     if (dmaMap) dmaMap->release();
+     dma->release();
+     return;
+   }
+ 
+   uint8_t chunk[256];
+-  uint8_t rxDiscard[64];
++  uint8_t receive[256];
++#if defined(ELISH_DEBUG_HIL) && ELISH_DEBUG_HIL
++  int debugStartRc = elish_debug_device_start();
++  bool debug = debugStartRc == 0;
++  unsigned debugRetryTick = 0;
++  const uint8_t frameReset[] = {0x1e, 0x1f};
++  size_t resetAt = sizeof(frameReset);
++  uint32_t debugGeneration = UINT32_MAX;
++  uint8_t response[256];
++#endif
+   unsigned pollCount = 0;
+   unsigned pollErrs = 0;
+   uint32_t pending = 0;
+   uint32_t sent = 0;
+   while (!__atomic_load_n(&gUsbLogStop, __ATOMIC_ACQUIRE)) {
++#if defined(ELISH_DEBUG_HIL) && ELISH_DEBUG_HIL
++    if (!debug && debugStartRc == EAGAIN && (++debugRetryTick % 50U) == 0) {
++      debugStartRc = elish_debug_device_start();
++      debug = debugStartRc == 0;
++    }
++#endif
+     const int prc = elish_usb_cdc_poll();
+     if (prc == 0) ++pollCount;
+     else ++pollErrs;
+ 
+-    (void)usb_cdc_read(rxDiscard, sizeof(rxDiscard));
++    const uint32_t receiveEpoch = elish_usb_cdc_epoch();
++    const int received = usb_cdc_read(receive, sizeof(receive));
++#if defined(ELISH_DEBUG_HIL) && ELISH_DEBUG_HIL
++    if (debug) {
++      const uint32_t link = elish_usb_cdc_epoch();
++      const size_t count = received > 0 && link == receiveEpoch ? (size_t)received : 0;
++      elish_debug_device_receive(receive, count, link);
++    }
++#else
++    (void)receiveEpoch;
++    (void)received;
++#endif
+ 
+     for (unsigned burst = 0; burst < 8; ++burst) {
++#if defined(ELISH_DEBUG_HIL) && ELISH_DEBUG_HIL
++      if (debug) {
++        uint32_t generation;
++        const size_t bytes = elish_debug_device_peek(response, sizeof(response), elish_usb_cdc_epoch(), &generation);
++        if (generation != debugGeneration) {
++          debugGeneration = generation;
++          resetAt = 0;
++        }
++        if (resetAt < sizeof(frameReset)) {
++          const int accepted = usb_cdc_write(frameReset + resetAt, sizeof(frameReset) - resetAt);
++          if (accepted <= 0) break;
++          resetAt += (size_t)accepted;
++          continue;
++        }
++        if (bytes) {
++          const int accepted = usb_cdc_write(response, bytes);
++          if (accepted <= 0) break;
++          elish_debug_device_sent(generation, (size_t)accepted);
++          continue;
++        }
++      }
++#endif
+       if (sent == pending) {
+         if (!tryLogLock(&gUsbLogBusy)) break;
+         sent = 0;
+@@ -1033,7 +1094,11 @@
+         uint32_t tail = gUsbLogTail;
+         const uint32_t head = gUsbLogHead;
+         while (tail != head && pending < sizeof(chunk)) {
+-          chunk[pending++] = gUsbLogRing[tail];
++          uint8_t byte = gUsbLogRing[tail];
++#if defined(ELISH_DEBUG_HIL) && ELISH_DEBUG_HIL
++          if (debug && (byte == 0x1e || byte == 0x1f)) byte = '?';
++#endif
++          chunk[pending++] = byte;
+           tail = (tail + 1U) & (kUsbLogRingSize - 1U);
+         }
+         gUsbLogTail = tail;
+@@ -1055,7 +1120,10 @@
+            static_cast<unsigned>(gUsbLogTxBytes),
+            __atomic_load_n(&gUsbLogDrops, __ATOMIC_RELAXED), pollCount, pollErrs);
+   ramoopsWriteLine(line);
+-  elish_usb_cdc_stop();
++  if (elish_usb_cdc_stop() != 0) {
++    ramoopsWriteLine("[c3-usb] DMA retained after failed controller stop");
++    return;
++  }
+   if (dmaMap) dmaMap->release();
+   dma->release();
+ }
+@@ -2127,3 +2195,116 @@
+   }
+   IOFree(layout, sizeof(RootLayout));
+ }
++
++#if defined(ELISH_DEBUG_HIL) && ELISH_DEBUG_HIL
++struct elish_debug_screenshot_req {
++  uint64_t user_buf;
++  uint32_t buf_size;
++  uint32_t x;
++  uint32_t y;
++  uint32_t width;
++  uint32_t height;
++  uint32_t scale;
++  uint32_t out_width;
++  uint32_t out_height;
++  uint32_t out_bytes;
++  uint32_t reserved;
++};
++
++extern "C" volatile uint64_t native_legacy_gop_virtual;
++extern "C" volatile uint64_t native_legacy_object;
++extern "C" void native_legacy_direct_snapshot(void);
++
++extern "C" int elish_debug_capture_screen(struct elish_debug_screenshot_req *req)
++{
++  uint32_t enabled = 0;
++  if (!req || !PE_parse_boot_argn("elish-debug", &enabled, sizeof(enabled)) || enabled != 1) {
++    return ENXIO;
++  }
++  if (req->scale != 1 && req->scale != 2 && req->scale != 4) {
++    return EINVAL;
++  }
++  const uint64_t gopVirt = native_legacy_gop_virtual;
++  const uint64_t gopBytes = native_legacy_gop_bytes;
++  const uint32_t fbW = native_legacy_gop_width;
++  const uint32_t fbH = native_legacy_gop_height;
++  PE_Video video = {};
++  if (!gopVirt || !gopBytes || !fbW || !fbH || fbW > 4096 || fbH > 4096 ||
++      PE_current_console(&video) != 0 || video.v_depth != 32 ||
++      video.v_rowBytes < static_cast<uint64_t>(fbW) * 4 ||
++      video.v_rowBytes * fbH > gopBytes) {
++    return EAGAIN;
++  }
++
++  uint32_t outW = 0, outH = 0;
++  if (req->scale == 1) {
++    if (!req->width || !req->height || req->width > 512 || req->height > 512 ||
++        req->x > fbW || req->width > fbW - req->x ||
++        req->y > fbH || req->height > fbH - req->y) {
++      return EINVAL;
++    }
++    outW = req->width;
++    outH = req->height;
++  } else {
++    if (req->x != 0 || req->y != 0 ||
++        (req->width != 0 && req->width != fbW) ||
++        (req->height != 0 && req->height != fbH)) {
++      return EINVAL;
++    }
++    outW = fbW / req->scale;
++    outH = fbH / req->scale;
++    if (!outW || !outH || outW > 1024 || outH > 2048) {
++      return EINVAL;
++    }
++  }
++
++  const uint64_t outBytes64 = static_cast<uint64_t>(outW) * outH * 3;
++  if (!req->user_buf || outBytes64 > UINT32_MAX || req->buf_size < outBytes64) {
++    return EINVAL;
++  }
++
++  if (native_legacy_object) {
++    IOService *display = reinterpret_cast<IOService *>(static_cast<uintptr_t>(native_legacy_object));
++    IOWorkLoop *loop = display->getWorkLoop();
++    if (loop) {
++      loop->runAction([](OSObject *, void *, void *, void *, void *) -> IOReturn {
++        native_legacy_direct_snapshot();
++        return kIOReturnSuccess;
++      }, display);
++    }
++  }
++  __asm__ volatile("dsb sy" ::: "memory");
++
++  const size_t rowBytes = static_cast<size_t>(outW) * 3;
++  uint8_t *rowBuf = static_cast<uint8_t *>(IOMallocData(rowBytes));
++  if (!rowBuf) {
++    return ENOMEM;
++  }
++
++  int error = 0;
++  const auto *fbBase = reinterpret_cast<const volatile uint8_t *>(static_cast<uintptr_t>(gopVirt));
++  for (uint32_t dy = 0; dy < outH; ++dy) {
++    const uint32_t sy = req->scale == 1 ? (req->y + dy) : (dy * req->scale);
++    const volatile uint8_t *srcRow = fbBase + static_cast<size_t>(sy) * video.v_rowBytes;
++    for (uint32_t dx = 0; dx < outW; ++dx) {
++      const uint32_t sx = req->scale == 1 ? (req->x + dx) : (dx * req->scale);
++      const uint32_t px = *reinterpret_cast<const volatile uint32_t *>(srcRow + static_cast<size_t>(sx) * 4);
++      rowBuf[dx * 3 + 0] = static_cast<uint8_t>(px >> 16);
++      rowBuf[dx * 3 + 1] = static_cast<uint8_t>(px >> 8);
++      rowBuf[dx * 3 + 2] = static_cast<uint8_t>(px);
++    }
++    error = copyout(rowBuf, req->user_buf + static_cast<uint64_t>(dy) * rowBytes, rowBytes);
++    if (error != 0) {
++      break;
++    }
++  }
++
++  IOFreeData(rowBuf, rowBytes);
++  if (error == 0) {
++    req->out_width = outW;
++    req->out_height = outH;
++    req->out_bytes = static_cast<uint32_t>(outBytes64);
++  }
++  return error;
++}
++#endif
+--- a/drivers/ShengHidInput/NativeHidInput.cpp
++++ b/drivers/ShengHidInput/NativeHidInput.cpp
+@@ -10,6 +10,9 @@
+ #include <libkern/c++/OSString.h>
+ #include <libkern/c++/OSIterator.h>
+ #include <libkern/c++/OSSymbol.h>
++#if defined(ELISH_DEBUG_HIL) && ELISH_DEBUG_HIL
++#include <sys/errno.h>
++#endif
+ extern "C" void native_hid_input_observed(unsigned,int);
+ extern "C" void native_hid_live_checkpoint(IOService *);
+ extern "C" bool native_hid_input_requested(void);
+@@ -291,6 +294,14 @@
+     if(&t970_pen_note){char line[48];snprintf(line,sizeof line,"force wrapper on x%d",(int)scale);t970_pen_note(line);}
+ }
+ }  // namespace pencil
++#if defined(ELISH_DEBUG_HIL) && ELISH_DEBUG_HIL
++class NativeHidInput;
++static void elishDebugRegisterButtons(NativeHidInput *device);
++static void elishDebugUnregisterButtons(NativeHidInput *device);
++static void elishDebugSetTouchReady(bool ready);
++extern "C" int elish_debug_inject_touch(uint32_t down, uint32_t x, uint32_t y, uint32_t lifetime);
++extern "C" int elish_debug_inject_key(uint32_t mask);
++#endif
+ class NativeHidInput : public IOHIDDevice {
+     OSDeclareDefaultStructors(NativeHidInput)
+     IOWorkLoop *inputLoop=nullptr;
+@@ -299,6 +310,9 @@
+     IOTimerEventSource *touchTimer=nullptr;
+     bool down=false;
+     uint8_t buttons=0;   // report 2 bits held by the hardware buttons
++#if defined(ELISH_DEBUG_HIL) && ELISH_DEBUG_HIL
++    uint8_t debugButtons=0;   // report 2 bits held by debug key injection
++#endif
+     bool touchEnabled=false;
+     // The digitizer is a separate service from the keyboard: backboardd matches digitizers by primary usage page/usage
+     // (Digitizer/Touch Screen) and the Built-In flag, which a combined keyboard-first descriptor would not provide.
+@@ -518,13 +532,32 @@
+         NativeHidInput *self=OSDynamicCast(NativeHidInput,owner);if(!self)return kIOReturnSuccess;
+         self->buttons=static_cast<uint8_t>(uintptr_t(mask)&0xe);
+         if(!self->hasEventDriverCached())return kIOReturnSuccess;
+-        unsigned char report[]={2,static_cast<unsigned char>((self->down?1:0)|self->buttons)};
++#if defined(ELISH_DEBUG_HIL) && ELISH_DEBUG_HIL
++        const uint8_t combined=static_cast<uint8_t>((self->down?1:0)|self->buttons|self->debugButtons);
++#else
++        const uint8_t combined=static_cast<uint8_t>((self->down?1:0)|self->buttons);
++#endif
++        unsigned char report[]={2,combined};
+         IOBufferMemoryDescriptor *buffer=IOBufferMemoryDescriptor::withBytes(report,sizeof(report),kIODirectionNone);
+         IOReturn result=buffer?self->handleReport(buffer,0,0):kIOReturnNoMemory;
+         OSSafeReleaseNULL(buffer);
+         native_hid_input_observed(4,result);
+         return kIOReturnSuccess;
+     }
++#if defined(ELISH_DEBUG_HIL) && ELISH_DEBUG_HIL
++    static IOReturn debugButtonsAction(OSObject *owner,void *mask,void *,void *,void *) {
++        NativeHidInput *self=OSDynamicCast(NativeHidInput,owner);if(!self)return kIOReturnNotReady;
++        self->debugButtons=static_cast<uint8_t>(uintptr_t(mask)&0xe);
++        if(!self->hasEventDriverCached())return kIOReturnNotReady;
++        unsigned char report[]={2,static_cast<unsigned char>((self->down?1:0)|self->buttons|self->debugButtons)};
++        IOBufferMemoryDescriptor *buffer=IOBufferMemoryDescriptor::withBytes(report,sizeof(report),kIODirectionNone);
++        IOReturn result=buffer?self->handleReport(buffer,0,0):kIOReturnNoMemory;
++        OSSafeReleaseNULL(buffer);
++        native_hid_input_observed(4,result);
++        return result;
++    }
++    friend int elish_debug_inject_key(uint32_t);
++#endif
+     static void hallNotify(void *context, uint32_t previous, uint32_t state) {
+         constexpr uint32_t lid = 1u;
+         if (!((previous ^ state) & lid)) return;
+@@ -800,7 +833,11 @@
+         }
+         native_hid_input_observed(3,1);
+         if(!self->down && !native_hid_input_requested()) {source->setTimeoutMS(1000);return;}
++#if defined(ELISH_DEBUG_HIL) && ELISH_DEBUG_HIL
++        unsigned char report[]={2,static_cast<unsigned char>((self->down?0:1)|self->buttons|self->debugButtons)};
++#else
+         unsigned char report[]={2,static_cast<unsigned char>((self->down?0:1)|self->buttons)};
++#endif
+         IOBufferMemoryDescriptor *buffer=IOBufferMemoryDescriptor::withBytes(report,sizeof(report),kIODirectionNone);
+         IOReturn result=buffer?self->handleReport(buffer,0,0):kIOReturnNoMemory;
+         OSSafeReleaseNULL(buffer);
+@@ -946,13 +983,21 @@
+             penTip = penRange = false;
+             penState = 0;
+             elishTouchSetSink(touchNotify, this);
++#if defined(ELISH_DEBUG_HIL) && ELISH_DEBUG_HIL
++            elishDebugSetTouchReady(true);
++#endif
+             if(penMerged){native_pen_set_sink(&NativeHidInput::penNotify,this);native_pen_hid[0]=penAsFinger?4:3;}
+         }
+         if(accelOnly){if(&native_accel_set_sink)native_accel_set_sink(&NativeHidInput::accelNotify,this);native_accel_hid[0]=1;}
+         else if(orientOnly){if(&native_orient_set_sink)native_orient_set_sink(&NativeHidInput::accelNotify,this);native_orient_hid[0]=1;}
+         else if(gyroOnly){if(&native_gyro_set_sink)native_gyro_set_sink(&NativeHidInput::accelNotify,this);native_gyro_hid[0]=1;}
+         else if(penOnly){if(&native_pen_set_sink)native_pen_set_sink(&NativeHidInput::penNotify,this);native_pen_hid[0]=1;}
+-        else if(!touchOnly && &native_buttons_set_sink)native_buttons_set_sink(&NativeHidInput::buttonsNotify,this);
++        else if(!touchOnly) {
++            if(&native_buttons_set_sink)native_buttons_set_sink(&NativeHidInput::buttonsNotify,this);
++#if defined(ELISH_DEBUG_HIL) && ELISH_DEBUG_HIL
++            elishDebugRegisterButtons(this);
++#endif
++        }
+         if (hallEnabled) elish_hall_set_sink(&NativeHidInput::hallNotify, this);
+         setProperty("OfflineInputProbe",true);
+         native_hid_input_observed(2,0);
+@@ -961,6 +1006,9 @@
+     void stop(IOService *provider) override {
+         if(penMerged && &native_pen_set_sink)native_pen_set_sink(nullptr,nullptr);
+         if (touchTimer) {
++#if defined(ELISH_DEBUG_HIL) && ELISH_DEBUG_HIL
++            elishDebugSetTouchReady(false);
++#endif
+             elishTouchSetSink(nullptr, this);
+             inputLoop->runAction(touchStop, this);
+             touchTimer->cancelTimeout();
+@@ -973,13 +1021,89 @@
+         else if(orientOnly){if(&native_orient_set_sink)native_orient_set_sink(nullptr,nullptr);}
+         else if(gyroOnly){if(&native_gyro_set_sink)native_gyro_set_sink(nullptr,nullptr);}
+         else if(penOnly){if(&native_pen_set_sink)native_pen_set_sink(nullptr,nullptr);}
+-        else if(!touchOnly && &native_buttons_set_sink)native_buttons_set_sink(nullptr,nullptr);
++        else if(!touchOnly) {
++#if defined(ELISH_DEBUG_HIL) && ELISH_DEBUG_HIL
++            elishDebugUnregisterButtons(this);
++#endif
++            if(&native_buttons_set_sink)native_buttons_set_sink(nullptr,nullptr);
++        }
+         if (hallEnabled) elish_hall_set_sink(nullptr, nullptr);
+         if(timer){timer->cancelTimeout();inputLoop->removeEventSource(timer);OSSafeReleaseNULL(timer);}
+         IOHIDDevice::stop(provider);
+     }
+     void free() override {OSSafeReleaseNULL(inputLoop);IOHIDDevice::free();}
+ };
++#if defined(ELISH_DEBUG_HIL) && ELISH_DEBUG_HIL
++namespace {
++uint8_t gDebugButtonsSpin = 0;
++NativeHidInput *gDebugButtonsDevice = nullptr;
++bool gDebugTouchReady = false;
++uint32_t gDebugTouchGen = 0;
++void debugButtonsLock() { while (__atomic_test_and_set(&gDebugButtonsSpin, __ATOMIC_ACQUIRE)) {} }
++void debugButtonsUnlock() { __atomic_clear(&gDebugButtonsSpin, __ATOMIC_RELEASE); }
++bool debugInputEnabled() {
++    uint32_t enabled = 0;
++    return PE_parse_boot_argn("elish-debug", &enabled, sizeof(enabled)) && enabled == 1;
++}
++}  // namespace
++
++static void elishDebugRegisterButtons(NativeHidInput *device) {
++    debugButtonsLock();
++    gDebugButtonsDevice = device;
++    debugButtonsUnlock();
++}
++
++static void elishDebugUnregisterButtons(NativeHidInput *device) {
++    debugButtonsLock();
++    if (gDebugButtonsDevice == device) gDebugButtonsDevice = nullptr;
++    debugButtonsUnlock();
++}
++
++static void elishDebugSetTouchReady(bool ready) {
++    __atomic_store_n(&gDebugTouchReady, ready, __ATOMIC_RELEASE);
++}
++
++extern "C" int elish_debug_inject_touch(uint32_t down, uint32_t x, uint32_t y, uint32_t lifetime) {
++    if (!debugInputEnabled()) return ENXIO;
++    if (down > 1 || x >= kElishTouchWidth || y >= kElishTouchHeight) return EINVAL;
++    if (!__atomic_load_n(&gDebugTouchReady, __ATOMIC_ACQUIRE)) return EAGAIN;
++    ElishTouchFrame frame{};
++    frame.irqTime = mach_absolute_time();
++    frame.irqGeneration = 0;
++    frame.generation = __atomic_add_fetch(&gDebugTouchGen, 1, __ATOMIC_RELAXED);
++    if (down) {
++        frame.count = 1;
++        frame.contacts[0].x = static_cast<uint16_t>(x);
++        frame.contacts[0].y = static_cast<uint16_t>(y);
++        frame.contacts[0].pressure = 64;
++        frame.contacts[0].width = 16;
++        frame.contacts[0].id = 9;
++        frame.contacts[0].state = 1;
++        frame.contacts[0].lifetime = 0x80000000u | (lifetime & 0x7fffffffu);
++    } else {
++        frame.count = 0;
++    }
++    elishTouchQueueFrame(frame);
++    return 0;
++}
++
++extern "C" int elish_debug_inject_key(uint32_t mask) {
++    if (!debugInputEnabled()) return ENXIO;
++    if (mask & ~0x0eu) return EINVAL;
++    debugButtonsLock();
++    NativeHidInput *self = gDebugButtonsDevice;
++    if (self) self->retain();
++    debugButtonsUnlock();
++    if (!self) return EAGAIN;
++    IOWorkLoop *loop = self->getWorkLoop();
++    const IOReturn rc = loop
++        ? loop->runAction(&NativeHidInput::debugButtonsAction, self, reinterpret_cast<void *>(uintptr_t(mask)))
++        : kIOReturnNotReady;
++    self->release();
++    return rc == kIOReturnSuccess ? 0 : (rc == kIOReturnNotReady ? EAGAIN : EIO);
++}
++#endif
++
+ OSDefineMetaClassAndStructors(NativeHidInput,IOHIDDevice)
+ extern "C" IOService *native_hid_input_allocate(void) {return new NativeHidInput;}
+ extern "C" IOService *native_hid_accel_allocate(void) {NativeHidInput *device=new NativeHidInput;if(device)device->setAccelOnly();return device;}
+--- a/security/mac_vfs.c
++++ b/security/mac_vfs.c
+@@ -1251,6 +1251,13 @@
+ 	    strcmp(path, "/private/var/ngpu/wifi-bin/unixnu-wpa_supplicant") == 0) {
+ 		return 1;
+ 	}
++#if defined(ELISH_DEBUG_HIL) && ELISH_DEBUG_HIL
++	uint32_t dbg = 0;
++	if (PE_parse_boot_argn("elish-debug", &dbg, sizeof(dbg)) && dbg == 1 &&
++	    strcmp(path, "/private/var/ngpu/bin/adrenoprobed") == 0) {
++		return 1;
++	}
++#endif
+ 	return elish_bluetooth_launch_ready() &&
+ 	       (strcmp(path, "/private/var/ngpu/bt-bin/BlueTool") == 0 ||
+ 	       strcmp(path, "/private/var/ngpu/bt-bin/bluetoothd") == 0);
+--- a/overlay/xnu/bsd/kern/kern_exec.c
++++ b/overlay/xnu/bsd/kern/kern_exec.c
+@@ -8322,6 +8322,10 @@
+ 	}
+ 	vnode_put(vp);
+ }
++
++#if defined(ELISH_DEBUG_HIL) && ELISH_DEBUG_HIL
++#include "elish_debug_device.inc"
++#endif
+ 
+ static int
+ native_owner_data_prepare(proc_t p, user_addr_t scratch)
+--- /dev/null
++++ b/overlay/xnu/bsd/kern/elish_debug_device.inc
+@@ -0,0 +1,344 @@
++#include <kern/locks.h>
++#include <miscfs/devfs/devfs.h>
++#include <sys/conf.h>
++#include <sys/ioccom.h>
++#include <sys/kauth.h>
++
++#define ELISH_DEBUG_RX_BYTES 4096U
++#define ELISH_DEBUG_TX_BYTES (24U * 1024U)
++
++struct elish_debug_screenshot_req {
++	uint64_t user_buf;
++	uint32_t buf_size;
++	uint32_t x;
++	uint32_t y;
++	uint32_t width;
++	uint32_t height;
++	uint32_t scale;
++	uint32_t out_width;
++	uint32_t out_height;
++	uint32_t out_bytes;
++	uint32_t reserved;
++};
++
++struct elish_debug_touch_req {
++	uint32_t down;
++	uint32_t x;
++	uint32_t y;
++	uint32_t lifetime;
++};
++
++#define ELISH_DEBUG_EPOCH      _IOR('E', 1, uint32_t)
++#define ELISH_DEBUG_BIND_EPOCH _IOW('E', 2, uint32_t)
++#define ELISH_DEBUG_SCREENSHOT _IOWR('E', 3, struct elish_debug_screenshot_req)
++#define ELISH_DEBUG_TOUCH      _IOW('E', 4, struct elish_debug_touch_req)
++#define ELISH_DEBUG_KEY        _IOW('E', 5, uint32_t)
++
++int elish_debug_device_start(void);
++void elish_debug_device_receive(const uint8_t *, size_t, uint32_t);
++size_t elish_debug_device_peek(uint8_t *, size_t, uint32_t, uint32_t *);
++void elish_debug_device_sent(uint32_t, size_t);
++extern int elish_debug_capture_screen(struct elish_debug_screenshot_req *);
++extern int elish_debug_inject_touch(uint32_t, uint32_t, uint32_t, uint32_t);
++extern int elish_debug_inject_key(uint32_t);
++extern void elish_ramoops_enqueue(const char *text);
++
++LCK_GRP_DECLARE(elish_debug_device_group, "ElishDebugDevice");
++LCK_MTX_DECLARE(elish_debug_device_lock, &elish_debug_device_group);
++
++static struct {
++	bool opened;
++	bool bound_valid;
++	bool started;
++	bool wait_logged;
++	int major;
++	uint32_t open_logs;
++	uint32_t generation, bound_generation, link;
++	size_t rx_head, rx_tail;
++	size_t tx_at, tx_size;
++	uint8_t rx[ELISH_DEBUG_RX_BYTES];
++	uint8_t tx[ELISH_DEBUG_TX_BYTES];
++} elish_debug_device = { .major = -1 };
++
++static void
++elish_debug_device_clear_locked(void)
++{
++	elish_debug_device.generation++;
++	elish_debug_device.bound_valid = false;
++	elish_debug_device.rx_head = elish_debug_device.rx_tail = 0;
++	elish_debug_device.tx_at = elish_debug_device.tx_size = 0;
++}
++
++static bool
++elish_debug_device_root(void)
++{
++	return kauth_cred_getuid(kauth_cred_get()) == 0;
++}
++
++static int
++elish_debug_open(dev_t dev, int flags, int type, struct proc *p)
++{
++	(void)dev; (void)flags; (void)type;
++	int error = 0;
++	bool log_open = false;
++	if (!elish_debug_device_root()) {
++		error = EPERM;
++	}
++	lck_mtx_lock(&elish_debug_device_lock);
++	if (!error) {
++		error = elish_debug_device.opened ? EBUSY : 0;
++		if (!error) {
++			elish_debug_device.opened = true;
++			elish_debug_device_clear_locked();
++		}
++	}
++	if (elish_debug_device.open_logs < 4U) {
++		elish_debug_device.open_logs++;
++		log_open = true;
++	}
++	lck_mtx_unlock(&elish_debug_device_lock);
++	if (log_open) {
++		char msg[96];
++		snprintf(msg, sizeof(msg), "[elish-debug] open pid=%d rc=%d",
++		    p ? proc_pid(p) : -1, error);
++		elish_ramoops_enqueue(msg);
++	}
++	return error;
++}
++
++static int
++elish_debug_close(dev_t dev, int flags, int type, struct proc *p)
++{
++	(void)dev; (void)flags; (void)type; (void)p;
++	lck_mtx_lock(&elish_debug_device_lock);
++	elish_debug_device.opened = false;
++	elish_debug_device_clear_locked();
++	lck_mtx_unlock(&elish_debug_device_lock);
++	return 0;
++}
++
++static int
++elish_debug_read(dev_t dev, struct uio *uio, int flags)
++{
++	(void)dev; (void)flags;
++	if (!elish_debug_device_root()) {
++		return EPERM;
++	}
++	uint8_t bytes[512];
++	const size_t requested = MIN((size_t)uio_resid(uio), sizeof(bytes));
++	size_t count = 0;
++	lck_mtx_lock(&elish_debug_device_lock);
++	for (; count < requested && elish_debug_device.rx_tail != elish_debug_device.rx_head; ++count) {
++		size_t tail = elish_debug_device.rx_tail;
++		bytes[count] = elish_debug_device.rx[tail];
++		elish_debug_device.rx_tail = (tail + 1) % ELISH_DEBUG_RX_BYTES;
++	}
++	lck_mtx_unlock(&elish_debug_device_lock);
++	return count ? uiomove((caddr_t)bytes, (int)count, uio) : EAGAIN;
++}
++
++static int
++elish_debug_write(dev_t dev, struct uio *uio, int flags)
++{
++	(void)dev; (void)flags;
++	if (!elish_debug_device_root()) {
++		return EPERM;
++	}
++	const size_t length = (size_t)uio_resid(uio);
++	if (length < 3 || length > ELISH_DEBUG_TX_BYTES) {
++		return EMSGSIZE;
++	}
++	lck_mtx_lock(&elish_debug_device_lock);
++	if (!elish_debug_device.opened ||
++	    !elish_debug_device.bound_valid ||
++	    elish_debug_device.bound_generation != elish_debug_device.generation) {
++		lck_mtx_unlock(&elish_debug_device_lock);
++		return ECONNRESET;
++	}
++	const uint32_t generation = elish_debug_device.generation;
++	const bool busy = elish_debug_device.tx_size != 0;
++	lck_mtx_unlock(&elish_debug_device_lock);
++	if (busy) {
++		return EAGAIN;
++	}
++	uint8_t *bytes = kalloc_data(length, Z_NOWAIT);
++	if (!bytes) {
++		return EAGAIN;
++	}
++	int error = uiomove((caddr_t)bytes, (int)length, uio);
++	if (!error && (bytes[0] != 0x1e || bytes[length - 1] != 0x1f)) {
++		error = EINVAL;
++	}
++	if (!error) {
++		lck_mtx_lock(&elish_debug_device_lock);
++		if (generation != elish_debug_device.generation ||
++		    !elish_debug_device.bound_valid ||
++		    elish_debug_device.bound_generation != elish_debug_device.generation ||
++		    !elish_debug_device.opened) {
++			error = ECONNRESET;
++		} else if (elish_debug_device.tx_size) {
++			error = EBUSY;
++		} else {
++			memcpy(elish_debug_device.tx, bytes, length);
++			elish_debug_device.tx_size = length;
++		}
++		lck_mtx_unlock(&elish_debug_device_lock);
++	}
++	kfree_data(bytes, length);
++	return error;
++}
++
++static int
++elish_debug_ioctl(dev_t dev, u_long command, caddr_t data, int flags, struct proc *p)
++{
++	(void)dev; (void)flags; (void)p;
++	if (!elish_debug_device_root()) {
++		return EPERM;
++	}
++	if (command == ELISH_DEBUG_EPOCH) {
++		lck_mtx_lock(&elish_debug_device_lock);
++		*(uint32_t *)data = elish_debug_device.generation;
++		lck_mtx_unlock(&elish_debug_device_lock);
++		return 0;
++	}
++	if (command == ELISH_DEBUG_BIND_EPOCH) {
++		const uint32_t expected = *(const uint32_t *)data;
++		int error = 0;
++		lck_mtx_lock(&elish_debug_device_lock);
++		if (!elish_debug_device.opened || expected != elish_debug_device.generation) {
++			elish_debug_device.bound_valid = false;
++			error = ECONNRESET;
++		} else {
++			elish_debug_device.bound_generation = expected;
++			elish_debug_device.bound_valid = true;
++		}
++		lck_mtx_unlock(&elish_debug_device_lock);
++		return error;
++	}
++	if (command == ELISH_DEBUG_SCREENSHOT) {
++		return elish_debug_capture_screen((struct elish_debug_screenshot_req *)data);
++	}
++	if (command == ELISH_DEBUG_TOUCH) {
++		const struct elish_debug_touch_req *req = (const struct elish_debug_touch_req *)data;
++		return elish_debug_inject_touch(req->down, req->x, req->y, req->lifetime);
++	}
++	if (command == ELISH_DEBUG_KEY) {
++		return elish_debug_inject_key(*(const uint32_t *)data);
++	}
++	return ENOTTY;
++}
++
++static const struct cdevsw elish_debug_cdevsw = {
++	.d_open = elish_debug_open,
++	.d_close = elish_debug_close,
++	.d_read = elish_debug_read,
++	.d_write = elish_debug_write,
++	.d_ioctl = elish_debug_ioctl,
++	.d_stop = eno_stop,
++	.d_reset = eno_reset,
++	.d_select = eno_select,
++	.d_mmap = eno_mmap,
++	.d_strategy = eno_strat,
++	.d_reserved_1 = eno_getc,
++	.d_reserved_2 = eno_putc,
++};
++
++int
++elish_debug_device_start(void)
++{
++	uint32_t enabled = 0;
++	if (!PE_parse_boot_argn("elish-debug", &enabled, sizeof(enabled)) || enabled != 1) {
++		return ENXIO;
++	}
++	lck_mtx_lock(&elish_debug_device_lock);
++	if (elish_debug_device.started) {
++		lck_mtx_unlock(&elish_debug_device_lock);
++		return 0;
++	}
++	int major = elish_debug_device.major;
++	lck_mtx_unlock(&elish_debug_device_lock);
++	if (major < 0) {
++		major = cdevsw_add(-1, &elish_debug_cdevsw);
++		if (major < 0) {
++			elish_ramoops_enqueue("[elish-debug] devfs cdevsw_add failed rc=28");
++			return ENOSPC;
++		}
++		lck_mtx_lock(&elish_debug_device_lock);
++		elish_debug_device.major = major;
++		lck_mtx_unlock(&elish_debug_device_lock);
++	}
++	if (!devfs_make_node(makedev(major, 0), DEVFS_CHAR, 0, 0, 0600, "elish_dbg")) {
++		bool log_wait = false;
++		lck_mtx_lock(&elish_debug_device_lock);
++		if (!elish_debug_device.wait_logged) {
++			elish_debug_device.wait_logged = true;
++			log_wait = true;
++		}
++		lck_mtx_unlock(&elish_debug_device_lock);
++		if (log_wait) {
++			elish_ramoops_enqueue("[elish-debug] devfs not ready yet, waiting");
++		}
++		return EAGAIN;
++	}
++	lck_mtx_lock(&elish_debug_device_lock);
++	elish_debug_device.started = true;
++	lck_mtx_unlock(&elish_debug_device_lock);
++	elish_ramoops_enqueue("[elish-debug] devfs /dev/elish_dbg ready");
++	return 0;
++}
++
++static void
++elish_debug_device_link_locked(uint32_t link)
++{
++	if (link != elish_debug_device.link) {
++		elish_debug_device.link = link;
++		elish_debug_device_clear_locked();
++	}
++}
++
++void
++elish_debug_device_receive(const uint8_t *bytes, size_t length, uint32_t link)
++{
++	lck_mtx_lock(&elish_debug_device_lock);
++	elish_debug_device_link_locked(link);
++	if (elish_debug_device.opened) {
++		size_t head = elish_debug_device.rx_head;
++		const size_t space = (elish_debug_device.rx_tail + ELISH_DEBUG_RX_BYTES - head - 1) % ELISH_DEBUG_RX_BYTES;
++		if (length <= space) {
++			for (size_t index = 0; index < length; ++index) {
++				elish_debug_device.rx[head] = bytes[index];
++				head = (head + 1) % ELISH_DEBUG_RX_BYTES;
++			}
++			elish_debug_device.rx_head = head;
++		} else {
++			elish_debug_device_clear_locked();
++		}
++	}
++	lck_mtx_unlock(&elish_debug_device_lock);
++}
++
++size_t
++elish_debug_device_peek(uint8_t *bytes, size_t capacity, uint32_t link, uint32_t *generation)
++{
++	lck_mtx_lock(&elish_debug_device_lock);
++	elish_debug_device_link_locked(link);
++	*generation = elish_debug_device.generation;
++	size_t count = MIN(capacity, elish_debug_device.tx_size - elish_debug_device.tx_at);
++	memcpy(bytes, elish_debug_device.tx + elish_debug_device.tx_at, count);
++	lck_mtx_unlock(&elish_debug_device_lock);
++	return count;
++}
++
++void
++elish_debug_device_sent(uint32_t generation, size_t count)
++{
++	lck_mtx_lock(&elish_debug_device_lock);
++	if (generation == elish_debug_device.generation &&
++	    count <= elish_debug_device.tx_size - elish_debug_device.tx_at) {
++		elish_debug_device.tx_at += count;
++		if (elish_debug_device.tx_at == elish_debug_device.tx_size) {
++			elish_debug_device.tx_at = elish_debug_device.tx_size = 0;
++		}
++	}
++	lck_mtx_unlock(&elish_debug_device_lock);
++}

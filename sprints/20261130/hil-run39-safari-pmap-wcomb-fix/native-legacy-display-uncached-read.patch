@@ -1,0 +1,84 @@
+--- a/drivers/GopFramebuffer/NativeLegacyDisplay.cpp
++++ b/drivers/GopFramebuffer/NativeLegacyDisplay.cpp
+@@ -10,6 +10,7 @@
+ #include "NativeGOPWire.h"
+ #include "NativeHalfCodes.h"
+ #include <IOKit/IOLib.h>
++#include <string.h>
+ #include <IOKit/IOMemoryDescriptor.h>
+ #include <IOKit/IOWorkLoop.h>
+ #include <IOKit/IOUserClient.h>
+@@ -190,6 +191,7 @@
+ static constexpr unsigned kIOAVElementID=16,kIOAVElementScore=24;
+ static constexpr uint64_t kDisplayColorID=100,kDisplayTimingID=1000;
+ #endif
++static inline __attribute__((always_inline)) IOMemoryMap *cacheInhibitedSurfaceMap(IOMemoryDescriptor *memory) {return memory?memory->map(kIOMapAnywhere|kIOMapReadOnly|kIOMapInhibitCache):nullptr;}
+ class NativeLegacyDisplay;
+ static NativeLegacyDisplay *gDirectDisplay=nullptr;
+ extern "C" void native_legacy_direct_snapshot(void);
+@@ -396,8 +398,14 @@
+         PE_Video video={};uint32_t width=0,height=0;getDisplayDimensions(&width,&height);
+         if(!source || PE_current_console(&video) || video.v_baseAddr!=bootMapping->getPhysicalAddress() || video.v_width!=width || video.v_height!=height)return;
+         uint8_t *out=reinterpret_cast<uint8_t *>(bootMapping->getVirtualAddress());
+-        for(uint32_t y=0;y<height && uint64_t(y+1)*video.v_rowBytes<=bootMapping->getLength();++y)
+-            if(source->readBytes(uint64_t(y)*shownStride,out+uint64_t(y)*video.v_rowBytes,uint64_t(width)*4)!=uint64_t(width)*4)return;
++        IOMemoryMap *mapping=cacheInhibitedSurfaceMap(source);
++        if(!mapping)return;
++        const uint8_t *src=reinterpret_cast<const uint8_t *>(mapping->getVirtualAddress());
++        if(src && mapping->getLength()>=uint64_t(height)*shownStride && mapping->getLength()>=uint64_t(width)*4) {
++            for(uint32_t y=0;y<height && uint64_t(y+1)*video.v_rowBytes<=bootMapping->getLength();++y)
++                memcpy(out+uint64_t(y)*video.v_rowBytes,src+uint64_t(y)*shownStride,uint64_t(width)*4);
++        }
++        mapping->release();
+     }
+     void flip(uint32_t iova,uint32_t stride) {
+         shownStride=stride;
+@@ -498,16 +506,22 @@
+         // Sample the submitted buffer after the GPU fence and DPU flush.
+         // A changing flip count alone cannot tell whether its pixels changed.
+         if(!(flush&0x3)) {
+-            for(unsigned y=1;y<=4;++y) {
+-                for(unsigned x=1;x<=4;++x) {
+-                    const uint64_t offset=uint64_t(height*y/5)*shownStride+uint64_t(width*x/5)*4;
+-                    uint32_t pixel=0;
+-                    if(slot.memory->readBytes(offset,&pixel,sizeof(pixel))==sizeof(pixel)) {
+-                        fingerprint=(fingerprint^pixel)*16777619u;
+-                        ++samples;
++            IOMemoryMap *view=cacheInhibitedSurfaceMap(slot.memory);
++            const uint8_t *base=view?reinterpret_cast<const uint8_t *>(view->getVirtualAddress()):nullptr;
++            if(base) {
++                for(unsigned y=1;y<=4;++y) {
++                    for(unsigned x=1;x<=4;++x) {
++                        const uint64_t offset=uint64_t(height*y/5)*shownStride+uint64_t(width*x/5)*4;
++                        if(offset+sizeof(uint32_t)<=view->getLength()) {
++                            uint32_t pixel=0;
++                            memcpy(&pixel,base+offset,sizeof(pixel));
++                            fingerprint=(fingerprint^pixel)*16777619u;
++                            ++samples;
++                        }
+                     }
+                 }
+             }
++            if(view)view->release();
+         }
+         char line[192];
+         snprintf(line,sizeof(line),"[c3-scanout] %ux%u stride=%u slot=%d iova=%08x vig=%08x/%08x flush=%08x latch_us=%llu samples=%u pixels=%08x",
+@@ -813,13 +827,16 @@
+             // whether a compositor writes linear or encoded values (a mid grey is 0.214 linear and 0.5 encoded).
+             static uint32_t tick;
+             if((tick++&31)==0) {
+-                uint16_t pixel[4]={};
+                 IOMemoryDescriptor *descriptor=OSDynamicCast(IOMemoryDescriptor,memory);
+                 const uint64_t offset=(uint64_t)(height/2)*sourceStride+(uint64_t)(width/2)*8;
+-                if(descriptor && offset+8<=descriptor->getLength() && descriptor->readBytes(offset,pixel,8)==8) {
++                IOMemoryMap *view=cacheInhibitedSurfaceMap(descriptor);
++                uint16_t pixel[4]={};
++                if(view && view->getVirtualAddress() && offset+8<=view->getLength()) {
++                    memcpy(pixel,reinterpret_cast<const uint8_t *>(view->getVirtualAddress())+offset,8);
+                     native_legacy_center_half[0]=(uint64_t)pixel[0]|(uint64_t)pixel[1]<<16|(uint64_t)pixel[2]<<32|(uint64_t)pixel[3]<<48;
+                     native_legacy_center_half[1]=native_legacy_center_half[1]+1;
+                 }
++                if(view)view->release();
+             }
+         }
+         if(directOn && !half && !gpuBypass && latchRequest)stat(5);

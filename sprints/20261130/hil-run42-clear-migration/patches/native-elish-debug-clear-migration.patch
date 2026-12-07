@@ -1,0 +1,24 @@
+--- a/daemon/NativeElishDebug.mm
++++ b/daemon/NativeElishDebug.mm
+@@ -1166,6 +1166,21 @@
+         if (!fn) return failure(ENOSYS, "DMForceMigrationOnNextRebootWithUserDataDisposition");
+         fn(2U);
+         return {0, "forced upgrade migration on next reboot"};
++    }
++    if (command == "clear-migration" && count == 1) {
++        CFStringRef domain = CFSTR("com.apple.migration");
++        CFStringRef user = CFSTR("mobile");
++        CFPreferencesSetValue(CFSTR("LastSystemVersion"), CFSTR("21H461"), domain, user, kCFPreferencesCurrentHost);
++        const Boolean ok = CFPreferencesSynchronize(domain, user, kCFPreferencesCurrentHost);
++        static dispatch_once_t cfFlushOnce;
++        using FlushFn = void (*)(CFStringRef, CFStringRef);
++        static FlushFn flushFn = nullptr;
++        dispatch_once(&cfFlushOnce, ^{
++            flushFn = reinterpret_cast<FlushFn>(dlsym(RTLD_DEFAULT, "_CFPreferencesFlushCachesForIdentifier"));
++        });
++        if (flushFn) flushFn(domain, user);
++        if (!ok) return failure(EIO, "CFPreferencesSynchronize");
++        return {0, "cleared migration LastSystemVersion=21H461"};
+     }
+     if (command == "key" && (count == 2 || count == 3)) {
+         uint32_t holdMs = 100;

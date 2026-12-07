@@ -1,0 +1,140 @@
+--- a/translator/crates/metal2vulkan-runtime/src/buffer_texture.rs	2026-11-29 03:14:50
++++ b/translator/crates/metal2vulkan-runtime/src/buffer_texture.rs	2026-12-07 03:30:07
+@@ -1514,7 +1514,13 @@
+     }
+     let rotation = match u8::try_from(descriptor.rotation) {
+         Ok(0) => None,
+-        Ok(rotation) => Some(turned_plane(call, &texture, rotation, &buffer)?),
++        Ok(rotation) => Some(turned_plane(
++            call,
++            &texture,
++            rotation,
++            descriptor.framebuffer_only,
++            &buffer,
++        )?),
+         Err(_) => return Err(internal("a rotation past the descriptor's check")),
+     };
+     let shape = |kind| Shape {
+@@ -1556,8 +1562,9 @@
+ /// The plane of a texture of `rotation` made as `texture` (of a rotated descriptor, over an
+ /// IOSurface plane): `rotation` and where the turned texels lie, checked as Metal checks them, as
+ /// a 2D texture of the extent it stores (`rotated::stored_extent`) at the plane's offset and
+-/// rows, with the pitch held to the texture's own row ([`covers_its_row`]), which the stored
+-/// extent's plan does not hold it to. Refused as that texture is, and
++/// rows, with the pitch held to the texture's own row ([`covers_its_row`]) when
++/// `!framebuffer_only`, which the stored extent's plan does not hold it to. Refused as that texture
++/// is, and
+ /// (`NotImplemented(RotatedTexture)`) for a plane whose offset or `bytesPerRow` is off 16 bytes,
+ /// or a format of a texel size other than 1, 2, 4, 8 or 16 bytes (a 4:2:2 one among them), whose
+ /// rotation is not measured; and (`NotImplemented(TexelsPastBufferLength)`) for a stored frame
+@@ -1574,6 +1581,7 @@
+     call: &'static str,
+     texture: &BufferTexture,
+     rotation: u8,
++    framebuffer_only: bool,
+     buffer: &BufferFacts,
+ ) -> Result<(u8, Placed), Error> {
+     let measured = texture.offset.is_multiple_of(LINEAR_ALIGNMENT)
+@@ -1583,7 +1591,9 @@
+     if !measured {
+         return Err(Error::NotImplemented(RuntimeGap::RotatedTexture));
+     }
+-    covers_its_row(texture).map_err(|problem| refusal_error(call, problem.into()))?;
++    if !framebuffer_only {
++        covers_its_row(texture).map_err(|problem| refusal_error(call, problem.into()))?;
++    }
+     let [width, height, depth] = texture.layout.extent;
+     let [width, height] = rotated::stored_extent(rotation, [width, height]);
+     let stored = BufferTexture {
+--- a/translator/crates/metal2vulkan-runtime/src/tests/buffer_texture.rs	2026-11-29 03:14:44
++++ b/translator/crates/metal2vulkan-runtime/src/tests/buffer_texture.rs	2026-12-07 03:30:07
+@@ -107,6 +107,7 @@
+             "t",
+             &texture,
+             rotation,
++            false,
+             &BufferFacts {
+                 length,
+                 allocation: Allocation::Own,
+@@ -230,6 +231,7 @@
+                         "t",
+                         &texture,
+                         rotation,
++                        false,
+                         &BufferFacts {
+                             length,
+                             allocation: Allocation::Own,
+@@ -295,6 +297,7 @@
+         "t",
+         &texture,
+         rotation,
++        false,
+         &BufferFacts {
+             length,
+             allocation: Allocation::Own,
+@@ -359,6 +362,48 @@
+     // added here is the other direction, the one no plan held: the texture's own row where the
+     // plane's is shorter, which is the 64x16 pair above.
+     assert_eq!(turned(1, 16, 64, 64), below(64, 256));
++}
++
++#[test]
++fn framebuffer_only_rotated_drawable_allows_stored_row_pitch() {
++    let buffer = BufferFacts {
++        length: 6400 * 2560,
++        allocation: Allocation::Own,
++    };
++    let ok_texture = over_a_plane(2560, 1600, 6400);
++    // (a) 2560x1600, rotation=3, framebuffer_only=true, bytes_per_row=6400 over 1600x2560 BGRA8.
++    let (rot, placed) =
++        turned_plane("t", &ok_texture, 3, true, &buffer).expect("framebuffer_only drawable");
++    assert_eq!(rot, 3);
++    assert_eq!(placed.gpu.row_pitch, 6400);
++    assert_eq!(placed.gpu.rows, 2560);
++
++    // (b) Same descriptor with framebuffer_only=false fails with RowPitch against 2560 * 4 = 10240.
++    match turned_plane("t", &ok_texture, 3, false, &buffer) {
++        Err(Error::Invalid(Invalid {
++            problem:
++                Problem::BufferTexture(BufferTextureProblem::RowPitch {
++                    bytes_per_row: 6400,
++                    row_bytes: 10240,
++                }),
++            ..
++        })) => {}
++        other => panic!("expected RowPitch(6400, 10240), got {other:?}"),
++    }
++
++    // (c) 2560x1600, rotation=3, framebuffer_only=true, bytes_per_row=6384 (< 1600 * 4) fails RowPitch.
++    let narrow_texture = over_a_plane(2560, 1600, 6384);
++    match turned_plane("t", &narrow_texture, 3, true, &buffer) {
++        Err(Error::Invalid(Invalid {
++            problem:
++                Problem::BufferTexture(BufferTextureProblem::RowPitch {
++                    bytes_per_row: 6384,
++                    row_bytes: 6400,
++                }),
++            ..
++        })) => {}
++        other => panic!("expected RowPitch(6384, 6400), got {other:?}"),
++    }
+ }
+ 
+ /// A tail's copies back into its buffer move the texels' bytes inside the buffer's length alone
+--- a/translator/crates/metal2vulkan-runtime/src/texture/rotation.rs	2026-11-29 03:14:44
++++ b/translator/crates/metal2vulkan-runtime/src/texture/rotation.rs	2026-12-07 03:30:07
+@@ -95,10 +95,12 @@
+     }
+ 
+     /// Refused (`NotImplemented(RotatedTexture)`) for a rotated texture whose rows, as its CPU
+-    /// access and blits address them, run past its buffer (the module docs).
++    /// access and blits address them, run past its buffer or share bytes (`plane_rows_overlap`,
++    /// which a `framebuffer_only` rotated texture can have when its plane holds the shorter
++    /// stored width).
+     pub(crate) fn check_rotated_reach(&self) -> Result<(), Error> {
+         match self.buffer_texels() {
+-            Some(texels) if !texels.reached() => {
++            Some(texels) if !texels.reached() || texels.plane_rows_overlap() => {
+                 Err(Error::NotImplemented(RuntimeGap::RotatedTexture))
+             }
+             _ => Ok(()),

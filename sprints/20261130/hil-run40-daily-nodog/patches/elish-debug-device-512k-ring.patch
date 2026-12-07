@@ -1,0 +1,161 @@
+--- a/overlay/xnu/bsd/kern/elish_debug_device.inc
++++ b/overlay/xnu/bsd/kern/elish_debug_device.inc
+@@ -5,7 +5,8 @@
+ #include <sys/kauth.h>
+ 
+ #define ELISH_DEBUG_RX_BYTES 4096U
+-#define ELISH_DEBUG_TX_BYTES (24U * 1024U)
++#define ELISH_DEBUG_TX_RING_BYTES (512U * 1024U)
++#define ELISH_DEBUG_WRITE_MAX (256U * 1024U)
+ 
+ struct elish_debug_screenshot_req {
+ 	uint64_t user_buf;
+@@ -55,9 +56,10 @@
+ 	uint32_t open_logs;
+ 	uint32_t generation, bound_generation, link;
+ 	size_t rx_head, rx_tail;
+-	size_t tx_at, tx_size;
++	size_t tx_head, tx_tail;
++	uint8_t *tx_ring;
++	int tx_wait;
+ 	uint8_t rx[ELISH_DEBUG_RX_BYTES];
+-	uint8_t tx[ELISH_DEBUG_TX_BYTES];
+ } elish_debug_device = { .major = -1 };
+ 
+ static void
+@@ -66,7 +68,8 @@
+ 	elish_debug_device.generation++;
+ 	elish_debug_device.bound_valid = false;
+ 	elish_debug_device.rx_head = elish_debug_device.rx_tail = 0;
+-	elish_debug_device.tx_at = elish_debug_device.tx_size = 0;
++	elish_debug_device.tx_head = elish_debug_device.tx_tail = 0;
++	wakeup(&elish_debug_device.tx_wait);
+ }
+ 
+ static bool
+@@ -145,42 +148,43 @@
+ 		return EPERM;
+ 	}
+ 	const size_t length = (size_t)uio_resid(uio);
+-	if (length < 3 || length > ELISH_DEBUG_TX_BYTES) {
++	if (length < 2 || length > ELISH_DEBUG_WRITE_MAX) {
+ 		return EMSGSIZE;
+ 	}
+-	lck_mtx_lock(&elish_debug_device_lock);
+-	if (!elish_debug_device.opened ||
+-	    !elish_debug_device.bound_valid ||
+-	    elish_debug_device.bound_generation != elish_debug_device.generation) {
+-		lck_mtx_unlock(&elish_debug_device_lock);
+-		return ECONNRESET;
+-	}
+-	const uint32_t generation = elish_debug_device.generation;
+-	const bool busy = elish_debug_device.tx_size != 0;
+-	lck_mtx_unlock(&elish_debug_device_lock);
+-	if (busy) {
+-		return EAGAIN;
+-	}
+-	uint8_t *bytes = kalloc_data(length, Z_NOWAIT);
++	uint8_t *bytes = kalloc_data(length, Z_WAITOK);
+ 	if (!bytes) {
+-		return EAGAIN;
++		return ENOMEM;
+ 	}
+ 	int error = uiomove((caddr_t)bytes, (int)length, uio);
+ 	if (!error && (bytes[0] != 0x1e || bytes[length - 1] != 0x1f)) {
+ 		error = EINVAL;
+ 	}
+ 	if (!error) {
++		const size_t ring = ELISH_DEBUG_TX_RING_BYTES;
+ 		lck_mtx_lock(&elish_debug_device_lock);
+-		if (generation != elish_debug_device.generation ||
+-		    !elish_debug_device.bound_valid ||
+-		    elish_debug_device.bound_generation != elish_debug_device.generation ||
+-		    !elish_debug_device.opened) {
+-			error = ECONNRESET;
+-		} else if (elish_debug_device.tx_size) {
+-			error = EBUSY;
+-		} else {
+-			memcpy(elish_debug_device.tx, bytes, length);
+-			elish_debug_device.tx_size = length;
++		for (;;) {
++			if (!elish_debug_device.opened ||
++			    !elish_debug_device.bound_valid ||
++			    elish_debug_device.bound_generation != elish_debug_device.generation) {
++				error = ECONNRESET;
++				break;
++			}
++			const size_t used = elish_debug_device.tx_head - elish_debug_device.tx_tail;
++			if (ring - used >= length) {
++				const size_t head = elish_debug_device.tx_head;
++				const size_t tail = head % ring;
++				const size_t first = MIN(length, ring - tail);
++				memcpy(elish_debug_device.tx_ring + tail, bytes, first);
++				memcpy(elish_debug_device.tx_ring, bytes + first, length - first);
++				elish_debug_device.tx_head = head + length;
++				break;
++			}
++			struct timespec ts = { .tv_sec = 0, .tv_nsec = 200000000 };
++			if (msleep(&elish_debug_device.tx_wait, &elish_debug_device_lock,
++			    PCATCH, "edbg_tx", &ts) == EINTR) {
++				error = EINTR;
++				break;
++			}
+ 		}
+ 		lck_mtx_unlock(&elish_debug_device_lock);
+ 	}
+@@ -250,6 +254,20 @@
+ 	if (!PE_parse_boot_argn("elish-debug", &enabled, sizeof(enabled)) || enabled != 1) {
+ 		return ENXIO;
+ 	}
++	if (!elish_debug_device.tx_ring) {
++		uint8_t *ring = (uint8_t *)kalloc_data(ELISH_DEBUG_TX_RING_BYTES, Z_WAITOK);
++		if (!ring) {
++			elish_ramoops_enqueue("[elish-debug] tx ring alloc failed");
++			return ENOMEM;
++		}
++		lck_mtx_lock(&elish_debug_device_lock);
++		if (elish_debug_device.tx_ring) {
++			kfree_data(ring, ELISH_DEBUG_TX_RING_BYTES);
++		} else {
++			elish_debug_device.tx_ring = ring;
++		}
++		lck_mtx_unlock(&elish_debug_device_lock);
++	}
+ 	lck_mtx_lock(&elish_debug_device_lock);
+ 	if (elish_debug_device.started) {
+ 		lck_mtx_unlock(&elish_debug_device_lock);
+@@ -323,8 +341,15 @@
+ 	lck_mtx_lock(&elish_debug_device_lock);
+ 	elish_debug_device_link_locked(link);
+ 	*generation = elish_debug_device.generation;
+-	size_t count = MIN(capacity, elish_debug_device.tx_size - elish_debug_device.tx_at);
+-	memcpy(bytes, elish_debug_device.tx + elish_debug_device.tx_at, count);
++	const size_t ring = ELISH_DEBUG_TX_RING_BYTES;
++	const size_t used = elish_debug_device.tx_head - elish_debug_device.tx_tail;
++	size_t count = 0;
++	if (used) {
++		const size_t tail = elish_debug_device.tx_tail % ring;
++		count = MIN(capacity, used);
++		count = MIN(count, ring - tail);
++		memcpy(bytes, elish_debug_device.tx_ring + tail, count);
++	}
+ 	lck_mtx_unlock(&elish_debug_device_lock);
+ 	return count;
+ }
+@@ -334,11 +359,12 @@
+ {
+ 	lck_mtx_lock(&elish_debug_device_lock);
+ 	if (generation == elish_debug_device.generation &&
+-	    count <= elish_debug_device.tx_size - elish_debug_device.tx_at) {
+-		elish_debug_device.tx_at += count;
+-		if (elish_debug_device.tx_at == elish_debug_device.tx_size) {
+-			elish_debug_device.tx_at = elish_debug_device.tx_size = 0;
++	    count <= elish_debug_device.tx_head - elish_debug_device.tx_tail) {
++		elish_debug_device.tx_tail += count;
++		if (elish_debug_device.tx_tail == elish_debug_device.tx_head) {
++			elish_debug_device.tx_head = elish_debug_device.tx_tail = 0;
+ 		}
++		wakeup(&elish_debug_device.tx_wait);
+ 	}
+ 	lck_mtx_unlock(&elish_debug_device_lock);
+ }

@@ -1,0 +1,15 @@
+--- a/drivers/Adreno650/NativeAdrenoMemory.cpp
++++ b/drivers/Adreno650/NativeAdrenoMemory.cpp
+@@ -391,6 +391,4 @@
+     if(imported_) {
+-        if(owner_uncached_ && phase==NativeAdrenoPhaseSubmit)return kIOReturnSuccess;
+         NativeAdrenoNotePhase(phase,bytes);
+-        const auto op=writes && !owner_uncached_?NativeAdrenoCleanInvalidate:NativeAdrenoClean;
+-        return maintainImported(offset,bytes,op);
++        return maintainImported(offset,bytes,writes?NativeAdrenoCleanInvalidate:NativeAdrenoClean);
+     }
+@@ -417,4 +415,2 @@
+-    /* Avoid writing back CPU lines over completed GPU writes for uncached owners. */
+-    if(imported_ && owner_uncached_)return kIOReturnSuccess;
+     /* Imported pages may hold the owner's unrelated dirty lines next to the GPU's writes: clean as well as invalidate. */
+     if(imported_) {NativeAdrenoNotePhase(phase,bytes);return maintainImported(offset,bytes,NativeAdrenoCleanInvalidate);}

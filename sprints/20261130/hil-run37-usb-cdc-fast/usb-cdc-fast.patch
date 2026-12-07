@@ -1,0 +1,416 @@
+--- a/ElishUfs.cpp
++++ b/ElishUfs.cpp
+@@ -762,6 +762,7 @@
+ struct ElishUsbCdcConfig {
+   void *dma_cpu;
+   uint64_t dma_bus;
++  uint32_t dma_bytes;
+   uint16_t vendor_id;
+   uint16_t product_id;
+   uint8_t global_phy_tuning;
+@@ -778,6 +779,106 @@
+ extern "C" size_t elish_debug_device_peek(uint8_t *, size_t, uint32_t, uint32_t *);
+ extern "C" void elish_debug_device_sent(uint32_t, size_t);
+ #endif
++
++static constexpr size_t kUsbDmaBytes = 32U * 1024U;
++static constexpr size_t kUsbReceiveBytes = 4U * 1024U;
++static constexpr size_t kUsbResponseBytes = 16U * 1024U;
++
++// Stream 0x0000 is the DWC3 controller. UEFI leaves it on a context bank that
++// bypasses stage 1 (SCTLR.M=0) with 64-bit bypass (CBA2R[0]=1), so the bus
++// address of the DMA buffer is the address the controller sees. Check that
++// state and the whole 32 KiB window instead of assuming it, and turn stage 1
++// off when the bank still has it on. On success `line` describes the mapping.
++static bool prepareUsbDmaWindow(uint64_t dmaBus, char *line, size_t size)
++{
++  OSSharedPtr<IOMemoryMap> smmuMap;
++  const uintptr_t smmu = mapRegisters(kAppsSmmuBase, APPS_SMMU_SIZE, smmuMap);
++  if (!smmu) {
++    snprintf(line, size, "error=smmu_map_failed");
++    return false;
++  }
++  elish_smmu::Guard guard;
++  const uint32_t id0 = read32(smmu, 0x20);
++  const uint32_t id1 = read32(smmu, 0x24);
++  const uint32_t id2 = read32(smmu, 0x28);
++  const unsigned slots = id0 & 0xff;
++  const unsigned banks = id1 & 0xff;
++  const unsigned pages = 1U << (((id1 >> 28) & 7) + 1);
++  if ((id1 >> 31) || !slots || !banks || pages > 128 || banks > 128 ||
++      (pages + banks) * 4096U > APPS_SMMU_SIZE) {
++    snprintf(line, size, "error=smmu_geometry id0=0x%x id1=0x%x", id0, id1);
++    return false;
++  }
++  unsigned bits = 0;
++  for (unsigned shift = 0; shift <= 8; shift += 4) {
++    const unsigned candidate = ufsSmmuAddressBits((id2 >> shift) & 15);
++    if (candidate && dmaBus < (1ULL << candidate) && kUsbDmaBytes <= (1ULL << candidate) - dmaBus) {
++      bits = candidate;
++      break;
++    }
++  }
++  if (!bits) {
++    snprintf(line, size, "error=smmu_address_width bus=0x%llx bytes=%llu",
++             static_cast<unsigned long long>(dmaBus),
++             static_cast<unsigned long long>(kUsbDmaBytes));
++    return false;
++  }
++  int slot = -1;
++  for (unsigned i = 0; i < slots && i < 128; ++i) {
++    const uint32_t smr = read32(smmu, 0x800 + 4 * i);
++    if ((smr & elish_smmu::kValid) && elish_smmu::overlaps(smr, 0x0000)) {
++      slot = static_cast<int>(i);
++      break;
++    }
++  }
++  if (slot < 0) {
++    snprintf(line, size, "error=smmu_stream_unmatched sid=0x0 slots=%u", slots);
++    return false;
++  }
++  const uint32_t s2cr = read32(smmu, 0xc00 + 4 * slot);
++  const unsigned type = (s2cr >> 16) & 3;
++  const unsigned bank = s2cr & 0xff;
++  if (type == 2 || bank >= banks) {
++    snprintf(line, size, "error=smmu_route slot=%d s2cr=0x%x type=%u bank=%u banks=%u",
++             slot, s2cr, type, bank, banks);
++    return false;
++  }
++  if (type == 1) {
++    snprintf(line, size, "sid=0x0 slot=%d s2cr=0x%x stage=bypass bits=%u bus=0x%llx end=0x%llx bytes=%llu",
++             slot, s2cr, bits, static_cast<unsigned long long>(dmaBus),
++             static_cast<unsigned long long>(dmaBus + kUsbDmaBytes),
++             static_cast<unsigned long long>(kUsbDmaBytes));
++    return true;
++  }
++  const unsigned cb = (pages + bank) * 4096U;
++  const uint32_t cbar = read32(smmu, 0x1000 + 4 * bank);
++  const uint32_t cba2r = read32(smmu, 0x1800 + 4 * bank);
++  uint32_t sctlr = read32(smmu, cb);
++  const uint32_t fsr = read32(smmu, cb + 0x58);
++  if (fsr) {
++    *reinterpret_cast<volatile uint32_t *>(smmu + cb + 0x58) = fsr;
++  }
++  if (sctlr & 1U) {
++    *reinterpret_cast<volatile uint32_t *>(smmu + cb) = sctlr & ~1U;
++    __asm__ volatile("dsb sy" ::: "memory");
++    sctlr = read32(smmu, cb);
++    if (sctlr & 1U) {
++      snprintf(line, size, "error=smmu_bypass_readback bank=%u sctlr=0x%x", bank, sctlr);
++      return false;
++    }
++  }
++  if (!(cba2r & 1U)) {
++    snprintf(line, size, "error=smmu_va64 bank=%u cba2r=0x%x", bank, cba2r);
++    return false;
++  }
++  snprintf(line, size,
++           "sid=0x0 slot=%d s2cr=0x%x type=%u bank=%u cbar=0x%x cba2r=0x%x sctlr=0x%x fsr=0x%x bits=%u bus=0x%llx end=0x%llx bytes=%llu",
++           slot, s2cr, type, bank, cbar, cba2r, sctlr, fsr, bits,
++           static_cast<unsigned long long>(dmaBus),
++           static_cast<unsigned long long>(dmaBus + kUsbDmaBytes),
++           static_cast<unsigned long long>(kUsbDmaBytes));
++  return true;
++}
+ 
+ static void runUsbCdcProbe()
+ {
+@@ -786,7 +887,7 @@
+   const auto options = static_cast<IOOptionBits>(kIODirectionInOut) |
+                        static_cast<IOOptionBits>(kIOMemoryPhysicallyContiguous) |
+                        static_cast<IOOptionBits>(kIOMemoryMapperNone);
+-  auto *dma = IOBufferMemoryDescriptor::inTaskWithOptions(kernel_task, options, 4096, 4096);
++  auto *dma = IOBufferMemoryDescriptor::inTaskWithOptions(kernel_task, options, kUsbDmaBytes, 4096);
+   if (!dma) {
+     ramoopsWriteLine("ElishUsbProbe error=dma_alloc_failed");
+     panic("ElishUsbProbe failed: dma alloc");
+@@ -795,6 +896,10 @@
+   IOByteCount contig = 0;
+   const uint64_t dmaBus = dma->getPhysicalSegment(0, &contig, kIOMemoryMapperNone);
+   void *dmaCpu = dmaMap ? reinterpret_cast<void *>(dmaMap->getVirtualAddress()) : dma->getBytesNoCopy();
++  if (!dmaCpu || !dmaBus || (dmaBus & 4095) || contig < kUsbDmaBytes) {
++    ramoopsWriteLine("elish-usb-probe error=invalid_dma");
++    panic("ElishUsbProbe failed: invalid DMA");
++  }
+   snprintf(line, sizeof(line), "elish-usb-probe dma_bus=0x%llx contig=%llu uncached=%u",
+            static_cast<unsigned long long>(dmaBus), static_cast<unsigned long long>(contig),
+            dmaMap ? 1U : 0U);
+@@ -833,54 +938,22 @@
+   ElishUsbCdcConfig cfg = {};
+   cfg.dma_cpu = dmaCpu;
+   cfg.dma_bus = dmaBus;
++  cfg.dma_bytes = kUsbDmaBytes;
+   cfg.vendor_id = 0x1209;
+   cfg.product_id = 0x0001;
+   cfg.global_phy_tuning = 0;
+ 
+   // Ensure USB stream 0x0000 context bank is in flat pass-through (SCTLR.M=0)
+-  cacheCivac(dma->getBytesNoCopy(), 4096);
++  cacheCivac(dma->getBytesNoCopy(), kUsbDmaBytes);
+   {
+-    OSSharedPtr<IOMemoryMap> smmuMap;
+-    const uintptr_t smmu = mapRegisters(kAppsSmmuBase, APPS_SMMU_SIZE, smmuMap);
+-    if (smmu) {
+-      elish_smmu::Guard guard;
+-      const uint32_t id0 = read32(smmu, 0x20);
+-      const uint32_t id1 = read32(smmu, 0x24);
+-      const unsigned numSmrg = id0 & 0xff;
+-      const unsigned pages = 1U << (((id1 >> 28) & 7) + 1);
+-      int matchIdx = -1;
+-      for (unsigned i = 0; i < numSmrg && i < 128; ++i) {
+-        const uint32_t smr = read32(smmu, 0x800 + 4 * i);
+-        if (smr & (1U << 31)) {
+-          const uint16_t id = smr & 0x7fff;
+-          const uint16_t mask = (smr >> 16) & 0x7fff;
+-          if ((0x0000 & ~mask) == (id & ~mask)) {
+-            matchIdx = static_cast<int>(i);
+-            break;
+-          }
+-        }
+-      }
+-      if (matchIdx >= 0) {
+-        const uint32_t s2cr = read32(smmu, 0xc00 + 4 * matchIdx);
+-        const unsigned bank = s2cr & 0xff;
+-        const uint32_t cbar = read32(smmu, 0x1000 + 4 * bank);
+-        const unsigned cbOff = (pages + bank) * 4096U;
+-        const uint32_t oldSctlr = read32(smmu, cbOff + 0x00);
+-        const uint32_t oldFsr = read32(smmu, cbOff + 0x58);
+-        if (oldFsr) {
+-          *reinterpret_cast<volatile uint32_t *>(smmu + cbOff + 0x58) = oldFsr;
+-        }
+-        if (oldSctlr & 1U) {
+-          *reinterpret_cast<volatile uint32_t *>(smmu + cbOff + 0x00) = oldSctlr & ~1U;
+-          __asm__ volatile("dsb sy" ::: "memory");
+-        }
+-        const uint32_t newSctlr = read32(smmu, cbOff + 0x00);
+-        snprintf(line, sizeof(line),
+-                 "elish-usb-probe smmu-cb idx=%d s2cr=0x%x bank=%u cbar=0x%x sctlr=0x%x->0x%x fsr=0x%x",
+-                 matchIdx, s2cr, bank, cbar, oldSctlr, newSctlr, oldFsr);
+-        ramoopsWriteLine(line);
+-      }
++    char smmuLine[256];
++    if (!prepareUsbDmaWindow(dmaBus, smmuLine, sizeof(smmuLine))) {
++      snprintf(line, sizeof(line), "elish-usb-probe %s", smmuLine);
++      ramoopsWriteLine(line);
++      panic("ElishUsbProbe failed: SMMU window");
+     }
++    snprintf(line, sizeof(line), "elish-usb-probe smmu %s", smmuLine);
++    ramoopsWriteLine(line);
+   }
+   const int startRc = elish_usb_cdc_start(&cfg);
+   snprintf(line, sizeof(line), "elish-usb-probe start_rc=%d", startRc);
+@@ -931,11 +1004,11 @@
+ static void elishUsbLogWorker(void *, wait_result_t)
+ {
+   ramoopsWriteLine("[c3-usb] worker enter");
+-  char line[256];
++  char line[384];
+   const auto options = static_cast<IOOptionBits>(kIODirectionInOut) |
+                        static_cast<IOOptionBits>(kIOMemoryPhysicallyContiguous) |
+                        static_cast<IOOptionBits>(kIOMemoryMapperNone);
+-  auto *dma = IOBufferMemoryDescriptor::inTaskWithOptions(kernel_task, options, 4096, 4096);
++  auto *dma = IOBufferMemoryDescriptor::inTaskWithOptions(kernel_task, options, kUsbDmaBytes, 4096);
+   if (!dma) {
+     ramoopsWriteLine("[c3-usb] error=dma_alloc_failed");
+     return;
+@@ -944,6 +1017,12 @@
+   IOByteCount contig = 0;
+   const uint64_t dmaBus = dma->getPhysicalSegment(0, &contig, kIOMemoryMapperNone);
+   void *dmaCpu = dmaMap ? reinterpret_cast<void *>(dmaMap->getVirtualAddress()) : dma->getBytesNoCopy();
++  if (!dmaCpu || !dmaBus || (dmaBus & 4095) || contig < kUsbDmaBytes) {
++    ramoopsWriteLine("[c3-usb] error=invalid_dma");
++    if (dmaMap) dmaMap->release();
++    dma->release();
++    return;
++  }
+ 
+   {
+     OSSharedPtr<IOMemoryMap> coreMap;
+@@ -968,46 +1047,24 @@
+     }
+   }
+ 
+-  cacheCivac(dma->getBytesNoCopy(), 4096);
++  cacheCivac(dma->getBytesNoCopy(), kUsbDmaBytes);
+   {
+-    OSSharedPtr<IOMemoryMap> smmuMap;
+-    const uintptr_t smmu = mapRegisters(kAppsSmmuBase, APPS_SMMU_SIZE, smmuMap);
+-    if (smmu) {
+-      elish_smmu::Guard guard;
+-      const uint32_t id0 = read32(smmu, 0x20);
+-      const uint32_t id1 = read32(smmu, 0x24);
+-      const unsigned numSmrg = id0 & 0xff;
+-      const unsigned pages = 1U << (((id1 >> 28) & 7) + 1);
+-      int matchIdx = -1;
+-      for (unsigned i = 0; i < numSmrg && i < 128; ++i) {
+-        const uint32_t smr = read32(smmu, 0x800 + 4 * i);
+-        if (smr & (1U << 31)) {
+-          const uint16_t id = smr & 0x7fff;
+-          const uint16_t mask = (smr >> 16) & 0x7fff;
+-          if ((0x0000 & ~mask) == (id & ~mask)) {
+-            matchIdx = static_cast<int>(i);
+-            break;
+-          }
+-        }
+-      }
+-      if (matchIdx >= 0) {
+-        const uint32_t s2cr = read32(smmu, 0xc00 + 4 * matchIdx);
+-        const unsigned bank = s2cr & 0xff;
+-        const unsigned cbOff = (pages + bank) * 4096U;
+-        const uint32_t oldSctlr = read32(smmu, cbOff + 0x00);
+-        const uint32_t oldFsr = read32(smmu, cbOff + 0x58);
+-        if (oldFsr) *reinterpret_cast<volatile uint32_t *>(smmu + cbOff + 0x58) = oldFsr;
+-        if (oldSctlr & 1U) {
+-          *reinterpret_cast<volatile uint32_t *>(smmu + cbOff + 0x00) = oldSctlr & ~1U;
+-          __asm__ volatile("dsb sy" ::: "memory");
+-        }
+-      }
++    char smmuLine[256];
++    if (!prepareUsbDmaWindow(dmaBus, smmuLine, sizeof(smmuLine))) {
++      snprintf(line, sizeof(line), "[c3-usb] %s", smmuLine);
++      ramoopsWriteLine(line);
++      if (dmaMap) dmaMap->release();
++      dma->release();
++      return;
+     }
++    snprintf(line, sizeof(line), "[c3-usb] smmu %s", smmuLine);
++    ramoopsWriteLine(line);
+   }
+ 
+   ElishUsbCdcConfig cfg = {};
+   cfg.dma_cpu = dmaCpu;
+   cfg.dma_bus = dmaBus;
++  cfg.dma_bytes = kUsbDmaBytes;
+   cfg.vendor_id = 0x1209;
+   cfg.product_id = 0x0001;
+   cfg.global_phy_tuning = 0;
+@@ -1026,7 +1083,7 @@
+   }
+ 
+   uint8_t chunk[256];
+-  uint8_t receive[256];
++  static uint8_t receive[kUsbReceiveBytes];
+ #if defined(ELISH_DEBUG_HIL) && ELISH_DEBUG_HIL
+   int debugStartRc = elish_debug_device_start();
+   bool debug = debugStartRc == 0;
+@@ -1034,7 +1091,7 @@
+   const uint8_t frameReset[] = {0x1e, 0x1f};
+   size_t resetAt = sizeof(frameReset);
+   uint32_t debugGeneration = UINT32_MAX;
+-  uint8_t response[256];
++  static uint8_t response[kUsbResponseBytes];
+ #endif
+   unsigned pollCount = 0;
+   unsigned pollErrs = 0;
+@@ -1064,7 +1121,8 @@
+     (void)received;
+ #endif
+ 
+-    for (unsigned burst = 0; burst < 8; ++burst) {
++    bool progressed = false;
++    for (unsigned burst = 0; burst < 64; ++burst) {
+ #if defined(ELISH_DEBUG_HIL) && ELISH_DEBUG_HIL
+       if (debug) {
+         uint32_t generation;
+@@ -1076,12 +1134,14 @@
+         if (resetAt < sizeof(frameReset)) {
+           const int accepted = usb_cdc_write(frameReset + resetAt, sizeof(frameReset) - resetAt);
+           if (accepted <= 0) break;
++          progressed = true;
+           resetAt += (size_t)accepted;
+           continue;
+         }
+         if (bytes) {
+           const int accepted = usb_cdc_write(response, bytes);
+           if (accepted <= 0) break;
++          progressed = true;
+           elish_debug_device_sent(generation, (size_t)accepted);
+           continue;
+         }
+@@ -1109,11 +1169,16 @@
+       // Keep this chunk until the device accepts all of its bytes.
+       const int wrc = usb_cdc_write(chunk + sent, pending - sent);
+       if (wrc <= 0) break;
++      progressed = true;
+       sent += static_cast<uint32_t>(wrc);
+       gUsbLogTxBytes += static_cast<uint32_t>(wrc);
+       (void)elish_usb_cdc_poll();
+     }
+-    IOSleep(2);
++    if (progressed) {
++      IODelay(50);
++    } else {
++      IOSleep(2);
++    }
+   }
+ 
+   snprintf(line, sizeof(line), "[c3-usb] stop tx_bytes=%u drops=%u polls=%u errs=%u",
+--- a/QcomDwc3.cpp
++++ b/QcomDwc3.cpp
+@@ -38,6 +38,7 @@
+ constexpr unsigned kNotification = 3, kBulkOut = 4, kBulkIn = 5, kEndpointCount = 6;
+ constexpr unsigned kControlPacket = 64, kHighBulk = 512, kFullBulk = 64;
+ constexpr unsigned kInterruptPacket = 16, kEventWords = 256;
++constexpr unsigned kDmaTxBytes = 16 * 1024;
+ constexpr uint32_t kWaitUs = 10000;
+ constexpr uint32_t kTransferTimeoutMs = 500;
+ constexpr uint32_t kRestartIntervalMs = 750;
+@@ -80,7 +81,7 @@
+     Trb trbs[kEndpointCount];
+     alignas(64) uint8_t control[128];
+     alignas(64) uint8_t rx[kHighBulk];
+-    alignas(64) uint8_t tx[kHighBulk];
++    alignas(64) uint8_t tx[kDmaTxBytes];
+     alignas(64) uint8_t notification[kInterruptPacket];
+ };
+ static_assert(sizeof(Trb) == 16 && offsetof(DmaPage, trbs) % 16 == 0);
+@@ -639,6 +640,10 @@
+                 return false;
+             }
+             g.bulkPacket = speed == 0 ? kHighBulk : kFullBulk;
++            char b[96];
++            snprintf(b, sizeof(b), "[c3-usb] link speed=%s bulk_packet=%u",
++                     speed == 0 ? "high" : "full", g.bulkPacket);
++            elish_ramoops_log(b);
+             g.connected = true;
+             return configure(0, 0, kControlPacket, 0, true) &&
+                 configure(1, 0, kControlPacket, 0, true);
+@@ -825,6 +830,7 @@
+         return ELISH_USB_BUSY;
+     }
+     if (!config || !config->dma_cpu || !config->dma_bus ||
++        config->dma_bytes != ELISH_USB_DMA_BYTES ||
+         ((reinterpret_cast<uintptr_t>(config->dma_cpu) | config->dma_bus) &
+             (ELISH_USB_DMA_ALIGNMENT - 1)) ||
+         config->dma_bus > UINT64_MAX - ELISH_USB_DMA_BYTES ||
+@@ -933,9 +939,9 @@
+     if (ep.active) {
+         return 0;
+     }
+-    const unsigned length = count < g.bulkPacket ? static_cast<unsigned>(count) : g.bulkPacket;
++    const unsigned length = count < kDmaTxBytes ? static_cast<unsigned>(count) : kDmaTxBytes;
+     memcpy(g.dma->tx, bytes, length);
+-    g.txZlp = length == g.bulkPacket;
++    g.txZlp = length == count && (length % g.bulkPacket) == 0;
+     return startTransfer(kBulkIn, g.dma->tx, length, kNormal) ? static_cast<int>(length) : g.error;
+ }
+ 
+--- a/QcomDwc3.h
++++ b/QcomDwc3.h
+@@ -9,7 +9,7 @@
+ #endif
+ 
+ enum {
+-    ELISH_USB_DMA_BYTES = 4096,
++    ELISH_USB_DMA_BYTES = 32 * 1024,
+     ELISH_USB_DMA_ALIGNMENT = 4096,
+     ELISH_USB_GIC_SPI = 133,
+     ELISH_USB_INVALID = -1,
+@@ -22,6 +22,7 @@
+ typedef struct {
+     void *dma_cpu;
+     uint64_t dma_bus;
++    uint32_t dma_bytes;
+     uint16_t vendor_id;
+     uint16_t product_id;
+     uint8_t global_phy_tuning;

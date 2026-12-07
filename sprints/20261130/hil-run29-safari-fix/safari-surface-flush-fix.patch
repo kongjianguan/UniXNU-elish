@@ -1,0 +1,35 @@
+--- a/drivers/AdrenoMetal/NativeBridgeMetalFrontend.mm
++++ b/drivers/AdrenoMetal/NativeBridgeMetalFrontend.mm
+@@ -1584,14 +1584,15 @@
+ // (IOSurfaceGetBaseAddress maps it into the task the first time) and sorting the ranges cost CPU on every commit and completion. The
+ // kernel keeps imports right without it: read-only ones are mapped coherent, GPU-written ones are cleaned and invalidated when mapped and
+ // unmapped, and write-combined surfaces hold no line at all.
+-#if (defined(__IPHONE_OS_VERSION_MIN_REQUIRED) && __IPHONE_OS_VERSION_MIN_REQUIRED >= 270000) || \
+-    (TARGET_OS_OSX && defined(__MAC_OS_X_VERSION_MIN_REQUIRED) && __MAC_OS_X_VERSION_MIN_REQUIRED >= 270000)
+-static constexpr bool kSurfaceFlush=true;
+-#else
+-static constexpr bool kSurfaceFlush=true;
+-#endif
+-// Diagnostic: while /private/var/ngpu/debug/no-surface-flush exists when the process starts, no surface is flushed here either.
+-static const bool gSkipSurfaceFlush=access("/private/var/ngpu/debug/no-surface-flush",F_OK)==0;
++// Kernel NativeAdrenoVm::publishMapped()/acquireImported() maintain cacheable imported
++// IOSurfaces atomically on execbuf submit/complete, and write-combined surfaces hold no CPU
++// cache lines. Calling BoPublish (dc cvac via phystokv without invalidate or owner_uncached_
++// guard) in submit() before GPU writes settle evicts stale 64-byte cache lines over GPU output
++// (Safari text horizontal strips). Keep pre-submit BoPublish disabled by default; allow
++// opt-in diagnostic re-enable via /private/var/ngpu/debug/surface-flush when no-surface-flush
++// is absent.
++static const bool gSurfaceFlush=access("/private/var/ngpu/debug/surface-flush",F_OK)==0 &&
++    access("/private/var/ngpu/debug/no-surface-flush",F_OK)!=0;
+ #define NATIVE_ADRENO_NOTE_BO_PUBLISH 0x4250u
+ 
+ static bool (*gTuDarwinNote)(uint32_t,const uint32_t *,uint32_t)=nullptr;
+@@ -1610,7 +1611,7 @@
+  int error;
+ };
+ static SurfacePublishResult flushSurfaces(NSMutableSet *surfaces) {
+- if(!kSurfaceFlush || !surfaces.count || gSkipSurfaceFlush)return {};
++ if(!gSurfaceFlush || !surfaces.count)return {};
+  struct Range { uintptr_t address; size_t bytes; uint64_t format; };
+  std::vector<Range> ranges;
+  ranges.reserve(surfaces.count);

@@ -1,0 +1,170 @@
+--- a/translator/crates/metal2vulkan-runtime/src/command_buffer/mod.rs
++++ b/translator/crates/metal2vulkan-runtime/src/command_buffer/mod.rs
+@@ -1139,6 +1139,9 @@
+     /// Its first batch was submitted: from then on it holds what its commands took and the
+     /// live buffers' table its resident set was made of until it completes.
+     submitted: bool,
++    /// Its last batch returned from `vkQueueSubmit`: every batch of the command buffer reached
++    /// the kernel queue (`publish` with `batch.last`).
++    all_submitted: bool,
+     /// The batches before this one lie in event groups judged as they were submitted
+     /// (`State::first_submission`, `State::later_group`): a rebind encodes again only encoders
+     /// of the groups from here (`reencode.rs`).
+@@ -1367,6 +1370,7 @@
+             stepped_tables: Vec::new(),
+             listing: None,
+             submitted: false,
++            all_submitted: false,
+             judged_to: 0,
+             protection: protection::Protection::default(),
+             failing: Vec::new(),
+@@ -1545,6 +1549,7 @@
+             stepped_tables,
+             listing,
+             submitted,
++            all_submitted,
+             judged_to,
+             protection,
+             failing,
+@@ -1674,6 +1679,7 @@
+         self.stepped_tables = stepped_tables;
+         self.listing = listing;
+         self.submitted = submitted;
++        self.all_submitted = all_submitted;
+         self.judged_to = judged_to;
+         self.protection = protection;
+         self.failing = failing;
+@@ -5423,6 +5429,62 @@
+         Ok(())
+     }
+ 
++    /// Block until every batch of the command buffer (including any writeback) has been
++    /// submitted to the kernel queue (`publish` with `batch.last`), or it failed/refused/timed
++    /// out. Forces any held coalesced group containing this command buffer to submit without
++    /// waiting for GPU completion. Returns `0` on submission, `1` on timeout, `-1` on error.
++    pub fn wait_until_submitted_for(&self, timeout: Option<Duration>) -> i32 {
++        let deadline = timeout.and_then(|d| Instant::now().checked_add(d));
++        let submitted_now = {
++            let state = self.state();
++            if state.status == CommandBufferStatus::NotEnqueued && state.queued_commit.is_none() {
++                return -1;
++            }
++            all_submitted(&state)
++        };
++        let _blocked = match scheduled_wait(running(), self.0.target(), submitted_now) {
++            Answer::Refuse(_) => return -1,
++            Answer::Return | Answer::Wait => None,
++            Answer::Block(from) => match contexts::block(from, self.0.context()) {
++                Ok(blocked) => Some(blocked),
++                Err(_) => return -1,
++            },
++        };
++        self.settle_commit();
++        if self.state().status == CommandBufferStatus::NotEnqueued {
++            return -1;
++        }
++        self.0.waits_for_completion();
++        let mut state = self.state();
++        while !all_submitted(&state) {
++            if exit_guard::closed() {
++                return -1;
++            }
++            let slice = match deadline {
++                Some(deadline) => {
++                    let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
++                        return 1;
++                    };
++                    remaining.min(exit_guard::WAKE)
++                }
++                None => exit_guard::WAKE,
++            };
++            state.parked += 1;
++            state = self
++                .0
++                .changed
++                .wait_timeout(state, slice)
++                .unwrap_or_else(std::sync::PoisonError::into_inner)
++                .0;
++            state.parked -= 1;
++        }
++        if state.failure.is_some() || state.status == CommandBufferStatus::Error {
++            -1
++        } else {
++            0
++        }
++    }
++
+     /// `waitUntilCompleted`: block until the command buffer completed or failed and its
+     /// completed handlers ran. It returns on device loss (the status is then `Error`). Where a
+     /// batch of it is held for one kernel submission with later ones while its queue's earlier
+@@ -6802,6 +6864,8 @@
+                 Some(hang::Scheduling::Hang { taken: false, .. })
+             ) {
+                 state.hang_scheduling = None;
++            }
++            if state.parked > 0 {
+                 self.changed.notify_all();
+             }
+         }
+@@ -7796,6 +7860,15 @@
+         )
+ }
+ 
++fn all_submitted(state: &State) -> bool {
++    state.all_submitted
++        || state.failure.is_some()
++        || matches!(
++            state.status,
++            CommandBufferStatus::Completed | CommandBufferStatus::Error
++        )
++}
++
+ /// A command pool of `device` for queue family `family`: a spare of the device's (outside a
+ /// section of the exit guard), or a new one, whose command buffers are reset as they are begun
+ /// again (`spares.rs`).
+--- a/translator/crates/metal2vulkan-runtime/src/command_buffer/submit.rs
++++ b/translator/crates/metal2vulkan-runtime/src/command_buffer/submit.rs
+@@ -1905,6 +1905,14 @@
+             unsubmitted,
+             ..
+         } = submission;
++        if batch.last {
++            let parked = {
++                let mut state = lock(&self.state);
++                state.all_submitted = true;
++                state.parked > 0
++            };
++            self.wake_parked(parked);
++        }
+         if schedules && !scheduled {
+             // Before a completion turn can see it finish, so the queue's context runs its
+             // transition to `Scheduled` first.
+--- a/drivers/AdrenoMetal/bridge/NativeMetalObjects.h
++++ b/drivers/AdrenoMetal/bridge/NativeMetalObjects.h
+@@ -322,6 +322,8 @@
+ bool nmb_command_buffer_commit(NmbCommandBuffer *);
+ /* Wait for scheduling and scheduled handlers only; false on a refused wait. */
+ bool nmb_command_buffer_wait_scheduled(NmbCommandBuffer *);
++/* 0 submitted in time, 1 timed out (timeout_ms 0 waits without a bound), -1 error/refused. */
++int nmb_command_buffer_wait_submitted(NmbCommandBuffer *, uint64_t timeout_ms);
+ /* 0 completed in time, 1 timed out (timeout_ms 0 waits without a bound). */
+ int nmb_command_buffer_wait(NmbCommandBuffer *, uint64_t timeout_ms);
+ /* Metal's MTLCommandBufferStatus (0 not enqueued .. 4 completed, 5 error). */
+--- a/drivers/AdrenoMetal/bridge/NativeMetalObjects.rs
++++ b/drivers/AdrenoMetal/bridge/NativeMetalObjects.rs
+@@ -2836,6 +2836,15 @@
+ }
+ 
+ #[unsafe(no_mangle)]
++pub extern "C" fn nmb_command_buffer_wait_submitted(command_buffer: *mut NmbCommandBuffer, timeout_ms: u64) -> i32 {
++    guard(-1, || {
++        let command_buffer = &get(command_buffer)?.0;
++        let timeout = (timeout_ms != 0).then(|| Duration::from_millis(timeout_ms));
++        Ok(command_buffer.wait_until_submitted_for(timeout))
++    })
++}
++
++#[unsafe(no_mangle)]
+ pub extern "C" fn nmb_command_buffer_commit(command_buffer: *mut NmbCommandBuffer) -> bool {
+     let began = TIMING_LOG.get().map(|_| std::time::Instant::now());
+     let result = guard(false, || {

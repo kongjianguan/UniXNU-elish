@@ -1,0 +1,75 @@
+# NativeAdrenoMetal Ordered Patch Chain Verification
+# Base NativeMetalObjects.{h,rs}: UniXNU/drivers/AdrenoMetal/bridge (c9ebd2fb)
+# Base NativeBridgeMetalFrontend.mm: sprint-hil-26-gfx-wifi/metal/drivers/AdrenoMetal/NativeBridgeMetalFrontend.mm
+# Note: translator/crates/metal2vulkan-runtime/* in safari-bridge-wait-submitted.patch targets the external metal2vulkan crate compiled into libadreno_metal_bridge.a (4b3cc351...); bridge hunks are checked via --include=drivers/AdrenoMetal/*
+
+f499037ea7827897fc69b965863f93872378dc18fda6350cb20b5bbb071c09df  /home/misaka/workspace/unixnu-elish-build/build/sprint-hil-40-daily-nodog/tmp/verify-metal-patches/drivers/AdrenoMetal/bridge/NativeMetalObjects.h
+13614dd34543c720f77f399814bd465de79d62061e31573067c3b2323ce0f2e1  /home/misaka/workspace/unixnu-elish-build/build/sprint-hil-40-daily-nodog/tmp/verify-metal-patches/drivers/AdrenoMetal/bridge/NativeMetalObjects.rs
+5999a1528ac771bdf3e271c3dd1469e7306d65a9b773cd6e43f63436eec9ca8d  /home/misaka/workspace/unixnu-elish-build/build/sprint-hil-40-daily-nodog/tmp/verify-metal-patches/drivers/AdrenoMetal/NativeBridgeMetalFrontend.mm
+
+=== safari-submission.patch ===
+Checking patch drivers/AdrenoMetal/NativeBridgeMetalFrontend.mm...
+Checking patch drivers/AdrenoMetal/NativeBridgeMetalFrontend.mm...
+Applied patch drivers/AdrenoMetal/NativeBridgeMetalFrontend.mm cleanly.
+=== safari-webkit-completion.patch ===
+Checking patch drivers/AdrenoMetal/NativeBridgeMetalFrontend.mm...
+Checking patch drivers/AdrenoMetal/NativeBridgeMetalFrontend.mm...
+Applied patch drivers/AdrenoMetal/NativeBridgeMetalFrontend.mm cleanly.
+=== safari-surface-flush-fix.patch ===
+Checking patch drivers/AdrenoMetal/NativeBridgeMetalFrontend.mm...
+Checking patch drivers/AdrenoMetal/NativeBridgeMetalFrontend.mm...
+Applied patch drivers/AdrenoMetal/NativeBridgeMetalFrontend.mm cleanly.
+=== safari-tile-sync.patch ===
+Checking patch drivers/AdrenoMetal/NativeBridgeMetalFrontend.mm...
+Checking patch drivers/AdrenoMetal/NativeBridgeMetalFrontend.mm...
+Applied patch drivers/AdrenoMetal/NativeBridgeMetalFrontend.mm cleanly.
+=== safari-bridge-wait-submitted.patch ===
+Skipped patch 'translator/crates/metal2vulkan-runtime/src/command_buffer/mod.rs'.
+Skipped patch 'translator/crates/metal2vulkan-runtime/src/command_buffer/submit.rs'.
+Checking patch drivers/AdrenoMetal/bridge/NativeMetalObjects.h...
+Checking patch drivers/AdrenoMetal/bridge/NativeMetalObjects.rs...
+Hunk #1 succeeded at 2835 (offset -1 lines).
+Skipped patch 'translator/crates/metal2vulkan-runtime/src/command_buffer/mod.rs'.
+Skipped patch 'translator/crates/metal2vulkan-runtime/src/command_buffer/submit.rs'.
+Checking patch drivers/AdrenoMetal/bridge/NativeMetalObjects.h...
+Checking patch drivers/AdrenoMetal/bridge/NativeMetalObjects.rs...
+Hunk #1 succeeded at 2835 (offset -1 lines).
+Applied patch drivers/AdrenoMetal/bridge/NativeMetalObjects.h cleanly.
+Applied patch drivers/AdrenoMetal/bridge/NativeMetalObjects.rs cleanly.
+=== safari-host-page-shadow.patch ===
+Checking patch drivers/AdrenoMetal/NativeBridgeMetalFrontend.mm...
+Checking patch drivers/AdrenoMetal/NativeBridgeMetalFrontend.mm...
+Applied patch drivers/AdrenoMetal/NativeBridgeMetalFrontend.mm cleanly.
+=== safari-bridge-host-policy.patch ===
+Checking patch drivers/AdrenoMetal/bridge/NativeMetalObjects.h...
+Checking patch drivers/AdrenoMetal/bridge/NativeMetalObjects.rs...
+Checking patch drivers/AdrenoMetal/bridge/NativeMetalObjects.h...
+Checking patch drivers/AdrenoMetal/bridge/NativeMetalObjects.rs...
+Applied patch drivers/AdrenoMetal/bridge/NativeMetalObjects.h cleanly.
+Applied patch drivers/AdrenoMetal/bridge/NativeMetalObjects.rs cleanly.
+=== safari-render-server-checked.patch ===
+Checking patch drivers/AdrenoMetal/NativeBridgeMetalFrontend.mm...
+Checking patch drivers/AdrenoMetal/NativeBridgeMetalFrontend.mm...
+Applied patch drivers/AdrenoMetal/NativeBridgeMetalFrontend.mm cleanly.
+=== safari-single-sync.patch ===
+Checking patch drivers/AdrenoMetal/NativeBridgeMetalFrontend.mm...
+Checking patch drivers/AdrenoMetal/NativeBridgeMetalFrontend.mm...
+Applied patch drivers/AdrenoMetal/NativeBridgeMetalFrontend.mm cleanly.
+
+=== Post-patch SHA-256 ===
+93e6c6ff329edb2084cd1943955fdfbe9a3045d9b7b30933db5d7e448e927e83  /home/misaka/workspace/unixnu-elish-build/build/sprint-hil-40-daily-nodog/tmp/verify-metal-patches/drivers/AdrenoMetal/bridge/NativeMetalObjects.h
+77c74f12e828886db4a5bc23c2eb6c6164b004dd723cb774da6efd06e3c342a3  /home/misaka/workspace/unixnu-elish-build/build/sprint-hil-40-daily-nodog/tmp/verify-metal-patches/drivers/AdrenoMetal/bridge/NativeMetalObjects.rs
+a444fe76c57a1cbbdb97d94cf4494226a71a23e34157829563e36b505c0eb8b4  /home/misaka/workspace/unixnu-elish-build/build/sprint-hil-40-daily-nodog/tmp/verify-metal-patches/drivers/AdrenoMetal/NativeBridgeMetalFrontend.mm
+
+=== Symbol uniqueness checks ===
+nmb_command_buffer_wait_submitted in NativeMetalObjects.h: 1
+nmb_command_buffer_wait_submitted in NativeMetalObjects.rs: 1
+nmb_device_open_with_policy in NativeMetalObjects.h: 1
+nmb_device_open_with_policy in NativeMetalObjects.rs: 1
+
+=== Build-ID verification against signed/NativeAdrenoMetal.bundle ===
+e5da18552ff1e9ff00629bdf0d4a212aa61ddbc370aa5499049c226258b6141b
+Expected metal-source-id.txt: e5da18552ff1e9ff00629bdf0d4a212aa61ddbc370aa5499049c226258b6141b
+gpu-build.json EXACT MATCH with signed/NativeAdrenoMetal.bundle/gpu-build.json
+Signed NativeAdrenoMetal binary sha256: bc1e5db15fccf271257819033588b7f1500fcaa65ef57ecc41b07de2437e5d7f  /home/misaka/workspace/unixnu-elish-build/build/sprint-hil-40-daily-nodog/signed/NativeAdrenoMetal.bundle/NativeAdrenoMetal
+PASS: Metal patch chain clean (0 conflicts, 0 duplicate symbols)

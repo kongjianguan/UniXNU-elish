@@ -1,0 +1,74 @@
+--- a/NativeElishDebug.mm
++++ b/NativeElishDebug.mm
+@@ -51,8 +51,9 @@
+ constexpr char kFrameStart = '\x1e', kFrameEnd = '\x1f';
+ constexpr std::string_view kMagic = "EDBG ";
+ constexpr uint8_t kTcpMagic[4] = {'E', 'D', 'B', '2'};
+-constexpr size_t kMaxRequest = 4096, kResponseChunk = 8192, kMaxTcpRecord = 20480;
++constexpr size_t kMaxRequest = 4096, kResponseChunk = 12000, kMaxTcpRecord = 20480;
+ constexpr unsigned kMaxRead = 65536, kMaxPlist = 1024 * 1024;
++constexpr size_t kCompressChunk = 64 * 1024;
+ constexpr uint16_t kPort = 4822;
+ constexpr uint32_t kTouchWidth = 1600, kTouchHeight = 2560;
+ constexpr uint32_t kAllPids = 1;
+@@ -646,8 +647,29 @@
+     if (!req.out_width || !req.out_height || !req.out_bytes || req.out_bytes > raw.size())
+         return failure(EIO, "screenshot geometry");
+ 
+-    uLongf compLen = compressBound(req.out_bytes);
+-    std::string payload(16 + compLen, '\0');
++    std::string payload(16, '\0');
++    payload.reserve(16 + kCompressChunk);
++    std::vector<uint8_t> compressed(kCompressChunk);
++    z_stream stream = {};
++    if (deflateInit(&stream, Z_BEST_SPEED) != Z_OK)
++        return failure(EIO, "screenshot compress init");
++    stream.next_in = raw.data();
++    stream.avail_in = req.out_bytes;
++    int zrc = Z_OK;
++    while (zrc != Z_STREAM_END) {
++        stream.next_out = compressed.data();
++        stream.avail_out = static_cast<uInt>(compressed.size());
++        zrc = deflate(&stream, Z_FINISH);
++        if (zrc != Z_OK && zrc != Z_STREAM_END) {
++            deflateEnd(&stream);
++            return failure(EIO, "screenshot compress");
++        }
++        payload.append(reinterpret_cast<const char *>(compressed.data()),
++                       compressed.size() - stream.avail_out);
++    }
++    deflateEnd(&stream);
++    raw.clear();
++    raw.shrink_to_fit();
+     uint8_t *hdr = reinterpret_cast<uint8_t *>(payload.data());
+     memcpy(hdr, "ESCR", 4);
+     putBe16(hdr + 4, static_cast<uint16_t>(req.out_width));
+@@ -656,10 +678,6 @@
+     hdr[9] = static_cast<uint8_t>(scale);
+     putBe16(hdr + 10, 0);
+     putBe32(hdr + 12, req.out_bytes);
+-
+-    if (compress2(hdr + 16, &compLen, raw.data(), req.out_bytes, Z_BEST_SPEED) != Z_OK)
+-        return failure(EIO, "screenshot compress");
+-    payload.resize(16 + compLen);
+     return {0, std::move(payload)};
+ }
+ 
+@@ -765,7 +783,7 @@
+             } else if (count == 0 || (errno != EAGAIN && errno != EINTR)) {
+                 return false;
+             } else {
+-                usleep(10000);
++                usleep(500);
+             }
+         }
+         return sent == frame.size();
+@@ -1103,7 +1121,7 @@
+             const ssize_t count = read(fd.get(), data, sizeof(data));
+             if (count <= 0) {
+                 if (count < 0 && errno != EAGAIN && errno != EINTR) break;
+-                usleep(10000);
++                usleep(2000);
+                 continue;
+             }
+             const Connection connection{fd.get(), true, epoch, nullptr};

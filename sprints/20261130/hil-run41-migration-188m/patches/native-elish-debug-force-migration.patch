@@ -1,0 +1,22 @@
+--- a/daemon/NativeElishDebug.mm
++++ b/daemon/NativeElishDebug.mm
+@@ -1153,6 +1153,19 @@
+             (count == 6 && !number(utf8(args[5]), durMs)))
+             return failure(EINVAL, "swipe arguments");
+         return injectSwipe(x1, y1, x2, y2, durMs);
++    }
++    if (command == "force-migration" && count == 2 && arg1 == "upgrade") {
++        static dispatch_once_t dmOnce;
++        static void *dm = nullptr;
++        dispatch_once(&dmOnce, ^{
++            dm = dlopen("/System/Library/PrivateFrameworks/DataMigration.framework/DataMigration", RTLD_NOW | RTLD_LOCAL);
++        });
++        if (!dm) return failure(ENOSYS, "DataMigration");
++        using ForceFn = void (*)(uint32_t);
++        ForceFn fn = reinterpret_cast<ForceFn>(dlsym(dm, "DMForceMigrationOnNextRebootWithUserDataDisposition"));
++        if (!fn) return failure(ENOSYS, "DMForceMigrationOnNextRebootWithUserDataDisposition");
++        fn(2U);
++        return {0, "forced upgrade migration on next reboot"};
+     }
+     if (command == "key" && (count == 2 || count == 3)) {
+         uint32_t holdMs = 100;

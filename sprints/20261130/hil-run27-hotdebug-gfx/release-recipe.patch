@@ -1,0 +1,343 @@
+--- a/release-recipe.toml
++++ b/release-recipe.toml
+@@ -154,6 +154,7 @@
+     "run26-wifi-autojoin-ioctls.patch",
+     "run26-ramoops-async.patch",
+     "run26-wifi-autojoin-fileops-init.patch",
++    "run27-kernel-hotdebug-fast.patch",
+ ]
+ scripts = [
+     "build-kernel",
+@@ -255,6 +256,11 @@
+     "run26-pack-run26.py",
+     "run26-verify-release-invariants.py",
+     "run26-build-kernel-run26.py",
++    "run27-pack-run27.py",
++    "run27-run27-wsl.sh",
++    "run27-build-run27-kernel.py",
++    "run27-prepare-run27.sh",
++    "run27-capture-run27-patches.sh",
+ ]
+ required_strings = [
+     "[c3-gpu-publish] publish_calls=",
+@@ -283,6 +289,8 @@
+     "Metal addon readback failed",
+     "does not resolve to verified Data",
+     "cannot remove persistent FDR overlay",
++    "[usb-restore]",
++    "elish_dbg",
+ ]
+ symbols = [
+     "NativeAdrenoMemory::publishImported(",
+@@ -309,6 +317,7 @@
+     "_elish_ramoops_mapped",
+     "_elish_ramoops_append",
+ ]
++debug_variant = "-debug-hil.img"
+ 
+ [component.kernel.source_pins]
+ device = "c581af28b1be8bb5b2e68ddf3bfb6106c57c1058"
+@@ -363,6 +372,18 @@
+ run26_if_sha256 = "77482f4f2e2ecb4f41eaac8806a2f14f2f782ae19bbf214939dc795ff81ebb75"
+ run26_pe_kprintf_sha256 = "2b04a56ad348711e6ed4eafc72f78dbaca785772bd19f23ec0a3183cb06a1992"
+ run26_reused_round2_receipt_sha256 = "e7b37c5ae4dac3b40fb49d2c448a35e3b4a07b1cc707e1f185ce7b29480255f1"
++run27_build_receipt_sha256 = "647da84f40b9a23c9c60a24f4539cc766936092fe359e7d73b58d5142cedd3d0"
++run27_reviewed_fingerprints_sha256 = "5878e1fe1639289ef2838e969069ae43329b9d1bc83c5b5061ba9cb69e85eb7a"
++run26_kernel_sha256 = "3cdd2724a11c88787e7858f193f8b2b8abc7e7a5c4aaeb84ce325533d8b5bb09"
++run27_ElishUfs_cpp_sha256 = "8f0d50a40b37fcf32e32919ce29f6a66607a0a3af7b584a7c13a318966af3ca2"
++run27_NativeHidInput_cpp_sha256 = "cf35239c831508f03c5c3cda3ced727352e7755242d37eff1c44330a92efc0d1"
++run27_QcomDwc3_cpp_sha256 = "102897bc84645f8ad99aac77f27df07892e96afa2b6b0ab7dc1f7dcd4f61f201"
++run27_QcomDwc3_h_sha256 = "8eb8de4bad278f4170dc696787cb96ebaf12fbce0e41e599f42804167cb4c59c"
++run27_elish_debug_device_inc_sha256 = "715cc8259eaceee6daa40d570ac259a960b4876c6b668148af9459a00cbfcb6a"
++run27_kern_exec_c_sha256 = "f4175824908e28207f5e8c8d67d915ae9a8b89befdcb5c0df1cfb74b2372fad2"
++run27_mac_vfs_c_sha256 = "12352fc2e19118862fc8ada2e551ed5798072db177c59eb52fc8e2ad7c36c14c"
++run26_image_sha256 = "72a1768a3f10c85e38c6a9b2b5af3cc498a893da1f348572a70bc3e72e23914f"
++run26_recipe_sha256 = "1bcf1d8387794aaba2a9e9a1696bf8a099fc0e739bd116646f7e3969ae1a7768"
+ 
+ [component.NativeAdrenoMetal]
+ path = "addons/NativeAdrenoMetal.bundle/NativeAdrenoMetal"
+@@ -377,6 +398,7 @@
+     "widget-cache-retry",
+     "run26-metal-plugin-cache-turnip-diagnostics.patch",
+     "run26-metal-frontend-rendering.patch",
++    "run27-safari-submission.patch",
+ ]
+ scripts = [
+     "build-metal-plugin",
+@@ -392,6 +414,11 @@
+     "run26-build-metal-run26.sh",
+     "run26-build-metal-metadata.py",
+     "run26-sign-metal-run26.sh",
++    "run27-pack-run27.py",
++    "run27-run27-wsl.sh",
++    "run27-build-run27-graphics.sh",
++    "run27-graphics-metadata.py",
++    "run27-sign-run27.sh",
+ ]
+ required_strings = [
+     "org.unixnu.metal.t970",
+@@ -408,6 +435,7 @@
+     "NativeTurnipDebug",
+     "r26 cache=",
+     "BoPublish rejected",
++    "useResources:count:usage:stages:",
+ ]
+ forbidden_strings = [
+     "deviceLinearReadOnlyTextureAlignmentBytes",
+@@ -423,13 +451,17 @@
+ gop_wire_sha256 = "c2dc30e003045211fb6107ad783f750ce41ca1906738a1c899e7dc7b980829d0"
+ run7b_image_sha256 = "06acc51ba959c1051e670b973dcf8c4dca6b59f55c88618af38c0d5f0dba5667"
+ run7b_metal_source_id = "165cafe391ef582b67d29227da5c64b411f63cec010fbff0aedb13c5617cf870"
+-combined_metal_source_id = "f447d69dc9a3626f8f65a77a4831efa26000c4b592421647094558d519692766"
++combined_metal_source_id = "891b6c8cfaaeea86523f7bb0a3273386688bed9eb185a7da474a3b9f92ec3807"
+ rust_bridge_sha256 = "4b3cc35173963f67b3103c098cd3a22c32af0932243909cb44ce4e69f39bf5f8"
+ clang_sha256 = "24e5191c0314410398a5cfa26670fe4a7306b7e3f3a93aace0a17fd757339887"
+ run25a_image_sha256 = "eb2d4fe042129a2003c50b95be9e20b6974f2a00a30fc2f72e2d6d227469033b"
+ run8_combined_metal_source_id = "9c65b9e09682e8c05855cec729bdb24ff62af6f1372ce618361ffdd58450949d"
+ run26_metal_inputs_sha256 = "d0bbfdb98312a0cb711977c05b7c07228593689c069870c4ba2c64266664f940"
+ run26_metal_cdhash = "430b46ea233b9d93928c048a046b25867760784c"
++run26_combined_metal_source_id = "f447d69dc9a3626f8f65a77a4831efa26000c4b592421647094558d519692766"
++run27_cdhash = "4af305b30b17ec86b1d5c85ed2d01377b0a3792f"
++run26_image_sha256 = "72a1768a3f10c85e38c6a9b2b5af3cc498a893da1f348572a70bc3e72e23914f"
++run26_recipe_sha256 = "1bcf1d8387794aaba2a9e9a1696bf8a099fc0e739bd116646f7e3969ae1a7768"
+ 
+ [component.NativeAdrenoMetal.string_patches]
+ deviceLinearReadOnlyTextureAlignmentBytes = "0001-adreno-metal.patch"
+@@ -570,10 +602,31 @@
+ 
+ [component.adrenoprobed]
+ path = "bin/adrenoprobed"
+-patches = []
++patches = [
++    "run27-adrenoprobed-hotdebug.patch",
++]
+ scripts = [
+     "build-metal-plugin",
++    "run27-pack-run27.py",
++    "run27-run27-wsl.sh",
++    "run27-build-run27-graphics.sh",
++    "run27-sign-run27.sh",
+ ]
++debug_variant = "-debug-hil.img"
++required_strings = [
++    "/dev/elish_dbg",
++    "elish-debug=1",
++    "oslog-query",
++    "oslog-stream",
++    "pluginkit",
++    "OSLogEventStore",
++    "OSLogEventLiveStore",
++    "CFPropertyListCreateWithData",
++    "screenshot",
++    "screenshot-crop",
++    "tap",
++    "swipe",
++]
+ 
+ [component.adrenoprobed.source_pins]
+ adreno_metal = "c9ebd2fb17253996f0a8d835c9ab7c2f740778e1"
+@@ -581,6 +634,10 @@
+ sdk = "iPhoneOS17.5"
+ deployment = "arm64-apple-ios17.0"
+ gop_wire_sha256 = "c2dc30e003045211fb6107ad783f750ce41ca1906738a1c899e7dc7b980829d0"
++run26_cdhash = "11009900fee2780b253d1cfb520a4199d28bc61c"
++run27_cdhash = "33460cdfa6b43bce3d02d90ee807a8252b44251e"
++run26_image_sha256 = "72a1768a3f10c85e38c6a9b2b5af3cc498a893da1f348572a70bc3e72e23914f"
++run26_recipe_sha256 = "1bcf1d8387794aaba2a9e9a1696bf8a099fc0e739bd116646f7e3969ae1a7768"
+ 
+ [component.slpi-firmware]
+ path = "firmware/slpi/slpi.mbn"
+@@ -685,6 +742,8 @@
+     "run26-run26-wsl.sh",
+     "run26-pack-run26.py",
+     "run26-verify-release-invariants.py",
++    "run27-pack-run27.py",
++    "run27-run27-wsl.sh",
+ ]
+ 
+ [component."Payloads/kernel.macho.trustcache".source_pins]
+@@ -697,6 +756,8 @@
+ run8_owner_pack_script_sha256 = "8ea9524b0ade2931b263e2d5a4635d9c6c94cb438bcacbd885dd61122d4f658d"
+ android_mkbootimg_sha256 = "37d84b3d162e0bc62e36c1f4e1c63c85ea0caa9f29be023eb2f8efe006ad948c"
+ android_gki_helper_sha256 = "6ee0b2e3c3323ae8fccf326bf9a526451eac977005efabf7d129b3063bcfb945"
++run26_image_sha256 = "72a1768a3f10c85e38c6a9b2b5af3cc498a893da1f348572a70bc3e72e23914f"
++run26_recipe_sha256 = "1bcf1d8387794aaba2a9e9a1696bf8a099fc0e739bd116646f7e3969ae1a7768"
+ 
+ [component."daemons/org.unixnu.elish.rtc-sync.plist"]
+ patches = [
+@@ -743,11 +804,15 @@
+ patches = [
+     "run26-metal-plugin-cache-turnip-diagnostics.patch",
+     "run26-metal-frontend-rendering.patch",
++    "run27-safari-submission.patch",
++    "run27-adrenoprobed-hotdebug.patch",
+ ]
+ scripts = [
+     "run26-run26-wsl.sh",
+     "run26-pack-run26.py",
+     "run26-verify-release-invariants.py",
++    "run27-pack-run27.py",
++    "run27-run27-wsl.sh",
+ ]
+ 
+ [component."Payloads/kernel.macho.gpuaddon".source_pins]
+@@ -756,6 +821,8 @@
+ run8_owner_pack_script_sha256 = "8ea9524b0ade2931b263e2d5a4635d9c6c94cb438bcacbd885dd61122d4f658d"
+ android_mkbootimg_sha256 = "37d84b3d162e0bc62e36c1f4e1c63c85ea0caa9f29be023eb2f8efe006ad948c"
+ android_gki_helper_sha256 = "6ee0b2e3c3323ae8fccf326bf9a526451eac977005efabf7d129b3063bcfb945"
++run26_image_sha256 = "72a1768a3f10c85e38c6a9b2b5af3cc498a893da1f348572a70bc3e72e23914f"
++run26_recipe_sha256 = "1bcf1d8387794aaba2a9e9a1696bf8a099fc0e739bd116646f7e3969ae1a7768"
+ 
+ [boot_args.forbidden]
+ pipa-turnip-debug = "No verified consumer in the release binaries"
+@@ -779,7 +846,11 @@
+ 
+ [boot_args.variant."-nodog.img"]
+ elish-gui-probe-seconds = "elish-gui-probe-seconds=0"
++elish-debug = "elish-debug=0"
+ 
++[boot_args.variant."-debug-hil.img"]
++elish-debug = "elish-debug=1"
++
+ [boot_args.consumer.serial]
+ binary = "kernel"
+ evidence = "XNU arm_init.c"
+@@ -875,6 +946,7 @@
+ [boot_args.consumer.elish-touch-diag]
+ binary = "kernel"
+ evidence = "ElishUfs.cpp and CpuFreqProbe.cpp"
++optional = true
+ 
+ [boot_args.consumer.elish-usb-log]
+ binary = "kernel"
+@@ -996,7 +1068,7 @@
+ 
+ [boot_args.consumer.memory-outside-floor]
+ binary = "kernel"
+-evidence = "XNU arm_vm_init.c and machine_routines.c"
++evidence = "XNU arm_vm_init.c and machine_routines.c. XNU bootargs.c getval accepts 2836M"
+ 
+ [boot_args.consumer.boot-payload-release]
+ binary = "kernel"
+@@ -1044,6 +1116,19 @@
+ binary = "kernel"
+ evidence = "T970Audio.cpp (PE_parse_boot_argn t970-audio-mic)"
+ pattern = "t970-audio-mic=1"
++
++[boot_args.consumer.elish-debug]
++binary = "kernel"
++also = [
++    "adrenoprobed",
++]
++optional = true
++variant_only = "-debug-hil.img"
++pattern = "elish-debug=[01]"
++evidence = "elish_debug_device.inc and NativeElishDebug.mm check the opt-in boot argument (enabled only in -debug-hil.img)"
++
++[boot_args.consumer.elish-debug.markers]
++adrenoprobed = "elish-debug=1"
+ 
+ [text_fixups]
+ legacy_source = "da5f23d719796e3d569fa267ea48f7ac922b2ec4"
+@@ -1395,7 +1480,7 @@
+ [kernel_function.bo_publish_selector_19]
+ suite = 2
+ symbol = "__ZN19AGXDeviceUserClient8runTimedEjPKvmPvmPy"
+-sha256 = "1253be9a26605a25558aeeb918aba84f739f31bd19912cf3187a4724f7f78860"
++sha256 = "2e5dd593552d662bdadbd70e31fb573e2881d089d95b5eff5b7ecbb1e89df7d2"
+ purpose = "AGXDeviceUserClient dispatch selects BoPublish at index 19"
+ patterns = [
+     "#0x4250\\b",
+@@ -1434,7 +1519,7 @@
+ [kernel_function.ufs_persist_uses_guard]
+ suite = 2
+ symbol = "_native_ufs_store_open"
+-sha256 = "571e598ebfd97352367b77e7dccddb1381f07c0fde5c542a2cec744aee72a134"
++sha256 = "f2452d0930e8fbfade50260974b76554dd65f60e06d7f430be1ecc3b307624a6"
+ purpose = "UFS persistent store open calls the guarded tailWindow calculation"
+ patterns = [
+     "tailWindow",
+@@ -1443,7 +1528,7 @@
+ [kernel_function.wifi_op12_tkip_and_wpa1]
+ suite = 2
+ symbol = "__ZN12_GLOBAL__N_18if_ioctlEP7__ifnetmPv"
+-sha256 = "d10a8082affec1cad6d6912e736641207b8be99b2783626a768cbac8ea532f75"
++sha256 = "15fa473f0a3fa31bacc542fc0a0196f2cbd8d1f8c56a3dc2a9c63c903c4812b7"
+ purpose = "T970WifiNet operation 12 reports the 12-byte capability response with bits 1, 12, 13 and 15"
+ patterns = [
+     "#0xf64e\\b",
+@@ -1462,7 +1547,7 @@
+ [kernel_function.launchd_mount_order]
+ suite = 5
+ symbol = "_load_init_program"
+-sha256 = "03434a34a4d13eb2b36d9c2a020c704780555ded752941d4ebe235471f2a016f"
++sha256 = "3e4deb15565172a050a40a9b87afd8a820d54ab465b729c7ab165e63462d2792"
+ purpose = "Prepare owner Data and addon mounts before exec of /sbin/launchd"
+ patterns = [
+     "<_native_gpu_addon_prepare>",
+@@ -1473,7 +1558,7 @@
+ [kernel_function.mounts_prepared]
+ suite = 5
+ symbol = "_native_gpu_addon_prepare"
+-sha256 = "8b57f3b587d17c0944e6716c872dd7d7b9517e2b17116cded399c7ae83f3df61"
++sha256 = "8da7aef24419cf60ae94754e58faa681b12c19198146de9b5480e039111e65d1"
+ purpose = "Require stage 5 and status 0 for the LaunchDaemons read-only union before launchd"
+ patterns = [
+     "<_native_gpu_addon_mount>",
+@@ -1487,7 +1572,7 @@
+ [kernel_function.union_readonly]
+ suite = 5
+ symbol = "_native_gpu_addon_mount"
+-sha256 = "afb5d692e1d5389e5e6f003d7ac0c6592c1b4f06e5bc43dbc7aa79472db60593"
++sha256 = "6df4e3c6390f3fb5adacc9931e8220520f3c2b29dfe898224312a80bf799b430"
+ purpose = "Use MNT_RDONLY | MNT_UNION and probe lower and upper entries"
+ patterns = [
+     "mov\\s+w8, #0x21\\b",
+@@ -2487,3 +2572,47 @@
+ [input."run26-sign-metal-run26.sh"]
+ path = "inputs/run26/sign-metal-run26.sh"
+ sha256 = "9757932204508fd771ea819987602302f7098ef4014ec05209c6d5b9ae5110b8"
++
++[input."run27-pack-run27.py"]
++path = "inputs/run27/pack-run27.py"
++sha256 = "26d57d6d43b12ed7a31a8d8d3c3f7d3cb25dc81deebf95409a8dff313f9b7411"
++
++[input."run27-run27-wsl.sh"]
++path = "inputs/run27/run27-wsl.sh"
++sha256 = "0a06b7a44d589d87cecd612bf78d560ae5b994f668cf3a7db46a913e727863af"
++
++[input."run27-kernel-hotdebug-fast.patch"]
++path = "inputs/run27/kernel-hotdebug-fast.patch"
++sha256 = "6a042642ec02094850322f09cec10605e56e633895c603ab12e04a5445442fc4"
++
++[input."run27-build-run27-kernel.py"]
++path = "inputs/run27/build-run27-kernel.py"
++sha256 = "bbf40a7a30bf6e3d9a5221cda652cea27e61466817dd761a70160949037a2bfb"
++
++[input."run27-prepare-run27.sh"]
++path = "inputs/run27/prepare-run27.sh"
++sha256 = "068592cb7c7c5d40dfdfdf7682cbcb80d4faf59c1e9a38ec21fa28c5d52d2adf"
++
++[input."run27-capture-run27-patches.sh"]
++path = "inputs/run27/capture-run27-patches.sh"
++sha256 = "219b611e7fc57011e7b5914e78a13c317943908e6b7f853d3cbac760de608044"
++
++[input."run27-safari-submission.patch"]
++path = "inputs/run27/safari-submission.patch"
++sha256 = "c1b6ad6db7f98b57b156734bc956e4eb5428f7ecacf57d1d4099b04b0f7edd1f"
++
++[input."run27-build-run27-graphics.sh"]
++path = "inputs/run27/build-run27-graphics.sh"
++sha256 = "e0906947f3ec596cfc275fcad47322754b028cf119909fcefde3f6538c215788"
++
++[input."run27-graphics-metadata.py"]
++path = "inputs/run27/graphics-metadata.py"
++sha256 = "f810583992cae6c2c944886e1453fc8474d828995152167723a5dc44ba330c91"
++
++[input."run27-sign-run27.sh"]
++path = "inputs/run27/sign-run27.sh"
++sha256 = "fe03496d0995668511285baf1a56b8bbcfddc37865a3be1d2b33b73c319d5958"
++
++[input."run27-adrenoprobed-hotdebug.patch"]
++path = "inputs/run27/adrenoprobed-hotdebug.patch"
++sha256 = "67e2b5425b33855867ed3e01be6c8f95e5de8091cedc332a15512939201c1a7d"

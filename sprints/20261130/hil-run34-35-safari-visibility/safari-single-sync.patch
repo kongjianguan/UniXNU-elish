@@ -1,0 +1,279 @@
+--- a/drivers/AdrenoMetal/NativeBridgeMetalFrontend.mm
++++ b/drivers/AdrenoMetal/NativeBridgeMetalFrontend.mm
+@@ -193,8 +193,6 @@
+ static Timed gTimeWaitScheduled,gTimeWaitCompleted;
+ static Timed gTimeResourceWait;
+ static std::atomic<uint64_t> gResourceChecks,gResourceSkipped;
+-static Timed gTimeSurfaceFlush;
+-static std::atomic<uint64_t> gSurfaceFlushBytes,gSurfaceFlushDuplicates;
+ struct EncodedWork {uint32_t passes,draws,dispatches,blits;uint64_t pixels;};
+ struct CommitRecord {uint64_t committedUs=0,callbackUs=0,ageUs=0;int64_t scheduledUs=-1;uint32_t index=0;EncodedWork work={};};
+ static CommitRecord gCommitRing[32];
+@@ -566,7 +564,7 @@
+ }
+ // A note from the plugin (NativeAdrenoMetalPlugin.mm), for the telemetry's problem lines.
+ extern "C" void native_bridge_metal_note(const char *what) {noteProblem([NSString stringWithUTF8String:what]?:@"?");}
+-enum class ElishMetalFailure:uint32_t { Encoder=1, Pipeline=2, Publish=4 };
++enum class ElishMetalFailure:uint32_t { Encoder=1, Pipeline=2 };
+ static void elishMetalFailure(ElishMetalFailure kind,const char *stage,uint64_t format,int code) {
+  const char *process=native_bridge_elish_diagnostic_process();
+  if(!process || tQuietProblems)return;
+@@ -1126,7 +1124,6 @@
+ @property(nonatomic,strong) id<MTLTexture> parent;
+ @property(nonatomic,strong) id<MTLHeap> parentHeap;
+ @property(nonatomic) NSUInteger heapOffset;
+-- (NBBuffer *)surfaceImport;
+ @end
+ static const bool gCountsSurfaceUse=nativeIsRenderServer();
+ // A no-copy import keeps its pages until the runtime frees it, which can be after the buffer object goes (a command buffer still using
+@@ -1449,7 +1446,6 @@
+ - (IOSurfaceRef)iosurface {return _surface;}
+ - (NSUInteger)iosurfacePlane {return _surfacePlane;}
+ - (id<MTLBuffer>)buffer {return _surface?nil:(id<MTLBuffer>)_buffer;}
+-- (NBBuffer *)surfaceImport {return _surface?_buffer:nil;}
+ - (NSUInteger)bufferOffset {return _offset;}
+ - (NSUInteger)bufferBytesPerRow {return _rowBytes;}
+ - (id<MTLTexture>)parentTexture {return _parent;}
+@@ -1576,70 +1572,6 @@
+  [self getBytes:bytes bytesPerRow:row bytesPerImage:image fromRegion:r mipmapLevel:level slice:0];
+ }
+ @end
+-// A command can use many independent imports/views of one IOSurface. Their
+-// owners keep the mapping live through this phase. Maintain each exact CPU
+-// range once; no address identity or decision is carried into another phase
+-// or command, and distinct/partially overlapping ranges retain their calls.
+-// iPadOS 27's sys_dcache_flush is a barrier alone (dsb ish; ret): the call did no maintenance, while finding each surface's base address
+-// (IOSurfaceGetBaseAddress maps it into the task the first time) and sorting the ranges cost CPU on every commit and completion. The
+-// kernel keeps imports right without it: read-only ones are mapped coherent, GPU-written ones are cleaned and invalidated when mapped and
+-// unmapped, and write-combined surfaces hold no line at all.
+-// Kernel NativeAdrenoVm::publishMapped()/acquireImported() maintain cacheable imported
+-// IOSurfaces atomically on execbuf submit/complete, and write-combined surfaces hold no CPU
+-// cache lines. Calling BoPublish (dc cvac via phystokv without invalidate or owner_uncached_
+-// guard) in submit() before GPU writes settle evicts stale 64-byte cache lines over GPU output
+-// (Safari text horizontal strips). Keep pre-submit BoPublish disabled by default; allow
+-// opt-in diagnostic re-enable via /private/var/ngpu/debug/surface-flush when no-surface-flush
+-// is absent.
+-static const bool gSurfaceFlush=access("/private/var/ngpu/debug/surface-flush",F_OK)==0 &&
+-    access("/private/var/ngpu/debug/no-surface-flush",F_OK)!=0;
+-#define NATIVE_ADRENO_NOTE_BO_PUBLISH 0x4250u
+-
+-static bool (*gTuDarwinNote)(uint32_t,const uint32_t *,uint32_t)=nullptr;
+-static int publishSurfaceRange(uintptr_t base,size_t allocation) {
+- if(!gTuDarwinNote)return ENOSYS;
+- uint32_t words[4]={};
+- const uint64_t address=base,bytes=allocation;
+- memcpy(&words[0],&address,sizeof(address));
+- memcpy(&words[2],&bytes,sizeof(bytes));
+- // The Turnip note ABI reports success as a bool.
+- return gTuDarwinNote(NATIVE_ADRENO_NOTE_BO_PUBLISH,words,4)?0:EIO;
+-}
+-struct SurfacePublishResult {
+- uint64_t bytes;
+- uint64_t format;
+- int error;
+-};
+-static SurfacePublishResult flushSurfaces(NSMutableSet *surfaces) {
+- if(!gSurfaceFlush || !surfaces.count)return {};
+- struct Range { uintptr_t address; size_t bytes; uint64_t format; };
+- std::vector<Range> ranges;
+- ranges.reserve(surfaces.count);
+- for(NBTexture *texture in surfaces) {
+-  NBBuffer *import=[texture surfaceImport];
+-  // The import's own base and length: the texture uses these pages, and a later IOSurface mapping change must not move the
+-  // published range away from the mapping the kernel holds for this task.
+-  void *base=import.wrapped;
+-  const size_t allocation=(size_t)import.length;
+-  if(!base || !allocation)return {0,texture.pixelFormat,EINVAL};
+-  ranges.push_back({reinterpret_cast<uintptr_t>(base),allocation,texture.pixelFormat});
+- }
+- std::sort(ranges.begin(),ranges.end(),[](const Range &a,const Range &b){
+-  return std::tie(a.address,a.bytes,a.format)<std::tie(b.address,b.bytes,b.format);
+- });
+- const auto last=std::unique(ranges.begin(),ranges.end(),[](const Range &a,const Range &b){
+-  return a.address==b.address && a.bytes==b.bytes;
+- });
+- gSurfaceFlushDuplicates+=(uint64_t)(ranges.end()-last);
+- uint64_t flushed=0;
+- for(auto it=ranges.begin();it!=last;++it) {
+-  const uint64_t began=nowUs();
+-  const int rc=publishSurfaceRange(it->address,it->bytes);
+-  if(rc)return {flushed,it->format,rc};
+-  gSurfaceFlushBytes+=it->bytes;gTimeSurfaceFlush.add(began);flushed+=it->bytes;
+- }
+- return {flushed,0,0};
+-}
+ static NBTexture *textureOnBuffer(NBBuffer *buffer,MTLTextureDescriptor *d,NSUInteger offset,NSUInteger row,bool surface) {
+  NmbTextureDescriptor descriptor;if(!buffer || !textureDescriptor(d,&descriptor))return nil;
+  NmbTexture *handle=nmb_texture_new_on_buffer(buffer.handle,&descriptor,offset,row,surface);
+@@ -2263,14 +2195,13 @@
+ @property(nonatomic) uint32_t commitIndex;
+ @property(nonatomic,strong) NSMutableArray *scheduledHandlers,*completedHandlers;
+ @property(nonatomic,strong) NSMutableSet *surfaces;
+-@property(nonatomic,strong) NSMutableSet *readSurfaces;
+ // Runtime handles retain GPU storage, but only the Objective-C owner retains
+ // a no-copy deallocator, its memory owner and texture/heap ancestry.
+ @property(nonatomic,strong) NSMutableSet *resourceOwners;
+ // Adds a resource a command names to resourceOwners, and holds it against a discard until the command buffer completed or went
+ // (purgeHold:). Called on the thread that makes the call, before the command reaches the runtime.
+ - (void)own:(id)resource;
+-- (void)trackIndirectResource:(id<MTLResource>)resource usage:(MTLResourceUsage)usage;
++- (void)trackIndirectResource:(id<MTLResource>)resource;
+ // The sampled sources watched for a rewrite while the GPU could read them (gWatchSources), kept alive until completion.
+ @property(nonatomic,strong) NSMutableSet *sampled;
+ - (void)watchTexture:(NBTexture *)texture;
+@@ -2740,7 +2671,6 @@
+  if(texture){[_commandBuffer own:texture];}
+  [self dumpBind:texture index:index stage:stage+4];
+  if(texture && [(NBTexture *)texture surface])[_commandBuffer.surfaces addObject:texture];
+- if(texture && [(NBTexture *)texture surface])[_commandBuffer.readSurfaces addObject:texture];
+  if(texture && gWatchSources)[_commandBuffer watchTexture:(NBTexture *)texture];
+  ENCODE([self check:nmb_encoder_set_texture(self->_handle,stage,texture?[(NBTexture *)texture handle]:nullptr,(uint32_t)index) what:"setTexture"]);
+ }
+@@ -2823,7 +2753,7 @@
+  ENCODE([self check:nmb_compute_dispatch_indirect(self.handle,[(NBBuffer *)buffer handle],offset,g.data()) what:"indirect dispatch"]);
+ }
+ - (void)useResource:(id<MTLResource>)r usage:(MTLResourceUsage)u {
+- [self.commandBuffer trackIndirectResource:r usage:u];
++ (void)u;[self.commandBuffer trackIndirectResource:r];
+ }
+ - (void)useResources:(const id<MTLResource> __unsafe_unretained [])resources
+               count:(NSUInteger)count usage:(MTLResourceUsage)usage {
+@@ -3104,7 +3034,7 @@
+  [self patches:n start:0 count:0 patchIndex:pi offset:po points:ci offset:co instances:0 base:0 indirect:ib offset:io];
+ }
+ - (void)useResource:(id<MTLResource>)r usage:(MTLResourceUsage)u {
+- [self.commandBuffer trackIndirectResource:r usage:u];
++ (void)u;[self.commandBuffer trackIndirectResource:r];
+ }
+ - (void)useResource:(id<MTLResource>)r usage:(MTLResourceUsage)u stages:(MTLRenderStages)s {
+  (void)s;
+@@ -3144,14 +3074,6 @@
+  }
+  return true;
+ }
+-- (bool)readTextures:(__unsafe_unretained id *)objects count:(size_t)count {
+- if(![self textures:objects count:count])return false;
+- for(size_t i=0;i<count;i++) {
+-  id o=objects[i];
+-  if([(NBTexture *)o surface])[self.commandBuffer.readSurfaces addObject:o];
+- }
+- return true;
+-}
+ - (void)copyFromBuffer:(id<MTLBuffer>)s sourceOffset:(NSUInteger)so toBuffer:(id<MTLBuffer>)d destinationOffset:(NSUInteger)dO size:(NSUInteger)n {
+  if(![self buffers:NB_OBJECTS(s,d) count:2])return;
+  ENCODE([self check:nmb_blit_copy_buffer(self.handle,[(NBBuffer *)s handle],so,[(NBBuffer *)d handle],dO,n) what:"copyFromBuffer:toBuffer:"]);
+@@ -3162,7 +3084,7 @@
+ }
+ - (void)copyFromTexture:(id<MTLTexture>)s sourceSlice:(NSUInteger)ss sourceLevel:(NSUInteger)sl sourceOrigin:(MTLOrigin)so sourceSize:(MTLSize)z
+               toTexture:(id<MTLTexture>)d destinationSlice:(NSUInteger)ds destinationLevel:(NSUInteger)dl destinationOrigin:(MTLOrigin)dO {
+- if(![self readTextures:NB_OBJECTS(s) count:1] || ![self textures:NB_OBJECTS(d) count:1])return;
++ if(![self textures:NB_OBJECTS(s,d) count:2])return;
+  const std::array<uint64_t,3> a={so.x,so.y,so.z},size={z.width,z.height,z.depth},b={dO.x,dO.y,dO.z};
+  ENCODE([self check:nmb_blit_copy_texture(self.handle,[(NBTexture *)s handle],ss,sl,a.data(),size.data(),[(NBTexture *)d handle],ds,dl,b.data())
+                 what:"copyFromTexture:toTexture:"]);
+@@ -3215,13 +3137,13 @@
+ }
+ - (void)copyFromTexture:(id<MTLTexture>)s sourceSlice:(NSUInteger)slice sourceLevel:(NSUInteger)level sourceOrigin:(MTLOrigin)so sourceSize:(MTLSize)z
+                toBuffer:(id<MTLBuffer>)d destinationOffset:(NSUInteger)o destinationBytesPerRow:(NSUInteger)row destinationBytesPerImage:(NSUInteger)image {
+- if(![self readTextures:NB_OBJECTS(s) count:1] || ![self buffers:NB_OBJECTS(d) count:1])return;
++ if(![self textures:NB_OBJECTS(s) count:1] || ![self buffers:NB_OBJECTS(d) count:1])return;
+  const std::array<uint64_t,3> a={so.x,so.y,so.z},size={z.width,z.height,z.depth};
+  ENCODE([self check:nmb_blit_texture_to_buffer(self.handle,[(NBTexture *)s handle],slice,level,a.data(),size.data(),[(NBBuffer *)d handle],o,row,image)
+                 what:"copyFromTexture:toBuffer:"]);
+ }
+ - (void)generateMipmapsForTexture:(id<MTLTexture>)t {
+- if(![self readTextures:NB_OBJECTS(t) count:1])return;
++ if(![self textures:NB_OBJECTS(t) count:1])return;
+  // A refusal names the texture's pixel format, type and levels: what decides whether the runtime can filter it.
+  const std::string what=[NSString stringWithFormat:@"generateMipmapsForTexture: (pixel format %lu, type %lu, %lu levels)",
+                          (unsigned long)t.pixelFormat,(unsigned long)t.textureType,(unsigned long)t.mipmapLevelCount].UTF8String;
+@@ -3482,7 +3404,7 @@
+ // iPadOS 27: QuartzCore names the tasks a command buffer works for (GPU time attribution), on every buffer; there is no such accounting here.
+ - (void)setResponsibleTaskIDs:(const void *)ids count:(NSUInteger)count {(void)ids;(void)count;}
+ - (instancetype)init {
+- if((self=[super init])){_schedulingDelivered.store(false,std::memory_order_relaxed);_scheduledHandlers=[NSMutableArray array];_completedHandlers=[NSMutableArray array];_surfaces=[NSMutableSet set];_readSurfaces=[NSMutableSet set];_resourceOwners=[NSMutableSet set];_handlers=dispatch_group_create();_schedulingHandlers=dispatch_group_create();}
++ if((self=[super init])){_schedulingDelivered.store(false,std::memory_order_relaxed);_scheduledHandlers=[NSMutableArray array];_completedHandlers=[NSMutableArray array];_surfaces=[NSMutableSet set];_resourceOwners=[NSMutableSet set];_handlers=dispatch_group_create();_schedulingHandlers=dispatch_group_create();}
+  if(self){traceNumber=++gFrameNumber;createdUs=nowUs();createCpu=threadCpuUs();createTid=threadIdLow();earlyEligible=onRenderServerThread();if(earlyEligible){pthread_t none=nullptr;gEncodeReference.compare_exchange_strong(none,pthread_self());traceThread(1);}frontStage(traceNumber,0,1);}
+  return self;
+ }
+@@ -3505,7 +3427,7 @@
+   }
+  }
+ }
+-- (void)trackIndirectResource:(id<MTLResource>)resource usage:(MTLResourceUsage)usage {
++- (void)trackIndirectResource:(id<MTLResource>)resource {
+  if(self.committed)return;
+  if([(id)resource isKindOfClass:[NBBuffer class]]) {
+   [self own:resource];
+@@ -3514,10 +3436,7 @@
+  if(![(id)resource isKindOfClass:[NBTexture class]])return;
+  NBTexture *texture=(NBTexture *)resource;
+  [self own:texture];
+- if(texture.surface) {
+-  [_surfaces addObject:texture];
+-  if((usage&(MTLResourceUsageRead|MTLResourceUsageSample))!=0)[_readSurfaces addObject:texture];
+- }
++ if(texture.surface)[_surfaces addObject:texture];
+ }
+ // The resources go: the command buffer completed, was refused, or was released without a commit.
+ - (void)disown {
+@@ -3678,7 +3597,7 @@
+   if(!a.texture)return true;
+   if(![(id)a.texture isKindOfClass:[NBTexture class]])return false;
+   NBTexture *texture=(NBTexture *)a.texture;
+-  if(texture.surface){[_surfaces addObject:texture];if(a.loadAction==MTLLoadActionLoad)[_readSurfaces addObject:texture];}
++  if(texture.surface)[_surfaces addObject:texture];
+   [self own:texture];
+   const size_t copiesBefore=resolveCopies.size();
+   out.texture=texture.handle;out.level=a.level;out.slice=a.slice;out.depth_plane=a.depthPlane;out.load=a.loadAction;out.store=a.storeAction;
+@@ -3849,7 +3768,7 @@
+  // Actual GPU completion (or a local refusal that never submitted) is the
+  // release point. A retained completed command must not pin every old frame.
+  frontStage(traceNumber,self.commitIndex,10);
+- [_surfaces removeAllObjects];[_readSurfaces removeAllObjects];
++ [_surfaces removeAllObjects];
+  // A local refusal never reaches the runtime's completion: its runtime command buffer, which holds every resource its encoders
+  // recorded, goes now, as Metal releases a failed command buffer's resources once it completes with its error, however long the
+  // caller keeps the command buffer object. Every later answer of it is the frontend's (failedLocally).
+@@ -3933,16 +3852,6 @@
+    return;
+   }
+   ++gWallpaperAllowed;
+- }
+- if(!self.encodeFailure) {
+-  frontStage(traceNumber,self.commitIndex,4);
+-  const SurfacePublishResult published=flushSurfaces(_readSurfaces);
+-  frontStage(traceNumber,self.commitIndex,5,published.bytes,(uint32_t)_surfaces.count);
+-  if(published.error) {
+-   elishMetalFailure(ElishMetalFailure::Publish,"BoPublish",published.format,published.error);
+-   [self refuse:[NSString stringWithFormat:@"BoPublish rejected f=%llu rc=%d",
+-                (unsigned long long)published.format,published.error]];
+-  }
+  }
+  if(!self.encodeFailure) {
+   if(gLogTextures)dumpSurfacesOnce(_surfaces,_resourceOwners);
+@@ -5605,12 +5514,10 @@
+  if(!gDevice){NBLOG(@"native-metal: device refused: %s",nmb_last_error());return nil;}
+  gLoaderPath=loader;
+  // Keep a handle to the exact image loaded for this device for the device's lifetime.
+- if(void *turnip=dlopen(loader,RTLD_NOW|RTLD_NOLOAD|RTLD_FIRST)) {
+-  gTuDarwinNote=(bool (*)(uint32_t,const uint32_t *,uint32_t))dlsym(turnip,"tu_darwin_note");
+-  if(diagOn() && gpuTraceOn())
++ if(diagOn() && gpuTraceOn()) {
++  if(void *turnip=dlopen(loader,RTLD_NOW|RTLD_NOLOAD|RTLD_FIRST))
+    gFrameTransport=(bool (*)(uint32_t,const void *,uint32_t))dlsym(turnip,"tu_darwin_frame_diagnostic");
+  }
+- if(!gTuDarwinNote)NBLOG(@"native-metal: tu_darwin_note unavailable for BoPublish");
+  if(diagOn()) {
+   nmb_gpu_diagnostic_hook(frameRuntime);
+  }
+@@ -6099,9 +6006,6 @@
+  row("J completed wait n=%llu total=%llums max=%llums t=%llu",(ull)gTimeWaitCompleted.count.load(),ms(gTimeWaitCompleted.total.load()),ms(gTimeWaitCompleted.slowest.load()),(ull)gWaitTimeouts.load());
+  row("J resource wait n=%llu total=%llums max=%llums",(ull)gTimeResourceWait.count.load(),ms(gTimeResourceWait.total.load()),ms(gTimeResourceWait.slowest.load()));
+  row("J resource checks=%llu skipped=%llu",(ull)gResourceChecks.load(),(ull)gResourceSkipped.load());
+- row("J surface cache n=%llu bytes=%llu dup=%llu us=%llu max=%llu",(ull)gTimeSurfaceFlush.count.load(),
+-  (ull)gSurfaceFlushBytes.load(),(ull)gSurfaceFlushDuplicates.load(),
+-  (ull)gTimeSurfaceFlush.total.load(),(ull)gTimeSurfaceFlush.slowest.load());
+  row("N no-copy %llu dealloc %llu/%llu surface %llu/%llu",(ull)gNoCopyAll.load(),(ull)gNoCopyReleased.load(),
+   (ull)gNoCopyMade.load(),
+   (ull)gSurfaceImportsReleased.load(),(ull)gSurfaceImportsMade.load());
