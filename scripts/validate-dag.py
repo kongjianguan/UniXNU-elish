@@ -8,7 +8,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parent.parent
 STATUSES = {"done", "offline_certified", "ready", "pending", "blocked"}
-GATE_TIERS = {"fast_iteration", "strict_dual_gate"}
+GATE_TIERS = {"tier_0", "tier_1", "tier_2"}
 MODEL_TIERS = {
     "auto/deepseek-v4.1-flash", "auto/gpt-6-luna", "auto/gpt-6.2-sol",
     "gemini-4-hydrogen", "gemini-4-neon",
@@ -99,7 +99,8 @@ def render(plan, nodes):
         "## 关键路径", "",
         " → ".join(f"`{name}`" for name in plan["critical_path"]), "",
         "调度时等待先决节点达到所列验收交付，并按资源锁互斥运行。设备启动和刷写授权遵循 "
-        "[工作区规则](AGENTS.md)。`offline_certified` 表示该节点的离线交付已通过。"
+        "[工作区规则](AGENTS.md)。发布前按 `tier_0`/`tier_1`/`tier_2` 运行 `scripts/elish-pregate.py`；"
+        "通过后再按需唤醒持久化审查代理 `bot:elish-reviewer`。`offline_certified` 表示该节点的离线交付已通过。"
         "`ready` 表示依赖已满足。`blocked` 表示有已知阻断。", "",
         "## 节点", "",
     ]
