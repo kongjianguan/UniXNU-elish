@@ -12,7 +12,7 @@ usage() {
     printf '%s\n' 'Usage:' \
         '  elish-ssh.sh check' \
         '  elish-ssh.sh win-ps [command]' \
-        '  elish-ssh.sh win-hil --run <run_id> --img <path> [--dry-run]' \
+        '  elish-ssh.sh win-hil --run <run_id> --img <path> [--max-seconds 60..900] [--dry-run]' \
         '  elish-ssh.sh wsl-run [bash-command]' \
         '  elish-ssh.sh wsl-push <local> <wsl-dir>' \
         '  elish-ssh.sh wsl-pull <wsl-path> <dir>' >&2
@@ -37,16 +37,19 @@ run_win_ps() {
 }
 
 run_win_hil() {
-    local run="" image="" dry_run=0 sha ps_code
+    local run="" image="" max_seconds="" dry_run=0 sha ps_code
     while [ "$#" -gt 0 ]; do
         case "$1" in
             --run ) [ "$#" -ge 2 ] && [ -z "$run" ] || usage; run="$2"; shift ;;
             --img ) [ "$#" -ge 2 ] && [ -z "$image" ] || usage; image="$2"; shift ;;
+            --max-seconds ) [ "$#" -ge 2 ] && [ -z "$max_seconds" ] && [ -n "$2" ] || usage; max_seconds="$2"; shift ;;
             --dry-run ) dry_run=1 ;;
             * ) usage ;;
         esac
         shift
     done
+    max_seconds="${max_seconds:-300}"
+    [[ "$max_seconds" =~ ^[1-9][0-9]{1,2}$ ]] && (( max_seconds >= 60 && max_seconds <= 900 )) || usage
     [[ "$run" =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$ ]] || usage
     case "$(printf '%s' "$run" | tr '[:lower:]' '[:upper:]')" in
         CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9]) usage ;;
@@ -64,14 +67,23 @@ run_win_hil() {
         printf 'DRY RUN SHA-256 %s\n' "$sha"
         printf '%s\n' "$SCRIPT_DIR/elish-status.sh --gate --require-clean-hil"
         printf 'Stage C:\\hil-staging\\%s\\candidate.img and verify SHA-256\n' "$run"
-        printf "& 'D:\\\\devv\\\\UniXNU-elish\\\\hil-watchdog\\\\run_win_hil.ps1' -Serial 551038f4 -ImagePath C:\\\\hil-staging\\\\%s\\\\candidate.img -OutDir C:\\\\hil-runs\\\\%s -MaxSeconds 300 -LockPath C:\\\\hil-runs\\\\hil.lock\n" "$run" "$run"
+        printf "& 'D:\\\\devv\\\\UniXNU-elish\\\\hil-watchdog\\\\run_win_hil.ps1' -Serial 551038f4 -ImagePath C:\\\\hil-staging\\\\%s\\\\candidate.img -OutDir C:\\\\hil-runs\\\\%s -MaxSeconds %s -LockPath C:\\\\hil-runs\\\\hil.lock\n" "$run" "$run" "$max_seconds"
         printf 'When fastboot_back=True remove C:\\hil-staging\\%s\\*.img\n' "$run"
         return 0
     fi
     "$SCRIPT_DIR/elish-status.sh" --gate --require-clean-hil
-    ps_code=$(printf "\$run = '%s'\n\$expectedSha = '%s'\n" "$run" "$sha"
+    ps_code=$(printf "\$run = '%s'\n\$expectedSha = '%s'\n\$maxSeconds = %s\n" "$run" "$sha" "$max_seconds"
         cat "$SCRIPT_DIR/elish_win_hil.ps1")
     run_win_ps "$ps_code" <"$image"
+}
+
+transfer_command() {
+    python3 -c 'import shlex, sys; print(shlex.join(["exec", "sh", "-c", sys.argv[1], "elish-transfer", *sys.argv[2:]]))' "$@"
+}
+
+wsl_transport() {
+    [[ "$WSL_USER" =~ ^[a-zA-Z_][a-zA-Z0-9_-]*$ ]] || usage
+    ssh -T "${SSH_OPTS[@]}" "$WIN_HOST" "wsl -u $WSL_USER -- bash -s" 2>/dev/null
 }
 
 run_wsl() {
@@ -100,7 +112,10 @@ case "$cmd" in
         else
             ps_code="$(cat)"
         fi
-        printf '%s' "$ps_code" | python3 "$SCRIPT_DIR/elish_win_ps_guard.py"
+        ps_mode=$(printf '%s' "$ps_code" | python3 "$SCRIPT_DIR/elish_win_ps_guard.py")
+        if [ "$ps_mode" = "hil-runner" ]; then
+            "$SCRIPT_DIR/elish-status.sh" --gate --require-clean-hil
+        fi
         run_win_ps "$ps_code" </dev/null
         ;;
     win-hil)
@@ -114,18 +129,19 @@ case "$cmd" in
         local_path="$1"
         remote_dir="$2"
         [ -e "$local_path" ] || { echo "FAIL: missing local path: $local_path" >&2; exit 1; }
-        local_parent=$(dirname "$local_path")
-        local_base=$(basename "$local_path")
+        local_parent=$(dirname -- "$local_path")
+        local_base=$(basename -- "$local_path")
         local_sha=""
         if [ -f "$local_path" ]; then
-            local_sha=$(shasum -a 256 "$local_path" | awk '{print $1}')
+            local_sha=$(shasum -a 256 <"$local_path" | awk '{print $1}')
         fi
-        remote_dir_q=$(printf '%q' "$remote_dir")
-        local_base_q=$(printf '%q' "$local_base")
-        COPYFILE_DISABLE=1 tar -C "$local_parent" -czf - "$local_base" | base64 | tr -d '\r\n' | \
-            ssh "${SSH_OPTS[@]}" "$WIN_HOST" "wsl -u $WSL_USER -- bash -lc 'mkdir -p $remote_dir_q && base64 -d | tar -C $remote_dir_q -xzf -'" 2>/dev/null
+        push_line=$(transfer_command 'set -eu; dest=$(realpath -m -- "$1"); case "$dest/" in /mnt/d/*|/home/misaka/workspace/unixnu-elish-build/wt-b2-persist/*|/home/misaka/workspace/unixnu-elish-build/UniXNU/*) exit 1;; esac; mkdir -p -- "$dest"; tar -C "$dest" -xzf -; if [ -n "$3" ]; then sha256sum <"$dest/$2"; fi' "$remote_dir" "$local_base" "$local_sha")
+        remote_output=$(
+            { printf '%s\n' "$push_line"; COPYFILE_DISABLE=1 tar -C "$local_parent" -czf - -- "$local_base"; } |
+                wsl_transport
+        )
         if [ -n "$local_sha" ]; then
-            remote_sha=$(run_wsl "sha256sum $remote_dir_q/$local_base_q | awk '{print \$1}'")
+            remote_sha=$(printf '%s\n' "$remote_output" | awk '{print $1}')
             [ "$remote_sha" = "$local_sha" ] || { echo "FAIL: sha256 mismatch local=$local_sha remote=$remote_sha" >&2; exit 1; }
             echo "PUSH_OK $remote_dir/$local_base sha256=$remote_sha"
         else
@@ -136,13 +152,14 @@ case "$cmd" in
         [ "$#" -eq 2 ] || usage
         remote_path="$1"
         local_dir="$2"
-        mkdir -p "$local_dir"
-        remote_parent=$(dirname "$remote_path")
-        remote_base=$(basename "$remote_path")
-        remote_parent_q=$(printf '%q' "$remote_parent")
-        remote_base_q=$(printf '%q' "$remote_base")
-        ssh "${SSH_OPTS[@]}" "$WIN_HOST" "wsl -u $WSL_USER -- bash -lc 'tar -C $remote_parent_q -czf - $remote_base_q | base64 -w0'" 2>/dev/null | \
-            tr -d '\r\n' | base64 -d | tar -C "$local_dir" -xzf -
+        remote_parent=$(dirname -- "$remote_path")
+        remote_base=$(basename -- "$remote_path")
+        pull_line=$(transfer_command 'exec tar -C "$1" -czf - -- "$2"' "$remote_parent" "$remote_base")
+        mkdir -p "$SCRIPT_DIR/../.local"
+        archive=$(mktemp "$SCRIPT_DIR/../.local/wsl-pull.XXXXXXXX")
+        trap 'rm -f -- "$archive"' EXIT
+        printf '%s\n' "$pull_line" | wsl_transport >"$archive"
+        python3 "$SCRIPT_DIR/elish_wsl_extract.py" "$archive" "$local_dir" "$remote_base"
         echo "PULL_OK $local_dir/$remote_base"
         ;;
     *)

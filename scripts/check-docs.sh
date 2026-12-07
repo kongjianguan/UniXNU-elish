@@ -3,8 +3,15 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd -P)"
-SKILL_SCRIPTS=/Users/he/.agents/skills/project-doc-library/scripts
+SKILL_SCRIPTS="${PROJECT_DOC_LIBRARY_SCRIPTS:-$HOME/.agents/skills/project-doc-library/scripts}"
 cd "$REPO_ROOT"
+
+for checker in verify_project_docs.py lint_prose.py; do
+    if [ ! -f "$SKILL_SCRIPTS/$checker" ]; then
+        printf 'DOCS FAIL: missing %s/%s (set PROJECT_DOC_LIBRARY_SCRIPTS)\n' "$SKILL_SCRIPTS" "$checker" >&2
+        exit 2
+    fi
+done
 
 for legacy in HANDOFF.md sprints/20261130/AGENTS.md specs/.gitkeep .agents/notes/implemented/CLAUDE.md; do
     if [ -e "$legacy" ] || [ -L "$legacy" ]; then
@@ -55,4 +62,6 @@ find AGENTS.md README.md NEXT_DAG_PLAN.md docs .agents notes specs -type f -name
 
 DEVELOPER_DIR=/Library/Developer/CommandLineTools git diff --check
 DEVELOPER_DIR=/Library/Developer/CommandLineTools git diff --cached --check
-printf '%s\n' 'DOCS PASS (links, prose, headings, legacy paths and Git whitespace)'
+base=$(DEVELOPER_DIR=/Library/Developer/CommandLineTools git merge-base main HEAD)
+DEVELOPER_DIR=/Library/Developer/CommandLineTools git diff --check "$base..HEAD"
+printf '%s\n' 'DOCS PASS (links, prose, headings, legacy paths and Git whitespace through branch history)'

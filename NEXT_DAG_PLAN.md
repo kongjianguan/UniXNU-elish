@@ -21,11 +21,11 @@
 
 ### R44-LIVE-HIL · Run 44 系统稳定性真机验收
 
-- 状态 `ready`，依赖 `R44-OS-STABILITY-PERF`、`R45-METRICS-BASELINE`、`R30-LAUNCHSERVICES`。
+- 状态 `pending`，依赖 `R44-OS-STABILITY-PERF`、`R45-METRICS-WINDOW-FIX`、`R30-LAUNCHSERVICES`。
 - 检查级别 `strict_dual_gate`，模型 `auto/gpt-6.2-sol`，资源锁 `board:551038f4`、`windows:hil`。
-- 输入为已认证的 Run 44 调试镜像、最新 Stage 3 与状态报告、Run 45 度量基线、横竖屏固定滚动和小组件交互脚本。
-- 输出为串口、界面和 Jetsam 证据、由 elish-run-metrics.py 汇总的启动与分方向帧间隔、4822 连通及 Fastboot 回收记录。
-- 完成条件为授权窗口内临时启动 Run 44，横竖屏滚动均流畅并保存可比较采样，2×2 小组件稳定，Settings、Maps、Weather、App Store 可交互，无 GPU 故障或持续 Jetsam，低预算后台服务无异常 GPU 初始化，4822 可现场诊断且设备回到 Fastboot；若 Run 44 缺少度量字段，带度量的衍生镜像按严格级别重新认证并单独采样。
+- 输入为已认证的 Run 44 调试镜像、最新 Stage 3 与状态报告、已完成的窗口度量工具、固定滚动动作及事先记录的分方向预算。
+- 输出为原始串口与界面录像、每段起止的同一次启动单调时钟毫秒值、两份独立的 elish-run-metrics.py JSON 与预算退出码、Jetsam、4822 连通及 Fastboot 回收记录。
+- 完成条件为授权窗口内临时启动 Run 44，分别持续执行 60 秒竖屏与 60 秒横屏固定滚动，用 --start-ms 和 --end-ms 对两段不重叠的活动窗口单独计量，启动、长空档和最长帧间隔等预算退出码均为 0。2×2 小组件稳定，Settings、Maps、Weather、App Store 可交互，GPU 零故障，无持续 Jetsam 或低预算后台服务异常 GPU 初始化，4822 可诊断且设备回到 Fastboot。若 Run 44 缺少度量字段，对带度量的衍生镜像执行严格三阶段检查并记录其单独的镜像身份。
 - 文件与证据见 [hil-run44-os-stability-perf/REPORT.md](sprints/20261130/hil-run44-os-stability-perf/REPORT.md) · [hil-run45-metrics/REPORT.md](sprints/20261208/hil-run45-metrics/REPORT.md) · [scripts/elish-run-metrics.py](scripts/elish-run-metrics.py) · [specs/widget-and-safari-rendering-spec.md](specs/widget-and-safari-rendering-spec.md)。
 
 ### DAILY-FLASH-NODOG · 无看门狗日用镜像刷写
@@ -57,12 +57,22 @@
 
 ### R45-METRICS-BASELINE · 启动与待机桌面帧间隔基线
 
-- 状态 `done`，依赖 无。
+- 状态 `blocked`，依赖 无。
 - 检查级别 `fast_iteration`，模型 `auto/gpt-6-luna`，资源锁 `board:551038f4`、`windows:hil`。
 - 输入为Run 45 调试镜像和 300 秒串口日志。
 - 输出为启动与帧间隔 JSON、启动行及 Fastboot 回收记录。
-- 完成条件为记录显示启动到首帧 47,998 ms、88 帧完成、87 帧直接扫描输出、零 CPU 拷贝和 GPU 故障；自动回收超时后确认设备返回并清理暂存。
+- 完成条件为替换为带明确起止时间、活动动作及长间隔预算的可复核基线，保留 Run 45 原始待机日志作为历史证据。
+- 阻断原因为Stage 2 BLOCK。elish-run-metrics.py 汇总整个日志且缺少采样窗口，--budget 未接入 long_gaps 和 longest_us，超过 250 毫秒的间隔没有计入 missed_refreshes。Run 45 的 300 秒日志只覆盖待机桌面，主动呈现阶段的平均帧间距约为 1.87 秒，无法作为固定滚动的验收基线。
 - 文件与证据见 [hil-run45-metrics/REPORT.md](sprints/20261208/hil-run45-metrics/REPORT.md) · [evidence/run-metrics.json](sprints/20261208/hil-run45-metrics/evidence/run-metrics.json)。
+
+### R45-METRICS-WINDOW-FIX · 为启动与帧间隔度量加入采样窗口
+
+- 状态 `ready`，依赖 无。
+- 检查级别 `fast_iteration`，模型 `auto/gpt-6-luna`，资源锁 `board:551038f4`、`windows:hil`。
+- 输入为Run 45 阻断裁决、原始串口样本、帧计数语义和 elish-run-metrics.py。
+- 输出为--start-ms、--end-ms 窗口过滤和 long_gaps、longest_us 预算支持、同一次启动内 600 秒持续固定滚动的串口、起止标记、录像和 JSON。
+- 完成条件为以同一次启动的单调时钟定义起止毫秒，缺少边界样本、时间倒退或无法区分窗口时返回非零。仅统计窗口内的活动区间，明确区分超过 250 毫秒的间隔与 missed_refreshes。注入预算超限的真实日志片段时两个长间隔预算均能使命令返回非零。完成 600 秒真机固定滚动并归档可复算数据。
+- 文件与证据见 [scripts/elish-run-metrics.py](scripts/elish-run-metrics.py) · [hil-run45-metrics/REPORT.md](sprints/20261208/hil-run45-metrics/REPORT.md)。
 
 ### R18B-UNIFIED-RC · 统一候选基线
 

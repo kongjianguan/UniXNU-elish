@@ -56,10 +56,6 @@ fi
 WIN_HOST="${ELISH_WIN_HOST:-Laptop-Misaka}"
 DEV_SERIAL="551038f4"
 TABLET_IP="${ELISH_TABLET_IP:-192.168.1.92}"
-MAC_QUOTA_ROOT="${ELISH_MAC_QUOTA_ROOT:-/Users/he/workspace/git_repo/UniXNU-elish}"
-if [ ! -d "$MAC_QUOTA_ROOT" ]; then
-    MAC_QUOTA_ROOT="$REPO_ROOT"
-fi
 STATE_DIR="${ELISH_HOOK_STATE_DIR:-$REPO_ROOT/.local/elish-hook-state}"
 DEBOUNCE_SEC="${ELISH_POST_DEBOUNCE_SEC:-15}"
 QUOTA_TTL_SEC="${ELISH_QUOTA_TTL_SEC:-60}"
@@ -178,7 +174,7 @@ trap 'rm -rf "$TMP_DIR"' EXIT
     cdc_list=$(ls /dev/cu.usbmodem* 2>/dev/null | paste -sd, - || true)
     echo "MAC_CDC=${cdc_list:-none}"
     if [ "$NEED_MAC_KB" = "1" ]; then
-        mac_kb=$(du -sk "$MAC_QUOTA_ROOT" 2>/dev/null | awk '{print $1}')
+        mac_kb=$(du -sk "$REPO_ROOT" 2>/dev/null | awk '{print $1}')
         echo "MAC_KB=${mac_kb:-0}"
     fi
     if python3 -c 'import socket,sys; s=socket.socket(); s.settimeout(0.5); sys.exit(0 if s.connect_ex((sys.argv[1],4822))==0 else 1)' "$TABLET_IP" 2>/dev/null; then

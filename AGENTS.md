@@ -5,8 +5,8 @@
 ## 构建与主机
 
 - 通过 [elish-ssh.sh](scripts/elish-ssh.sh) 的 `check`、`win-ps`、`wsl-run`、`wsl-push`、`wsl-pull`、`win-hil` 操作 Windows 与 WSL。构建和打包前后运行 `./scripts/elish-status.sh --gate`。状态未自动注入时，手动运行 `./scripts/elish-status.sh`。
-- `--gate` 以 `0` 表示通过，`1` 表示违反保护树、配额或所要求的暂存约束，`2` 表示探测不可用。`--allow-offline` 仅供离线工作使用，`--from-json` 供离线复核。
-- WSL 的 `wt-b2-persist` 和 `UniXNU` 为受保护的只读源码树。构建使用指定的独立工作树。预期工作树指纹、Windows 与 WSL 探测和 Mac、WSL、VHDX 配额由 [状态脚本](scripts/elish-status.sh) 及其 [规则模块](scripts/elish_status_gate.py) 检查。
+- `--gate` 以 `0` 表示通过，`1` 表示违反保护树、配额或所要求的暂存约束，`2` 表示探测不可用。`--allow-offline` 仅供离线工作使用，`--from-json` 供离线复核。要求检查真机暂存时必须取得 Windows 的暂存和锁状态。
+- WSL 的 `wt-b2-persist` 和 `UniXNU` 为受保护的只读源码树。构建使用指定的独立工作树。Mac 仓库上限为 30 GiB，WSL 的 `build/` 上限为 15 GiB，`ext4.vhdx` 实际磁盘占用上限为 220 GiB。通过 [状态脚本](scripts/elish-status.sh) 的 `--gate` 执行检查。
 - WSL 构建目录接近配额时，清理已结束且已合入的旧构建并执行 `fstrim`。Mac 仓库接近配额时，清理 `.local/` 内过时镜像和暂存文件，保留活动供体、`dsc-21H461`、`wifid`、`WidgetRenderer_Default`、`debug-token.txt`、活动证据和 `mac-night-cache`。
 - 将补丁、报告、裁决和 ABI 规格等文本纳入版本管理。镜像、供体和原始真机日志存放在 Git 忽略的 `.local/`。
 

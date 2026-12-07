@@ -38,7 +38,7 @@ try {
     }
     $bootAttempted = $true
     & 'D:\devv\UniXNU-elish\hil-watchdog\run_win_hil.ps1' -Serial '551038f4' `
-        -ImagePath $img -OutDir $out -MaxSeconds 300 -LockPath $bootLock
+        -ImagePath $img -OutDir $out -MaxSeconds $maxSeconds -LockPath $bootLock
     $runnerSucceeded = $?
     $metadata = Join-Path $out 'run-meta.txt'
     if (Test-Path -LiteralPath $metadata) {

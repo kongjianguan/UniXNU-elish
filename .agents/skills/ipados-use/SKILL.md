@@ -10,7 +10,7 @@ description: 操作 UniXNU Elish 的 iPadOS 17.7.11 (21H461) 调试平板。用�
 ## 主机与连接
 
 - Mac 直连时使用 Android Platform Tools，确认 `fastboot -s 551038f4 getvar product` 返回 `elish`。完成启动检查后，只执行临时启动 `fastboot -s 551038f4 boot "$image"`。本机证据存入仓库忽略的 `.local/elish-display/`。
-- Windows 直连时，通过 `./scripts/elish-ssh.sh win-hil --run "$run" --img "$image"` 执行获准的临时启动。在 Windows 运行诊断工具。主机、暂存、清理和构建检查遵循根目录规则。
+- Windows 直连时，通过 `./scripts/elish-ssh.sh win-hil --run "$run" --img "$image"` 执行获准的临时启动。默认采集 300 秒，`--max-seconds` 接受 60 至 900 秒。在 Windows 运行诊断工具。主机、暂存、清理和构建检查遵循根目录规则。
 
 Mac 从仓库根目录运行。Windows 使用同一份脚本，将 `PYTHONPATH` 设为 `C:\hil-runs\sprint-hil-27-hotdebug-gfx\deps` 或将 `pyserial` 安装到执行脚本的 Python 环境。Windows 的 `--log` 输出路径必须位于 `C:`。
 

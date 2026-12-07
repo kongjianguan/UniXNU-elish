@@ -38,16 +38,22 @@ def evaluate(status, *, require_clean_hil=False, allow_offline=False):
         elif used > LIMITS[quota]:
             errors.append(f"OVER {quota}: {used} > {LIMITS[quota]} bytes")
 
-    if require_clean_hil and win:
-        for field, expected, violation in (
-            ("staging", "clean", "DIRTY"),
-            ("lock", "free", "BUSY"),
-        ):
-            observed = status["hil"].get(field)
-            if isinstance(observed, str) and observed.startswith(violation):
-                errors.append(f"HIL {field} {observed}")
-            elif observed != expected:
-                unavailable.append(f"HIL {field} unavailable")
+    if require_clean_hil:
+        if not win:
+            return 2, ["HIL status unavailable: Windows probe unreachable"]
+        hil = status.get("hil")
+        if not isinstance(hil, dict):
+            return 2, ["HIL status unavailable"]
+        unavailable_hil = [
+            f"HIL {field} unavailable"
+            for field in ("staging", "lock")
+            if not isinstance(hil.get(field), str) or hil[field] in ("", "unknown", "down")
+        ]
+        if unavailable_hil:
+            return 2, unavailable_hil + errors + unavailable
+        for field, expected in (("staging", "clean"), ("lock", "free")):
+            if hil[field] != expected:
+                errors.append(f"HIL {field} {hil[field]}")
 
     if errors:
         return 1, errors + unavailable
