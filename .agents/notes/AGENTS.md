@@ -1,7 +1,5 @@
-# AGENTS.md - Agent Notes
+# Agent Notes 维护规则
 
-Agent Notes are durable proposals and decision records. They preserve rationale, alternatives, consequences, and required verification that ordinary reference documents cannot carry. Follow the [documentation standard](../../docs/AGENTS.md) and the [Agent Note rules](README.md).
+按 [文件格式](README.md#文件格式) 记录提案、决策、替代方案、影响与验证。新增记录前搜索现有记录，更新已有决策的负责文件。改动决策时交叉引用其后继。活动记录的放置遵循 [文档规则](../../docs/AGENTS.md)。
 
-**Every new Agent Note triggers an overlap check.** Search the active tree for records covering the same decision or mechanism. Keep an existing owner current, supersede it with a new record when the decision changes, and archive an implemented record only when its future decision value is low.
-
-Files under [`archived/`](archived/AGENTS.md) are frozen historical snapshots. Never edit them or treat them as current authority.
+[归档记录](archived/AGENTS.md) 是冻结的历史证据。使用 [文档检查](../../scripts/check-docs.sh) 验证记录结构和归档清单。

@@ -7,15 +7,10 @@
 镜像的内核显示路径在每次 GUI 探针循环输出一行 `[c3-boot]`。启动调试镜像并完整保留串口日志：
 
 ```sh
-./scripts/elish-ssh.sh win-ps '& D:\devv\UniXNU-elish\hil-watchdog\run_win_hil.ps1 \
-  -Serial 551038f4 \
-  -ImagePath C:\hil-staging\<run>\candidate.img \
-  -OutDir C:\hil-runs\<run> \
-  -MaxSeconds 300 \
-  -LockPath C:\hil-runs\hil.lock'
+./scripts/elish-ssh.sh win-hil --run "$run" --img "$image"
 ```
 
-运行器回到 Fastboot 后，从 `C:\hil-runs\<run>\usb-live.log` 取日志，并删除 `C:\hil-staging\<run>\candidate.img`。
+按 [发布检查](../../.agents/skills/elish-release-preflight/SKILL.md) 完成暂存前复核后执行上述命令。运行器确认返回 Fastboot 后自动清理暂存镜像。串口日志位于 `C:\hil-runs\<run>\usb-live.log`。
 
 ## 2. 汇总为 JSON
 

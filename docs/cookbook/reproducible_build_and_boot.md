@@ -13,7 +13,7 @@
    codesign -dvvv .scratch/apfs-sdk/launchd.macho
    ```
 
-   记录 CDHash。已记录输入生成 `2acb520dcd53095dbbd11cfd7ebe09c717d6f69e`；程序更改后需要使用新的 CDHash。该源码生成可执行探针，完整系统 launchd 需要其他组件。参见[程序报告](../../tasks/unixnu_hw_probe_execve_launchd/APFS_MOUNTROOT_AND_STANDALONE_LAUNCHD_REPORT.md)。
+   记录 CDHash。已记录输入生成 `2acb520dcd53095dbbd11cfd7ebe09c717d6f69e`，程序更改后使用新的 CDHash。该源码生成可执行探针，完整系统 launchd 需要其他组件。历史外部任务产物: `unixnu_hw_probe_execve_launchd/APFS_MOUNTROOT_AND_STANDALONE_LAUNCHD_REPORT.md`。
 
 2. 在 macOS 的任务目录中新建工作目录，创建并填充 APFS 映像。将 `PROBE` 替换为已签名程序的绝对路径，将 `MOUNT` 替换为已存在的空目录：
 
@@ -29,7 +29,7 @@
    shasum -a 256 scratch-data.img
    ```
 
-   重新以只读方式挂载，并按照 [RAMDisk 报告](../../tasks/unixnu_hw_probe_execve_launchd/RAMDISK_PREPARATION_AND_USERLAND_VERIFY_REPORT.md)核对文件、权限和 APFS 卷。将 `scratch-data.img` 复制到 Laptop-Misaka 的板级目录。
+   重新以只读方式挂载并核对文件、权限和 APFS 卷。传输 `scratch-data.img` 时使用获准的构建工作树。历史外部任务产物: `unixnu_hw_probe_execve_launchd/RAMDISK_PREPARATION_AND_USERLAND_VERIFY_REPORT.md`。
 
 3. 在 WSL 中向输入 bundle 追加已记录的 CDHash。程序更改时，替换为新的 CDHash：
 
@@ -46,7 +46,7 @@
    python3.12 /mnt/d/devv/UniXNU-elish/build_ramdisk_userland.py
    ```
 
-   检查 `out/elish/experiments/hw-ramdisk-userland-v1` 下生成的 `sha256.txt`、`fat-check.txt`、`esp-directory.txt` 和 `boot-verification.txt`。镜像包含 `rd=md0`；ADT 身份使用随机值，因此输出哈希可能不同。[构建报告](../../tasks/unixnu_hw_probe_execve_launchd/RAMDISK_BOOT_IMAGE_BUILD_REPORT.md)记录原始输入和检查结果。图形构建参见[图形报告](../../tasks/unixnu_hw_probe_execve_launchd/GUI_BOOT_IMAGE_BUILD_REPORT.md)和[控制台事件](../postmortem/2026-11-24-console-stub-investigation.md)。
+   检查 `out/elish/experiments/hw-ramdisk-userland-v1` 下生成的 `sha256.txt`、`fat-check.txt`、`esp-directory.txt` 和 `boot-verification.txt`。镜像包含 `rd=md0`，ADT 身份使用随机值，输出哈希可能不同。历史外部任务产物: `unixnu_hw_probe_execve_launchd/RAMDISK_BOOT_IMAGE_BUILD_REPORT.md`、`unixnu_hw_probe_execve_launchd/GUI_BOOT_IMAGE_BUILD_REPORT.md`。 [控制台事件](../postmortem/2026-11-24-console-stub-investigation.md)
 
 5. 设备处于 Fastboot 状态时，在 WSL 执行已记录的内存启动命令：
 
@@ -54,4 +54,4 @@
    python3.12 -u /mnt/d/devv/UniXNU-elish/hil_runner.py /mnt/d/devv/UniXNU-elish/uefi-elish-ramdisk-userland.img --timeout 90
    ```
 
-   运行器使用序列号 `551038f4`，观察 Fastboot 重新连接，未采集内核日志。保留运行器输出和镜像哈希。此前的超时结果不能证实根挂载或 PID 1 执行；各阶段需要独立的运行时证据。参见[硬件报告](../../tasks/unixnu_hw_probe_execve_launchd/RAMDISK_HARDWARE_BOOT_REPORT.md)。
+   运行器使用序列号 `551038f4`。记录 Fastboot 重新连接、运行器输出与镜像哈希，分别为根挂载和 PID 1 执行采集运行证据。历史外部任务产物: `unixnu_hw_probe_execve_launchd/RAMDISK_HARDWARE_BOOT_REPORT.md`。

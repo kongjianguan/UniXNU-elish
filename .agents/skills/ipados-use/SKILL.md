@@ -10,8 +10,7 @@ description: 操作 UniXNU Elish 的 iPadOS 17.7.11 (21H461) 调试平板。用�
 ## 主机与连接
 
 - Mac 直连时使用 Android Platform Tools，确认 `fastboot -s 551038f4 getvar product` 返回 `elish`。完成启动检查后，只执行临时启动 `fastboot -s 551038f4 boot "$image"`。本机证据存入仓库忽略的 `.local/elish-display/`。
-- Windows 直连时在 Windows 运行 `fastboot` 和 Python。使用获准的 HIL runner，镜像暂存到 `C:\hil-staging\<run>\`，证据保存到 `C:\hil-runs\<run>\`，锁路径为 `C:\hil-runs\hil.lock`。确认 `fastboot_back=True` 后立即删除该轮暂存镜像。`D:` 只允许只读调用仓库指定的 runner。
-- WSL 承担构建时，每次构建与打包前后检查两个受保护源码树。按 `AGENTS.md` 检查 Mac 仓库 `30 GiB`、WSL `build/` `15 GiB`、Windows `ext4.vhdx` 实占 `220 GiB` 上限。
+- Windows 直连时，通过 `./scripts/elish-ssh.sh win-hil --run "$run" --img "$image"` 执行获准的临时启动。在 Windows 运行诊断工具。主机、暂存、清理和构建检查遵循根目录规则。
 
 Mac 从仓库根目录运行。Windows 使用同一份脚本，将 `PYTHONPATH` 设为 `C:\hil-runs\sprint-hil-27-hotdebug-gfx\deps` 或将 `pyserial` 安装到执行脚本的 Python 环境。Windows 的 `--log` 输出路径必须位于 `C:`。
 
@@ -61,4 +60,4 @@ python3 "$dbg" --usb --log "$out/console.log" cat "$remote_trace" 0 65536 -o "$o
 /usr/bin/log raw-dump --no-pager --timesync "$local_timesync_dir" > "$out/timesync.txt"
 ```
 
-已有 `.logarchive` 时，用 `/usr/bin/log raw-dump --no-pager --archive "$local_archive"` 读取整份归档。用 `timesync` 对应同一次启动的单调时间与墙钟时间。格式串须按记录的镜像 UUID 和偏移解析，使用本地 `venus-hwdec/apple-evidence/dsc-21H461/` 的共享缓存（`590D839A`）和 `mac-hil/wifi-diagnostic/donor/wifid`（`A01B41F7`），两条路径均相对于 `.local/elish-display/`。其他进程使用同一版本且 UUID 匹配的供体。核对方法见 [21H461 静态逆向手册](../../../../iPadOS-21H461-wiki/docs/cookbook/static-re-21h461.md)，归档示例位于 `.local/elish-display/sprint-20261130/hil-run27-hotdebug-gfx/run28-tracev3/`。
+已有 `.logarchive` 时，用 `/usr/bin/log raw-dump --no-pager --archive "$local_archive"` 读取整份归档。用 `timesync` 对应同一次启动的单调时间与墙钟时间。格式串须按记录的镜像 UUID 和偏移解析，使用本地 `venus-hwdec/apple-evidence/dsc-21H461/` 的共享缓存（`590D839A`）和 `mac-hil/wifi-diagnostic/donor/wifid`（`A01B41F7`），两条路径均相对于 `.local/elish-display/`。其他进程使用同一版本且 UUID 匹配的供体。核对方法见外部 `iPadOS-21H461-wiki/docs/cookbook/static-re-21h461.md`，归档示例位于 `.local/elish-display/sprint-20261130/hil-run27-hotdebug-gfx/run28-tracev3/`。

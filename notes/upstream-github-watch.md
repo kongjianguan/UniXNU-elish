@@ -1,6 +1,6 @@
 # Upstream GitHub Watch Log (`UniXNU-elish`)
 
-Rolling daily diff log compared against the baseline snapshot in [upstream-github-survey-2026-12-02.md](file:///Users/he/workspace/git_repo/UniXNU-elish/notes/upstream-github-survey-2026-12-02.md) (captured `2026-12-02T15:56Z`).
+对照 `2026-12-02T15:56Z` 的上游基线记录后续变化。 [上游调研](upstream-github-survey-2026-12-02.md)
 
 ---
 

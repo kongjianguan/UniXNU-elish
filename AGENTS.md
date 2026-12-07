@@ -1,67 +1,24 @@
-# UniXNU Elish Workspace Rules and Constraints
+# UniXNU Elish 工作区规则
 
-All build, packaging, audit, reverse-engineering, and HIL tasks for Xiaomi Pad 5 Pro (`elish`, SM8250, iPadOS 17.7.11 `21H461`) must strictly obey the following hard constraints.
+目标设备为 Xiaomi Pad 5 Pro `elish`（`551038f4`，SM8250），目标系统为 iPadOS 17.7.11（`21H461`）。工作依赖和验收条件见 [NEXT_DAG_PLAN.md](NEXT_DAG_PLAN.md)。
 
-## 0. Auto-Injected Live State and SSH Transport
+## 构建与主机
 
-- **Runtime-injected ground truth**: `.agents/hooks.json` (Antigravity) and `.codex/hooks.json` (Codex) inject live `551038f4` fastboot/USB/LAN state, protected WSL tree integrity, storage quotas, and Windows HIL staging/lock status automatically (`[ELISH_STATE]` on first turn/compaction, `[ELISH_DELTA]` on change, `0` tokens when unchanged). Always trust the latest injected state over prior memory.
-- **Manual fallback**: Only when `[ELISH_STATE]` is completely absent from context (e.g., runtimes without project hooks such as `dsh` or Cursor), run `./scripts/elish-status.sh` once manually.
-- **Deterministic Windows/WSL transport**: Use `./scripts/elish-ssh.sh` (`check`, `win-ps`, `wsl-run`, `wsl-push`, `wsl-pull`) instead of raw `ssh`/`tar`.
+- 通过 [elish-ssh.sh](scripts/elish-ssh.sh) 的 `check`、`win-ps`、`wsl-run`、`wsl-push`、`wsl-pull`、`win-hil` 操作 Windows 与 WSL。构建和打包前后运行 `./scripts/elish-status.sh --gate`。状态未自动注入时，手动运行 `./scripts/elish-status.sh`。
+- `--gate` 以 `0` 表示通过，`1` 表示违反保护树、配额或所要求的暂存约束，`2` 表示探测不可用。`--allow-offline` 仅供离线工作使用，`--from-json` 供离线复核。
+- WSL 的 `wt-b2-persist` 和 `UniXNU` 为受保护的只读源码树。构建使用指定的独立工作树。预期工作树指纹、Windows 与 WSL 探测和 Mac、WSL、VHDX 配额由 [状态脚本](scripts/elish-status.sh) 及其 [规则模块](scripts/elish_status_gate.py) 检查。
+- WSL 构建目录接近配额时，清理已结束且已合入的旧构建并执行 `fstrim`。Mac 仓库接近配额时，清理 `.local/` 内过时镜像和暂存文件，保留活动供体、`dsc-21H461`、`wifid`、`WidgetRenderer_Default`、`debug-token.txt`、活动证据和 `mac-night-cache`。
+- 将补丁、报告、裁决和 ABI 规格等文本纳入版本管理。镜像、供体和原始真机日志存放在 Git 忽略的 `.local/`。
 
-## 1. Hardware (`551038f4`) and Windows `D:` Drive Policy
+## 真机与发布
 
-- **Default HIL uses temporary `fastboot boot`**: Invoke `D:\devv\UniXNU-elish\hil-watchdog\run_win_hil.ps1` read-only for `551038f4`.
-- **`fastboot flash` policy**: `fastboot flash` is permitted **only after** the target image has passed full offline preflight and live verification confirming there are no functional issues, and with explicit user approval.
-- **Zero writes to Windows `D:`**: Never write any files to `D:`. Only read-only invocation of `D:\devv\UniXNU-elish\hil-watchdog\run_win_hil.ps1` is allowed.
-- **HIL staging and log paths**: Always use `C:\hil-staging\<run>\` and `C:\hil-runs\<run>\`, and explicitly pass `-LockPath C:\hil-runs\hil.lock`.
-- **Staging cleanup**: Immediately after confirming `fastboot_back=True`, delete the staged `.img` inside `C:\hil-staging\<run>\`.
+- 标准验证仅对 `551038f4` 使用临时 `fastboot boot`。执行 `fastboot flash` 必须完成目标镜像的全套离线检查和真机验证，并获得所有者明确批准。
+- Windows `D:` 禁止写入。只读调用 `D:\devv\UniXNU-elish\hil-watchdog\run_win_hil.ps1`。使用 `C:\hil-staging\<run>\`、`C:\hil-runs\<run>\` 和 `-LockPath C:\hil-runs\hil.lock`。暂存前执行 `./scripts/elish-status.sh --gate --require-clean-hil`。确认 `fastboot_back=True` 后立即删除该轮暂存的 `.img`。
+- **快速迭代检查（Fast-Iteration Tier）**只适用于临时启动的 `-debug-hil.img`，且改动限于用户态 Metal、GPU 或诊断工具，或内核只读且无破坏性的逻辑。执行 Stage 1 与 Stage 3。
+- **严格双重检查（Strict Dual-Gate Tier）**适用于持久化 Data 的写入、删除或迁移，UFS、PMIC、电源轨、PCIe 等低层控制，里程碑合并候选，以及所有 `-nodog.img` 和刷写候选。执行 Stage 1、独立只读 Stage 2 与 Stage 3。任何阻断都停止暂存和启动。见 [发布检查](.agents/skills/elish-release-preflight/SKILL.md)。
 
-## 2. WSL Storage Quota and Auto-Cleanup
+## 调查与移植
 
-- **WSL `ext4.vhdx` real disk usage**: `SizeOnDisk` / `GetCompressedFileSizeW` must stay `<= 220 GiB`.
-- **WSL build quota**: `/home/misaka/workspace/unixnu-elish-build/build/` total usage must stay `<= 15 GiB`. Prefer in-place incremental reuse.
-- **Automatic cleanup**: Whenever `build/` approaches or hits the `15 GiB` red line, automatically remove obsolete/completed historical build directories (retaining active or unmerged tracks) and run `fstrim`.
-- **Mac repository quota**: Total disk usage of `/Users/he/workspace/git_repo/UniXNU-elish` must stay `<= 30 GiB`. Whenever usage approaches `30 GiB`, automatically remove obsolete historical binary and staging caches under `.local/`, retaining active donors, `dsc-21H461`, `wifid`, `WidgetRenderer_Default`, `debug-token.txt`, active sprint evidence, and `mac-night-cache`.
-
-## 3. Protected WSL Source Trees (Strictly Read-Only)
-
-Never modify either protected WSL tree (verify before and after every build/pack):
-
-- `/home/misaka/workspace/unixnu-elish-build/wt-b2-persist`
-  - `HEAD = c581af28b1be8bb5b2e68ddf3bfb6106c57c1058`
-  - `git status` empty
-- `/home/misaka/workspace/unixnu-elish-build/UniXNU`
-  - `git diff --binary | sha256sum = 773f342bd99da2fb159203cb0fb8c811540eed0e0fdef3935b75ab55b27387fd`
-  - staged diff empty (`e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`)
-
-## 4. Tiered Pre-Boot Gate Policy
-
-Before booting any candidate image on `551038f4`, follow the tiered gate policy (see `.agents/skills/elish-release-preflight/SKILL.md`):
-
-- **Fast-Iteration Tier (temporary `fastboot boot` `-debug-hil.img` experiments only)**:
-  - Eligible ONLY when changes are confined to userspace Metal/GPU/debug tooling or read-only / non-destructive kernel logic (ZERO changes to persistent Data APFS writes/deletes/migrations, UFS/PMIC/power-rail/PCIe low-level control, or release flashing).
-  - Required gates: **Stage 1** (`verify-release-invariants.py` exits `0` with `PASS (0 blocks)`) + **Stage 3** (candidate/baseline/recipe SHA-256 and protected WSL tree hash verification). Stage 2 independent audit may be skipped for speed.
-- **Strict Dual-Gate Tier (mandatory for all high-risk, milestone, and release builds)**:
-  - Mandatory for ANY change touching persistent Data partition writes/deletes/migrations (e.g., `staged_system_apps`, `native_ls_store_drop`, Data addon installer), UFS/PMIC/power/PCIe hardware layers, milestone merge candidates, and any `-nodog.img` / `fastboot flash` release candidate.
-  - Required gates:
-    1. **Stage 1 (Deterministic invariants)**: `verify-release-invariants.py` exits `0` with `PASS (0 blocks)`.
-    2. **Stage 2 (Independent read-only audit)**: Fresh `codex exec --sandbox read-only --ephemeral` outputs `PASS (0 BLOCKs)`.
-    3. **Stage 3 (Orchestrator verification)**: Re-check candidate/baseline/recipe SHA-256 and protected WSL tree hashes immediately before staging/booting.
-
-## 5. Mac Repository Layout
-
-- Tracked in Git: `AGENTS.md`, `README.md`, `scripts/`, `docs/`, `notes/`, `specs/`, `.agents/`, `sprints/` (pure-text patches, reports, verdicts, ABI specs only).
-- Gitignored local cache: `.local/` (holds large binary artifacts, donor `dyld_shared_cache_arm64`, HIL logs, and historical staging archives).
-
-## 6. Upstream Research and iPadOS Code Wiki
-
-- **Proactively search GitHub and the web**: Before debugging unfamiliar subsystems or writing drivers from scratch, actively check GitHub for existing UniXNU (`elish`, `SM8250`, `pipa`, `sheng`, `gts7xlwifi`, `AdrenoMetal`, `QcaBluetooth`, `ath12k`) commits, PRs, forks, and upstream fixes. Maintain periodic upstream watch notes under `notes/upstream-github-watch.md`.
-- **Cross-reference the iPadOS Code Wiki**: Consult `/Users/he/workspace/git_repo/iPadOS-21H461-wiki` as the single source of truth for `21H461` userspace/framework/IOKit contracts instead of re-disassembling from scratch.
-
-## 7. Porting Philosophy and Performance North Star
-
-- **OS and kernel porting mindset (no per-app whack-a-mole)**: Treat this project as an OS and kernel port, not an application-patching exercise. Never accumulate per-app whitelists, blacklists, or one-off workarounds when an underlying OS, kernel, driver, sandbox, Jetsam, display, or system-service contract is misaligned.
-- **Minimal work, maximum generality (once-and-for-all fixes)**: Prefer the smallest, cleanest system-level change that solves an entire class of failures permanently across all built-in and future third-party apps, widgets, and daemons.
-- **Real-iPad-or-better performance bar**: The target hardware (Xiaomi Pad 5 Pro: SM8250 / Snapdragon 870, Adreno 650, 6 GiB RAM, 120 Hz panel) exceeds the stock J120 (`21H461`) baseline. Aim for smoothness, frame pacing (portrait and landscape), memory stability, and responsiveness that match or exceed a real iPad—eliminating avoidable copies, stalls, cache misses, and memory bloat in the kernel and graphics/display stack.
-
-
+- 调查陌生子系统或编写驱动前，检索 GitHub 和上游的 `elish`、`SM8250`、`pipa`、`sheng`、`gts7xlwifi`、`AdrenoMetal`、`QcaBluetooth`、`ath12k` 提交和修复。维护 [上游观察记录](notes/upstream-github-watch.md)。
+- `21H461` 用户态、框架与 IOKit 契约以 `/Users/he/workspace/git_repo/iPadOS-21H461-wiki` 为准。先查同版本记录，再补充缺失的二进制验证。
+- 从操作系统、内核和驱动修复共同问题，避免按应用堆叠名单和特例。以原厂 iPad 的横竖屏帧节奏、内存稳定性和响应时间为基准，量化并消除重复拷贝、阻塞与额外内存开销。

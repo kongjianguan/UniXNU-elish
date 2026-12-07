@@ -1,13 +1,3 @@
-# AGENTS.md - Implemented Agent Notes
+# 已实现决策维护规则
 
-These records describe shipped decisions. Follow the [root instructions](../../../AGENTS.md), [documentation standard](../../../docs/AGENTS.md), and [Agent Note format](../README.md#the-file-format). The repository's verifier owns lifecycle-specific structure.
-
-## Keep an implemented Agent Note current with what actually shipped
-
-Keep paths, symbols, defaults, mechanisms, and other factual details current in the same change that alters them. Rewrite stale facts in place; do not append change history.
-
-### This is not a license to rewrite the decision
-
-Update factual realization in place. A reversal of the decision or its rationale requires a new Agent Note and a cross-link. A fully superseded old note may be deleted only through the consolidation rule in the [Agent Note rules](../README.md).
-
-When a shipped note is unlikely to guide future work, move the record to `archived/` through the repository's archive procedure.
+按 [文件格式](../README.md#文件格式) 记录实际交付的决策。路径、符号或行为改变时，在同一变更中更新负责的记录。反转决策或改换理由时，另建记录并交叉引用。归档遵循 [归档规则](../archived/AGENTS.md)。

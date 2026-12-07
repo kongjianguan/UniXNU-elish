@@ -1,6 +1,6 @@
 # Elish B2 sleep power and lid-close Bluetooth audit
 
-Xiaomi Pad 5 Pro (`elish`), iPadOS 17.7.11 (`21H461`). `L` means the archived [boot-02-r2/usb-live.log](../mac-hil/runs/b2-persist/live-01/boot-02-r2/usb-live.log), SHA-256 `b777a2fca44bbcfbf940468a811425f90ec04567b8ad10b0e5aacd734468024c`. Its image and source revision, `652a9d2c1857a83dd4b3d6b922d6c1632d6297a5`, are identified by `boot-02-r2/run-meta.txt:2–5` and `release/manifest-b2-persist.json:2–10,59–69`. Source paths refer to Laptop-Misaka WSL `wt-b2-persist`, inspected at `f1ca581a22536c402c0350acce7215454326dff8`. Line references for changed tracked board files use r2. The core checkout inspected was `8542980d02b4d2cc5c32ee3542de1760b2562aac` with local changes. The Bluetooth sources match the clean dependency pin `a47409377c4f150fa8a92e5c6199a1c9bb376e2b` (`scripts/build-elish-bluetooth.py:13–19,33–41`).
+设备为 Xiaomi Pad 5 Pro (`elish`)，系统为 iPadOS 17.7.11 (`21H461`)。`L` 引用历史外部任务产物: `mac-hil/runs/b2-persist/live-01/boot-02-r2/usb-live.log`，SHA-256 `b777a2fca44bbcfbf940468a811425f90ec04567b8ad10b0e5aacd734468024c`。`boot-02-r2/run-meta.txt:2–5` 与 `release/manifest-b2-persist.json:2–10,59–69` 记录镜像和源码版本 `652a9d2c1857a83dd4b3d6b922d6c1632d6297a5`。源码指向 Laptop-Misaka WSL 的 `wt-b2-persist`，调查版本为 `f1ca581a22536c402c0350acce7215454326dff8`，板级行号以 r2 为准。内核版本为带本地修改的 `8542980d02b4d2cc5c32ee3542de1760b2562aac`，蓝牙源码对应依赖版本 `a47409377c4f150fa8a92e5c6199a1c9bb376e2b`（`scripts/build-elish-bluetooth.py:13–19,33–41`）。
 
 ## Bluetooth restart sequence
 

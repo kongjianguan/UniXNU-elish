@@ -1,7 +1,5 @@
-# AGENTS.md - Archived Agent Notes
+# 归档记录维护规则
 
-Archived Agent Notes under the class directories are frozen historical snapshots, not current authority. Never edit, reformat, repair, delete, or move a sealed artifact. Use an active Agent Note or current documentation for new decisions and facts.
+归档仅接收未来参考价值较低的已实现决策。移动文件、在 `Status: implemented` 下添加 `Archived: YYYY-MM-DD`、修复入站链接，并向 [归档清单](manifest.json) 追加内容哈希。归档正文随即冻结。
 
-An archival change may only relocate a record, insert the `Archived: YYYY-MM-DD` line below its `Status: implemented` line, and repair or delete inbound links. Do not make any other content change during archival.
-
-Use the repository's archive workflow and verifier when available. The normal verifier should reject changed or missing sealed artifacts, unknown class folders, and invalid archive metadata.
+提交前运行 [文档检查](../../../scripts/check-docs.sh)。

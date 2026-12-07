@@ -1,0 +1,338 @@
+{
+  "version": 1,
+  "critical_path": ["R44-OS-STABILITY-PERF", "R44-LIVE-HIL", "DAILY-FLASH-NODOG", "P2-DISPLAY-120HZ-VSYNC", "P2-ZEROCOPY-SCANOUT"],
+  "nodes": [
+    {
+      "id": "R44-OS-STABILITY-PERF", "title": "系统稳定性与横屏优化的离线认证",
+      "status": "offline_certified", "deps": ["R43D-DAILY", "R26-GFX-WIFI"], "gate_tier": "strict_dual_gate", "model_tier": "auto/gpt-6.2-sol",
+      "resource_locks": ["build:wsl"], "inputs": ["Run 26 基线、Run 43d 回归、固定配方和供体"],
+      "outputs": ["Run 44 调试镜像与无看门狗镜像、构建凭据和 Stage 1 至 Stage 3 证据"],
+      "done_means": "两份镜像的哈希和配方与零阻断裁决相符，受保护工作树指纹保持一致",
+      "evidence": ["sprints/20261130/hil-run44-os-stability-perf/REPORT.md", "sprints/20261130/hil-run44-os-stability-perf/stage2-verdict.md", "sprints/20261130/hil-run44-os-stability-perf/evidence/stage3-verdict.txt"]
+    },
+    {
+      "id": "R44-LIVE-HIL", "title": "Run 44 系统稳定性真机验收",
+      "status": "ready", "deps": ["R44-OS-STABILITY-PERF", "R45-METRICS-BASELINE", "R30-LAUNCHSERVICES"], "gate_tier": "strict_dual_gate", "model_tier": "auto/gpt-6.2-sol",
+      "resource_locks": ["board:551038f4", "windows:hil"], "inputs": ["已认证的 Run 44 调试镜像、最新 Stage 3 与状态报告", "Run 45 度量基线、横竖屏固定滚动和小组件交互脚本"],
+      "outputs": ["串口、界面和 Jetsam 证据", "由 elish-run-metrics.py 汇总的启动与分方向帧间隔", "4822 连通及 Fastboot 回收记录"],
+      "done_means": "授权窗口内临时启动 Run 44，横竖屏滚动均流畅并保存可比较采样，2×2 小组件稳定，Settings、Maps、Weather、App Store 可交互，无 GPU 故障或持续 Jetsam，低预算后台服务无异常 GPU 初始化，4822 可现场诊断且设备回到 Fastboot；若 Run 44 缺少度量字段，带度量的衍生镜像按严格级别重新认证并单独采样",
+      "evidence": ["sprints/20261130/hil-run44-os-stability-perf/REPORT.md", "sprints/20261208/hil-run45-metrics/REPORT.md", "scripts/elish-run-metrics.py", "specs/widget-and-safari-rendering-spec.md"]
+    },
+    {
+      "id": "DAILY-FLASH-NODOG", "title": "无看门狗日用镜像刷写",
+      "status": "pending", "deps": ["R44-LIVE-HIL"], "gate_tier": "strict_dual_gate", "model_tier": "auto/gpt-6.2-sol",
+      "resource_locks": ["board:551038f4", "windows:hil"], "inputs": ["Run 44 真机验收凭据、目标 nodog 镜像的三阶段检查和目标镜像真机验证凭据", "所有者对具体镜像与分区的明确刷写批准"],
+      "outputs": ["镜像哈希、批准和刷写结果", "重启及 4822 验证记录"],
+      "done_means": "所有者批准后执行指定分区刷写，验证日用镜像冷启动、基本交互及 4822，归档批准和回执",
+      "evidence": ["sprints/20261130/hil-run44-os-stability-perf/REPORT.md", "AGENTS.md"]
+    },
+    {
+      "id": "P2-DISPLAY-120HZ-VSYNC", "title": "120 Hz 面板与刷新信号",
+      "status": "pending", "deps": ["DAILY-FLASH-NODOG"], "gate_tier": "strict_dual_gate", "model_tier": "auto/gpt-6.2-sol",
+      "resource_locks": ["build:wsl", "board:551038f4", "windows:hil"], "inputs": ["稳定日用镜像、面板时序与 60 Hz 采样基线"],
+      "outputs": ["120 Hz 面板模式、VSync 计数及横竖屏帧间隔"],
+      "done_means": "硬件计数和用户态时间线均证实 120 Hz，固定动画的 p50、p95、p99 与丢帧均可复核，睡醒和旋转继续工作",
+      "evidence": ["docs/subsystems/display.md", "docs/cookbook/run_metrics.md"]
+    },
+    {
+      "id": "P2-ZEROCOPY-SCANOUT", "title": "组合负载下的直接扫描输出",
+      "status": "pending", "deps": ["P2-DISPLAY-120HZ-VSYNC"], "gate_tier": "strict_dual_gate", "model_tier": "auto/gpt-6.2-sol",
+      "resource_locks": ["build:wsl", "board:551038f4", "windows:hil"], "inputs": ["120 Hz 实测、DPU 和 Metal 表面同步契约、Run 45 扫描输出计数"],
+      "outputs": ["直接扫描输出路径和同步证据", "横竖屏负载的帧节奏、拷贝量与故障计数"],
+      "done_means": "连续横竖屏动画与睡醒通过，直接扫描输出无 CPU 拷贝且无花屏、陈旧帧或 GPU/SMMU 故障",
+      "evidence": ["sprints/20261208/hil-run45-metrics/REPORT.md", "sprints/20261130/hil-run44-os-stability-perf/REPORT.md"]
+    },
+    {
+      "id": "R45-METRICS-BASELINE", "title": "启动与待机桌面帧间隔基线",
+      "status": "done", "deps": [], "gate_tier": "fast_iteration", "model_tier": "auto/gpt-6-luna",
+      "resource_locks": ["board:551038f4", "windows:hil"], "inputs": ["Run 45 调试镜像和 300 秒串口日志"],
+      "outputs": ["启动与帧间隔 JSON、启动行及 Fastboot 回收记录"],
+      "done_means": "记录显示启动到首帧 47,998 ms、88 帧完成、87 帧直接扫描输出、零 CPU 拷贝和 GPU 故障；自动回收超时后确认设备返回并清理暂存",
+      "evidence": ["sprints/20261208/hil-run45-metrics/REPORT.md", "sprints/20261208/hil-run45-metrics/evidence/run-metrics.json"]
+    },
+    {
+      "id": "R18B-UNIFIED-RC", "title": "统一候选基线",
+      "status": "done", "deps": [], "gate_tier": "strict_dual_gate", "model_tier": "auto/gpt-6-luna",
+      "resource_locks": ["board:551038f4", "windows:hil"], "inputs": ["Run 18 系列的配方、挂载与候选镜像"],
+      "outputs": ["Run 18b 统一候选及审查凭据"],
+      "done_means": "Run 18b 通过双重检查并完成历史临时启动",
+      "evidence": ["sprints/20261130/hil-run18b-unified-rc/stage2-verdict.md"]
+    },
+    {
+      "id": "VENUS-HFI-DECODE", "title": "Venus HFI 启动及 AVC、HEVC 位精确解码",
+      "status": "done", "deps": [], "gate_tier": "strict_dual_gate", "model_tier": "gemini-4-neon",
+      "resource_locks": ["board:551038f4", "windows:hil"], "inputs": ["VideoCC、PAS 9、SMMU 和 HFI 固件", "AVC、HEVC 的软件参考帧"],
+      "outputs": ["SYS_INIT、逐帧比对与退出回执"],
+      "done_means": "Run 15e 三轮 AVC 和 HEVC 的 144 帧位精确匹配，退出后 PAS、GIC、SMMU 与电源恢复",
+      "evidence": ["sprints/20261130/hil-run22-venus-venc/ENCODER_ABI_REPORT.md", "sprints/20261130/venus-v2-hevc/REPORT.md"]
+    },
+    {
+      "id": "R19B-D5500-RESIDENT", "title": "常驻 AppleD5500",
+      "status": "done", "deps": ["VENUS-HFI-DECODE"], "gate_tier": "strict_dual_gate", "model_tier": "gemini-4-neon",
+      "resource_locks": ["board:551038f4", "windows:hil"], "inputs": ["Venus 解码基线与 AppleD5500 用户客户端 ABI"],
+      "outputs": ["常驻发布镜像和独立裁决"],
+      "done_means": "Run 19b 的双重检查和常驻服务启动验证完成，实际应用的持续解码由 V3 验收",
+      "evidence": ["sprints/20261130/hil-run19b-d5500-resident/stage2-verdict.md", "sprints/20261130/venus-d5500-service/REPORT.md"]
+    },
+    {
+      "id": "R20-HAPTICS-STYLUS", "title": "触感与手写笔基线",
+      "status": "done", "deps": ["R18B-UNIFIED-RC"], "gate_tier": "strict_dual_gate", "model_tier": "auto/gpt-6-luna",
+      "resource_locks": ["board:551038f4", "windows:hil"], "inputs": ["统一候选与原厂手写笔、触感契约"],
+      "outputs": ["Run 20 调试镜像和审查记录"],
+      "done_means": "Run 20 通过双重检查与历史真机运行；完整笔输入和充电矩阵由 PEN 验收",
+      "evidence": ["sprints/20261130/hil-run20-haptics-stylus/stage2-verdict.md"]
+    },
+    {
+      "id": "R23-ACTIVE-HAPTICS", "title": "PM8150B 主动触感",
+      "status": "done", "deps": ["R20-HAPTICS-STYLUS"], "gate_tier": "strict_dual_gate", "model_tier": "auto/gpt-6-luna",
+      "resource_locks": ["board:551038f4", "windows:hil"], "inputs": ["Run 20 基线及 PM8150B 驱动改动"],
+      "outputs": ["elish-haptics=2 镜像和裁决"],
+      "done_means": "Run 23 通过独立审查与历史主动触感验证",
+      "evidence": ["sprints/20261130/hil-run23-haptics-active/stage2-verdict.md"]
+    },
+    {
+      "id": "R25A-ALS-BACKLIGHT", "title": "环境光和 KTZ8866 背光",
+      "status": "done", "deps": ["R18B-UNIFIED-RC"], "gate_tier": "strict_dual_gate", "model_tier": "auto/gpt-6-luna",
+      "resource_locks": ["board:551038f4", "windows:hil"], "inputs": ["SSC 光感报告、CoreBrightness 匹配和 KTZ8866 读回"],
+      "outputs": ["Run 25a 镜像与审查记录"],
+      "done_means": "Run 25a 环境光与背光通过历史真机检查，完整睡醒和多传感器并发留给 ALS",
+      "evidence": ["sprints/20261130/hil-run25-als-backlight/stage2-verdict.md", "sprints/20261130/als-autobrightness/REPORT.md"]
+    },
+    {
+      "id": "R37-R38-USB-CDC", "title": "USB 高速诊断传输",
+      "status": "done", "deps": [], "gate_tier": "strict_dual_gate", "model_tier": "auto/gpt-6-luna",
+      "resource_locks": ["board:551038f4", "windows:hil"], "inputs": ["Run 37 高速 CDC 与 Run 38 Bulk IN 流水线"],
+      "outputs": ["截图、日志、诊断帧和吞吐量记录"],
+      "done_means": "真机确认 High-Speed 512 字节 Bulk 包与诊断传输完整，16 MiB 档记录 17.05 MiB/s",
+      "evidence": ["sprints/20261130/hil-run37-usb-cdc-fast/REPORT.md", "sprints/20261130/hil-run38-usb-ceiling/REPORT.md"]
+    },
+    {
+      "id": "R26-GFX-WIFI", "title": "图形与 Wi-Fi 构建基线",
+      "status": "offline_certified", "deps": [], "gate_tier": "strict_dual_gate", "model_tier": "auto/gpt-6.2-sol",
+      "resource_locks": ["build:wsl"], "inputs": ["Run 26 Metal、Wi-Fi 与 COM12 诊断补丁"],
+      "outputs": ["Run 44 使用的基准镜像、构建报告和独立裁决"],
+      "done_means": "固定 Run 26 镜像哈希与构建凭据，作为候选镜像的离线比对输入",
+      "evidence": ["sprints/20261130/hil-run26-gfx-wifi/BUILD_REPORT.md", "sprints/20261130/hil-run26-gfx-wifi/stage2-verdict.md", "sprints/20261130/hil-run44-os-stability-perf/REPORT.md"]
+    },
+    {
+      "id": "R30-LAUNCHSERVICES", "title": "LaunchServices 旧存储迁移",
+      "status": "done", "deps": [], "gate_tier": "strict_dual_gate", "model_tier": "auto/gpt-6-luna",
+      "resource_locks": ["board:551038f4", "windows:hil"], "inputs": ["Run 30 LaunchServices 迁移与系统小组件扩展"],
+      "outputs": ["LaunchServices 清理计数、迁移标记和重启后的跳过状态"],
+      "done_means": "Run 30 首次启动完成旧存储清理，再次启动识别迁移标记；暂存应用注册和小组件渲染保留各自的验收条件",
+      "evidence": ["sprints/20261130/hil-run30-widgets/REPORT.md"]
+    },
+    {
+      "id": "R39-SAFARI-SYNC", "title": "Safari 缓存一致性与滚动复测",
+      "status": "done", "deps": [], "gate_tier": "fast_iteration", "model_tier": "auto/gpt-6-luna",
+      "resource_locks": ["board:551038f4", "windows:hil"], "inputs": ["pmap 缓存属性转换、两份 Safari 滚动素材"],
+      "outputs": ["像素对比、触控和内核日志"],
+      "done_means": "真机滚动素材的 18 个裁切均无目标黑段，记录触控计数和清理结果",
+      "evidence": ["sprints/20261130/hil-run39-safari-pmap-wcomb-fix/report.md"]
+    },
+    {
+      "id": "R40-DAILY-HIL", "title": "日用镜像的 Wi-Fi、触控和 Safari 临时启动回归",
+      "status": "done", "deps": ["R39-SAFARI-SYNC"], "gate_tier": "strict_dual_gate", "model_tier": "auto/gpt-6-luna",
+      "resource_locks": ["board:551038f4", "windows:hil"], "inputs": ["Run 40 调试镜像与 Safari 滚动素材"],
+      "outputs": ["自动加入、触控和滚动裁切证据及 Fastboot 回收记录"],
+      "done_means": "临时启动记录自动加入现场网络、触控与滚动测试，并确认设备回到 Fastboot",
+      "evidence": ["sprints/20261130/hil-run40-daily-nodog/REPORT.md", "sprints/20261130/hil-run31-safari-tile-sync/REPORT.md"]
+    },
+    {
+      "id": "R42-DATA-CLEAR-MIGRATION", "title": "已授权的 Data 迁移验收",
+      "status": "done", "deps": [], "gate_tier": "strict_dual_gate", "model_tier": "auto/gpt-6-luna",
+      "resource_locks": ["board:551038f4", "windows:hil"], "inputs": ["Run 42 候选、迁移凭据与批准"],
+      "outputs": ["两次临时启动及历史 boot_a 刷写回执"],
+      "done_means": "Run 42 双重检查、迁移后重启及历史刷写均有回执",
+      "evidence": ["sprints/20261130/hil-run42-clear-migration/REPORT.md"]
+    },
+    {
+      "id": "R43D-DAILY", "title": "背光、应用、USB 与 GPU 日用基线",
+      "status": "done", "deps": ["R37-R38-USB-CDC", "R40-DAILY-HIL", "R42-DATA-CLEAR-MIGRATION"], "gate_tier": "strict_dual_gate", "model_tier": "auto/gpt-6.2-sol",
+      "resource_locks": ["board:551038f4", "windows:hil"], "inputs": ["Run 43d 候选与已批准的日用镜像"],
+      "outputs": ["KTZ8866 状态读回、应用与 USB/GPU 日志、历史刷写回执"],
+      "done_means": "记录已验证的熄屏唤醒、Safari、USB 连续通信与历史刷写；横屏流畅度与组合负载稳定性由 Run 44 验收",
+      "evidence": ["sprints/20261130/hil-run43-daily-fixes/REPORT.md"]
+    },
+    {
+      "id": "PHID", "title": "Run 21 Pogo 键盘与 HID",
+      "status": "blocked", "deps": ["PNUB"], "gate_tier": "strict_dual_gate", "model_tier": "gemini-4-neon",
+      "resource_locks": ["build:wsl", "board:551038f4", "windows:hil"], "inputs": ["USB1 提供者、Pogo GPIO 83 和电源状态机", "Run 21 原始审查与修订裁决"],
+      "outputs": ["设备枚举、按键报告、多键、拔插和睡醒记录"],
+      "blocker": "Run 21 出现 Stage 2 阻断和真机端口断开，后续 r5 离线裁决通过，端口恢复仍缺真机证据",
+      "done_means": "每个物理按键只发布一次，拔插与唤醒后无卡键，笔、Pogo 与 USB0 同时可用",
+      "evidence": ["sprints/20261130/hil-run21-pogo-iohid/SYMBOL_ABI_REPORT.md", "sprints/20261130/hil-run21-stage2-review-input/stage2-review.md", "sprints/20261130/hil-run21-stage2-r5/stage2-review.md"]
+    },
+    {
+      "id": "VENC", "title": "Run 22 Venus 与 AppleAVE2 硬件编码",
+      "status": "blocked", "deps": ["VENUS-HFI-DECODE"], "gate_tier": "strict_dual_gate", "model_tier": "gemini-4-neon",
+      "resource_locks": ["build:wsl", "board:551038f4", "windows:hil"], "inputs": ["Run 22 编码 ABI、NV12 素材和 HFI 报文"],
+      "outputs": ["可回放码流、编码回调与退出路径记录"],
+      "blocker": "历史真机交接记录 HFI 0x21001 返回 0x100e，仓库中的 ABI 报告覆盖离线验证",
+      "done_means": "修复 HFI 初始化，通过两种分辨率的真实编码、码流回放与多轮释放验证",
+      "evidence": ["sprints/20261130/hil-run22-venus-venc/ENCODER_ABI_REPORT.md"]
+    },
+    {
+      "id": "CAM-C0", "title": "Run 24 摄像头 CCI 初始接通",
+      "status": "blocked", "deps": ["R20-HAPTICS-STYLUS"], "gate_tier": "strict_dual_gate", "model_tier": "gemini-4-neon",
+      "resource_locks": ["build:wsl", "board:551038f4", "windows:hil"], "inputs": ["Run 24 CCI0、CCI1 诊断、原厂时钟和供电顺序"],
+      "outputs": ["版本寄存器读回、复位确认和清理证据"],
+      "blocker": "历史真机交接记录 stage=-1、err=0xb02c，独立审查只覆盖离线范围",
+      "done_means": "真机完成 CCI 初始探测与复位响应，每条失败路径都恢复时钟和供电",
+      "evidence": ["sprints/20261130/hil-run24-subsys-bringup/stage2-verdict.md"]
+    },
+    {
+      "id": "WIFI-PCIE0", "title": "Run 25b Wi-Fi PCIe0",
+      "status": "blocked", "deps": [], "gate_tier": "strict_dual_gate", "model_tier": "gemini-4-neon",
+      "resource_locks": ["build:wsl", "board:551038f4", "windows:hil"], "inputs": ["PCIe0 回退路径与 QCA6390 蓝牙共享资源"],
+      "outputs": ["BAR0 清理顺序、RPMh 投票证明与连接回归"],
+      "blocker": "Stage 2 阻断两项，BAR0 清理顺序以及蓝牙共享 RPMh 投票可能被误清",
+      "done_means": "两项审查问题均关闭，Wi-Fi、蓝牙并发和休眠恢复保持工作",
+      "evidence": ["sprints/20261130/hil-run25-wifi-pcie0/stage2-verdict.md"]
+    },
+    {
+      "id": "THERMAL-90-95-84", "title": "CPU 温控阈值合并",
+      "status": "pending", "deps": ["R44-LIVE-HIL"], "gate_tier": "strict_dual_gate", "model_tier": "auto/gpt-6.2-sol",
+      "resource_locks": ["build:wsl", "board:551038f4", "windows:hil"], "inputs": ["CpuFreqProbe 的 90/95/84 °C 补丁、当前配方和热负载证据"],
+      "outputs": ["合并凭据、温度和频率曲线"],
+      "done_means": "核对配方已有补丁与待合入来源并去除重复，独立审查通过，验证降频、恢复阈值和长时负载",
+      "evidence": ["sprints/20261130/perf-audio-power/cpu-thermal-90-95-84.patch", "sprints/20261130/hil-run44-os-stability-perf/REPORT.md"]
+    },
+    {
+      "id": "PMERGE", "title": "外设补丁合并与整镜链接",
+      "status": "pending", "deps": ["DAILY-FLASH-NODOG"], "gate_tier": "strict_dual_gate", "model_tier": "auto/gpt-6-luna",
+      "resource_locks": ["build:wsl"], "inputs": ["Pogo、笔、P9418 和 USB1 合并补丁"],
+      "outputs": ["完整镜像、接口符号和 ADT 证据"],
+      "done_means": "整镜链接无未定义符号，复核 ADT、启动参数和信任清单，产物可供 PNUB 与 PEN 使用",
+      "evidence": ["sprints/20261130/periph-rc-rebase/REPORT.md", "sprints/20261130/dag-next-venus-periph/peripherals-merge.patch"]
+    },
+    {
+      "id": "PNUB", "title": "USB1 主机提供者与 xHCI",
+      "status": "pending", "deps": ["PMERGE"], "gate_tier": "strict_dual_gate", "model_tier": "gemini-4-hydrogen",
+      "resource_locks": ["build:wsl", "board:551038f4", "windows:hil"], "inputs": ["USB1 资源、AppleEmbeddedUSBNub ABI 与板级 IRQ、SID"],
+      "outputs": ["Apple 驱动接管、DMA 与停止顺序记录"],
+      "done_means": "AppleUSBXHCI 匹配提供者、IRQ 和 DMA 正常，停止控制器后有序释放 SMMU、PHY 和电源",
+      "evidence": ["sprints/20261130/usb1-xhci-pnub/REPORT.md"]
+    },
+    {
+      "id": "PEN", "title": "手写笔与磁吸充电回归",
+      "status": "pending", "deps": ["PMERGE", "R20-HAPTICS-STYLUS"], "gate_tier": "strict_dual_gate", "model_tier": "auto/gpt-6-luna",
+      "resource_locks": ["board:551038f4", "windows:hil"], "inputs": ["合并镜像、手写笔和 P9418 诊断"],
+      "outputs": ["触笔、手掌、十指、充电、安全关断和睡醒记录"],
+      "done_means": "悬停、压感、倾斜和触控同时通过，磁吸充电分离后按板级顺序关断并保留 USB 充电",
+      "evidence": ["sprints/20261130/hil-run20-haptics-stylus/stage2-verdict.md", "sprints/20261130/periph-rc-prep/REPORT.md"]
+    },
+    {
+      "id": "EXT", "title": "Pogo、USB-C 与蓝牙 HID 矩阵",
+      "status": "pending", "deps": ["PHID", "SLEEP"], "gate_tier": "strict_dual_gate", "model_tier": "auto/gpt-6-luna",
+      "resource_locks": ["board:551038f4", "windows:hil"], "inputs": ["三类外设、USB-C 数据角色与 QCA6390 连接"],
+      "outputs": ["鼠标、键盘、角色切换、拔插及充电证据"],
+      "done_means": "三类外设均可重连与唤醒，USB-C 主机和连接电脑的角色切换后仍可通信与充电",
+      "evidence": ["sprints/20261130/periph-rc-prep/REPORT.md"]
+    },
+    {
+      "id": "V3", "title": "VideoToolbox 实际应用硬件解码",
+      "status": "pending", "deps": ["R19B-D5500-RESIDENT", "DAILY-FLASH-NODOG"], "gate_tier": "strict_dual_gate", "model_tier": "gemini-4-neon",
+      "resource_locks": ["build:wsl", "board:551038f4", "windows:hil"], "inputs": ["D5500 ABI、AVC 与 HEVC 样本、签名 VideoToolbox 客户端"],
+      "outputs": ["IOSurface 回调、逐帧校验与软硬件 A/B 性能记录"],
+      "done_means": "VideoToolbox 报告硬件解码，实际应用显示首帧、播放、变分辨率与退出，记录帧率、CPU 和异常",
+      "evidence": ["sprints/20261130/venus-v3-bridge/REPORT.md", "sprints/20261130/venus-hevc-v3-rebase/REPORT.md"]
+    },
+    {
+      "id": "WIFI-AUTOJOIN", "title": "Wi-Fi 冷启动自动加入",
+      "status": "pending", "deps": ["DAILY-FLASH-NODOG", "R40-DAILY-HIL"], "gate_tier": "strict_dual_gate", "model_tier": "auto/gpt-6-luna",
+      "resource_locks": ["board:551038f4", "windows:hil"], "inputs": ["21H461 自动加入契约、Run 29 RSSI 修复、已保存的 WPA2 网络"],
+      "outputs": ["扫描、自动加入决策、关联、DHCP、DNS 与 HTTPS 时间线"],
+      "done_means": "冷启动解锁后不打开设置，在 30 秒内完成已保存的 2.4 GHz 和 5 GHz 网络关联与 DHCP，并通过手动切换、唤醒重连、DNS、HTTPS 及蓝牙共存测试",
+      "evidence": ["specs/wifi-autojoin-spec.md", "sprints/20261130/hil-run29-wifi-autojoin/REPORT.md", "sprints/20261130/hil-run44-os-stability-perf/REPORT.md"]
+    },
+    {
+      "id": "LOCATIOND", "title": "真实 Wi-Fi 定位",
+      "status": "pending", "deps": ["WIFI-AUTOJOIN"], "gate_tier": "strict_dual_gate", "model_tier": "gemini-4-hydrogen",
+      "resource_locks": ["build:wsl", "board:551038f4", "windows:hil"], "inputs": ["locationd 启动策略和权限、扫描代次与两处实测地点"],
+      "outputs": ["Maps、Weather 与测试客户端的请求、时间和精度记录"],
+      "done_means": "两个真实地点获得相应位置，关闭无线的对照结果明确，后台 CPU 与扫描频率满足预算",
+      "evidence": ["notes/designs/LOCATIOND_WIFI_DESIGN.md", "sprints/20261130/locationd-wifi-loc/REPORT.md"]
+    },
+    {
+      "id": "SLEEP", "title": "休眠、合盖与无线恢复",
+      "status": "pending", "deps": ["WIFI-AUTOJOIN"], "gate_tier": "strict_dual_gate", "model_tier": "auto/gpt-6-luna",
+      "resource_locks": ["board:551038f4", "windows:hil"], "inputs": ["背光与 DPU 暂停、蓝牙会话、Hall 中断及温度和电流测量"],
+      "outputs": ["休眠恢复矩阵、唤醒原因与待机电流"],
+      "done_means": "电源键及快速开合盖均可恢复，Wi-Fi、蓝牙、触控、充电和数据保持正常",
+      "evidence": ["sprints/20261130/sleep-bt-power/REPORT.md", "notes/designs/SLEEP_POWER_LID_AUDIT.md"]
+    },
+    {
+      "id": "ALS", "title": "自动亮度和共用 DSP 中断回归",
+      "status": "pending", "deps": ["R25A-ALS-BACKLIGHT", "SLEEP"], "gate_tier": "strict_dual_gate", "model_tier": "auto/gpt-6-luna",
+      "resource_locks": ["board:551038f4", "windows:hil"], "inputs": ["前后照度 SSC、ADSP/SLPI IPCC 分发、原厂标定与睡醒样本"],
+      "outputs": ["照度、亮度请求、KTZ8866 读回、运动和音频并发记录"],
+      "done_means": "自动与手动亮度分工正确，遮光和唤醒后重新采样，保持旋转与 ADSP 音频工作",
+      "evidence": ["sprints/20261130/als-autobrightness/REPORT.md", "sprints/20261130/sensors-ipcc-fix/REPORT.md"]
+    },
+    {
+      "id": "ABAS", "title": "八路扬声器和声学延迟基线",
+      "status": "pending", "deps": ["DAILY-FLASH-NODOG"], "gate_tier": "strict_dual_gate", "model_tier": "auto/deepseek-v4.1-flash",
+      "resource_locks": ["board:551038f4", "windows:hil"], "inputs": ["APR、HAL 时间戳与外部声学采样"],
+      "outputs": ["八路输出校验和声学基线报告"],
+      "done_means": "核对八个功放输出、相位与保护，录得 WriteMix 到扬声器的延迟分布",
+      "evidence": ["sprints/20261130/audio-power-impl/REPORT.md", "sprints/20261130/audio-lowlatency/REPORT.md"]
+    },
+    {
+      "id": "ALOW", "title": "低延迟音频和缓冲周期",
+      "status": "pending", "deps": ["ABAS"], "gate_tier": "strict_dual_gate", "model_tier": "gemini-4-hydrogen",
+      "resource_locks": ["build:wsl", "board:551038f4", "windows:hil"], "inputs": ["声学基线、5 ms 周期和 DSP 回执"],
+      "outputs": ["周期协商、队列水位、欠载和声学分位数"],
+      "done_means": "稳定播放中位数不超过 50 ms、p95 不超过 60 ms，混合负载零欠载和陈旧 DMA 回执",
+      "evidence": ["sprints/20261130/audio-lowlatency/REPORT.md"]
+    },
+    {
+      "id": "MIC", "title": "麦克风、录音权限与全双工",
+      "status": "pending", "deps": ["ABAS"], "gate_tier": "strict_dual_gate", "model_tier": "gemini-4-hydrogen",
+      "resource_locks": ["build:wsl", "board:551038f4", "windows:hil"], "inputs": ["WCD938x 路径、CAF 录音与双工时钟"],
+      "outputs": ["60 秒实际录音及权限、双工、退出验证"],
+      "done_means": "系统应用录制有效声音，允许与拒绝权限均符合预期，退出后释放采集",
+      "evidence": ["sprints/20261130/mic-capture-impl/REPORT.md", "sprints/20261130/mic-wcd938x-fix/REPORT.md"]
+    },
+    {
+      "id": "TOUCH", "title": "十指、触控中断与延迟",
+      "status": "pending", "deps": ["DAILY-FLASH-NODOG"], "gate_tier": "strict_dual_gate", "model_tier": "auto/gpt-6-luna",
+      "resource_locks": ["board:551038f4", "windows:hil"], "inputs": ["触控 IRQ 及十指生命周期补丁、实际物理触控样本"],
+      "outputs": ["至少 1000 个触点及 IRQ 至 HID 计数"],
+      "done_means": "IRQ 至 HID 的 p95 不超过 1 ms、p99 不超过 2 ms，十指、复用 ID 与笔 ID 检查通过",
+      "evidence": ["sprints/20261130/touch-irq-10finger/REPORT.md"]
+    },
+    {
+      "id": "USB0", "title": "USB 配对与安装代理",
+      "status": "pending", "deps": ["DAILY-FLASH-NODOG", "R37-R38-USB-CDC"], "gate_tier": "strict_dual_gate", "model_tier": "auto/gpt-6-luna",
+      "resource_locks": ["board:551038f4", "windows:hil"], "inputs": ["62078 协议记录、lockdownd 与 Finder 信任交互"],
+      "outputs": ["QueryType、Pair、StartSession 与安装代理记录"],
+      "done_means": "Mac 读到 21H461 身份并完成授权配对，物理拔插可恢复连接",
+      "evidence": ["docs/subsystems/usb.md", "sprints/20261130/data-app-readiness/REPORT.md"]
+    },
+    {
+      "id": "APP", "title": "自有签名应用安装与持久化",
+      "status": "pending", "deps": ["USB0", "R42-DATA-CLEAR-MIGRATION"], "gate_tier": "strict_dual_gate", "model_tier": "auto/gpt-6-luna",
+      "resource_locks": ["board:551038f4", "windows:hil"], "inputs": ["签名 IPA 与对应 provisioning profile、已批准的数据验证窗口"],
+      "outputs": ["安装回执、启动、重启后的标记读取与 Data 核对"],
+      "done_means": "安装代理返回 Complete，应用可启动并在重启后读回测试标记，数据变化限于授权范围",
+      "evidence": ["sprints/20261130/data-app-readiness/REPORT.md"]
+    },
+    {
+      "id": "GAME", "title": "音游输入、呈现与声音端到端验收",
+      "status": "pending", "deps": ["APP", "TOUCH", "ALOW", "WIFI-AUTOJOIN", "P2-ZEROCOPY-SCANOUT"], "gate_tier": "strict_dual_gate", "model_tier": "auto/gpt-6-luna",
+      "resource_locks": ["board:551038f4", "windows:hil"], "inputs": ["已授权的应用、固定设置和图形、触控、声学计时"],
+      "outputs": ["三款音游运行记录、帧统计和 30 分钟组合负载"],
+      "done_means": "Phigros、Arcaea、Muse Dash 各运行 300 秒，组合负载验证 GPU、Wi-Fi、十指与音频",
+      "evidence": ["sprints/20261130/rhythm-game-harness/REPORT.md"]
+    },
+    {
+      "id": "REL", "title": "第二阶段整机发布与回归",
+      "status": "pending", "deps": ["PEN", "EXT", "ALS", "LOCATIOND", "MIC", "GAME", "V3", "THERMAL-90-95-84"], "gate_tier": "strict_dual_gate", "model_tier": "auto/gpt-6.2-sol",
+      "resource_locks": ["build:wsl", "board:551038f4", "windows:hil"], "inputs": ["全部依赖的真机证据、固定源码与配方、授权目标"],
+      "outputs": ["三阶段裁决、成对镜像和整机临时启动回执"],
+      "done_means": "最终合并镜像通过三阶段与整机组合回归，记录温控、充电、待机、音频、图形、网络、USB 与数据完整性",
+      "evidence": [".agents/skills/elish-release-preflight/SKILL.md"]
+    }
+  ]
+}

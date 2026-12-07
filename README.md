@@ -1,15 +1,11 @@
-# UniXNU Elish (Mac Workspace)
+# UniXNU Elish
 
-Standalone Mac-side workspace repository for Xiaomi Pad 5 Pro (`elish`) native iPadOS 17.7.11 (`21H461`) UniXNU porting documentation, specifications, preflight skills, and sprint patch/report records.
+Xiaomi Pad 5 Pro（`elish`）原生 iPadOS 17.7.11（`21H461`）移植的 Mac 工作区，保存文档、规格、发布检查脚本和实验记录。
 
-## Structure
+- [工作区规则](AGENTS.md) 记录设备、构建、存储与发布边界。
+- [工程计划](NEXT_DAG_PLAN.md) 记录节点依赖、验收条件和现有证据。机器可读来源为 [NEXT_DAG_PLAN.json](NEXT_DAG_PLAN.json)。
+- [架构](docs/architecture.md)、[子系统](docs/subsystems/README.md) 与 [运行度量](docs/cookbook/run_metrics.md) 记录实现和操作方法。
+- [发布检查](.agents/skills/elish-release-preflight/SKILL.md) 和 [调试平板操作](.agents/skills/ipados-use/SKILL.md) 描述检查与真机流程。
+- [Agent Notes](.agents/notes/README.md)、[规格](specs/) 与 [历史证据](sprints/) 保存决策、反馈与验证结果。大型镜像、供体缓存和原始真机日志保存在 Git 忽略的 `.local/`。
 
-- `AGENTS.md`: Hard safety, storage, preflight, and hardware constraints.
-- `.agents/skills/elish-release-preflight/`: Three-stage release preflight skill.
-- `.agents/notes/`: Architecture decision notes.
-- `docs/`: Simplified Chinese architecture, cookbook, subsystem, and postmortem documentation.
-- `notes/`: Research notes (`elish_unixnu_research.md`).
-- `specs/`: Well-defined root-cause and engineering specifications.
-- `sprints/20261130/`: Pure-text patches, design reports, ABI reports, and Stage 2 verdicts from the 2026-11-30 sprint.
-- `archive/stage_a2/`: Early Stage A2 bring-up probe scripts.
-- `.local/` (gitignored): Large binary artifacts, donor caches (`dsc-21H461`), and raw HIL logs migrated from `agentspace/.scratch/`.
+验证文档、计划和脚本时运行 `./scripts/check-docs.sh`、`python3 scripts/validate-dag.py` 与 `python3 scripts/test-gates.py`。
