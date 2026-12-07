@@ -13,7 +13,7 @@ description: 在暂存或启动 Elish b2-persist 镜像前执行发布检查，�
 |---|---|---|---|
 | `tier_0` | 纯文档、DAG、非门禁辅助脚本（修改门禁/护栏脚本须至少走 `tier_1`） | `check-docs.sh`、`validate-dag.py`、`test-gates.py` | 不唤醒审查代理（`reviewer_required=false`） |
 | `tier_1` | `-debug-hil.img` 且仅改 `userspace_metal` / `userspace_gpu` / `debug_tooling` / `read_only_kernel`，或门禁脚本增量审查 | 干净工作树、`--diff-base` 绑定、完整补丁校验、Stage 1 `.json`、Stage 3 `tier_1` 与仓库校验 | 增量 `delta_diff`：`bot:elish-reviewer`（`auto/gpt-6-luna` 或 `auto/gpt-6.2-sol`）；完成后经 `--phase pre_boot --delta-verdict` 放行（仅当 `git diff` 核实全为纯数值常量修改时允许 `--numeric-only-tweak`） |
-| `tier_2` | 内核电源/MMU/PCIe/IRQ、Data/UFS、里程碑、`-nodog.img` 与刷写候选 | 干净工作树、`--require-clean-hil`、完整补丁校验、Stage 1 `.json`、Stage 3 `tier_2`（先 `--pre-stage2`，后校验 `stage2-verdict.md`） | 完整 Stage 2 只读审查：`bot:elish-reviewer`（`auto/gpt-6.2-sol`），交付 `stage2-verdict.md` 后经 `--phase pre_boot` 放行 |
+| `tier_2` | 内核电源/MMU/PCIe/IRQ、Data/UFS、里程碑、`-nodog.img` 与刷写候选 | 干净工作树、`--require-clean-hil`、`--provenance` 构建凭据、完整补丁校验、Stage 1 `.json`、Stage 3 `tier_2`（先 `--pre-stage2`，后校验 `stage2-verdict.md` 与 `--review-message-id`） | 完整 Stage 2 只读审查：`bot:elish-reviewer`（`auto/gpt-6.2-sol`），交付 `stage2-verdict.md` 后经 `--phase pre_boot` 放行 |
 
 ## Stage 1 构建者与不变量检查
 
@@ -44,18 +44,19 @@ python3 scripts/elish-pregate.py --tier tier_1 --phase pre_review \
   --stage1-report "$stage1_report_json" --patch-root "$worktree_root" \
   --diff-base "$base_sha" --out .local/pregate-tier1-prereview.json
 
-# tier_1 阶段二（--phase pre_boot，校验增量裁决回执；纯数值调参须同时通过 --diff-base 与 git diff 数值校验）
+# tier_1 阶段二（--phase pre_boot，校验增量裁决回执与 --review-message-id；纯数值调参须同时通过 --diff-base 与 git diff 数值校验）
 python3 scripts/elish-pregate.py --tier tier_1 --phase pre_boot \
   --candidate "$candidate" --baseline "$previous_release" --recipe "$recipe" \
   --stage1-report "$stage1_report_json" --patch-root "$worktree_root" \
   --diff-base "$base_sha" --delta-verdict "$delta_verdict" \
-  --out .local/pregate-tier1-preboot.json
+  --review-message-id "$review_msg_id" --out .local/pregate-tier1-preboot.json
 
-# tier_2 阶段一（唤醒 bot:elish-reviewer 前执行 --phase pre_review）
+# tier_2 阶段一（唤醒 bot:elish-reviewer 前执行 --phase pre_review，必须提供 --provenance）
 python3 scripts/elish-pregate.py --tier tier_2 --phase pre_review \
   --candidate "$candidate" --baseline "$previous_release" --recipe "$recipe" \
-  --stage1-report "$stage1_report_json" --patch-root "$worktree_root" \
-  --diff-base "$base_sha" --out .local/pregate-tier2-prereview.json
+  --stage1-report "$stage1_report_json" --provenance "$build_receipt" \
+  --patch-root "$worktree_root" --diff-base "$base_sha" \
+  --out .local/pregate-tier2-prereview.json
 ```
 
 ## Stage 2 持久化独立审查（`bot:elish-reviewer`）
@@ -80,8 +81,9 @@ python3 scripts/elish-pregate.py --tier tier_2 --phase pre_review \
 ```sh
 python3 scripts/elish-pregate.py --tier tier_2 --phase pre_boot \
   --candidate "$candidate" --baseline "$previous_release" --recipe "$recipe" \
-  --stage1-report "$stage1_report_json" --patch-root "$worktree_root" \
-  --stage2-verdict stage2-verdict.md --out .local/pregate-tier2-preboot.json
+  --stage1-report "$stage1_report_json" --provenance "$build_receipt" \
+  --patch-root "$worktree_root" --stage2-verdict stage2-verdict.md \
+  --review-message-id "$review_msg_id" --out .local/pregate-tier2-preboot.json
 ```
 
 采样启动耗时和帧间隔时，使用 `./scripts/elish-run-metrics.py` 对原始串口日志执行约定预算检查并保留 JSON。

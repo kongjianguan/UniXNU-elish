@@ -12,6 +12,19 @@ SCRIPTS_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPTS_DIR.parent
 PYTHON = sys.executable
 NUM_LITERAL_RE = re.compile(r"\b(?:0x[0-9a-fA-F]+|\d+(?:\.\d+)?)\b")
+REVIEW_MSG_ID_RE = re.compile(r"^msg_[a-zA-Z0-9_-]+$")
+GATE_SCRIPTS = frozenset({
+    "scripts/elish-pregate.py",
+    "scripts/elish-preflight-stage3.py",
+    "scripts/verify-release-invariants.py",
+    "scripts/elish-status.sh",
+    "scripts/elish-ssh.sh",
+    "scripts/elish_status_gate.py",
+    "scripts/elish_win_ps_guard.py",
+    "scripts/elish_wsl_extract.py",
+    "scripts/validate-dag.py",
+    "scripts/check-docs.sh",
+})
 
 
 class PregateFailure(Exception):
@@ -43,7 +56,7 @@ def _git_head(repo_root):
     return None
 
 
-def _check_clean_git_tree(repo_root):
+def _git_porcelain_paths(repo_root):
     proc = subprocess.run(
         ["git", "status", "--porcelain"],
         cwd=repo_root,
@@ -54,7 +67,22 @@ def _check_clean_git_tree(repo_root):
     )
     if proc.returncode != 0:
         raise PregateFailure("git_clean_tree", 1, f"git status failed in {repo_root}: {proc.stderr.strip()}")
-    if proc.stdout.strip():
+    paths = []
+    for raw_line in proc.stdout.splitlines():
+        if len(raw_line) < 4:
+            continue
+        path_part = raw_line[3:].strip()
+        if " -> " in path_part:
+            old_p, new_p = path_part.split(" -> ", 1)
+            paths.extend([old_p.strip(), new_p.strip()])
+        elif path_part:
+            paths.append(path_part)
+    return proc.stdout.strip(), paths
+
+
+def _check_clean_git_tree(repo_root):
+    raw, _ = _git_porcelain_paths(repo_root)
+    if raw:
         raise PregateFailure(
             "git_clean_tree",
             1,
@@ -77,6 +105,49 @@ def _git_diff_names(repo_root, diff_base):
     if not paths:
         raise PregateFailure("git_diff", 1, f"git diff --name-only {diff_base}..HEAD returned no changed paths")
     return paths
+
+
+def _check_tier0_gate_script_guard(repo_root, diff_base):
+    changed = set()
+    _, porcelain_paths = _git_porcelain_paths(repo_root)
+    changed.update(porcelain_paths)
+
+    effective_base = diff_base
+    if effective_base is None:
+        has_parent = subprocess.run(
+            ["git", "rev-parse", "--verify", "HEAD~1"],
+            cwd=repo_root,
+            env=_git_env(),
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        if has_parent.returncode == 0:
+            effective_base = "HEAD~1"
+    if effective_base is not None:
+        proc = subprocess.run(
+            ["git", "diff", "--name-only", f"{effective_base}..HEAD"],
+            cwd=repo_root,
+            env=_git_env(),
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        if proc.returncode != 0:
+            raise PregateFailure(
+                "tier0_gate_script_guard",
+                1,
+                f"git diff --name-only {effective_base}..HEAD failed: {proc.stderr.strip()}",
+            )
+        changed.update(line.strip() for line in proc.stdout.splitlines() if line.strip())
+
+    hits = sorted(changed & GATE_SCRIPTS)
+    if hits:
+        raise PregateFailure(
+            "tier0_gate_script_guard",
+            1,
+            f"gate/guard script edits require tier_1+ review by bot:elish-reviewer (hit: {hits})",
+        )
 
 
 def _verify_numeric_only_diff(repo_root, diff_base):
@@ -202,6 +273,8 @@ def _require_release_inputs(args):
         )
         if val is None
     ]
+    if args.tier == "tier_2" and args.provenance is None:
+        missing.append("--provenance")
     if missing:
         raise PregateFailure("inputs", 1, f"{args.tier} requires: {', '.join(missing)}")
     if args.stage1_report.suffix != ".json":
@@ -220,27 +293,61 @@ def _require_release_inputs(args):
 
 def _recommended_tier1_model(args, tier1_info):
     if args.numeric_only_tweak:
-        return "auto/gpt-6-luna"
+        return None
     matched = set(tier1_info.get("matched_surfaces") or [])
     if matched == {"debug_tooling"}:
         return "auto/gpt-6-luna"
     return "auto/gpt-6.2-sol"
 
 
-def _verify_review_message_id(args):
-    if args.review_message_id is not None and not args.review_message_id.strip():
-        raise PregateFailure("review_message_id", 1, "--review-message-id must be non-empty")
-    if args.stage2_verdict is not None and args.stage2_verdict.suffix == ".json":
-        payload = json.loads(args.stage2_verdict.read_text(encoding="utf-8"))
-        msg_id = payload.get("message_id")
-        if args.review_message_id is not None and msg_id is not None and msg_id != args.review_message_id:
-            raise PregateFailure(
-                "review_message_id",
-                1,
-                f"verdict message_id {msg_id!r} != --review-message-id {args.review_message_id!r}",
-            )
-        return msg_id or args.review_message_id
-    return args.review_message_id
+def _extract_verdict_message_id(verdict_path):
+    if verdict_path is None or not verdict_path.is_file():
+        return None
+    text = verdict_path.read_text(encoding="utf-8")
+    if verdict_path.suffix == ".json":
+        payload = json.loads(text)
+        return payload.get("review_message_id") or payload.get("message_id")
+    for block in re.findall(r"```json\s*\n(.*?)\n```", text, re.S):
+        try:
+            payload = json.loads(block)
+        except json.JSONDecodeError:
+            continue
+        msg_id = payload.get("review_message_id") or payload.get("message_id")
+        if isinstance(msg_id, str):
+            return msg_id
+    match = re.search(r"(?im)^\s*(?:-\s*)?`?(?:review_message_id|message_id)`?[:\s`]+(msg_[a-zA-Z0-9_-]+)`?\s*$", text)
+    return match.group(1) if match else None
+
+
+def _verify_review_message_id(args, *, required):
+    cli_id = args.review_message_id
+    if cli_id is not None and not REVIEW_MSG_ID_RE.fullmatch(cli_id.strip()):
+        raise PregateFailure(
+            "review_message_id",
+            1,
+            f"--review-message-id must match msg_[a-zA-Z0-9_-]+ (got {cli_id!r})",
+        )
+    verdict_id = _extract_verdict_message_id(args.stage2_verdict)
+    if verdict_id is not None and not REVIEW_MSG_ID_RE.fullmatch(str(verdict_id)):
+        raise PregateFailure(
+            "review_message_id",
+            1,
+            f"verdict review_message_id must match msg_[a-zA-Z0-9_-]+ (got {verdict_id!r})",
+        )
+    if cli_id is not None and verdict_id is not None and cli_id != verdict_id:
+        raise PregateFailure(
+            "review_message_id",
+            1,
+            f"verdict review_message_id {verdict_id!r} != --review-message-id {cli_id!r}",
+        )
+    resolved = cli_id or verdict_id
+    if required and not resolved:
+        raise PregateFailure(
+            "review_message_id",
+            1,
+            "pre_boot requires --review-message-id msg_... (or review_message_id in verdict receipt)",
+        )
+    return resolved
 
 
 def execute(args):
@@ -255,7 +362,6 @@ def execute(args):
         "git_head": head_sha,
         "diff_base": args.diff_base,
         "diff_range": f"{args.diff_base}..HEAD" if args.diff_base else None,
-        "dirty_tree_allowed": bool(args.allow_dirty_for_test),
         "reviewer_required": False,
         "reviewer": None,
         "review_mode": None,
@@ -266,8 +372,16 @@ def execute(args):
         "checks": checks,
     }
 
+    if args.max_status_age_sec <= 0 or args.max_status_age_sec > 600:
+        raise PregateFailure(
+            "max_status_age_sec",
+            1,
+            f"--max-status-age-sec must be between 1 and 600 (got {args.max_status_age_sec})",
+        )
+
     if args.tier == "tier_0":
         receipt["phase"] = "repo_only"
+        _check_tier0_gate_script_guard(args.repo_root, args.diff_base)
         repo_complete = _run_repo_checks(args, checks)
         if not repo_complete:
             receipt["status"] = "INCOMPLETE"
@@ -285,9 +399,7 @@ def execute(args):
         phase = "pre_review" if (args.pre_stage2 or args.phase == "pre_review") else "pre_boot"
     receipt["phase"] = phase
 
-    if not args.allow_dirty_for_test:
-        _check_clean_git_tree(args.repo_root)
-
+    _check_clean_git_tree(args.repo_root)
     _require_release_inputs(args)
 
     numeric_verified_lines = 0
@@ -296,6 +408,7 @@ def execute(args):
         receipt["numeric_only_tweak_verified"] = True
         receipt["numeric_only_tweak_lines"] = numeric_verified_lines
 
+    require_msg_id = phase == "pre_boot" and not (args.tier == "tier_1" and args.numeric_only_tweak)
     if phase == "pre_boot":
         if args.tier == "tier_2" and args.stage2_verdict is None:
             raise PregateFailure(
@@ -309,6 +422,7 @@ def execute(args):
                 1,
                 "tier_1 pre_boot requires --delta-verdict/--stage2-verdict unless verified --numeric-only-tweak",
             )
+    review_message_id = _verify_review_message_id(args, required=require_msg_id)
 
     if args.diff_base is not None:
         receipt["changed_paths"] = _git_diff_names(args.repo_root, args.diff_base)
@@ -357,8 +471,6 @@ def execute(args):
             "--repo-root", str(args.repo_root),
             "--out", str(stage3_out),
         ]
-        if args.allow_dirty_for_test:
-            stage3_cmd.append("--allow-dirty-for-test")
         if args.provenance is not None:
             stage3_cmd.extend(["--provenance", str(args.provenance)])
         for pdir in args.patch_dir:
@@ -383,7 +495,6 @@ def execute(args):
         _run_step(checks, "stage3", stage3_cmd, args.repo_root)
         stage3_data = json.loads(stage3_out.read_text(encoding="utf-8"))
 
-    review_message_id = _verify_review_message_id(args)
     repo_complete = _run_repo_checks(args, checks)
 
     receipt["artifacts"] = stage3_data.get("sha256")
@@ -395,6 +506,7 @@ def execute(args):
     receipt["receipt_paths"] = {
         "recipe": str(args.recipe),
         "stage1_report": str(args.stage1_report),
+        "provenance": str(args.provenance) if args.provenance else None,
         "status_json": str(args.status_json) if args.status_json else None,
         "stage2_verdict": str(args.stage2_verdict) if args.stage2_verdict else None,
     }
@@ -407,7 +519,7 @@ def execute(args):
         receipt["review_mode"] = "delta_diff"
         receipt["skippable"] = bool(args.numeric_only_tweak)
         if phase == "pre_review":
-            receipt["reviewer_required"] = True
+            receipt["reviewer_required"] = not bool(args.numeric_only_tweak)
             receipt["recommended_model"] = _recommended_tier1_model(args, tier1_info)
             receipt["next_action"] = "skip_reviewer_numeric_tweak" if args.numeric_only_tweak else "wake_elish_reviewer"
         else:
@@ -466,7 +578,6 @@ def main():
     parser.add_argument("--stage2-verdict", "--delta-verdict", dest="stage2_verdict", type=Path)
     parser.add_argument("--review-message-id")
     parser.add_argument("--numeric-only-tweak", action="store_true")
-    parser.add_argument("--allow-dirty-for-test", action="store_true")
     parser.add_argument("--max-status-age-sec", type=int, default=600)
     parser.add_argument("--allow-offline", action="store_true")
     parser.add_argument("--skip-repo-tests", action="store_true")

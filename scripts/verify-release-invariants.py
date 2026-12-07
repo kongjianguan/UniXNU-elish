@@ -88,9 +88,27 @@ def check_watchdog_consistency(target_name, report, *, require_metadata=False):
     if not isinstance(target_tbl, dict):
         return ["Stage 1 report missing target object"] if require_metadata else errors
 
-    effective_name = target_name if isinstance(target_name, str) and target_name else target_tbl.get("image", "")
+    stage1_image = target_tbl.get("image")
+    effective_name = target_name if isinstance(target_name, str) and target_name else stage1_image
     is_debug_hil = isinstance(effective_name, str) and effective_name.endswith("-debug-hil.img")
     is_nodog = isinstance(effective_name, str) and effective_name.endswith("-nodog.img")
+
+    if require_metadata or (isinstance(effective_name, str) and effective_name):
+        if not is_debug_hil and not is_nodog:
+            errors.append(
+                f"target image {effective_name!r} must end with explicit -debug-hil.img or -nodog.img variant suffix"
+            )
+        if isinstance(stage1_image, str) and stage1_image:
+            s1_debug = stage1_image.endswith("-debug-hil.img")
+            s1_nodog = stage1_image.endswith("-nodog.img")
+            if not s1_debug and not s1_nodog:
+                errors.append(
+                    f"Stage 1 target.image {stage1_image!r} must end with -debug-hil.img or -nodog.img"
+                )
+            elif (is_debug_hil and not s1_debug) or (is_nodog and not s1_nodog):
+                errors.append(
+                    f"candidate variant {effective_name!r} does not match Stage 1 target.image {stage1_image!r}"
+                )
 
     boot_config = target_tbl.get("boot_configuration")
     binary_markers = target_tbl.get("binary_markers")

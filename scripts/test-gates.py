@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import shlex
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -331,6 +332,19 @@ class Gates(unittest.TestCase):
             "changed_paths": ["scripts/elish-run-metrics.py"],
             "touch_surface": "debug_tooling",
         })
+        self.provenance = self.write_json("build-receipt.json", {
+            "image_sha256": self.digests["candidate"],
+            "recipe_sha256": self.digests["recipe"],
+            "components": {
+                "kernel": {
+                    "patches": [{
+                        "id": "sample-debug.patch",
+                        "sha256": hashlib.sha256(b"sample patch\n").hexdigest(),
+                    }],
+                    "scripts": [],
+                },
+            },
+        })
         self.verdict = {"verdict": "PASS", "blocks": 0, "artifacts": self.digests}
         self.stage2 = self.write_json("verdict.json", self.verdict)
         self.stage2_md = self.path / "stage2-verdict.md"
@@ -343,13 +357,15 @@ class Gates(unittest.TestCase):
         )
 
     def stage3(self, *flags, tier="tier_1", stage1=None, stage2=None, code=0, text="PASS",
-               use_default_diff_base=True, use_default_patch_dir=True):
+               use_default_diff_base=True, use_default_patch_dir=True, use_default_provenance=True):
         out = self.path / "stage3.json"
         extra = list(flags)
         if "--repo-root" not in extra:
             extra.extend(["--repo-root", str(self.mini_repo)])
         if use_default_patch_dir and "--patch-dir" not in extra and "--patch-root" not in extra:
             extra.extend(["--patch-dir", str(self.patch_dir)])
+        if tier == "tier_2" and use_default_provenance and "--provenance" not in extra:
+            extra.extend(["--provenance", str(self.provenance)])
         if (
             tier == "tier_1"
             and use_default_diff_base
@@ -401,6 +417,12 @@ class Gates(unittest.TestCase):
         report["target"]["boot_configuration"]["entry"][0]["args"] = "elish-gui-probe-seconds=0 elish-usb-log=0"
         self.write_json("report.json", report)
         self.stage3(tier="tier_2", stage2=self.stage2)
+        self.stage3(tier="tier_2", stage2=self.stage2, use_default_provenance=False, code=1, text="requires --provenance")
+
+        # BLOCK 1: generic image name like release.img against -nodog.img Stage 1 JSON must fail
+        generic = self.files["candidate"].rename(self.path / "release.img")
+        self.files["candidate"] = generic
+        self.stage3(tier="tier_2", stage2=self.stage2, code=1, text="must end with -debug-hil.img or -nodog.img")
 
     def test_stage3_rejects_incomplete_evidence(self):
         self.preflight()
@@ -465,7 +487,14 @@ class Gates(unittest.TestCase):
         self.preflight()
         self.status["ts"] = (datetime.now(timezone.utc) - timedelta(minutes=11)).isoformat()
         self.stage3(code=1, text="status ts is stale")
-        self.stage3("--max-status-age-sec", "720")
+        self.stage3("--max-status-age-sec", "86400", code=1, text="between 1 and 600")
+        self.stage3("--max-status-age-sec", "601", code=1, text="between 1 and 600")
+        self.stage3("--max-status-age-sec", "0", code=1, text="between 1 and 600")
+
+        self.status["ts"] = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
+        self.stage3("--max-status-age-sec", "120", code=1, text="status ts is stale")
+        self.stage3("--max-status-age-sec", "600", text="STAGE3_STATUS=PASS")
+
         self.status["ts"] = (datetime.now(timezone.utc) + timedelta(minutes=1)).isoformat()
         self.stage3(code=1, text="in the future")
         self.status["ts"] = "invalid"
@@ -702,11 +731,24 @@ class Gates(unittest.TestCase):
         self.stage3("--changed-paths", "scripts/elish-run-metrics.py", text="STAGE3_STATUS=PASS")
         self.stage3("--changed-paths", "tools/elish-debug/other.py", code=1, text="does not match git diff")
 
-        # Dirty working tree must fail closed unless --allow-dirty-for-test is explicitly set
+        # Dirty working tree must fail closed and --allow-dirty-for-test bypass must not exist
         (self.mini_repo / "dirty.txt").write_text("uncommitted\n")
         self.stage3(code=1, text="working tree is dirty")
-        self.stage3("--allow-dirty-for-test", text="STAGE3_STATUS=PASS")
+        self.command(
+            PYTHON, SCRIPTS / "elish-preflight-stage3.py",
+            "--candidate", self.files["candidate"], "--baseline", self.files["baseline"],
+            "--recipe", self.files["recipe"], "--stage1-report", self.stage1_json,
+            "--tier", "tier_1", "--status-json", self.write_json("status.json", self.status),
+            "--out", self.path / "unused.json", "--allow-dirty-for-test",
+            code=2, text="unrecognized arguments: --allow-dirty-for-test",
+        )
+        self.command(
+            PYTHON, SCRIPTS / "elish-pregate.py",
+            "--tier", "tier_1", "--out", self.path / "unused.json", "--allow-dirty-for-test",
+            code=2, text="unrecognized arguments: --allow-dirty-for-test",
+        )
         (self.mini_repo / "dirty.txt").unlink()
+        self.stage3(text="STAGE3_STATUS=PASS")
 
         repo, base_sha, _ = self._init_mini_repo("restricted-repo", changed_rel="kernel/irq.c")
         self.stage3(
@@ -715,40 +757,131 @@ class Gates(unittest.TestCase):
         )
 
     def test_check_docs_bans_legacy_terms(self):
-        out = self.command(SCRIPTS / "check-docs.sh", text="DOCS PASS", cwd=self.path)
-        self.assertIn("DOCS PASS", out)
+        self.command(SCRIPTS / "check-docs.sh", text="DOCS PASS", cwd=self.path)
+        doc_repo = self.path / "doc-repo"
+        doc_repo.mkdir()
+        for rel in (
+            ".agents/notes/AGENTS.md",
+            ".agents/notes/README.md",
+            ".agents/notes/archived/AGENTS.md",
+            ".agents/notes/implemented/AGENTS.md",
+            "docs/AGENTS.md",
+            "docs/postmortem/README.md",
+        ):
+            dest = doc_repo / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ROOT / rel, dest)
+        (doc_repo / "docs/subsystems").mkdir(parents=True, exist_ok=True)
+        (doc_repo / "docs/subsystems/README.md").write_text("# 子系统\n\n索引。\n")
+        for d in (
+            ".agents/skills",
+            "docs/cookbook",
+            "docs/user/guide",
+            "docs/user/develop/basic",
+            "docs/user/develop/framework",
+            "docs/user/develop/practice",
+        ):
+            (doc_repo / d).mkdir(parents=True, exist_ok=True)
+        for lc in ("proposed", "implemented", "rejected", "archived"):
+            for cls in ("feature", "bug-fix", "simplification", "architecture", "process", "testing"):
+                (doc_repo / ".agents/notes" / lc / cls).mkdir(parents=True, exist_ok=True)
+        (doc_repo / ".agents/notes/archived/manifest.json").write_text('{"version": 1, "files": {}}\n')
+        (doc_repo / "AGENTS.md").write_text("# 规则\n\n正文。\n")
+        (doc_repo / "README.md").write_text("# 说明\n\n正文。\n")
+        (doc_repo / "NEXT_DAG_PLAN.md").write_text("# 计划\n\n正文。\n")
+        (doc_repo / "NEXT_DAG_PLAN.json").write_text('{"version": 1, "nodes": []}\n')
+        (doc_repo / "notes").mkdir(exist_ok=True)
+        (doc_repo / "notes/sample.md").write_text("# 记录\n\n正文。\n")
+        (doc_repo / "specs").mkdir(exist_ok=True)
+        spec_file = doc_repo / "specs/widget-and-safari-rendering-spec.md"
+        spec_file.write_text("# 规格\n\n门禁正常。\n")
+        (doc_repo / "scripts").mkdir()
+        shutil.copy2(SCRIPTS / "check-docs.sh", doc_repo / "scripts/check-docs.sh")
+        (doc_repo / "scripts/check-docs.sh").chmod(0o755)
+
+        git_env = {**os.environ, "DEVELOPER_DIR": "/Library/Developer/CommandLineTools"}
+        def run_git(*argv):
+            subprocess.run(["git", *argv], cwd=doc_repo, env=git_env, capture_output=True, text=True, check=True)
+
+        run_git("init", "-b", "main")
+        run_git("config", "user.email", "test@example.com")
+        run_git("config", "user.name", "Test")
+        run_git("add", ".")
+        run_git("commit", "-m", "clean docs")
+        self.command(doc_repo / "scripts/check-docs.sh", text="DOCS PASS", cwd=doc_repo)
+
         for legacy in ("codex exec", "fast_iteration", "strict_dual_gate"):
             with self.subTest(legacy=legacy):
-                sample = self.path / f"doc-{legacy.replace(' ', '_')}.md"
-                sample.write_text(f"legacy {legacy}\n")
-                self.command(
-                    "grep", "-rnE", "codex exec|fast_iteration|strict_dual_gate",
-                    sample, code=0, text=legacy,
-                )
+                original = spec_file.read_text(encoding="utf-8")
+                spec_file.write_text(original + f"\nlegacy {legacy}\n", encoding="utf-8")
+                self.command(doc_repo / "scripts/check-docs.sh", code=1, text="DOCS FAIL", cwd=doc_repo)
+                spec_file.write_text(original, encoding="utf-8")
 
     def test_pregate_fail_fast_across_tiers(self):
-        # --skip-repo-tests on tier_0 must emit INCOMPLETE (exit 2), never PASS
+        # tier_0 passes on clean doc-only commit and rejects gate-script edits
+        doc_only_repo, doc_base, _ = self._init_mini_repo(
+            "doc-only-repo",
+            changed_rel="docs/notes.md",
+            initial_content="# v1\n",
+            updated_content="# v2\n",
+        )
         out_t0_inc = self.path / "pregate-t0-inc.json"
         self.command(
             PYTHON, SCRIPTS / "elish-pregate.py",
-            "--tier", "tier_0", "--skip-repo-tests", "--out", out_t0_inc,
+            "--tier", "tier_0", "--repo-root", doc_only_repo, "--diff-base", doc_base,
+            "--skip-repo-tests", "--out", out_t0_inc,
             code=2, text="PREGATE_STATUS=INCOMPLETE",
         )
         self.assertEqual(json.loads(out_t0_inc.read_text())["pregate_status"], "INCOMPLETE")
 
-        self.preflight()
-        status_file = self.write_json("status.json", self.status)
-
-        # Full non-skipped tier_0 in clean mini_repo passes with exit 0
         out_t0 = self.path / "pregate-t0.json"
         self.command(
             PYTHON, SCRIPTS / "elish-pregate.py",
-            "--tier", "tier_0", "--repo-root", self.mini_repo, "--out", out_t0,
+            "--tier", "tier_0", "--repo-root", doc_only_repo, "--diff-base", doc_base,
+            "--out", out_t0,
             text="PREGATE_STATUS=PASS",
         )
         t0 = json.loads(out_t0.read_text())
         self.assertFalse(t0["reviewer_required"])
         self.assertIsNone(t0["recommended_model"])
+
+        gate_repo, gate_base, _ = self._init_mini_repo(
+            "gate-script-repo",
+            changed_rel="scripts/elish-pregate.py",
+            initial_content="# gate v1\n",
+            updated_content="# gate v2\n",
+        )
+        out_t0_gate = self.path / "pregate-t0-gate.json"
+        self.command(
+            PYTHON, SCRIPTS / "elish-pregate.py",
+            "--tier", "tier_0", "--repo-root", gate_repo, "--diff-base", gate_base,
+            "--out", out_t0_gate,
+            code=1, text="PREGATE_STATUS=FAIL",
+        )
+        self.assertEqual(json.loads(out_t0_gate.read_text())["failed_step"], "tier0_gate_script_guard")
+        # Default HEAD~1 check also rejects gate script edit without --diff-base
+        self.command(
+            PYTHON, SCRIPTS / "elish-pregate.py",
+            "--tier", "tier_0", "--repo-root", gate_repo, "--out", out_t0_gate,
+            code=1, text="tier0_gate_script_guard",
+        )
+
+        self.preflight()
+        status_file = self.write_json("status.json", self.status)
+
+        # --max-status-age-sec > 600 rejected in pregate
+        out_age = self.path / "pregate-bad-age.json"
+        self.command(
+            PYTHON, SCRIPTS / "elish-pregate.py",
+            "--tier", "tier_1", "--repo-root", self.mini_repo,
+            "--candidate", self.files["candidate"], "--baseline", self.files["baseline"],
+            "--recipe", self.files["recipe"], "--stage1-report", self.stage1_json,
+            "--patch-dir", self.patch_dir, "--diff-base", self.diff_base,
+            "--max-status-age-sec", "86400",
+            "--status-json", status_file, "--out", out_age,
+            code=1, text="PREGATE_STATUS=FAIL",
+        )
+        self.assertEqual(json.loads(out_age.read_text())["failed_step"], "max_status_age_sec")
 
         # Missing --patch-dir / --patch-root fails fast in tier_1 and tier_2
         out_no_patch = self.path / "pregate-nopatch.json"
@@ -793,7 +926,7 @@ class Gates(unittest.TestCase):
         self.assertEqual(t1["verified_patch_count"], 1)
         self.assertFalse(t1["skippable"])
 
-        # tier_1 pre_boot without delta verdict fails; with delta verdict passes
+        # tier_1 pre_boot without delta verdict or --review-message-id fails; with both passes
         out_t1_noverdict = self.path / "pregate-t1-noverdict.json"
         self.command(
             PYTHON, SCRIPTS / "elish-pregate.py",
@@ -804,6 +937,19 @@ class Gates(unittest.TestCase):
             "--status-json", status_file, "--out", out_t1_noverdict,
             code=1, text="PREGATE_STATUS=FAIL",
         )
+        out_t1_nomsg = self.path / "pregate-t1-nomsg.json"
+        self.command(
+            PYTHON, SCRIPTS / "elish-pregate.py",
+            "--tier", "tier_1", "--phase", "pre_boot", "--repo-root", self.mini_repo,
+            "--candidate", self.files["candidate"], "--baseline", self.files["baseline"],
+            "--recipe", self.files["recipe"], "--stage1-report", self.stage1_json,
+            "--patch-dir", self.patch_dir, "--diff-base", self.diff_base,
+            "--delta-verdict", self.stage2_md,
+            "--status-json", status_file, "--out", out_t1_nomsg,
+            code=1, text="PREGATE_STATUS=FAIL",
+        )
+        self.assertEqual(json.loads(out_t1_nomsg.read_text())["failed_step"], "review_message_id")
+
         out_t1_post = self.path / "pregate-t1-post.json"
         self.command(
             PYTHON, SCRIPTS / "elish-pregate.py",
@@ -815,9 +961,29 @@ class Gates(unittest.TestCase):
             "--status-json", status_file, "--out", out_t1_post,
             text="PREGATE_STATUS=PASS",
         )
-        self.assertTrue(json.loads(out_t1_post.read_text())["ready_for_hil"])
+        t1_post = json.loads(out_t1_post.read_text())
+        self.assertTrue(t1_post["ready_for_hil"])
+        self.assertEqual(t1_post["review_message_id"], "msg_delta_01")
 
-        # Verified --numeric-only-tweak passes (VAL=10 -> VAL=20); non-numeric tweak fails
+        # Verified --numeric-only-tweak on pre_review sets reviewer_required=false and next_action=skip_reviewer_numeric_tweak
+        out_t1_num_pre = self.path / "pregate-t1-num-pre.json"
+        self.command(
+            PYTHON, SCRIPTS / "elish-pregate.py",
+            "--tier", "tier_1", "--phase", "pre_review", "--numeric-only-tweak",
+            "--repo-root", self.mini_repo,
+            "--candidate", self.files["candidate"], "--baseline", self.files["baseline"],
+            "--recipe", self.files["recipe"], "--stage1-report", self.stage1_json,
+            "--patch-dir", self.patch_dir, "--diff-base", self.diff_base,
+            "--status-json", status_file, "--out", out_t1_num_pre,
+            text="PREGATE_STATUS=PASS",
+        )
+        t1_num_pre = json.loads(out_t1_num_pre.read_text())
+        self.assertFalse(t1_num_pre["reviewer_required"])
+        self.assertEqual(t1_num_pre["next_action"], "skip_reviewer_numeric_tweak")
+        self.assertTrue(t1_num_pre["skippable"])
+        self.assertTrue(t1_num_pre["numeric_only_tweak_verified"])
+
+        # Verified --numeric-only-tweak on pre_boot passes without review_message_id; non-numeric tweak fails
         out_t1_num = self.path / "pregate-t1-num.json"
         self.command(
             PYTHON, SCRIPTS / "elish-pregate.py",
@@ -867,6 +1033,17 @@ class Gates(unittest.TestCase):
             text="model=auto/gpt-6.2-sol",
         )
 
+        # tier_2 requires --provenance
+        out_t2_noprov = self.path / "pregate-t2-noprov.json"
+        self.command(
+            PYTHON, SCRIPTS / "elish-pregate.py",
+            "--tier", "tier_2", "--phase", "pre_review", "--repo-root", self.mini_repo,
+            "--candidate", self.files["candidate"], "--baseline", self.files["baseline"],
+            "--recipe", self.files["recipe"], "--stage1-report", self.stage1_json,
+            "--patch-dir", self.patch_dir, "--status-json", status_file, "--out", out_t2_noprov,
+            code=1, text="tier_2 requires: --provenance",
+        )
+
         # tier_2 pre_review and pre_boot
         out_t2_pre = self.path / "pregate-t2-pre.json"
         self.command(
@@ -874,7 +1051,8 @@ class Gates(unittest.TestCase):
             "--tier", "tier_2", "--phase", "pre_review", "--repo-root", self.mini_repo,
             "--candidate", self.files["candidate"], "--baseline", self.files["baseline"],
             "--recipe", self.files["recipe"], "--stage1-report", self.stage1_json,
-            "--patch-dir", self.patch_dir, "--status-json", status_file, "--out", out_t2_pre,
+            "--provenance", self.provenance, "--patch-dir", self.patch_dir,
+            "--status-json", status_file, "--out", out_t2_pre,
             text="PREGATE_STATUS=PASS",
         )
         t2_pre = json.loads(out_t2_pre.read_text())
@@ -889,10 +1067,25 @@ class Gates(unittest.TestCase):
             "--tier", "tier_2", "--phase", "pre_boot", "--repo-root", self.mini_repo,
             "--candidate", self.files["candidate"], "--baseline", self.files["baseline"],
             "--recipe", self.files["recipe"], "--stage1-report", self.stage1_json,
-            "--patch-dir", self.patch_dir, "--status-json", status_file, "--out", out_t2_fail_verdict,
+            "--provenance", self.provenance, "--patch-dir", self.patch_dir,
+            "--status-json", status_file, "--out", out_t2_fail_verdict,
             code=1, text="PREGATE_STATUS=FAIL",
         )
         self.assertFalse(json.loads(out_t2_fail_verdict.read_text())["reviewer_required"])
+
+        # Missing --review-message-id in tier_2 pre_boot fails
+        out_t2_nomsg = self.path / "pregate-t2-nomsg.json"
+        self.command(
+            PYTHON, SCRIPTS / "elish-pregate.py",
+            "--tier", "tier_2", "--phase", "pre_boot", "--repo-root", self.mini_repo,
+            "--candidate", self.files["candidate"], "--baseline", self.files["baseline"],
+            "--recipe", self.files["recipe"], "--stage1-report", self.stage1_json,
+            "--provenance", self.provenance, "--patch-dir", self.patch_dir,
+            "--stage2-verdict", self.stage2_md,
+            "--status-json", status_file, "--out", out_t2_nomsg,
+            code=1, text="PREGATE_STATUS=FAIL",
+        )
+        self.assertEqual(json.loads(out_t2_nomsg.read_text())["failed_step"], "review_message_id")
 
         out_t2_post = self.path / "pregate-t2-post.json"
         self.command(
@@ -900,13 +1093,15 @@ class Gates(unittest.TestCase):
             "--tier", "tier_2", "--phase", "pre_boot", "--repo-root", self.mini_repo,
             "--candidate", self.files["candidate"], "--baseline", self.files["baseline"],
             "--recipe", self.files["recipe"], "--stage1-report", self.stage1_json,
-            "--patch-dir", self.patch_dir, "--stage2-verdict", self.stage2_md,
+            "--provenance", self.provenance, "--patch-dir", self.patch_dir,
+            "--stage2-verdict", self.stage2_md, "--review-message-id", "msg_stage2_99",
             "--status-json", status_file, "--out", out_t2_post,
             text="PREGATE_STATUS=PASS",
         )
         t2_post = json.loads(out_t2_post.read_text())
         self.assertFalse(t2_post["reviewer_required"])
         self.assertTrue(t2_post["ready_for_hil"])
+        self.assertEqual(t2_post["review_message_id"], "msg_stage2_99")
 
         # --skip-repo-tests on tier_1/tier_2 emits INCOMPLETE (exit 2)
         out_t2_inc = self.path / "pregate-t2-inc.json"
@@ -916,7 +1111,8 @@ class Gates(unittest.TestCase):
             "--repo-root", self.mini_repo,
             "--candidate", self.files["candidate"], "--baseline", self.files["baseline"],
             "--recipe", self.files["recipe"], "--stage1-report", self.stage1_json,
-            "--patch-dir", self.patch_dir, "--status-json", status_file, "--out", out_t2_inc,
+            "--provenance", self.provenance, "--patch-dir", self.patch_dir,
+            "--status-json", status_file, "--out", out_t2_inc,
             code=2, text="PREGATE_STATUS=INCOMPLETE",
         )
         self.assertEqual(json.loads(out_t2_inc.read_text())["pregate_status"], "INCOMPLETE")
@@ -930,7 +1126,8 @@ class Gates(unittest.TestCase):
             "--tier", "tier_2", "--phase", "pre_review", "--repo-root", self.mini_repo,
             "--candidate", self.files["candidate"], "--baseline", self.files["baseline"],
             "--recipe", self.files["recipe"], "--stage1-report", self.stage1_json,
-            "--patch-dir", self.patch_dir, "--status-json", dirty_status, "--out", out_t2_dirty,
+            "--provenance", self.provenance, "--patch-dir", self.patch_dir,
+            "--status-json", dirty_status, "--out", out_t2_dirty,
             code=1, text="PREGATE_STATUS=FAIL",
         )
         dirty_receipt = json.loads(out_t2_dirty.read_text())

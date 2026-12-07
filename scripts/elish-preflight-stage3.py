@@ -251,22 +251,28 @@ def check_status_time(status, max_age):
 
 def check_target_variant_and_watchdog(candidate_path, target, stage1):
     cname = candidate_path.name
-    if isinstance(target, str):
-        if cname.endswith("-debug-hil.img") and not target.endswith("-debug-hil.img"):
-            raise ValueError("Stage 1 target identity does not match -debug-hil.img candidate")
-        if cname.endswith("-nodog.img") and not target.endswith("-nodog.img"):
-            raise ValueError("Stage 1 target identity does not match -nodog.img candidate")
+    if not cname.endswith("-debug-hil.img") and not cname.endswith("-nodog.img"):
+        raise ValueError(f"candidate {cname!r} must end with -debug-hil.img or -nodog.img")
+    if not isinstance(target, str) or (not target.endswith("-debug-hil.img") and not target.endswith("-nodog.img")):
+        raise ValueError(f"Stage 1 target.image {target!r} must end with -debug-hil.img or -nodog.img")
+    if cname.endswith("-debug-hil.img") and not target.endswith("-debug-hil.img"):
+        raise ValueError("Stage 1 target identity does not match -debug-hil.img candidate")
+    if cname.endswith("-nodog.img") and not target.endswith("-nodog.img"):
+        raise ValueError("Stage 1 target identity does not match -nodog.img candidate")
     watchdog_errors = INVARIANTS.check_watchdog_consistency(cname, stage1, require_metadata=True)
     if watchdog_errors:
         raise ValueError("; ".join(watchdog_errors))
 
 
 def verify(args, result):
+    if args.max_status_age_sec <= 0 or args.max_status_age_sec > 600:
+        raise ValueError("--max-status-age-sec must be between 1 and 600")
     if args.tier == "tier_1" and not args.candidate.name.endswith("-debug-hil.img"):
         raise ValueError("tier_1 requires a -debug-hil.img candidate")
+    if args.tier == "tier_2" and args.provenance is None:
+        raise ValueError("tier_2 requires --provenance build/pack receipt")
 
-    if not args.allow_dirty_for_test:
-        check_clean_git_tree(args.repo_root)
+    check_clean_git_tree(args.repo_root)
 
     digests = {role: sha256(getattr(args, role)) for role in ROLES}
     result["sha256"] = digests
@@ -333,13 +339,10 @@ def main():
     parser.add_argument("--touch-surface", choices=tuple(FAST_SURFACES.keys()))
     parser.add_argument("--diff-base")
     parser.add_argument("--repo-root", type=Path, default=REPO_ROOT)
-    parser.add_argument("--allow-dirty-for-test", action="store_true")
     parser.add_argument("--max-status-age-sec", type=int, default=600)
     parser.add_argument("--tier", choices=("tier_1", "tier_2"), required=True)
     args = parser.parse_args()
 
-    if args.max_status_age_sec <= 0:
-        parser.error("--max-status-age-sec must be positive")
     if args.pre_stage2 and args.tier != "tier_2":
         parser.error("--pre-stage2 requires --tier tier_2")
     if (args.fast_manifest is not None or args.changed_paths is not None or args.diff_base is not None or args.touch_surface is not None) and args.tier != "tier_1":
