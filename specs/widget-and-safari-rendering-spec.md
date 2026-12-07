@@ -66,6 +66,6 @@
 - 同步在有网条件下打开 Safari B 站视频页，直接肉眼复核 Run 8 `BoPublish` + 上述修复后半透明层 4x4 格子是否彻底消失；若仍残留，利用本次上报的 `fc_framebuffer_fetch` / 附件格式 / UBWC 现场数据做第二刀定点修复。
 
 ### 3.3 确定性验收标准（Definition of Done）
-1. **离线双关门禁**：Stage 1 `verify-release-invariants.py` 输出 `PASS (0 blocks)`，Stage 2 全新只读 `codex exec` 输出 `PASS (0 BLOCKs)`，受保护 WSL 代码树哈希零变化。
+1. **离线 `tier_2` 双重门禁**：Stage 1 `verify-release-invariants.py` 输出 `INVARIANTS_STATUS=PASS`（`PASS (0 blocks)`），通过 `scripts/elish-pregate.py --tier tier_2 --phase pre_review` 后由持久化 `bot:elish-reviewer` 执行 Stage 2 独立只读审查并交付 `stage2-verdict.md`（`VERDICT: PASS (0 BLOCKs)`），`--phase pre_boot` 校验通过且受保护 WSL 代码树哈希零变化。
 2. **桌面小组件验收**：解锁进入主屏幕后，系统桌面小组件（时钟/日历/天气/电池等）完整渲染真实内容，无纯黑矩形；`COM12` 无 `WidgetRenderer_Default` 设备 `nil` 或未处理 encoder 失败。
 3. **Safari 渲染验收**：联网打开 Safari B 站视频播放页，视频、弹幕与半透明控制叠加层均无 4x4 格子或花屏。

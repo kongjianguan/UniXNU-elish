@@ -62,33 +62,62 @@ def sha256(path):
     return digest.hexdigest()
 
 
+def _git_env():
+    env = dict(os.environ)
+    if Path("/Library/Developer/CommandLineTools").is_dir():
+        env.setdefault("DEVELOPER_DIR", "/Library/Developer/CommandLineTools")
+    return env
+
+
+def _git_head(repo_root):
+    proc = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=repo_root,
+        env=_git_env(),
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    if proc.returncode != 0:
+        raise ValueError(f"git rev-parse HEAD failed in {repo_root}: {proc.stderr.strip()}")
+    return proc.stdout.strip()
+
+
+def check_clean_git_tree(repo_root):
+    proc = subprocess.run(
+        ["git", "status", "--porcelain"],
+        cwd=repo_root,
+        env=_git_env(),
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    if proc.returncode != 0:
+        raise ValueError(f"git status --porcelain failed in {repo_root}: {proc.stderr.strip()}")
+    if proc.stdout.strip():
+        raise ValueError("working tree is dirty; commit changes before tier_1/tier_2 verification")
+
+
 def stage1_evidence(path):
-    text = path.read_text()
-    if path.suffix == ".json":
-        report = json.loads(text, object_pairs_hook=unique_object)
-        if (
-            report["summary"] != "PASS (0 blocks)"
-            or report["verdict"] != "PASS"
-            or type(report["blocks"]) is not int
-            or report["blocks"] != 0
-        ):
-            raise ValueError("Stage 1 must report PASS (0 blocks)")
-        return {
-            "candidate": report["target"]["image_sha256"],
-            "baseline": report["baseline"]["image_sha256"],
-            "recipe": report["recipe_sha256"],
-        }, report["target"].get("image"), report
-    verdicts = re.findall(r"^(?:\*\*)?(PASS|BLOCK|FAIL) \((\d+) blocks?\)", text, re.M)
-    if verdicts != [("PASS", "0")]:
+    if path.suffix != ".json":
+        raise ValueError(f"Stage 1 report must be a .json file with watchdog metadata (got {path.name})")
+    report = json.loads(path.read_text(), object_pairs_hook=unique_object)
+    if (
+        report.get("summary") != "PASS (0 blocks)"
+        or report.get("verdict") != "PASS"
+        or type(report.get("blocks")) is not int
+        or report.get("blocks") != 0
+    ):
         raise ValueError("Stage 1 must report PASS (0 blocks)")
-    expected = {}
-    for role, label in ROLES.items():
-        matches = re.findall(rf"^- {label}(?: `[^`\n]+`)? SHA-256 `({SHA256})`\s*$", text, re.M)
-        if len(matches) != 1:
-            raise ValueError(f"Stage 1 must record exactly one {role} SHA-256")
-        expected[role] = matches[0]
-    target = re.search(r"^- Target `([^`\n]+)` SHA-256 ", text, re.M)
-    return expected, target[1] if target else None, {}
+    target = report.get("target")
+    baseline = report.get("baseline")
+    if not isinstance(target, dict) or not isinstance(baseline, dict):
+        raise ValueError("Stage 1 JSON must contain target and baseline objects")
+    return {
+        "candidate": target.get("image_sha256"),
+        "baseline": baseline.get("image_sha256"),
+        "recipe": report.get("recipe_sha256"),
+    }, target.get("image"), report
 
 
 def check_stage2(path, digests):
@@ -126,13 +155,10 @@ def check_stage2(path, digests):
 
 
 def _git_diff_names(repo_root, diff_base):
-    env = dict(os.environ)
-    if Path("/Library/Developer/CommandLineTools").is_dir():
-        env.setdefault("DEVELOPER_DIR", "/Library/Developer/CommandLineTools")
     proc = subprocess.run(
         ["git", "diff", "--name-only", f"{diff_base}..HEAD"],
         cwd=repo_root,
-        env=env,
+        env=_git_env(),
         capture_output=True,
         text=True,
         timeout=15,
@@ -165,22 +191,24 @@ def check_tier1_eligibility(args, report, target, digests):
         eligibility = read_json(args.fast_manifest)
         if eligibility.get("artifacts") != digests:
             raise ValueError("fast manifest must bind each candidate, baseline and recipe SHA-256 to its role")
+        manifest_head = eligibility.get("git_head") or eligibility.get("commit_sha")
+        head_sha = _git_head(args.repo_root)
+        if not isinstance(manifest_head, str) or manifest_head != head_sha:
+            raise ValueError(f"fast manifest must bind current git_head {head_sha} (got {manifest_head!r})")
         changed_paths = eligibility.get("changed_paths")
         surface = surface or eligibility.get("touch_surface")
-    elif args.changed_paths is not None or args.diff_base is not None:
-        explicit = list(args.changed_paths or [])
-        diff_paths = _git_diff_names(args.repo_root, args.diff_base) if args.diff_base is not None else []
-        seen = set()
-        changed_paths = []
-        for item in explicit + diff_paths:
-            if item not in seen:
-                seen.add(item)
-                changed_paths.append(item)
+    elif args.diff_base is not None:
+        diff_paths = _git_diff_names(args.repo_root, args.diff_base)
+        if args.changed_paths is not None and set(args.changed_paths) != set(diff_paths):
+            raise ValueError(
+                f"--changed-paths does not match git diff --name-only {args.diff_base}..HEAD: "
+                f"diff={diff_paths}, provided={args.changed_paths}"
+            )
+        changed_paths = diff_paths
         if surface is None and isinstance(report, dict) and isinstance(report.get("touch_surface"), str):
             surface = report.get("touch_surface")
     else:
-        changed_paths = report.get("changed_paths")
-        surface = surface or report.get("touch_surface")
+        raise ValueError("tier_1 requires --diff-base or commit-bound --fast-manifest to verify changed_paths")
 
     if not isinstance(changed_paths, list) or not changed_paths:
         raise ValueError("tier_1 eligibility requires non-empty changed_paths")
@@ -228,7 +256,7 @@ def check_target_variant_and_watchdog(candidate_path, target, stage1):
             raise ValueError("Stage 1 target identity does not match -debug-hil.img candidate")
         if cname.endswith("-nodog.img") and not target.endswith("-nodog.img"):
             raise ValueError("Stage 1 target identity does not match -nodog.img candidate")
-    watchdog_errors = INVARIANTS.check_watchdog_consistency(cname, stage1)
+    watchdog_errors = INVARIANTS.check_watchdog_consistency(cname, stage1, require_metadata=True)
     if watchdog_errors:
         raise ValueError("; ".join(watchdog_errors))
 
@@ -237,26 +265,11 @@ def verify(args, result):
     if args.tier == "tier_1" and not args.candidate.name.endswith("-debug-hil.img"):
         raise ValueError("tier_1 requires a -debug-hil.img candidate")
 
+    if not args.allow_dirty_for_test:
+        check_clean_git_tree(args.repo_root)
+
     digests = {role: sha256(getattr(args, role)) for role in ROLES}
     result["sha256"] = digests
-
-    invariants_report = INVARIANTS.verify_release_invariants(
-        args.recipe,
-        candidate_path=args.candidate,
-        baseline_path=args.baseline,
-        provenance_path=args.provenance,
-        stage1_report_path=args.stage1_log if args.stage1_log.suffix == ".json" else None,
-        patch_roots=args.patch_root,
-        patch_dirs=args.patch_dir,
-    )
-    if invariants_report["blocks"]:
-        details = "; ".join(f"{b['rule']}: {b['detail']}" for b in invariants_report["block_details"])
-        raise ValueError(f"release invariants failed: {details}")
-    result["invariants"] = {
-        "summary": invariants_report["summary"],
-        "closed_inventory_count": invariants_report["closed_inventory_count"],
-        "component_count": invariants_report["component_count"],
-    }
 
     expected, target, stage1 = stage1_evidence(args.stage1_log)
     for role, actual in digests.items():
@@ -264,6 +277,26 @@ def verify(args, result):
             raise ValueError(f"{role} SHA-256 mismatch: Stage 1 {expected[role]}, local {actual}")
 
     check_target_variant_and_watchdog(args.candidate, target, stage1)
+
+    invariants_report = INVARIANTS.verify_release_invariants(
+        args.recipe,
+        candidate_path=args.candidate,
+        baseline_path=args.baseline,
+        provenance_path=args.provenance,
+        stage1_report_path=args.stage1_log,
+        patch_roots=args.patch_root,
+        patch_dirs=args.patch_dir,
+        allow_partial_patches=False,
+    )
+    if invariants_report["blocks"]:
+        details = "; ".join(f"{b['rule']}: {b['detail']}" for b in invariants_report["block_details"])
+        raise ValueError(f"release invariants failed: {details}")
+    result["invariants"] = {
+        "summary": invariants_report["summary"],
+        "closed_inventory_count": invariants_report["closed_inventory_count"],
+        "verified_patch_count": invariants_report["verified_patch_count"],
+        "component_count": invariants_report["component_count"],
+    }
 
     if args.tier == "tier_1":
         result["tier1_eligibility"] = check_tier1_eligibility(args, stage1, target, digests)
@@ -300,6 +333,7 @@ def main():
     parser.add_argument("--touch-surface", choices=tuple(FAST_SURFACES.keys()))
     parser.add_argument("--diff-base")
     parser.add_argument("--repo-root", type=Path, default=REPO_ROOT)
+    parser.add_argument("--allow-dirty-for-test", action="store_true")
     parser.add_argument("--max-status-age-sec", type=int, default=600)
     parser.add_argument("--tier", choices=("tier_1", "tier_2"), required=True)
     args = parser.parse_args()

@@ -79,25 +79,36 @@ def _iter_marker_entries(node, prefix=""):
             yield name, key, value
 
 
-def check_watchdog_consistency(target_name, report):
+def check_watchdog_consistency(target_name, report, *, require_metadata=False):
     """Verify boot_configuration and binary_markers match -debug-hil vs -nodog."""
     errors = []
-    if not isinstance(target_name, str) or not isinstance(report, dict):
-        return errors
+    if not isinstance(report, dict):
+        return ["Stage 1 report must be a JSON object"] if require_metadata else errors
     target_tbl = report.get("target")
     if not isinstance(target_tbl, dict):
-        return errors
+        return ["Stage 1 report missing target object"] if require_metadata else errors
 
-    is_debug_hil = target_name.endswith("-debug-hil.img")
-    is_nodog = target_name.endswith("-nodog.img")
+    effective_name = target_name if isinstance(target_name, str) and target_name else target_tbl.get("image", "")
+    is_debug_hil = isinstance(effective_name, str) and effective_name.endswith("-debug-hil.img")
+    is_nodog = isinstance(effective_name, str) and effective_name.endswith("-nodog.img")
+
+    boot_config = target_tbl.get("boot_configuration")
+    binary_markers = target_tbl.get("binary_markers")
+    args_str = _parse_xnu_args(boot_config)
+
+    if require_metadata:
+        if not isinstance(boot_config, dict) or not isinstance(args_str, str) or not args_str.strip():
+            errors.append("Stage 1 JSON missing valid target.boot_configuration xnu entry args")
+        if not isinstance(binary_markers, dict) or not binary_markers:
+            errors.append("Stage 1 JSON missing non-empty target.binary_markers object")
+        if errors:
+            return errors
+
     if not is_debug_hil and not is_nodog:
         return errors
 
-    boot_config = target_tbl.get("boot_configuration")
-    boot_args = target_tbl.get("boot_args")
-    args_str = _parse_xnu_args(boot_config)
-    if args_str is None and isinstance(boot_args, str):
-        args_str = boot_args
+    if args_str is None and isinstance(target_tbl.get("boot_args"), str):
+        args_str = target_tbl.get("boot_args")
 
     if isinstance(boot_config, dict):
         watchdog_flag = boot_config.get("watchdog")
@@ -124,7 +135,6 @@ def check_watchdog_consistency(target_name, report):
                     "boot_configuration args must disable watchdog (elish-gui-probe-seconds=0) for -nodog.img"
                 )
 
-    binary_markers = target_tbl.get("binary_markers")
     if isinstance(binary_markers, dict):
         explicit_watchdog_keys = {"watchdog", "watchdog_enabled", "darwinboot_watchdog", "gui_probe_watchdog"}
         for full_name, key, value in _iter_marker_entries(binary_markers):
@@ -168,7 +178,7 @@ def _resolve_patch_candidates(recipe_inputs, component_scripts=()):
 
 
 def verify_recipe_data(recipe, *, recipe_sha256=None, patch_roots=(), patch_dirs=(), patch_files=(),
-                       require_all_patches=False):
+                       allow_partial_patches=False):
     checks = []
 
     _record(
@@ -318,7 +328,17 @@ def verify_recipe_data(recipe, *, recipe_sha256=None, patch_roots=(), patch_dirs
             ok,
             f"{file_path}: {actual_sha}" if ok else f"{file_path}: expected {expected_sha}, got {actual_sha}",
         )
-        verified_patches[patch_id] = actual_sha
+        if ok:
+            verified_patches[patch_id] = actual_sha
+
+    has_patch_sources = bool(patch_roots or patch_dirs or patch_files)
+    if not allow_partial_patches and not has_patch_sources:
+        _record(
+            checks,
+            "patches.sources_supplied",
+            False,
+            "must supply --patch-root or --patch-dir for complete patch verification",
+        )
 
     for root in patch_roots:
         root_path = Path(root)
@@ -327,13 +347,18 @@ def verify_recipe_data(recipe, *, recipe_sha256=None, patch_roots=(), patch_dirs
             continue
         for patch_id, entry in sorted(by_id.items()):
             rel = entry.get("path")
-            if not isinstance(rel, str) or not rel:
-                continue
-            candidate_file = root_path / rel
-            if candidate_file.is_file():
+            candidate_file = None
+            if isinstance(rel, str) and rel and (root_path / rel).is_file():
+                candidate_file = root_path / rel
+            elif (root_path / "patches" / f"{patch_id}.patch").is_file():
+                candidate_file = root_path / "patches" / f"{patch_id}.patch"
+            elif (root_path / "patches" / patch_id).is_file():
+                candidate_file = root_path / "patches" / patch_id
+            if candidate_file is not None:
                 verify_one_patch(patch_id, candidate_file, patch_id)
-            elif require_all_patches:
-                _record(checks, f"patch.missing.{patch_id}", False, f"missing patch file {candidate_file}")
+            elif not allow_partial_patches:
+                expected_rel = rel if isinstance(rel, str) and rel else f"patches/{patch_id}"
+                _record(checks, f"patch.missing.{patch_id}", False, f"missing patch file {root_path / expected_rel}")
 
     for patch_dir in patch_dirs:
         dir_path = Path(patch_dir)
@@ -347,6 +372,8 @@ def verify_recipe_data(recipe, *, recipe_sha256=None, patch_roots=(), patch_dirs
         for patch_file in found_files:
             if patch_file.name in by_id:
                 verify_one_patch(patch_file.name, patch_file, patch_file.name)
+            elif patch_file.stem in by_id:
+                verify_one_patch(patch_file.stem, patch_file, patch_file.name)
             else:
                 matches = by_basename.get(patch_file.name, [])
                 if len(matches) == 1:
@@ -380,6 +407,8 @@ def verify_recipe_data(recipe, *, recipe_sha256=None, patch_roots=(), patch_dirs
                 _record(checks, f"patch.file.{patch_path.name}", False, f"missing patch file {patch_path}")
             elif patch_path.name in by_id:
                 verify_one_patch(patch_path.name, patch_path, patch_path.name)
+            elif patch_path.stem in by_id:
+                verify_one_patch(patch_path.stem, patch_path, patch_path.name)
             else:
                 matches = by_basename.get(patch_path.name, [])
                 if len(matches) == 1:
@@ -391,6 +420,20 @@ def verify_recipe_data(recipe, *, recipe_sha256=None, patch_roots=(), patch_dirs
                         False,
                         f"patch file {patch_path.name} is missing or ambiguous in recipe",
                     )
+
+    if not allow_partial_patches and has_patch_sources:
+        unverified = sorted(component_patches - set(verified_patches))
+        complete_ok = len(verified_patches) == len(component_patches) and not unverified
+        sample = unverified[:8]
+        suffix = f" (+{len(unverified) - 8} more)" if len(unverified) > 8 else ""
+        _record(
+            checks,
+            "patches.complete_verification",
+            complete_ok,
+            f"verified {len(verified_patches)}/{len(component_patches)} closed-inventory patches"
+            if complete_ok
+            else f"verified {len(verified_patches)}/{len(component_patches)}; unverified: {sample}{suffix}",
+        )
 
     return {
         "recipe_sha256": recipe_sha256,
@@ -412,7 +455,7 @@ def verify_release_invariants(
     patch_roots=(),
     patch_dirs=(),
     patch_files=(),
-    require_all_patches=False,
+    allow_partial_patches=False,
 ):
     recipe_file = Path(recipe_path)
     if not recipe_file.is_file():
@@ -429,7 +472,7 @@ def verify_release_invariants(
         patch_roots=patch_roots,
         patch_dirs=patch_dirs,
         patch_files=patch_files,
-        require_all_patches=require_all_patches,
+        allow_partial_patches=allow_partial_patches,
     )
     checks = summary["checks"]
 
@@ -507,44 +550,47 @@ def verify_release_invariants(
 
     if stage1_report_path is not None:
         spath = Path(stage1_report_path)
-        report = read_json(spath)
-        stage1_ok = (
-            report.get("summary") == "PASS (0 blocks)"
-            and report.get("verdict") == "PASS"
-            and type(report.get("blocks")) is int
-            and report.get("blocks") == 0
-        )
-        _record(checks, "stage1.verdict", stage1_ok, f"verdict={report.get('verdict')}, blocks={report.get('blocks')}")
-        _record(
-            checks,
-            "stage1.recipe_sha256",
-            report.get("recipe_sha256") == recipe_sha256,
-            f"stage1={report.get('recipe_sha256')}, recipe={recipe_sha256}",
-        )
-        target_tbl = report.get("target") if isinstance(report.get("target"), dict) else {}
-        baseline_tbl = report.get("baseline") if isinstance(report.get("baseline"), dict) else {}
-        if candidate_sha256 is not None:
+        if spath.suffix != ".json":
+            _record(checks, "stage1.format", False, f"Stage 1 report must be a .json file: {spath.name}")
+        else:
+            report = read_json(spath)
+            stage1_ok = (
+                report.get("summary") == "PASS (0 blocks)"
+                and report.get("verdict") == "PASS"
+                and type(report.get("blocks")) is int
+                and report.get("blocks") == 0
+            )
+            _record(checks, "stage1.verdict", stage1_ok, f"verdict={report.get('verdict')}, blocks={report.get('blocks')}")
             _record(
                 checks,
-                "stage1.target_sha256",
-                target_tbl.get("image_sha256") == candidate_sha256,
-                f"stage1={target_tbl.get('image_sha256')}, candidate={candidate_sha256}",
+                "stage1.recipe_sha256",
+                report.get("recipe_sha256") == recipe_sha256,
+                f"stage1={report.get('recipe_sha256')}, recipe={recipe_sha256}",
             )
-        if baseline_sha256 is not None:
+            target_tbl = report.get("target") if isinstance(report.get("target"), dict) else {}
+            baseline_tbl = report.get("baseline") if isinstance(report.get("baseline"), dict) else {}
+            if candidate_sha256 is not None:
+                _record(
+                    checks,
+                    "stage1.target_sha256",
+                    target_tbl.get("image_sha256") == candidate_sha256,
+                    f"stage1={target_tbl.get('image_sha256')}, candidate={candidate_sha256}",
+                )
+            if baseline_sha256 is not None:
+                _record(
+                    checks,
+                    "stage1.baseline_sha256",
+                    baseline_tbl.get("image_sha256") == baseline_sha256,
+                    f"stage1={baseline_tbl.get('image_sha256')}, baseline={baseline_sha256}",
+                )
+            target_name = Path(candidate_path).name if candidate_path is not None else target_tbl.get("image", "")
+            watchdog_errors = check_watchdog_consistency(target_name, report, require_metadata=True)
             _record(
                 checks,
-                "stage1.baseline_sha256",
-                baseline_tbl.get("image_sha256") == baseline_sha256,
-                f"stage1={baseline_tbl.get('image_sha256')}, baseline={baseline_sha256}",
+                "stage1.watchdog_consistency",
+                not watchdog_errors,
+                "watchdog markers match target variant" if not watchdog_errors else "; ".join(watchdog_errors),
             )
-        target_name = Path(candidate_path).name if candidate_path is not None else target_tbl.get("image", "")
-        watchdog_errors = check_watchdog_consistency(target_name, report)
-        _record(
-            checks,
-            "stage1.watchdog_consistency",
-            not watchdog_errors,
-            "watchdog markers match target variant" if not watchdog_errors else "; ".join(watchdog_errors),
-        )
 
     blocks = [item for item in checks if item["verdict"] != "PASS"]
     verdict = "BLOCK" if blocks else "PASS"
@@ -558,6 +604,8 @@ def verify_release_invariants(
         "component_count": summary["component_count"],
         "input_count": summary["input_count"],
         "closed_inventory_count": len(summary["closed_inventory_patches"]),
+        "verified_patch_count": len(summary["verified_patch_sha256"]),
+        "partial_patches_allowed": bool(allow_partial_patches),
         "verified_patch_sha256": summary["verified_patch_sha256"],
         "checks": checks,
         "block_details": blocks,
@@ -572,7 +620,8 @@ def render_markdown(report):
         "",
         f"- Recipe SHA-256 `{report['recipe_sha256']}`",
         f"- Components `{report['component_count']}`, Inputs `{report['input_count']}`, "
-        f"Closed patch inventory `{report['closed_inventory_count']}`",
+        f"Inventory patches `{report['closed_inventory_count']}`, "
+        f"Verified patches `{report['verified_patch_count']}`",
     ]
     if report.get("candidate_sha256"):
         lines.append(f"- Target SHA-256 `{report['candidate_sha256']}`")
@@ -596,9 +645,13 @@ def main():
     parser.add_argument("--patch-root", action="append", default=[], type=Path, help="Root tree for recipe input paths")
     parser.add_argument("--patch-dir", action="append", default=[], type=Path, help="Directory of patch files to verify")
     parser.add_argument("--patch-file", action="append", default=[], help="Explicit patch file or id=path entry")
-    parser.add_argument("--require-all-patches", action="store_true")
+    parser.add_argument(
+        "--allow-partial-patches",
+        action="store_true",
+        help="Non-gating diagnostic flag allowing partial patch subset verification",
+    )
     parser.add_argument("--dyld-cache-dir", type=Path, help="Optional donor dyld cache path (accepted for CLI parity)")
-    parser.add_argument("--output", type=Path, help="Directory to write report.json and report.md")
+    parser.add_argument("--output", type=Path, help="Directory to write invariants-receipt.json and invariants-receipt.md")
     parser.add_argument("--out", "--json", dest="out_json", type=Path, help="Optional single JSON output file")
     args = parser.parse_args()
 
@@ -616,13 +669,15 @@ def main():
             patch_roots=args.patch_root,
             patch_dirs=args.patch_dir,
             patch_files=args.patch_file,
-            require_all_patches=args.require_all_patches,
+            allow_partial_patches=args.allow_partial_patches,
         )
     except (OSError, ValueError, TypeError, KeyError) as error:
         report = {
             "verdict": "BLOCK",
             "blocks": 1,
             "summary": "BLOCK (1 blocks)",
+            "closed_inventory_count": 0,
+            "verified_patch_count": 0,
             "error": str(error),
             "checks": [{"rule": "invariants.input", "verdict": "BLOCK", "detail": str(error)}],
             "block_details": [{"rule": "invariants.input", "verdict": "BLOCK", "detail": str(error)}],
@@ -630,9 +685,9 @@ def main():
 
     if args.output is not None:
         args.output.mkdir(parents=True, exist_ok=True)
-        (args.output / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
+        (args.output / "invariants-receipt.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
         if "recipe_sha256" in report:
-            (args.output / "report.md").write_text(render_markdown(report))
+            (args.output / "invariants-receipt.md").write_text(render_markdown(report))
     if args.out_json is not None:
         args.out_json.parent.mkdir(parents=True, exist_ok=True)
         args.out_json.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
@@ -643,7 +698,11 @@ def main():
             print(f"- {item['rule']}: {item['detail']}", file=sys.stderr)
         return 1
 
-    print(f"INVARIANTS_STATUS=PASS\n{report['summary']} (components={report['component_count']}, patches={report['closed_inventory_count']})")
+    print(
+        f"INVARIANTS_STATUS=PASS\n{report['summary']} "
+        f"(components={report['component_count']}, inventory_patches={report['closed_inventory_count']}, "
+        f"verified_patches={report['verified_patch_count']})"
+    )
     return 0
 
 

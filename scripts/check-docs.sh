@@ -60,8 +60,18 @@ find AGENTS.md README.md NEXT_DAG_PLAN.md docs .agents notes specs -type f -name
     END { check(0); exit failed }
 ' {} +
 
+if grep -rnE "codex exec|fast_iteration|strict_dual_gate" AGENTS.md README.md NEXT_DAG_PLAN.md NEXT_DAG_PLAN.json docs .agents notes specs >&2; then
+    printf 'DOCS FAIL: legacy cold-start or obsolete gate tier reference found\n' >&2
+    exit 1
+fi
+
 DEVELOPER_DIR=/Library/Developer/CommandLineTools git diff --check
 DEVELOPER_DIR=/Library/Developer/CommandLineTools git diff --cached --check
 base=$(DEVELOPER_DIR=/Library/Developer/CommandLineTools git merge-base main HEAD)
+if grep -rnE "codex exec|fast_iteration|strict_dual_gate" AGENTS.md README.md NEXT_DAG_PLAN.md NEXT_DAG_PLAN.json docs .agents notes specs >&2; then
+    printf 'DOCS FAIL: legacy cold-start or obsolete gate tier reference found\n' >&2
+    exit 1
+fi
+
 DEVELOPER_DIR=/Library/Developer/CommandLineTools git diff --check "$base..HEAD"
 printf '%s\n' 'DOCS PASS (links, prose, headings, legacy paths and Git whitespace through branch history)'

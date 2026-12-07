@@ -15,12 +15,12 @@
 - 标准验证仅对 `551038f4` 使用临时 `fastboot boot`；`fastboot flash` 必须完成全套离线检查、目标镜像真机验证并获得所有者明确批准。
 - Windows `D:` 禁止写入，只读调用 `D:\devv\UniXNU-elish\hil-watchdog\run_win_hil.ps1`。暂存使用 `C:\hil-staging\<run>\`、`C:\hil-runs\<run>\` 和 `-LockPath C:\hil-runs\hil.lock`，暂存前运行 `./scripts/elish-status.sh --gate --require-clean-hil`，确认 `fastboot_back=True` 后立即删除该轮暂存 `.img`。
 - 所有交付按风险分级，统一通过 [前置门禁](scripts/elish-pregate.py) 执行确定性检查；**在 `elish-pregate.py` 退出 `0` 并输出 `PREGATE_STATUS=PASS` 前严禁唤醒 `bot:elish-reviewer`**，机械失败直接退回编码代理修复：
-  - **`tier_0`（仓库/文档/脚本）**：仅改文档、DAG 或仓库脚本。运行 `check-docs.sh`、`validate-dag.py`、`test-gates.py`，无需审查代理（`reviewer_required=false`）。
-  - **`tier_1`（受限快速实验）**：仅限 `-debug-hil.img` 且变更严格落在 `userspace_metal`、`userspace_gpu`、`debug_tooling` 或 `read_only_kernel` 范围，不得触及 `data`、`ufs`、`pmic`、`power`、`pcie`、`mmu`、`irq`、`milestone`、`nodog`、`flash`。通过前置门禁后唤醒持久化 `bot:elish-reviewer` 做增量 `delta_diff` 审查（`debug_tooling` 或纯数值调参推荐 `auto/gpt-6-luna`，其余推荐 `auto/gpt-6.2-sol`；显式标记 `--numeric-only-tweak` 时可跳过审查）。
+  - **`tier_0`（纯文档/DAG/非门禁辅助脚本）**：仅改文档、DAG 或不涉及门禁与主机护栏的脚本。运行 `check-docs.sh`、`validate-dag.py`、`test-gates.py`，无需审查代理（`reviewer_required=false`）。凡修改门禁与护栏脚本（`elish-pregate.py`、`elish-preflight-stage3.py`、`verify-release-invariants.py`、`elish-status.sh`、`elish-ssh.sh`、`validate-dag.py`、`check-docs.sh`、`elish_status_gate.py`、`elish_win_ps_guard.py`、`elish_wsl_extract.py`）均须至少走 `tier_1` 交由 `bot:elish-reviewer` 做增量审查，禁止自签 `tier_0`。
+  - **`tier_1`（受限快速实验）**：仅限 `-debug-hil.img` 且变更严格落在 `userspace_metal`、`userspace_gpu`、`debug_tooling` 或 `read_only_kernel` 范围，不得触及 `data`、`ufs`、`pmic`、`power`、`pcie`、`mmu`、`irq`、`milestone`、`nodog`、`flash`。要求工作树干净并绑定 `--diff-base`（或绑定提交哈希的 `--fast-manifest`）及完整 `--patch-root`/`--patch-dir`。通过 `--phase pre_review` 后唤醒持久化 `bot:elish-reviewer` 做增量 `delta_diff` 审查（`debug_tooling` 或经 diff 校验的纯数值调参推荐 `auto/gpt-6-luna`，其余推荐 `auto/gpt-6.2-sol`）；交付 `--delta-verdict`（或经 `git diff` 核实的 `--numeric-only-tweak`）后通过 `--phase pre_boot` 方可启动。
   - **`tier_2`（完整双重门禁）**：覆盖内核电源、MMU、PCIe、IRQ、持久化 Data、UFS、里程碑及所有 `-nodog.img` 与刷写候选。先通过 `--phase pre_review`（`--require-clean-hil`、不变量校验、Stage 3 `--pre-stage2` 与仓库校验），再唤醒 `bot:elish-reviewer`（`auto/gpt-6.2-sol`）执行独立只读 Stage 2 审查并输出 `stage2-verdict.md`，最后通过 `--phase pre_boot --stage2-verdict stage2-verdict.md` 才允许暂存或启动。见 [发布检查](.agents/skills/elish-release-preflight/SKILL.md)。
 
 ## 调查与移植
 
 - 调查子系统或编写驱动前检索 GitHub 和上游 `elish`、`SM8250`、`pipa`、`sheng`、`gts7xlwifi`、`AdrenoMetal`、`QcaBluetooth`、`ath12k` 提交，维护 [上游观察记录](notes/upstream-github-watch.md)。
 - `21H461` 用户态、框架与 IOKit 契约以 `/Users/he/workspace/git_repo/iPadOS-21H461-wiki` 为准，缺失条目再补充二进制验证。
-- 从操作系统、内核和驱动修复共同问题，避免按应用堆叠特例，以原厂 iPad 的横竖屏帧节奏、内存稳定性和响应时间为基准。
+- 从操作系统、内核和驱动修复共同问题，避免按应用堆叠特例，以原厂 iPad 的横竖屏帧节奏、内存稳定性和响应时间为基准，量化并消除重复拷贝、阻塞与额外内存开销。

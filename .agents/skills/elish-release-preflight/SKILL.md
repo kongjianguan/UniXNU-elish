@@ -11,68 +11,77 @@ description: 在暂存或启动 Elish b2-persist 镜像前执行发布检查，�
 
 | 级别 | 适用范围 | 确定性门禁 | 审查路由 |
 |---|---|---|---|
-| `tier_0` | 纯文档、DAG、仓库脚本 | `check-docs.sh`、`validate-dag.py`、`test-gates.py` | 不唤醒审查代理（`reviewer_required=false`） |
-| `tier_1` | `-debug-hil.img` 且仅改 `userspace_metal` / `userspace_gpu` / `debug_tooling` / `read_only_kernel` | 状态门禁、不变量校验、Stage 3 `tier_1` 与仓库校验 | 增量 `delta_diff`：`bot:elish-reviewer`（`auto/gpt-6-luna` 或 `auto/gpt-6.2-sol`；`--numeric-only-tweak` 可跳过） |
-| `tier_2` | 内核电源/MMU/PCIe/IRQ、Data/UFS、里程碑、`-nodog.img` 与刷写候选 | `--require-clean-hil`、不变量校验、Stage 3 `tier_2`（先 `--pre-stage2`，后校验 `stage2-verdict.md`） | 完整 Stage 2 只读审查：`bot:elish-reviewer`（`auto/gpt-6.2-sol`），交付 `stage2-verdict.md` |
+| `tier_0` | 纯文档、DAG、非门禁辅助脚本（修改门禁/护栏脚本须至少走 `tier_1`） | `check-docs.sh`、`validate-dag.py`、`test-gates.py` | 不唤醒审查代理（`reviewer_required=false`） |
+| `tier_1` | `-debug-hil.img` 且仅改 `userspace_metal` / `userspace_gpu` / `debug_tooling` / `read_only_kernel`，或门禁脚本增量审查 | 干净工作树、`--diff-base` 绑定、完整补丁校验、Stage 1 `.json`、Stage 3 `tier_1` 与仓库校验 | 增量 `delta_diff`：`bot:elish-reviewer`（`auto/gpt-6-luna` 或 `auto/gpt-6.2-sol`）；完成后经 `--phase pre_boot --delta-verdict` 放行（仅当 `git diff` 核实全为纯数值常量修改时允许 `--numeric-only-tweak`） |
+| `tier_2` | 内核电源/MMU/PCIe/IRQ、Data/UFS、里程碑、`-nodog.img` 与刷写候选 | 干净工作树、`--require-clean-hil`、完整补丁校验、Stage 1 `.json`、Stage 3 `tier_2`（先 `--pre-stage2`，后校验 `stage2-verdict.md`） | 完整 Stage 2 只读审查：`bot:elish-reviewer`（`auto/gpt-6.2-sol`），交付 `stage2-verdict.md` 后经 `--phase pre_boot` 放行 |
 
 ## Stage 1 构建者与不变量检查
 
-构建工作树按固定配方与顺序应用补丁并生成构建凭据（`image_sha256`、`recipe_sha256`、`components`）。无看门狗镜像使用 `-nodog.img` 后缀。使用 [不变量检查](../../../scripts/verify-release-invariants.py) 校验 `release-recipe.toml` 的 `patches.closed_inventory` 完整性、配方不变量、补丁文件 SHA-256 及 Stage 1/构建凭据一致性：
+构建工作树按固定配方与顺序应用补丁并生成构建凭据（`image_sha256`、`recipe_sha256`、`components`）以及 Stage 1 `report.json`（必须包含 `target.boot_configuration` 与非空 `target.binary_markers`）。无看门狗镜像使用 `-nodog.img` 后缀。
+
+使用 [不变量检查](../../../scripts/verify-release-invariants.py) 校验 `release-recipe.toml` 的 `patches.closed_inventory` 完整性、全部封闭清单补丁 SHA-256（`verified_patch_count == closed_inventory_count`）及构建凭据 / Stage 1 `report.json` 一致性。其产物统一命名为 `invariants-receipt.json`（避免与包含 `target`/`baseline` 表的 Stage 1 `report.json` 混淆）：
 
 ```sh
 python3 scripts/verify-release-invariants.py --recipe "$recipe" \
   --candidate "$candidate" --baseline "$previous_release" \
-  --provenance "$build_receipt" --stage1-report "$stage1_json" \
-  --patch-dir "$patches_dir" --output build/release-preflight
+  --provenance "$build_receipt" --stage1-report "$stage1_report_json" \
+  --patch-root "$worktree_root" --out build/release-preflight/invariants-receipt.json
 ```
 
-要求退出 `0` 且输出 `INVARIANTS_STATUS=PASS`（`PASS (0 blocks)`）。
+要求退出 `0` 且输出 `INVARIANTS_STATUS=PASS`（`PASS (0 blocks)`）；仅离线诊断抽查允许额外传入非门禁参数 `--allow-partial-patches`，门禁流程严禁使用。
 
 ## 确定性前置门禁（Fail-Fast）
 
-唤醒 `bot:elish-reviewer` 前必须运行 [前置门禁](../../../scripts/elish-pregate.py)。任何状态漂移、配额超限、`closed_inventory` 缺失、补丁哈希不匹配、看门狗标记冲突或文档/测试失败都会立即以 `PREGATE_STATUS=FAIL` 非零退出，直接退回编码代理修复，严禁空耗审查上下文。
+唤醒 `bot:elish-reviewer` 前与暂存/启动前均须运行 [前置门禁](../../../scripts/elish-pregate.py)。任何脏工作树、状态漂移、配额超限、`closed_inventory` 缺失、补丁校验不全、看门狗标记冲突、非 `.json` Stage 1 报告或文档/测试失败都会立即以 `PREGATE_STATUS=FAIL` 非零退出，直接退回编码代理修复；传入 `--skip-repo-tests` 只会产出 `PREGATE_STATUS=INCOMPLETE`（退出 `2`），不得用于正式放行。
 
 ```sh
 # tier_0
 python3 scripts/elish-pregate.py --tier tier_0 --out .local/pregate-tier0.json
 
-# tier_1（支持 --diff-base / --changed-paths / --fast-manifest）
-python3 scripts/elish-pregate.py --tier tier_1 \
+# tier_1 阶段一（--phase pre_review，必须提供 --diff-base 或绑定提交的 --fast-manifest 以及 --patch-root/--patch-dir）
+python3 scripts/elish-pregate.py --tier tier_1 --phase pre_review \
   --candidate "$candidate" --baseline "$previous_release" --recipe "$recipe" \
-  --stage1-report "$stage1_report" --diff-base "$base_sha" \
-  --out .local/pregate-tier1.json
+  --stage1-report "$stage1_report_json" --patch-root "$worktree_root" \
+  --diff-base "$base_sha" --out .local/pregate-tier1-prereview.json
 
-# tier_2 阶段一：唤醒 bot:elish-reviewer 前执行（--phase pre_review）
+# tier_1 阶段二（--phase pre_boot，校验增量裁决回执；纯数值调参须同时通过 --diff-base 与 git diff 数值校验）
+python3 scripts/elish-pregate.py --tier tier_1 --phase pre_boot \
+  --candidate "$candidate" --baseline "$previous_release" --recipe "$recipe" \
+  --stage1-report "$stage1_report_json" --patch-root "$worktree_root" \
+  --diff-base "$base_sha" --delta-verdict "$delta_verdict" \
+  --out .local/pregate-tier1-preboot.json
+
+# tier_2 阶段一（唤醒 bot:elish-reviewer 前执行 --phase pre_review）
 python3 scripts/elish-pregate.py --tier tier_2 --phase pre_review \
   --candidate "$candidate" --baseline "$previous_release" --recipe "$recipe" \
-  --stage1-report "$stage1_report" --diff-base "$base_sha" \
-  --out .local/pregate-tier2-prereview.json
+  --stage1-report "$stage1_report_json" --patch-root "$worktree_root" \
+  --diff-base "$base_sha" --out .local/pregate-tier2-prereview.json
 ```
 
 ## Stage 2 持久化独立审查（`bot:elish-reviewer`）
 
-已废除每次从零冷启动 `codex exec` 会话；Stage 2 独立只读审查统一由持久化审查代理 `bot:elish-reviewer` 承担，并严格仅在 `elish-pregate.py` 输出 `PREGATE_STATUS=PASS` 后唤醒。
+已废除每次从零冷启动的一次性审查会话；Stage 2 独立只读审查与 `tier_1` 增量审查统一由持久化审查代理 `bot:elish-reviewer` 承担，并严格仅在 `elish-pregate.py` 输出 `PREGATE_STATUS=PASS` 后唤醒。
 
 送审交接契约必须提供以下四项，提供完整增量契约时**严禁重复冷读全仓**：
 
 1. **Git 提交与增量范围**：`HEAD` 提交 SHA 与增量 diff 区间（`<base_sha>..HEAD`）。
 2. **变更清单**：变更文件路径与涉及的函数/符号列表。
-3. **确定性回执路径**：`elish-pregate.py` 回执路径、Stage 1 `report.json` 路径及 Stage 3 回执路径。
-4. **目标制品锚点**：`candidate`、`baseline`、`recipe` 的路径与 SHA-256（来自 Stage 1/前置门禁回执）。
+3. **确定性回执路径**：`elish-pregate.py` 回执路径、Stage 1 `report.json` 路径、`invariants-receipt.json` 路径及 Stage 3 回执路径。
+4. **目标制品锚点**：`candidate`、`baseline`、`recipe` 的路径与 SHA-256（来自 Stage 1 与前置门禁回执）。
 
-`tier_1` 仅对增量语义 diff 与关键边界做轻量复核；`tier_2` 由 `bot:elish-reviewer` 核对真实汇编分支、边界检查、错误返回、清理顺序、launchd/Jetsam 策略与签名后，交付包含 `VERDICT: PASS (0 BLOCKs)` 及三角色 SHA-256 绑定的 `stage2-verdict.md`（或结构化 JSON）。发现阻断直接交回编码代理，修订后重新执行前置门禁。
+`tier_1` 仅对增量语义 diff 与关键边界做轻量复核并交付增量裁决回执；`tier_2` 由 `bot:elish-reviewer` 核对真实汇编分支、边界检查、错误返回、清理顺序、launchd/Jetsam 策略与签名后，交付包含 `VERDICT: PASS (0 BLOCKs)` 及三角色 SHA-256 绑定的 `stage2-verdict.md`（或结构化 JSON）。发现阻断直接交回编码代理，修订后重新执行前置门禁。
 
 ## Stage 3 与暂存前放行
 
-[Stage 3 检查](../../../scripts/elish-preflight-stage3.py) 接受 `--tier tier_1|tier_2`，校验 `patches.closed_inventory`、Stage 1 看门狗 `boot_configuration` / `binary_markers` 与 `-debug-hil.img` / `-nodog.img` 的一致性、UTC 状态快照新鲜度（默认 `--max-status-age-sec 600`）和受保护源码树指纹。`tier_1` 可通过 `--fast-manifest`、Stage 1 JSON `changed_paths` 或 `--changed-paths` / `--diff-base` 核验范围，并拒绝 `data|ufs|pmic|power|pcie|mmu|irq|milestone|nodog|flash` 路径。
+[Stage 3 检查](../../../scripts/elish-preflight-stage3.py) 接受 `--tier tier_1|tier_2`，严格要求 `.json` 格式的 Stage 1 报告、完整补丁校验、看门狗 `boot_configuration` / `binary_markers` 与 `-debug-hil.img` / `-nodog.img` 一致性、干净工作树、UTC 状态快照新鲜度（默认 `--max-status-age-sec 600`）和受保护源码树指纹。`tier_1` 必须由 `--diff-base`（或绑定 `git_head` 的 `--fast-manifest`）验证变更路径，并拒绝 `data|ufs|pmic|power|pcie|mmu|irq|milestone|nodog|flash` 路径。
 
 `tier_2` 在 `bot:elish-reviewer` 交付 `stage2-verdict.md` 后执行阶段二放行校验（`--phase pre_boot`），确认 `PREGATE_STATUS=PASS` 与 `STAGE3_STATUS=PASS` 后才允许暂存或启动：
 
 ```sh
 python3 scripts/elish-pregate.py --tier tier_2 --phase pre_boot \
   --candidate "$candidate" --baseline "$previous_release" --recipe "$recipe" \
-  --stage1-report "$stage1_report" --stage2-verdict stage2-verdict.md \
-  --out .local/pregate-tier2-preboot.json
+  --stage1-report "$stage1_report_json" --patch-root "$worktree_root" \
+  --stage2-verdict stage2-verdict.md --out .local/pregate-tier2-preboot.json
 ```
 
 采样启动耗时和帧间隔时，使用 `./scripts/elish-run-metrics.py` 对原始串口日志执行约定预算检查并保留 JSON。

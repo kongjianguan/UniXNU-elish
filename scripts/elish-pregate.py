@@ -2,6 +2,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -10,6 +11,7 @@ import tempfile
 SCRIPTS_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPTS_DIR.parent
 PYTHON = sys.executable
+NUM_LITERAL_RE = re.compile(r"\b(?:0x[0-9a-fA-F]+|\d+(?:\.\d+)?)\b")
 
 
 class PregateFailure(Exception):
@@ -41,6 +43,25 @@ def _git_head(repo_root):
     return None
 
 
+def _check_clean_git_tree(repo_root):
+    proc = subprocess.run(
+        ["git", "status", "--porcelain"],
+        cwd=repo_root,
+        env=_git_env(),
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    if proc.returncode != 0:
+        raise PregateFailure("git_clean_tree", 1, f"git status failed in {repo_root}: {proc.stderr.strip()}")
+    if proc.stdout.strip():
+        raise PregateFailure(
+            "git_clean_tree",
+            1,
+            "working tree is dirty; commit changes before tier_1/tier_2 pregate",
+        )
+
+
 def _git_diff_names(repo_root, diff_base):
     proc = subprocess.run(
         ["git", "diff", "--name-only", f"{diff_base}..HEAD"],
@@ -52,7 +73,78 @@ def _git_diff_names(repo_root, diff_base):
     )
     if proc.returncode != 0:
         raise PregateFailure("git_diff", 1, f"git diff --name-only {diff_base}..HEAD failed: {proc.stderr.strip()}")
-    return [line.strip() for line in proc.stdout.splitlines() if line.strip()]
+    paths = [line.strip() for line in proc.stdout.splitlines() if line.strip()]
+    if not paths:
+        raise PregateFailure("git_diff", 1, f"git diff --name-only {diff_base}..HEAD returned no changed paths")
+    return paths
+
+
+def _verify_numeric_only_diff(repo_root, diff_base):
+    if not diff_base:
+        raise PregateFailure("numeric_only_tweak", 1, "--numeric-only-tweak requires --diff-base to verify diff")
+    proc = subprocess.run(
+        ["git", "diff", "--unified=0", f"{diff_base}..HEAD"],
+        cwd=repo_root,
+        env=_git_env(),
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    if proc.returncode != 0:
+        raise PregateFailure("numeric_only_tweak", 1, f"git diff --unified=0 failed: {proc.stderr.strip()}")
+    diff_text = proc.stdout
+    if not diff_text.strip():
+        raise PregateFailure("numeric_only_tweak", 1, "diff is empty; cannot certify --numeric-only-tweak")
+
+    minus_lines = []
+    plus_lines = []
+    saw_hunk = False
+    compared_pairs = 0
+
+    def flush_hunk():
+        nonlocal compared_pairs
+        if not minus_lines and not plus_lines:
+            return
+        if len(minus_lines) != len(plus_lines):
+            raise PregateFailure(
+                "numeric_only_tweak",
+                1,
+                f"line count changed ({len(minus_lines)} removed vs {len(plus_lines)} added); not a numeric-only tweak",
+            )
+        for old_line, new_line in zip(minus_lines, plus_lines):
+            old_nums = NUM_LITERAL_RE.findall(old_line)
+            new_nums = NUM_LITERAL_RE.findall(new_line)
+            old_norm = NUM_LITERAL_RE.sub("<NUM>", old_line)
+            new_norm = NUM_LITERAL_RE.sub("<NUM>", new_line)
+            if old_norm != new_norm or old_nums == new_nums:
+                raise PregateFailure(
+                    "numeric_only_tweak",
+                    1,
+                    f"non-numeric code edit rejected under --numeric-only-tweak: {old_line!r} -> {new_line!r}",
+                )
+            compared_pairs += 1
+        minus_lines.clear()
+        plus_lines.clear()
+
+    for line in diff_text.splitlines():
+        if line.startswith(("Binary files ", "new file mode ", "deleted file mode ", "rename from ", "rename to ")):
+            raise PregateFailure("numeric_only_tweak", 1, f"structural/binary diff rejected: {line}")
+        if line.startswith(("diff --git ", "index ", "--- ", "+++ ")):
+            flush_hunk()
+            continue
+        if line.startswith("@@ "):
+            flush_hunk()
+            saw_hunk = True
+            continue
+        if line.startswith("-"):
+            minus_lines.append(line[1:])
+        elif line.startswith("+"):
+            plus_lines.append(line[1:])
+
+    flush_hunk()
+    if not saw_hunk or compared_pairs == 0:
+        raise PregateFailure("numeric_only_tweak", 1, "no numeric code edits found in diff")
+    return compared_pairs
 
 
 def _run_step(checks, name, argv, cwd):
@@ -81,17 +173,23 @@ def _resolve_status_json(args, tmp_dir, checks):
 
 
 def _run_repo_checks(args, checks):
-    _run_step(checks, "check_docs", [str(SCRIPTS_DIR / "check-docs.sh")], args.repo_root)
+    scripts_root = args.repo_root / "scripts"
+    check_docs = scripts_root / "check-docs.sh" if (scripts_root / "check-docs.sh").is_file() else SCRIPTS_DIR / "check-docs.sh"
+    validate_dag = scripts_root / "validate-dag.py" if (scripts_root / "validate-dag.py").is_file() else SCRIPTS_DIR / "validate-dag.py"
+    test_gates = scripts_root / "test-gates.py" if (scripts_root / "test-gates.py").is_file() else SCRIPTS_DIR / "test-gates.py"
+
+    _run_step(checks, "check_docs", [str(check_docs)], args.repo_root)
     _run_step(
         checks,
         "validate_dag",
-        [PYTHON, str(SCRIPTS_DIR / "validate-dag.py"), "--root", str(args.repo_root)],
+        [PYTHON, str(validate_dag), "--root", str(args.repo_root)],
         args.repo_root,
     )
     if args.skip_repo_tests:
         checks.append({"step": "test_gates", "returncode": 0, "status": "SKIPPED"})
-    else:
-        _run_step(checks, "test_gates", [PYTHON, str(SCRIPTS_DIR / "test-gates.py")], args.repo_root)
+        return False
+    _run_step(checks, "test_gates", [PYTHON, str(test_gates)], args.repo_root)
+    return True
 
 
 def _require_release_inputs(args):
@@ -106,6 +204,18 @@ def _require_release_inputs(args):
     ]
     if missing:
         raise PregateFailure("inputs", 1, f"{args.tier} requires: {', '.join(missing)}")
+    if args.stage1_report.suffix != ".json":
+        raise PregateFailure(
+            "stage1_report_format",
+            1,
+            f"Stage 1 report must be a .json file with watchdog metadata (got {args.stage1_report.name})",
+        )
+    if not args.patch_dir and not args.patch_root:
+        raise PregateFailure(
+            "patch_sources",
+            1,
+            f"{args.tier} requires --patch-dir or --patch-root for complete closed-inventory patch verification",
+        )
 
 
 def _recommended_tier1_model(args, tier1_info):
@@ -115,6 +225,22 @@ def _recommended_tier1_model(args, tier1_info):
     if matched == {"debug_tooling"}:
         return "auto/gpt-6-luna"
     return "auto/gpt-6.2-sol"
+
+
+def _verify_review_message_id(args):
+    if args.review_message_id is not None and not args.review_message_id.strip():
+        raise PregateFailure("review_message_id", 1, "--review-message-id must be non-empty")
+    if args.stage2_verdict is not None and args.stage2_verdict.suffix == ".json":
+        payload = json.loads(args.stage2_verdict.read_text(encoding="utf-8"))
+        msg_id = payload.get("message_id")
+        if args.review_message_id is not None and msg_id is not None and msg_id != args.review_message_id:
+            raise PregateFailure(
+                "review_message_id",
+                1,
+                f"verdict message_id {msg_id!r} != --review-message-id {args.review_message_id!r}",
+            )
+        return msg_id or args.review_message_id
+    return args.review_message_id
 
 
 def execute(args):
@@ -129,18 +255,25 @@ def execute(args):
         "git_head": head_sha,
         "diff_base": args.diff_base,
         "diff_range": f"{args.diff_base}..HEAD" if args.diff_base else None,
+        "dirty_tree_allowed": bool(args.allow_dirty_for_test),
         "reviewer_required": False,
         "reviewer": None,
         "review_mode": None,
         "recommended_model": None,
         "skippable": False,
+        "numeric_only_tweak_verified": False,
         "next_action": "return_to_coding_worker",
         "checks": checks,
     }
 
     if args.tier == "tier_0":
         receipt["phase"] = "repo_only"
-        _run_repo_checks(args, checks)
+        repo_complete = _run_repo_checks(args, checks)
+        if not repo_complete:
+            receipt["status"] = "INCOMPLETE"
+            receipt["pregate_status"] = "INCOMPLETE"
+            receipt["next_action"] = "run_without_skip_repo_tests"
+            return 2, receipt
         receipt["status"] = "PASS"
         receipt["pregate_status"] = "PASS"
         receipt["next_action"] = "none"
@@ -152,14 +285,30 @@ def execute(args):
         phase = "pre_review" if (args.pre_stage2 or args.phase == "pre_review") else "pre_boot"
     receipt["phase"] = phase
 
+    if not args.allow_dirty_for_test:
+        _check_clean_git_tree(args.repo_root)
+
     _require_release_inputs(args)
 
-    if args.tier == "tier_2" and phase == "pre_boot" and args.stage2_verdict is None:
-        raise PregateFailure(
-            "stage2_verdict_input",
-            1,
-            "tier_2 pre_boot requires --stage2-verdict (use --phase pre_review or --pre-stage2 before Stage 2)",
-        )
+    numeric_verified_lines = 0
+    if args.numeric_only_tweak:
+        numeric_verified_lines = _verify_numeric_only_diff(args.repo_root, args.diff_base)
+        receipt["numeric_only_tweak_verified"] = True
+        receipt["numeric_only_tweak_lines"] = numeric_verified_lines
+
+    if phase == "pre_boot":
+        if args.tier == "tier_2" and args.stage2_verdict is None:
+            raise PregateFailure(
+                "stage2_verdict_input",
+                1,
+                "tier_2 pre_boot requires --stage2-verdict (use --phase pre_review or --pre-stage2 before Stage 2)",
+            )
+        if args.tier == "tier_1" and not args.numeric_only_tweak and args.stage2_verdict is None:
+            raise PregateFailure(
+                "delta_verdict_input",
+                1,
+                "tier_1 pre_boot requires --delta-verdict/--stage2-verdict unless verified --numeric-only-tweak",
+            )
 
     if args.diff_base is not None:
         receipt["changed_paths"] = _git_diff_names(args.repo_root, args.diff_base)
@@ -177,16 +326,15 @@ def execute(args):
             gate_cmd.append("--allow-offline")
         _run_step(checks, "status_gate", gate_cmd, args.repo_root)
 
-        invariants_out = tmp_dir / "invariants.json"
+        invariants_out = tmp_dir / "invariants-receipt.json"
         inv_cmd = [
             PYTHON, str(SCRIPTS_DIR / "verify-release-invariants.py"),
             "--recipe", str(args.recipe),
             "--candidate", str(args.candidate),
             "--baseline", str(args.baseline),
+            "--stage1-report", str(args.stage1_report),
             "--out", str(invariants_out),
         ]
-        if args.stage1_report.suffix == ".json":
-            inv_cmd.extend(["--stage1-report", str(args.stage1_report)])
         if args.provenance is not None:
             inv_cmd.extend(["--provenance", str(args.provenance)])
         for pdir in args.patch_dir:
@@ -209,6 +357,8 @@ def execute(args):
             "--repo-root", str(args.repo_root),
             "--out", str(stage3_out),
         ]
+        if args.allow_dirty_for_test:
+            stage3_cmd.append("--allow-dirty-for-test")
         if args.provenance is not None:
             stage3_cmd.extend(["--provenance", str(args.provenance)])
         for pdir in args.patch_dir:
@@ -233,13 +383,15 @@ def execute(args):
         _run_step(checks, "stage3", stage3_cmd, args.repo_root)
         stage3_data = json.loads(stage3_out.read_text(encoding="utf-8"))
 
-    _run_repo_checks(args, checks)
+    review_message_id = _verify_review_message_id(args)
+    repo_complete = _run_repo_checks(args, checks)
 
-    receipt["status"] = "PASS"
-    receipt["pregate_status"] = "PASS"
     receipt["artifacts"] = stage3_data.get("sha256")
     receipt["invariants_summary"] = inv_data.get("summary")
+    receipt["closed_inventory_count"] = inv_data.get("closed_inventory_count")
+    receipt["verified_patch_count"] = inv_data.get("verified_patch_count")
     receipt["stage3_status"] = stage3_data.get("status")
+    receipt["review_message_id"] = review_message_id
     receipt["receipt_paths"] = {
         "recipe": str(args.recipe),
         "stage1_report": str(args.stage1_report),
@@ -251,12 +403,19 @@ def execute(args):
         tier1_info = stage3_data.get("tier1_eligibility", {})
         receipt["changed_paths"] = tier1_info.get("changed_paths", receipt.get("changed_paths"))
         receipt["touch_surface"] = tier1_info.get("touch_surface")
-        receipt["reviewer_required"] = True
         receipt["reviewer"] = "bot:elish-reviewer"
         receipt["review_mode"] = "delta_diff"
         receipt["skippable"] = bool(args.numeric_only_tweak)
-        receipt["recommended_model"] = _recommended_tier1_model(args, tier1_info)
-        receipt["next_action"] = "skip_reviewer_numeric_tweak" if args.numeric_only_tweak else "wake_elish_reviewer"
+        if phase == "pre_review":
+            receipt["reviewer_required"] = True
+            receipt["recommended_model"] = _recommended_tier1_model(args, tier1_info)
+            receipt["next_action"] = "skip_reviewer_numeric_tweak" if args.numeric_only_tweak else "wake_elish_reviewer"
+        else:
+            receipt["reviewer_required"] = False
+            receipt["recommended_model"] = None
+            receipt["stage2_verdict_sha256"] = stage3_data.get("stage2_verdict_sha256")
+            receipt["ready_for_hil"] = True
+            receipt["next_action"] = "ready_for_hil"
     else:
         receipt["reviewer"] = "bot:elish-reviewer"
         receipt["review_mode"] = "full_stage2"
@@ -273,6 +432,16 @@ def execute(args):
             receipt["ready_for_hil"] = True
             receipt["next_action"] = "ready_for_hil_or_flash_gate"
 
+    if not repo_complete:
+        receipt["status"] = "INCOMPLETE"
+        receipt["pregate_status"] = "INCOMPLETE"
+        receipt["reviewer_required"] = False
+        receipt["ready_for_hil"] = False
+        receipt["next_action"] = "run_without_skip_repo_tests"
+        return 2, receipt
+
+    receipt["status"] = "PASS"
+    receipt["pregate_status"] = "PASS"
     return 0, receipt
 
 
@@ -294,8 +463,10 @@ def main():
     parser.add_argument("--changed-paths", nargs="+")
     parser.add_argument("--touch-surface")
     parser.add_argument("--diff-base")
-    parser.add_argument("--stage2-verdict", type=Path)
+    parser.add_argument("--stage2-verdict", "--delta-verdict", dest="stage2_verdict", type=Path)
+    parser.add_argument("--review-message-id")
     parser.add_argument("--numeric-only-tweak", action="store_true")
+    parser.add_argument("--allow-dirty-for-test", action="store_true")
     parser.add_argument("--max-status-age-sec", type=int, default=600)
     parser.add_argument("--allow-offline", action="store_true")
     parser.add_argument("--skip-repo-tests", action="store_true")
@@ -348,6 +519,12 @@ def main():
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
+    if receipt["pregate_status"] == "INCOMPLETE":
+        print(
+            f"PREGATE_STATUS=INCOMPLETE tier={receipt['tier']} phase={receipt['phase']} "
+            "reason=skip_repo_tests"
+        )
+        return 2
     if code != 0:
         print(f"PREGATE_STATUS=FAIL\n{receipt.get('failed_step')}: {receipt.get('error')}", file=sys.stderr)
         return code
