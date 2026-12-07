@@ -11,8 +11,8 @@ description: 在暂存或启动 Elish b2-persist 镜像前执行发布检查，�
 
 | 级别 | 适用范围 | 确定性门禁 | 审查路由 |
 |---|---|---|---|
-| `tier_0` | 纯文档、DAG、非门禁辅助脚本（修改门禁/护栏脚本须至少走 `tier_1`） | `check-docs.sh`、`validate-dag.py`、`test-gates.py` | 不唤醒审查代理（`reviewer_required=false`） |
-| `tier_1` | `-debug-hil.img` 且仅改 `userspace_metal` / `userspace_gpu` / `debug_tooling` / `read_only_kernel`，或门禁脚本增量审查 | 干净工作树、`--diff-base` 绑定、完整补丁校验、Stage 1 `.json`、Stage 3 `tier_1` 与仓库校验 | 增量 `delta_diff`：`bot:elish-reviewer`（`auto/gpt-6-luna` 或 `auto/gpt-6.2-sol`）；完成后经 `--phase pre_boot --delta-verdict` 放行（仅当 `git diff` 核实全为纯数值常量修改时允许 `--numeric-only-tweak`） |
+| `tier_0` | 纯文档、DAG、非门禁辅助脚本（修改 `GATE_SCRIPTS` 14 个门禁/护栏/测试/hook 文件须走 `tier_1`+） | 分支基线（`merge-base main HEAD`）与工作树守卫、`check-docs.sh`、`validate-dag.py`、`test-gates.py` | 不唤醒审查代理（`reviewer_required=false`） |
+| `tier_1` | `-debug-hil.img`（`userspace_metal` / `userspace_gpu` / `debug_tooling` / `read_only_kernel`）或纯 `gate_scripts` 增量改造（14 个门禁/护栏/测试/hook 文件及配套文档） | 干净工作树、`--diff-base` 绑定、状态门禁、仓库校验（镜像候选另须完整补丁校验、Stage 1 `.json`、Stage 3 `tier_1`） | 增量 `delta_diff`：`bot:elish-reviewer`（简单指标 `auto/gpt-6-luna`，门禁脚本与用户态图形推荐 `auto/gpt-6.2-sol`）；经 `--phase pre_boot --review-message-id` 放行（纯数值调参经 `git diff` 核实后 `reviewer_required=false`） |
 | `tier_2` | 内核电源/MMU/PCIe/IRQ、Data/UFS、里程碑、`-nodog.img` 与刷写候选 | 干净工作树、`--require-clean-hil`、`--provenance` 构建凭据、完整补丁校验、Stage 1 `.json`、Stage 3 `tier_2`（先 `--pre-stage2`，后校验 `stage2-verdict.md` 与 `--review-message-id`） | 完整 Stage 2 只读审查：`bot:elish-reviewer`（`auto/gpt-6.2-sol`），交付 `stage2-verdict.md` 后经 `--phase pre_boot` 放行 |
 
 ## Stage 1 构建者与不变量检查
@@ -35,10 +35,14 @@ python3 scripts/verify-release-invariants.py --recipe "$recipe" \
 唤醒 `bot:elish-reviewer` 前与暂存/启动前均须运行 [前置门禁](../../../scripts/elish-pregate.py)。任何脏工作树、状态漂移、配额超限、`closed_inventory` 缺失、补丁校验不全、看门狗标记冲突、非 `.json` Stage 1 报告或文档/测试失败都会立即以 `PREGATE_STATUS=FAIL` 非零退出，直接退回编码代理修复；传入 `--skip-repo-tests` 只会产出 `PREGATE_STATUS=INCOMPLETE`（退出 `2`），不得用于正式放行。
 
 ```sh
-# tier_0
+# tier_0（仅文档/DAG/非门禁辅助脚本；自动对齐 merge-base main HEAD 严防收窄基线）
 python3 scripts/elish-pregate.py --tier tier_0 --out .local/pregate-tier0.json
 
-# tier_1 阶段一（--phase pre_review，必须提供 --diff-base 或绑定提交的 --fast-manifest 以及 --patch-root/--patch-dir）
+# tier_1 门禁脚本增量模式（仅修改 GATE_SCRIPTS 14 个文件及配套文档时，无需虚拟镜像与 Stage 1 报告）
+python3 scripts/elish-pregate.py --tier tier_1 --phase pre_review \
+  --diff-base "$base_sha" --out .local/pregate-tier1-gatescripts.json
+
+# tier_1 镜像实验阶段一（--phase pre_review，必须提供 --diff-base 或绑定提交的 --fast-manifest 以及 --patch-root/--patch-dir）
 python3 scripts/elish-pregate.py --tier tier_1 --phase pre_review \
   --candidate "$candidate" --baseline "$previous_release" --recipe "$recipe" \
   --stage1-report "$stage1_report_json" --patch-root "$worktree_root" \

@@ -25,6 +25,34 @@ FAST_SURFACES = {
         "package/LegacyDisplayProbe.cpp",
     ),
 }
+GATE_SCRIPTS = (
+    "scripts/elish-pregate.py",
+    "scripts/elish-preflight-stage3.py",
+    "scripts/verify-release-invariants.py",
+    "scripts/elish-status.sh",
+    "scripts/elish_status_gate.py",
+    "scripts/elish-ssh.sh",
+    "scripts/elish_win_ps_guard.py",
+    "scripts/elish_wsl_extract.py",
+    "scripts/elish_win_hil.ps1",
+    "scripts/validate-dag.py",
+    "scripts/check-docs.sh",
+    "scripts/test-gates.py",
+    ".agents/hooks.json",
+    ".codex/hooks.json",
+)
+GATE_COEDIT_DOCS = (
+    "AGENTS.md",
+    "README.md",
+    ".agents/skills/elish-release-preflight/SKILL.md",
+    "NEXT_DAG_PLAN.json",
+    "NEXT_DAG_PLAN.md",
+    "docs/",
+    "specs/",
+    ".agents/notes/",
+    "notes/",
+)
+FAST_SURFACES["gate_scripts"] = GATE_SCRIPTS + GATE_COEDIT_DOCS
 RESTRICTED = re.compile(r"data|ufs|pmic|power|pcie|mmu|irq|milestone|nodog|flash", re.IGNORECASE)
 
 

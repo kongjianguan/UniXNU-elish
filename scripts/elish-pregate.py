@@ -1,7 +1,8 @@
 import argparse
+import importlib.util
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import subprocess
 import sys
@@ -13,18 +14,23 @@ REPO_ROOT = SCRIPTS_DIR.parent
 PYTHON = sys.executable
 NUM_LITERAL_RE = re.compile(r"\b(?:0x[0-9a-fA-F]+|\d+(?:\.\d+)?)\b")
 REVIEW_MSG_ID_RE = re.compile(r"^msg_[a-zA-Z0-9_-]+$")
-GATE_SCRIPTS = frozenset({
-    "scripts/elish-pregate.py",
-    "scripts/elish-preflight-stage3.py",
-    "scripts/verify-release-invariants.py",
-    "scripts/elish-status.sh",
-    "scripts/elish-ssh.sh",
-    "scripts/elish_status_gate.py",
-    "scripts/elish_win_ps_guard.py",
-    "scripts/elish_wsl_extract.py",
-    "scripts/validate-dag.py",
-    "scripts/check-docs.sh",
-})
+
+
+def _load_stage3_module():
+    path = SCRIPTS_DIR / "elish-preflight-stage3.py"
+    spec = importlib.util.spec_from_file_location("elish_preflight_stage3", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"unable to load {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+STAGE3 = _load_stage3_module()
+GATE_SCRIPTS = tuple(STAGE3.GATE_SCRIPTS)
+GATE_SCRIPTS_SET = frozenset(GATE_SCRIPTS)
+GATE_COEDIT_DOCS = tuple(STAGE3.GATE_COEDIT_DOCS)
+RESTRICTED = STAGE3.RESTRICTED
 
 
 class PregateFailure(Exception):
@@ -42,47 +48,55 @@ def _git_env():
     return env
 
 
-def _git_head(repo_root):
-    proc = subprocess.run(
-        ["git", "rev-parse", "HEAD"],
-        cwd=repo_root,
-        env=_git_env(),
-        capture_output=True,
-        text=True,
-        timeout=10,
-    )
-    if proc.returncode == 0:
-        return proc.stdout.strip()
-    return None
-
-
-def _git_porcelain_paths(repo_root):
-    proc = subprocess.run(
-        ["git", "status", "--porcelain"],
+def _git_run(repo_root, *args):
+    return subprocess.run(
+        ["git", *args],
         cwd=repo_root,
         env=_git_env(),
         capture_output=True,
         text=True,
         timeout=15,
     )
+
+
+def _git_head(repo_root):
+    proc = _git_run(repo_root, "rev-parse", "HEAD")
+    if proc.returncode == 0:
+        return proc.stdout.strip()
+    return None
+
+
+def _git_porcelain_paths(repo_root):
+    proc = _git_run(repo_root, "status", "--porcelain=v1", "-z", "-uall")
     if proc.returncode != 0:
         raise PregateFailure("git_clean_tree", 1, f"git status failed in {repo_root}: {proc.stderr.strip()}")
+    if not proc.stdout:
+        return False, []
+    entries = proc.stdout.split("\0")
     paths = []
-    for raw_line in proc.stdout.splitlines():
-        if len(raw_line) < 4:
+    idx = 0
+    while idx < len(entries):
+        entry = entries[idx]
+        idx += 1
+        if not entry:
             continue
-        path_part = raw_line[3:].strip()
-        if " -> " in path_part:
-            old_p, new_p = path_part.split(" -> ", 1)
-            paths.extend([old_p.strip(), new_p.strip()])
-        elif path_part:
-            paths.append(path_part)
-    return proc.stdout.strip(), paths
+        if len(entry) < 4:
+            raise PregateFailure("git_clean_tree", 1, f"unexpected git status entry: {entry!r}")
+        status_xy = entry[:2]
+        path = entry[3:]
+        if path:
+            paths.append(path)
+        if status_xy[0] in ("R", "C") and idx < len(entries):
+            orig = entries[idx]
+            idx += 1
+            if orig:
+                paths.append(orig)
+    return True, paths
 
 
 def _check_clean_git_tree(repo_root):
-    raw, _ = _git_porcelain_paths(repo_root)
-    if raw:
+    dirty, _ = _git_porcelain_paths(repo_root)
+    if dirty:
         raise PregateFailure(
             "git_clean_tree",
             1,
@@ -91,14 +105,7 @@ def _check_clean_git_tree(repo_root):
 
 
 def _git_diff_names(repo_root, diff_base):
-    proc = subprocess.run(
-        ["git", "diff", "--name-only", f"{diff_base}..HEAD"],
-        cwd=repo_root,
-        env=_git_env(),
-        capture_output=True,
-        text=True,
-        timeout=15,
-    )
+    proc = _git_run(repo_root, "diff", "--name-only", f"{diff_base}..HEAD")
     if proc.returncode != 0:
         raise PregateFailure("git_diff", 1, f"git diff --name-only {diff_base}..HEAD failed: {proc.stderr.strip()}")
     paths = [line.strip() for line in proc.stdout.splitlines() if line.strip()]
@@ -107,60 +114,101 @@ def _git_diff_names(repo_root, diff_base):
     return paths
 
 
-def _check_tier0_gate_script_guard(repo_root, diff_base):
+def _resolve_tier0_baseline(repo_root, requested_diff_base):
+    head_proc = _git_run(repo_root, "rev-parse", "--verify", "HEAD^{commit}")
+    if head_proc.returncode != 0:
+        raise PregateFailure("tier0_baseline", 1, f"cannot determine HEAD in {repo_root}: {head_proc.stderr.strip()}")
+    head_sha = head_proc.stdout.strip()
+
+    auth_base = None
+    main_proc = _git_run(repo_root, "rev-parse", "--verify", "main^{commit}")
+    if main_proc.returncode == 0:
+        mb_proc = _git_run(repo_root, "merge-base", "main", "HEAD")
+        if mb_proc.returncode != 0:
+            raise PregateFailure("tier0_baseline", 1, f"git merge-base main HEAD failed: {mb_proc.stderr.strip()}")
+        merge_base = mb_proc.stdout.strip()
+        if merge_base != head_sha:
+            auth_base = merge_base
+
+    if auth_base is None:
+        parent_proc = _git_run(repo_root, "rev-parse", "--verify", "HEAD~1^{commit}")
+        if parent_proc.returncode == 0:
+            auth_base = parent_proc.stdout.strip()
+        else:
+            root_proc = _git_run(repo_root, "rev-list", "--max-parents=0", "HEAD")
+            roots = [line.strip() for line in root_proc.stdout.splitlines() if line.strip()]
+            if root_proc.returncode != 0 or not roots:
+                raise PregateFailure("tier0_baseline", 1, "cannot determine authoritative baseline commit")
+            auth_base = roots[-1]
+
+    if requested_diff_base is not None:
+        req_proc = _git_run(repo_root, "rev-parse", "--verify", f"{requested_diff_base}^{{commit}}")
+        if req_proc.returncode != 0:
+            raise PregateFailure(
+                "tier0_gate_script_guard",
+                1,
+                f"invalid --diff-base {requested_diff_base!r}: {req_proc.stderr.strip()}",
+            )
+        req_sha = req_proc.stdout.strip()
+        anc_proc = _git_run(repo_root, "merge-base", "--is-ancestor", req_sha, auth_base)
+        if anc_proc.returncode != 0:
+            raise PregateFailure(
+                "tier0_gate_script_guard",
+                1,
+                f"--diff-base {requested_diff_base} ({req_sha}) narrows scan past authoritative baseline {auth_base}",
+            )
+        return req_sha, head_sha
+    return auth_base, head_sha
+
+
+def _check_tier0_gate_script_guard(repo_root, requested_diff_base):
+    effective_base, head_sha = _resolve_tier0_baseline(repo_root, requested_diff_base)
     changed = set()
     _, porcelain_paths = _git_porcelain_paths(repo_root)
     changed.update(porcelain_paths)
 
-    effective_base = diff_base
-    if effective_base is None:
-        has_parent = subprocess.run(
-            ["git", "rev-parse", "--verify", "HEAD~1"],
-            cwd=repo_root,
-            env=_git_env(),
-            capture_output=True,
-            text=True,
-            timeout=10,
+    if effective_base == head_sha:
+        proc = _git_run(repo_root, "diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD")
+    else:
+        proc = _git_run(repo_root, "diff", "--name-only", f"{effective_base}..HEAD")
+    if proc.returncode != 0:
+        raise PregateFailure(
+            "tier0_gate_script_guard",
+            1,
+            f"git diff failed for baseline {effective_base}: {proc.stderr.strip()}",
         )
-        if has_parent.returncode == 0:
-            effective_base = "HEAD~1"
-    if effective_base is not None:
-        proc = subprocess.run(
-            ["git", "diff", "--name-only", f"{effective_base}..HEAD"],
-            cwd=repo_root,
-            env=_git_env(),
-            capture_output=True,
-            text=True,
-            timeout=15,
-        )
-        if proc.returncode != 0:
-            raise PregateFailure(
-                "tier0_gate_script_guard",
-                1,
-                f"git diff --name-only {effective_base}..HEAD failed: {proc.stderr.strip()}",
-            )
-        changed.update(line.strip() for line in proc.stdout.splitlines() if line.strip())
+    changed.update(line.strip() for line in proc.stdout.splitlines() if line.strip())
 
-    hits = sorted(changed & GATE_SCRIPTS)
+    hits = sorted(changed & GATE_SCRIPTS_SET)
     if hits:
         raise PregateFailure(
             "tier0_gate_script_guard",
             1,
-            f"gate/guard script edits require tier_1+ review by bot:elish-reviewer (hit: {hits})",
+            f"gate/guard/hook script edits require tier_1+ review by bot:elish-reviewer (hit: {hits})",
         )
+    return effective_base
+
+
+def _is_gate_coedit_path(changed):
+    if not isinstance(changed, str) or not changed:
+        return False
+    path = PurePosixPath(changed)
+    if not path.parts or path.is_absolute() or ".." in path.parts or path.as_posix() != changed or "\\" in changed:
+        return False
+    if RESTRICTED.search(changed):
+        return False
+    if changed in GATE_SCRIPTS_SET:
+        return True
+    return any(
+        changed.startswith(scope) if scope.endswith("/") else changed == scope
+        for scope in GATE_COEDIT_DOCS
+    )
 
 
 def _verify_numeric_only_diff(repo_root, diff_base):
     if not diff_base:
         raise PregateFailure("numeric_only_tweak", 1, "--numeric-only-tweak requires --diff-base to verify diff")
-    proc = subprocess.run(
-        ["git", "diff", "--unified=0", f"{diff_base}..HEAD"],
-        cwd=repo_root,
-        env=_git_env(),
-        capture_output=True,
-        text=True,
-        timeout=15,
-    )
+    proc = _git_run(repo_root, "diff", "--unified=0", f"{diff_base}..HEAD")
     if proc.returncode != 0:
         raise PregateFailure("numeric_only_tweak", 1, f"git diff --unified=0 failed: {proc.stderr.strip()}")
     diff_text = proc.stdout
@@ -319,6 +367,22 @@ def _extract_verdict_message_id(verdict_path):
     return match.group(1) if match else None
 
 
+def _verify_delta_verdict_text(verdict_path):
+    if verdict_path is None:
+        return
+    if not verdict_path.is_file():
+        raise PregateFailure("delta_verdict", 1, f"missing delta verdict file: {verdict_path}")
+    text = verdict_path.read_text(encoding="utf-8")
+    if verdict_path.suffix == ".json":
+        payload = json.loads(text)
+        if payload.get("verdict") != "PASS" or type(payload.get("blocks")) is not int or payload.get("blocks") != 0:
+            raise PregateFailure("delta_verdict", 1, "delta verdict JSON must report PASS (0 blocks)")
+        return
+    verdicts = re.findall(r"^VERDICT:\s*(PASS|BLOCK|FAIL)\s*\((\d+)\s*BLOCKs?\)\s*$", text, re.M)
+    if verdicts != [("PASS", "0")]:
+        raise PregateFailure("delta_verdict", 1, "delta verdict Markdown must end with VERDICT: PASS (0 BLOCKs)")
+
+
 def _verify_review_message_id(args, *, required):
     cli_id = args.review_message_id
     if cli_id is not None and not REVIEW_MSG_ID_RE.fullmatch(cli_id.strip()):
@@ -348,6 +412,95 @@ def _verify_review_message_id(args, *, required):
             "pre_boot requires --review-message-id msg_... (or review_message_id in verdict receipt)",
         )
     return resolved
+
+
+def _execute_tier1_gate_scripts(args, phase, checks, receipt):
+    partial_image_flags = [
+        flag for flag, val in (
+            ("--baseline", args.baseline),
+            ("--recipe", args.recipe),
+            ("--stage1-report", args.stage1_report),
+            ("--provenance", args.provenance),
+            ("--fast-manifest", args.fast_manifest),
+        )
+        if val is not None
+    ]
+    if partial_image_flags:
+        raise PregateFailure(
+            "inputs",
+            1,
+            f"tier_1 without --candidate cannot accept partial image inputs ({', '.join(partial_image_flags)})",
+        )
+    if not args.diff_base:
+        raise PregateFailure("inputs", 1, "tier_1 gate_scripts mode requires --diff-base")
+
+    changed_paths = _git_diff_names(args.repo_root, args.diff_base)
+    if args.changed_paths is not None and set(args.changed_paths) != set(changed_paths):
+        raise PregateFailure(
+            "changed_paths",
+            1,
+            f"--changed-paths does not match git diff --name-only {args.diff_base}..HEAD",
+        )
+    bad_paths = [p for p in changed_paths if not _is_gate_coedit_path(p)]
+    if bad_paths:
+        raise PregateFailure(
+            "gate_scripts_scope",
+            1,
+            f"tier_1 without --candidate only allows GATE_SCRIPTS and co-edited docs; rejected: {bad_paths}",
+        )
+
+    numeric_verified_lines = 0
+    if args.numeric_only_tweak:
+        numeric_verified_lines = _verify_numeric_only_diff(args.repo_root, args.diff_base)
+        receipt["numeric_only_tweak_verified"] = True
+        receipt["numeric_only_tweak_lines"] = numeric_verified_lines
+
+    require_msg_id = phase == "pre_boot" and not args.numeric_only_tweak
+    if phase == "pre_boot" and args.stage2_verdict is not None:
+        _verify_delta_verdict_text(args.stage2_verdict)
+    review_message_id = _verify_review_message_id(args, required=require_msg_id)
+
+    with tempfile.TemporaryDirectory(prefix="elish-pregate-") as tmp_name:
+        tmp_dir = Path(tmp_name)
+        status_path = _resolve_status_json(args, tmp_dir, checks)
+        gate_cmd = [str(SCRIPTS_DIR / "elish-status.sh"), "--gate", "--from-json", str(status_path)]
+        if args.allow_offline:
+            gate_cmd.append("--allow-offline")
+        _run_step(checks, "status_gate", gate_cmd, args.repo_root)
+
+    repo_complete = _run_repo_checks(args, checks)
+    receipt["changed_paths"] = changed_paths
+    receipt["touch_surface"] = "gate_scripts"
+    receipt["reviewer"] = "bot:elish-reviewer"
+    receipt["review_mode"] = "delta_diff"
+    receipt["skippable"] = bool(args.numeric_only_tweak)
+    receipt["review_message_id"] = review_message_id
+    receipt["receipt_paths"] = {
+        "status_json": str(args.status_json) if args.status_json else None,
+        "stage2_verdict": str(args.stage2_verdict) if args.stage2_verdict else None,
+    }
+
+    if phase == "pre_review":
+        receipt["reviewer_required"] = not bool(args.numeric_only_tweak)
+        receipt["recommended_model"] = None if args.numeric_only_tweak else "auto/gpt-6.2-sol"
+        receipt["next_action"] = "skip_reviewer_numeric_tweak" if args.numeric_only_tweak else "wake_elish_reviewer"
+    else:
+        receipt["reviewer_required"] = False
+        receipt["recommended_model"] = None
+        receipt["ready_for_merge"] = True
+        receipt["next_action"] = "ready_for_merge"
+
+    if not repo_complete:
+        receipt["status"] = "INCOMPLETE"
+        receipt["pregate_status"] = "INCOMPLETE"
+        receipt["reviewer_required"] = False
+        receipt["ready_for_merge"] = False
+        receipt["next_action"] = "run_without_skip_repo_tests"
+        return 2, receipt
+
+    receipt["status"] = "PASS"
+    receipt["pregate_status"] = "PASS"
+    return 0, receipt
 
 
 def execute(args):
@@ -381,7 +534,9 @@ def execute(args):
 
     if args.tier == "tier_0":
         receipt["phase"] = "repo_only"
-        _check_tier0_gate_script_guard(args.repo_root, args.diff_base)
+        resolved_base = _check_tier0_gate_script_guard(args.repo_root, args.diff_base)
+        receipt["diff_base"] = resolved_base
+        receipt["diff_range"] = f"{resolved_base}..HEAD"
         repo_complete = _run_repo_checks(args, checks)
         if not repo_complete:
             receipt["status"] = "INCOMPLETE"
@@ -400,6 +555,10 @@ def execute(args):
     receipt["phase"] = phase
 
     _check_clean_git_tree(args.repo_root)
+
+    if args.tier == "tier_1" and args.candidate is None:
+        return _execute_tier1_gate_scripts(args, phase, checks, receipt)
+
     _require_release_inputs(args)
 
     numeric_verified_lines = 0

@@ -844,6 +844,7 @@ class Gates(unittest.TestCase):
         t0 = json.loads(out_t0.read_text())
         self.assertFalse(t0["reviewer_required"])
         self.assertIsNone(t0["recommended_model"])
+        self.assertEqual(t0["diff_base"], doc_base)
 
         gate_repo, gate_base, _ = self._init_mini_repo(
             "gate-script-repo",
@@ -1133,6 +1134,161 @@ class Gates(unittest.TestCase):
         dirty_receipt = json.loads(out_t2_dirty.read_text())
         self.assertEqual(dirty_receipt["failed_step"], "status_gate")
         self.assertFalse(dirty_receipt["reviewer_required"])
+
+    def test_tier0_baseline_and_complete_gate_scripts(self):
+        repo = self.path / "three-commit-repo"
+        repo.mkdir()
+        git_env = {**os.environ, "DEVELOPER_DIR": "/Library/Developer/CommandLineTools"}
+
+        def run_git(*argv):
+            proc = subprocess.run(
+                ["git", *argv], cwd=repo, env=git_env,
+                capture_output=True, text=True, check=True,
+            )
+            return proc.stdout.strip()
+
+        run_git("init", "-b", "main")
+        run_git("config", "user.email", "test@example.com")
+        run_git("config", "user.name", "Test")
+        (repo / "scripts").mkdir()
+        (repo / "scripts/check-docs.sh").write_text("#!/usr/bin/env bash\nexit 0\n")
+        (repo / "scripts/check-docs.sh").chmod(0o755)
+        (repo / "scripts/validate-dag.py").write_text("import sys\nsys.exit(0)\n")
+        (repo / "scripts/test-gates.py").write_text("import sys\nsys.exit(0)\n")
+        (repo / "scripts/elish-pregate.py").write_text("# v1\n")
+        (repo / "docs").mkdir()
+        (repo / "docs/note.md").write_text("# v1\n")
+        run_git("add", ".")
+        run_git("commit", "-m", "init")
+        main_sha = run_git("rev-parse", "HEAD")
+
+        run_git("checkout", "-b", "feat")
+        (repo / "scripts/elish-pregate.py").write_text("# v2\n")
+        run_git("add", "scripts/elish-pregate.py")
+        run_git("commit", "-m", "edit pregate")
+
+        (repo / "docs/note.md").write_text("# v2\n")
+        run_git("add", "docs/note.md")
+        run_git("commit", "-m", "edit docs only")
+
+        # 3-commit branch: tier_0 without --diff-base must detect commit 1 via merge-base main HEAD
+        out = self.path / "t0-3commit.json"
+        self.command(
+            PYTHON, SCRIPTS / "elish-pregate.py",
+            "--tier", "tier_0", "--repo-root", repo, "--out", out,
+            code=1, text="tier0_gate_script_guard",
+        )
+        # Narrowing --diff-base to HEAD must also fail closed
+        self.command(
+            PYTHON, SCRIPTS / "elish-pregate.py",
+            "--tier", "tier_0", "--repo-root", repo, "--diff-base", "HEAD", "--out", out,
+            code=1, text="narrows scan past authoritative baseline",
+        )
+        # Explicit --diff-base main also detects commit 1 and fails
+        self.command(
+            PYTHON, SCRIPTS / "elish-pregate.py",
+            "--tier", "tier_0", "--repo-root", repo, "--diff-base", main_sha, "--out", out,
+            code=1, text="tier0_gate_script_guard",
+        )
+
+        # Every file in GATE_SCRIPTS (including test-gates.py, elish_win_hil.ps1, .agents/hooks.json, .codex/hooks.json)
+        for gate_file in ("scripts/test-gates.py", "scripts/elish_win_hil.ps1", ".agents/hooks.json", ".codex/hooks.json"):
+            with self.subTest(gate_file=gate_file):
+                r, base_sha, _ = self._init_mini_repo(
+                    f"gate-{gate_file.replace('/', '_').replace('.', '_')}",
+                    changed_rel=gate_file,
+                    initial_content="import sys\nsys.exit(0)\n" if gate_file.endswith(".py") else "# v1\n",
+                    updated_content="import sys\n# edit\nsys.exit(0)\n" if gate_file.endswith(".py") else "# v2\n",
+                )
+                self.command(
+                    PYTHON, SCRIPTS / "elish-pregate.py",
+                    "--tier", "tier_0", "--repo-root", r, "--out", self.path / "t0-sub.json",
+                    code=1, text="tier0_gate_script_guard",
+                )
+
+        # Untracked/porcelain -z file with space in docs passes; untracked hook file in subdir fails
+        doc_repo, _, _ = self._init_mini_repo("porcelain-z-repo", changed_rel="docs/a b.md")
+        self.command(
+            PYTHON, SCRIPTS / "elish-pregate.py",
+            "--tier", "tier_0", "--repo-root", doc_repo, "--out", self.path / "t0-space.json",
+            text="PREGATE_STATUS=PASS",
+        )
+        (doc_repo / ".agents").mkdir(exist_ok=True)
+        (doc_repo / ".agents/hooks.json").write_text("{}\n")
+        self.command(
+            PYTHON, SCRIPTS / "elish-pregate.py",
+            "--tier", "tier_0", "--repo-root", doc_repo, "--out", self.path / "t0-hook.json",
+            code=1, text="tier0_gate_script_guard",
+        )
+
+    def test_tier1_gate_scripts_incremental_review(self):
+        self.preflight()
+        status_file = self.write_json("status.json", self.status)
+        gate_repo, gate_base, _ = self._init_mini_repo(
+            "t1-gate-repo",
+            changed_rel="scripts/elish-pregate.py",
+            initial_content="# g1\n",
+            updated_content="# g2\n",
+        )
+        # Stage 3 tier_1 accepts scripts/elish-pregate.py and scripts/test-gates.py under gate_scripts
+        s1_gs = json.loads(self.stage1_json.read_text())
+        s1_gs["touch_surface"] = "gate_scripts"
+        s1_gs_path = self.write_json("report-gs.json", s1_gs)
+        self.stage3(
+            "--diff-base", gate_base, "--repo-root", gate_repo,
+            stage1=s1_gs_path, text="STAGE3_STATUS=PASS",
+        )
+
+        # pregate tier_1 gate_scripts mode without --candidate passes pre_review and pre_boot
+        out_pre = self.path / "t1-gs-pre.json"
+        self.command(
+            PYTHON, SCRIPTS / "elish-pregate.py",
+            "--tier", "tier_1", "--phase", "pre_review",
+            "--repo-root", gate_repo, "--diff-base", gate_base,
+            "--status-json", status_file, "--out", out_pre,
+            text="PREGATE_STATUS=PASS",
+        )
+        pre_data = json.loads(out_pre.read_text())
+        self.assertTrue(pre_data["reviewer_required"])
+        self.assertEqual(pre_data["review_mode"], "delta_diff")
+        self.assertEqual(pre_data["recommended_model"], "auto/gpt-6.2-sol")
+        self.assertEqual(pre_data["touch_surface"], "gate_scripts")
+        self.assertEqual(pre_data["changed_paths"], ["scripts/elish-pregate.py"])
+
+        # pre_boot requires --review-message-id msg_...
+        self.command(
+            PYTHON, SCRIPTS / "elish-pregate.py",
+            "--tier", "tier_1", "--phase", "pre_boot",
+            "--repo-root", gate_repo, "--diff-base", gate_base,
+            "--status-json", status_file, "--out", self.path / "t1-gs-nomsg.json",
+            code=1, text="review_message_id",
+        )
+        out_post = self.path / "t1-gs-post.json"
+        self.command(
+            PYTHON, SCRIPTS / "elish-pregate.py",
+            "--tier", "tier_1", "--phase", "pre_boot",
+            "--repo-root", gate_repo, "--diff-base", gate_base,
+            "--review-message-id", "msg_gs_01",
+            "--status-json", status_file, "--out", out_post,
+            text="PREGATE_STATUS=PASS",
+        )
+        post_data = json.loads(out_post.read_text())
+        self.assertFalse(post_data["reviewer_required"])
+        self.assertTrue(post_data["ready_for_merge"])
+
+        # Non-allowed kernel path like kernel/core/kern_power.c must still fail in both tools
+        kern_repo, kern_base, _ = self._init_mini_repo("kern-power-repo", changed_rel="kernel/core/kern_power.c")
+        self.stage3(
+            "--diff-base", kern_base, "--repo-root", kern_repo,
+            stage1=s1_gs_path, code=1, text="rejects changed path",
+        )
+        self.command(
+            PYTHON, SCRIPTS / "elish-pregate.py",
+            "--tier", "tier_1", "--phase", "pre_review",
+            "--repo-root", kern_repo, "--diff-base", kern_base,
+            "--status-json", status_file, "--out", self.path / "t1-kern-fail.json",
+            code=1, text="PREGATE_STATUS=FAIL",
+        )
 
 
 if __name__ == "__main__":
