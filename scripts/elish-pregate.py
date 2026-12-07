@@ -1,4 +1,5 @@
 import argparse
+import hashlib
 import importlib.util
 import json
 import os
@@ -114,49 +115,56 @@ def _git_diff_names(repo_root, diff_base):
     return paths
 
 
-def _resolve_tier0_baseline(repo_root, requested_diff_base):
+def _resolve_authoritative_baseline(repo_root, *, step_name="tier0_baseline"):
     head_proc = _git_run(repo_root, "rev-parse", "--verify", "HEAD^{commit}")
     if head_proc.returncode != 0:
-        raise PregateFailure("tier0_baseline", 1, f"cannot determine HEAD in {repo_root}: {head_proc.stderr.strip()}")
+        raise PregateFailure(step_name, 1, f"cannot determine HEAD in {repo_root}: {head_proc.stderr.strip()}")
     head_sha = head_proc.stdout.strip()
 
-    auth_base = None
     main_proc = _git_run(repo_root, "rev-parse", "--verify", "main^{commit}")
     if main_proc.returncode == 0:
         mb_proc = _git_run(repo_root, "merge-base", "main", "HEAD")
         if mb_proc.returncode != 0:
-            raise PregateFailure("tier0_baseline", 1, f"git merge-base main HEAD failed: {mb_proc.stderr.strip()}")
+            raise PregateFailure(step_name, 1, f"git merge-base main HEAD failed: {mb_proc.stderr.strip()}")
         merge_base = mb_proc.stdout.strip()
         if merge_base != head_sha:
-            auth_base = merge_base
-
-    if auth_base is None:
+            return merge_base, head_sha
         parent_proc = _git_run(repo_root, "rev-parse", "--verify", "HEAD~1^{commit}")
         if parent_proc.returncode == 0:
-            auth_base = parent_proc.stdout.strip()
-        else:
-            root_proc = _git_run(repo_root, "rev-list", "--max-parents=0", "HEAD")
-            roots = [line.strip() for line in root_proc.stdout.splitlines() if line.strip()]
-            if root_proc.returncode != 0 or not roots:
-                raise PregateFailure("tier0_baseline", 1, "cannot determine authoritative baseline commit")
-            auth_base = roots[-1]
+            return parent_proc.stdout.strip(), head_sha
 
+    root_proc = _git_run(repo_root, "rev-list", "--max-parents=0", "HEAD")
+    roots = [line.strip() for line in root_proc.stdout.splitlines() if line.strip()]
+    if root_proc.returncode != 0 or not roots:
+        raise PregateFailure(step_name, 1, "cannot determine authoritative baseline commit")
+    return roots[-1], head_sha
+
+
+def _enforce_baseline_floor(repo_root, requested_diff_base, auth_base, *, step_name="tier0_gate_script_guard"):
+    req_proc = _git_run(repo_root, "rev-parse", "--verify", f"{requested_diff_base}^{{commit}}")
+    if req_proc.returncode != 0:
+        raise PregateFailure(
+            step_name,
+            1,
+            f"invalid --diff-base {requested_diff_base!r}: {req_proc.stderr.strip()}",
+        )
+    req_sha = req_proc.stdout.strip()
+    anc_proc = _git_run(repo_root, "merge-base", "--is-ancestor", req_sha, auth_base)
+    if anc_proc.returncode != 0:
+        raise PregateFailure(
+            step_name,
+            1,
+            f"--diff-base {requested_diff_base} ({req_sha}) narrows scan past authoritative baseline {auth_base}",
+        )
+    return req_sha
+
+
+def _resolve_tier0_baseline(repo_root, requested_diff_base):
+    auth_base, head_sha = _resolve_authoritative_baseline(repo_root, step_name="tier0_baseline")
     if requested_diff_base is not None:
-        req_proc = _git_run(repo_root, "rev-parse", "--verify", f"{requested_diff_base}^{{commit}}")
-        if req_proc.returncode != 0:
-            raise PregateFailure(
-                "tier0_gate_script_guard",
-                1,
-                f"invalid --diff-base {requested_diff_base!r}: {req_proc.stderr.strip()}",
-            )
-        req_sha = req_proc.stdout.strip()
-        anc_proc = _git_run(repo_root, "merge-base", "--is-ancestor", req_sha, auth_base)
-        if anc_proc.returncode != 0:
-            raise PregateFailure(
-                "tier0_gate_script_guard",
-                1,
-                f"--diff-base {requested_diff_base} ({req_sha}) narrows scan past authoritative baseline {auth_base}",
-            )
+        req_sha = _enforce_baseline_floor(
+            repo_root, requested_diff_base, auth_base, step_name="tier0_gate_script_guard"
+        )
         return req_sha, head_sha
     return auth_base, head_sha
 
@@ -367,20 +375,41 @@ def _extract_verdict_message_id(verdict_path):
     return match.group(1) if match else None
 
 
-def _verify_delta_verdict_text(verdict_path):
+def _verify_delta_verdict_text(verdict_path, *, expected_head=None, expected_bases=()):
     if verdict_path is None:
-        return
+        raise PregateFailure("delta_verdict_input", 1, "delta verdict file is required")
     if not verdict_path.is_file():
         raise PregateFailure("delta_verdict", 1, f"missing delta verdict file: {verdict_path}")
-    text = verdict_path.read_text(encoding="utf-8")
+    raw_bytes = verdict_path.read_bytes()
+    text = raw_bytes.decode("utf-8")
     if verdict_path.suffix == ".json":
         payload = json.loads(text)
         if payload.get("verdict") != "PASS" or type(payload.get("blocks")) is not int or payload.get("blocks") != 0:
             raise PregateFailure("delta_verdict", 1, "delta verdict JSON must report PASS (0 blocks)")
-        return
-    verdicts = re.findall(r"^VERDICT:\s*(PASS|BLOCK|FAIL)\s*\((\d+)\s*BLOCKs?\)\s*$", text, re.M)
-    if verdicts != [("PASS", "0")]:
-        raise PregateFailure("delta_verdict", 1, "delta verdict Markdown must end with VERDICT: PASS (0 BLOCKs)")
+    else:
+        verdicts = re.findall(r"^VERDICT:\s*(PASS|BLOCK|FAIL)\s*\((\d+)\s*BLOCKs?\)\s*$", text, re.M)
+        if verdicts != [("PASS", "0")]:
+            raise PregateFailure("delta_verdict", 1, "delta verdict Markdown must end with VERDICT: PASS (0 BLOCKs)")
+
+    if expected_head:
+        if expected_head not in text:
+            raise PregateFailure(
+                "delta_verdict",
+                1,
+                f"delta verdict must bind current git_head {expected_head}",
+            )
+        allowed_ranges = []
+        for base in expected_bases:
+            if base:
+                allowed_ranges.append(f"{base}..HEAD")
+                allowed_ranges.append(f"{base}..{expected_head}")
+        if allowed_ranges and not any(rng in text for rng in allowed_ranges):
+            raise PregateFailure(
+                "delta_verdict",
+                1,
+                f"delta verdict must bind diff_range ({allowed_ranges[0]})",
+            )
+    return hashlib.sha256(raw_bytes).hexdigest()
 
 
 def _verify_review_message_id(args, *, required):
@@ -434,12 +463,20 @@ def _execute_tier1_gate_scripts(args, phase, checks, receipt):
     if not args.diff_base:
         raise PregateFailure("inputs", 1, "tier_1 gate_scripts mode requires --diff-base")
 
-    changed_paths = _git_diff_names(args.repo_root, args.diff_base)
+    auth_base, head_sha = _resolve_authoritative_baseline(args.repo_root, step_name="gate_scripts_baseline")
+    req_sha = _enforce_baseline_floor(
+        args.repo_root, args.diff_base, auth_base, step_name="gate_scripts_scope"
+    )
+    receipt["authoritative_base"] = auth_base
+    receipt["diff_base"] = req_sha
+    receipt["diff_range"] = f"{req_sha}..HEAD"
+
+    changed_paths = _git_diff_names(args.repo_root, req_sha)
     if args.changed_paths is not None and set(args.changed_paths) != set(changed_paths):
         raise PregateFailure(
             "changed_paths",
             1,
-            f"--changed-paths does not match git diff --name-only {args.diff_base}..HEAD",
+            f"--changed-paths does not match git diff --name-only {req_sha}..HEAD",
         )
     bad_paths = [p for p in changed_paths if not _is_gate_coedit_path(p)]
     if bad_paths:
@@ -451,13 +488,30 @@ def _execute_tier1_gate_scripts(args, phase, checks, receipt):
 
     numeric_verified_lines = 0
     if args.numeric_only_tweak:
-        numeric_verified_lines = _verify_numeric_only_diff(args.repo_root, args.diff_base)
+        numeric_verified_lines = _verify_numeric_only_diff(args.repo_root, req_sha)
         receipt["numeric_only_tweak_verified"] = True
         receipt["numeric_only_tweak_lines"] = numeric_verified_lines
 
+    verdict_sha256 = None
     require_msg_id = phase == "pre_boot" and not args.numeric_only_tweak
-    if phase == "pre_boot" and args.stage2_verdict is not None:
-        _verify_delta_verdict_text(args.stage2_verdict)
+    if phase == "pre_boot" and not args.numeric_only_tweak:
+        if args.stage2_verdict is None:
+            raise PregateFailure(
+                "delta_verdict_input",
+                1,
+                "tier_1 gate_scripts pre_boot requires --delta-verdict/--stage2-verdict unless verified --numeric-only-tweak",
+            )
+        verdict_sha256 = _verify_delta_verdict_text(
+            args.stage2_verdict,
+            expected_head=head_sha,
+            expected_bases=(req_sha, args.diff_base),
+        )
+    elif phase == "pre_boot" and args.stage2_verdict is not None:
+        verdict_sha256 = _verify_delta_verdict_text(
+            args.stage2_verdict,
+            expected_head=head_sha,
+            expected_bases=(req_sha, args.diff_base),
+        )
     review_message_id = _verify_review_message_id(args, required=require_msg_id)
 
     with tempfile.TemporaryDirectory(prefix="elish-pregate-") as tmp_name:
@@ -475,6 +529,8 @@ def _execute_tier1_gate_scripts(args, phase, checks, receipt):
     receipt["review_mode"] = "delta_diff"
     receipt["skippable"] = bool(args.numeric_only_tweak)
     receipt["review_message_id"] = review_message_id
+    if verdict_sha256 is not None:
+        receipt["verdict_sha256"] = verdict_sha256
     receipt["receipt_paths"] = {
         "status_json": str(args.status_json) if args.status_json else None,
         "stage2_verdict": str(args.stage2_verdict) if args.stage2_verdict else None,
@@ -587,6 +643,10 @@ def execute(args):
         receipt["changed_paths"] = _git_diff_names(args.repo_root, args.diff_base)
     elif args.changed_paths is not None:
         receipt["changed_paths"] = list(args.changed_paths)
+    if phase == "pre_boot" and receipt.get("diff_range") is None:
+        auth_base, _ = _resolve_authoritative_baseline(args.repo_root, step_name="pre_boot_baseline")
+        receipt["diff_base"] = auth_base
+        receipt["diff_range"] = f"{auth_base}..HEAD"
 
     with tempfile.TemporaryDirectory(prefix="elish-pregate-") as tmp_name:
         tmp_dir = Path(tmp_name)
@@ -685,6 +745,8 @@ def execute(args):
             receipt["reviewer_required"] = False
             receipt["recommended_model"] = None
             receipt["stage2_verdict_sha256"] = stage3_data.get("stage2_verdict_sha256")
+            if stage3_data.get("stage2_verdict_sha256"):
+                receipt["verdict_sha256"] = stage3_data["stage2_verdict_sha256"]
             receipt["ready_for_hil"] = True
             receipt["next_action"] = "ready_for_hil"
     else:
@@ -700,6 +762,8 @@ def execute(args):
             receipt["skippable"] = False
             receipt["recommended_model"] = None
             receipt["stage2_verdict_sha256"] = stage3_data.get("stage2_verdict_sha256")
+            if stage3_data.get("stage2_verdict_sha256"):
+                receipt["verdict_sha256"] = stage3_data["stage2_verdict_sha256"]
             receipt["ready_for_hil"] = True
             receipt["next_action"] = "ready_for_hil_or_flash_gate"
 
