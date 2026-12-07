@@ -1,0 +1,18 @@
+{
+  "elish-state-probe": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "../scripts/elish-status.sh --hook-agy",
+        "timeout": 12
+      }
+    ],
+    "PostInvocation": [
+      {
+        "type": "command",
+        "command": "../scripts/elish-status.sh --hook-agy",
+        "timeout": 12
+      }
+    ]
+  }
+}
