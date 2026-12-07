@@ -1,10 +1,8 @@
-# Build and boot the elish RAMDisk candidate
+# 构建并启动 elish RAMDisk 候选镜像
 
-English | [中文](reproducible_build_and_boot.zh.md)
+此流程复现已记录的诊断候选产物。需要原始输入和一台提供 Apple clang、`ld`、`vtool`、`codesign`、`hdiutil` 和 `diskutil` 的 macOS 电脑。Laptop-Misaka 提供 WSL Ubuntu 24.04、Python 3.12、AArch64 clang、`ld.lld`、`abootimg`、mtools、`fsck.fat` 和 Windows `fastboot.exe`。源码目录为 `/home/misaka/workspace/unixnu-elish-build/UniXNU`；板级文件位于 `/mnt/d/devv/UniXNU-elish`。构建前记录版本、本地修改和输入哈希。
 
-This procedure reproduces the recorded diagnostic candidate. It needs the original inputs and a macOS machine with Apple clang, `ld`, `vtool`, `codesign`, `hdiutil` and `diskutil`. Laptop-Misaka provides Ubuntu 24.04 under WSL, Python 3.12, AArch64 clang, `ld.lld`, `abootimg`, mtools, `fsck.fat` and Windows `fastboot.exe`. The checkout is `/home/misaka/workspace/unixnu-elish-build/UniXNU`; board files are at `/mnt/d/devv/UniXNU-elish`. Record revisions, local modifications and input hashes before building.
-
-1. On macOS, from the task directory, build the diagnostic executable from the previously copied source:
+1. 在 macOS 的任务目录中，使用此前复制的源码构建诊断程序：
 
    ```sh
    clang -target arm64-apple-darwin -c .scratch/apfs-sdk/native-user.S -o .scratch/apfs-sdk/native-darwin.o
@@ -15,9 +13,9 @@ This procedure reproduces the recorded diagnostic candidate. It needs the origin
    codesign -dvvv .scratch/apfs-sdk/launchd.macho
    ```
 
-   Record the CDHash. The recorded input yielded `2acb520dcd53095dbbd11cfd7ebe09c717d6f69e`; a changed executable requires its own CDHash. The source is an executable probe, not a full system launchd. See the [fixture report](../../tasks/unixnu_hw_probe_execve_launchd/APFS_MOUNTROOT_AND_STANDALONE_LAUNCHD_REPORT.md).
+   记录 CDHash。已记录输入生成 `2acb520dcd53095dbbd11cfd7ebe09c717d6f69e`；程序更改后需要使用新的 CDHash。该源码生成可执行探针，完整系统 launchd 需要其他组件。参见[程序报告](../../tasks/unixnu_hw_probe_execve_launchd/APFS_MOUNTROOT_AND_STANDALONE_LAUNCHD_REPORT.md)。
 
-2. In a fresh task-local working directory on macOS, create and populate the APFS image. Replace `PROBE` with the absolute path of the signed executable and `MOUNT` with an existing empty directory:
+2. 在 macOS 的任务目录中新建工作目录，创建并填充 APFS 映像。将 `PROBE` 替换为已签名程序的绝对路径，将 `MOUNT` 替换为已存在的空目录：
 
    ```sh
    hdiutil create -size 32m -layout NONE -fs APFS -volname UniXNU-Root -type UDTO ramdisk.cdr
@@ -31,29 +29,29 @@ This procedure reproduces the recorded diagnostic candidate. It needs the origin
    shasum -a 256 scratch-data.img
    ```
 
-   Reattach read-only and verify the file, permissions and APFS volume as described in the [RAMDisk report](../../tasks/unixnu_hw_probe_execve_launchd/RAMDISK_PREPARATION_AND_USERLAND_VERIFY_REPORT.md). Copy `scratch-data.img` to the board directory on Laptop-Misaka.
+   重新以只读方式挂载，并按照 [RAMDisk 报告](../../tasks/unixnu_hw_probe_execve_launchd/RAMDISK_PREPARATION_AND_USERLAND_VERIFY_REPORT.md)核对文件、权限和 APFS 卷。将 `scratch-data.img` 复制到 Laptop-Misaka 的板级目录。
 
-3. In WSL, append the recorded CDHash to the input bundle. Substitute the new CDHash when the executable differs:
+3. 在 WSL 中向输入 bundle 追加已记录的 CDHash。程序更改时，替换为新的 CDHash：
 
    ```sh
    cd /home/misaka/workspace/unixnu-elish-build/UniXNU
    python3 scripts/trust-append-module.py out/elish/experiments/node22-userland-launchd-v1/runtime-node22-zlib-exec-v2/esp/EFI/UniXNU/Payloads/kernel.macho.trustcache /mnt/d/devv/UniXNU-elish/kernel.macho.launchd-2acb.trustcache 2acb520dcd53095dbbd11cfd7ebe09c717d6f69e
    ```
 
-   This appends a version 2 module. Verify the input bundle's provenance and the resulting entry; the recorded input was a candidate whose relationship to the hardware image was unconfirmed.
+   命令追加版本 2 模块。核对输入 bundle 的来源和输出条目；已记录的输入属于候选文件，其与硬件镜像的对应关系尚未确认。
 
-4. The recorded builder checks fixed input hashes and refuses existing outputs. Preserve existing outputs and inspect its paths before executing:
+4. 已记录的构建器检查固定输入哈希，并在输出已经存在时停止。保留现有输出，并在执行前检查其路径：
 
    ```sh
    python3.12 /mnt/d/devv/UniXNU-elish/build_ramdisk_userland.py
    ```
 
-   Inspect the generated `sha256.txt`, `fat-check.txt`, `esp-directory.txt`, and `boot-verification.txt` under `out/elish/experiments/hw-ramdisk-userland-v1`. The image contains `rd=md0`; ADT identity generation is random, so output hashes may differ. The [build report](../../tasks/unixnu_hw_probe_execve_launchd/RAMDISK_BOOT_IMAGE_BUILD_REPORT.md) records the original inputs and checks. For GUI builds, consult the [GUI report](../../tasks/unixnu_hw_probe_execve_launchd/GUI_BOOT_IMAGE_BUILD_REPORT.md) and [console incident](../postmortem/2026-11-24-console-stub-investigation.md).
+   检查 `out/elish/experiments/hw-ramdisk-userland-v1` 下生成的 `sha256.txt`、`fat-check.txt`、`esp-directory.txt` 和 `boot-verification.txt`。镜像包含 `rd=md0`；ADT 身份使用随机值，因此输出哈希可能不同。[构建报告](../../tasks/unixnu_hw_probe_execve_launchd/RAMDISK_BOOT_IMAGE_BUILD_REPORT.md)记录原始输入和检查结果。图形构建参见[图形报告](../../tasks/unixnu_hw_probe_execve_launchd/GUI_BOOT_IMAGE_BUILD_REPORT.md)和[控制台事件](../postmortem/2026-11-24-console-stub-investigation.md)。
 
-5. With the device in Fastboot, run the recorded RAM boot command from WSL:
+5. 设备处于 Fastboot 状态时，在 WSL 执行已记录的内存启动命令：
 
    ```sh
    python3.12 -u /mnt/d/devv/UniXNU-elish/hil_runner.py /mnt/d/devv/UniXNU-elish/uefi-elish-ramdisk-userland.img --timeout 90
    ```
 
-   The runner targets serial `551038f4` and observes Fastboot reconnect, not kernel logs. Preserve its output and image hash. Its prior timeout did not establish root mounting or PID 1 execution; obtain independent runtime evidence for each. See the [hardware report](../../tasks/unixnu_hw_probe_execve_launchd/RAMDISK_HARDWARE_BOOT_REPORT.md).
+   运行器使用序列号 `551038f4`，观察 Fastboot 重新连接，未采集内核日志。保留运行器输出和镜像哈希。此前的超时结果不能证实根挂载或 PID 1 执行；各阶段需要独立的运行时证据。参见[硬件报告](../../tasks/unixnu_hw_probe_execve_launchd/RAMDISK_HARDWARE_BOOT_REPORT.md)。

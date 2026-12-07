@@ -5,7 +5,7 @@ description: Run the three release checks for Elish b2-persist images before rel
 
 # Elish release preflight
 
-Use the assigned `wt-b2-persist` checkout and its `release-recipe.toml`. Treat the protected UniXNU core, other worktrees, previous images, and original donor files as read-only. Keep scratch files in the worktree's ignored build directory. Release preflight grants no hardware or publishing authorization.
+Use the assigned `wt-b2-persist` checkout and its `release-recipe.toml`. Use `./scripts/elish-ssh.sh` for WSL execution and transfers. Treat the protected UniXNU core, other worktrees, previous images, and original donor files as read-only. Keep scratch files in the worktree's ignored build directory. Release preflight grants no hardware or publishing authorization.
 
 ## Stage 1. Builder
 
@@ -30,3 +30,5 @@ Start a fresh Codex session with read-only access to just the semantic diff, inv
 ## Stage 3. Orchestrator
 
 Immediately before staging or booting, verify that the exact image and baseline SHA-256 values match the reports, the recipe SHA-256 matches the receipt, and the target has both approvals. Confirm the protected core diff hash and empty staged diff. Require explicit authorization for the staging destination or hardware action. Retain the gate and auditor evidence with the release.
+
+For a run that measures boot time and frame spacing, run `scripts/elish-run-metrics.py` on the captured serial log with the agreed budgets and retain the JSON beside the gate evidence. A non-zero exit rejects the run for that release.

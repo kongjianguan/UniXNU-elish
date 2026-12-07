@@ -10,4 +10,4 @@ Keep paths, symbols, defaults, mechanisms, and other factual details current in 
 
 Update factual realization in place. A reversal of the decision or its rationale requires a new Agent Note and a cross-link. A fully superseded old note may be deleted only through the consolidation rule in the [Agent Note rules](../README.md).
 
-When a shipped note is unlikely to guide future work, move its complete triplet to `archived/` through the repository's archive procedure.
+When a shipped note is unlikely to guide future work, move the record to `archived/` through the repository's archive procedure.

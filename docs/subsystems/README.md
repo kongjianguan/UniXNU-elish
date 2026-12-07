@@ -1,57 +1,55 @@
-# Subsystems
+# 子系统
 
-English | [中文](README.zh.md)
+本目录描述真实存在的子系统及其连接契约，是所属参考页面的索引，不是任意包摘要的集合。
 
-This directory describes real subsystems and the contracts that connect them. It is an index of owned reference pages, not a directory of arbitrary package summaries.
-
-| Page | Owns |
+| 页面 | 负责内容 |
 |---|---|
-| [Display](display.md) | Framebuffer mapping and display ownership |
-| [Touch](touch.md) | Controller configuration and contact reports |
-| [USB](usb.md) | Controller, PHY and serial target |
+| [显示](display.md) | 帧缓冲区映射和显示内容归属 |
+| [触摸](touch.md) | 控制器配置和触点报告 |
+| [USB](usb.md) | 控制器、PHY 和串口目标 |
 
-## One page per subsystem
+## 每个子系统一页
 
-Create a page when a subsystem has its own vocabulary, boundary, lifecycle, extension point, or failure modes. Give the page a stable name, add it to the table above, and link it from `docs/architecture.md`.
+当一个子系统拥有独立术语、边界、生命周期、扩展点或故障模式时，为它创建页面。使用稳定名称，在上面的表格中登记，并从 `docs/architecture.md` 链接到该页面。
 
-Each page SHOULD answer:
+每个页面应回答以下问题：
 
 ```markdown
 # <Subsystem>
 
 ## Purpose
 
-State the responsibility and the boundary.
+说明职责和边界。
 
 ## Ownership and dependencies
 
-State who owns the boundary and which dependencies it may call.
+说明边界的负责人以及可以调用的依赖。
 
 ## Core concepts
 
-Define the types, states, and invariants that readers must share.
+定义读者必须共享的类型、状态和不变量。
 
 ## API and extension points
 
-Describe the supported entry points and the rules for extending them.
+描述受支持的入口和扩展规则。
 
 ## Failure behavior
 
-Describe errors, recovery, and observable diagnostics.
+描述错误、恢复方式和可观察诊断。
 
 ## Verification
 
-List the focused tests, commands, or generated checks that establish the contract.
+列出能够证明契约的聚焦测试、命令或生成检查。
 ```
 
-## Source-equivalent facts
+## 与源码等价的事实
 
-Type signatures, public options, generated API regions, and other source-derived facts MUST have a source owner. Link to generated references or regenerate them from the source declaration. Do not hand-maintain a second signature catalog in prose.
+类型签名、公开选项、生成的 API 区域以及其他来自源码的事实必须有源码归属。链接到生成的参考文档，或从源码声明重新生成。不要在普通 prose 中手工维护第二份签名目录。
 
-## Boundaries
+## 边界
 
-Describe dependency direction and ownership explicitly. A subsystem page MAY link to an Agent Note for rationale, but the current contract belongs here or in the source it describes.
+明确描述依赖方向和所有权。子系统页面可以链接到 Agent Note 了解理由，但当前契约属于此处或它所描述的源码。
 
-## Review standard
+## 审查标准
 
-Keep pages precise enough to verify and small enough to scan. Split a page when it has multiple unrelated boundaries or audiences. Update the architecture map when adding, removing, or renaming a subsystem.
+页面应足够精确，能够被验证；也应足够短，便于扫描。如果页面包含多个不相关的边界或读者群体，就拆分页面。新增、删除或重命名子系统后更新架构地图。

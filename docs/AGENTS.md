@@ -38,7 +38,7 @@ Placement follows purpose: incidents belong in postmortems; rationale belongs in
 - **Every non-trivial change includes an Agent Note.** Update the note that already owns the decision or add one in the same change. A purely mechanical or local edit is the narrow exception.
 - **Keep one physical line per paragraph** when the repository's Markdown checks require it. Preserve code blocks, tables, and list structure.
 - **Keep source-derived facts source-owned.** Link to a declaration or regenerate a reference instead of maintaining a second signature, option, or catalog by hand.
-- **Keep bilingual pairs together.** Update both languages and the consistency record in the same change when the repository has an i18n contract.
+- **Write documentation in Simplified Chinese.** Keep each document in one language.
 - **Comments and JSDoc state complete contracts.** Preserve behavior, failure, timing, ownership, modality, exceptions, and non-obvious orientation. Remove implementation narration, test walkthroughs, review analysis, and code restatement.
 - **Write directly.** Name the actor, fact, boundary, operation, and verification. Use normative keywords only when their enforcement strength matters.
 - **Use links for ownership.** Do not repeat a rule or catalog in several homes merely to make a page feel complete.
