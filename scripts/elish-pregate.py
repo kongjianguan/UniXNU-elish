@@ -1,0 +1,363 @@
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+
+SCRIPTS_DIR = Path(__file__).resolve().parent
+REPO_ROOT = SCRIPTS_DIR.parent
+PYTHON = sys.executable
+
+
+class PregateFailure(Exception):
+    def __init__(self, step, code, detail):
+        super().__init__(detail)
+        self.step = step
+        self.code = code
+        self.detail = detail
+
+
+def _git_env():
+    env = dict(os.environ)
+    if Path("/Library/Developer/CommandLineTools").is_dir():
+        env.setdefault("DEVELOPER_DIR", "/Library/Developer/CommandLineTools")
+    return env
+
+
+def _git_head(repo_root):
+    proc = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=repo_root,
+        env=_git_env(),
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    if proc.returncode == 0:
+        return proc.stdout.strip()
+    return None
+
+
+def _git_diff_names(repo_root, diff_base):
+    proc = subprocess.run(
+        ["git", "diff", "--name-only", f"{diff_base}..HEAD"],
+        cwd=repo_root,
+        env=_git_env(),
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    if proc.returncode != 0:
+        raise PregateFailure("git_diff", 1, f"git diff --name-only {diff_base}..HEAD failed: {proc.stderr.strip()}")
+    return [line.strip() for line in proc.stdout.splitlines() if line.strip()]
+
+
+def _run_step(checks, name, argv, cwd):
+    proc = subprocess.run(argv, cwd=cwd, env=_git_env(), capture_output=True, text=True, timeout=180)
+    output = (proc.stdout + proc.stderr).strip()
+    checks.append({
+        "step": name,
+        "returncode": proc.returncode,
+        "status": "PASS" if proc.returncode == 0 else "FAIL",
+    })
+    if proc.returncode != 0:
+        detail = output or f"{name} failed with exit code {proc.returncode}"
+        raise PregateFailure(name, proc.returncode, detail)
+    return output
+
+
+def _resolve_status_json(args, tmp_dir, checks):
+    if args.status_json is not None:
+        if not args.status_json.is_file():
+            raise PregateFailure("status_json", 2, f"missing status json: {args.status_json}")
+        return args.status_json
+    status_path = tmp_dir / "status.json"
+    raw = _run_step(checks, "status_probe", [str(SCRIPTS_DIR / "elish-status.sh"), "--json"], args.repo_root)
+    status_path.write_text(raw + "\n", encoding="utf-8")
+    return status_path
+
+
+def _run_repo_checks(args, checks):
+    _run_step(checks, "check_docs", [str(SCRIPTS_DIR / "check-docs.sh")], args.repo_root)
+    _run_step(
+        checks,
+        "validate_dag",
+        [PYTHON, str(SCRIPTS_DIR / "validate-dag.py"), "--root", str(args.repo_root)],
+        args.repo_root,
+    )
+    if args.skip_repo_tests:
+        checks.append({"step": "test_gates", "returncode": 0, "status": "SKIPPED"})
+    else:
+        _run_step(checks, "test_gates", [PYTHON, str(SCRIPTS_DIR / "test-gates.py")], args.repo_root)
+
+
+def _require_release_inputs(args):
+    missing = [
+        flag for flag, val in (
+            ("--candidate", args.candidate),
+            ("--baseline", args.baseline),
+            ("--recipe", args.recipe),
+            ("--stage1-report", args.stage1_report),
+        )
+        if val is None
+    ]
+    if missing:
+        raise PregateFailure("inputs", 1, f"{args.tier} requires: {', '.join(missing)}")
+
+
+def _recommended_tier1_model(args, tier1_info):
+    if args.numeric_only_tweak:
+        return "auto/gpt-6-luna"
+    matched = set(tier1_info.get("matched_surfaces") or [])
+    if matched == {"debug_tooling"}:
+        return "auto/gpt-6-luna"
+    return "auto/gpt-6.2-sol"
+
+
+def execute(args):
+    checks = []
+    head_sha = _git_head(args.repo_root)
+    receipt = {
+        "schema_version": 1,
+        "tier": args.tier,
+        "phase": "repo_only",
+        "status": "FAIL",
+        "pregate_status": "FAIL",
+        "git_head": head_sha,
+        "diff_base": args.diff_base,
+        "diff_range": f"{args.diff_base}..HEAD" if args.diff_base else None,
+        "reviewer_required": False,
+        "reviewer": None,
+        "review_mode": None,
+        "recommended_model": None,
+        "skippable": False,
+        "next_action": "return_to_coding_worker",
+        "checks": checks,
+    }
+
+    if args.tier == "tier_0":
+        receipt["phase"] = "repo_only"
+        _run_repo_checks(args, checks)
+        receipt["status"] = "PASS"
+        receipt["pregate_status"] = "PASS"
+        receipt["next_action"] = "none"
+        return 0, receipt
+
+    if args.tier == "tier_1":
+        phase = args.phase or "pre_review"
+    else:
+        phase = "pre_review" if (args.pre_stage2 or args.phase == "pre_review") else "pre_boot"
+    receipt["phase"] = phase
+
+    _require_release_inputs(args)
+
+    if args.tier == "tier_2" and phase == "pre_boot" and args.stage2_verdict is None:
+        raise PregateFailure(
+            "stage2_verdict_input",
+            1,
+            "tier_2 pre_boot requires --stage2-verdict (use --phase pre_review or --pre-stage2 before Stage 2)",
+        )
+
+    if args.diff_base is not None:
+        receipt["changed_paths"] = _git_diff_names(args.repo_root, args.diff_base)
+    elif args.changed_paths is not None:
+        receipt["changed_paths"] = list(args.changed_paths)
+
+    with tempfile.TemporaryDirectory(prefix="elish-pregate-") as tmp_name:
+        tmp_dir = Path(tmp_name)
+        status_path = _resolve_status_json(args, tmp_dir, checks)
+
+        gate_cmd = [str(SCRIPTS_DIR / "elish-status.sh"), "--gate", "--from-json", str(status_path)]
+        if args.tier == "tier_2":
+            gate_cmd.append("--require-clean-hil")
+        if args.allow_offline:
+            gate_cmd.append("--allow-offline")
+        _run_step(checks, "status_gate", gate_cmd, args.repo_root)
+
+        invariants_out = tmp_dir / "invariants.json"
+        inv_cmd = [
+            PYTHON, str(SCRIPTS_DIR / "verify-release-invariants.py"),
+            "--recipe", str(args.recipe),
+            "--candidate", str(args.candidate),
+            "--baseline", str(args.baseline),
+            "--out", str(invariants_out),
+        ]
+        if args.stage1_report.suffix == ".json":
+            inv_cmd.extend(["--stage1-report", str(args.stage1_report)])
+        if args.provenance is not None:
+            inv_cmd.extend(["--provenance", str(args.provenance)])
+        for pdir in args.patch_dir:
+            inv_cmd.extend(["--patch-dir", str(pdir)])
+        for proot in args.patch_root:
+            inv_cmd.extend(["--patch-root", str(proot)])
+        _run_step(checks, "verify_invariants", inv_cmd, args.repo_root)
+        inv_data = json.loads(invariants_out.read_text(encoding="utf-8"))
+
+        stage3_out = tmp_dir / "stage3.json"
+        stage3_cmd = [
+            PYTHON, str(SCRIPTS_DIR / "elish-preflight-stage3.py"),
+            "--tier", args.tier,
+            "--candidate", str(args.candidate),
+            "--baseline", str(args.baseline),
+            "--recipe", str(args.recipe),
+            "--stage1-report", str(args.stage1_report),
+            "--status-json", str(status_path),
+            "--max-status-age-sec", str(args.max_status_age_sec),
+            "--repo-root", str(args.repo_root),
+            "--out", str(stage3_out),
+        ]
+        if args.provenance is not None:
+            stage3_cmd.extend(["--provenance", str(args.provenance)])
+        for pdir in args.patch_dir:
+            stage3_cmd.extend(["--patch-dir", str(pdir)])
+        for proot in args.patch_root:
+            stage3_cmd.extend(["--patch-root", str(proot)])
+        if args.tier == "tier_1":
+            if args.fast_manifest is not None:
+                stage3_cmd.extend(["--fast-manifest", str(args.fast_manifest)])
+            if args.changed_paths is not None:
+                stage3_cmd.append("--changed-paths")
+                stage3_cmd.extend(args.changed_paths)
+            if args.diff_base is not None:
+                stage3_cmd.extend(["--diff-base", args.diff_base])
+            if args.touch_surface is not None:
+                stage3_cmd.extend(["--touch-surface", args.touch_surface])
+        if args.tier == "tier_2" and phase == "pre_review":
+            stage3_cmd.append("--pre-stage2")
+        if args.stage2_verdict is not None:
+            stage3_cmd.extend(["--stage2-verdict", str(args.stage2_verdict)])
+
+        _run_step(checks, "stage3", stage3_cmd, args.repo_root)
+        stage3_data = json.loads(stage3_out.read_text(encoding="utf-8"))
+
+    _run_repo_checks(args, checks)
+
+    receipt["status"] = "PASS"
+    receipt["pregate_status"] = "PASS"
+    receipt["artifacts"] = stage3_data.get("sha256")
+    receipt["invariants_summary"] = inv_data.get("summary")
+    receipt["stage3_status"] = stage3_data.get("status")
+    receipt["receipt_paths"] = {
+        "recipe": str(args.recipe),
+        "stage1_report": str(args.stage1_report),
+        "status_json": str(args.status_json) if args.status_json else None,
+        "stage2_verdict": str(args.stage2_verdict) if args.stage2_verdict else None,
+    }
+
+    if args.tier == "tier_1":
+        tier1_info = stage3_data.get("tier1_eligibility", {})
+        receipt["changed_paths"] = tier1_info.get("changed_paths", receipt.get("changed_paths"))
+        receipt["touch_surface"] = tier1_info.get("touch_surface")
+        receipt["reviewer_required"] = True
+        receipt["reviewer"] = "bot:elish-reviewer"
+        receipt["review_mode"] = "delta_diff"
+        receipt["skippable"] = bool(args.numeric_only_tweak)
+        receipt["recommended_model"] = _recommended_tier1_model(args, tier1_info)
+        receipt["next_action"] = "skip_reviewer_numeric_tweak" if args.numeric_only_tweak else "wake_elish_reviewer"
+    else:
+        receipt["reviewer"] = "bot:elish-reviewer"
+        receipt["review_mode"] = "full_stage2"
+        if phase == "pre_review":
+            receipt["reviewer_required"] = True
+            receipt["skippable"] = False
+            receipt["recommended_model"] = "auto/gpt-6.2-sol"
+            receipt["next_action"] = "wake_elish_reviewer"
+        else:
+            receipt["reviewer_required"] = False
+            receipt["skippable"] = False
+            receipt["recommended_model"] = None
+            receipt["stage2_verdict_sha256"] = stage3_data.get("stage2_verdict_sha256")
+            receipt["ready_for_hil"] = True
+            receipt["next_action"] = "ready_for_hil_or_flash_gate"
+
+    return 0, receipt
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Deterministic pre-gate before waking bot:elish-reviewer or HIL.")
+    parser.add_argument("--tier", choices=("tier_0", "tier_1", "tier_2"), required=True)
+    parser.add_argument("--phase", choices=("pre_review", "pre_boot"))
+    parser.add_argument("--pre-stage2", action="store_true")
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--status-json", type=Path)
+    parser.add_argument("--candidate", type=Path)
+    parser.add_argument("--baseline", type=Path)
+    parser.add_argument("--recipe", type=Path)
+    parser.add_argument("--stage1-report", "--stage1-log", dest="stage1_report", type=Path)
+    parser.add_argument("--provenance", type=Path)
+    parser.add_argument("--patch-root", action="append", default=[], type=Path)
+    parser.add_argument("--patch-dir", action="append", default=[], type=Path)
+    parser.add_argument("--fast-manifest", type=Path)
+    parser.add_argument("--changed-paths", nargs="+")
+    parser.add_argument("--touch-surface")
+    parser.add_argument("--diff-base")
+    parser.add_argument("--stage2-verdict", type=Path)
+    parser.add_argument("--numeric-only-tweak", action="store_true")
+    parser.add_argument("--max-status-age-sec", type=int, default=600)
+    parser.add_argument("--allow-offline", action="store_true")
+    parser.add_argument("--skip-repo-tests", action="store_true")
+    parser.add_argument("--repo-root", type=Path, default=REPO_ROOT)
+    args = parser.parse_args()
+
+    if args.pre_stage2 and args.tier != "tier_2":
+        parser.error("--pre-stage2 requires --tier tier_2")
+    if args.numeric_only_tweak and args.tier != "tier_1":
+        parser.error("--numeric-only-tweak requires --tier tier_1")
+
+    inputs = [
+        p for p in (
+            args.status_json, args.candidate, args.baseline, args.recipe,
+            args.stage1_report, args.provenance, args.fast_manifest, args.stage2_verdict,
+        )
+        if p is not None
+    ]
+    if args.out.exists() and any(p.exists() and args.out.samefile(p) for p in inputs):
+        parser.error("--out must differ from all input files")
+
+    try:
+        code, receipt = execute(args)
+    except PregateFailure as failure:
+        code = failure.code if failure.code in (1, 2) else 1
+        receipt = {
+            "schema_version": 1,
+            "tier": args.tier,
+            "phase": args.phase or ("repo_only" if args.tier == "tier_0" else "pre_review"),
+            "status": "FAIL",
+            "pregate_status": "FAIL",
+            "failed_step": failure.step,
+            "error": failure.detail,
+            "reviewer_required": False,
+            "next_action": "return_to_coding_worker",
+        }
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError) as error:
+        code = 1
+        receipt = {
+            "schema_version": 1,
+            "tier": args.tier,
+            "status": "FAIL",
+            "pregate_status": "FAIL",
+            "failed_step": "pregate_internal",
+            "error": str(error),
+            "reviewer_required": False,
+            "next_action": "return_to_coding_worker",
+        }
+
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    if code != 0:
+        print(f"PREGATE_STATUS=FAIL\n{receipt.get('failed_step')}: {receipt.get('error')}", file=sys.stderr)
+        return code
+    print(
+        f"PREGATE_STATUS=PASS tier={receipt['tier']} phase={receipt['phase']} "
+        f"reviewer_required={str(receipt['reviewer_required']).lower()} "
+        f"model={receipt['recommended_model'] or 'none'}"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
