@@ -17,25 +17,55 @@ set -u
 
 MODE="text"
 HOOK_PAYLOAD=""
+FROM_JSON=""
+GATE_FLAGS=()
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)" || exit 2
+REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd -P)" || exit 2
+usage() {
+    printf 'Usage: %s [--hook-agy|--hook-codex|--json|--gate [--require-clean-hil] [--allow-offline] [--from-json path]]\n' "$0" >&2
+    exit 2
+}
 case "${1:-}" in
     "" ) MODE="text" ;;
     --hook-agy ) MODE="hook-agy"; HOOK_PAYLOAD="$(cat || true)" ;;
     --hook-codex ) MODE="hook-codex"; HOOK_PAYLOAD="$(cat || true)" ;;
     --json ) MODE="json" ;;
-    * ) echo "Usage: $0 [--hook-agy|--hook-codex|--json]" >&2; exit 2 ;;
+    --gate ) MODE="gate" ;;
+    * ) usage ;;
 esac
+if [ "$MODE" = "gate" ]; then
+    shift
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --require-clean-hil|--allow-offline ) GATE_FLAGS+=("$1") ;;
+            --from-json )
+                [ "$#" -ge 2 ] && [ -n "$2" ] && [ -z "$FROM_JSON" ] || usage
+                FROM_JSON="$2"
+                shift ;;
+            * ) usage ;;
+        esac
+        shift
+    done
+    if [ -n "$FROM_JSON" ]; then
+        exec python3 "$SCRIPT_DIR/elish_status_gate.py" "${GATE_FLAGS[@]+"${GATE_FLAGS[@]}"}" -- "$FROM_JSON"
+    fi
+else
+    [ "$#" -le 1 ] || usage
+fi
 
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 WIN_HOST="${ELISH_WIN_HOST:-Laptop-Misaka}"
 DEV_SERIAL="551038f4"
 TABLET_IP="${ELISH_TABLET_IP:-192.168.1.92}"
-EXPECTED_WT_HEAD="c581af28b1be8bb5b2e68ddf3bfb6106c57c1058"
-EXPECTED_CORE_DIFF="773f342bd99da2fb159203cb0fb8c811540eed0e0fdef3935b75ab55b27387fd"
-EXPECTED_CORE_STAGED="e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-STATE_DIR="${ELISH_HOOK_STATE_DIR:-/tmp/elish-hook-state}"
+MAC_QUOTA_ROOT="${ELISH_MAC_QUOTA_ROOT:-/Users/he/workspace/git_repo/UniXNU-elish}"
+if [ ! -d "$MAC_QUOTA_ROOT" ]; then
+    MAC_QUOTA_ROOT="$REPO_ROOT"
+fi
+STATE_DIR="${ELISH_HOOK_STATE_DIR:-$REPO_ROOT/.local/elish-hook-state}"
 DEBOUNCE_SEC="${ELISH_POST_DEBOUNCE_SEC:-15}"
 QUOTA_TTL_SEC="${ELISH_QUOTA_TTL_SEC:-60}"
+if [ "$MODE" = "gate" ] || [ "$MODE" = "json" ]; then
+    QUOTA_TTL_SEC=0
+fi
 
 # Fast-path early exit BEFORE any SSH/disk probe in hook modes, plus quota TTL check
 PRECHECK_OUT=$(python3 - "$MODE" "$HOOK_PAYLOAD" "$STATE_DIR" "$DEBOUNCE_SEC" "$QUOTA_TTL_SEC" <<'PY'
@@ -129,7 +159,8 @@ NEED_MAC_KB="${NEED_MAC_KB:-1}"
 NEED_WSL_BUILD="${NEED_WSL_BUILD:-1}"
 NEED_VHDX="${NEED_VHDX:-1}"
 
-TMP_DIR="$(mktemp -d)"
+mkdir -p "$REPO_ROOT/.local" || exit 2
+TMP_DIR="$(mktemp -d "$REPO_ROOT/.local/elish-status.XXXXXXXX")" || exit 2
 trap 'rm -rf "$TMP_DIR"' EXIT
 
 # 1. Parallel local Mac checks (fastboot, USB CDC, optional Mac repo size, LAN probe)
@@ -147,10 +178,10 @@ trap 'rm -rf "$TMP_DIR"' EXIT
     cdc_list=$(ls /dev/cu.usbmodem* 2>/dev/null | paste -sd, - || true)
     echo "MAC_CDC=${cdc_list:-none}"
     if [ "$NEED_MAC_KB" = "1" ]; then
-        mac_kb=$(du -sk "$REPO_ROOT" 2>/dev/null | awk '{print $1}')
+        mac_kb=$(du -sk "$MAC_QUOTA_ROOT" 2>/dev/null | awk '{print $1}')
         echo "MAC_KB=${mac_kb:-0}"
     fi
-    if python3 -c "import socket,sys; s=socket.socket(); s.settimeout(0.5); sys.exit(0 if s.connect_ex(('$TABLET_IP',4822))==0 else 1)" 2>/dev/null; then
+    if python3 -c 'import socket,sys; s=socket.socket(); s.settimeout(0.5); sys.exit(0 if s.connect_ex((sys.argv[1],4822))==0 else 1)' "$TABLET_IP" 2>/dev/null; then
         echo "LAN_STATE=${TABLET_IP}:4822"
     elif ping -t 1 -c 1 -W 300 "$TABLET_IP" >/dev/null 2>&1; then
         echo "LAN_STATE=${TABLET_IP}:ping"
@@ -202,24 +233,39 @@ if ($probeVhdx) {{
     if (Test-Path $v) {{
       [uint32]$hi = 0
       $lo = [ElishDiskUtil]::GetCompressedFileSizeW($v, [ref]$hi)
+      if ($lo -eq [uint32]::MaxValue -and [Runtime.InteropServices.Marshal]::GetLastWin32Error() -ne 0) {{
+        return
+      }}
       $b = ([uint64]$hi -shl 32) -bor $lo
       if ($b -gt $vhdxBytes) {{ $vhdxBytes = $b }}
     }}
   }}
   Write-Output "VHDX_BYTES=$vhdxBytes"
 }}
-$imgs = @(Get-ChildItem 'C:\\hil-staging' -Recurse -Filter '*.img')
-Write-Output "STAGING_IMGS=$($imgs.Count)"
-if (Test-Path 'C:\\hil-runs\\hil.lock') {{ Write-Output 'HIL_LOCK=BUSY' }} else {{ Write-Output 'HIL_LOCK=free' }}
+try {{
+  $imgs = @()
+  if (Test-Path 'C:\\hil-staging' -ErrorAction Stop) {{
+    $imgs = @(Get-ChildItem 'C:\\hil-staging' -Recurse -Force -File -Filter '*.img' -ErrorAction Stop)
+  }}
+  Write-Output "STAGING_IMGS=$($imgs.Count)"
+  if ((Test-Path 'C:\\hil-runs\\hil.lock' -ErrorAction Stop) -or
+      (Test-Path 'C:\\hil-runs\\hil-staging.lock' -ErrorAction Stop)) {{
+    Write-Output 'HIL_LOCK=BUSY'
+  }} else {{
+    Write-Output 'HIL_LOCK=free'
+  }}
+}} catch {{
+  Write-Output 'HIL_LOCK=unknown'
+}}
 $wslCmd = @'
 set -euo pipefail
 export GIT_OPTIONAL_LOCKS=0
 P=/home/misaka/workspace/unixnu-elish-build
 PROBE_WSL_BUILD={probe_wsl_build}
-wt_head=$(git -C "$P/wt-b2-persist" rev-parse HEAD)
-wt_dirty=$(git -C "$P/wt-b2-persist" status --porcelain | wc -l)
-core_diff=$(git -C "$P/UniXNU" diff --binary | sha256sum | awk '{{print $1}}')
-core_staged=$(git -C "$P/UniXNU" diff --cached --binary | sha256sum | awk '{{print $1}}')
+wt_head=$(DEVELOPER_DIR=/Library/Developer/CommandLineTools git -C "$P/wt-b2-persist" rev-parse HEAD)
+wt_dirty=$(DEVELOPER_DIR=/Library/Developer/CommandLineTools git -C "$P/wt-b2-persist" status --porcelain | wc -l)
+core_diff=$(DEVELOPER_DIR=/Library/Developer/CommandLineTools git -C "$P/UniXNU" diff --binary | sha256sum | awk '{{print $1}}')
+core_staged=$(DEVELOPER_DIR=/Library/Developer/CommandLineTools git -C "$P/UniXNU" diff --cached --binary | sha256sum | awk '{{print $1}}')
 wsl_build_bytes=""
 if [ "$PROBE_WSL_BUILD" = "1" ]; then
   wsl_build_bytes=$(du -sb "$P/build" | awk '{{print $1}}')
@@ -246,13 +292,14 @@ PID_REMOTE=$!
 wait "$PID_LOCAL" "$PID_REMOTE" 2>/dev/null || true
 
 # 3. Render output / compute delta & update quota + per-conversation hook caches
-python3 - "$TMP_DIR/local.env" "$TMP_DIR/remote.env" "$MODE" "$WIN_HOST" "$DEV_SERIAL" \
-    "$EXPECTED_WT_HEAD" "$EXPECTED_CORE_DIFF" "$EXPECTED_CORE_STAGED" \
-    "$HOOK_PAYLOAD" "$STATE_DIR" <<'PY'
+PYTHONPATH="$SCRIPT_DIR" python3 - "$TMP_DIR/local.env" "$TMP_DIR/remote.env" "$MODE" "$WIN_HOST" "$DEV_SERIAL" \
+    "$HOOK_PAYLOAD" "$STATE_DIR" "$QUOTA_TTL_SEC" "${GATE_FLAGS[@]+"${GATE_FLAGS[@]}"}" <<'PY'
 import datetime, json, os, re, sys, time
 
+from elish_status_gate import EXPECTED_TREES, GIB, LIMITS, print_result
+
 (local_f, remote_f, mode, win_host, serial,
- exp_wt, exp_diff, exp_staged, hook_raw, state_dir) = sys.argv[1:]
+ hook_raw, state_dir, quota_ttl, *gate_flags) = sys.argv[1:]
 
 def parse_kv(path):
     d = {}
@@ -304,7 +351,7 @@ def resolve_quota(raw_str, cache_key, active):
                 return val
         except ValueError:
             pass
-    entry = qcache.get(cache_key)
+    entry = qcache.get(cache_key) if float(quota_ttl) > 0 else None
     if isinstance(entry, dict):
         try:
             return int(entry.get("val", 0))
@@ -344,13 +391,16 @@ def quota_tag(val, warn, limit):
         return "WARN"
     return "OK"
 
-mac_tag = quota_tag(mac_gib, 27.0, 30.0)
-wsl_tag = quota_tag(wsl_build_gib, 13.5, 15.0) if wsl_ok else "down"
-vhdx_tag = quota_tag(vhdx_gib, 205.0, 220.0) if (win_ok and vhdx_gib > 0) else "unknown"
+mac_limit = LIMITS["mac"] // GIB
+wsl_limit = LIMITS["wsl_build"] // GIB
+vhdx_limit = LIMITS["vhdx"] // GIB
+mac_tag = quota_tag(mac_gib, 27.0, mac_limit)
+wsl_tag = quota_tag(wsl_build_gib, 13.5, wsl_limit) if wsl_ok else "down"
+vhdx_tag = quota_tag(vhdx_gib, 205.0, vhdx_limit) if (win_ok and vhdx_gib > 0) else "unknown"
 
-mac_q = f"{mac_gib:.1f}G/30G({mac_tag})"
-wsl_q = f"{wsl_build_gib:.1f}G/15G({wsl_tag})" if wsl_ok else "down/15G"
-vhdx_q = f"{vhdx_gib:.1f}G/220G({vhdx_tag})" if (win_ok and vhdx_gib > 0) else "unknown/220G"
+mac_q = f"{mac_gib:.1f}G/{mac_limit}G({mac_tag})"
+wsl_q = f"{wsl_build_gib:.1f}G/{wsl_limit}G({wsl_tag})" if wsl_ok else f"down/{wsl_limit}G"
+vhdx_q = f"{vhdx_gib:.1f}G/{vhdx_limit}G({vhdx_tag})" if (win_ok and vhdx_gib > 0) else f"unknown/{vhdx_limit}G"
 
 if not wsl_ok:
     wt_s = "down"
@@ -358,10 +408,10 @@ if not wsl_ok:
 else:
     wt_head = rem.get("WT_HEAD", "")
     wt_dirty = rem.get("WT_DIRTY", "?")
-    wt_s = "OK" if (wt_head == exp_wt and wt_dirty == "0") else f"DRIFT(head={wt_head[:12]},dirty={wt_dirty})"
+    wt_s = "OK" if (wt_head == EXPECTED_TREES["wt_head"] and wt_dirty == str(EXPECTED_TREES["wt_dirty"])) else f"DRIFT(head={wt_head[:12]},dirty={wt_dirty})"
     cd = rem.get("CORE_DIFF", "")
     cs = rem.get("CORE_STAGED", "")
-    core_s = "OK" if (cd == exp_diff and cs == exp_staged) else f"DRIFT(diff={cd[:12]},staged={cs[:12]})"
+    core_s = "OK" if (cd == EXPECTED_TREES["core_diff"] and cs == EXPECTED_TREES["core_staged"]) else f"DRIFT(diff={cd[:12]},staged={cs[:12]})"
 
 cdc = mac_cdc if mac_cdc != "none" else (f"win:{win_cdc}" if win_cdc not in ("none", "down") else "none")
 staging_s = "clean" if staging_n == 0 else (f"DIRTY({staging_n}img)" if staging_n > 0 else "unknown")
@@ -534,15 +584,27 @@ if mode in ("hook-agy", "hook-codex"):
         print(json.dumps(out_obj, ensure_ascii=True, separators=(",", ":")))
     else:
         print("{}")
-elif mode == "json":
-    print(json.dumps({
+elif mode in ("json", "gate"):
+    dirty_raw = rem.get("WT_DIRTY", "")
+    status = {
         "ts": ts,
         "device": {"serial": serial, "mac_fb": mac_fb, "win_fb": win_fb, "cdc": cdc, "lan": lan},
         "ssh": {"host": win_host, "win": win_ok, "wsl": wsl_ok},
-        "trees": {"wt": wt_s, "core": core_s},
+        "trees": {
+            "wt": wt_s, "core": core_s, "wt_head": rem.get("WT_HEAD"),
+            "wt_dirty": int(dirty_raw) if dirty_raw.isdecimal() else None,
+            "core_diff": rem.get("CORE_DIFF"), "core_staged": rem.get("CORE_STAGED"),
+        },
         "quota_gib": {"mac": round(mac_gib, 2), "wsl_build": round(wsl_build_gib, 2), "vhdx": round(vhdx_gib, 2)},
+        "quota_bytes": {"mac": mac_kb * 1024, "wsl_build": wsl_build_bytes, "vhdx": vhdx_bytes},
         "hil": {"staging": staging_s, "lock": hil_lock},
-    }, ensure_ascii=True, separators=(",", ":")))
+    }
+    if mode == "gate":
+        sys.exit(print_result(
+            status, require_clean_hil="--require-clean-hil" in gate_flags,
+            allow_offline="--allow-offline" in gate_flags,
+        ))
+    print(json.dumps(status, ensure_ascii=True, separators=(",", ":")))
 else:
     print(summary)
 PY
