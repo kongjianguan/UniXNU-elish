@@ -211,17 +211,62 @@ class Gates(unittest.TestCase):
         image.unlink()
         self.command(*argv, "test-run", code=2, text="missing or empty image")
 
+    def _write_recipe(self, name="release-recipe.toml", *, extra_input="", patches=None):
+        patch_list = patches if patches is not None else ["sample-debug.patch"]
+        patch_toml = json.dumps(patch_list)
+        patch_sha = hashlib.sha256(b"sample patch\n").hexdigest()
+        lines = [
+            "schema_version = 1",
+            "",
+            "[safety]",
+            "boot_args_max = 1000",
+            f'core_diff_sha256 = "{hashlib.sha256(b"core").hexdigest()}"',
+            f'darwinboot_transport_sha256 = "{hashlib.sha256(b"boot").hexdigest()}"',
+            "",
+            "[safety.android]",
+            '"boot magic" = "ANDROID!"',
+            "",
+            "[payload]",
+            'files = ["unixnu.toml", "Payloads/kernel.macho"]',
+            "esp_bytes = 197132288",
+            "",
+            "[component.kernel]",
+            f"patches = {patch_toml}",
+            "scripts = []",
+            "",
+            '[boot_args.variant."-debug-hil.img"]',
+            'elish-debug = "elish-debug=1"',
+            "",
+            '[boot_args.variant."-nodog.img"]',
+            'elish-gui-probe-seconds = "elish-gui-probe-seconds=0"',
+            'elish-usb-log = "elish-usb-log=0"',
+            'elish-debug = "elish-debug=1"',
+            "",
+            "[boot_args.forbidden]",
+            '-v = "Disallowed verbose release option"',
+            "",
+            '[input."sample-debug.patch"]',
+            'path = "patches/sample-debug.patch"',
+            f'sha256 = "{patch_sha}"',
+        ]
+        if extra_input:
+            lines.extend(["", extra_input])
+        path = self.path / name
+        path.write_text("\n".join(lines) + "\n")
+        return path
+
     def preflight(self):
+        recipe_path = self._write_recipe()
         self.files = {
             "candidate": self.path / "candidate-debug-hil.img",
             "baseline": self.path / "baseline.img",
-            "recipe": self.path / "release-recipe.toml",
+            "recipe": recipe_path,
         }
         self.digests = {}
         for role, path in self.files.items():
-            content = role.encode()
-            path.write_bytes(content)
-            self.digests[role] = hashlib.sha256(content).hexdigest()
+            if role != "recipe":
+                path.write_bytes(role.encode())
+            self.digests[role] = hashlib.sha256(path.read_bytes()).hexdigest()
         self.stage1_md = self.path / "report.md"
         self.stage1_md.write_text(
             "**PASS (0 blocks)**\n"
@@ -231,7 +276,15 @@ class Gates(unittest.TestCase):
         )
         self.stage1_json = self.write_json("report.json", {
             "summary": "PASS (0 blocks)", "verdict": "PASS", "blocks": 0,
-            "target": {"image": "candidate-debug-hil.img", "image_sha256": self.digests["candidate"]},
+            "target": {
+                "image": "candidate-debug-hil.img",
+                "image_sha256": self.digests["candidate"],
+                "boot_configuration": {
+                    "boot": {"default": "xnu", "timeout": 0},
+                    "entry": [{"id": "xnu", "type": "xnu", "args": "elish-gui-probe-seconds=600 elish-usb-log=1 elish-debug=1"}],
+                },
+                "binary_markers": {"adrenoprobed": {"elish-debug=1": True}},
+            },
             "baseline": {"image_sha256": self.digests["baseline"]},
             "recipe_sha256": self.digests["recipe"],
             "changed_paths": ["scripts/elish-run-metrics.py"],
@@ -239,8 +292,16 @@ class Gates(unittest.TestCase):
         })
         self.verdict = {"verdict": "PASS", "blocks": 0, "artifacts": self.digests}
         self.stage2 = self.write_json("verdict.json", self.verdict)
+        self.stage2_md = self.path / "stage2-verdict.md"
+        self.stage2_md.write_text(
+            "# Stage 2 Verdict\n\n"
+            "```json\n"
+            + json.dumps(self.verdict, indent=2)
+            + "\n```\n\n"
+            "VERDICT: PASS (0 BLOCKs)\n"
+        )
 
-    def stage3(self, *flags, tier="fast", stage1=None, stage2=None, code=0, text="PASS"):
+    def stage3(self, *flags, tier="tier_1", stage1=None, stage2=None, code=0, text="PASS"):
         out = self.path / "stage3.json"
         self.command(
             PYTHON, SCRIPTS / "elish-preflight-stage3.py",
@@ -260,34 +321,44 @@ class Gates(unittest.TestCase):
             "changed_paths": ["scripts/elish-run-metrics.py"], "touch_surface": "debug_tooling", "artifacts": self.digests,
         })
         self.assertEqual(self.stage3("--fast-manifest", manifest, stage1=self.stage1_md)["sha256"], self.digests)
-        self.assertEqual(self.stage3()["fast_eligibility"]["touch_surface"], "debug_tooling")
-        report = self.stage3(tier="strict", stage2=self.stage2)
+        self.assertEqual(self.stage3()["tier1_eligibility"]["touch_surface"], "debug_tooling")
+        report = self.stage3(tier="tier_2", stage2=self.stage2)
         self.assertEqual(report["protected_trees"], EXPECTED_TREES)
         self.assertEqual(report["stage2_verdict_sha256"], hashlib.sha256(self.stage2.read_bytes()).hexdigest())
+        self.assertEqual(self.stage3(tier="tier_2", stage2=self.stage2_md)["phase"], "pre_boot")
+        self.assertEqual(self.stage3("--pre-stage2", tier="tier_2")["phase"], "pre_stage2")
 
     def test_stage3_checks_every_artifact(self):
         self.preflight()
         for role, artifact in self.files.items():
             with self.subTest(role=role):
+                original = artifact.read_bytes()
                 artifact.write_bytes(b"changed")
-                self.stage3(code=1, text=f"{role} SHA-256 mismatch")
-                artifact.write_bytes(role.encode())
-        self.files["candidate"] = self.files["candidate"].rename(self.path / "release-nodog.img")
-        self.stage3(code=1, text="fast tier requires")
-        self.stage3(tier="strict", stage2=self.stage2)
+                self.stage3(code=1, text="STAGE3_STATUS=FAIL")
+                artifact.write_bytes(original)
+        nodog = self.files["candidate"].rename(self.path / "release-nodog.img")
+        self.files["candidate"] = nodog
+        self.stage3(code=1, text="tier_1 requires")
+        report = json.loads(self.stage1_json.read_text())
+        report["target"]["image"] = nodog.name
+        report["target"]["boot_configuration"]["entry"][0]["args"] = "elish-gui-probe-seconds=0 elish-usb-log=0"
+        self.write_json("report.json", report)
+        self.stage3(tier="tier_2", stage2=self.stage2)
 
     def test_stage3_rejects_incomplete_evidence(self):
         self.preflight()
-        self.stage3(tier="strict", code=1, text="requires a Stage 2 verdict")
+        self.stage3(tier="tier_2", code=1, text="requires a Stage 2 verdict")
         self.write_json("verdict.json", dict(self.verdict, artifacts={}))
-        self.stage3(tier="strict", stage2=self.stage2, code=1, text="must bind")
+        self.stage3(tier="tier_2", stage2=self.stage2, code=1, text="must bind")
         swapped = dict(self.digests, candidate=self.digests["baseline"], baseline=self.digests["candidate"])
         self.write_json("verdict.json", dict(self.verdict, artifacts=swapped))
-        self.stage3(tier="strict", stage2=self.stage2, code=1, text="must bind")
+        self.stage3(tier="tier_2", stage2=self.stage2, code=1, text="must bind")
         self.write_json("verdict.json", dict(self.verdict, verdict="BLOCK", blocks=1))
-        self.stage3(tier="strict", stage2=self.stage2, code=1, text="structured PASS")
+        self.stage3(tier="tier_2", stage2=self.stage2, code=1, text="structured PASS")
         self.stage2.write_text("VERDICT: PASS (0 BLOCKs)\n" + " ".join(self.digests.values()))
-        self.stage3(tier="strict", stage2=self.stage2, code=1, text="STAGE3_STATUS=FAIL")
+        self.stage3(tier="tier_2", stage2=self.stage2, code=1, text="STAGE3_STATUS=FAIL")
+        self.stage2_md.write_text("VERDICT: BLOCK (1 BLOCK)\n")
+        self.stage3(tier="tier_2", stage2=self.stage2_md, code=1, text="Stage 2 Markdown must end")
         self.stage1_md.write_text("PASS (0 blocks) output/report.md\n")
         self.stage3(stage1=self.stage1_md, code=1, text="must record")
         self.stage1_md.write_text("BLOCK (1 blocks)\n")
@@ -297,15 +368,15 @@ class Gates(unittest.TestCase):
         self.preflight()
         nodog = self.files["candidate"].rename(self.path / "release-nodog.img")
         self.files["candidate"] = nodog.rename(self.path / "x-debug-hil.img")
-        self.stage3(stage1=self.stage1_md, code=1, text="requires changed_paths")
+        self.stage3(stage1=self.stage1_md, code=1, text="requires non-empty changed_paths")
         report = json.loads(self.stage1_json.read_text())
         report["target"]["image"] = nodog.name
         self.write_json("report.json", report)
-        self.stage3(code=1, text="requires a debug target identity")
+        self.stage3(code=1, text="does not match -debug-hil.img")
 
     def test_stage3_fast_eligibility_rejects_restricted_domains(self):
         self.preflight()
-        for domain in ("Data", "UFS", "PMIC", "power", "PCIe", "milestone", "nodog", "flash", "../boot"):
+        for domain in ("Data", "UFS", "PMIC", "power", "PCIe", "MMU", "IRQ", "milestone", "nodog", "flash", "../boot"):
             with self.subTest(domain=domain):
                 manifest = self.write_json("fast.json", {
                     "changed_paths": [f"tools/elish-debug/{domain}/test.py"],
@@ -345,7 +416,7 @@ class Gates(unittest.TestCase):
         (self.path / "AGENTS.md").touch()
         node = {
             "id": "NODE-A", "title": "任务", "status": "pending", "deps": [],
-            "gate_tier": "strict_dual_gate", "model_tier": "auto/gpt-6.2-sol",
+            "gate_tier": "tier_2", "model_tier": "auto/gpt-6.2-sol",
             "resource_locks": ["build:wsl"], "inputs": ["输入"], "outputs": ["产物"],
             "done_means": "记录结果", "evidence": ["AGENTS.md"],
         }
@@ -408,6 +479,8 @@ class Gates(unittest.TestCase):
             ("status", "wrong", "invalid status"),
             ("status", "blocked", "requires a blocker"),
             ("gate_tier", "wrong", "invalid gate_tier"),
+            ("gate_tier", "fast_iteration", "invalid gate_tier"),
+            ("gate_tier", "strict_dual_gate", "invalid gate_tier"),
             ("model_tier", "wrong", "invalid model_tier"),
             ("resource_locks", ["board"], "invalid resource lock"),
             ("inputs", [], "artifact contract"),
@@ -421,6 +494,239 @@ class Gates(unittest.TestCase):
                 plan["nodes"][0][field] = value
                 self.write_json("NEXT_DAG_PLAN.json", plan)
                 self.dag(code=1, text=message)
+
+    def test_dag_accepts_three_gate_tiers(self):
+        for tier in ("tier_0", "tier_1", "tier_2"):
+            with self.subTest(tier=tier):
+                plan = self.fixture_plan()
+                plan["nodes"][0]["gate_tier"] = tier
+                self.write_json("NEXT_DAG_PLAN.json", plan)
+                self.dag("--write-markdown", text="DAG PASS (2 nodes")
+
+    def test_verify_release_invariants_real_and_synthetic(self):
+        real_recipe = ROOT / "sprints/20261130/hil-run44-os-stability-perf/evidence/release-recipe.toml"
+        real_patches = ROOT / "sprints/20261130/hil-run44-os-stability-perf/patches"
+        real_prov = ROOT / "sprints/20261130/hil-run44-os-stability-perf/evidence/build-receipt-debug-hil.json"
+        real_s1 = ROOT / "sprints/20261130/hil-run44-os-stability-perf/preflight-debug-hil/report.json"
+        self.command(
+            PYTHON, SCRIPTS / "verify-release-invariants.py",
+            "--recipe", real_recipe, "--patch-dir", real_patches,
+            "--provenance", real_prov, "--stage1-report", real_s1,
+            text="INVARIANTS_STATUS=PASS",
+        )
+
+        patch_dir = self.path / "patches"
+        patch_dir.mkdir()
+        patch_file = patch_dir / "sample-debug.patch"
+        patch_file.write_bytes(b"sample patch\n")
+        recipe = self._write_recipe()
+        self.command(
+            PYTHON, SCRIPTS / "verify-release-invariants.py",
+            "--recipe", recipe, "--patch-dir", patch_dir,
+            text="INVARIANTS_STATUS=PASS",
+        )
+
+        patch_file.write_bytes(b"tampered patch\n")
+        self.command(
+            PYTHON, SCRIPTS / "verify-release-invariants.py",
+            "--recipe", recipe, "--patch-dir", patch_dir,
+            code=1, text="patch.sha256.sample-debug.patch",
+        )
+        patch_file.write_bytes(b"sample patch\n")
+
+        rogue_patch = patch_dir / "rogue.patch"
+        rogue_patch.write_bytes(b"rogue\n")
+        self.command(
+            PYTHON, SCRIPTS / "verify-release-invariants.py",
+            "--recipe", recipe, "--patch-dir", patch_dir,
+            code=1, text="patches.closed_inventory.unlisted.rogue.patch",
+        )
+        rogue_patch.unlink()
+
+        extra = '[input."unreferenced.patch"]\npath = "patches/unreferenced.patch"\nsha256 = "' + ("a" * 64) + '"'
+        bad_recipe = self._write_recipe("bad-recipe.toml", extra_input=extra)
+        self.command(
+            PYTHON, SCRIPTS / "verify-release-invariants.py",
+            "--recipe", bad_recipe, code=1, text="patches.closed_inventory",
+        )
+
+        dup_recipe = self._write_recipe("dup-recipe.toml", patches=["sample-debug.patch", "sample-debug.patch"])
+        self.command(
+            PYTHON, SCRIPTS / "verify-release-invariants.py",
+            "--recipe", dup_recipe, code=1, text="patches.component_refs",
+        )
+
+    def test_stage3_rejects_watchdog_marker_mismatch(self):
+        self.preflight()
+        report = json.loads(self.stage1_json.read_text())
+        report["target"]["boot_configuration"]["entry"][0]["args"] = "elish-gui-probe-seconds=0 elish-usb-log=0"
+        self.write_json("report.json", report)
+        self.stage3(code=1, text="must enable watchdog")
+
+        report = json.loads(self.stage1_json.read_text())
+        report["target"]["binary_markers"] = {"DarwinBoot": {"watchdog": False}}
+        self.write_json("report.json", report)
+        self.stage3(code=1, text="watchdog=false rejects -debug-hil.img")
+
+        report = json.loads(self.stage1_json.read_text())
+        report["target"]["binary_markers"] = {"kernel": {"elish-gui-probe-seconds=0": True}}
+        self.write_json("report.json", report)
+        self.stage3(code=1, text="indicates -nodog watchdog disabled")
+
+        nodog = self.files["candidate"].rename(self.path / "candidate-nodog.img")
+        self.files["candidate"] = nodog
+        report = json.loads(self.stage1_json.read_text())
+        report["target"]["image"] = nodog.name
+        report["target"]["boot_configuration"]["entry"][0]["args"] = "elish-gui-probe-seconds=600"
+        self.write_json("report.json", report)
+        self.stage3(tier="tier_2", stage2=self.stage2, code=1, text="must disable watchdog")
+
+    def test_stage3_tier1_changed_paths_and_diff_base(self):
+        self.preflight()
+        self.stage3("--changed-paths", "scripts/elish-run-metrics.py", stage1=self.stage1_md, text="STAGE3_STATUS=PASS")
+        self.stage3("--changed-paths", "kernel/mmu/pmap.c", stage1=self.stage1_md, code=1, text="rejects changed path")
+
+        repo = self.path / "mini-repo"
+        repo.mkdir()
+        git_env = {"DEVELOPER_DIR": "/Library/Developer/CommandLineTools"}
+        def run_git(*argv):
+            proc = subprocess.run(
+                ["git", *argv], cwd=repo, env={**os.environ, **git_env},
+                capture_output=True, text=True, check=True,
+            )
+            return proc.stdout.strip()
+
+        run_git("init")
+        run_git("config", "user.email", "test@example.com")
+        run_git("config", "user.name", "Test")
+        (repo / "README.md").write_text("init\n")
+        run_git("add", "README.md")
+        run_git("commit", "-m", "init")
+        base_sha = run_git("rev-parse", "HEAD")
+
+        (repo / "scripts").mkdir()
+        (repo / "scripts/elish-run-metrics.py").write_text("# metrics\n")
+        run_git("add", "scripts/elish-run-metrics.py")
+        run_git("commit", "-m", "metrics")
+        self.stage3(
+            "--diff-base", base_sha, "--repo-root", repo,
+            stage1=self.stage1_md, text="STAGE3_STATUS=PASS",
+        )
+
+        (repo / "kernel").mkdir()
+        (repo / "kernel/irq.c").write_text("// irq\n")
+        run_git("add", "kernel/irq.c")
+        run_git("commit", "-m", "irq")
+        self.stage3(
+            "--diff-base", base_sha, "--repo-root", repo,
+            stage1=self.stage1_md, code=1, text="rejects changed path",
+        )
+
+    def test_pregate_fail_fast_across_tiers(self):
+        out_t0 = self.path / "pregate-t0.json"
+        self.command(
+            PYTHON, SCRIPTS / "elish-pregate.py",
+            "--tier", "tier_0", "--skip-repo-tests", "--out", out_t0,
+            text="PREGATE_STATUS=PASS",
+        )
+        t0 = json.loads(out_t0.read_text())
+        self.assertFalse(t0["reviewer_required"])
+        self.assertIsNone(t0["recommended_model"])
+
+        self.preflight()
+        status_file = self.write_json("status.json", self.status)
+
+        out_t1 = self.path / "pregate-t1.json"
+        self.command(
+            PYTHON, SCRIPTS / "elish-pregate.py",
+            "--tier", "tier_1", "--skip-repo-tests",
+            "--candidate", self.files["candidate"], "--baseline", self.files["baseline"],
+            "--recipe", self.files["recipe"], "--stage1-report", self.stage1_json,
+            "--status-json", status_file, "--out", out_t1,
+            text="PREGATE_STATUS=PASS",
+        )
+        t1 = json.loads(out_t1.read_text())
+        self.assertTrue(t1["reviewer_required"])
+        self.assertEqual(t1["review_mode"], "delta_diff")
+        self.assertEqual(t1["recommended_model"], "auto/gpt-6-luna")
+        self.assertFalse(t1["skippable"])
+
+        out_t1_num = self.path / "pregate-t1-num.json"
+        self.command(
+            PYTHON, SCRIPTS / "elish-pregate.py",
+            "--tier", "tier_1", "--skip-repo-tests", "--numeric-only-tweak",
+            "--candidate", self.files["candidate"], "--baseline", self.files["baseline"],
+            "--recipe", self.files["recipe"], "--stage1-report", self.stage1_json,
+            "--status-json", status_file, "--out", out_t1_num,
+            text="PREGATE_STATUS=PASS",
+        )
+        self.assertTrue(json.loads(out_t1_num.read_text())["skippable"])
+
+        out_t1_metal = self.path / "pregate-t1-metal.json"
+        self.command(
+            PYTHON, SCRIPTS / "elish-pregate.py",
+            "--tier", "tier_1", "--skip-repo-tests",
+            "--candidate", self.files["candidate"], "--baseline", self.files["baseline"],
+            "--recipe", self.files["recipe"], "--stage1-report", self.stage1_md,
+            "--changed-paths", "drivers/AdrenoMetal/bridge/NativeMetalObjects.rs",
+            "--status-json", status_file, "--out", out_t1_metal,
+            text="model=auto/gpt-6.2-sol",
+        )
+
+        out_t2_pre = self.path / "pregate-t2-pre.json"
+        self.command(
+            PYTHON, SCRIPTS / "elish-pregate.py",
+            "--tier", "tier_2", "--phase", "pre_review", "--skip-repo-tests",
+            "--candidate", self.files["candidate"], "--baseline", self.files["baseline"],
+            "--recipe", self.files["recipe"], "--stage1-report", self.stage1_json,
+            "--status-json", status_file, "--out", out_t2_pre,
+            text="PREGATE_STATUS=PASS",
+        )
+        t2_pre = json.loads(out_t2_pre.read_text())
+        self.assertTrue(t2_pre["reviewer_required"])
+        self.assertEqual(t2_pre["review_mode"], "full_stage2")
+        self.assertEqual(t2_pre["recommended_model"], "auto/gpt-6.2-sol")
+        self.assertEqual(t2_pre["next_action"], "wake_elish_reviewer")
+
+        out_t2_fail_verdict = self.path / "pregate-t2-noverdict.json"
+        self.command(
+            PYTHON, SCRIPTS / "elish-pregate.py",
+            "--tier", "tier_2", "--phase", "pre_boot", "--skip-repo-tests",
+            "--candidate", self.files["candidate"], "--baseline", self.files["baseline"],
+            "--recipe", self.files["recipe"], "--stage1-report", self.stage1_json,
+            "--status-json", status_file, "--out", out_t2_fail_verdict,
+            code=1, text="PREGATE_STATUS=FAIL",
+        )
+        self.assertFalse(json.loads(out_t2_fail_verdict.read_text())["reviewer_required"])
+
+        out_t2_post = self.path / "pregate-t2-post.json"
+        self.command(
+            PYTHON, SCRIPTS / "elish-pregate.py",
+            "--tier", "tier_2", "--phase", "pre_boot", "--skip-repo-tests",
+            "--candidate", self.files["candidate"], "--baseline", self.files["baseline"],
+            "--recipe", self.files["recipe"], "--stage1-report", self.stage1_json,
+            "--stage2-verdict", self.stage2_md,
+            "--status-json", status_file, "--out", out_t2_post,
+            text="PREGATE_STATUS=PASS",
+        )
+        t2_post = json.loads(out_t2_post.read_text())
+        self.assertFalse(t2_post["reviewer_required"])
+        self.assertTrue(t2_post["ready_for_hil"])
+
+        self.status["hil"]["staging"] = "DIRTY(1img)"
+        dirty_status = self.write_json("dirty.json", self.status)
+        out_t2_dirty = self.path / "pregate-t2-dirty.json"
+        self.command(
+            PYTHON, SCRIPTS / "elish-pregate.py",
+            "--tier", "tier_2", "--phase", "pre_review", "--skip-repo-tests",
+            "--candidate", self.files["candidate"], "--baseline", self.files["baseline"],
+            "--recipe", self.files["recipe"], "--stage1-report", self.stage1_json,
+            "--status-json", dirty_status, "--out", out_t2_dirty,
+            code=1, text="PREGATE_STATUS=FAIL",
+        )
+        dirty_receipt = json.loads(out_t2_dirty.read_text())
+        self.assertEqual(dirty_receipt["failed_step"], "status_gate")
+        self.assertFalse(dirty_receipt["reviewer_required"])
 
 
 if __name__ == "__main__":

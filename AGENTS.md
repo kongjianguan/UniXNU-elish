@@ -4,21 +4,23 @@
 
 ## 构建与主机
 
-- 通过 [elish-ssh.sh](scripts/elish-ssh.sh) 的 `check`、`win-ps`、`wsl-run`、`wsl-push`、`wsl-pull`、`win-hil` 操作 Windows 与 WSL。构建和打包前后运行 `./scripts/elish-status.sh --gate`。状态未自动注入时，手动运行 `./scripts/elish-status.sh`。
-- `--gate` 以 `0` 表示通过，`1` 表示违反保护树、配额或所要求的暂存约束，`2` 表示探测不可用。`--allow-offline` 仅供离线工作使用，`--from-json` 供离线复核。要求检查真机暂存时必须取得 Windows 的暂存和锁状态。
-- WSL 的 `wt-b2-persist` 和 `UniXNU` 为受保护的只读源码树。构建使用指定的独立工作树。Mac 仓库上限为 30 GiB，WSL 的 `build/` 上限为 15 GiB，`ext4.vhdx` 实际磁盘占用上限为 220 GiB。通过 [状态脚本](scripts/elish-status.sh) 的 `--gate` 执行检查。
-- WSL 构建目录接近配额时，清理已结束且已合入的旧构建并执行 `fstrim`。Mac 仓库接近配额时，清理 `.local/` 内过时镜像和暂存文件，保留活动供体、`dsc-21H461`、`wifid`、`WidgetRenderer_Default`、`debug-token.txt`、活动证据和 `mac-night-cache`。
-- 将补丁、报告、裁决和 ABI 规格等文本纳入版本管理。镜像、供体和原始真机日志存放在 Git 忽略的 `.local/`。
+- 通过 [elish-ssh.sh](scripts/elish-ssh.sh) 的 `check`、`win-ps`、`wsl-run`、`wsl-push`、`wsl-pull`、`win-hil` 操作 Windows 与 WSL。构建和打包前后运行 `./scripts/elish-status.sh --gate`。
+- `--gate` 返回 `0` 表示通过，`1` 表示违反保护树、配额或暂存约束，`2` 表示探测不可用。`--allow-offline` 仅用于离线检查，`--from-json` 用于离线复核；检查真机暂存时必须取得 Windows 的暂存和锁状态。
+- WSL 的 `wt-b2-persist` 和 `UniXNU` 为受保护只读源码树，构建须使用独立工作树。配额上限：Mac 仓库 30 GiB，WSL `build/` 15 GiB，`ext4.vhdx` 220 GiB，由 [状态脚本](scripts/elish-status.sh) 核查。
+- 接近配额时清理已结束且已合入的旧构建并执行 `fstrim`；Mac 侧清理 `.local/` 过时镜像，保留活动供体、`dsc-21H461`、`wifid`、`WidgetRenderer_Default`、`debug-token.txt`、活动证据和 `mac-night-cache`。
+- 补丁、报告、裁决和 ABI 规格等文本纳入版本管理；镜像、供体和原始真机日志存放在 Git 忽略的 `.local/`。
 
-## 真机与发布
+## 真机与三级门禁
 
-- 标准验证仅对 `551038f4` 使用临时 `fastboot boot`。执行 `fastboot flash` 必须完成目标镜像的全套离线检查和真机验证，并获得所有者明确批准。
-- Windows `D:` 禁止写入。只读调用 `D:\devv\UniXNU-elish\hil-watchdog\run_win_hil.ps1`。使用 `C:\hil-staging\<run>\`、`C:\hil-runs\<run>\` 和 `-LockPath C:\hil-runs\hil.lock`。暂存前执行 `./scripts/elish-status.sh --gate --require-clean-hil`。确认 `fastboot_back=True` 后立即删除该轮暂存的 `.img`。
-- **快速迭代检查（Fast-Iteration Tier）**只适用于临时启动的 `-debug-hil.img`，且改动限于用户态 Metal、GPU 或诊断工具，或内核只读且无破坏性的逻辑。执行 Stage 1 与 Stage 3。
-- **严格双重检查（Strict Dual-Gate Tier）**适用于持久化 Data 的写入、删除或迁移，UFS、PMIC、电源轨、PCIe 等低层控制，里程碑合并候选，以及所有 `-nodog.img` 和刷写候选。执行 Stage 1、独立只读 Stage 2 与 Stage 3。任何阻断都停止暂存和启动。见 [发布检查](.agents/skills/elish-release-preflight/SKILL.md)。
+- 标准验证仅对 `551038f4` 使用临时 `fastboot boot`；`fastboot flash` 必须完成全套离线检查、目标镜像真机验证并获得所有者明确批准。
+- Windows `D:` 禁止写入，只读调用 `D:\devv\UniXNU-elish\hil-watchdog\run_win_hil.ps1`。暂存使用 `C:\hil-staging\<run>\`、`C:\hil-runs\<run>\` 和 `-LockPath C:\hil-runs\hil.lock`，暂存前运行 `./scripts/elish-status.sh --gate --require-clean-hil`，确认 `fastboot_back=True` 后立即删除该轮暂存 `.img`。
+- 所有交付按风险分级，统一通过 [前置门禁](scripts/elish-pregate.py) 执行确定性检查；**在 `elish-pregate.py` 退出 `0` 并输出 `PREGATE_STATUS=PASS` 前严禁唤醒 `bot:elish-reviewer`**，机械失败直接退回编码代理修复：
+  - **`tier_0`（仓库/文档/脚本）**：仅改文档、DAG 或仓库脚本。运行 `check-docs.sh`、`validate-dag.py`、`test-gates.py`，无需审查代理（`reviewer_required=false`）。
+  - **`tier_1`（受限快速实验）**：仅限 `-debug-hil.img` 且变更严格落在 `userspace_metal`、`userspace_gpu`、`debug_tooling` 或 `read_only_kernel` 范围，不得触及 `data`、`ufs`、`pmic`、`power`、`pcie`、`mmu`、`irq`、`milestone`、`nodog`、`flash`。通过前置门禁后唤醒持久化 `bot:elish-reviewer` 做增量 `delta_diff` 审查（`debug_tooling` 或纯数值调参推荐 `auto/gpt-6-luna`，其余推荐 `auto/gpt-6.2-sol`；显式标记 `--numeric-only-tweak` 时可跳过审查）。
+  - **`tier_2`（完整双重门禁）**：覆盖内核电源、MMU、PCIe、IRQ、持久化 Data、UFS、里程碑及所有 `-nodog.img` 与刷写候选。先通过 `--phase pre_review`（`--require-clean-hil`、不变量校验、Stage 3 `--pre-stage2` 与仓库校验），再唤醒 `bot:elish-reviewer`（`auto/gpt-6.2-sol`）执行独立只读 Stage 2 审查并输出 `stage2-verdict.md`，最后通过 `--phase pre_boot --stage2-verdict stage2-verdict.md` 才允许暂存或启动。见 [发布检查](.agents/skills/elish-release-preflight/SKILL.md)。
 
 ## 调查与移植
 
-- 调查陌生子系统或编写驱动前，检索 GitHub 和上游的 `elish`、`SM8250`、`pipa`、`sheng`、`gts7xlwifi`、`AdrenoMetal`、`QcaBluetooth`、`ath12k` 提交和修复。维护 [上游观察记录](notes/upstream-github-watch.md)。
-- `21H461` 用户态、框架与 IOKit 契约以 `/Users/he/workspace/git_repo/iPadOS-21H461-wiki` 为准。先查同版本记录，再补充缺失的二进制验证。
-- 从操作系统、内核和驱动修复共同问题，避免按应用堆叠名单和特例。以原厂 iPad 的横竖屏帧节奏、内存稳定性和响应时间为基准，量化并消除重复拷贝、阻塞与额外内存开销。
+- 调查子系统或编写驱动前检索 GitHub 和上游 `elish`、`SM8250`、`pipa`、`sheng`、`gts7xlwifi`、`AdrenoMetal`、`QcaBluetooth`、`ath12k` 提交，维护 [上游观察记录](notes/upstream-github-watch.md)。
+- `21H461` 用户态、框架与 IOKit 契约以 `/Users/he/workspace/git_repo/iPadOS-21H461-wiki` 为准，缺失条目再补充二进制验证。
+- 从操作系统、内核和驱动修复共同问题，避免按应用堆叠特例，以原厂 iPad 的横竖屏帧节奏、内存稳定性和响应时间为基准。
