@@ -1,0 +1,229 @@
+schema_version = 2
+
+[board]
+example = false
+name = "elish-v2"
+soc = "SM8250"
+soc_source = "sm8250"
+os_profile = "ipados-17.7.11-21H461"
+description = "Xiaomi Pad 5 Pro Wi-Fi (elish, SM8250-AC): 4+3+1 CPU clusters, thermal-aware EPSS DVFS, NT36523 touch, USB CDC-ACM log, read-only UFS root + persistent Data"
+kit = "elish"
+
+[components]
+include = [
+    "ArmDTPlatform",
+    "ArmCpu",
+    "SoftwareAES",
+    "VirtioMmioBlock",
+    "RamBlock",
+    "GopFramebuffer",
+    "AppleKeyStoreState",
+    "QcomGeniSpi",
+    "VerifiedRoot",
+    "XnuPrelink",
+    "DarwinBoot",
+]
+
+[kernel]
+defconfig = "elish-v2_defconfig"
+config_fragments = [
+    "arch:configs/common.config",
+    "soc:configs/sm8250.config",
+    "os:configs/ipados.config",
+]
+patch_series = [
+    "arch:patches/xnu/series",
+    "soc:patches/xnu/series",
+    "device:patches/xnu/before-os.series",
+    "os:patches/xnu/series",
+    "device:patches/xnu/series",
+]
+archives = [
+    "build-corecrypto-14.py",
+    "build-corecrypto-14.py --namespace",
+    "component:ArmDTPlatform",
+    "component:ArmCpu",
+    "component:SoftwareAES",
+    "build-native-aes-bindings.py",
+    "build-root-policy-archive.py --tree . --policies .cache/firmware/root-policies --output build/verified-root-os-xnu-bundle",
+    "build-arm-driver.py VirtioMmioBlock --verified-root --verified-root-bundle",
+    "build-storage-bindings.py --object build/virtio-mmio-block-verified-bundle/NativeVirtioBlock.o --archive libVirtioMmioBlock.a",
+    "build-elish-ufs.py",
+    "component:RamBlock",
+    "build-storage-bindings.py --object build/ram-block/NativeRamBlock.o --archive libRamBlock.a",
+    "build-mockfs-fixture.py",
+    "build-platform-power.py",
+    "build-link-stubs.py",
+    "build-libpthread-kernel.py",
+    "component:AppleKeyStoreState",
+    "build-elish-touch.py",
+    "build-elish-usb.py",
+    "build-elish-power-ux.py",
+    "build-gop-legacy-display.py",
+    "build-adreno650.py",
+    "build-elish-audio.py",
+    "build-elish-bluetooth.py",
+    "build-elish-wifi-probe.py",
+    "build-t970-wifi.py",
+]
+
+[kernel.embedded_components]
+VirtioMmioBlock = "build-arm-driver.py VirtioMmioBlock --verified-root --verified-root-bundle"
+
+[device_tree]
+source = "device:dts/elish.dts"
+include_dirs = [
+    "soc:dts",
+]
+
+[ipsw]
+url = "https://updates.cdn-apple.com/2025SpringFCS/fullrestores/122-77166/DCA6CFE8-90E9-4B92-880D-3DE171798E40/iPad_Pro_HFR_17.7.11_21H461_Restore.ipsw"
+product = "iPad7,1"
+version = "17.7.11"
+build = "21H461"
+device_class = "j120ap"
+chip_id = 32785
+board_id = 12
+fetch = [
+    "KernelCache",
+    "DeviceTree",
+    "StaticTrustCache",
+    "Cryptex1,SystemTrustCache",
+]
+
+[ipsw.sha256]
+"044-76040-038.dmg" = "3f99b859c9728379110b66657c7b15285bcb1925ad8b5726542e2cdcf8b1028d"
+"044-76034-038.dmg" = "b4908cde41d23e6bc05e6af51a2c9eeb00cf0f863a6a18b1600c96a3fd70414f"
+"kernelcache.release.ipad7" = "13b97fa2c5ce97f04408dcc28c41fb6b0d60b9440065197879acf44b2572bf7b"
+"DeviceTree.j120ap.im4p" = "3f612f64819fbf6a8aacc03fabeda08ba897c4bf5385df995c59815c0c80c8f0"
+"044-76040-038.dmg.trustcache" = "4563bdbf6ed8f72237d45dbba3ccde432634338f95c10d79d5d4631678a97c7c"
+"044-76034-038.dmg.trustcache" = "9742f3d566369e6c48f63b3dc0740b06c243d13c6650e25bbf44616e13d6d097"
+
+[firmware]
+config = "elish"
+dsc = "Platforms/Xiaomi/elishPkg/elish.dsc"
+fd = "Build/elishPkg/{target}_CLANGPDB/FV/SILICIUM_UEFI.fd"
+packages = [
+    "{uefi}",
+    "{tree}/package",
+    "{tree}/drivers/DarwinBoot",
+    "{edk2}",
+]
+
+[bootimg.image]
+header_version = 1
+pagesize = 4096
+base = 0
+kernel_offset = 32768
+ramdisk_offset = 16777216
+tags_offset = 31457280
+
+[payload]
+size_mib = 192
+loader = "firmware"
+title = "UniXNU"
+volume = "ELISHESP"
+timeout = 0
+dram_size = "0x17cc00000"
+trust_cache_sha256 = [
+    "7416ca4f8377146626bb284e2133c76bee6cb4e3ee0af5d648b186235a7323a7",
+    "8900d6a93d7a59ce1a872a5c081e559f4240a218f97e12d44d22dda46644d68f",
+    "59c7aeb685efd76ac98dd46739b5ed5b9c4a50d295d2f73ee9b0ed4a4d586a99",
+    "7b3203c699c4f5adea844f93f9ec35ce0bc9d39298d15f94d65fe7adba94947b",
+    "68dbb6fa95b41b35ed1ba0a7476864dc5a29415c3a08c563b21f274c9357d1fc",
+    "a977b7d0903ad59fa99f8d4abdce8bf4c469a8e4a593a5594a8bed5b97eb2a70",
+]
+panic_screen = false
+kernel_args = [
+    "serial=3",
+    "kt_fixed_zones=120",
+    "armcpu-edge=1",
+    "cpufreq=4",
+    "cpufreq-cap=3200",
+    "pmgr=2",
+    "-no_slto_panic",
+    "offline-mobile-graphics-load=1",
+    "offline-legacy-gop=1",
+    "offline-legacy-phase=4",
+    "offline-legacy-register=1",
+    "offline-legacy-unit-scale=2",
+    "offline-legacy-pm=1",
+    "offline-legacy-validate=1",
+    "offline-legacy-transfer=1",
+    "offline-legacy-cpu-present=1",
+    "touch-hid=1",
+    "offline-key-events=1",
+    "aks=1",
+    "no-lc=1",
+    "offline-apfs-load=1",
+    "offline-hid-input=1",
+    "elish-touch=1",
+    "elish-usb-log=1",
+    "elish-ufs-fast=1",
+    "elish-ufs-root=1",
+    "data-persist=2",
+    "elish-gui-probe-seconds=600",
+    "elish-hil-run=b2da7a000000044a",
+    "elish-buttons=2",
+    "elish-backlight=1",
+    "elish-battery=1",
+    "elish-hall=1",
+    "t970-fsid=1",
+    "t970-adsp=2",
+    "t970-audio=32",
+    "t970-bt=257",
+    "t970-wifi=6",
+    "t970-wifi-svc=1",
+    "t970-sensors=20",
+    "elish-haptics=1",
+    "pipa-gpu=12",
+    "pipa-ddr-vote=1",
+    "gpu-addon=1",
+    "fb-gpu=1",
+    "dpu-scanout=2",
+    "vsync=60",
+    "memory-outside=1",
+    "memory-outside-floor=2836M",
+    "boot-payload-release=1",
+    "smp=1",
+    "t970-wifi-ajtrace=1",
+    "elish-smb5-icl=1",
+    "elish-display-sleep=1",
+    "elish-locationd=1",
+    "t970-audio-mic=1",
+    "elish-debug=1",
+]
+text_fixups = [
+    "dyld_shared_cache_arm64.15,421e8bc,28ad1bb0008544f9,c0035fd6008544f9",
+    "dyld_shared_cache_arm64.13,1b05bec,44008052,24008052",
+    "dyld_shared_cache_arm64.13,1b05b08,44008052,24008052",
+    "dyld_shared_cache_arm64.31,40c448,4001899ac2fc1736e7ffff17,4001899ae8ffff17e7ffff17",
+    "dyld_shared_cache_arm64.03,27cfe84,f39c35f060423839c0010034,f39c35f07f423839c0010034",
+    "dyld_shared_cache_arm64.03,27cfebc,e8079f1a68423839e80740f9,e8079f1a7f423839e80740f9",
+    "dyld_shared_cache_arm64.03,272df00,08a2359000813039e00313aa,08a235901f813039e00313aa",
+    "dyld_shared_cache_arm64.03,272dea4,08a2359000412539e00313aa,08a235901f412539e00313aa",
+    "dyld_shared_cache_arm64.03,28d6ae4,490932b028013b39fd7bc1a8,490932b03f013b39fd7bc1a8",
+    "dyld_shared_cache_arm64.03,28d7b7c,4809329000813b39fd7bc1a8,480932901f813b39fd7bc1a8",
+    "dyld_shared_cache_arm64.03,28d7ce0,2900805209c12339c0035fd6,290080521fc12339c0035fd6",
+]
+
+[payload.adt]
+chip_id = "0x164"
+owned_memory_size = "0xE0000000"
+root_match_volume_uuid = "04769D26-2CA0-4825-B443-E2E5F88300F2"
+packed_data_ramdisk = true
+persistent_data = true
+ipad_identity = true
+unique_chip_id = "required"
+owned_memory_outside_ranges = 16
+owned_memory_outside_reserved = [
+    "0xBCC00000:0x03400000",
+    "0xFFC00000:0x00020000",
+]
+
+[adt.chosen.u32]
+display-scale = 2
+elish-peripherals = 3
+
+[adt.product.string]
+artwork-display-gamut = "sRGB"

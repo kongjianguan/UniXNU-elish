@@ -1,0 +1,30 @@
+{
+  "baseline_kernel_sha256": "3cdd2724a11c88787e7858f193f8b2b8abc7e7a5c4aaeb84ce325533d8b5bb09",
+  "candidate_kernel_sha256": "28588960503772737dd8c90cf034ae082ded7e92e9d6285ab761bc77d7cf758d",
+  "changes": {
+    "bo_publish_selector_19": {
+      "reason": "Metal selector code is linked unchanged from the pristine Run 26 libAdreno740.a (c093ef1a02337c6defaa8073b113bcdf30669ce855f34fb3a1c5b1bb40ffbef9). The normalized disassembly diff against Run 26 lists the same instruction mnemonics in the same order; only adrp/ldr page offsets moved with the candidate kernel layout.",
+      "sha256": "647509a53b53ffb102745a5e64bda6b95a415a0bb3189d9062933b8448191ec3"
+    },
+    "launchd_mount_order": {
+      "reason": "Launchd mount-order logic in _load_init_program is unchanged from Run 43. The only metric change in this run is a statement after the GUI probe loop starts, in ElishUfs.late.o. The normalized disassembly diff shows the same mnemonics with adrp/ldr literal page-offset shifts.",
+      "sha256": "271a38ef51e5f8cb0745050e57a3b3ffd383e4477fc12bfc47a1628b8fe3b97f"
+    },
+    "mounts_prepared": {
+      "reason": "Native GPU addon mount logic in _native_gpu_addon_prepare is unchanged from Run 43. The normalized disassembly diff shows the same mnemonics with adrp/add page-offset shifts from the candidate kernel layout.",
+      "sha256": "2b6dbc0fa24daf17c57862328c08bb8666253255a7eb212f6560c98cfc7d3776"
+    },
+    "ufs_persist_uses_guard": {
+      "reason": "ElishUfs.late.o is rebuilt from the Run 43 source with boot-frame-metrics.patch, which adds the boot timeline and frame-spacing print after the existing display report and leaves _native_ufs_store_open untouched. The normalized disassembly diff shows the same mnemonics with adrp/add page-offset shifts.",
+      "sha256": "f26b584bd2d5d80b1c9fbff7861b45f3e4133e907a7df8b55cad86b8508e0172"
+    },
+    "union_readonly": {
+      "reason": "Read-only union mount path _native_gpu_addon_mount in mac_vfs is reused unchanged from Run 43. The normalized disassembly diff shows the same mnemonics with adrp/add page-offset shifts.",
+      "sha256": "325996bb8d6dc0ef662a292cd43b9e64fe8f158697cd59a60381a6f6d83cf4f3"
+    },
+    "wifi_op12_tkip_and_wpa1": {
+      "reason": "T970WifiNet.late.o/libT970Wifi.a are reused unchanged from Run 43. The normalized disassembly diff shows the same mnemonics with adrp/ldrb page-offset shifts.",
+      "sha256": "8934a68737ebc22e775239db9af43fed427219040ab17238976c57e9bbc8bc09"
+    }
+  }
+}

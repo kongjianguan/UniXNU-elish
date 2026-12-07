@@ -1,0 +1,128 @@
+--- a/drivers/GopFramebuffer/NativeLegacyDisplay.cpp
++++ b/drivers/GopFramebuffer/NativeLegacyDisplay.cpp
+@@ -75,6 +75,30 @@
+ // validated and not yet retired.
+ extern "C" {volatile uint64_t native_legacy_center_half[2];}
+ extern "C" {volatile uint64_t (*native_legacy_ring)[2]=nullptr;volatile uint32_t native_legacy_ring_cap=0;volatile uint32_t native_legacy_ring_count;volatile uint64_t native_legacy_snap[64][2];volatile uint32_t native_legacy_snap_count;volatile uint32_t native_legacy_swapstat[16];}
++extern "C" {volatile uint64_t native_legacy_boot_ms[4];volatile uint64_t native_legacy_pace[10];}
++static uint64_t legacyPaceLastUs;
++static unsigned legacyRefreshHz() {
++    static unsigned hz;
++    if(!hz) {uint32_t configured=0;PE_parse_boot_argn("vsync",&configured,sizeof(configured));hz=configured?configured:60;}
++    return hz;
++}
++static void legacyNoteRetired(uint64_t us) {
++    if(!native_legacy_boot_ms[3])native_legacy_boot_ms[3]=us/1000;
++    native_legacy_pace[0]=native_legacy_pace[0]+1;
++    if(!legacyPaceLastUs) {legacyPaceLastUs=us;return;}
++    const uint64_t delta=us-legacyPaceLastUs;legacyPaceLastUs=us;
++    native_legacy_pace[1]=native_legacy_pace[1]+1;
++    if(delta>native_legacy_pace[8])native_legacy_pace[8]=delta;
++    if(delta>=250000) {native_legacy_pace[6]=native_legacy_pace[6]+1;return;}
++    native_legacy_pace[7]=native_legacy_pace[7]+delta;
++    const uint64_t period=1000000ull/legacyRefreshHz();
++    if(delta<period+period/2) {native_legacy_pace[2]=native_legacy_pace[2]+1;return;}
++    const uint64_t missed=(delta+period/2)/period-1;
++    native_legacy_pace[9]=native_legacy_pace[9]+missed;
++    if(missed<=1)native_legacy_pace[3]=native_legacy_pace[3]+1;
++    else if(missed<=5)native_legacy_pace[4]=native_legacy_pace[4]+1;
++    else native_legacy_pace[5]=native_legacy_pace[5]+1;
++}
+ // What the compositor presents and where each frame goes: swaps accepted with [0] plain 'BGRA', [1] one-plane compressed '&BGA', [2] half-float
+ // 'RGhA'; [3] swaps refused for the surface's format and [4] that format (the last one); frames [5] the display pipes fetch themselves (8-bit
+ // only), handed to the GPU client as [6] 8-bit and [7] half float, converted by the CPU as [8] 8-bit and [9] half float. A render server
+@@ -683,6 +707,7 @@
+         OSSafeReleaseNULL(count);OSSafeReleaseNULL(layers);
+     }
+     bool startDisplay(IOService *provider) {
++        if(!native_legacy_boot_ms[0])native_legacy_boot_ms[0]=nowUs()/1000;
+         if(!IOMobileFramebufferLegacy::start(provider))return false;
+         if(!native_legacy_ring) {
+             const uint32_t cap=65536;
+@@ -986,6 +1011,7 @@
+         stat(11);note(6,-1,request);
+         removeValidated(request);
+         IOMobileFramebufferLegacy::completeCurrentSwap();
++        legacyNoteRetired(nowUs());
+         native_legacy_retirement_observed(this);
+         return true;
+     }
+--- a/package/LegacyDisplayProbe.cpp
++++ b/package/LegacyDisplayProbe.cpp
+@@ -82,6 +82,7 @@
+ volatile int native_legacy_client_pid,native_legacy_client_status=-1;
+ volatile uint64_t native_legacy_client_task,native_legacy_client_object;
+ char native_legacy_client_class[64];
++extern "C" volatile uint64_t native_legacy_boot_ms[4];
+ extern kern_return_t OSKextLoadKextWithIdentifier(const char *);
+ extern int boot_progress_prepare_scanout(void) __attribute__((weak_import));
+ extern void boot_progress_cancel_scanout(void) __attribute__((weak_import));
+@@ -260,6 +261,7 @@
+     return at;
+ }
+ void native_legacy_swap_validation_observed(bool accepted,unsigned reason,const void *request,const void *surface) {
++    if(accepted && !native_legacy_boot_ms[2])native_legacy_boot_ms[2]=probeNowUs()/1000;
+     if(accepted)native_legacy_swap_stage(0);
+     if(accepted)native_legacy_swap_accepted_count=native_legacy_swap_accepted_count+1;
+     else {native_legacy_swap_rejected_count=native_legacy_swap_rejected_count+1;recordRejectedSwap(reason,request,surface);}
+@@ -331,6 +333,7 @@
+ }
+ void native_legacy_client_enter(task_t task,uint32_t type) {
+     native_legacy_client_calls=native_legacy_client_calls+1;native_legacy_client_task=(uintptr_t)task;
++    if(!native_legacy_boot_ms[1])native_legacy_boot_ms[1]=probeNowUs()/1000;
+     native_legacy_client_type=type;native_legacy_client_pid=task?proc_pid((proc_t)get_bsdtask_info(task)):0;
+     char name[32]={};
+     proc_name(native_legacy_client_pid,name,sizeof name);
+--- a/drivers/ElishUfs/ElishUfs.cpp
++++ b/drivers/ElishUfs/ElishUfs.cpp
+@@ -1334,6 +1334,8 @@
+ };
+ extern "C" ElishNativeAdrenoMetalDiag native_adreno_metal_diag;
+ extern "C" volatile uint32_t native_legacy_direct[14];
++extern "C" volatile uint64_t native_legacy_boot_ms[4];
++extern "C" volatile uint64_t native_legacy_pace[10];
+ extern "C" volatile uint64_t native_gop_gpu_offers;
+ extern "C" volatile uint64_t native_gop_gpu_completions;
+ extern "C" volatile uint64_t native_gop_gpu_failures;
+@@ -1537,6 +1539,9 @@
+   if (PE_parse_boot_argn("memory-outside", &outsideMemory, sizeof(outsideMemory)) && outsideMemory == 1)
+     elish_memory_outside_report();
+   const uint64_t started = mach_absolute_time();
++  uint64_t startedNs = 0;
++  absolutetime_to_nanoseconds(started, &startedNs);
++  const uint64_t startedMs = startedNs / 1000000ull;
+   if (gTouchDiag == 1) {
+     thread_t traceThread = nullptr;
+     if (kernel_thread_start(elishGuiTraceWorker, nullptr, &traceThread) == KERN_SUCCESS) {
+@@ -1579,6 +1584,31 @@
+     ramoopsWriteLine(display);
+ 
+     {
++      char bootLine[256];
++      snprintf(bootLine, sizeof(bootLine),
++               "[c3-boot] probe=%llums start=%llums open=%llums swap=%llums frame=%llums "
++               "retires=%llu on=%llu one=%llu multi=%llu stall=%llu long=%llu missed=%llu max_us=%llu mean_us=%llu",
++               static_cast<unsigned long long>(startedMs),
++               static_cast<unsigned long long>(native_legacy_boot_ms[0]),
++               static_cast<unsigned long long>(native_legacy_boot_ms[1]),
++               static_cast<unsigned long long>(native_legacy_boot_ms[2]),
++               static_cast<unsigned long long>(native_legacy_boot_ms[3]),
++               static_cast<unsigned long long>(native_legacy_pace[0]),
++               static_cast<unsigned long long>(native_legacy_pace[2]),
++               static_cast<unsigned long long>(native_legacy_pace[3]),
++               static_cast<unsigned long long>(native_legacy_pace[4]),
++               static_cast<unsigned long long>(native_legacy_pace[5]),
++               static_cast<unsigned long long>(native_legacy_pace[6]),
++               static_cast<unsigned long long>(native_legacy_pace[9]),
++               static_cast<unsigned long long>(native_legacy_pace[8]),
++               static_cast<unsigned long long>(
++                   (native_legacy_pace[2] + native_legacy_pace[3] + native_legacy_pace[4] + native_legacy_pace[5])
++                       ? native_legacy_pace[7] / (native_legacy_pace[2] + native_legacy_pace[3] + native_legacy_pace[4] + native_legacy_pace[5])
++                       : 0));
++      ramoopsWriteLine(bootLine);
++    }
++
++    {
+       char gpuLine[256];
+       const int curAddon[11] = {
+           native_gpu_addon_files, native_gpu_addon_written, native_gpu_addon_same,

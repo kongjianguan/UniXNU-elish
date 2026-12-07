@@ -1,0 +1,30 @@
+{
+  "baseline_kernel_sha256": "3cdd2724a11c88787e7858f193f8b2b8abc7e7a5c4aaeb84ce325533d8b5bb09",
+  "candidate_kernel_sha256": "8f31aeb927302245dba82e19842da9b8f33709df6a96d8e339e0795e182cabfd",
+  "changes": {
+    "bo_publish_selector_19": {
+      "reason": "Metal selector code is linked unchanged from the pristine Run 26 libAdreno740.a (c093ef1a02337c6defaa8073b113bcdf30669ce855f34fb3a1c5b1bb40ffbef9); normalized disassembly diff shows only adrp/ldr page-offset shifts with the candidate kernel layout.",
+      "sha256": "647509a53b53ffb102745a5e64bda6b95a415a0bb3189d9062933b8448191ec3"
+    },
+    "launchd_mount_order": {
+      "reason": "Launchd mount-order logic in _load_init_program (kern_exec.o) is unchanged from Run 40/42. Normalized disassembly diff against Run 42 shows only a single adrp/ldr literal page-offset shift from the Run 43 kernel layout.",
+      "sha256": "f8444574502e27926c2ebbd65d2e00625531c9aece9aaf94ab5cb249c74d9bb8"
+    },
+    "mounts_prepared": {
+      "reason": "Native GPU addon mount logic in _native_gpu_addon_prepare (kern_exec.o) is unchanged from Run 40/42. Normalized disassembly diff against Run 42 shows zero instruction or logic changes, only adrp/add page-offset shifts from the Run 43 kernel layout.",
+      "sha256": "efe8472ed0825d01e0c14bc85b2b801a15d0e9d7298794de9b4d01e1a0f3d5f3"
+    },
+    "ufs_persist_uses_guard": {
+      "reason": "Rebuilt ElishUfs.late.o/libShengUfs.a from Run 26 ElishUfs.cpp + Run 40 patches (kernel-hotdebug-fast, usb-cdc-fast, elish-ufs-debug-frame-continuity) + Run 43 usb-unplug-recovery-and-no-spin.patch (which updates USB disconnect/recovery paths without altering _native_ufs_store_open). Normalized disassembly diff against Run 42 shows zero instruction or branch changes, only adrp/add page-offset shifts.",
+      "sha256": "014e91e6448416a4e26c07d1d59adbdabe5023d533a4e46d1c7cb3c3803b6e7a"
+    },
+    "union_readonly": {
+      "reason": "Read-only union mount path _native_gpu_addon_mount in mac_vfs is reused unchanged; normalized disassembly diff against Run 42 shows zero instruction or logic changes, only adrp/add page-offset shifts from the Run 43 kernel layout.",
+      "sha256": "977b516f07c2195b9f2e5a9b9c11fb8d354de1b674ade736cd98d152ed28d680"
+    },
+    "wifi_op12_tkip_and_wpa1": {
+      "reason": "Rebuilt T970WifiNet.late.o/libT970Wifi.a freshly from Run 26 T970WifiNet.cpp + route-wb-rssi-bounds.patch (verified function-equivalent to Run 29 libT970Wifi.a). Normalized disassembly diff against Run 42 shows zero logic changes, only adrp/ldr/str low-12-bit global offset shifts from the Run 43 kernel layout.",
+      "sha256": "820e7de1b74d998bfb27fe7fa43ab853afd2bb219791a95988babdc92fb6ae01"
+    }
+  }
+}

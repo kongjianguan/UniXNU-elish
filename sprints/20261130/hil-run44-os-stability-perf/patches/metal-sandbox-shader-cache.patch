@@ -1,0 +1,43 @@
+--- a/NativeAdrenoMetalPlugin.mm	2026-12-07 17:55:39.596850446 +0800
++++ b/NativeAdrenoMetalPlugin.mm	2026-12-07 17:55:39.616354721 +0800
+@@ -317,6 +317,28 @@
+     if (!confstr(_CS_DARWIN_USER_CACHE_DIR, candidates[0], sizeof candidates[0] - 16)) candidates[0][0] = 0;
+     if (!confstr(_CS_DARWIN_USER_TEMP_DIR, candidates[1], sizeof candidates[1] - 16)) candidates[1][0] = 0;
+ #if TARGET_OS_IOS
++    if (!candidates[0][0]) {
++        NSString *caches = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject;
++        if (caches && [caches getFileSystemRepresentation:candidates[0] maxLength:sizeof candidates[0] - 24]) {
++            const size_t n = strlen(candidates[0]);
++            if (n > 0 && n < sizeof candidates[0] - 25 && candidates[0][n - 1] != '/') {
++                candidates[0][n] = '/';
++                candidates[0][n + 1] = 0;
++            }
++        }
++    }
++#endif
++    if (!candidates[1][0]) {
++        const char *tmpdir = getenv("TMPDIR");
++        if (tmpdir && tmpdir[0] == '/') {
++            const size_t n = strlcpy(candidates[1], tmpdir, sizeof candidates[1] - 16);
++            if (n > 0 && n < sizeof candidates[1] - 17 && candidates[1][n - 1] != '/') {
++                candidates[1][n] = '/';
++                candidates[1][n + 1] = 0;
++            }
++        }
++    }
++#if TARGET_OS_IOS
+     if ([NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.apple.chrono.WidgetRenderer-Default"]) {
+         // WidgetRenderer's signed sandbox allows writes under Library/Caches/com.apple.chrono.
+         NSString *caches = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject;
+@@ -360,8 +382,9 @@
+     }
+     if (!device) {
+         setenv("METAL2VULKAN_SHADER_CACHE_OPTIONAL", "1", 1);
+-        const char *path = candidates[0][0] ? candidates[0] : candidates[1][0] ? candidates[1] : "/var/mobile/tmp/m2v";
+-        strlcpy(selected, path, sizeof selected);
++        const char *path = "";
++        strlcpy(selected, "memory", sizeof selected);
++        cacheMode = "memory";
+         @try {
+             device = native_bridge_metal_open(turnip, path, registryID, nullptr);
+             if (!device) lastError = nmb_last_error();

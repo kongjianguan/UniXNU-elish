@@ -1,0 +1,240 @@
+{
+  "baseline_kernel_sha256": "3cdd2724a11c88787e7858f193f8b2b8abc7e7a5c4aaeb84ce325533d8b5bb09",
+  "candidate_kernel_sha256": "8f31aeb927302245dba82e19842da9b8f33709df6a96d8e339e0795e182cabfd",
+  "changed": {
+    "bo_publish_selector_19": {
+      "baseline": "1253be9a26605a25558aeeb918aba84f739f31bd19912cf3187a4724f7f78860",
+      "candidate": "647509a53b53ffb102745a5e64bda6b95a415a0bb3189d9062933b8448191ec3",
+      "candidate_patterns": {
+        "#0x4250\\b": true,
+        "mov\\s+w1, #0x13\\b": true,
+        "runCore": true
+      }
+    },
+    "launchd_mount_order": {
+      "baseline": "03434a34a4d13eb2b36d9c2a020c704780555ded752941d4ebe235471f2a016f",
+      "candidate": "f8444574502e27926c2ebbd65d2e00625531c9aece9aaf94ab5cb249c74d9bb8",
+      "candidate_patterns": {
+        "<_elish_rtc_restore_offset>": true,
+        "<_load_init_program_at_path>": true,
+        "<_native_gpu_addon_prepare>": true
+      }
+    },
+    "mounts_prepared": {
+      "baseline": "8b57f3b587d17c0944e6716c872dd7d7b9517e2b17116cded399c7ae83f3df61",
+      "candidate": "efe8472ed0825d01e0c14bc85b2b801a15d0e9d7298794de9b4d01e1a0f3d5f3",
+      "candidate_patterns": {
+        "<_native_gpu_addon_mount>": true,
+        "<_panic>": true
+      }
+    },
+    "ufs_persist_uses_guard": {
+      "baseline": "571e598ebfd97352367b77e7dccddb1381f07c0fde5c542a2cec744aee72a134",
+      "candidate": "014e91e6448416a4e26c07d1d59adbdabe5023d533a4e46d1c7cb3c3803b6e7a",
+      "candidate_patterns": {
+        "tailWindow": true
+      }
+    },
+    "union_readonly": {
+      "baseline": "afb5d692e1d5389e5e6f003d7ac0c6592c1b4f06e5bc43dbc7aa79472db60593",
+      "candidate": "977b516f07c2195b9f2e5a9b9c11fb8d354de1b674ade736cd98d152ed28d680",
+      "candidate_patterns": {
+        "<_mount>": true,
+        "<_vnode_lookup>": true,
+        "mov\\s+w8, #0x21\\b": true
+      }
+    },
+    "wifi_op12_tkip_and_wpa1": {
+      "baseline": "d10a8082affec1cad6d6912e736641207b8be99b2783626a768cbac8ea532f75",
+      "candidate": "820e7de1b74d998bfb27fe7fa43ab853afd2bb219791a95988babdc92fb6ae01",
+      "candidate_patterns": {
+        "#0xf64e\\b": true,
+        "answer_bytes": true
+      }
+    }
+  },
+  "observed": {
+    "run26": {
+      "bo_publish_cache_clean": {
+        "patterns": {
+          "dc\\s+cvac": true
+        },
+        "present": true,
+        "sha256": "cc0d5d4e6afaa6f3ca69220038deecafc12b389455f09f7395139511cf0a7273",
+        "symbol": "__Z33NativeAdrenoMaintainPhysicalPagesym26NativeAdrenoCacheOperation"
+      },
+      "bo_publish_import_bounds": {
+        "patterns": {
+          "NativeAdrenoMaintainPhysicalPages": true
+        },
+        "present": true,
+        "sha256": "9fd29ae6d5196db02dbeab9952fed7369f9376f4da5ccf2d6fce7f93ce70b627",
+        "symbol": "__ZN18NativeAdrenoMemory15publishImportedEmm"
+      },
+      "bo_publish_selector_19": {
+        "patterns": {
+          "#0x4250\\b": true,
+          "mov\\s+w1, #0x13\\b": true,
+          "runCore": true
+        },
+        "present": true,
+        "sha256": "1253be9a26605a25558aeeb918aba84f739f31bd19912cf3187a4724f7f78860",
+        "symbol": "__ZN19AGXDeviceUserClient8runTimedEjPKvmPvmPy"
+      },
+      "launchd_mount_order": {
+        "patterns": {
+          "<_elish_rtc_restore_offset>": true,
+          "<_load_init_program_at_path>": true,
+          "<_native_gpu_addon_prepare>": true
+        },
+        "present": true,
+        "sha256": "03434a34a4d13eb2b36d9c2a020c704780555ded752941d4ebe235471f2a016f",
+        "symbol": "_load_init_program"
+      },
+      "mounts_prepared": {
+        "patterns": {
+          "<_native_gpu_addon_mount>": true,
+          "<_panic>": true
+        },
+        "present": true,
+        "sha256": "8b57f3b587d17c0944e6716c872dd7d7b9517e2b17116cded399c7ae83f3df61",
+        "symbol": "_native_gpu_addon_prepare"
+      },
+      "ufs_front_rear_guard": {
+        "patterns": {
+          "add\\s+\\w+, \\w+, #0x400\\b": true,
+          "sub\\s+\\w+, \\w+, #0x400\\b": true
+        },
+        "present": true,
+        "sha256": "7b83a93ab61f59e131a1af851a9c16e5a899b48457cda4c9cd6717c1c2391f76",
+        "symbol": "__ZN11elish_store10tailWindowEyyyyyRNS_6WindowE"
+      },
+      "ufs_persist_uses_guard": {
+        "patterns": {
+          "tailWindow": true
+        },
+        "present": true,
+        "sha256": "571e598ebfd97352367b77e7dccddb1381f07c0fde5c542a2cec744aee72a134",
+        "symbol": "_native_ufs_store_open"
+      },
+      "union_readonly": {
+        "patterns": {
+          "<_mount>": true,
+          "<_vnode_lookup>": true,
+          "mov\\s+w8, #0x21\\b": true
+        },
+        "present": true,
+        "sha256": "afb5d692e1d5389e5e6f003d7ac0c6592c1b4f06e5bc43dbc7aa79472db60593",
+        "symbol": "_native_gpu_addon_mount"
+      },
+      "wifi_op12_tkip_and_wpa1": {
+        "patterns": {
+          "#0xf64e\\b": true,
+          "answer_bytes": true
+        },
+        "present": true,
+        "sha256": "d10a8082affec1cad6d6912e736641207b8be99b2783626a768cbac8ea532f75",
+        "symbol": "__ZN12_GLOBAL__N_18if_ioctlEP7__ifnetmPv"
+      },
+      "wifi_scan_ie_capacity": {
+        "patterns": {
+          "#0x400\\b": true
+        },
+        "present": true,
+        "sha256": "89c176466318596902a2fe92e7a561d0ea20a065eb1543bedcf5703e49b301f1",
+        "symbol": "__ZN12_GLOBAL__N_111fill_resultERNS_11scan_resultERK11nw_bss_info"
+      }
+    },
+    "run43": {
+      "bo_publish_cache_clean": {
+        "patterns": {
+          "dc\\s+cvac": true
+        },
+        "present": true,
+        "sha256": "cc0d5d4e6afaa6f3ca69220038deecafc12b389455f09f7395139511cf0a7273",
+        "symbol": "__Z33NativeAdrenoMaintainPhysicalPagesym26NativeAdrenoCacheOperation"
+      },
+      "bo_publish_import_bounds": {
+        "patterns": {
+          "NativeAdrenoMaintainPhysicalPages": true
+        },
+        "present": true,
+        "sha256": "9fd29ae6d5196db02dbeab9952fed7369f9376f4da5ccf2d6fce7f93ce70b627",
+        "symbol": "__ZN18NativeAdrenoMemory15publishImportedEmm"
+      },
+      "bo_publish_selector_19": {
+        "patterns": {
+          "#0x4250\\b": true,
+          "mov\\s+w1, #0x13\\b": true,
+          "runCore": true
+        },
+        "present": true,
+        "sha256": "647509a53b53ffb102745a5e64bda6b95a415a0bb3189d9062933b8448191ec3",
+        "symbol": "__ZN19AGXDeviceUserClient8runTimedEjPKvmPvmPy"
+      },
+      "launchd_mount_order": {
+        "patterns": {
+          "<_elish_rtc_restore_offset>": true,
+          "<_load_init_program_at_path>": true,
+          "<_native_gpu_addon_prepare>": true
+        },
+        "present": true,
+        "sha256": "f8444574502e27926c2ebbd65d2e00625531c9aece9aaf94ab5cb249c74d9bb8",
+        "symbol": "_load_init_program"
+      },
+      "mounts_prepared": {
+        "patterns": {
+          "<_native_gpu_addon_mount>": true,
+          "<_panic>": true
+        },
+        "present": true,
+        "sha256": "efe8472ed0825d01e0c14bc85b2b801a15d0e9d7298794de9b4d01e1a0f3d5f3",
+        "symbol": "_native_gpu_addon_prepare"
+      },
+      "ufs_front_rear_guard": {
+        "patterns": {
+          "add\\s+\\w+, \\w+, #0x400\\b": true,
+          "sub\\s+\\w+, \\w+, #0x400\\b": true
+        },
+        "present": true,
+        "sha256": "7b83a93ab61f59e131a1af851a9c16e5a899b48457cda4c9cd6717c1c2391f76",
+        "symbol": "__ZN11elish_store10tailWindowEyyyyyRNS_6WindowE"
+      },
+      "ufs_persist_uses_guard": {
+        "patterns": {
+          "tailWindow": true
+        },
+        "present": true,
+        "sha256": "014e91e6448416a4e26c07d1d59adbdabe5023d533a4e46d1c7cb3c3803b6e7a",
+        "symbol": "_native_ufs_store_open"
+      },
+      "union_readonly": {
+        "patterns": {
+          "<_mount>": true,
+          "<_vnode_lookup>": true,
+          "mov\\s+w8, #0x21\\b": true
+        },
+        "present": true,
+        "sha256": "977b516f07c2195b9f2e5a9b9c11fb8d354de1b674ade736cd98d152ed28d680",
+        "symbol": "_native_gpu_addon_mount"
+      },
+      "wifi_op12_tkip_and_wpa1": {
+        "patterns": {
+          "#0xf64e\\b": true,
+          "answer_bytes": true
+        },
+        "present": true,
+        "sha256": "820e7de1b74d998bfb27fe7fa43ab853afd2bb219791a95988babdc92fb6ae01",
+        "symbol": "__ZN12_GLOBAL__N_18if_ioctlEP7__ifnetmPv"
+      },
+      "wifi_scan_ie_capacity": {
+        "patterns": {
+          "#0x400\\b": true
+        },
+        "present": true,
+        "sha256": "89c176466318596902a2fe92e7a561d0ea20a065eb1543bedcf5703e49b301f1",
+        "symbol": "__ZN12_GLOBAL__N_111fill_resultERNS_11scan_resultERK11nw_bss_info"
+      }
+    }
+  }
+}

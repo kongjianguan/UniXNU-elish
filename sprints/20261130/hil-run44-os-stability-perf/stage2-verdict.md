@@ -1,0 +1,24 @@
+**Blockers**
+- None.
+
+**Warnings**
+- `inputs/gpu-memlimit-admission-and-gles.patch:157-167` — wildcard admission fails open. The condition at `:161-164` denies only when `task_get_phys_footprint_limit()` succeeds, the limit is nonnegative, and it is below 256 MB; a query error, a negative limit, or a missing/zero `NativeSandboxGrantMinMemMB` falls through to `return true` at `:167`. The binary confirms both failure paths grant: `native_sandbox_grant` at `images/kernel.macho` `0xfffffff00bfcf6c8`, grant branches at `0xfffffff00bfcf91c` and `0xfffffff00bfcf924`. Classified WARN, not BLOCK: the wildcard is the release's intentional admission mechanism, the query is on the calling user task, and `GpuProbe.cpp` sets the threshold to 256 at `:252`. Deny-list and entitlement precedence are ordered as intended at `:129-141`.
+
+**Information**
+- `sha256-manifest.txt:1-2` binds both release images, and `images/pack-receipt.json:19,35` binds their SHA-256 values, but neither `.img` exists in this workspace. Image-level hashes cannot be independently recomputed.
+- `images/pack-receipt.json:14-15,30-31` binds `kernel.macho.gpuaddon` and `kernel.macho.trustcache`; neither binary is present in `images/`. Trustcache membership is supported by `preflight-debug-hil/report.md` and the receipt hashes, not by direct inspection here.
+- `inputs/gpu-memlimit-admission-and-gles.patch:8-29` grants reads of the listed `IOGLES*` properties, and `:250-255` publishes `IOGLESBundleName`, `IOGLESMetalBundleName`, and `IOGLESDefaultUseMetal`. No linked consumer exists in the supplied `signed/` or `sources/` userspace files; `IOGLESDefaultUseMetal` remains consumer-unverified.
+- `images/board.toml:196-208` declares all 11 text fixups, and `preflight-debug-hil/report.md:593-603` records donor-original matches. The donor dyld-cache directory is absent here, so those donor reads are not independently repeatable.
+- `evidence/disassembly/wifi_op12_tkip_and_wpa1.diff` shows added ioctl branches against Run 26, while `inputs/reviewed-fingerprints.json` anchors equivalence to Run 29/Run 42. The Run 29/42 binaries are absent, so that equivalence is receipt-verified only.
+
+**Verified**
+- All present artifacts match `sha256-manifest.txt`; both preflight reports declare `PASS (0 blocks)` with six suites and zero non-PASS checks. Protected before/after fingerprints differ only in `build_bytes`.
+- The tiled4 quarter-turn path at `rust-modified/translator/crates/metal2vulkan/src/bind/rotate_texels.rs:421-468` is correct: the load arm stores tile `[ly][lx]` and the store arm reads tile `[lx][ly]`, which resolves to the same destination texel. The 16x16 workgroup, stride 17, barrier at `:445-450`, odd 17x33 bounds, and all four rotations re-derive consistently. The earlier suspected X/Y swap does not reproduce.
+- Direct-plane guards at `rust-modified/translator/crates/metal2vulkan-runtime/src/rotated.rs:64-92` and the call at `buffer_texture.rs:2024-2033` cover fixed buffers, tails, offset alignment, tight pitch, 4-byte span, and range. Rotated copy barriers at `rotated.rs:395-468`, plus the full barriers at `shadow.rs:1787-1789`, cover COMPUTE/TRANSFER RAW, WAR, and WAW across back-to-back Into/Store passes.
+- Empty cache strings are handled at `rust-modified/drivers/AdrenoMetal/bridge/NativeMetalObjects.rs:279-313`; the client fallback order and per-candidate exception handling are present at `sources/NativeAdrenoMetalPlugin.mm:355-398`.
+- `signed/NativeAdrenoMetal.bundle` passes `codesign --verify --deep --strict`; CDHash `545b329ed32024eff29a8e6324d063c6958ec194` matches `signed/metal-display.txt:18`, `signed/metal.cdhash`, and `images/pack-receipt.json:4`. `adrenoprobed.cdhash` matches `images/pack-receipt.json:5` and the preflight trust inventory.
+- Jetsam contains exactly the five targeted entries and ten changed fields; `pack-run44.py:254-270` records stock and expected values, and the donor semantic hash independently reconstructs to `8977139b01989738b042a53f791a99023f84dea5967bc05c5269073bf4146217`. No launchd no-op or `JetsamProperties` key was introduced; launchd job checks pass.
+- Boot arguments are correct: `images/unixnu-debug-hil.toml:16` carries `elish-debug=1`, `elish-usb-log=1`, `elish-gui-probe-seconds=600`; `images/unixnu-nodog.toml:16` carries `elish-debug=1`, `elish-usb-log=0`, `elish-gui-probe-seconds=0`. Lengths are 971 and 969 bytes, within the 1000-byte limit.
+- The stock `AGXMetalA10.bundle` remains a lower overlay entry at `images/release-recipe.toml:1516-1522`; the custom bundle has a distinct identifier and no supplied evidence of shadowing.
+
+VERDICT: PASS (0 BLOCKs)

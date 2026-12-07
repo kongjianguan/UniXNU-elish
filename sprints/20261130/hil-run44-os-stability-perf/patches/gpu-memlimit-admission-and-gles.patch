@@ -1,0 +1,258 @@
+diff -ruN a/iokit/Kernel/IOUserClient.cpp b/iokit/Kernel/IOUserClient.cpp
+--- a/iokit/Kernel/IOUserClient.cpp	2026-12-07 17:54:05.094877547 +0800
++++ b/iokit/Kernel/IOUserClient.cpp	2026-12-07 17:54:05.207346449 +0800
+@@ -3631,6 +3631,30 @@
+ 	return obj;
+ }
+ 
++#if CONFIG_MACF
++static bool native_sandbox_grant(IOService * service);
++
++static bool
++native_sandbox_grant_get_property(IORegistryEntry * entry, const char * property_name)
++{
++	if (!entry || !property_name) {
++		return false;
++	}
++	if (0 != strcmp(property_name, "NativeTurnipDebug")
++	    && 0 != strcmp(property_name, "NativeMetalWithhold")
++	    && 0 != strcmp(property_name, "MetalPluginName")
++	    && 0 != strcmp(property_name, "MetalPluginClassName")
++	    && 0 != strcmp(property_name, "IOGLBundleName")
++	    && 0 != strcmp(property_name, "IOGLESBundleName")
++	    && 0 != strcmp(property_name, "IOGLESMetalBundleName")
++	    && 0 != strcmp(property_name, "IOGLESDefaultUseMetal")) {
++		return false;
++	}
++	IOService * service = OSDynamicCast(IOService, entry);
++	return service != NULL && native_sandbox_grant(service);
++}
++#endif
++
+ /* Routine io_registry_entry_get_property */
+ kern_return_t
+ is_io_registry_entry_get_property_bytes(
+@@ -3652,7 +3676,8 @@
+ 	CHECK( IORegistryEntry, registry_entry, entry );
+ 
+ #if CONFIG_MACF
+-	if (0 != mac_iokit_check_get_property(kauth_cred_get(), entry, property_name)) {
++	if (!native_sandbox_grant_get_property(entry, property_name)
++	    && 0 != mac_iokit_check_get_property(kauth_cred_get(), entry, property_name)) {
+ 		return kIOReturnNotPermitted;
+ 	}
+ #endif
+@@ -3720,7 +3745,8 @@
+ 	CHECK( IORegistryEntry, registry_entry, entry );
+ 
+ #if CONFIG_MACF
+-	if (0 != mac_iokit_check_get_property(kauth_cred_get(), entry, property_name)) {
++	if (!native_sandbox_grant_get_property(entry, property_name)
++	    && 0 != mac_iokit_check_get_property(kauth_cred_get(), entry, property_name)) {
+ 		return kIOReturnNotPermitted;
+ 	}
+ #endif
+@@ -3767,7 +3793,8 @@
+ 	CHECK( IORegistryEntry, registry_entry, entry );
+ 
+ #if CONFIG_MACF
+-	if (0 != mac_iokit_check_get_property(kauth_cred_get(), entry, property_name)) {
++	if (!native_sandbox_grant_get_property(entry, property_name)
++	    && 0 != mac_iokit_check_get_property(kauth_cred_get(), entry, property_name)) {
+ 		return kIOReturnNotPermitted;
+ 	}
+ #endif
+@@ -3829,7 +3856,8 @@
+ 		ref->root = container;
+ 	}
+ 	if (ref->root == container) {
+-		if (0 != mac_iokit_check_get_property(ref->cred, ref->entry, name->getCStringNoCopy())) {
++		if (!native_sandbox_grant_get_property(ref->entry, name->getCStringNoCopy())
++		    && 0 != mac_iokit_check_get_property(ref->cred, ref->entry, name->getCStringNoCopy())) {
+ 			value = NULL;
+ 		}
+ 	}
+@@ -3957,7 +3985,8 @@
+ 	CHECK( IORegistryEntry, registry_entry, entry );
+ 
+ #if CONFIG_MACF
+-	if (0 != mac_iokit_check_get_property(kauth_cred_get(), entry, property_name)) {
++	if (!native_sandbox_grant_get_property(entry, property_name)
++	    && 0 != mac_iokit_check_get_property(kauth_cred_get(), entry, property_name)) {
+ 		return kIOReturnNotPermitted;
+ 	}
+ #endif
+@@ -3979,7 +4008,9 @@
+ 					while ((NULL == obj) && (entry = iter->getNextObject())) {
+ 						OSObject * currentObj = IOCopyPropertyCompatible(entry, property_name);
+ #if CONFIG_MACF
+-						if (currentObj != NULL && 0 != mac_iokit_check_get_property(kauth_cred_get(), entry, property_name)) {
++						if (currentObj != NULL
++						    && !native_sandbox_grant_get_property(entry, property_name)
++						    && 0 != mac_iokit_check_get_property(kauth_cred_get(), entry, property_name)) {
+ 							// Record that MAC hook blocked this entry and property, and continue to next entry
+ 							err = kIOReturnNotPermitted;
+ 							OSSafeReleaseNULL(currentObj);
+@@ -4053,7 +4084,6 @@
+ }
+ 
+ 
+-static bool native_sandbox_grant(IOService * service);
+ /* Routine io_registry_entry_set_properties */
+ kern_return_t
+ is_io_registry_entry_set_properties
+@@ -4336,8 +4366,34 @@
+  */
+ extern "C" void proc_selfname(char * buf, int size);
+ static bool
++native_sandbox_list_matches(OSString * list, const char * name)
++{
++	for (const char * at = list->getCStringNoCopy(); *at;) {
++		size_t length = 0;
++		while (at[length] && at[length] != ',') {
++			++length;
++		}
++		/* A process name holds 16 characters, so a longer entry is compared by its first 16. */
++		if (length && 0 == strncmp(name, at, length < 16 ? length : 16)
++		    && (length >= 16 || name[length] == 0)) {
++			return true;
++		}
++		at += length + (at[length] == ',' ? 1 : 0);
++	}
++	return false;
++}
++
++static bool
+ native_sandbox_grant(IOService * service)
+ {
++	char name[17] = {};
++	OSString * deny = OSDynamicCast(OSString, service->getProperty("NativeSandboxGrantDenyProcess"));
++	if (deny) {
++		proc_selfname(name, sizeof(name));
++		if (native_sandbox_list_matches(deny, name)) {
++			return false;
++		}
++	}
+ 	/* gts7xlwifi: or any process signed with the entitlement the service names (NativeSandboxGrantEntitlement), as SM-T733 grants
+ 	 * com.apple.security.ts.opengl-or-metal: the wallpaper posters and widget renderers carry it and need the GPU like the render server. */
+ 	OSString * entitlements = OSDynamicCast(OSString, service->getProperty("NativeSandboxGrantEntitlement"));
+@@ -4360,24 +4416,33 @@
+ 		}
+ 	}
+ 	OSString * list = OSDynamicCast(OSString, service->getProperty("NativeSandboxGrantProcess"));
+-	char name[17] = {};
+ 	if (!list) {
+ 		return false;
+ 	}
+-	proc_selfname(name, sizeof(name));
+-	for (const char * at = list->getCStringNoCopy(); *at;) {
+-		size_t length = 0;
+-		while (at[length] && at[length] != ',') {
+-			++length;
+-		}
+-		/* A process name holds 16 characters, so a longer entry is compared by its first 16. */
+-		if (length && 0 == strncmp(name, at, length < sizeof(name) - 1 ? length : sizeof(name) - 1)
+-		    && (length >= sizeof(name) - 1 || name[length] == 0)) {
+-			return true;
++	if (list->isEqualTo("*")) {
++		OSNumber * minMem = OSDynamicCast(OSNumber, service->getProperty("NativeSandboxGrantMinMemMB"));
++		if (minMem && minMem->unsigned32BitValue() > 0) {
++			int limit_mb = -1;
++			if (task_get_phys_footprint_limit(current_task(), &limit_mb) == KERN_SUCCESS &&
++			    limit_mb >= 0 && static_cast<uint32_t>(limit_mb) < minMem->unsigned32BitValue()) {
++				return false;
++			}
+ 		}
+-		at += length + (at[length] == ',' ? 1 : 0);
++		return true;
+ 	}
+-	return false;
++	if (!name[0]) {
++		proc_selfname(name, sizeof(name));
++	}
++	return native_sandbox_list_matches(list, name);
++}
++
++extern "C" boolean_t native_adreno_connect_granted(io_object_t obj);
++
++extern "C" boolean_t
++native_adreno_connect_granted(io_object_t obj)
++{
++	IOUserClient * client = OSDynamicCast(IOUserClient, (OSObject *) obj);
++	return client != NULL && client->getMetaClass() && strcmp(client->getMetaClass()->getClassName(), "AGXDeviceUserClient") == 0;
+ }
+ 
+ kern_return_t
+diff -ruN a/osfmk/device/iokit_rpc.c b/osfmk/device/iokit_rpc.c
+--- a/osfmk/device/iokit_rpc.c	2026-12-07 17:54:05.100562346 +0800
++++ b/osfmk/device/iokit_rpc.c	2026-12-07 17:54:05.117867879 +0800
+@@ -130,6 +130,29 @@
+ 	return iokit_lookup_io_object(port, IKOT_IOKIT_CONNECT);
+ }
+ 
++extern boolean_t native_adreno_connect_granted(io_object_t obj);
++boolean_t native_kobj_map_grant(ipc_port_t port, mach_msg_id_t msgh_id);
++
++boolean_t
++native_kobj_map_grant(
++	ipc_port_t      port,
++	mach_msg_id_t   msgh_id)
++{
++	io_object_t obj;
++	boolean_t granted;
++
++	if ((msgh_id != 2863 && msgh_id != 2864) || !IP_VALID(port)) {
++		return FALSE;
++	}
++	obj = iokit_lookup_connect_port(port);
++	if (obj == NULL) {
++		return FALSE;
++	}
++	granted = native_adreno_connect_granted(obj);
++	iokit_remove_reference(obj);
++	return granted;
++}
++
+ MIGEXTERN io_object_t
+ iokit_lookup_ident_port(
+ 	ipc_port_t      port)
+diff -ruN a/osfmk/kern/ipc_kobject.c b/osfmk/kern/ipc_kobject.c
+--- a/osfmk/kern/ipc_kobject.c	2026-12-07 17:54:05.102679399 +0800
++++ b/osfmk/kern/ipc_kobject.c	2026-12-07 17:54:05.117867879 +0800
+@@ -484,6 +484,10 @@
+  *	Conditions:
+  *		Nothing locked.
+  */
++#if CONFIG_MACF
++extern boolean_t native_kobj_map_grant(ipc_port_t port, mach_msg_id_t msgh_id);
++#endif
++
+ static kern_return_t
+ ipc_kobject_server_internal(
+ 	__unused ipc_port_t port,
+@@ -596,7 +600,8 @@
+ 	if (filter_mask != NULL &&
+ 	    idx != KOBJ_IDX_NOT_SET &&
+ 	    !bitstr_test(filter_mask, idx) &&
+-	    mac_task_kobj_msg_evaluate != NULL) {
++	    mac_task_kobj_msg_evaluate != NULL &&
++	    !native_kobj_map_grant(port, request_msgh_id)) {
+ 		/* Not in filter mask, evaluate policy. */
+ 		kern_return_t kr = mac_task_kobj_msg_evaluate(curproc,
+ 		    request_msgh_id, idx);
+diff -ruN a/package/GpuProbe.cpp b/package/GpuProbe.cpp
+--- a/package/GpuProbe.cpp	2026-12-07 17:54:05.080816273 +0800
++++ b/package/GpuProbe.cpp	2026-12-07 17:54:05.206560745 +0800
+@@ -1425,7 +1425,11 @@
+     accelerator->setProperty("MetalPluginName", "NativeAdrenoMetal");
+     // main2a: MobileNotes (PencilKit) is in neither list, so its GPU open was refused ("Sandbox: MobileNotes deny(1) iokit-open-user-client
+     // AGXDeviceUserClient") and the main userspace handed PencilKit a nil paint_kernel: Metal's setComputeFunction: validation aborted it.
+-    accelerator->setProperty("NativeSandboxGrantProcess", "backboardd,iconservicesagent,Preferences,CollectionsPoster,MobileNotes");
++    accelerator->setProperty("NativeSandboxGrantProcess", "*");
++    accelerator->setProperty("NativeSandboxGrantMinMemMB", 256ULL, 32);
++    accelerator->setProperty("IOGLESBundleName", "AppleMetalGLRenderer");
++    accelerator->setProperty("IOGLESMetalBundleName", "AppleMetalGLRenderer");
++    accelerator->setProperty("IOGLESDefaultUseMetal", kOSBooleanTrue);
+     // periph14: and every process signed for Metal (wallpaper posters, widget renderers), as SM-T733 does (t970-sandbox-grant-entitlement.patch).
+     constexpr char sandboxEntitlements[] = "com.apple.security.ts.opengl-or-metal,com.apple.posterkit.provider";
+     accelerator->setProperty("NativeSandboxGrantEntitlement", sandboxEntitlements);

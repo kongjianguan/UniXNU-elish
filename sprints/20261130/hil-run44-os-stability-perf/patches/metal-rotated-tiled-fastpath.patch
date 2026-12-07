@@ -1,0 +1,1168 @@
+--- a/translator/crates/metal2vulkan/src/bind/rotate_texels.rs
++++ b/translator/crates/metal2vulkan/src/bind/rotate_texels.rs
+@@ -45,15 +45,15 @@
+ use crate::budget::{Budget, Meter};
+ use crate::device::requirements::Requirements;
+ use crate::device::Device;
+-use crate::error::{Error, InternalError, InternalKind};
++use crate::error::{Error, Feature, InternalError, InternalKind, Unsupported};
+ use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage, Symbol};
+ use crate::spirv::builder::constructs::{ArmEnd, ArmFn};
+ use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
+ use crate::spirv::error::BResult;
+ use crate::spirv::ids::{GlobalId, TypeId, Value};
+ use crate::spirv::ir::{
+-    natural_layout, BinOp, ExecMode, ExecModel, IoDir, LayoutRule, MemAccess, StorageClass, Type,
+-    TypedModule,
++    natural_layout, BinOp, ConstBits, Constant, ExecMode, ExecModel, IoDir, LayoutRule, MemAccess,
++    MemoryOrder, Scope, Semantics, StorageClass, Type, TypedModule,
+ };
+ 
+ /// The crate-owned texel rotation module of one device, validated like any output.
+@@ -79,7 +79,17 @@
+     pub const SHAPE_WORDS: u32 = 13;
+     /// Invocations of one workgroup, along x: one destination word each.
+     pub const LOCAL_SIZE: u32 = 64;
++}
+ 
++/// Tile side (along both X and Y) of [`rotate_texels_tiled4_module`]: a 16x16 workgroup.
++const TILED4_LOCAL_SIZE: u32 = 16;
++/// Stride in 32-bit words of each shared-memory row (`16 + 1 = 17` to avoid bank conflicts).
++const TILED4_TILE_STRIDE: u32 = TILED4_LOCAL_SIZE + 1;
++/// Total `u32` words of the shared-memory tile (`16 * 17 = 272`).
++const TILED4_TILE_WORDS: u32 = TILED4_LOCAL_SIZE * TILED4_TILE_STRIDE;
++
++impl RotateTexelsModule {
++
+     /// The shape's bytes of a move of `texel_bytes` texels into a destination of `width` by
+     /// `height` texels whose rows are `pitch` bytes apart, from a source whose rows are
+     /// `source_pitch` bytes apart, destination texel `(x, y)` from source texel
+@@ -313,12 +323,9 @@
+     }
+ }
+ 
+-/// The texel rotation module of `device`: built with the typed builder, checked by the owned
+-/// verifier against the device's profile (requirements included), serialized, and numbered with
+-/// the fixed bindings of [`RotateTexelsModule`].
+-pub fn rotate_texels_module(device: &Device) -> Result<RotateTexelsModule, Error> {
++/// Serialize and relocate a typed texel rotation module for `device`.
++fn finish_module(device: &Device, m: TypedModule) -> Result<RotateTexelsModule, Error> {
+     let profile = device.profile();
+-    let m = typed_module()?;
+     let mut meter = Meter::new(&Budget::default());
+     crate::spirv::verify::verify(&m, profile, &mut meter)?;
+     let r = crate::spirv::serialize::serialize(m)?;
+@@ -333,12 +340,202 @@
+         spirv: words.into(),
+         requirements: r.requirements,
+     })
++}
++
++/// The texel rotation module of `device`: built with the typed builder, checked by the owned
++/// verifier against the device's profile (requirements included), serialized, and numbered with
++/// the fixed bindings of [`RotateTexelsModule`].
++pub fn rotate_texels_module(device: &Device) -> Result<RotateTexelsModule, Error> {
++    finish_module(device, typed_module()?)
++}
++
++/// 2D 16x16 shared-memory tiled typed module for 4-byte (`texel_bytes == 4`) rotated textures.
++///
++/// Uses `StorageClass::Workgroup` `tile: [u32; 272]` (17-word row stride, uninitialized) for
++/// quarter turns (`m00 == 0`) so both source loads and destination stores are contiguous along
++/// `LocalInvocationId.x`, and falls back to direct coalesced 2D loads/stores for non-quarter
++/// turns (`m00 != 0`). Contains zero `UDiv` and zero `UMod` operations.
++fn typed_module_tiled4() -> BResult<TypedModule> {
++    let mut b = ModuleBuilder::new();
++    let u32_ = b.ty(Type::Int {
++        width: 32,
++        signed: false,
++    })?;
++    let uvec3 = b.ty(Type::Vector { elem: u32_, len: 3 })?;
++    let tile_len = b.constant(Constant::Scalar {
++        ty: u32_,
++        bits: ConstBits(u64::from(TILED4_TILE_WORDS)),
++    })?;
++    let tile_ty = b.ty(Type::Array {
++        elem: u32_,
++        len: tile_len,
++        stride: None,
++    })?;
++    // Uninitialized Workgroup array so every Vulkan profile validates it without
++    // `shaderZeroInitializeWorkgroupMemory`.
++    let tile = b.plain_global(StorageClass::Workgroup, tile_ty, None)?;
++    let source = words_buffer(&mut b, SOURCE, u32_)?;
++    let destination = words_buffer(&mut b, DESTINATION, u32_)?;
++    let shape = words_buffer(&mut b, SHAPE, u32_)?;
++    let workgroup = b.builtin(crate::spv::BuiltIn::WorkgroupId, IoDir::Input, uvec3)?;
++    let local = b.builtin(crate::spv::BuiltIn::LocalInvocationId, IoDir::Input, uvec3)?;
++    let void = b.ty(Type::Void)?;
++    let mut f = b.function(void)?;
++    let zero = u32_value(&mut f, 0)?;
++    let two = u32_value(&mut f, 2)?;
++    let four = u32_value(&mut f, 4)?;
++    let stride = u32_value(&mut f, TILED4_TILE_STRIDE)?;
++    let workgroup = f.module().global_value(workgroup)?;
++    let workgroup = f.load(workgroup, MemAccess::default())?;
++    let wg_x = f.composite_extract(workgroup, &[0])?;
++    let wg_y = f.composite_extract(workgroup, &[1])?;
++    let local = f.module().global_value(local)?;
++    let local = f.load(local, MemAccess::default())?;
++    let lx = f.composite_extract(local, &[0])?;
++    let ly = f.composite_extract(local, &[1])?;
++    let bx = f.binary(BinOp::ShiftLeftLogical, wg_x, four)?;
++    let by = f.binary(BinOp::ShiftLeftLogical, wg_y, four)?;
++    let source = f.module().global_value(source)?;
++    let destination = f.module().global_value(destination)?;
++    let shape = f.module().global_value(shape)?;
++    let tile = f.module().global_value(tile)?;
++    let field = |f: &mut FunctionBuilder<'_>, index: u32| -> BResult<Value> {
++        let index = u32_value(f, index)?;
++        let p = f.access_chain(shape, &[zero, index])?;
++        f.load(p, MemAccess::default())
++    };
++    let pitch = field(&mut f, 1)?;
++    let dst_width = field(&mut f, 2)?;
++    let dst_height = field(&mut f, 3)?;
++    let source_pitch = field(&mut f, 4)?;
++    let m00 = field(&mut f, 5)?;
++    let m01 = field(&mut f, 6)?;
++    let m02 = field(&mut f, 7)?;
++    let m10 = field(&mut f, 8)?;
++    let m11 = field(&mut f, 9)?;
++    let m12 = field(&mut f, 10)?;
++    let dst_pitch_words = f.binary(BinOp::ShiftRightLogical, pitch, two)?;
++    let src_pitch_words = f.binary(BinOp::ShiftRightLogical, source_pitch, two)?;
++    let is_quarter = f.binary(BinOp::IEqual, m00, zero)?;
++
++    // Quarter turns (`m00 == 0`): coalesced load into shared tile, barrier, coalesced store out.
++    let quarter_arm: ArmFn<'_, ()> = Box::new(move |f, _| {
++        let ty_dst = f.binary(BinOp::IAdd, by, lx)?;
++        let tx_dst = f.binary(BinOp::IAdd, bx, ly)?;
++        let in_h = f.binary(BinOp::ULessThan, ty_dst, dst_height)?;
++        let in_w = f.binary(BinOp::ULessThan, tx_dst, dst_width)?;
++        let can_load = f.binary(BinOp::LogicalAnd, in_h, in_w)?;
++        let load_arm: ArmFn<'_, ()> = Box::new(move |f, _| {
++            let sx_term = f.binary(BinOp::IMul, m01, ty_dst)?;
++            let sx = f.binary(BinOp::IAdd, sx_term, m02)?;
++            let sy_term = f.binary(BinOp::IMul, m10, tx_dst)?;
++            let sy = f.binary(BinOp::IAdd, sy_term, m12)?;
++            let src_row = f.binary(BinOp::IMul, sy, src_pitch_words)?;
++            let src_idx = f.binary(BinOp::IAdd, src_row, sx)?;
++            let src_ptr = f.access_chain(source, &[zero, src_idx])?;
++            let v = f.load(src_ptr, MemAccess::default())?;
++            let tile_row = f.binary(BinOp::IMul, ly, stride)?;
++            let tile_idx = f.binary(BinOp::IAdd, tile_row, lx)?;
++            let tile_ptr = f.access_chain(tile, &[tile_idx])?;
++            f.store(tile_ptr, v, MemAccess::default())?;
++            Ok(ArmEnd::FallThrough(Vec::new()))
++        });
++        f.if_(&mut (), can_load, load_arm, None)?;
++
++        let sem = Semantics {
++            order: MemoryOrder::AcquireRelease,
++            workgroup_memory: true,
++            ..Semantics::RELAXED
++        };
++        f.control_barrier(Scope::Workgroup, Scope::Workgroup, sem)?;
++
++        let dx = f.binary(BinOp::IAdd, bx, lx)?;
++        let dy = f.binary(BinOp::IAdd, by, ly)?;
++        let in_w = f.binary(BinOp::ULessThan, dx, dst_width)?;
++        let in_h = f.binary(BinOp::ULessThan, dy, dst_height)?;
++        let can_store = f.binary(BinOp::LogicalAnd, in_w, in_h)?;
++        let store_arm: ArmFn<'_, ()> = Box::new(move |f, _| {
++            let tile_row = f.binary(BinOp::IMul, lx, stride)?;
++            let tile_idx = f.binary(BinOp::IAdd, tile_row, ly)?;
++            let tile_ptr = f.access_chain(tile, &[tile_idx])?;
++            let v = f.load(tile_ptr, MemAccess::default())?;
++            let dst_row = f.binary(BinOp::IMul, dy, dst_pitch_words)?;
++            let dst_idx = f.binary(BinOp::IAdd, dst_row, dx)?;
++            let dst_ptr = f.access_chain(destination, &[zero, dst_idx])?;
++            f.store(dst_ptr, v, MemAccess::default())?;
++            Ok(ArmEnd::FallThrough(Vec::new()))
++        });
++        f.if_(&mut (), can_store, store_arm, None)?;
++        Ok(ArmEnd::FallThrough(Vec::new()))
++    });
++
++    // Non-quarter turns (`m00 != 0`, e.g. rotation 2): direct coalesced load and store.
++    let direct_arm: ArmFn<'_, ()> = Box::new(move |f, _| {
++        let dx = f.binary(BinOp::IAdd, bx, lx)?;
++        let dy = f.binary(BinOp::IAdd, by, ly)?;
++        let in_w = f.binary(BinOp::ULessThan, dx, dst_width)?;
++        let in_h = f.binary(BinOp::ULessThan, dy, dst_height)?;
++        let inside = f.binary(BinOp::LogicalAnd, in_w, in_h)?;
++        let move_arm: ArmFn<'_, ()> = Box::new(move |f, _| {
++            let sx_x = f.binary(BinOp::IMul, m00, dx)?;
++            let sx_y = f.binary(BinOp::IMul, m01, dy)?;
++            let sx = f.binary(BinOp::IAdd, sx_x, sx_y)?;
++            let sx = f.binary(BinOp::IAdd, sx, m02)?;
++            let sy_x = f.binary(BinOp::IMul, m10, dx)?;
++            let sy_y = f.binary(BinOp::IMul, m11, dy)?;
++            let sy = f.binary(BinOp::IAdd, sy_x, sy_y)?;
++            let sy = f.binary(BinOp::IAdd, sy, m12)?;
++            let src_row = f.binary(BinOp::IMul, sy, src_pitch_words)?;
++            let src_idx = f.binary(BinOp::IAdd, src_row, sx)?;
++            let src_ptr = f.access_chain(source, &[zero, src_idx])?;
++            let v = f.load(src_ptr, MemAccess::default())?;
++            let dst_row = f.binary(BinOp::IMul, dy, dst_pitch_words)?;
++            let dst_idx = f.binary(BinOp::IAdd, dst_row, dx)?;
++            let dst_ptr = f.access_chain(destination, &[zero, dst_idx])?;
++            f.store(dst_ptr, v, MemAccess::default())?;
++            Ok(ArmEnd::FallThrough(Vec::new()))
++        });
++        f.if_(&mut (), inside, move_arm, None)?;
++        Ok(ArmEnd::FallThrough(Vec::new()))
++    });
++
++    f.if_(&mut (), is_quarter, quarter_arm, Some(direct_arm))?;
++    f.ret(None)?;
++    let id = f.finish()?;
++    b.entry(
++        ExecModel::GLCompute,
++        id,
++        vec![ExecMode::LocalSize {
++            x: TILED4_LOCAL_SIZE,
++            y: TILED4_LOCAL_SIZE,
++            z: 1,
++        }],
++    )?;
++    b.finalize()
+ }
+ 
++/// The 2D 16x16 shared-memory tiled 4-byte texel rotation module of `device`.
++///
++/// Refused (`Unsupported`) on devices whose `maxComputeWorkGroupInvocations`, workgroup size, or
++/// shared memory limits cannot host a 16x16 workgroup (`256` invocations, `272 * 4` bytes).
++#[doc(hidden)]
++pub fn rotate_texels_tiled4_module(device: &Device) -> Result<RotateTexelsModule, Error> {
++    let m = typed_module_tiled4()?;
++    device
++        .profile()
++        .check(m.requirements())
++        .map_err(|c| Error::Unsupported(Unsupported::needs(Feature::LocalSize { axis: None }, c)))?;
++    finish_module(device, m)
++}
++
+ #[cfg(test)]
+ mod tests {
+-    use super::{typed_module, RotateTexelsModule, DESTINATION, SHAPE, SOURCE};
++    use super::{
++        typed_module, typed_module_tiled4, RotateTexelsModule, DESTINATION, SHAPE, SOURCE,
++        TILED4_LOCAL_SIZE,
++    };
+     use crate::spirv::interp::{run, Buffer, Config, Order, Resources};
++    use crate::spirv::ir::{BinOp, Inst};
+     use crate::spirv::testing::{assert_valid, committed_profiles};
+ 
+     #[test]
+@@ -348,10 +545,66 @@
+         }
+     }
+ 
+-    /// The destination after one dispatch of `groups` workgroups over `source`, both invocation
+-    /// orders alike.
+-    fn moved(source: &[u8], destination_len: usize, shape: [u8; 52], groups: [u32; 2]) -> Vec<u8> {
+-        let m = typed_module().expect("module");
++    #[test]
++    fn the_tiled4_texel_rotation_kernel_is_valid_on_every_committed_profile_and_has_no_udiv_umod() {
++        let m = typed_module_tiled4().expect("tiled4 module");
++        for b in m.blocks() {
++            for n in &b.insts {
++                assert!(
++                    !matches!(
++                        n.inst,
++                        Inst::Binary {
++                            op: BinOp::UDiv | BinOp::UMod,
++                            ..
++                        }
++                    ),
++                    "unexpected UDiv/UMod in tiled4 shader: {:?}",
++                    n.inst
++                );
++            }
++        }
++        let mut validated = 0usize;
++        for (stem, p) in committed_profiles().expect("profiles") {
++            let limits = &p.fields().limits;
++            if limits.max_compute_work_group_invocations
++                >= TILED4_LOCAL_SIZE * TILED4_LOCAL_SIZE
++                && limits.max_compute_work_group_size[0] >= TILED4_LOCAL_SIZE
++                && limits.max_compute_work_group_size[1] >= TILED4_LOCAL_SIZE
++                && limits.max_compute_shared_memory_size >= TILED4_LOCAL_SIZE * 17 * 4
++            {
++                assert_valid(typed_module_tiled4().expect("tiled4 module"), &p);
++                validated += 1;
++            } else {
++                let desc = crate::spirv::testing::committed_descriptions()
++                    .expect("descriptions")
++                    .iter()
++                    .find(|(s, _)| s == &stem)
++                    .expect("stem")
++                    .1
++                    .clone();
++                let d = crate::device::Device::new(desc, crate::device::DevicePolicy::default())
++                    .expect("device");
++                assert!(
++                    matches!(
++                        super::rotate_texels_tiled4_module(&d),
++                        Err(crate::error::Error::Unsupported(_))
++                    ),
++                    "expected Unsupported on {stem}"
++                );
++            }
++        }
++        assert!(validated > 0);
++    }
++
++    /// Run `m` over `source` with `destination_len` initial `0xee` bytes, checking both invocation
++    /// orders (`Forward` and `Reverse`) agree bit-for-bit.
++    fn moved_with(
++        m: &crate::spirv::ir::TypedModule,
++        source: &[u8],
++        destination_len: usize,
++        shape: [u8; 52],
++        groups: [u32; 2],
++    ) -> Vec<u8> {
+         let mut out = Vec::new();
+         for order in [Order::Forward, Order::Reverse] {
+             let part = |slot, bytes: Vec<u8>| Buffer {
+@@ -373,7 +626,7 @@
+                 workgroups: [groups[0], groups[1], 1],
+                 ..Config::default()
+             };
+-            let buffers = run(&m, &cfg, res).expect("run").buffers;
++            let buffers = run(m, &cfg, res).expect("run").buffers;
+             assert_eq!(buffers[0], source, "the source is only read");
+             assert_eq!(buffers[2], shape.to_vec(), "the shape is only read");
+             out.push(buffers[1].clone());
+@@ -382,6 +635,13 @@
+         out.swap_remove(0)
+     }
+ 
++    /// The destination after one dispatch of `groups` workgroups over `source`, both invocation
++    /// orders alike.
++    fn moved(source: &[u8], destination_len: usize, shape: [u8; 52], groups: [u32; 2]) -> Vec<u8> {
++        let m = typed_module().expect("module");
++        moved_with(&m, source, destination_len, shape, groups)
++    }
++
+     /// Where Metal stores the pass's texel `(x, y)` of a `w x h` pass at rotation `r`.
+     fn stored(r: u32, (w, h): (u32, u32), (x, y): (u32, u32)) -> (u32, u32) {
+         match r {
+@@ -397,8 +657,8 @@
+     fn map(r: u32, (w, h): (u32, u32), into: bool) -> [i32; 6] {
+         let (w, h) = (w as i32, h as i32);
+         match (r, into) {
+-            (1, true) => [0, -1, h - 1, 1, 0, 0],
+-            (1, false) => [0, 1, 0, -1, 0, h - 1],
++            (1 | 4, true) => [0, -1, h - 1, 1, 0, 0],
++            (1 | 4, false) => [0, 1, 0, -1, 0, h - 1],
+             (2, _) => [-1, 0, w - 1, 0, -1, h - 1],
+             (3, true) => [0, 1, 0, -1, 0, w - 1],
+             (3, false) => [0, -1, w - 1, 1, 0, 0],
+@@ -406,6 +666,147 @@
+         }
+     }
+ 
++    #[test]
++    fn tiled4_matches_reference_across_rotations_extents_and_pitches() {
++        let tiled = typed_module_tiled4().expect("tiled4 module");
++        let reference = typed_module().expect("reference module");
++        let texel_bytes = 4u32;
++
++        for (w, h) in [(7u32, 5u32), (17, 33), (32, 16)] {
++            for r in 1..=4u32 {
++                // Rotation 4 has distinct Load (transpose) vs Keep (inverse of Store); test both.
++                let into_maps: &[&str] = if r == 4 { &["load", "keep"] } else { &["load"] };
++                let (sw, sh) = if r == 2 { (w, h) } else { (h, w) };
++                for padded in [false, true] {
++                    let store_pitch = if padded {
++                        (sw * texel_bytes).next_multiple_of(16) + 16
++                    } else {
++                        sw * texel_bytes
++                    };
++                    let pass_pitch = w * texel_bytes;
++                    let mut store = vec![0u8; (store_pitch * sh) as usize];
++                    for sy in 0..sh {
++                        for sx in 0..sw {
++                            for b in 0..texel_bytes {
++                                let at = (sy * store_pitch + sx * texel_bytes + b) as usize;
++                                store[at] = (sx * 37 + sy * 11 + b * 3 + 1) as u8;
++                            }
++                        }
++                    }
++
++                    // Into the pass's frame (tight rows): bit-exact against reference kernel.
++                    for kind in into_maps {
++                        let m_into = if *kind == "load" && r == 4 {
++                            [0, 1, 0, 1, 0, 0]
++                        } else {
++                            map(r, (w, h), true)
++                        };
++                        let pass_words = (pass_pitch * h) / 4;
++                        let ref_grid = RotateTexelsModule::LOCAL_SIZE;
++                        let ref_shape = RotateTexelsModule::shape(
++                            texel_bytes,
++                            [pass_pitch, w, h],
++                            store_pitch,
++                            m_into,
++                            pass_words,
++                            ref_grid,
++                        );
++                        let want_pass = moved_with(
++                            &reference,
++                            &store,
++                            4 * pass_words as usize,
++                            ref_shape,
++                            [1, pass_words.div_ceil(ref_grid)],
++                        );
++
++                        let tiled_groups = [
++                            w.div_ceil(TILED4_LOCAL_SIZE),
++                            h.div_ceil(TILED4_LOCAL_SIZE),
++                        ];
++                        let tiled_shape = RotateTexelsModule::shape(
++                            texel_bytes,
++                            [pass_pitch, w, h],
++                            store_pitch,
++                            m_into,
++                            pass_words,
++                            tiled_groups[0] * TILED4_LOCAL_SIZE,
++                        );
++                        let got_pass = moved_with(
++                            &tiled,
++                            &store,
++                            4 * pass_words as usize,
++                            tiled_shape,
++                            tiled_groups,
++                        );
++                        assert_eq!(
++                            got_pass, want_pass,
++                            "into ({kind}) mismatch r={r} {w}x{h} padded={padded}"
++                        );
++
++                        // Store back into the plane (both tight and padded pitches).
++                        let store_bytes = (store_pitch * (sh - 1) + sw * texel_bytes) as usize;
++                        let store_words = store_bytes.div_ceil(4) as u32;
++                        let ref_shape_back = RotateTexelsModule::shape(
++                            texel_bytes,
++                            [store_pitch, sw, sh],
++                            pass_pitch,
++                            map(r, (w, h), false),
++                            store_words,
++                            2 * ref_grid,
++                        );
++                        let want_back = moved_with(
++                            &reference,
++                            &got_pass,
++                            4 * store_words as usize,
++                            ref_shape_back,
++                            [2, store_words.div_ceil(2 * ref_grid)],
++                        );
++
++                        let tiled_groups_back = [
++                            sw.div_ceil(TILED4_LOCAL_SIZE),
++                            sh.div_ceil(TILED4_LOCAL_SIZE),
++                        ];
++                        let tiled_shape_back = RotateTexelsModule::shape(
++                            texel_bytes,
++                            [store_pitch, sw, sh],
++                            pass_pitch,
++                            map(r, (w, h), false),
++                            store_words,
++                            tiled_groups_back[0] * TILED4_LOCAL_SIZE,
++                        );
++                        let got_back = moved_with(
++                            &tiled,
++                            &got_pass,
++                            4 * store_words as usize,
++                            tiled_shape_back,
++                            tiled_groups_back,
++                        );
++
++                        if padded {
++                            // Active texel columns must match bit-for-bit; padding words in
++                            // padded stores are untouched by tiled4 (the runtime only copies
++                            // active row bytes back).
++                            for sy in 0..sh {
++                                let row_start = (sy * store_pitch) as usize;
++                                let row_end = row_start + (sw * texel_bytes) as usize;
++                                assert_eq!(
++                                    &got_back[row_start..row_end],
++                                    &want_back[row_start..row_end],
++                                    "back padded row {sy} mismatch r={r} {w}x{h}"
++                                );
++                            }
++                        } else {
++                            assert_eq!(
++                                got_back, want_back,
++                                "back tight mismatch r={r} {w}x{h}"
++                            );
++                        }
++                    }
++                }
++            }
++        }
++    }
++
+     /// Every rotation and texel size, both ways, through odd extents and a store whose rows hold
+     /// bytes past their texels: into the pass's frame (tight rows), each texel is the store's
+     /// where Metal puts it, and back, each stored texel is the pass's, the bytes past a row's
+--- a/translator/crates/metal2vulkan/src/bind/mod.rs
++++ b/translator/crates/metal2vulkan/src/bind/mod.rs
+@@ -324,6 +324,8 @@
+ pub use plane_words::{plane_words_module, PlaneWordsModule};
+ pub use pvrtc_decode::{pvrtc_decode_module, PvrtcDecode};
+ pub use rotate_texels::{rotate_texels_module, RotateTexelsModule};
++#[doc(hidden)]
++pub use rotate_texels::rotate_texels_tiled4_module;
+ pub use rows_copy::{rows_copy_module, RowsCopyModule};
+ pub use sample_interleave::{
+     interleave_merge_modules, interleave_split_module, InterleaveMergeModules,
+--- a/translator/crates/metal2vulkan/src/tests/owned_divisions.rs
++++ b/translator/crates/metal2vulkan/src/tests/owned_divisions.rs
+@@ -71,6 +71,7 @@
+         predication_step_module,
+         replay_preprocess_module,
+         rotate_texels_module,
++        rotate_texels_tiled4_module,
+         rows_copy_module,
+         tiled_texels_module,
+         two_plane_texels_module,
+--- a/translator/crates/metal2vulkan/tests/api_surface.rs
++++ b/translator/crates/metal2vulkan/tests/api_surface.rs
+@@ -743,6 +743,7 @@
+         fn plane_words_module;
+         struct PlaneWordsModule N;
+         fn rotate_texels_module;
++        hidden rotate_texels_tiled4_module;
+         struct RotateTexelsModule N;
+         fn two_plane_texels_module;
+         struct TwoPlaneTexelsModule N;
+--- a/translator/crates/metal2vulkan-runtime/src/owned_kernel.rs
++++ b/translator/crates/metal2vulkan-runtime/src/owned_kernel.rs
+@@ -168,6 +168,9 @@
+     /// `bind::rotate_texels_module`: a rotated texture's texels moved between its pass's frame
+     /// and its bytes (`rotated.rs`).
+     RotateTexels,
++    /// `bind::rotate_texels_tiled4_module`: a 4-byte rotated texture's texels moved between its
++    /// pass's frame and its bytes through a 16x16 shared-memory tile (`rotated.rs`).
++    RotateTexelsTiled4,
+     /// `bind::ycbcr_convert_module` of one conversion (`YCbCrConversion`: the layout of a
+     /// texture's codes, their range and their matrix): a YCbCr texture's texels converted from
+     /// its surface's two planes into its image (`ycbcr.rs`), which it binds as a storage image:
+@@ -515,6 +518,12 @@
+             OwnedModule::RotateTexels => {
+                 let module = metal2vulkan::bind::rotate_texels_module(device.compile_device())
+                     .map_err(Error::Compile)?;
++                Ok((module.spirv.to_vec(), 3, 0))
++            }
++            OwnedModule::RotateTexelsTiled4 => {
++                let module =
++                    metal2vulkan::bind::rotate_texels_tiled4_module(device.compile_device())
++                        .map_err(Error::Compile)?;
+                 Ok((module.spirv.to_vec(), 3, 0))
+             }
+             OwnedModule::YCbCrRefresh => {
+@@ -651,6 +660,7 @@
+     index_rewrites: HashMap<(RewriteProgram, RewritePhase), OwnedKernel>,
+     index_rewrite_runs: HashMap<RewriteProgram, OwnedKernel>,
+     rotate_texels: Option<OwnedKernel>,
++    rotate_texels_tiled4: Option<OwnedKernel>,
+     rows_copy: Option<OwnedKernel>,
+     icb_reset: Option<OwnedKernel>,
+     pages_gather: Option<OwnedKernel>,
+@@ -720,6 +730,7 @@
+             self.plane_words,
+             self.plane_copy,
+             self.rotate_texels,
++            self.rotate_texels_tiled4,
+             self.rows_copy,
+             self.icb_reset,
+             self.pages_gather,
+@@ -913,6 +924,7 @@
+             OwnedModule::PlaneWords => &mut self.plane_words,
+             OwnedModule::PlaneCopy => &mut self.plane_copy,
+             OwnedModule::RotateTexels => &mut self.rotate_texels,
++            OwnedModule::RotateTexelsTiled4 => &mut self.rotate_texels_tiled4,
+             OwnedModule::RowsCopy => &mut self.rows_copy,
+             OwnedModule::IcbReset => &mut self.icb_reset,
+             OwnedModule::PagesCopy(metal2vulkan::bind::PagesCopy::Gather) => &mut self.pages_gather,
+--- a/translator/crates/metal2vulkan-runtime/src/rotated.rs
++++ b/translator/crates/metal2vulkan-runtime/src/rotated.rs
+@@ -46,17 +46,51 @@
+ use super::owned_kernel::{OwnedKernel, OwnedModule, OwnedSets};
+ use super::row_copies::RowCopies;
+ use super::shadow::{self, ShadowStaging};
+-use super::tracker::Barrier;
++use super::tracker::{Access, Barrier};
+ use super::values::{CpuCacheMode, HazardTrackingMode, ResourceOptions, StorageMode};
+ use super::Device;
+ use crate::device::functions::Vk;
+ use ash::vk;
+ use metal2vulkan::bind::RotateTexelsModule;
++use metal2vulkan::device::Limits;
+ 
+ /// Where a shape lies in the shape buffer, per direction: a multiple of every
+ /// `minStorageBufferOffsetAlignment`.
+ const SHAPE_SLOT: u64 = 256;
+ 
++/// Tile side (along X and Y) of [`OwnedModule::RotateTexelsTiled4`].
++const TILED4_LOCAL_SIZE: u32 = 16;
++
++/// Whether a rotated texture uses the 2D 16x16 shared-memory tiled 4-byte rotation kernel.
++pub(super) fn uses_tiled4(texel_bytes: u64, row_pitch: u64, limits: &Limits) -> bool {
++    texel_bytes == 4
++        && row_pitch.is_multiple_of(4)
++        && limits.max_compute_work_group_invocations >= TILED4_LOCAL_SIZE * TILED4_LOCAL_SIZE
++        && limits.max_compute_work_group_size[0] >= TILED4_LOCAL_SIZE
++        && limits.max_compute_work_group_size[1] >= TILED4_LOCAL_SIZE
++        && limits.max_compute_shared_memory_size >= TILED4_LOCAL_SIZE * 17 * 4
++}
++
++/// Whether a rotated texture can bind its fixed plane buffer directly in [`RotatedCopies`],
++/// omitting the staging buffer and both staging copies.
++pub(super) fn direct_plane_eligible(
++    fixed: bool,
++    tail: bool,
++    at: u64,
++    row_pitch: u64,
++    stored_width: u32,
++    texel_bytes: u64,
++    span: u64,
++    limits: &Limits,
++) -> bool {
++    fixed
++        && !tail
++        && at.is_multiple_of(limits.min_storage_buffer_offset_alignment.max(4))
++        && row_pitch == u64::from(stored_width) * texel_bytes
++        && span.is_multiple_of(4)
++        && span.next_multiple_of(4) <= u64::from(limits.max_storage_buffer_range)
++}
++
+ /// Whether `rotation` is a quarter turn, whose store is the frame's height wide and its width
+ /// tall: 1, 3, and 4, which stores as 1 does.
+ pub(super) fn quarter(rotation: u8) -> bool {
+@@ -157,14 +191,15 @@
+ }
+ 
+ impl RotatedCopies {
+-    /// The turns of `frame` through `staging`, the staging buffer of its plane's bytes (at least
+-    /// `span` rounded up to 4 bytes long), of the texture's `hazard` tracking. Refused as
+-    /// `new_buffer` refuses the tight and shape buffers, and (`NotImplemented(RotatedTexture)`)
+-    /// where a buffer runs past the device's `maxStorageBufferRange` or a dispatch past its
+-    /// `maxComputeWorkGroupCount`.
++    /// The turns of `frame` against `plane` (`(buffer, offset)` of the plane's bytes), through
++    /// `staging` when staged or directly over `plane` when `staging` is `None`, of the texture's
++    /// `hazard` tracking. Refused as `new_buffer` refuses the tight and shape buffers, and
++    /// (`NotImplemented(RotatedTexture)`) where a buffer runs past the device's
++    /// `maxStorageBufferRange` or a dispatch past its `maxComputeWorkGroupCount`.
+     pub(super) fn new(
+         device: &Device,
+-        staging: &ShadowStaging,
++        plane: (vk::Buffer, u64),
++        staging: Option<&ShadowStaging>,
+         frame: Frame,
+         hazard: HazardTrackingMode,
+     ) -> Result<RotatedCopies, Error> {
+@@ -190,9 +225,12 @@
+         let shapes = device.own_buffer(2 * SHAPE_SLOT, options)?;
+         let (tight_raw, tight_at) = tight.at(0);
+         let (shapes_raw, shapes_at) = shapes.at(0);
+-        let (staging_raw, staging_at) = (staging.raw(), staging.into.dst_offset);
++        let (plane_raw, plane_at) = match staging {
++            Some(staging) => (staging.raw(), staging.into.dst_offset),
++            None => plane,
++        };
+         let narrow = |v: u64| u32::try_from(v).map_err(|_| internal("a rotated frame past u32"));
+-        let grid = |words: u64| -> Result<[u32; 2], Error> {
++        let grid_1d = |words: u64| -> Result<[u32; 2], Error> {
+             let local = u64::from(RotateTexelsModule::LOCAL_SIZE);
+             let groups = words.div_ceil(local).max(1);
+             let across = groups.min(u64::from(limits.max_compute_work_group_count[0]));
+@@ -202,14 +240,44 @@
+             }
+             Ok([narrow(across)?, narrow(down)?])
+         };
++        let grid_2d = |w: u32, h: u32| -> Result<[u32; 2], Error> {
++            let gx = w.div_ceil(TILED4_LOCAL_SIZE).max(1);
++            let gy = h.div_ceil(TILED4_LOCAL_SIZE).max(1);
++            if gx > limits.max_compute_work_group_count[0]
++                || gy > limits.max_compute_work_group_count[1]
++            {
++                return Err(Error::NotImplemented(RuntimeGap::RotatedTexture));
++            }
++            Ok([gx, gy])
++        };
+         let texel = narrow(texel_bytes)?;
+         let tight_words = tight_bytes / 4;
+         let stored_words = (row_pitch * u64::from(stored_height - 1)
+             + u64::from(stored_width) * texel_bytes)
+             .div_ceil(4);
+-        let into_groups = grid(tight_words)?;
+-        let back_groups = grid(stored_words)?;
+-        let local = RotateTexelsModule::LOCAL_SIZE;
++        let tiled4 = uses_tiled4(texel_bytes, row_pitch, limits);
++        let (into_groups, back_groups, into_grid_width, back_grid_width, module) = if tiled4 {
++            let into_g = grid_2d(width, height)?;
++            let back_g = grid_2d(stored_width, stored_height)?;
++            (
++                into_g,
++                back_g,
++                into_g[0] * TILED4_LOCAL_SIZE,
++                back_g[0] * TILED4_LOCAL_SIZE,
++                OwnedModule::RotateTexelsTiled4,
++            )
++        } else {
++            let into_g = grid_1d(tight_words)?;
++            let back_g = grid_1d(stored_words)?;
++            let local = RotateTexelsModule::LOCAL_SIZE;
++            (
++                into_g,
++                back_g,
++                into_g[0] * local,
++                back_g[0] * local,
++                OwnedModule::RotateTexels,
++            )
++        };
+         let into_shape = |turn: Turn| -> Result<[u8; 52], Error> {
+             Ok(RotateTexelsModule::shape(
+                 texel,
+@@ -217,7 +285,7 @@
+                 narrow(row_pitch)?,
+                 source_map(rotation, [width, height], turn),
+                 narrow(tight_words)?,
+-                into_groups[0] * local,
++                into_grid_width,
+             ))
+         };
+         let keep = into_shape(Turn::Keep)?;
+@@ -234,27 +302,27 @@
+                     narrow(tight_pitch)?,
+                     source_map(rotation, [width, height], Turn::Store),
+                     narrow(stored_words)?,
+-                    back_groups[0] * local,
++                    back_grid_width,
+                 ),
+                 at: shapes_at + SHAPE_SLOT,
+                 groups: back_groups,
+             },
+         ];
+         let shape_bytes = 4 * u64::from(RotateTexelsModule::SHAPE_WORDS);
+-        let kernel = device.owned_kernel(OwnedModule::RotateTexels)?;
++        let kernel = device.owned_kernel(module)?;
+         // Each set binds the source, the destination and the shape, in binding order.
+         let sets = OwnedSets::write(
+             device,
+             &kernel,
+             &[
+                 [
+-                    (staging_raw, staging_at, staged_bytes),
++                    (plane_raw, plane_at, staged_bytes),
+                     (tight_raw, tight_at, tight_bytes),
+                     (shapes_raw, moves[0].at, shape_bytes),
+                 ],
+                 [
+                     (tight_raw, tight_at, tight_bytes),
+-                    (staging_raw, staging_at, staged_bytes),
++                    (plane_raw, plane_at, staged_bytes),
+                     (shapes_raw, moves[1].at, shape_bytes),
+                 ],
+             ],
+@@ -296,8 +364,9 @@
+         self.apart
+     }
+ 
+-    /// Record the `turn` of the frame's `image` from `bytes` (the plane's `VkBuffer`) through
+-    /// `staging`, into the frame or back, its rows back by `back` (`shadow::record_back`).
++    /// Record the `turn` of the frame's `image` from `bytes` (the plane's `VkBuffer`), through
++    /// `staging` when staged or directly over `bytes` when `staging` is `None`, into the frame or
++    /// back, its rows back by `back` (`shadow::record_back`).
+     ///
+     /// # Safety
+     ///
+@@ -309,7 +378,7 @@
+         device: &Vk,
+         command_buffer: vk::CommandBuffer,
+         image: vk::Image,
+-        (bytes, staging): (vk::Buffer, &ShadowStaging),
++        (bytes, staging): (vk::Buffer, Option<&ShadowStaging>),
+         turn: Turn,
+         back: Option<&RowCopies>,
+     ) {
+@@ -322,11 +391,26 @@
+         let general = vk::ImageLayout::GENERAL;
+         // SAFETY: the caller's contract; the copies lie in the buffers and the image (planned
+         // when the texture was made), the shape's 52 bytes fit its slot, and the sets bind the
+-        // texture's own buffers.
++        // texture's own buffers (or the fixed plane buffer directly).
+         unsafe {
+-            Barrier::everything().record(device, command_buffer);
++            // Order our `TRANSFER` reads/writes (`_shapes`, `_tight`, `staging`) after any
++            // preceding rotation dispatch or transfer of this texture (internal buffers are not
++            // named in the tracker's `Use`s).
++            Barrier {
++                src: Access::new(
++                    vk::PipelineStageFlags2::COMPUTE_SHADER | vk::PipelineStageFlags2::ALL_TRANSFER,
++                    vk::AccessFlags2::SHADER_STORAGE_WRITE | vk::AccessFlags2::TRANSFER_WRITE,
++                ),
++                dst: Access::new(
++                    vk::PipelineStageFlags2::ALL_TRANSFER,
++                    vk::AccessFlags2::TRANSFER_READ | vk::AccessFlags2::TRANSFER_WRITE,
++                ),
++            }
++            .record(device, command_buffer);
+             if into {
+-                device.cmd_copy_buffer(command_buffer, bytes, staging.raw(), &[staging.into]);
++                if let Some(staging) = staging {
++                    device.cmd_copy_buffer(command_buffer, bytes, staging.raw(), &[staging.into]);
++                }
+             } else {
+                 device.cmd_copy_image_to_buffer(
+                     command_buffer,
+@@ -337,7 +421,17 @@
+                 );
+             }
+             device.cmd_update_buffer(command_buffer, self.shapes_raw, step.at, shape);
+-            Barrier::everything().record(device, command_buffer);
++            Barrier {
++                src: Access::new(
++                    vk::PipelineStageFlags2::ALL_TRANSFER,
++                    vk::AccessFlags2::TRANSFER_WRITE,
++                ),
++                dst: Access::new(
++                    vk::PipelineStageFlags2::COMPUTE_SHADER,
++                    vk::AccessFlags2::SHADER_STORAGE_READ | vk::AccessFlags2::SHADER_STORAGE_WRITE,
++                ),
++            }
++            .record(device, command_buffer);
+             device.cmd_bind_pipeline(
+                 command_buffer,
+                 vk::PipelineBindPoint::COMPUTE,
+@@ -352,8 +446,18 @@
+                 &[],
+             );
+             device.cmd_dispatch(command_buffer, step.groups[0], step.groups[1], 1);
+-            Barrier::everything().record(device, command_buffer);
+             if into {
++                Barrier {
++                    src: Access::new(
++                        vk::PipelineStageFlags2::COMPUTE_SHADER,
++                        vk::AccessFlags2::SHADER_STORAGE_WRITE,
++                    ),
++                    dst: Access::new(
++                        vk::PipelineStageFlags2::ALL_TRANSFER,
++                        vk::AccessFlags2::TRANSFER_READ,
++                    ),
++                }
++                .record(device, command_buffer);
+                 device.cmd_copy_buffer_to_image(
+                     command_buffer,
+                     self.tight_raw,
+@@ -361,7 +465,25 @@
+                     general,
+                     &self.regions,
+                 );
+-            } else {
++            } else if let Some(staging) = staging {
++                let dst = match back {
++                    Some(rows) if rows.dispatched() => Access::new(
++                        vk::PipelineStageFlags2::COMPUTE_SHADER,
++                        vk::AccessFlags2::SHADER_STORAGE_READ,
++                    ),
++                    _ => Access::new(
++                        vk::PipelineStageFlags2::ALL_TRANSFER,
++                        vk::AccessFlags2::TRANSFER_READ,
++                    ),
++                };
++                Barrier {
++                    src: Access::new(
++                        vk::PipelineStageFlags2::COMPUTE_SHADER,
++                        vk::AccessFlags2::SHADER_STORAGE_WRITE,
++                    ),
++                    dst,
++                }
++                .record(device, command_buffer);
+                 shadow::record_back(device, command_buffer, (staging, bytes), back);
+             }
+         }
+--- a/translator/crates/metal2vulkan-runtime/src/buffer_texture.rs
++++ b/translator/crates/metal2vulkan-runtime/src/buffer_texture.rs
+@@ -2017,25 +2017,44 @@
+     ) -> Result<ShadowCopies, Error> {
+         let layout = &self.layout;
+         let (buffer, at) = self.buffer.at_for(layout.offset, ReadApart::Texture);
+-        let staging = self.staging(layout, at)?;
++        let shadow_buffer = ShadowBuffer::of(&self.buffer, buffer);
++        let [stored_width, _] = rotated::stored_extent(rotation, extent);
++        let span = layout.end() - layout.offset;
++        let limits = &self.buffer.generation().properties().description.limits;
++        let direct = rotated::direct_plane_eligible(
++            matches!(shadow_buffer, ShadowBuffer::Fixed(..)),
++            self.tail.is_some(),
++            at,
++            layout.row_pitch,
++            stored_width,
++            self.texel_bytes,
++            span,
++            limits,
++        );
++        let staging = if direct {
++            None
++        } else {
++            Some(self.staging(layout, at)?)
++        };
+         let frame = Frame {
+             rotation,
+             extent,
+             texel_bytes: self.texel_bytes,
+             row_pitch: layout.row_pitch,
+-            span: layout.end() - layout.offset,
++            span,
+         };
+         let hazard = self.options.hazard_tracking_mode()?;
+         let turn = Box::new(RotatedCopies::new(
+             self.buffer.generation(),
+-            &staging,
++            (buffer, at),
++            staging.as_ref(),
+             frame,
+             hazard,
+         )?);
+         let (bytes, tracked) = self.buffer.tracked(layout.offset..layout.end());
+         Ok(ShadowCopies {
+             source: ShadowSource::Bytes {
+-                buffer: ShadowBuffer::of(&self.buffer, buffer),
++                buffer: shadow_buffer,
+                 key: bytes.key,
+                 bytes: tracked,
+                 target: ShadowTarget::Rotated {
+--- a/translator/crates/metal2vulkan-runtime/src/shadow.rs
++++ b/translator/crates/metal2vulkan-runtime/src/shadow.rs
+@@ -826,11 +826,12 @@
+     },
+     /// A texture buffer's staging buffer, which its bindings view.
+     Buffer(ShadowStaging),
+-    /// A rotated texture's image of its pass's frame: `staging` holds the bytes as laid out, and
+-    /// `turn` moves them to and from the image, turned (`rotated.rs`).
++    /// A rotated texture's image of its pass's frame: `staging` holds the bytes as laid out when
++    /// staged, or `None` when the fixed plane buffer is bound directly; `turn` moves them to and
++    /// from the image, turned (`rotated.rs`).
+     Rotated {
+         image: vk::Image,
+-        staging: ShadowStaging,
++        staging: Option<ShadowStaging>,
+         turn: Box<RotatedCopies>,
+     },
+     /// A heap's two-plane extended-range texture's image: `staging` holds its two planes as
+@@ -1448,14 +1449,21 @@
+                 staging: Some(staging),
+                 ..
+             }
++            | ShadowTarget::Rotated {
++                staging: Some(staging),
++                ..
++            }
+             | ShadowTarget::Buffer(staging)
+-            | ShadowTarget::Rotated { staging, .. }
+             | ShadowTarget::Planes { staging, .. }
+             | ShadowTarget::Tiled { staging, .. } => Some(staging.into.src_offset),
+             // Slice 0's region starts at the first texel.
+             ShadowTarget::Image { regions, .. } => {
+                 Some(regions.first().map_or(0, |region| region.buffer_offset))
+             }
++            ShadowTarget::Rotated { staging: None, .. } => match &self.source {
++                ShadowSource::Bytes { bytes, .. } => Some(bytes.start),
++                _ => None,
++            },
+         }
+     }
+ 
+@@ -2327,14 +2335,18 @@
+         };
+         let staging = match target {
+             ShadowTarget::Image {
++                staging: Some(staging),
++                ..
++            }
++            | ShadowTarget::Rotated {
+                 staging: Some(staging),
+                 ..
+             }
+             | ShadowTarget::Buffer(staging)
+-            | ShadowTarget::Rotated { staging, .. }
+             | ShadowTarget::Planes { staging, .. }
+             | ShadowTarget::Tiled { staging, .. } => staging,
+-            ShadowTarget::Image { staging: None, .. } => return None,
++            ShadowTarget::Image { staging: None, .. }
++            | ShadowTarget::Rotated { staging: None, .. } => return None,
+         };
+         let back = staging.back.clone();
+         Some(RowCopies::new(device, staging.raw(), buffer.raw(), back))
+@@ -2532,14 +2544,36 @@
+                 Step::Keep(_) | Step::Merge(_) => Vec::new(),
+             };
+         }
++        let direct_rotated = matches!(
++            c.target(),
++            Some(ShadowTarget::Rotated { staging: None, .. })
++        );
++        let compute_read = Access::new(
++            vk::PipelineStageFlags2::COMPUTE_SHADER,
++            vk::AccessFlags2::SHADER_STORAGE_READ,
++        );
++        let compute_write = Access::new(
++            vk::PipelineStageFlags2::COMPUTE_SHADER,
++            vk::AccessFlags2::SHADER_STORAGE_WRITE,
++        );
+         match &self.step {
+             Step::Into => vec![
+-                Use::reads(truth, c.tracked, range, read),
++                Use::reads(
++                    truth,
++                    c.tracked,
++                    range,
++                    if direct_rotated { compute_read } else { read },
++                ),
+                 Use::writes(c.shadow_key, c.tracked, c.shadow_range.clone(), write),
+             ],
+             Step::Back => vec![
+                 Use::reads(c.shadow_key, c.tracked, c.shadow_range.clone(), read),
+-                Use::writes(truth, c.tracked, range, write),
++                Use::writes(
++                    truth,
++                    c.tracked,
++                    range,
++                    if direct_rotated { compute_write } else { write },
++                ),
+             ],
+             Step::Keep(merge) => merge.keep_uses(c),
+             Step::Merge(merge) => merge.merge_uses(c),
+@@ -2845,7 +2879,7 @@
+                         device,
+                         command_buffer,
+                         *image,
+-                        (buffer, staging),
++                        (buffer, staging.as_ref()),
+                         turned,
+                         back,
+                     );
+--- a/translator/crates/metal2vulkan-runtime/src/tests/rotated.rs
++++ b/translator/crates/metal2vulkan-runtime/src/tests/rotated.rs
+@@ -1,7 +1,10 @@
+ //! `rotated`: where a rotated texture's turns put each texel, against Metal's measured rule
+ //! (the loads).
+ 
+-use super::super::rotated::{loads_apart, quarter, source_map, stored_extent, Turn};
++use super::super::rotated::{
++    direct_plane_eligible, loads_apart, quarter, source_map, stored_extent, uses_tiled4, Turn,
++};
++use metal2vulkan::device::Limits;
+ 
+ /// Where Metal stores a pass's texel `(x, y)` of a `w x h` frame at `rotation` (measured).
+ fn metal_stores(rotation: u8, (w, h): (i32, i32), (x, y): (i32, i32)) -> (i32, i32) {
+@@ -108,3 +111,45 @@
+     assert_eq!(apply(load, apply(back, (0, 0))), (31, 0));
+     assert_eq!(apply(load, apply(back, (20, 30))), (11, 30));
+ }
++
++#[test]
++fn tiled4_and_direct_plane_eligibility_cover_all_fast_path_and_fallback_cases() {
++    let mut limits = Limits::default();
++    limits.max_compute_work_group_invocations = 1024;
++    limits.max_compute_work_group_size = [1024, 1024, 64];
++    limits.max_compute_shared_memory_size = 32768;
++    limits.min_storage_buffer_offset_alignment = 64;
++    limits.max_storage_buffer_range = 128 << 20;
++
++    // Tiled4 requires texel_bytes == 4, row_pitch % 4 == 0, and 16x16 workgroup support.
++    assert!(uses_tiled4(4, 6400, &limits));
++    assert!(uses_tiled4(4, 6416, &limits));
++    assert!(!uses_tiled4(1, 6400, &limits));
++    assert!(!uses_tiled4(2, 6400, &limits));
++    assert!(!uses_tiled4(8, 6400, &limits));
++    assert!(!uses_tiled4(16, 6400, &limits));
++    assert!(!uses_tiled4(4, 6402, &limits));
++
++    let mut floor = limits;
++    floor.max_compute_work_group_invocations = 128;
++    assert!(!uses_tiled4(4, 6400, &floor));
++
++    // Direct plane binding: 2560x1600 rotated 90/270 over 1600x2560 plane (row_pitch = 6400).
++    let span = 6400 * 2560u64;
++    assert!(direct_plane_eligible(true, false, 0, 6400, 1600, 4, span, &limits));
++    assert!(direct_plane_eligible(true, false, 256, 6400, 1600, 4, span, &limits));
++    // Rebound host pages must stay staged.
++    assert!(!direct_plane_eligible(false, false, 0, 6400, 1600, 4, span, &limits));
++    // Tail textures must stay staged.
++    assert!(!direct_plane_eligible(true, true, 0, 6400, 1600, 4, span, &limits));
++    // Unaligned VkBuffer offset must stay staged.
++    assert!(!direct_plane_eligible(true, false, 16, 6400, 1600, 4, span, &limits));
++    // Padded inter-row pitch must stay staged.
++    assert!(!direct_plane_eligible(true, false, 0, 6416, 1600, 4, 6416 * 2559 + 6400, &limits));
++    // Odd byte span not divisible by 4 (1-byte texels) must stay staged.
++    assert!(!direct_plane_eligible(true, false, 0, 7, 7, 1, 35, &limits));
++    // Span exceeding maxStorageBufferRange must stay staged / fall back.
++    let mut small_range = limits;
++    small_range.max_storage_buffer_range = (span - 4) as u32;
++    assert!(!direct_plane_eligible(true, false, 0, 6400, 1600, 4, span, &small_range));
++}
+--- a/drivers/AdrenoMetal/bridge/NativeMetalObjects.rs
++++ b/drivers/AdrenoMetal/bridge/NativeMetalObjects.rs
+@@ -265,8 +265,8 @@
+ #[unsafe(no_mangle)]
+ pub unsafe extern "C" fn nmb_device_open_with_policy(loader: *const c_char, cache: *const c_char, host_page_policy: u32) -> *mut NmbDevice {
+     guard(std::ptr::null_mut(), || {
+-        if loader.is_null() || cache.is_null() {
+-            return Err("loader and cache are required".into());
++        if loader.is_null() {
++            return Err("loader is required".into());
+         }
+         let host_page_policy = match host_page_policy {
+             0 => metal2vulkan::device::HostPageTexturePolicy::InPlaceWrites,
+@@ -275,10 +275,18 @@
+             _ => return Err(format!("unknown host_page_policy {host_page_policy}")),
+         };
+         // SAFETY: the caller's contract.
+-        let (loader, cache) = unsafe { (CStr::from_ptr(loader), CStr::from_ptr(cache)) };
++        let loader = unsafe { CStr::from_ptr(loader) };
++        let cache_str = if cache.is_null() {
++            String::new()
++        } else {
++            // SAFETY: the caller's contract.
++            unsafe { CStr::from_ptr(cache) }.to_string_lossy().into_owned()
++        };
+         let mut options = DeviceOptions::default();
+         options.loader = Some(PathBuf::from(loader.to_string_lossy().into_owned()));
+-        options.shader_cache = metal2vulkan_runtime::ShaderCacheOptions::in_directory(cache.to_string_lossy().into_owned());
++        if !cache_str.is_empty() {
++            options.shader_cache = metal2vulkan_runtime::ShaderCacheOptions::in_directory(cache_str.clone());
++        }
+         options.messages = Some(MessageSink::new(observe_message));
+         // Render imported surfaces and padded buffers directly under the selected policy.
+         options.policy.host_page_textures = host_page_policy;
+@@ -289,14 +297,20 @@
+         if flow_bits() & 1 != 0 {
+             options.policy.render_lowering = metal2vulkan::device::RenderLoweringPolicy::Worker;
+         }
+-        let records = (flow_bits() & 4 != 0).then(|| PipelineRecords::open(cache.to_string_lossy().as_ref())).flatten();
++        let records = if !cache_str.is_empty() && flow_bits() & 4 != 0 {
++            PipelineRecords::open(&cache_str)
++        } else {
++            None
++        };
+         if let Some(records) = records.clone() {
+             options.pipeline_records = Some(std::sync::Arc::new(move |record| records.keep(&record)));
+         }
+         // Every texture given a shadow image is announced with why no image aliases its bytes (`shadow.log`).
+         options.announce_each.insert(metal2vulkan_runtime::Degradation::ShadowedTexture);
+-        let _ = SHADOW_LOG.set(PathBuf::from(cache.to_string_lossy().into_owned()).join("shadow.log"));
+-        open_runtime_diagnostics(cache.to_string_lossy().as_ref());
++        if !cache_str.is_empty() {
++            let _ = SHADOW_LOG.set(PathBuf::from(&cache_str).join("shadow.log"));
++            open_runtime_diagnostics(&cache_str);
++        }
+         let device = Device::system_default_with(&options).map_err(e("device"))?;
+         if std::env::var("NATIVE_METAL_TILING_CHECK").as_deref() == Ok("1") {
+             let settled = device.settle_tiling_cost_check(std::time::Duration::from_secs(3));

@@ -1,0 +1,142 @@
+{
+  "baseline_cdhashes": {
+    "addons/NativeAdrenoMetal.bundle/NativeAdrenoMetal": "430b46ea233b9d93928c048a046b25867760784c",
+    "bin/adrenoprobed": "11009900fee2780b253d1cfb520a4199d28bc61c"
+  },
+  "baseline_modules": [
+    "323e463b4ad04596e0d490ecac603caa9b6eed524a0fc0d21ff0656d681874b7",
+    "da88460e6e513438d5307e5c526f76497a74754476a24da29f239f0c90120fc2",
+    "d121ba89167e03aafd00fa687c30cd8ebc4ccafd10c1408adb2ba3de12403651",
+    "5af3e34331fd47c3950351cfdaaed42b169c9bad9d79f020586e0cfcc424d7ce",
+    "afda3eb43e352e1480d10e82bacee3f5eed6cbfef37d292fe5e8a61bbdc14d66",
+    "e0646756a1f6e4fb46587f88e1a73a449cb58fbf6f57926e1f448fba562cb1e6",
+    "b06f960e3994f2e56f36ad39685fd5ff975474143cd317184a27809bf24b0025"
+  ],
+  "candidate_cdhashes": {
+    "addons/NativeAdrenoMetal.bundle/NativeAdrenoMetal": "545b329ed32024eff29a8e6324d063c6958ec194",
+    "bin/adrenoprobed": "310966096c2df8beeb4e1008efec5dbf94d1672e"
+  },
+  "candidate_modules": [
+    "323e463b4ad04596e0d490ecac603caa9b6eed524a0fc0d21ff0656d681874b7",
+    "da88460e6e513438d5307e5c526f76497a74754476a24da29f239f0c90120fc2",
+    "d121ba89167e03aafd00fa687c30cd8ebc4ccafd10c1408adb2ba3de12403651",
+    "5af3e34331fd47c3950351cfdaaed42b169c9bad9d79f020586e0cfcc424d7ce",
+    "9ac0e0ea2bbcfc1a6a21060093a9479fa8ccc4a2a4a20ae9689830c55c844b94",
+    "e0646756a1f6e4fb46587f88e1a73a449cb58fbf6f57926e1f448fba562cb1e6",
+    "b06f960e3994f2e56f36ad39685fd5ff975474143cd317184a27809bf24b0025"
+  ],
+  "changed_paths": {
+    "addons/NativeAdrenoMetal.bundle/NativeAdrenoMetal": {
+      "baseline": "5a13bee5c99fb5ffd368ea0c95ea4366532a2dd48ca268ebd2f0d26262ab0ab4",
+      "candidate": "c0f73e962d72e4623500e62b8958cb8bcf19636bde7a7747b523b58decda0c37"
+    },
+    "addons/NativeAdrenoMetal.bundle/_CodeSignature/CodeResources": {
+      "baseline": "d668cf7c8ba49da7011b4788a81b5b308f24386453437b209e7d62b1306e8836",
+      "candidate": "beeff3379b179897e47cd6d0049c0850c953a71713a09b07220d511098bf6d8e"
+    },
+    "addons/NativeAdrenoMetal.bundle/gpu-build.json": {
+      "baseline": "e04d455dc921fa92e2bb1fe2f7b264fb93da278a586aef80afd3182db30828b6",
+      "candidate": "0919b8d8b6dd4a27852ab29f03a239923cbbee99fb1da54e763ad1f3859a0baa"
+    },
+    "bin/adrenoprobed": {
+      "baseline": "8abee47dcda1a3f4972a28944b8a7afe69168eb5fcd49aa7c8fda846d5bcd0c2",
+      "candidate": "27ed5bf3d488e3728ffab9c21989cc72673252eada1bc794898a786444fc5dfd"
+    },
+    "daemons/com.apple.jetsamproperties.J120.plist": {
+      "baseline": "00e923539d9349c4fd92e521ea9b259ab6230a2a9876816e0cb0d1eb522b0447",
+      "candidate": "b8e7e3e9876885318a0757e857506961ac41d285abed01cdffef7139d322c933"
+    }
+  },
+  "jetsam_section_overrides": [
+    {
+      "expected": {
+        "ActiveSoftMemoryLimit": 768,
+        "EnergyEfficiencyMode": "UserInterface",
+        "InactiveHardMemoryLimit": -1,
+        "InactiveSoftMemoryLimit": 512,
+        "JetsamPriority": 160,
+        "ThreadLimit": 512
+      },
+      "label": "com.apple.SpringBoard",
+      "section": "Daemon",
+      "stock": {
+        "ActiveSoftMemoryLimit": 415,
+        "EnergyEfficiencyMode": "UserInterface",
+        "InactiveHardMemoryLimit": -1,
+        "InactiveSoftMemoryLimit": 320,
+        "JetsamPriority": 160,
+        "ThreadLimit": 512
+      }
+    },
+    {
+      "expected": {
+        "ActiveSoftMemoryLimit": 384,
+        "EnergyEfficiencyMode": "UserInterface",
+        "InactiveSoftMemoryLimit": 256,
+        "JetsamPriority": 150
+      },
+      "label": "com.apple.chrono.WidgetRenderer-Default",
+      "section": "SystemApp",
+      "stock": {
+        "ActiveSoftMemoryLimit": 98,
+        "EnergyEfficiencyMode": "UserInterface",
+        "InactiveSoftMemoryLimit": 45,
+        "JetsamPriority": 150
+      }
+    },
+    {
+      "expected": {
+        "ActiveSoftMemoryLimit": 384,
+        "InactiveHardMemoryLimit": 384
+      },
+      "label": "com.apple.MapKit.SnapshotService",
+      "section": "SystemXPCService",
+      "stock": {
+        "ActiveSoftMemoryLimit": 200,
+        "InactiveHardMemoryLimit": 14
+      }
+    },
+    {
+      "expected": {
+        "ActiveSoftMemoryLimit": 512,
+        "InactiveHardMemoryLimit": 256
+      },
+      "label": "com.apple.springboard.SBRendererService",
+      "section": "XPCService",
+      "stock": {
+        "ActiveSoftMemoryLimit": 300,
+        "InactiveHardMemoryLimit": 16
+      }
+    },
+    {
+      "expected": {
+        "ActiveHardMemoryLimit": -1,
+        "ActiveSoftMemoryLimit": 256,
+        "InactiveHardMemoryLimit": 256,
+        "PosterProvider_EditingSoftMemoryLimit": -1,
+        "PosterProvider_Rendering_EntitledSoftMemoryLimit": 200,
+        "PosterProvider_Rendering_NominalSoftMemoryLimit": 30,
+        "PosterProvider_Rendering_PhotosSoftMemoryLimit": 250,
+        "PosterProvider_Updating_EntitledSoftMemoryLimit": 30,
+        "PosterProvider_Updating_PhotosSoftMemoryLimit": 250
+      },
+      "label": "com.apple.posterkit.provider",
+      "section": "Extension",
+      "stock": {
+        "ActiveHardMemoryLimit": -1,
+        "ActiveSoftMemoryLimit": 15,
+        "InactiveHardMemoryLimit": 15,
+        "PosterProvider_EditingSoftMemoryLimit": -1,
+        "PosterProvider_Rendering_EntitledSoftMemoryLimit": 200,
+        "PosterProvider_Rendering_NominalSoftMemoryLimit": 30,
+        "PosterProvider_Rendering_PhotosSoftMemoryLimit": 250,
+        "PosterProvider_Updating_EntitledSoftMemoryLimit": 30,
+        "PosterProvider_Updating_PhotosSoftMemoryLimit": 250
+      }
+    }
+  ],
+  "modules_changed": [
+    4
+  ],
+  "paths": 81
+}
