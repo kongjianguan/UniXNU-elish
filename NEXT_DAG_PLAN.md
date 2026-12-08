@@ -25,7 +25,7 @@
 - 检查级别 `tier_2`，模型 `auto/gpt-6.2-sol`，资源锁 `board:551038f4`、`windows:hil`。
 - 输入为已认证的 Run 44 调试镜像、最新 Stage 3 与状态报告、已完成的窗口度量工具、固定滚动动作及事先记录的分方向预算。
 - 输出为原始串口与界面录像、每段起止的同一次启动单调时钟毫秒值、两份独立的 elish-run-metrics.py JSON 与预算退出码、Jetsam、4822 连通及 Fastboot 回收记录。
-- 完成条件为授权窗口内临时启动 Run 44，分别持续执行 60 秒竖屏与 60 秒横屏固定滚动，用 --start-ms 和 --end-ms 对两段不重叠的活动窗口单独计量，启动、长空档和最长帧间隔等预算退出码均为 0。2×2 小组件稳定，Settings、Maps、Weather、App Store 可交互，GPU 零故障，无持续 Jetsam 或低预算后台服务异常 GPU 初始化，4822 可诊断且设备回到 Fastboot。若 Run 44 缺少度量字段，对带度量的衍生镜像执行严格三阶段检查并记录其单独的镜像身份。
+- 完成条件为完成前置门禁放行后临时 fastboot boot 启动 Run 44 调试镜像（启用看门狗，无需所有者批准），分别持续执行 60 秒竖屏与 60 秒横屏固定滚动，用 --start-ms 和 --end-ms 对两段不重叠的活动窗口单独计量，启动、长空档和最长帧间隔等预算退出码均为 0。2×2 小组件稳定，Settings、Maps、Weather、App Store 可交互，GPU 零故障，无持续 Jetsam 或低预算后台服务异常 GPU 初始化，4822 可诊断且设备回到 Fastboot。若 Run 44 缺少度量字段，对带度量的衍生镜像执行严格三阶段检查并记录其单独的镜像身份。
 - 文件与证据见 [hil-run44-os-stability-perf/REPORT.md](sprints/20261130/hil-run44-os-stability-perf/REPORT.md) · [hil-run45-metrics/REPORT.md](sprints/20261208/hil-run45-metrics/REPORT.md) · [scripts/elish-run-metrics.py](scripts/elish-run-metrics.py) · [specs/widget-and-safari-rendering-spec.md](specs/widget-and-safari-rendering-spec.md)。
 
 ### DAILY-FLASH-NODOG · 无看门狗日用镜像刷写

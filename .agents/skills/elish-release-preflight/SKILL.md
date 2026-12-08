@@ -91,3 +91,5 @@ python3 scripts/elish-pregate.py --tier tier_2 --phase pre_boot \
 ```
 
 采样启动耗时和帧间隔时，使用 `./scripts/elish-run-metrics.py` 对原始串口日志执行约定预算检查并保留 JSON。
+
+就人工放行边界而言，带看门狗的 `-debug-hil.img` 与临时 `fastboot boot` 真机运行经对应分级门禁及审查放行即可执行，无需所有者签批；只有 `fastboot flash` 刷写或 `-nodog.img` 无看门狗构建才须取得所有者明确批准。

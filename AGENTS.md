@@ -12,7 +12,7 @@
 
 ## 真机与三级门禁
 
-- 标准验证仅对 `551038f4` 使用临时 `fastboot boot`；`fastboot flash` 必须完成全套离线检查、目标镜像真机验证并获得所有者明确批准。
+- 标准验证仅对 `551038f4` 使用临时 `fastboot boot`：启用看门狗的 `-debug-hil.img` 镜像与临时 `fastboot boot` HIL 运行在通过对应前置门禁与审查后即可执行，无需所有者批准；仅 `fastboot flash` 刷写或无看门狗（`-nodog.img`）构建必须完成全套离线检查、目标镜像真机验证并获得所有者明确批准。
 - Windows `D:` 禁止写入，只读调用 `D:\devv\UniXNU-elish\hil-watchdog\run_win_hil.ps1`。暂存使用 `C:\hil-staging\<run>\`、`C:\hil-runs\<run>\` 和 `-LockPath C:\hil-runs\hil.lock`，暂存前运行 `./scripts/elish-status.sh --gate --require-clean-hil`，确认 `fastboot_back=True` 后立即删除该轮暂存 `.img`。
 - 所有交付按风险分级，统一通过 [前置门禁](scripts/elish-pregate.py) 执行确定性检查；**在 `elish-pregate.py` 退出 `0` 并输出 `PREGATE_STATUS=PASS` 前严禁唤醒 `bot:elish-reviewer`**，机械失败直接退回编码代理修复：
   - **`tier_0`（纯文档/DAG/非门禁辅助脚本）**：仅改文档、DAG 或不涉及门禁与主机护栏的脚本，基线覆盖至分支分叉点（`merge-base main HEAD`，禁止 `--diff-base` 收窄基线）。运行 `check-docs.sh`、`validate-dag.py`、`test-gates.py`，无需审查代理（`reviewer_required=false`）。凡修改门禁、护栏、测试或 hook 文件（`scripts/elish-pregate.py`、`scripts/elish-preflight-stage3.py`、`scripts/verify-release-invariants.py`、`scripts/elish-status.sh`、`scripts/elish_status_gate.py`、`scripts/elish-ssh.sh`、`scripts/elish_win_ps_guard.py`、`scripts/elish_wsl_extract.py`、`scripts/elish_win_hil.ps1`、`scripts/validate-dag.py`、`scripts/check-docs.sh`、`scripts/test-gates.py`、`.agents/hooks.json`、`.codex/hooks.json`）均须至少走 `tier_1` 交由 `bot:elish-reviewer` 做增量审查，禁止自签 `tier_0`。
