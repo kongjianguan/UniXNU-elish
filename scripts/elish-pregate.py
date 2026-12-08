@@ -287,6 +287,21 @@ def _resolve_status_json(args, tmp_dir, checks):
     return status_path
 
 
+def _validate_and_hash_status(status_path, max_age_sec, checks):
+    raw_bytes = status_path.read_bytes()
+    status_sha256 = hashlib.sha256(raw_bytes).hexdigest()
+    try:
+        status_obj = json.loads(raw_bytes.decode("utf-8"), object_pairs_hook=STAGE3.unique_object)
+        if not isinstance(status_obj, dict):
+            raise ValueError("status JSON must be an object")
+        STAGE3.check_status_time(status_obj, max_age_sec)
+    except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+        checks.append({"step": "status_age", "returncode": 1, "status": "FAIL"})
+        raise PregateFailure("status_age", 1, str(exc)) from exc
+    checks.append({"step": "status_age", "returncode": 0, "status": "PASS"})
+    return status_obj["ts"], status_sha256
+
+
 def _run_repo_checks(args, checks):
     scripts_root = args.repo_root / "scripts"
     check_docs = scripts_root / "check-docs.sh" if (scripts_root / "check-docs.sh").is_file() else SCRIPTS_DIR / "check-docs.sh"
@@ -523,6 +538,9 @@ def _execute_tier1_gate_scripts(args, phase, checks, receipt):
     with tempfile.TemporaryDirectory(prefix="elish-pregate-") as tmp_name:
         tmp_dir = Path(tmp_name)
         status_path = _resolve_status_json(args, tmp_dir, checks)
+        status_ts, status_sha256 = _validate_and_hash_status(status_path, args.max_status_age_sec, checks)
+        receipt["status_ts"] = status_ts
+        receipt["status_sha256"] = status_sha256
         gate_cmd = [str(SCRIPTS_DIR / "elish-status.sh"), "--gate", "--from-json", str(status_path)]
         if args.allow_offline:
             gate_cmd.append("--allow-offline")
@@ -595,6 +613,8 @@ def execute(args):
         )
 
     if args.tier == "tier_0":
+        if args.status_json is not None:
+            raise PregateFailure("inputs", 1, "tier_0 does not accept --status-json")
         receipt["phase"] = "repo_only"
         resolved_base = _check_tier0_gate_script_guard(args.repo_root, args.diff_base)
         receipt["diff_base"] = resolved_base
@@ -657,6 +677,9 @@ def execute(args):
     with tempfile.TemporaryDirectory(prefix="elish-pregate-") as tmp_name:
         tmp_dir = Path(tmp_name)
         status_path = _resolve_status_json(args, tmp_dir, checks)
+        status_ts, status_sha256 = _validate_and_hash_status(status_path, args.max_status_age_sec, checks)
+        receipt["status_ts"] = status_ts
+        receipt["status_sha256"] = status_sha256
 
         gate_cmd = [str(SCRIPTS_DIR / "elish-status.sh"), "--gate", "--from-json", str(status_path)]
         if args.tier == "tier_2":

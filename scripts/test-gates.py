@@ -870,6 +870,16 @@ class Gates(unittest.TestCase):
         self.preflight()
         status_file = self.write_json("status.json", self.status)
 
+        # tier_0 rejects --status-json instead of silently ignoring it
+        out_t0_status = self.path / "pregate-t0-status.json"
+        self.command(
+            PYTHON, SCRIPTS / "elish-pregate.py",
+            "--tier", "tier_0", "--repo-root", doc_only_repo, "--diff-base", doc_base,
+            "--status-json", status_file, "--out", out_t0_status,
+            code=1, text="PREGATE_STATUS=FAIL",
+        )
+        self.assertEqual(json.loads(out_t0_status.read_text())["failed_step"], "inputs")
+
         # --max-status-age-sec > 600 rejected in pregate
         out_age = self.path / "pregate-bad-age.json"
         self.command(
@@ -926,6 +936,8 @@ class Gates(unittest.TestCase):
         self.assertEqual(t1["recommended_model"], "auto/gpt-6-luna")
         self.assertEqual(t1["verified_patch_count"], 1)
         self.assertFalse(t1["skippable"])
+        self.assertEqual(t1["status_ts"], self.status["ts"])
+        self.assertEqual(t1["status_sha256"], hashlib.sha256(status_file.read_bytes()).hexdigest())
 
         # tier_1 pre_boot without delta verdict or --review-message-id fails; with both passes
         out_t1_noverdict = self.path / "pregate-t1-noverdict.json"
@@ -1294,6 +1306,23 @@ class Gates(unittest.TestCase):
         self.assertEqual(pre_data["changed_paths"], ["scripts/elish-pregate.py"])
         self.assertEqual(pre_data["authoritative_base"], gate_base)
         self.assertEqual(pre_data["diff_range"], f"{gate_base}..HEAD")
+        self.assertTrue(pre_data["status_ts"])
+        self.assertEqual(pre_data["status_sha256"], hashlib.sha256(status_file.read_bytes()).hexdigest())
+
+        # Stale 2-hour-old status snapshot must fail closed in gate_scripts mode (failed_step=status_age)
+        stale_status = json.loads(json.dumps(self.status))
+        stale_status["ts"] = (datetime.now(timezone.utc) - timedelta(hours=2)).strftime("%Y-%m-%dT%H:%MZ")
+        stale_status_file = self.write_json("status-stale-2h.json", stale_status)
+        out_stale_gs = self.path / "t1-gs-stale-status.json"
+        self.command(
+            PYTHON, SCRIPTS / "elish-pregate.py",
+            "--tier", "tier_1", "--phase", "pre_review",
+            "--repo-root", gate_repo, "--diff-base", gate_base,
+            "--max-status-age-sec", "60",
+            "--status-json", stale_status_file, "--out", out_stale_gs,
+            code=1, text="PREGATE_STATUS=FAIL",
+        )
+        self.assertEqual(json.loads(out_stale_gs.read_text())["failed_step"], "status_age")
 
         # pre_boot without --delta-verdict (even with --review-message-id) MUST fail (delta_verdict_input)
         out_noverdict = self.path / "t1-gs-noverdict.json"
