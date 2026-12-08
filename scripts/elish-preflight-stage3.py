@@ -44,7 +44,7 @@ GATE_SCRIPTS = (
 GATE_COEDIT_DOCS = (
     "AGENTS.md",
     "README.md",
-    ".agents/skills/elish-release-preflight/SKILL.md",
+    ".agents/skills/**/*.md",
     "NEXT_DAG_PLAN.json",
     "NEXT_DAG_PLAN.md",
     "docs/",
@@ -199,13 +199,30 @@ def _git_diff_names(repo_root, diff_base):
     return paths
 
 
+def _matches_scope(changed, scope):
+    if scope.endswith("/**/*.md"):
+        prefix = scope[: -len("**/*.md")]
+        return changed.startswith(prefix) and changed.endswith(".md")
+    if scope.endswith("/"):
+        return changed.startswith(scope)
+    return changed == scope
+
+
+def is_gate_coedit_path(changed):
+    if not isinstance(changed, str) or not changed:
+        return False
+    path = PurePosixPath(changed)
+    if not path.parts or path.is_absolute() or ".." in path.parts or path.as_posix() != changed or "\\" in changed:
+        return False
+    if RESTRICTED.search(changed):
+        return False
+    return any(_matches_scope(changed, scope) for scope in FAST_SURFACES["gate_scripts"])
+
+
 def _match_surface(changed, allowed_surfaces):
     matched = []
     for surface in allowed_surfaces:
-        if any(
-            changed.startswith(scope) if scope.endswith("/") else changed == scope
-            for scope in FAST_SURFACES[surface]
-        ):
+        if any(_matches_scope(changed, scope) for scope in FAST_SURFACES[surface]):
             matched.append(surface)
     return matched
 

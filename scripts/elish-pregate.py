@@ -3,7 +3,7 @@ import hashlib
 import importlib.util
 import json
 import os
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 import re
 import subprocess
 import sys
@@ -198,19 +198,7 @@ def _check_tier0_gate_script_guard(repo_root, requested_diff_base):
 
 
 def _is_gate_coedit_path(changed):
-    if not isinstance(changed, str) or not changed:
-        return False
-    path = PurePosixPath(changed)
-    if not path.parts or path.is_absolute() or ".." in path.parts or path.as_posix() != changed or "\\" in changed:
-        return False
-    if RESTRICTED.search(changed):
-        return False
-    if changed in GATE_SCRIPTS_SET:
-        return True
-    return any(
-        changed.startswith(scope) if scope.endswith("/") else changed == scope
-        for scope in GATE_COEDIT_DOCS
-    )
+    return STAGE3.is_gate_coedit_path(changed)
 
 
 def _verify_numeric_only_diff(repo_root, diff_base):

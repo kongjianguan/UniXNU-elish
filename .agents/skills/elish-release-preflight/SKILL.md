@@ -12,7 +12,7 @@ description: 在暂存或启动 Elish b2-persist 镜像前执行发布检查，�
 | 级别 | 适用范围 | 确定性门禁 | 审查路由 |
 |---|---|---|---|
 | `tier_0` | 纯文档、DAG、非门禁辅助脚本（修改 `GATE_SCRIPTS` 14 个门禁/护栏/测试/hook 文件须走 `tier_1`+） | 分支基线（`merge-base main HEAD`）与工作树守卫、`check-docs.sh`、`validate-dag.py`、`test-gates.py` | 不唤醒审查代理（`reviewer_required=false`） |
-| `tier_1` | `-debug-hil.img`（`userspace_metal` / `userspace_gpu` / `debug_tooling` / `read_only_kernel`）或纯 `gate_scripts` 增量改造（14 个门禁/护栏/测试/hook 文件及配套文档） | 干净工作树、`--diff-base` 绑定、状态门禁、仓库校验（镜像候选另须完整补丁校验、Stage 1 `.json`、Stage 3 `tier_1`） | 增量 `delta_diff`：`bot:elish-reviewer`（简单指标 `auto/gpt-6-luna`，门禁脚本与用户态图形推荐 `auto/gpt-6.2-sol`）；经 `--phase pre_boot --review-message-id` 放行（纯数值调参经 `git diff` 核实后 `reviewer_required=false`） |
+| `tier_1` | `-debug-hil.img`（`userspace_metal` / `userspace_gpu` / `debug_tooling` / `read_only_kernel`）或纯 `gate_scripts` 增量改造（14 个门禁/护栏/测试/hook 文件及 `AGENTS.md`/DAG/`specs/`/`docs/`/`.agents/notes/`/`.agents/skills/**/*.md` 文档） | 干净工作树、`--diff-base` 绑定、状态门禁、仓库校验（镜像候选另须完整补丁校验、Stage 1 `.json`、Stage 3 `tier_1`） | 增量 `delta_diff`：`bot:elish-reviewer`（简单指标 `auto/gpt-6-luna`，门禁脚本与用户态图形推荐 `auto/gpt-6.2-sol`）；经 `--phase pre_boot --review-message-id` 放行（纯数值调参经 `git diff` 核实后 `reviewer_required=false`） |
 | `tier_2` | 内核电源/MMU/PCIe/IRQ、Data/UFS、里程碑、`-nodog.img` 与刷写候选 | 干净工作树、`--require-clean-hil`、`--provenance` 构建凭据、完整补丁校验、Stage 1 `.json`、Stage 3 `tier_2`（先 `--pre-stage2`，后校验 `stage2-verdict.md` 与 `--review-message-id`） | 完整 Stage 2 只读审查：`bot:elish-reviewer`（`auto/gpt-6.2-sol`），交付 `stage2-verdict.md` 后经 `--phase pre_boot` 放行 |
 
 ## Stage 1 构建者与不变量检查
@@ -74,7 +74,7 @@ python3 scripts/elish-pregate.py --tier tier_2 --phase pre_review \
 3. **确定性回执路径**：`elish-pregate.py` 回执路径、Stage 1 `report.json` 路径、`invariants-receipt.json` 路径及 Stage 3 回执路径。
 4. **目标制品锚点**：`candidate`、`baseline`、`recipe` 的路径与 SHA-256（来自 Stage 1 与前置门禁回执）。
 
-`tier_1` 仅对增量语义 diff 与关键边界做轻量复核并交付增量裁决回执；`tier_2` 由 `bot:elish-reviewer` 核对真实汇编分支、边界检查、错误返回、清理顺序、launchd/Jetsam 策略与签名后，交付包含 `VERDICT: PASS (0 BLOCKs)` 及三角色 SHA-256 绑定的 `stage2-verdict.md`（或结构化 JSON）。发现阻断直接交回编码代理，修订后重新执行前置门禁。`--review-message-id` 在离线门禁仅作 `msg_...` 格式校验及与裁决文本对齐，事后通过 `pre_boot` 回执记录的 `verdict_sha256` 与 Orca 邮件记录交叉核验。
+`tier_1` 仅对增量语义 diff 与关键边界做轻量复核并交付增量裁决回执（优先采用结构化 `.json` 裁决以实现 `git_head`/`diff_range` 字段严格等值绑定，优于仅作子串匹配的 Markdown 裁决）；`tier_2` 由 `bot:elish-reviewer` 核对真实汇编分支、边界检查、错误返回、清理顺序、launchd/Jetsam 策略与签名后，交付包含 `VERDICT: PASS (0 BLOCKs)` 及三角色 SHA-256 绑定的 `stage2-verdict.md`（或结构化 JSON）。发现阻断直接交回编码代理，修订后重新执行前置门禁。`--review-message-id` 在离线门禁仅作 `msg_...` 格式校验及与裁决文本对齐，事后通过 `pre_boot` 回执记录的 `verdict_sha256` 与 Orca 邮件记录交叉核验。
 
 ## Stage 3 与暂存前放行
 

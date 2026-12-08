@@ -1445,6 +1445,36 @@ class Gates(unittest.TestCase):
             code=1, text="narrows scan past authoritative baseline",
         )
 
+        # Co-edited .md files under .agents/skills/ pass tier_1 gate_scripts; non-.md files under .agents/skills/ fail
+        skill_md_repo, skill_md_base, _ = self._init_mini_repo(
+            "skill-md-repo", changed_rel=".agents/skills/ipados-use/SKILL.md",
+        )
+        self.stage3(
+            "--diff-base", skill_md_base, "--repo-root", skill_md_repo,
+            stage1=s1_gs_path, text="STAGE3_STATUS=PASS",
+        )
+        self.command(
+            PYTHON, SCRIPTS / "elish-pregate.py",
+            "--tier", "tier_1", "--phase", "pre_review",
+            "--repo-root", skill_md_repo, "--diff-base", skill_md_base,
+            "--status-json", status_file, "--out", self.path / "t1-skill-md-pass.json",
+            text="PREGATE_STATUS=PASS",
+        )
+        skill_py_repo, skill_py_base, _ = self._init_mini_repo(
+            "skill-py-repo", changed_rel=".agents/skills/evil.py",
+        )
+        self.stage3(
+            "--diff-base", skill_py_base, "--repo-root", skill_py_repo,
+            stage1=s1_gs_path, code=1, text="rejects changed path",
+        )
+        self.command(
+            PYTHON, SCRIPTS / "elish-pregate.py",
+            "--tier", "tier_1", "--phase", "pre_review",
+            "--repo-root", skill_py_repo, "--diff-base", skill_py_base,
+            "--status-json", status_file, "--out", self.path / "t1-skill-py-fail.json",
+            code=1, text="gate_scripts_scope",
+        )
+
         # Non-allowed kernel path like kernel/core/kern_power.c must still fail in both tools
         kern_repo, kern_base, _ = self._init_mini_repo("kern-power-repo", changed_rel="kernel/core/kern_power.c")
         self.stage3(
