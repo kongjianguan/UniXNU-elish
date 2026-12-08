@@ -31,7 +31,10 @@ class Gates(unittest.TestCase):
             "ssh": {"win": True, "wsl": True},
             "trees": dict(EXPECTED_TREES),
             "quota_bytes": dict(LIMITS),
-            "hil": {"staging": "clean", "lock": "free"},
+            "hil": {
+                "staging": "clean", "lock": "free", "staging_lock": "free",
+                "device_lock": "free", "foreign_images": 0,
+            },
         }
 
     def command(self, *argv, code=0, text=None, stdin=None, cwd=ROOT):
@@ -56,7 +59,7 @@ class Gates(unittest.TestCase):
 
     def gate(self, *flags, code=0, text=None):
         path = self.write_json("status.json", self.status)
-        self.command(SCRIPTS / "elish-status.sh", "--gate", "--from-json", path, *flags, code=code, text=text)
+        self.command(SCRIPTS / "elish-status.sh", "--gate", *flags, "--from-json", path, code=code, text=text)
 
     def test_status_accepts_exact_quota_limits(self):
         self.gate("--require-clean-hil", text="ELISH_GATE PASS")
@@ -76,9 +79,13 @@ class Gates(unittest.TestCase):
     def test_status_hil_cleanliness_is_optional(self):
         for field, value in (("staging", "DIRTY(1img)"), ("lock", "BUSY")):
             with self.subTest(field=field):
-                self.status["hil"] = dict(staging="clean", lock="free") | {field: value}
+                self.status["hil"] = {
+                    "staging": "clean", "lock": "free", "staging_lock": "free",
+                    "device_lock": "free", "foreign_images": 0,
+                } | {field: value}
                 self.gate(text="ELISH_GATE PASS")
-                self.gate("--require-clean-hil", "--allow-offline", code=1, text=f"HIL {field} {value}")
+                expected = "HIL lock=BUSY" if field == "lock" else f"HIL staging {value}"
+                self.gate("--require-clean-hil", "--allow-offline", code=1, text=expected)
 
     def test_status_unreachable_and_partial_probe(self):
         for ssh in ({"win": False, "wsl": False}, {"win": True, "wsl": False}):
@@ -97,6 +104,51 @@ class Gates(unittest.TestCase):
         bad = self.path / "bad.json"
         bad.write_text("[]")
         self.command(SCRIPTS / "elish-status.sh", "--gate", "--from-json", bad, code=2, text="invalid status")
+
+    def test_status_hil_consistency_on_normal_cli_path(self):
+        cases = (
+            ({"staging": "unknown"}, 2, "HIL staging unavailable"),
+            ({"staging": "unreported"}, 2, "HIL staging unavailable"),
+            ({"staging": None}, 2, "HIL staging unavailable"),
+            ({"lock": None}, 2, "HIL lock unavailable"),
+            ({"staging_lock": None}, 2, "HIL staging_lock unavailable"),
+            ({"device_lock": None}, 2, "HIL device_lock unavailable"),
+            ({"foreign_images": True}, 2, "HIL foreign_images unavailable"),
+            ({"foreign_images": -1}, 2, "HIL foreign_images unavailable"),
+            ({"staging": "clean", "staging_lock": "BUSY"}, 1, "contradicts held locks"),
+            ({"lock": "free", "device_lock": "BUSY"}, 1, "contradicts held sub-locks"),
+            ({"lock": "BUSY"}, 1, "contradicts free sub-locks"),
+            ({"staging": "DIRTY(owner)", "foreign_images": 1}, 1, "inconsistent with staging"),
+        )
+        for changes, code, message in cases:
+            with self.subTest(changes=changes):
+                self.status["hil"] = dict(self.status["hil"], **changes)
+                self.gate("--require-clean-hil", code=code, text=message)
+                self.status["hil"] = {
+                    "staging": "clean", "lock": "free", "staging_lock": "free",
+                    "device_lock": "free", "foreign_images": 0,
+                }
+        for field in ("staging", "lock", "staging_lock", "device_lock", "foreign_images"):
+            with self.subTest(missing=field):
+                self.status["hil"].pop(field)
+                self.gate("--require-clean-hil", code=2, text=f"HIL {field} unavailable")
+                self.status["hil"] = {
+                    "staging": "clean", "lock": "free", "staging_lock": "free",
+                    "device_lock": "free", "foreign_images": 0,
+                }
+
+    def test_status_hil_consistency_on_recovery_evaluator(self):
+        self.status["hil"] = {
+            "staging": "DIRTY(owner)", "lock": "free", "staging_lock": "free",
+            "device_lock": "free", "owner_run": "test-run", "foreign_images": 0,
+        }
+        self.assertEqual(evaluate(
+            self.status, require_clean_hil=True, recover_hil_run="test-run"
+        )[0], 0)
+        self.status["hil"]["foreign_images"] = True
+        self.assertEqual(evaluate(
+            self.status, require_clean_hil=True, recover_hil_run="test-run"
+        )[0], 2)
 
     def test_status_offline_cannot_authorize_hil(self):
         self.status["ssh"] = {"win": False, "wsl": False}
@@ -201,7 +253,7 @@ class Gates(unittest.TestCase):
             shlex.split(transfer),
             ["scp", "-s", "-B", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
              "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", "--",
-             str(image), f"{os.environ.get('ELISH_WIN_HOST', 'Laptop-Misaka')}:/C:/hil-staging/test.run/ATTEMPT_ID/candidate.img"],
+             str(image.resolve()), f"{os.environ.get('ELISH_WIN_HOST', 'Laptop-Misaka')}:/C:/hil-staging/test.run/ATTEMPT_ID/upload.part"],
         )
         self.assertIn(f"elish_win_hil.ps1 -Run test.run -AttemptId ATTEMPT_ID -ExpectedSha256 {digest} -MaxSeconds 300", output)
         self.assertIn(r"D:\devv\UniXNU-elish\hil-watchdog\run_win_hil.ps1", output)
@@ -245,16 +297,16 @@ class Gates(unittest.TestCase):
         self.assertLess(powershell.index("$reservation = [IO.FileStream]::new"), powershell.index('HIL_READY $Run'))
         self.assertLess(powershell.index('Assert-FastbootReturn $runnerExit'), powershell.index("$reservation.Dispose()"))
         self.assertIn("$control = [Console]::ReadLine()", powershell)
-        self.assertIn("FileMode.Open, OpenReparsePoint | BackupSemantics", powershell)
-        self.assertIn("CreateFile(path, access, FileShare.Read", powershell)
+        self.assertIn("mode, OpenReparsePoint | BackupSemantics", powershell)
+        self.assertIn("CreateFile(path, access, share", powershell)
         self.assertIn("GetFileInformationByHandle(handle, out info)", powershell)
         self.assertIn("info.NumberOfLinks != 1", powershell)
         self.assertIn("VolumeSerialNumber, FileIndexHigh, FileIndexLow", powershell)
         self.assertIn("SetFileInformationByHandle(handle, FileDispositionInfo", powershell)
-        self.assertIn("Inspect(handle).Identity != identity", powershell)
-        self.assertIn("$sha256.ComputeHash($imageStream)", powershell)
-        self.assertLess(powershell.index("$sha256.ComputeHash($imageStream)"), powershell.index("& $runner.Path"))
-        self.assertLess(powershell.index("& $runner.Path"), powershell.index("$imageStream.Dispose()"))
+        self.assertIn("info.Identity != identity", powershell)
+        self.assertIn("Get-HilSha256 $readHold", powershell)
+        self.assertLess(powershell.index("Get-HilSha256 $readHold"), powershell.index("$runnerProcess.Start()"))
+        self.assertLess(powershell.index("Assert-FastbootReturn $runnerExit"), powershell.index("$readHold.Dispose()"))
         self.assertIn("OpenReparsePoint | BackupSemantics", powershell)
         self.assertIn("FileAttributes.ReparsePoint | FileAttributes.Directory", powershell)
         for directory in ("$stagingRoot", "$runsRoot", "$stageRun", "$outputRun"):
@@ -262,8 +314,9 @@ class Gates(unittest.TestCase):
         for directory in ("$staging", "$outDir"):
             self.assertIn(f"CreateNewDirectory({directory})", powershell)
         self.assertIn("uuid.uuid4().hex", control)
-        self.assertIn("$imageIdentity = [ElishHilPath]::Inspect($imageStream.SafeFileHandle).Identity", powershell)
-        self.assertIn("Remove-HilAttempt $staging $stageHandle $imageIdentity", powershell)
+        self.assertIn("$writeHandle = [ElishHilPath]::CreateNewFile($stageImg)", powershell)
+        self.assertIn("$readHold = [ElishHilPath]::OpenReadHold($stageImg)", powershell)
+        self.assertIn("Remove-HilAttempt $staging $stageHandle $directoryIdentity $imageIdentity $uploadIdentity $false", powershell)
 
     def test_win_hil_metadata_provenance(self):
         powershell = (SCRIPTS / "elish_win_hil.ps1").read_text()
@@ -274,14 +327,18 @@ class Gates(unittest.TestCase):
         self.assertIn("Inspect($stream.SafeFileHandle).LastWriteTimeUtc", metadata_check)
         self.assertIn("$written -lt $RunStartUtc -or $written -gt $RunEndUtc", metadata_check)
         self.assertIn("Read-HilText $stream", metadata_check)
-        self.assertIn("serial = $serial; image = $stageImg; fastboot_back = 'True'", metadata_check)
-        self.assertIn("$matches.Count -ne 1", metadata_check)
+        self.assertIn("Read-HilSummary $RunnerSummary -FromRunner", metadata_check)
+        self.assertIn("$reported[$key] -cne $recorded[$key]", metadata_check)
         self.assertIn("Assert-FastbootDevice", metadata_check)
         self.assertIn("$devices = & $fastboot devices", powershell)
+        self.assertIn("Get-FileHash -LiteralPath $watchdog -Algorithm SHA256", powershell)
+        self.assertIn("Read-HilSummary($Lines, [switch]$FromRunner)", powershell)
+        self.assertIn("$runnerStdout.Enqueue($eventArgs.Data)", powershell)
+        self.assertIn("$runnerStderr.Enqueue($eventArgs.Data)", powershell)
         self.assertIn("$metadata = Join-Path $outDir 'run-meta.txt'", powershell)
-        runner = powershell[powershell.index("Write-HilOwner runner"):]
-        self.assertLess(runner.index("$keepCandidate = $true"), runner.index("& $runner.Path"))
-        self.assertLess(runner.index("$runStartUtc = [DateTime]::UtcNow"), runner.index("& $runner.Path"))
+        runner = powershell[powershell.index("Write-HilOwner 'runner'"):]
+        self.assertLess(runner.index("$keepCandidate = $true"), runner.index("$runnerProcess.Start()"))
+        self.assertLess(runner.index("$runStartUtc = [DateTime]::UtcNow"), runner.index("$runnerProcess.Start()"))
         self.assertLess(runner.index("Assert-FastbootReturn $runnerExit"), runner.index("$keepCandidate = $false"))
         self.assertIn("if (-not $keepCandidate)", runner)
         self.assertIn("Get-ChildItem -LiteralPath $outDir -Force", powershell)
@@ -293,13 +350,17 @@ class Gates(unittest.TestCase):
         self.assertIn("HIL_STAGING_LOCK=$stagingLock", status_script)
         self.assertIn("HIL_DEVICE_LOCK=$deviceLock", status_script)
         self.assertIn("$prior.run -ine $Run", powershell)
-        self.assertIn("Remove-HilAttempt $priorDirectory $priorHandle $prior.image_identity", powershell)
-        self.assertIn("if ($ownsAttempt -and -not (Test-Path -LiteralPath $stageImg))", powershell)
-        recovery = powershell[powershell.index("function Assert-NoDeviceProcesses"):powershell.index("$stagingRootHandle =")]
+        self.assertIn("Remove-HilAttempt $priorDirectory $priorHandle $prior.directory_identity", powershell)
+        self.assertIn("preserved_unverified", powershell)
+        recovery = powershell[powershell.index("function Test-ActiveDeviceProcess"):powershell.index("$stagingRootHandle =")]
         self.assertIn("Get-CimInstance Win32_Process", recovery)
-        self.assertIn("$_.ProcessId -eq $LockPid -or $_.Name -ieq 'fastboot.exe'", recovery)
-        self.assertLess(recovery.index("Assert-NoDeviceProcesses $lockPid"), recovery.index("Assert-FastbootDevice"))
+        self.assertIn("$process.StartTime.ToUniversalTime()", recovery)
+        self.assertIn("run_win_hil\\.ps1", recovery)
+        self.assertLess(recovery.index("Test-ActiveDeviceProcess $lockPid"), recovery.index("Assert-FastbootDevice"))
         self.assertLess(recovery.index("Assert-FastbootDevice"), recovery.index("::Delete($lockStream.SafeFileHandle"))
+        self.assertIn("$procInfo.CreationDate.ToUniversalTime()", status_script)
+        self.assertIn("$startUtc - $lockStart", status_script)
+        self.assertIn("$procInfo.CommandLine -match '(?i)run_win_hil", status_script)
         self.status["hil"] = {
             "staging": "DIRTY(1img)", "lock": "free", "owner_run": "test-run",
             "staging_lock": "free", "device_lock": "free", "foreign_images": 0,

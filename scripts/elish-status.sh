@@ -272,8 +272,9 @@ try {{
           $record.run -notmatch '\\.$|^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(\\.|$)|^hil(-staging)?\\.lock$|^hil\\.owner\\.json$' -and
           $record.attempt_id -cmatch '^[A-Za-z0-9_-]{{1,64}}\\z' -and
           $record.attempt_id -notmatch '^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])$' -and
-          $record.stage -cin @('transfer', 'runner') -and
-          (($record.stage -ceq 'transfer' -and -not $record.image_identity) -or
+          $record.phase -cin @('transfer', 'runner', 'aborted_pre_boot', 'preserved_unverified') -and
+          $record.attempt_id -and
+          (($record.phase -ceq 'transfer' -and -not $record.image_identity) -or
            $record.image_identity -cmatch $imageIdentityPattern)) {{
         $owner = $record.run
         $ownedImage = Join-Path (Join-Path (Join-Path $staging $owner) $record.attempt_id) 'candidate.img'
@@ -295,12 +296,23 @@ try {{
       $raw = [IO.File]::ReadAllText($deviceLockPath)
       if ($raw -match '\\Apid=([1-9][0-9]{{0,9}}) image=(\\S+) start=(\\S+)\\r?\\n\\z' -and $Matches[2] -ieq $ownedImage) {{
         $lockPid = [long]$Matches[1]
-        [void][datetimeoffset]::ParseExact($Matches[3], "yyyy-MM-dd'T'HH:mm:ss.fffK",
-            [Globalization.CultureInfo]::InvariantCulture)
-        $active = Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object {{
-          $_.ProcessId -eq $lockPid -or $_.Name -ieq 'fastboot.exe' -or
-          $_.CommandLine -match '(?i)run_win_hil\\.ps1\\b'
+        $lockStart = [datetimeoffset]::Parse($Matches[3], [Globalization.CultureInfo]::InvariantCulture).UtcDateTime
+        $process = Get-Process -Id $lockPid -ErrorAction SilentlyContinue
+        $procInfo = Get-CimInstance Win32_Process -Filter "ProcessId = $lockPid" -ErrorAction Stop
+        $sameProcess = $false
+        if ($process -and $procInfo -and $procInfo.CreationDate -and
+            $procInfo.Name -match '^(pwsh|powershell)\\.exe$' -and
+            $procInfo.CommandLine -match '(?i)run_win_hil\\.ps1\\b') {{
+          $startUtc = $process.StartTime.ToUniversalTime()
+          $creationUtc = $procInfo.CreationDate.ToUniversalTime()
+          $sameProcess = [Math]::Abs(($startUtc - $lockStart).TotalSeconds) -lt 1 -and
+            [Math]::Abs(($creationUtc - $startUtc).TotalSeconds) -lt 1
         }}
+        $active = Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object {{
+          $_.Name -ieq 'fastboot.exe' -or
+          ($_.Name -match '^(pwsh|powershell)\\.exe$' -and $_.CommandLine -match '(?i)run_win_hil\\.ps1\\b')
+        }}
+        if ($sameProcess) {{ $active = @($active) + @($procInfo) }}
         if (-not $active) {{ $deviceLock = 'stale' }}
       }}
     }}

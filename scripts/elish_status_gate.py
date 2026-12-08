@@ -38,43 +38,62 @@ def evaluate(status, *, require_clean_hil=False, allow_offline=False, recover_hi
         elif used > LIMITS[quota]:
             errors.append(f"OVER {quota}: {used} > {LIMITS[quota]} bytes")
 
-    if require_clean_hil:
+    if require_clean_hil or recover_hil_run:
         if not win:
             return 2, ["HIL status unavailable: Windows probe unreachable"]
         hil = status.get("hil")
         if not isinstance(hil, dict):
             return 2, ["HIL status unavailable"]
-        unavailable_hil = [
+        staging = hil.get("staging")
+        locks = {field: hil.get(field) for field in ("lock", "staging_lock", "device_lock")}
+        foreign = hil.get("foreign_images")
+        valid_staging = (
+            isinstance(staging, str)
+            and (staging in ("clean", "DIRTY(owner)") or
+                 (staging.startswith("DIRTY(") and staging.endswith("img)") and
+                  staging[6:-4].isdecimal() and int(staging[6:-4]) > 0))
+        )
+        unavailable_hil = []
+        if not valid_staging:
+            unavailable_hil.append("HIL staging unavailable")
+        unavailable_hil.extend(
             f"HIL {field} unavailable"
-            for field in ("staging", "lock")
-            if not isinstance(hil.get(field), str) or hil[field] in ("", "unknown", "down")
-        ]
+            for field, value in locks.items()
+            if not isinstance(value, str) or value not in ("free", "BUSY", "stale")
+        )
+        if type(foreign) is not int or foreign < 0:
+            unavailable_hil.append("HIL foreign_images unavailable")
         if unavailable_hil:
             return 2, unavailable_hil + errors + unavailable
+        if (staging in ("clean", "DIRTY(owner)") and foreign != 0):
+            errors.append(f"HIL foreign_images inconsistent with staging {staging}")
+        if staging == "clean" and any(value != "free" for value in locks.values()):
+            errors.append("HIL clean staging contradicts held locks")
+        if locks["lock"] == "free" and (
+            locks["staging_lock"] != "free" or locks["device_lock"] != "free"
+        ):
+            errors.append("HIL free lock contradicts held sub-locks")
+        if locks["lock"] == "BUSY" and all(value == "free" for value in (
+            locks["staging_lock"], locks["device_lock"]
+        )):
+            errors.append("HIL busy lock contradicts free sub-locks")
+
         owner_run = hil.get("owner_run")
         same_owner = recover_hil_run and isinstance(owner_run, str) and owner_run.lower() == recover_hil_run.lower()
         can_recover = (
             same_owner
             and hil.get("staging_lock") == "free"
             and hil.get("device_lock") in ("free", "stale")
-            and hil.get("foreign_images") == 0
+            and foreign == 0
             and hil["lock"] == ("BUSY" if hil["device_lock"] == "stale" else "free")
         )
-        if (hil["staging"] != "clean" or owner_run) and not can_recover:
-            errors.append(f"HIL staging {hil['staging']}")
-        if hil["lock"] != "free" and not can_recover:
-            errors.append(f"HIL lock {hil['lock']}")
-        if recover_hil_run and (
-            hil.get("staging_lock") not in ("free", "BUSY")
-            or hil.get("device_lock") not in ("free", "BUSY", "stale")
-        ):
-            return 2, ["HIL staging or device lock unavailable"] + errors + unavailable
-        if recover_hil_run and not can_recover and (
-            hil["lock"] != "free"
-            or hil["staging_lock"] != "free"
-            or hil["device_lock"] != "free"
-        ):
-            errors.append(f"HIL staging_lock={hil['staging_lock']} device_lock={hil['device_lock']}")
+        if (staging != "clean" or owner_run) and not can_recover:
+            errors.append(f"HIL staging {staging}")
+        if any(value != "free" for value in locks.values()) and not can_recover:
+            errors.append(
+                f"HIL lock={locks['lock']} staging_lock={locks['staging_lock']} "
+                f"device_lock={locks['device_lock']}"
+            )
 
     if errors:
         return 1, errors + unavailable

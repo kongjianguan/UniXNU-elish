@@ -80,7 +80,7 @@ run_win_hil() (
     else
         attempt=$(python3 -c 'import uuid; print(uuid.uuid4().hex)')
     fi
-    local -a upload=(scp -s -B "${hil_opts[@]}" -- "$image" "$WIN_HOST:/C:/hil-staging/$run/$attempt/candidate.img")
+    local -a upload=(scp -s -B "${hil_opts[@]}" -- "$image" "$WIN_HOST:/C:/hil-staging/$run/$attempt/upload.part")
     if [ "$dry_run" -eq 1 ]; then
         printf 'DRY RUN SHA-256 %s\n' "$sha"
         printf '%s --gate --require-clean-hil --recover-hil-run %s\n' "$SCRIPT_DIR/elish-status.sh" "$run"
