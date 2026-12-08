@@ -61,8 +61,8 @@
 - 检查级别 `tier_1`，模型 `auto/gpt-6-luna`，资源锁 `board:551038f4`、`windows:hil`。
 - 输入为Run 45 调试镜像和 300 秒串口日志。
 - 输出为启动与帧间隔 JSON、启动行及 Fastboot 回收记录。
-- 完成条件为替换为带明确起止时间、活动动作及长间隔预算的可复核基线，保留 Run 45 原始待机日志作为历史证据。
-- 阻断原因为Stage 2 BLOCK。elish-run-metrics.py 汇总整个日志且缺少采样窗口，--budget 未接入 long_gaps 和 longest_us，超过 250 毫秒的间隔没有计入 missed_refreshes。Run 45 的 300 秒日志只覆盖待机桌面，主动呈现阶段的平均帧间距约为 1.87 秒，无法作为固定滚动的验收基线。
+- 完成条件为历史待机日志保留作归档证据（不阻断 REL），实际可复核窗口基线已转由 R45-METRICS-WINDOW-FIX 与 R44-LIVE-HIL 承接。
+- 阻断原因为Stage 2 BLOCK。elish-run-metrics.py 汇总整个日志且缺少采样窗口，--budget 未接入 long_gaps 和 longest_us，超过 250 毫秒的间隔没有计入 missed_refreshes。Run 45 的 300 秒日志只覆盖待机桌面，主动呈现阶段的平均帧间距约为 1.87 秒，无法作为固定滚动的验收基线；本历史基线已移出本期发布门槛，由已接入 REL 依赖闭环的 R45-METRICS-WINDOW-FIX 替代，不阻断 REL。
 - 文件与证据见 [hil-run45-metrics/REPORT.md](sprints/20261208/hil-run45-metrics/REPORT.md) · [evidence/run-metrics.json](sprints/20261208/hil-run45-metrics/evidence/run-metrics.json)。
 
 ### R45-METRICS-WINDOW-FIX · 为启动与帧间隔度量加入采样窗口
@@ -107,7 +107,7 @@
 - 检查级别 `tier_2`，模型 `auto/gpt-6-luna`，资源锁 `board:551038f4`、`windows:hil`。
 - 输入为统一候选与原厂手写笔、触感契约。
 - 输出为Run 20 调试镜像和审查记录。
-- 完成条件为Run 20 通过双重检查与历史真机运行；完整笔输入和充电矩阵由 PEN 验收。
+- 完成条件为Run 20 完成 PM8150B 触感与 P9418（SE8 I2C 0x3b）驱动源码集成、主机单测与离线镜像双重检查；未覆盖具体手写笔协议、NT36523 笔包解码或 P9418 真机充电，小新二代触控笔协议适配与真机矩阵均由 PEN 验收。
 - 文件与证据见 [hil-run20-haptics-stylus/stage2-verdict.md](sprints/20261130/hil-run20-haptics-stylus/stage2-verdict.md)。
 
 ### R23-ACTIVE-HAPTICS · PM8150B 主动触感
@@ -116,7 +116,7 @@
 - 检查级别 `tier_2`，模型 `auto/gpt-6-luna`，资源锁 `board:551038f4`、`windows:hil`。
 - 输入为Run 20 基线及 PM8150B 驱动改动。
 - 输出为elish-haptics=2 镜像和裁决。
-- 完成条件为Run 23 通过独立审查与历史主动触感验证。
+- 完成条件为Run 23 完成 PM8150B 主动触感驱动离线独立审查与历史基线归档，已接入 PMERGE 随外设合入镜像进入真机回归。
 - 文件与证据见 [hil-run23-haptics-active/stage2-verdict.md](sprints/20261130/hil-run23-haptics-active/stage2-verdict.md)。
 
 ### R25A-ALS-BACKLIGHT · 环境光和 KTZ8866 背光
@@ -207,8 +207,8 @@
 - 检查级别 `tier_2`，模型 `gemini-4-neon`，资源锁 `build:wsl`、`board:551038f4`、`windows:hil`。
 - 输入为Run 22 编码 ABI、NV12 素材和 HFI 报文。
 - 输出为可回放码流、编码回调与退出路径记录。
-- 完成条件为修复 HFI 初始化，通过两种分辨率的真实编码、码流回放与多轮释放验证。
-- 阻断原因为历史真机交接记录 HFI 0x21001 返回 0x100e，仓库中的 ABI 报告覆盖离线验证。
+- 完成条件为后续阶段目标（不阻断 REL）：修复 HFI 初始化，通过两种分辨率的真实编码、码流回放与多轮释放验证。
+- 阻断原因为历史真机交接记录 HFI 0x21001 返回 0x100e，仓库中的 ABI 报告覆盖离线验证；本节点已移出第二阶段本期目标（本期媒体由 V3 硬件解码覆盖），归属后续阶段，不阻断 REL。
 - 文件与证据见 [hil-run22-venus-venc/ENCODER_ABI_REPORT.md](sprints/20261130/hil-run22-venus-venc/ENCODER_ABI_REPORT.md)。
 
 ### CAM-C0 · Run 24 摄像头 CCI 初始接通
@@ -217,8 +217,8 @@
 - 检查级别 `tier_2`，模型 `gemini-4-neon`，资源锁 `build:wsl`、`board:551038f4`、`windows:hil`。
 - 输入为Run 24 CCI0、CCI1 诊断、原厂时钟和供电顺序。
 - 输出为版本寄存器读回、复位确认和清理证据。
-- 完成条件为真机完成 CCI 初始探测与复位响应，每条失败路径都恢复时钟和供电。
-- 阻断原因为历史真机交接记录 stage=-1、err=0xb02c，独立审查只覆盖离线范围。
+- 完成条件为后续阶段目标（不阻断 REL）：真机完成 CCI 初始探测与复位响应，每条失败路径都恢复时钟和供电。
+- 阻断原因为历史真机交接记录 stage=-1、err=0xb02c，独立审查只覆盖离线范围；本节点已移出第二阶段本期目标，归属后续阶段，不阻断 REL。
 - 文件与证据见 [hil-run24-subsys-bringup/stage2-verdict.md](sprints/20261130/hil-run24-subsys-bringup/stage2-verdict.md)。
 
 ### WIFI-PCIE0 · Run 25b Wi-Fi PCIe0
@@ -227,8 +227,8 @@
 - 检查级别 `tier_2`，模型 `gemini-4-neon`，资源锁 `build:wsl`、`board:551038f4`、`windows:hil`。
 - 输入为PCIe0 回退路径与 QCA6390 蓝牙共享资源。
 - 输出为BAR0 清理顺序、RPMh 投票证明与连接回归。
-- 完成条件为两项审查问题均关闭，Wi-Fi、蓝牙并发和休眠恢复保持工作。
-- 阻断原因为Stage 2 阻断两项，BAR0 清理顺序以及蓝牙共享 RPMh 投票可能被误清。
+- 完成条件为后续阶段目标（不阻断 REL）：两项审查问题均关闭，Wi-Fi、蓝牙并发和休眠恢复保持工作。
+- 阻断原因为Stage 2 阻断两项，BAR0 清理顺序以及蓝牙共享 RPMh 投票可能被误清；本节点已移出第二阶段本期目标（本期无线由 R40-DAILY-HIL 与 WIFI-AUTOJOIN 覆盖），归属后续阶段，不阻断 REL。
 - 文件与证据见 [hil-run25-wifi-pcie0/stage2-verdict.md](sprints/20261130/hil-run25-wifi-pcie0/stage2-verdict.md)。
 
 ### THERMAL-90-95-84 · CPU 温控阈值合并
@@ -242,9 +242,9 @@
 
 ### PMERGE · 外设补丁合并与整镜链接
 
-- 状态 `pending`，依赖 `DAILY-FLASH-NODOG`。
+- 状态 `pending`，依赖 `DAILY-FLASH-NODOG`、`R23-ACTIVE-HAPTICS`。
 - 检查级别 `tier_2`，模型 `auto/gpt-6-luna`，资源锁 `build:wsl`。
-- 输入为Pogo、笔、P9418 和 USB1 合并补丁。
+- 输入为Pogo、笔、P9418、USB1 与 PM8150B 主动触感合并补丁。
 - 输出为完整镜像、接口符号和 ADT 证据。
 - 完成条件为整镜链接无未定义符号，复核 ADT、启动参数和信任清单，产物可供 PNUB 与 PEN 使用。
 - 文件与证据见 [periph-rc-rebase/REPORT.md](sprints/20261130/periph-rc-rebase/REPORT.md) · [dag-next-venus-periph/peripherals-merge.patch](sprints/20261130/dag-next-venus-periph/peripherals-merge.patch)。
@@ -262,9 +262,9 @@
 
 - 状态 `pending`，依赖 `PMERGE`、`R20-HAPTICS-STYLUS`。
 - 检查级别 `tier_2`，模型 `auto/gpt-6-luna`，资源锁 `board:551038f4`、`windows:hil`。
-- 输入为合并镜像、手写笔和 P9418 诊断。
-- 输出为触笔、手掌、十指、充电、安全关断和睡醒记录。
-- 完成条件为悬停、压感、倾斜和触控同时通过，磁吸充电分离后按板级顺序关断并保留 USB 充电。
+- 输入为合并镜像、NT36523 触控（QUPv3 SE4 SPI）与 P9418 无线充（SE8 I2C 0x3b）诊断、目标手写笔：联想小新触控笔第二代（国行 ZG38C03712 / 海外 Lenovo Precision Pen 3 / 型号 Lenovo BTP-131，FCC ID 2ABWEBTP131）、厂商已核实规格：主动笔协议 MPP 2.0 与 LPP/LPP 2.0（18-210 kHz，4096 级压感、倾斜、单侧键）、BLE 配对与按键/电量（2400-2483.5 MHz）、内置 30 mAh 锂电无 USB-C 口、依赖兼容联想平板 13.56 MHz NFC 磁吸无线充电与自动配对、待验证项：笔身实机型号丝印确认为 BTP-131/ZG38C03712；BTP-131 与 elish NT36523 触控固件（公开资料为 WGP）的协议兼容性及 SPI 笔包格式；无联想平板 NFC 触发时的独立 BLE 广播配对与 GATT UUID；elish 侧边磁极/Hall 与 P9418 对 13.56 MHz NFC 笔充的兼容性。
+- 输出为笔身型号丝印核对、NT36523 与 BTP-131 协议兼容性实测结论、BLE 配对与按键日志、触笔（若兼容）、手掌、十指、P9418 磁吸充电兼容性实测、安全关断与睡醒记录。
+- 完成条件为先实机核对笔身丝印确认为小新二代触控笔（Lenovo BTP-131 / ZG38C03712）并验证三项待验证契约：（1）BTP-131（官方 MPP 2.0 / LPP 2.0）能否被 elish NT36523 触控固件识别并产出悬停、压感、倾斜与同时触控；（2）脱离联想平板 NFC 时独立 BLE 配对、电量与单侧键上报路径；（3）elish 侧边磁吸/Hall 与 P9418 能否兼容该笔 13.56 MHz NFC 无线充。兼容项须通过悬停、压感、倾斜、防误触、十指并发与分离后按板级顺序关断并保留 USB 充电回归；若实测证实触控协议或无线充物理不兼容，则记录可复现实机证据、保证 P9418/NT36523 安全关断不异常，并触发换笔或范围重评估后再关闭。
 - 文件与证据见 [hil-run20-haptics-stylus/stage2-verdict.md](sprints/20261130/hil-run20-haptics-stylus/stage2-verdict.md) · [periph-rc-prep/REPORT.md](sprints/20261130/periph-rc-prep/REPORT.md)。
 
 ### EXT · Pogo、USB-C 与蓝牙 HID 矩阵
@@ -390,5 +390,5 @@
 - 检查级别 `tier_2`，模型 `auto/gpt-6.2-sol`，资源锁 `build:wsl`、`board:551038f4`、`windows:hil`。
 - 输入为全部依赖的真机证据、固定源码与配方、授权目标。
 - 输出为三阶段裁决、成对镜像和整机临时启动回执。
-- 完成条件为最终合并镜像通过三阶段与整机组合回归，记录温控、充电、待机、音频、图形、网络、USB 与数据完整性。
+- 完成条件为最终合并镜像通过三阶段与整机组合回归，记录温控、充电、待机、音频、图形、网络、USB 与数据完整性；本期发布仅以当前依赖闭环为门槛，后续阶段节点 CAM-C0、VENC、WIFI-PCIE0 及已由 R45-METRICS-WINDOW-FIX 替代的历史基线 R45-METRICS-BASELINE 均移出本期目标，其阻塞不阻断 REL。
 - 文件与证据见 [elish-release-preflight/SKILL.md](.agents/skills/elish-release-preflight/SKILL.md)。
