@@ -23,7 +23,7 @@ def tree_errors(status):
     ]
 
 
-def evaluate(status, *, require_clean_hil=False, allow_offline=False):
+def evaluate(status, *, require_clean_hil=False, allow_offline=False, recover_hil_run=""):
     ssh = status["ssh"]
     win = ssh["win"] is True
     wsl = win and ssh["wsl"] is True
@@ -51,9 +51,12 @@ def evaluate(status, *, require_clean_hil=False, allow_offline=False):
         ]
         if unavailable_hil:
             return 2, unavailable_hil + errors + unavailable
-        for field, expected in (("staging", "clean"), ("lock", "free")):
-            if hil[field] != expected:
-                errors.append(f"HIL {field} {hil[field]}")
+        owner_run = hil.get("owner_run")
+        same_owner = recover_hil_run and isinstance(owner_run, str) and owner_run.lower() == recover_hil_run.lower()
+        if hil["staging"] != "clean" and not same_owner:
+            errors.append(f"HIL staging {hil['staging']}")
+        if hil["lock"] != "free":
+            errors.append(f"HIL lock {hil['lock']}")
 
     if errors:
         return 1, errors + unavailable
@@ -64,9 +67,10 @@ def evaluate(status, *, require_clean_hil=False, allow_offline=False):
     return 0, ["PASS" if wsl else "PASS (offline allowed)"]
 
 
-def print_result(status, *, require_clean_hil, allow_offline):
+def print_result(status, *, require_clean_hil, allow_offline, recover_hil_run=""):
     code, messages = evaluate(
-        status, require_clean_hil=require_clean_hil, allow_offline=allow_offline
+        status, require_clean_hil=require_clean_hil, allow_offline=allow_offline,
+        recover_hil_run=recover_hil_run,
     )
     for message in messages:
         print(f"ELISH_GATE {message}", file=sys.stderr if code else sys.stdout)

@@ -18,11 +18,12 @@ set -u
 MODE="text"
 HOOK_PAYLOAD=""
 FROM_JSON=""
+RECOVER_HIL_RUN=""
 GATE_FLAGS=()
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)" || exit 2
 REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd -P)" || exit 2
 usage() {
-    printf 'Usage: %s [--hook-agy|--hook-codex|--json|--gate [--require-clean-hil] [--allow-offline] [--from-json path]]\n' "$0" >&2
+    printf 'Usage: %s [--hook-agy|--hook-codex|--json|--gate [--require-clean-hil [--recover-hil-run run]] [--allow-offline] [--from-json path]]\n' "$0" >&2
     exit 2
 }
 case "${1:-}" in
@@ -38,6 +39,10 @@ if [ "$MODE" = "gate" ]; then
     while [ "$#" -gt 0 ]; do
         case "$1" in
             --require-clean-hil|--allow-offline ) GATE_FLAGS+=("$1") ;;
+            --recover-hil-run )
+                [ "$#" -ge 2 ] && [ -z "$RECOVER_HIL_RUN" ] && [[ "$2" =~ ^[A-Za-z0-9._-]{1,64}$ ]] || usage
+                RECOVER_HIL_RUN="$2"
+                shift ;;
             --from-json )
                 [ "$#" -ge 2 ] && [ -n "$2" ] && [ -z "$FROM_JSON" ] || usage
                 FROM_JSON="$2"
@@ -46,6 +51,9 @@ if [ "$MODE" = "gate" ]; then
         esac
         shift
     done
+    if [ -n "$RECOVER_HIL_RUN" ]; then
+        [[ " ${GATE_FLAGS[*]} " == *' --require-clean-hil '* ]] && [ -z "$FROM_JSON" ] || usage
+    fi
     if [ -n "$FROM_JSON" ]; then
         exec python3 "$SCRIPT_DIR/elish_status_gate.py" "${GATE_FLAGS[@]+"${GATE_FLAGS[@]}"}" -- "$FROM_JSON"
     fi
@@ -240,9 +248,31 @@ if ($probeVhdx) {{
 }}
 try {{
   $imgs = @()
-  if (Test-Path 'C:\\hil-staging' -ErrorAction Stop) {{
-    $imgs = @(Get-ChildItem 'C:\\hil-staging' -Recurse -Force -File -Filter '*.img' -ErrorAction Stop)
+  $staging = 'C:\\hil-staging'
+  $runs = 'C:\\hil-runs'
+  $ownerPresent = $false
+  $owner = ''
+  foreach ($root in @($staging, $runs)) {{
+    if ((Test-Path -LiteralPath $root -ErrorAction Stop) -and
+        ((Get-Item -LiteralPath $root -Force -ErrorAction Stop).Attributes -band [IO.FileAttributes]::ReparsePoint)) {{
+      throw 'HIL root is a reparse point'
+    }}
   }}
+  if (Test-Path -LiteralPath $staging -ErrorAction Stop) {{
+    $imgs = @(Get-ChildItem -LiteralPath $staging -Recurse -Force -File -Filter '*.img' -ErrorAction Stop)
+  }}
+  $ownerPath = Join-Path $runs 'hil.owner.json'
+  if (Test-Path -LiteralPath $ownerPath -ErrorAction Stop) {{
+    $ownerPresent = $true
+    if (-not ((Get-Item -LiteralPath $ownerPath -Force -ErrorAction Stop).Attributes -band [IO.FileAttributes]::ReparsePoint)) {{
+      $record = Get-Content -LiteralPath $ownerPath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+      if ($record.run -cmatch '^[A-Za-z0-9._-]{{1,64}}\\z' -and $record.stage -cin @('transfer', 'runner')) {{
+        $owner = $record.run
+      }}
+    }}
+  }}
+  Write-Output "HIL_OWNER_PRESENT=$([int]$ownerPresent)"
+  if ($owner) {{ Write-Output "HIL_OWNER_RUN=$owner" }}
   Write-Output "STAGING_IMGS=$($imgs.Count)"
   if ((Test-Path 'C:\\hil-runs\\hil.lock' -ErrorAction Stop) -or
       (Test-Path 'C:\\hil-runs\\hil-staging.lock' -ErrorAction Stop)) {{
@@ -289,13 +319,13 @@ wait "$PID_LOCAL" "$PID_REMOTE" 2>/dev/null || true
 
 # 3. Render output / compute delta & update quota + per-conversation hook caches
 PYTHONPATH="$SCRIPT_DIR" python3 - "$TMP_DIR/local.env" "$TMP_DIR/remote.env" "$MODE" "$WIN_HOST" "$DEV_SERIAL" \
-    "$HOOK_PAYLOAD" "$STATE_DIR" "$QUOTA_TTL_SEC" "${GATE_FLAGS[@]+"${GATE_FLAGS[@]}"}" <<'PY'
+    "$HOOK_PAYLOAD" "$STATE_DIR" "$QUOTA_TTL_SEC" "$RECOVER_HIL_RUN" "${GATE_FLAGS[@]+"${GATE_FLAGS[@]}"}" <<'PY'
 import datetime, json, os, re, sys, time
 
 from elish_status_gate import EXPECTED_TREES, GIB, LIMITS, print_result
 
 (local_f, remote_f, mode, win_host, serial,
- hook_raw, state_dir, quota_ttl, *gate_flags) = sys.argv[1:]
+ hook_raw, state_dir, quota_ttl, recover_hil_run, *gate_flags) = sys.argv[1:]
 
 def parse_kv(path):
     d = {}
@@ -411,6 +441,8 @@ else:
 
 cdc = mac_cdc if mac_cdc != "none" else (f"win:{win_cdc}" if win_cdc not in ("none", "down") else "none")
 staging_s = "clean" if staging_n == 0 else (f"DIRTY({staging_n}img)" if staging_n > 0 else "unknown")
+if rem.get("HIL_OWNER_PRESENT") == "1" and staging_s == "clean":
+    staging_s = "DIRTY(owner)"
 ts = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%MZ")
 hm = datetime.datetime.now(datetime.timezone.utc).strftime("%H:%MZ")
 
@@ -593,12 +625,13 @@ elif mode in ("json", "gate"):
         },
         "quota_gib": {"mac": round(mac_gib, 2), "wsl_build": round(wsl_build_gib, 2), "vhdx": round(vhdx_gib, 2)},
         "quota_bytes": {"mac": mac_kb * 1024, "wsl_build": wsl_build_bytes, "vhdx": vhdx_bytes},
-        "hil": {"staging": staging_s, "lock": hil_lock},
+        "hil": {"staging": staging_s, "lock": hil_lock, "owner_run": rem.get("HIL_OWNER_RUN")},
     }
     if mode == "gate":
         sys.exit(print_result(
             status, require_clean_hil="--require-clean-hil" in gate_flags,
             allow_offline="--allow-offline" in gate_flags,
+            recover_hil_run=recover_hil_run,
         ))
     print(json.dumps(status, ensure_ascii=True, separators=(",", ":")))
 else:

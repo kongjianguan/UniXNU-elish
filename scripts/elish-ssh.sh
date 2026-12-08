@@ -19,18 +19,16 @@ usage() {
     exit 2
 }
 
+encode_win_ps() {
+    printf '%s\n' "$1" | python3 -c 'import base64, sys; print(base64.b64encode(sys.stdin.read().encode("utf-16le")).decode("ascii"))'
+}
+
 run_win_ps() {
-    local ps_code="$1"
-    shift
-    local -a options=("${SSH_OPTS[@]}")
     local enc stderr_path code
-    if [ "$#" -gt 0 ]; then
-        options=("$@")
-    fi
-    enc=$(printf '%s\n' "$ps_code" | python3 -c 'import base64, sys; print(base64.b64encode(sys.stdin.read().encode("utf-16le")).decode("ascii"))')
+    enc=$(encode_win_ps "$1")
     mkdir -p "$SCRIPT_DIR/../.local"
     stderr_path=$(mktemp "$SCRIPT_DIR/../.local/win-ps.XXXXXXXX")
-    if ssh -nT "${options[@]}" -- "$WIN_HOST" \
+    if ssh -nT "${SSH_OPTS[@]}" -- "$WIN_HOST" \
         "powershell -NoProfile -NonInteractive -EncodedCommand $enc" 2>"$stderr_path" | tr -d '\r'; then
         rm -f -- "$stderr_path"
     else
@@ -42,7 +40,8 @@ run_win_ps() {
 }
 
 run_win_hil() (
-    local run="" image="" max_seconds="" dry_run=0 sha ps_code owner
+    local run="" image="" max_seconds="" dry_run=0 sha ps_code
+    local control_dir control_pid="" upload_pid="" control_ready=0 run_sent=0 line=""
     local -a hil_opts=(-o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=15 -o ServerAliveCountMax=3)
     while [ "$#" -gt 0 ]; do
         case "$1" in
@@ -58,7 +57,7 @@ run_win_hil() (
     [[ "$max_seconds" =~ ^[1-9][0-9]{1,2}$ ]] && (( max_seconds >= 60 && max_seconds <= 900 )) || usage
     [[ "$run" =~ ^[A-Za-z0-9._-]{1,64}$ ]] || usage
     case "$(printf '%s' "$run" | tr '[:lower:]' '[:upper:]')" in
-        *. | HIL.LOCK | HIL-STAGING.LOCK) usage ;;
+        *. | HIL.LOCK | HIL-STAGING.LOCK | HIL.OWNER.JSON) usage ;;
     esac
     case "$(printf '%s' "${run%%.*}" | tr '[:lower:]' '[:upper:]')" in
         CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9]) usage ;;
@@ -79,32 +78,77 @@ run_win_hil() (
     local -a upload=(scp -s -B "${hil_opts[@]}" -- "$image" "$WIN_HOST:/C:/hil-staging/$run/candidate.img")
     if [ "$dry_run" -eq 1 ]; then
         printf 'DRY RUN SHA-256 %s\n' "$sha"
-        printf '%s\n' "$SCRIPT_DIR/elish-status.sh --gate --require-clean-hil"
-        printf 'elish_win_hil.ps1 -Phase Prepare -Run %s\n' "$run"
+        printf '%s --gate --require-clean-hil --recover-hil-run %s\n' "$SCRIPT_DIR/elish-status.sh" "$run"
+        printf 'elish_win_hil.ps1 -Run %s -ExpectedSha256 %s -MaxSeconds %s\n' "$run" "$sha" "$max_seconds"
         printf '%q ' "${upload[@]}"
         printf '\n'
-        printf 'elish_win_hil.ps1 -Phase Run -Run %s -ExpectedSha256 %s -MaxSeconds %s\n' "$run" "$sha" "$max_seconds"
+        printf '%s\n' 'Send RUN after SCP succeeds, or ABORT if transfer fails'
         printf "& 'D:\\\\devv\\\\UniXNU-elish\\\\hil-watchdog\\\\run_win_hil.ps1' -Serial 551038f4 -ImagePath C:\\\\hil-staging\\\\%s\\\\candidate.img -OutDir C:\\\\hil-runs\\\\%s -MaxSeconds %s -LockPath C:\\\\hil-runs\\\\hil.lock\n" "$run" "$run" "$max_seconds"
-        printf 'elish_win_hil.ps1 -Phase Cleanup -Run %s on failure\n' "$run"
         return 0
     fi
-    "$SCRIPT_DIR/elish-status.sh" --gate --require-clean-hil
-    owner=$(python3 -c 'import uuid; print(uuid.uuid4().hex)')
-    ps_code=$(cat "$SCRIPT_DIR/elish_win_hil.ps1")
-    hil_phase() {
-        local remote
-        remote=$(printf "& {\n%s\n} -Phase %s -Run '%s' -Owner '%s' -ExpectedSha256 '%s' -MaxSeconds %s" \
-            "$ps_code" "$1" "$run" "$owner" "$sha" "$max_seconds")
-        run_win_ps "$remote" "${hil_opts[@]}"
+    "$SCRIPT_DIR/elish-status.sh" --gate --require-clean-hil --recover-hil-run "$run"
+    ps_code=$(printf "& {\n%s\n} -Run '%s' -ExpectedSha256 '%s' -MaxSeconds %s" \
+        "$(cat "$SCRIPT_DIR/elish_win_hil.ps1")" "$run" "$sha" "$max_seconds")
+    local bootstrap payload
+    bootstrap='$ErrorActionPreference = "Stop"; $code = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::ReadLine())); & ([scriptblock]::Create($code))'
+    payload=$(printf '%s' "$ps_code" | base64 | tr -d '\n')
+    mkdir -p "$SCRIPT_DIR/../.local"
+    control_dir=$(mktemp -d "$SCRIPT_DIR/../.local/win-hil-control.XXXXXXXX")
+    close_hil_control() {
+        local result=$?
+        if [ -n "$upload_pid" ]; then
+            kill "$upload_pid" 2>/dev/null || true
+            wait "$upload_pid" || true
+        fi
+        if [ -n "$control_pid" ]; then
+            if [ "$control_ready" -eq 1 ] && [ "$run_sent" -eq 0 ]; then
+                (printf 'ABORT\n' >&3) 2>/dev/null || true
+                exec 3>&-
+                cat <&4
+            else
+                kill "$control_pid" 2>/dev/null || true
+            fi
+            wait "$control_pid" || true
+        fi
+        if [ "$result" -ne 0 ] && [ -f "$control_dir/stderr" ]; then
+            cat "$control_dir/stderr" >&2
+        fi
+        rm -f -- "$control_dir/input" "$control_dir/output" "$control_dir/stderr"
+        rmdir -- "$control_dir"
     }
-    trap 'if ! hil_phase Cleanup; then printf "FAIL: could not confirm staging cleanup for %s\n" "$run" >&2; fi' EXIT
+    trap close_hil_control EXIT
     trap 'exit 129' HUP
     trap 'exit 130' INT
     trap 'exit 143' TERM
-    hil_phase Prepare
-    "${upload[@]}" </dev/null
-    hil_phase Run
-    trap - EXIT
+    mkfifo "$control_dir/input" "$control_dir/output"
+    ssh -T "${hil_opts[@]}" -- "$WIN_HOST" "$bootstrap" \
+        <"$control_dir/input" >"$control_dir/output" 2>"$control_dir/stderr" &
+    control_pid=$!
+    exec 3>"$control_dir/input" 4<"$control_dir/output"
+    printf '%s\n' "$payload" >&3
+    while IFS= read -r -t 30 line <&4; do
+        line=${line%$'\r'}
+        [ "$line" != "HIL_READY $run" ] || break
+        printf '%s\n' "$line"
+    done
+    if [ "$line" != "HIL_READY $run" ]; then
+        printf 'FAIL: Windows HIL control session did not prepare %s\n' "$run" >&2
+        return 1
+    fi
+    control_ready=1
+    "${upload[@]}" </dev/null 3>&- 4<&- &
+    upload_pid=$!
+    local result=0
+    wait "$upload_pid" || result=$?
+    upload_pid=""
+    [ "$result" -eq 0 ] || return "$result"
+    run_sent=1
+    printf 'RUN\n' >&3
+    exec 3>&-
+    tr -d '\r' <&4
+    wait "$control_pid" || result=$?
+    control_pid=""
+    return "$result"
 )
 
 transfer_command() {
@@ -144,7 +188,8 @@ case "$cmd" in
         fi
         ps_mode=$(printf '%s' "$ps_code" | python3 "$SCRIPT_DIR/elish_win_ps_guard.py")
         if [ "$ps_mode" = "hil-runner" ]; then
-            "$SCRIPT_DIR/elish-status.sh" --gate --require-clean-hil
+            printf '%s\n' 'FAIL: HIL runs require win-hil and its staging reservation' >&2
+            exit 1
         fi
         run_win_ps "$ps_code" </dev/null
         ;;

@@ -13,7 +13,7 @@ import tempfile
 import time
 import unittest
 
-from elish_status_gate import EXPECTED_TREES, LIMITS
+from elish_status_gate import EXPECTED_TREES, LIMITS, evaluate
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -174,6 +174,7 @@ class Gates(unittest.TestCase):
         ):
             self.command(PYTHON, guard, stdin=command, text="read-only")
         self.command(PYTHON, guard, stdin=runner, text="hil-runner")
+        self.command(SCRIPTS / "elish-ssh.sh", "win-ps", runner, code=1, text="HIL runs require win-hil")
         for command in (
             runner.replace(r"C:\hil-runs\sample", r"D:\dump"),
             runner.replace("-MaxSeconds 600", "-MaxSeconds 999"),
@@ -194,7 +195,7 @@ class Gates(unittest.TestCase):
         digest = hashlib.sha256(image.read_bytes()).hexdigest()
         self.assertIn(f"DRY RUN SHA-256 {digest}", output)
         self.assertIn("--gate --require-clean-hil", output)
-        self.assertIn("elish_win_hil.ps1 -Phase Prepare -Run test.run", output)
+        self.assertIn("--recover-hil-run test.run", output)
         transfer = next(line for line in output.splitlines() if line.startswith("scp "))
         self.assertEqual(
             shlex.split(transfer),
@@ -202,11 +203,11 @@ class Gates(unittest.TestCase):
              "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", "--",
              str(image), f"{os.environ.get('ELISH_WIN_HOST', 'Laptop-Misaka')}:/C:/hil-staging/test.run/candidate.img"],
         )
-        self.assertIn(f"elish_win_hil.ps1 -Phase Run -Run test.run -ExpectedSha256 {digest} -MaxSeconds 300", output)
+        self.assertIn(f"elish_win_hil.ps1 -Run test.run -ExpectedSha256 {digest} -MaxSeconds 300", output)
         self.assertIn(r"D:\devv\UniXNU-elish\hil-watchdog\run_win_hil.ps1", output)
         self.assertIn(r"-OutDir C:\hil-runs\test.run", output)
         self.assertIn(r"-LockPath C:\hil-runs\hil.lock", output)
-        self.assertIn("elish_win_hil.ps1 -Phase Cleanup -Run test.run on failure", output)
+        self.assertIn("Send RUN after SCP succeeds, or ABORT if transfer fails", output)
         self.command(*argv, "--max-seconds", "600", cwd=self.path, text="-MaxSeconds 600")
 
     def test_win_hil_rejects_invalid_input(self):
@@ -217,7 +218,7 @@ class Gates(unittest.TestCase):
             with self.subTest(seconds=seconds):
                 self.command(*argv, "test-run", "--max-seconds", seconds, code=2)
         for name in (".", "..", "run.", "../escape", "name;write", "COM1", "nul.log",
-                     "HIL.LOCK", "hil-staging.lock", "run/other", ""):
+                     "HIL.LOCK", "hil-staging.lock", "hil.owner.json", "run/other", ""):
             with self.subTest(name=name):
                 self.command(*argv, name, code=2)
         self.command(SCRIPTS / "elish-ssh.sh", "win-hil", "--dry-run", "--run", "id", code=2)
@@ -232,23 +233,63 @@ class Gates(unittest.TestCase):
         shell = (SCRIPTS / "elish-ssh.sh").read_text()
         powershell = (SCRIPTS / "elish_win_hil.ps1").read_text()
         self.assertNotIn("OpenStandardInput", powershell)
-        self.assertNotIn('<"$image"', shell[shell.index("    hil_phase Prepare"):])
-        self.assertIn("set -euo pipefail", shell)
-        self.assertRegex(shell, r"""trap '[^\n]*hil_phase Cleanup[^\n]*' EXIT""")
-        self.assertIn('hil_phase Prepare\n    "${upload[@]}" </dev/null\n    hil_phase Run\n    trap - EXIT', shell)
-        self.assertIn("if ($Phase -eq 'Cleanup') {\n        if ($bootAttempted)", powershell)
-        self.assertIn(
-            "if ((Get-FileHash -LiteralPath $stageImg -Algorithm SHA256).Hash -ine $ExpectedSha256) {\n"
-            "        throw 'HIL image SHA-256 mismatch after transfer'\n    }",
-            powershell,
-        )
-        self.assertLess(powershell.index("Get-FileHash"), powershell.index("& $runner.Path"))
-        self.assertIn(
-            "} finally {\n    try {\n        if ($ownsReservation -and (-not $bootAttempted -or $fastbootBack)) {\n"
-            "            Remove-StagedRun",
-            powershell,
-        )
+        control = shell[shell.index("run_win_hil()"):shell.index("transfer_command()")]
+        self.assertEqual(control.count('ssh -T "${hil_opts[@]}"'), 1)
+        self.assertNotIn("powershell -NoProfile", control)
+        self.assertIn("trap close_hil_control EXIT", control)
+        self.assertIn("printf 'ABORT\\n' >&3", control)
+        self.assertLess(control.index('control_ready=1'), control.index('"${upload[@]}" </dev/null'))
+        self.assertLess(control.index('wait "$upload_pid" || result=$?'), control.index("printf 'RUN\\n' >&3"))
+        self.assertIn("[IO.FileOptions]::DeleteOnClose", powershell)
+        self.assertNotIn("Remove-Item -LiteralPath $stagingLock", powershell)
+        self.assertLess(powershell.index("$reservation = [IO.FileStream]::new"), powershell.index('HIL_READY $Run'))
+        self.assertLess(powershell.index('Assert-FastbootReturn $runnerExit'), powershell.index("$reservation.Dispose()"))
+        self.assertIn("$control = [Console]::ReadLine()", powershell)
+        self.assertIn("FileShare.Read, 0), FileAccess.Read", powershell)
+        self.assertIn("$sha256.ComputeHash($imageStream)", powershell)
+        self.assertLess(powershell.index("$sha256.ComputeHash($imageStream)"), powershell.index("& $runner.Path"))
+        self.assertLess(powershell.index("& $runner.Path"), powershell.index("$imageStream.Dispose()"))
+        self.assertIn("OpenReparsePoint | BackupSemantics", powershell)
+        self.assertIn("FileAttributes.ReparsePoint | FileAttributes.Directory", powershell)
+        for directory in ("$stagingRoot", "$runsRoot", "$staging", "$runDir"):
+            self.assertIn(f"OpenDirectory([IO.Directory]::CreateDirectory({directory}).FullName)", powershell)
         self.assertIn("Remove-Item -LiteralPath $stageImg -Force", powershell)
+
+    def test_win_hil_metadata_provenance(self):
+        powershell = (SCRIPTS / "elish_win_hil.ps1").read_text()
+        metadata_check = powershell[powershell.index("function Assert-FastbootReturn"):powershell.index("function Remove-StagedCandidate")]
+        self.assertIn("if ($RunnerExit -ne 0)", metadata_check)
+        self.assertLess(metadata_check.index("if ($RunnerExit -ne 0)"), metadata_check.index("OpenRead($metadata)"))
+        self.assertIn("GetLastWriteTimeUtc($metadata) -lt $RunStartUtc", metadata_check)
+        self.assertIn("serial = $serial; image = $stageImg; fastboot_back = 'True'", metadata_check)
+        self.assertIn("$matches.Count -ne 1", metadata_check)
+        runner = powershell[powershell.index("Write-HilOwner runner"):]
+        self.assertLess(runner.index("$keepCandidate = $true"), runner.index("& $runner.Path"))
+        self.assertLess(runner.index("$runStartUtc = [DateTime]::UtcNow"), runner.index("& $runner.Path"))
+        self.assertLess(runner.index("Assert-FastbootReturn $runnerExit"), runner.index("$keepCandidate = $false"))
+        self.assertIn("if (-not $keepCandidate -and $null -ne $stageHandle)", runner)
+        self.assertIn("(Test-Path -LiteralPath $metadata) -or (Get-ChildItem -LiteralPath $runDir -Force)", powershell)
+
+    def test_win_hil_recovery_gate_and_owner(self):
+        powershell = (SCRIPTS / "elish_win_hil.ps1").read_text()
+        status_script = (SCRIPTS / "elish-status.sh").read_text()
+        self.assertIn("hil-staging.lock' -ErrorAction Stop", status_script)
+        self.assertIn("hil.lock' -ErrorAction Stop", status_script)
+        self.assertIn("HIL_OWNER_PRESENT", status_script)
+        self.assertIn("$prior.run -ine $Run", powershell)
+        self.assertIn("$keepCandidate = $recovering", powershell)
+        self.assertIn("if ($prior.stage -eq 'runner')", powershell)
+        self.assertIn("Write-HilOwner transfer\n                    $keepCandidate = $false", powershell)
+        self.assertEqual(powershell.count("Remove-Item -LiteralPath $ownerPath"), 1)
+        self.assertIn("if (-not (Test-Path -LiteralPath $stageImg)) {\n                        Remove-Item -LiteralPath $ownerPath", powershell)
+        self.status["hil"] = {"staging": "DIRTY(1img)", "lock": "free", "owner_run": "test-run"}
+        self.assertEqual(evaluate(self.status, require_clean_hil=True)[0], 1)
+        self.assertEqual(evaluate(self.status, require_clean_hil=True, recover_hil_run="other")[0], 1)
+        self.assertEqual(evaluate(self.status, require_clean_hil=True, recover_hil_run="TEST-RUN")[0], 0)
+        self.status["hil"]["lock"] = "BUSY"
+        self.assertEqual(evaluate(self.status, require_clean_hil=True, recover_hil_run="test-run")[0], 1)
+        self.status["hil"]["lock"] = "unknown"
+        self.assertEqual(evaluate(self.status, require_clean_hil=True, recover_hil_run="test-run")[0], 2)
 
     def _init_mini_repo(self, name="mini-repo", *, changed_rel="scripts/elish-run-metrics.py",
                         initial_content="VAL = 10\n", updated_content="VAL = 20\n"):
