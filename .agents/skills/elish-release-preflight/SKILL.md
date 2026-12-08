@@ -74,7 +74,7 @@ python3 scripts/elish-pregate.py --tier tier_2 --phase pre_review \
 3. **确定性回执路径**：`elish-pregate.py` 回执路径、Stage 1 `report.json` 路径、`invariants-receipt.json` 路径及 Stage 3 回执路径。
 4. **目标制品锚点**：`candidate`、`baseline`、`recipe` 的路径与 SHA-256（来自 Stage 1 与前置门禁回执）。
 
-`tier_1` 仅对增量语义 diff 与关键边界做轻量复核并交付增量裁决回执；`tier_2` 由 `bot:elish-reviewer` 核对真实汇编分支、边界检查、错误返回、清理顺序、launchd/Jetsam 策略与签名后，交付包含 `VERDICT: PASS (0 BLOCKs)` 及三角色 SHA-256 绑定的 `stage2-verdict.md`（或结构化 JSON）。发现阻断直接交回编码代理，修订后重新执行前置门禁。
+`tier_1` 仅对增量语义 diff 与关键边界做轻量复核并交付增量裁决回执；`tier_2` 由 `bot:elish-reviewer` 核对真实汇编分支、边界检查、错误返回、清理顺序、launchd/Jetsam 策略与签名后，交付包含 `VERDICT: PASS (0 BLOCKs)` 及三角色 SHA-256 绑定的 `stage2-verdict.md`（或结构化 JSON）。发现阻断直接交回编码代理，修订后重新执行前置门禁。`--review-message-id` 在离线门禁仅作 `msg_...` 格式校验及与裁决文本对齐，事后通过 `pre_boot` 回执记录的 `verdict_sha256` 与 Orca 邮件记录交叉核验。
 
 ## Stage 3 与暂存前放行
 

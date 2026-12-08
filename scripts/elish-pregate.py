@@ -384,12 +384,30 @@ def _verify_delta_verdict_text(verdict_path, *, expected_head=None, expected_bas
     text = raw_bytes.decode("utf-8")
     if verdict_path.suffix == ".json":
         payload = json.loads(text)
-        if payload.get("verdict") != "PASS" or type(payload.get("blocks")) is not int or payload.get("blocks") != 0:
+        if not isinstance(payload, dict) or payload.get("verdict") != "PASS" or type(payload.get("blocks")) is not int or payload.get("blocks") != 0:
             raise PregateFailure("delta_verdict", 1, "delta verdict JSON must report PASS (0 blocks)")
-    else:
-        verdicts = re.findall(r"^VERDICT:\s*(PASS|BLOCK|FAIL)\s*\((\d+)\s*BLOCKs?\)\s*$", text, re.M)
-        if verdicts != [("PASS", "0")]:
-            raise PregateFailure("delta_verdict", 1, "delta verdict Markdown must end with VERDICT: PASS (0 BLOCKs)")
+        if expected_head:
+            if payload.get("git_head") != expected_head:
+                raise PregateFailure(
+                    "delta_verdict",
+                    1,
+                    f"delta verdict JSON must bind current git_head {expected_head}",
+                )
+            allowed_ranges = [
+                rng for base in expected_bases if base
+                for rng in (f"{base}..HEAD", f"{base}..{expected_head}")
+            ]
+            if allowed_ranges and payload.get("diff_range") not in allowed_ranges:
+                raise PregateFailure(
+                    "delta_verdict",
+                    1,
+                    f"delta verdict JSON must bind diff_range ({allowed_ranges[0]})",
+                )
+        return hashlib.sha256(raw_bytes).hexdigest()
+
+    verdicts = re.findall(r"^VERDICT:\s*(PASS|BLOCK|FAIL)\s*\((\d+)\s*BLOCKs?\)\s*$", text, re.M)
+    if verdicts != [("PASS", "0")]:
+        raise PregateFailure("delta_verdict", 1, "delta verdict Markdown must end with VERDICT: PASS (0 BLOCKs)")
 
     if expected_head:
         if expected_head not in text:

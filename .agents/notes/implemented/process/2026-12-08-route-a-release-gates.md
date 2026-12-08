@@ -20,4 +20,4 @@ Status: implemented
 
 ## 影响
 
-修改队列时编辑 JSON，并通过 [计划验证](../../../../scripts/validate-dag.py) 更新和核对 Markdown。离线测试通过真实命令验证输入、退出码和生成产物。Windows 上传及设备行为由获准的真机运行验证。
+修改队列时编辑 JSON，并通过 [计划验证](../../../../scripts/validate-dag.py) 更新和核对 Markdown。离线测试通过真实命令验证输入、退出码和生成产物。Windows 上传及设备行为由通过前置门禁与对应审查的临时 `fastboot boot` 真机运行验证（`-debug-hil.img` 临时启动无需所有者批准；仅 `fastboot flash` 刷写或 `-nodog.img` 构建须取得所有者明确批准）。

@@ -1353,6 +1353,69 @@ class Gates(unittest.TestCase):
         self.assertEqual(post_data["verdict_sha256"], hashlib.sha256(valid_verdict.read_bytes()).hexdigest())
         self.assertEqual(post_data["diff_range"], f"{gate_base}..HEAD")
 
+        # JSON delta verdict enforces strict field equality (not substring match in arbitrary notes)
+        spoof_json_verdict = self.write_json(
+            "delta-spoof.json",
+            {
+                "verdict": "PASS",
+                "blocks": 0,
+                "git_head": "0" * 40,
+                "diff_range": f"{gate_base}..HEAD",
+                "review_message_id": "msg_gs_01",
+                "notes": f"mentions {gate_head} in prose",
+            },
+        )
+        self.command(
+            PYTHON, SCRIPTS / "elish-pregate.py",
+            "--tier", "tier_1", "--phase", "pre_boot",
+            "--repo-root", gate_repo, "--diff-base", gate_base,
+            "--delta-verdict", spoof_json_verdict, "--review-message-id", "msg_gs_01",
+            "--status-json", status_file, "--out", self.path / "t1-gs-json-spoof.json",
+            code=1, text="must bind current git_head",
+        )
+        bad_range_json_verdict = self.write_json(
+            "delta-bad-range.json",
+            {
+                "verdict": "PASS",
+                "blocks": 0,
+                "git_head": gate_head,
+                "diff_range": f"{'0' * 40}..HEAD",
+                "review_message_id": "msg_gs_01",
+                "notes": f"mentions {gate_base}..HEAD",
+            },
+        )
+        self.command(
+            PYTHON, SCRIPTS / "elish-pregate.py",
+            "--tier", "tier_1", "--phase", "pre_boot",
+            "--repo-root", gate_repo, "--diff-base", gate_base,
+            "--delta-verdict", bad_range_json_verdict, "--review-message-id", "msg_gs_01",
+            "--status-json", status_file, "--out", self.path / "t1-gs-json-badrange.json",
+            code=1, text="must bind diff_range",
+        )
+        valid_json_verdict = self.write_json(
+            "delta-valid.json",
+            {
+                "verdict": "PASS",
+                "blocks": 0,
+                "git_head": gate_head,
+                "diff_range": f"{gate_base}..HEAD",
+                "review_message_id": "msg_gs_01",
+            },
+        )
+        out_json_post = self.path / "t1-gs-json-post.json"
+        self.command(
+            PYTHON, SCRIPTS / "elish-pregate.py",
+            "--tier", "tier_1", "--phase", "pre_boot",
+            "--repo-root", gate_repo, "--diff-base", gate_base,
+            "--delta-verdict", valid_json_verdict, "--review-message-id", "msg_gs_01",
+            "--status-json", status_file, "--out", out_json_post,
+            text="PREGATE_STATUS=PASS",
+        )
+        self.assertEqual(
+            json.loads(out_json_post.read_text())["verdict_sha256"],
+            hashlib.sha256(valid_json_verdict.read_bytes()).hexdigest(),
+        )
+
         # gate_scripts pre_review rejects narrowing --diff-base past merge-base main HEAD
         branch_repo = self.path / "t1-gs-branch"
         branch_repo.mkdir()
