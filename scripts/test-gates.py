@@ -116,6 +116,9 @@ class Gates(unittest.TestCase):
             ({"foreign_images": True}, 2, "HIL foreign_images unavailable"),
             ({"foreign_images": -1}, 2, "HIL foreign_images unavailable"),
             ({"staging": "clean", "staging_lock": "BUSY"}, 1, "contradicts held locks"),
+            ({"owner_run": "test-run"}, 1, "contradicts run ownership"),
+            ({"owner_attempt": "attempt"}, 1, "contradicts run ownership"),
+            ({"owner_present": True}, 1, "contradicts run ownership"),
             ({"lock": "free", "device_lock": "BUSY"}, 1, "contradicts held sub-locks"),
             ({"lock": "BUSY"}, 1, "contradicts free sub-locks"),
             ({"staging": "DIRTY(owner)", "foreign_images": 1}, 1, "inconsistent with staging"),
@@ -138,17 +141,34 @@ class Gates(unittest.TestCase):
                 }
 
     def test_status_hil_consistency_on_recovery_evaluator(self):
-        self.status["hil"] = {
+        owner = {
             "staging": "DIRTY(owner)", "lock": "free", "staging_lock": "free",
             "device_lock": "free", "owner_run": "test-run", "foreign_images": 0,
         }
-        self.assertEqual(evaluate(
-            self.status, require_clean_hil=True, recover_hil_run="test-run"
-        )[0], 0)
-        self.status["hil"]["foreign_images"] = True
-        self.assertEqual(evaluate(
-            self.status, require_clean_hil=True, recover_hil_run="test-run"
-        )[0], 2)
+        cases = (
+            ({}, 0, "PASS"),
+            ({"staging": "DIRTY(1img)"}, 0, "PASS"),
+            ({"staging": "clean"}, 1, "contradicts run ownership"),
+            ({"staging": "clean", "owner_run": None, "owner_attempt": "attempt"}, 1, "contradicts run ownership"),
+            ({"staging": "clean", "owner_run": None, "owner_phase": "transfer"}, 1, "contradicts run ownership"),
+            ({"staging": "clean", "owner_run": None, "owner_state": "transfer"}, 1, "contradicts run ownership"),
+            ({"staging": "clean", "owner_run": None, "owner_present": True}, 1, "contradicts run ownership"),
+            ({"staging": "DIRTY(2img)"}, 1, "inconsistent with staging"),
+            ({"staging": "DIRTY(1img)", "foreign_images": 2}, 1, "inconsistent with staging"),
+            ({"foreign_images": True}, 2, "HIL foreign_images unavailable"),
+            ({"foreign_images": False}, 2, "HIL foreign_images unavailable"),
+            ({"foreign_images": -1}, 2, "HIL foreign_images unavailable"),
+            ({"lock": "unknown"}, 2, "HIL lock unavailable"),
+            ({"staging_lock": "unknown"}, 2, "HIL staging_lock unavailable"),
+            ({"device_lock": "unknown"}, 2, "HIL device_lock unavailable"),
+            ({"device_lock": False}, 2, "HIL device_lock unavailable"),
+        )
+        for changes, expected_code, expected_message in cases:
+            with self.subTest(changes=changes):
+                self.status["hil"] = owner | changes
+                code, messages = evaluate(self.status, require_clean_hil=True, recover_hil_run="test-run")
+                self.assertEqual(code, expected_code)
+                self.assertTrue(any(expected_message in message for message in messages), messages)
 
     def test_status_offline_cannot_authorize_hil(self):
         self.status["ssh"] = {"win": False, "wsl": False}
@@ -287,7 +307,7 @@ class Gates(unittest.TestCase):
         self.assertNotIn("OpenStandardInput", powershell)
         control = shell[shell.index("run_win_hil()"):shell.index("transfer_command()")]
         self.assertEqual(control.count('ssh -T "${hil_opts[@]}"'), 1)
-        self.assertNotIn("powershell -NoProfile", control)
+        self.assertIn('pwsh -NoProfile -NonInteractive -EncodedCommand $bootstrap', control)
         self.assertIn("trap close_hil_control EXIT", control)
         self.assertIn("printf 'ABORT\\n' >&3", control)
         self.assertLess(control.index('control_ready=1'), control.index('"${upload[@]}" </dev/null'))
@@ -295,7 +315,7 @@ class Gates(unittest.TestCase):
         self.assertIn("[IO.FileOptions]::DeleteOnClose", powershell)
         self.assertNotIn("Remove-Item -LiteralPath $stagingLock", powershell)
         self.assertLess(powershell.index("$reservation = [IO.FileStream]::new"), powershell.index('HIL_READY $Run'))
-        self.assertLess(powershell.index('Assert-FastbootReturn $runnerExit'), powershell.index("$reservation.Dispose()"))
+        self.assertLess(powershell.index('Assert-FastbootReturn $runnerResult.ExitCode'), powershell.index("$reservation.Dispose()"))
         self.assertIn("$control = [Console]::ReadLine()", powershell)
         self.assertIn("mode, OpenReparsePoint | BackupSemantics", powershell)
         self.assertIn("CreateFile(path, access, share", powershell)
@@ -305,8 +325,8 @@ class Gates(unittest.TestCase):
         self.assertIn("SetFileInformationByHandle(handle, FileDispositionInfo", powershell)
         self.assertIn("info.Identity != identity", powershell)
         self.assertIn("Get-HilSha256 $readHold", powershell)
-        self.assertLess(powershell.index("Get-HilSha256 $readHold"), powershell.index("$runnerProcess.Start()"))
-        self.assertLess(powershell.index("Assert-FastbootReturn $runnerExit"), powershell.index("$readHold.Dispose()"))
+        self.assertLess(powershell.index("Get-HilSha256 $readHold"), powershell.index("Invoke-HilWatchdog $watchdog"))
+        self.assertLess(powershell.index("Assert-FastbootReturn $runnerResult.ExitCode"), powershell.index("$readHold.Dispose()"))
         self.assertIn("OpenReparsePoint | BackupSemantics", powershell)
         self.assertIn("FileAttributes.ReparsePoint | FileAttributes.Directory", powershell)
         for directory in ("$stagingRoot", "$runsRoot", "$stageRun", "$outputRun"):
@@ -316,7 +336,15 @@ class Gates(unittest.TestCase):
         self.assertIn("uuid.uuid4().hex", control)
         self.assertIn("$writeHandle = [ElishHilPath]::CreateNewFile($stageImg)", powershell)
         self.assertIn("$readHold = [ElishHilPath]::OpenReadHold($stageImg)", powershell)
-        self.assertIn("Remove-HilAttempt $staging $stageHandle $directoryIdentity $imageIdentity $uploadIdentity $false", powershell)
+        creation = powershell[powershell.index("$stageHandle = [ElishHilPath]::CreateNewDirectory($staging)"):]
+        self.assertLess(creation.index("Write-HilOwner 'transfer'"), creation.index("HIL_READY"))
+        candidate = creation[creation.index("$writeHandle = [ElishHilPath]::CreateNewFile($stageImg)"):]
+        self.assertLess(candidate.index("Write-HilOwner 'transfer'"), candidate.index("$uploadStream.CopyTo"))
+        cleanup = candidate[candidate.index("Remove-HilAttempt $staging $stageHandle $directoryIdentity $imageIdentity $uploadIdentity"):]
+        self.assertLess(cleanup.index("Remove-HilAttempt"), cleanup.index("Remove-HilFile $ownerPath"))
+        attempt_cleanup = powershell[powershell.index("function Remove-HilAttempt"):powershell.index("function Test-ActiveDeviceProcess")]
+        self.assertLess(attempt_cleanup.index("AssertIdentity($Handle, $DirectoryIdentity)"), attempt_cleanup.index("-UnboundAttemptFile"))
+        self.assertEqual(attempt_cleanup.count("-UnboundAttemptFile"), 2)
 
     def test_win_hil_metadata_provenance(self):
         powershell = (SCRIPTS / "elish_win_hil.ps1").read_text()
@@ -333,15 +361,38 @@ class Gates(unittest.TestCase):
         self.assertIn("$devices = & $fastboot devices", powershell)
         self.assertIn("Get-FileHash -LiteralPath $watchdog -Algorithm SHA256", powershell)
         self.assertIn("Read-HilSummary($Lines, [switch]$FromRunner)", powershell)
-        self.assertIn("$runnerStdout.Enqueue($eventArgs.Data)", powershell)
-        self.assertIn("$runnerStderr.Enqueue($eventArgs.Data)", powershell)
+        launcher = powershell[powershell.index("function Invoke-HilWatchdog"):powershell.index("function Assert-HilDeviceLockReleased")]
+        self.assertIn("Join-Path $PSHOME 'pwsh.exe'", launcher)
+        self.assertIn(".StandardOutput.ReadToEndAsync()", launcher)
+        self.assertIn(".StandardError.ReadToEndAsync()", launcher)
+        self.assertIn("WaitAsync($deadline.Token)", launcher)
+        self.assertIn("ExitCode = $runnerProcess.ExitCode", launcher)
+        self.assertNotIn("BeginOutputReadLine", launcher)
+        self.assertNotIn("BeginErrorReadLine", launcher)
+        owner_writer = powershell[powershell.index("function Write-HilOwner"):powershell.index("function Get-HilOwnerIdentity")]
+        self.assertIn("[IO.File]::Replace($temporary, $ownerPath, [NullString]::Value)", owner_writer)
         self.assertIn("$metadata = Join-Path $outDir 'run-meta.txt'", powershell)
         runner = powershell[powershell.index("Write-HilOwner 'runner'"):]
-        self.assertLess(runner.index("$keepCandidate = $true"), runner.index("$runnerProcess.Start()"))
-        self.assertLess(runner.index("$runStartUtc = [DateTime]::UtcNow"), runner.index("$runnerProcess.Start()"))
-        self.assertLess(runner.index("Assert-FastbootReturn $runnerExit"), runner.index("$keepCandidate = $false"))
-        self.assertIn("if (-not $keepCandidate)", runner)
+        self.assertLess(runner.index("$keepCandidate = $true"), runner.index("Invoke-HilWatchdog $watchdog"))
+        self.assertLess(runner.index("$runStartUtc = [DateTime]::UtcNow"), runner.index("Invoke-HilWatchdog $watchdog"))
+        self.assertLess(runner.index("Assert-FastbootReturn $runnerResult.ExitCode"), runner.index("$keepCandidate = $false"))
+        self.assertIn("if (-not $keepCandidate -and", runner)
         self.assertIn("Get-ChildItem -LiteralPath $outDir -Force", powershell)
+
+    def test_win_hil_summary_and_device_lock_contract(self):
+        powershell = (SCRIPTS / "elish_win_hil.ps1").read_text()
+        summary = powershell[powershell.index("function Read-HilSummary"):powershell.index("function Assert-FastbootReturn")]
+        self.assertIn(r"\[hil-lock\]", summary)
+        self.assertLess(summary.index("break"), summary.index("$summary.ContainsKey($Matches[1])"))
+        self.assertIn("$summary.Count -ne $fields.Count", summary)
+        returned = powershell[powershell.index("function Assert-FastbootReturn"):powershell.index("function Open-OwnedFileForDelete")]
+        self.assertLess(returned.index("if ($RunnerExit -ne 0)"), returned.index("Assert-HilDeviceLockReleased"))
+        lock = powershell[powershell.index("function Assert-HilDeviceLockReleased"):powershell.index("function Read-HilSummary")]
+        self.assertIn("[IO.File]::GetAttributes($bootLock)", lock)
+        self.assertIn("catch [IO.FileNotFoundException]", lock)
+        self.assertIn("device lock remains", lock)
+        runner = powershell[powershell.index("Write-HilOwner 'runner'"):]
+        self.assertLess(runner.index("Write-HilOwner 'preserved_unverified'"), runner.index("if (-not $keepCandidate -and"))
 
     def test_win_hil_recovery_gate_and_owner(self):
         powershell = (SCRIPTS / "elish_win_hil.ps1").read_text()

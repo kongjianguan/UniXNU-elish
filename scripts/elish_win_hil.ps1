@@ -7,6 +7,9 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+if ($PSVersionTable.PSEdition -ne 'Core' -or $PSVersionTable.PSVersion -lt [version]'7.4') {
+    throw 'Windows HIL requires PowerShell 7.4 or newer'
+}
 if ($Run -match '\.$|^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(\.|$)|^hil(-staging)?\.lock$|^hil\.owner\.json$') {
     throw "Invalid HIL run identifier: $Run"
 }
@@ -190,7 +193,7 @@ function Write-HilOwner($Phase) {
     try {
         [IO.File]::WriteAllText($temporary, $value)
         if (Test-Path -LiteralPath $ownerPath) {
-            [IO.File]::Move($temporary, $ownerPath, $true)
+            [IO.File]::Replace($temporary, $ownerPath, [NullString]::Value)
         } else {
             [IO.File]::Move($temporary, $ownerPath)
         }
@@ -220,6 +223,52 @@ function Assert-FastbootDevice {
     }
 }
 
+function Invoke-HilWatchdog($Watchdog, [string[]]$Arguments, [int]$TimeoutSeconds) {
+    $runnerProcess = [Diagnostics.Process]::new()
+    $deadline = [Threading.CancellationTokenSource]::new([TimeSpan]::FromSeconds($TimeoutSeconds))
+    try {
+        $startInfo = $runnerProcess.StartInfo
+        $startInfo.FileName = Join-Path $PSHOME 'pwsh.exe'
+        $startInfo.UseShellExecute = $false
+        $startInfo.CreateNoWindow = $true
+        $startInfo.RedirectStandardOutput = $true
+        $startInfo.RedirectStandardError = $true
+        foreach ($argument in @('-NoProfile', '-NonInteractive', '-File', $Watchdog) + $Arguments) {
+            $startInfo.ArgumentList.Add($argument)
+        }
+        if (-not $runnerProcess.Start()) { throw 'HIL watchdog process did not start' }
+
+        $stdout = $runnerProcess.StandardOutput.ReadToEndAsync()
+        $stderr = $runnerProcess.StandardError.ReadToEndAsync()
+        $exited = $runnerProcess.WaitForExitAsync($deadline.Token)
+        try {
+            $all = [Threading.Tasks.Task]::WhenAll([Threading.Tasks.Task[]]@($stdout, $stderr, $exited))
+            $all.WaitAsync($deadline.Token).GetAwaiter().GetResult()
+        } catch [OperationCanceledException] {
+            if (-not $runnerProcess.HasExited) {
+                $runnerProcess.Kill($true)
+                [void]$runnerProcess.WaitForExit(5000)
+            }
+            throw "HIL watchdog output or process exceeded the ${TimeoutSeconds}s deadline"
+        }
+        [Console]::Out.Write($stdout.Result)
+        [Console]::Error.Write($stderr.Result)
+        return @{ ExitCode = $runnerProcess.ExitCode; Lines = $stdout.Result -split '\r?\n' }
+    } finally {
+        $deadline.Dispose()
+        $runnerProcess.Dispose()
+    }
+}
+
+function Assert-HilDeviceLockReleased {
+    try {
+        [void][IO.File]::GetAttributes($bootLock)
+    } catch [IO.FileNotFoundException] {
+        return
+    }
+    throw "HIL watchdog exited 0 but device lock remains: $bootLock"
+}
+
 function Read-HilSummary($Lines, [switch]$FromRunner) {
     $fields = @('serial', 'image', 'port', 'total_bytes', 'elapsed_sec', 'fastboot_back')
     $summary = @{}
@@ -229,10 +278,8 @@ function Read-HilSummary($Lines, [switch]$FromRunner) {
         $Lines = @($Lines | Select-Object -Skip ($marker + 1))
     }
     foreach ($line in $Lines) {
-        if ($line -ceq '') {
-            if ($FromRunner) { break }
-            continue
-        }
+        if ($FromRunner -and ($line -ceq '' -or $line -cmatch '^(?:\[[^\]]+\] )?\[hil-lock\](?: |$)')) { break }
+        if ($line -ceq '') { continue }
         if ($line -cnotmatch '\A([a-z_]+)=(.*)\z' -or $Matches[1] -cnotin $fields -or
             $summary.ContainsKey($Matches[1])) {
             throw 'Invalid or duplicate HIL summary field'
@@ -252,6 +299,7 @@ function Assert-FastbootReturn($RunnerExit, $RunStartUtc, $RunEndUtc, $RunnerSum
     if ($RunnerExit -ne 0) {
         throw "HIL runner exited $RunnerExit"
     }
+    Assert-HilDeviceLockReleased
     $reported = Read-HilSummary $RunnerSummary -FromRunner
     $stream = [ElishHilPath]::OpenRead($metadata)
     try {
@@ -271,23 +319,28 @@ function Assert-FastbootReturn($RunnerExit, $RunStartUtc, $RunEndUtc, $RunnerSum
     Assert-FastbootDevice
 }
 
-function Open-OwnedFileForDelete($Path, $Identity) {
+function Open-OwnedFileForDelete($Path, $Identity, [switch]$UnboundAttemptFile) {
     $handle = [ElishHilPath]::FindForDelete($Path)
     if ($null -ne $handle) {
-        try { [ElishHilPath]::AssertIdentity($handle, $Identity) }
+        try {
+            if (-not $Identity -and $UnboundAttemptFile) {
+                $Identity = [ElishHilPath]::Inspect($handle).Identity
+            }
+            [ElishHilPath]::AssertIdentity($handle, $Identity)
+        }
         catch {
             $handle.Dispose()
             throw
         }
     }
-    return $handle
+    if ($null -ne $handle) { return @{ Handle = $handle; Identity = $Identity } }
 }
 
 function Remove-HilFile($Path, $Identity) {
-    $handle = Open-OwnedFileForDelete $Path $Identity
-    if ($null -ne $handle) {
-        try { [ElishHilPath]::Delete($handle, $Identity) }
-        finally { $handle.Dispose() }
+    $file = Open-OwnedFileForDelete $Path $Identity
+    if ($null -ne $file) {
+        try { [ElishHilPath]::Delete($file.Handle, $file.Identity) }
+        finally { $file.Handle.Dispose() }
     }
 }
 
@@ -301,19 +354,22 @@ function Remove-EmptyHilDirectory($Path, $Handle) {
     if ($empty) { [ElishHilPath]::DeleteDirectory($Path, $identity) }
 }
 
-function Remove-HilAttempt($Directory, $Handle, $DirectoryIdentity, $ImageIdentity, $UploadIdentity, $Recovering) {
+function Remove-HilAttempt($Directory, $Handle, $DirectoryIdentity, $ImageIdentity, $UploadIdentity, [switch]$Recovering) {
     $image = $upload = $null
     try {
         [ElishHilPath]::AssertIdentity($Handle, $DirectoryIdentity)
         $imagePath = Join-Path $Directory 'candidate.img'
-        $image = Open-OwnedFileForDelete $imagePath $ImageIdentity
-        $upload = Open-OwnedFileForDelete (Join-Path $Directory 'upload.part') $UploadIdentity
-        if ($Recovering) { Clear-StaleDeviceLock $imagePath }
-        if ($null -ne $image) { [ElishHilPath]::Delete($image, $ImageIdentity) }
-        if ($null -ne $upload) { [ElishHilPath]::Delete($upload, $UploadIdentity) }
+        $image = Open-OwnedFileForDelete $imagePath $ImageIdentity -UnboundAttemptFile
+        $upload = Open-OwnedFileForDelete (Join-Path $Directory 'upload.part') $UploadIdentity -UnboundAttemptFile
+        if ($Recovering) {
+            Clear-StaleDeviceLock $imagePath
+            Assert-FastbootDevice
+        }
+        if ($null -ne $image) { [ElishHilPath]::Delete($image.Handle, $image.Identity) }
+        if ($null -ne $upload) { [ElishHilPath]::Delete($upload.Handle, $upload.Identity) }
     } finally {
-        if ($null -ne $upload) { $upload.Dispose() }
-        if ($null -ne $image) { $image.Dispose() }
+        if ($null -ne $upload) { $upload.Handle.Dispose() }
+        if ($null -ne $image) { $image.Handle.Dispose() }
         $Handle.Dispose()
     }
     [ElishHilPath]::DeleteDirectory($Directory, $DirectoryIdentity)
@@ -377,8 +433,8 @@ try {
             $reservationBytes = [Text.Encoding]::UTF8.GetBytes("pid=$PID process_start_utc=$processStartUtc`n")
             $reservation.Write($reservationBytes, 0, $reservationBytes.Length)
             $reservation.Flush($true)
-            $prior = $ownerStream = $priorHandle = $null
-            $priorDirectory = $priorImage = $priorUpload = $null
+            $prior = $ownerStream = $null
+            $priorDirectory = $priorImage = $null
             $ownerIdentity = $null
             $ownerStream = [ElishHilPath]::FindRead($ownerPath)
             if ($null -ne $ownerStream) {
@@ -401,22 +457,6 @@ try {
                 }
                 $priorDirectory = Join-Path (Join-Path $stagingRoot $prior.run) $prior.attempt_id
                 $priorImage = Join-Path $priorDirectory 'candidate.img'
-                $priorUpload = Join-Path $priorDirectory 'upload.part'
-                $priorHandle = [ElishHilPath]::FindDirectory($priorDirectory)
-                if ($null -ne $priorHandle) {
-                    [ElishHilPath]::AssertIdentity($priorHandle, $prior.directory_identity)
-                    $priorImageExists = Test-Path -LiteralPath $priorImage
-                    if ($prior.image_identity -and -not $priorImageExists) {
-                        throw 'Prior candidate disappeared before recovery'
-                    }
-                    if ($priorImageExists) {
-                        $imageCheck = [ElishHilPath]::FindRead($priorImage)
-                        try { [ElishHilPath]::AssertIdentity($imageCheck.SafeFileHandle, $prior.image_identity) }
-                        finally { $imageCheck.Dispose() }
-                    }
-                } elseif (Test-Path -LiteralPath $priorDirectory) {
-                    throw 'Prior attempt directory identity was not verified'
-                }
             }
             $foreignStaging = @(Get-ChildItem -LiteralPath $stagingRoot -Recurse -Force -File -Filter '*.img' |
                 Where-Object { $_.FullName -ine $priorImage })
@@ -426,33 +466,29 @@ try {
             $directoryIdentity = $imageIdentity = $uploadIdentity = $null
             $keepCandidate = $false
             $runnerStarted = $false
-            $ownsAttempt = $false
             try {
+                $stageRunHandle = [ElishHilPath]::OpenDirectory([IO.Directory]::CreateDirectory($stageRun).FullName)
+                $outputRunHandle = [ElishHilPath]::OpenDirectory([IO.Directory]::CreateDirectory($outputRun).FullName)
                 if ($null -ne $prior) {
-                    Clear-StaleDeviceLock $priorImage
-                    Assert-FastbootDevice
+                    $priorHandle = [ElishHilPath]::FindDirectory($priorDirectory)
                     if ($null -ne $priorHandle) {
                         Remove-HilAttempt $priorDirectory $priorHandle $prior.directory_identity `
-                            $prior.image_identity $prior.upload_identity $true
-                        $priorHandle = $null
-                    } elseif (Test-Path -LiteralPath $priorImage) {
-                        throw 'Prior candidate identity was not verified'
+                            $prior.image_identity $prior.upload_identity -Recovering
+                    } else {
+                        Clear-StaleDeviceLock $priorImage
+                        Assert-FastbootDevice
                     }
                     Remove-HilFile $ownerPath $ownerIdentity
                     $ownerIdentity = $null
                 }
-                $stageRunHandle = [ElishHilPath]::OpenDirectory([IO.Directory]::CreateDirectory($stageRun).FullName)
-                $outputRunHandle = [ElishHilPath]::OpenDirectory([IO.Directory]::CreateDirectory($outputRun).FullName)
                 $stageHandle = [ElishHilPath]::CreateNewDirectory($staging)
                 $directoryIdentity = [ElishHilPath]::Inspect($stageHandle).Identity
                 $outHandle = [ElishHilPath]::CreateNewDirectory($outDir)
                 Write-HilOwner 'transfer'
                 $ownerIdentity = Get-HilOwnerIdentity
-                $ownsAttempt = $true
                 [Console]::WriteLine("HIL_READY $Run $AttemptId")
                 $control = [Console]::ReadLine()
                 if ($null -eq $control -or $control -ceq 'ABORT') {
-                    Write-HilOwner 'aborted_pre_boot'
                     throw 'HIL transfer aborted'
                 }
                 if ($control -cne 'RUN') { throw 'Invalid HIL control command' }
@@ -460,9 +496,11 @@ try {
                 $uploadStream = [ElishHilPath]::OpenRead($uploadPath)
                 $uploadIdentity = [ElishHilPath]::Inspect($uploadStream.SafeFileHandle).Identity
                 $writeHandle = [ElishHilPath]::CreateNewFile($stageImg)
+                $imageIdentity = [ElishHilPath]::Inspect($writeHandle.SafeFileHandle).Identity
+                Write-HilOwner 'transfer'
+                $ownerIdentity = Get-HilOwnerIdentity
                 $uploadStream.CopyTo($writeHandle)
                 $writeHandle.Flush($true)
-                $imageIdentity = [ElishHilPath]::Inspect($writeHandle.SafeFileHandle).Identity
                 $writeHandle.Dispose()
                 $writeHandle = $null
                 $readHold = [ElishHilPath]::OpenReadHold($stageImg)
@@ -470,8 +508,6 @@ try {
                 if ((Get-HilSha256 $readHold) -ine $ExpectedSha256) {
                     throw 'HIL image SHA-256 mismatch after exclusive copy'
                 }
-                Write-HilOwner 'transfer'
-                $ownerIdentity = Get-HilOwnerIdentity
                 $uploadStream.Dispose()
                 $uploadStream = $null
                 Remove-HilFile $uploadPath $uploadIdentity
@@ -481,49 +517,16 @@ try {
                 if (Test-Path -LiteralPath $bootLock) { throw 'HIL watchdog lock is busy' }
                 $watchdogHash = (Get-FileHash -LiteralPath $watchdog -Algorithm SHA256 -ErrorAction Stop).Hash
                 if ($watchdogHash -cne $watchdogSha256) { throw 'HIL watchdog SHA-256 mismatch' }
-                $runner = Get-Command -Name $watchdog -CommandType ExternalScript
                 Write-HilOwner 'runner'
                 $ownerIdentity = Get-HilOwnerIdentity
                 $keepCandidate = $true
                 $runnerStarted = $true
                 $runStartUtc = [DateTime]::UtcNow
-                $runnerStdout = [Collections.Concurrent.ConcurrentQueue[string]]::new()
-                $runnerStderr = [Collections.Concurrent.ConcurrentQueue[string]]::new()
-                $runnerProcess = [Diagnostics.Process]::new()
-                $runnerProcess.StartInfo = [Diagnostics.ProcessStartInfo]::new()
-                $runnerProcess.StartInfo.FileName = Join-Path $PSHOME 'powershell.exe'
-                $runnerProcess.StartInfo.Arguments = '-NoProfile -NonInteractive -File "' + $watchdog +
-                    '" -Serial ' + $serial + ' -ImagePath "' + $stageImg + '" -OutDir "' + $outDir +
-                    '" -MaxSeconds ' + $MaxSeconds + ' -LockPath "' + $bootLock + '" -LockTimeoutSeconds 5'
-                $runnerProcess.StartInfo.UseShellExecute = $false
-                $runnerProcess.StartInfo.CreateNoWindow = $true
-                $runnerProcess.StartInfo.RedirectStandardOutput = $true
-                $runnerProcess.StartInfo.RedirectStandardError = $true
-                $stdoutHandler = [Diagnostics.DataReceivedEventHandler]{
-                    param($sender, $eventArgs)
-                    if ($null -ne $eventArgs.Data) {
-                        $runnerStdout.Enqueue($eventArgs.Data)
-                        [Console]::Out.WriteLine($eventArgs.Data)
-                    }
-                }
-                $stderrHandler = [Diagnostics.DataReceivedEventHandler]{
-                    param($sender, $eventArgs)
-                    if ($null -ne $eventArgs.Data) {
-                        $runnerStderr.Enqueue($eventArgs.Data)
-                        [Console]::Error.WriteLine($eventArgs.Data)
-                    }
-                }
-                $runnerProcess.add_OutputDataReceived($stdoutHandler)
-                $runnerProcess.add_ErrorDataReceived($stderrHandler)
-                if (-not $runnerProcess.Start()) { throw 'HIL watchdog process did not start' }
-                $runnerProcess.BeginOutputReadLine()
-                $runnerProcess.BeginErrorReadLine()
-                $runnerProcess.WaitForExit()
-                $runnerProcess.WaitForExit()
-                $runnerExit = $runnerProcess.ExitCode
-                $runnerProcess.Dispose()
+                $runnerArguments = @('-Serial', $serial, '-ImagePath', $stageImg, '-OutDir', $outDir,
+                    '-MaxSeconds', "$MaxSeconds", '-LockPath', $bootLock, '-LockTimeoutSeconds', '5')
+                $runnerResult = Invoke-HilWatchdog $watchdog $runnerArguments ($MaxSeconds + 120)
                 $runEndUtc = [DateTime]::UtcNow
-                Assert-FastbootReturn $runnerExit $runStartUtc $runEndUtc @($runnerStdout.ToArray())
+                Assert-FastbootReturn $runnerResult.ExitCode $runStartUtc $runEndUtc $runnerResult.Lines
                 $keepCandidate = $false
             } catch {
                 if ($runnerStarted) {
@@ -533,28 +536,30 @@ try {
                 }
                 throw
             } finally {
-                if ($null -ne $writeHandle) { $writeHandle.Dispose() }
-                if ($null -ne $uploadStream) { $uploadStream.Dispose() }
-                if ($null -ne $readHold) {
-                    [ElishHilPath]::AssertIdentity($readHold.SafeFileHandle, $imageIdentity)
-                    if (-not $keepCandidate) { $readHold.Dispose(); $readHold = $null }
-                }
                 try {
-                    if (-not $keepCandidate -and $null -ne $stageHandle) {
-                        Remove-HilAttempt $staging $stageHandle $directoryIdentity $imageIdentity $uploadIdentity $false
-                        $stageHandle = $null
-                        Remove-HilFile $ownerPath $ownerIdentity
-                        $ownerIdentity = $null
+                    try {
+                        if ($null -ne $writeHandle) { $writeHandle.Dispose() }
+                    } finally {
+                        if ($null -ne $uploadStream) { $uploadStream.Dispose() }
+                        if ($null -ne $readHold) { $readHold.Dispose() }
                     }
                 } finally {
-                    if ($null -ne $readHold) { $readHold.Dispose() }
-                    if ($null -ne $stageHandle) { $stageHandle.Dispose() }
-                    if ($null -ne $stageRunHandle) { Remove-EmptyHilDirectory $stageRun $stageRunHandle }
-                    if ($null -ne $outHandle) {
-                        if ($keepCandidate) { $outHandle.Dispose() }
-                        else { Remove-EmptyHilDirectory $outDir $outHandle }
+                    try {
+                        if (-not $keepCandidate -and $null -ne $stageHandle) {
+                            Remove-HilAttempt $staging $stageHandle $directoryIdentity $imageIdentity $uploadIdentity
+                            $stageHandle = $null
+                            Remove-HilFile $ownerPath $ownerIdentity
+                            $ownerIdentity = $null
+                        }
+                    } finally {
+                        if ($null -ne $stageHandle) { $stageHandle.Dispose() }
+                        if ($null -ne $stageRunHandle) { Remove-EmptyHilDirectory $stageRun $stageRunHandle }
+                        if ($null -ne $outHandle) {
+                            if ($keepCandidate) { $outHandle.Dispose() }
+                            else { Remove-EmptyHilDirectory $outDir $outHandle }
+                        }
+                        if ($null -ne $outputRunHandle) { Remove-EmptyHilDirectory $outputRun $outputRunHandle }
                     }
-                    if ($null -ne $outputRunHandle) { Remove-EmptyHilDirectory $outputRun $outputRunHandle }
                 }
             }
             Write-Output 'fastboot_back=True'

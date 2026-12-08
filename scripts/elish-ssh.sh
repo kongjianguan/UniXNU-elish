@@ -96,6 +96,7 @@ run_win_hil() (
         "$(cat "$SCRIPT_DIR/elish_win_hil.ps1")" "$run" "$attempt" "$sha" "$max_seconds")
     local bootstrap payload
     bootstrap='$ErrorActionPreference = "Stop"; $code = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::ReadLine())); & ([scriptblock]::Create($code))'
+    bootstrap=$(encode_win_ps "$bootstrap")
     payload=$(printf '%s' "$ps_code" | base64 | tr -d '\n')
     mkdir -p "$SCRIPT_DIR/../.local"
     control_dir=$(mktemp -d "$SCRIPT_DIR/../.local/win-hil-control.XXXXXXXX")
@@ -126,7 +127,7 @@ run_win_hil() (
     trap 'exit 130' INT
     trap 'exit 143' TERM
     mkfifo "$control_dir/input" "$control_dir/output"
-    ssh -T "${hil_opts[@]}" -- "$WIN_HOST" "$bootstrap" \
+    ssh -T "${hil_opts[@]}" -- "$WIN_HOST" "pwsh -NoProfile -NonInteractive -EncodedCommand $bootstrap" \
         <"$control_dir/input" >"$control_dir/output" 2>"$control_dir/stderr" &
     control_pid=$!
     exec 3>"$control_dir/input" 4<"$control_dir/output"

@@ -252,6 +252,8 @@ try {{
   $runs = 'C:\\hil-runs'
   $ownerPresent = $false
   $owner = ''
+  $ownerAttempt = ''
+  $ownerPhase = ''
   $ownedImage = ''
   $imageIdentityPattern = '^[0-9a-f]{{8}}:[0-9a-f]{{16}}\\z'
   foreach ($root in @($staging, $runs)) {{
@@ -274,15 +276,21 @@ try {{
           $record.attempt_id -notmatch '^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])$' -and
           $record.phase -cin @('transfer', 'runner', 'aborted_pre_boot', 'preserved_unverified') -and
           $record.attempt_id -and
-          (($record.phase -ceq 'transfer' -and -not $record.image_identity) -or
+          (($record.phase -cin @('transfer', 'aborted_pre_boot') -and -not $record.image_identity) -or
            $record.image_identity -cmatch $imageIdentityPattern)) {{
         $owner = $record.run
-        $ownedImage = Join-Path (Join-Path (Join-Path $staging $owner) $record.attempt_id) 'candidate.img'
+        $ownerAttempt = $record.attempt_id
+        $ownerPhase = $record.phase
+        $ownedImage = Join-Path (Join-Path (Join-Path $staging $owner) $ownerAttempt) 'candidate.img'
       }}
     }}
   }}
   Write-Output "HIL_OWNER_PRESENT=$([int]$ownerPresent)"
-  if ($owner) {{ Write-Output "HIL_OWNER_RUN=$owner" }}
+  if ($owner) {{
+    Write-Output "HIL_OWNER_RUN=$owner"
+    Write-Output "HIL_OWNER_ATTEMPT=$ownerAttempt"
+    Write-Output "HIL_OWNER_PHASE=$ownerPhase"
+  }}
   Write-Output "STAGING_IMGS=$($imgs.Count)"
   $foreign = @($imgs | Where-Object {{ $_.FullName -ine $ownedImage }})
   Write-Output "HIL_FOREIGN_IMAGES=$($foreign.Count)"
@@ -675,6 +683,9 @@ elif mode in ("json", "gate"):
             "staging": staging_s, "lock": hil_lock,
             "staging_lock": staging_lock, "device_lock": device_lock,
             "owner_run": rem.get("HIL_OWNER_RUN"),
+            "owner_attempt": rem.get("HIL_OWNER_ATTEMPT"),
+            "owner_phase": rem.get("HIL_OWNER_PHASE"),
+            "owner_present": rem.get("HIL_OWNER_PRESENT") == "1",
             "foreign_images": int(rem["HIL_FOREIGN_IMAGES"]) if "HIL_FOREIGN_IMAGES" in rem else None,
         },
     }

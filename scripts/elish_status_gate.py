@@ -1,5 +1,6 @@
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -47,14 +48,9 @@ def evaluate(status, *, require_clean_hil=False, allow_offline=False, recover_hi
         staging = hil.get("staging")
         locks = {field: hil.get(field) for field in ("lock", "staging_lock", "device_lock")}
         foreign = hil.get("foreign_images")
-        valid_staging = (
-            isinstance(staging, str)
-            and (staging in ("clean", "DIRTY(owner)") or
-                 (staging.startswith("DIRTY(") and staging.endswith("img)") and
-                  staging[6:-4].isdecimal() and int(staging[6:-4]) > 0))
-        )
+        image_count = re.fullmatch(r"DIRTY\(([1-9][0-9]*)img\)", staging) if isinstance(staging, str) else None
         unavailable_hil = []
-        if not valid_staging:
+        if staging not in ("clean", "DIRTY(owner)") and image_count is None:
             unavailable_hil.append("HIL staging unavailable")
         unavailable_hil.extend(
             f"HIL {field} unavailable"
@@ -65,8 +61,16 @@ def evaluate(status, *, require_clean_hil=False, allow_offline=False, recover_hi
             unavailable_hil.append("HIL foreign_images unavailable")
         if unavailable_hil:
             return 2, unavailable_hil + errors + unavailable
-        if (staging in ("clean", "DIRTY(owner)") and foreign != 0):
+        total_images = int(image_count[1]) if image_count else 0
+        if foreign > total_images or total_images - foreign > 1:
             errors.append(f"HIL foreign_images inconsistent with staging {staging}")
+        owner_run = hil.get("owner_run")
+        has_owner = (
+            any(hil.get(field) is not None for field in ("owner_run", "owner_attempt", "owner_phase", "owner_state"))
+            or hil.get("owner_present") is not None and hil["owner_present"] is not False
+        )
+        if staging == "clean" and has_owner:
+            errors.append("HIL clean staging contradicts run ownership")
         if staging == "clean" and any(value != "free" for value in locks.values()):
             errors.append("HIL clean staging contradicts held locks")
         if locks["lock"] == "free" and (
@@ -78,7 +82,6 @@ def evaluate(status, *, require_clean_hil=False, allow_offline=False, recover_hi
         )):
             errors.append("HIL busy lock contradicts free sub-locks")
 
-        owner_run = hil.get("owner_run")
         same_owner = recover_hil_run and isinstance(owner_run, str) and owner_run.lower() == recover_hil_run.lower()
         can_recover = (
             same_owner
@@ -87,7 +90,7 @@ def evaluate(status, *, require_clean_hil=False, allow_offline=False, recover_hi
             and foreign == 0
             and hil["lock"] == ("BUSY" if hil["device_lock"] == "stale" else "free")
         )
-        if (staging != "clean" or owner_run) and not can_recover:
+        if staging != "clean" and not can_recover:
             errors.append(f"HIL staging {staging}")
         if any(value != "free" for value in locks.values()) and not can_recover:
             errors.append(
