@@ -188,29 +188,67 @@ class Gates(unittest.TestCase):
     def test_win_hil_dry_run(self):
         image = self.path / "local image-debug-hil.img"
         image.write_bytes(b"\x00\xff\x0d\x0a")
-        argv = (SCRIPTS / "elish-ssh.sh", "win-hil", "--img", image, "--dry-run", "--run")
-        output = self.command(*argv, "test-run", cwd=self.path)
-        self.assertIn(hashlib.sha256(image.read_bytes()).hexdigest(), output)
+        argv = (SCRIPTS / "elish-ssh.sh", "win-hil", "--img", image.name, "--dry-run", "--run", "test.run")
+        output = self.command(*argv, cwd=self.path)
+        self.assertEqual(self.command(*argv, cwd=self.path), output)
+        digest = hashlib.sha256(image.read_bytes()).hexdigest()
+        self.assertIn(f"DRY RUN SHA-256 {digest}", output)
         self.assertIn("--gate --require-clean-hil", output)
-        self.assertIn(r"Stage C:\hil-staging\test-run\candidate.img", output)
+        self.assertIn("elish_win_hil.ps1 -Phase Prepare -Run test.run", output)
+        transfer = next(line for line in output.splitlines() if line.startswith("scp "))
+        self.assertEqual(
+            shlex.split(transfer),
+            ["scp", "-s", "-B", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
+             "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", "--",
+             str(image), f"{os.environ.get('ELISH_WIN_HOST', 'Laptop-Misaka')}:/C:/hil-staging/test.run/candidate.img"],
+        )
+        self.assertIn(f"elish_win_hil.ps1 -Phase Run -Run test.run -ExpectedSha256 {digest} -MaxSeconds 300", output)
         self.assertIn(r"D:\devv\UniXNU-elish\hil-watchdog\run_win_hil.ps1", output)
-        self.assertIn(r"-OutDir C:\hil-runs\test-run", output)
+        self.assertIn(r"-OutDir C:\hil-runs\test.run", output)
         self.assertIn(r"-LockPath C:\hil-runs\hil.lock", output)
-        self.assertIn(r"When fastboot_back=True remove C:\hil-staging\test-run\*.img", output)
-        self.assertIn("-MaxSeconds 300", output)
-        self.command(*argv, "test-run", "--max-seconds", "600", text="-MaxSeconds 600")
-        for seconds in ("59", "901", "060", "600.5", "-60"):
+        self.assertIn("elish_win_hil.ps1 -Phase Cleanup -Run test.run on failure", output)
+        self.command(*argv, "--max-seconds", "600", cwd=self.path, text="-MaxSeconds 600")
+
+    def test_win_hil_rejects_invalid_input(self):
+        image = self.path / "local-debug-hil.img"
+        image.write_bytes(b"\x00")
+        argv = (SCRIPTS / "elish-ssh.sh", "win-hil", "--dry-run", "--img", image, "--run")
+        for seconds in ("59", "901", "060", "600.5", "-60", ""):
             with self.subTest(seconds=seconds):
                 self.command(*argv, "test-run", "--max-seconds", seconds, code=2)
-        for name in ("../escape", "name;write", "COM1", "run/other", ""):
+        for name in (".", "..", "run.", "../escape", "name;write", "COM1", "nul.log",
+                     "HIL.LOCK", "hil-staging.lock", "run/other", ""):
             with self.subTest(name=name):
                 self.command(*argv, name, code=2)
+        self.command(SCRIPTS / "elish-ssh.sh", "win-hil", "--dry-run", "--run", "id", code=2)
         self.command(
             SCRIPTS / "elish-ssh.sh", "win-hil", "--run", "id", "--img", self.path / "r-nodog.img",
             "--dry-run", code=2, text="requires a -debug-hil.img",
         )
         image.unlink()
         self.command(*argv, "test-run", code=2, text="missing or empty image")
+
+    def test_win_hil_cleanup_contract(self):
+        shell = (SCRIPTS / "elish-ssh.sh").read_text()
+        powershell = (SCRIPTS / "elish_win_hil.ps1").read_text()
+        self.assertNotIn("OpenStandardInput", powershell)
+        self.assertNotIn('<"$image"', shell[shell.index("    hil_phase Prepare"):])
+        self.assertIn("set -euo pipefail", shell)
+        self.assertRegex(shell, r"""trap '[^\n]*hil_phase Cleanup[^\n]*' EXIT""")
+        self.assertIn('hil_phase Prepare\n    "${upload[@]}" </dev/null\n    hil_phase Run\n    trap - EXIT', shell)
+        self.assertIn("if ($Phase -eq 'Cleanup') {\n        if ($bootAttempted)", powershell)
+        self.assertIn(
+            "if ((Get-FileHash -LiteralPath $stageImg -Algorithm SHA256).Hash -ine $ExpectedSha256) {\n"
+            "        throw 'HIL image SHA-256 mismatch after transfer'\n    }",
+            powershell,
+        )
+        self.assertLess(powershell.index("Get-FileHash"), powershell.index("& $runner.Path"))
+        self.assertIn(
+            "} finally {\n    try {\n        if ($ownsReservation -and (-not $bootAttempted -or $fastbootBack)) {\n"
+            "            Remove-StagedRun",
+            powershell,
+        )
+        self.assertIn("Remove-Item -LiteralPath $stageImg -Force", powershell)
 
     def _init_mini_repo(self, name="mini-repo", *, changed_rel="scripts/elish-run-metrics.py",
                         initial_content="VAL = 10\n", updated_content="VAL = 20\n"):

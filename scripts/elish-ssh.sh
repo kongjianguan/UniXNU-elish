@@ -21,11 +21,16 @@ usage() {
 
 run_win_ps() {
     local ps_code="$1"
+    shift
+    local -a options=("${SSH_OPTS[@]}")
     local enc stderr_path code
+    if [ "$#" -gt 0 ]; then
+        options=("$@")
+    fi
     enc=$(printf '%s\n' "$ps_code" | python3 -c 'import base64, sys; print(base64.b64encode(sys.stdin.read().encode("utf-16le")).decode("ascii"))')
     mkdir -p "$SCRIPT_DIR/../.local"
     stderr_path=$(mktemp "$SCRIPT_DIR/../.local/win-ps.XXXXXXXX")
-    if ssh -T "${SSH_OPTS[@]}" "$WIN_HOST" \
+    if ssh -nT "${options[@]}" -- "$WIN_HOST" \
         "powershell -NoProfile -NonInteractive -EncodedCommand $enc" 2>"$stderr_path" | tr -d '\r'; then
         rm -f -- "$stderr_path"
     else
@@ -36,8 +41,9 @@ run_win_ps() {
     fi
 }
 
-run_win_hil() {
-    local run="" image="" max_seconds="" dry_run=0 sha ps_code
+run_win_hil() (
+    local run="" image="" max_seconds="" dry_run=0 sha ps_code owner
+    local -a hil_opts=(-o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=15 -o ServerAliveCountMax=3)
     while [ "$#" -gt 0 ]; do
         case "$1" in
             --run ) [ "$#" -ge 2 ] && [ -z "$run" ] || usage; run="$2"; shift ;;
@@ -50,8 +56,11 @@ run_win_hil() {
     done
     max_seconds="${max_seconds:-300}"
     [[ "$max_seconds" =~ ^[1-9][0-9]{1,2}$ ]] && (( max_seconds >= 60 && max_seconds <= 900 )) || usage
-    [[ "$run" =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$ ]] || usage
+    [[ "$run" =~ ^[A-Za-z0-9._-]{1,64}$ ]] || usage
     case "$(printf '%s' "$run" | tr '[:lower:]' '[:upper:]')" in
+        *. | HIL.LOCK | HIL-STAGING.LOCK) usage ;;
+    esac
+    case "$(printf '%s' "${run%%.*}" | tr '[:lower:]' '[:upper:]')" in
         CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9]) usage ;;
     esac
     case "$image" in
@@ -62,20 +71,41 @@ run_win_hil() {
         printf 'FAIL: missing or empty image: %s\n' "$image" >&2
         return 2
     fi
+    case "$image" in
+        /*) ;;
+        *) image="$PWD/$image" ;;
+    esac
     sha=$(shasum -a 256 <"$image" | awk '{print $1}')
+    local -a upload=(scp -s -B "${hil_opts[@]}" -- "$image" "$WIN_HOST:/C:/hil-staging/$run/candidate.img")
     if [ "$dry_run" -eq 1 ]; then
         printf 'DRY RUN SHA-256 %s\n' "$sha"
         printf '%s\n' "$SCRIPT_DIR/elish-status.sh --gate --require-clean-hil"
-        printf 'Stage C:\\hil-staging\\%s\\candidate.img and verify SHA-256\n' "$run"
+        printf 'elish_win_hil.ps1 -Phase Prepare -Run %s\n' "$run"
+        printf '%q ' "${upload[@]}"
+        printf '\n'
+        printf 'elish_win_hil.ps1 -Phase Run -Run %s -ExpectedSha256 %s -MaxSeconds %s\n' "$run" "$sha" "$max_seconds"
         printf "& 'D:\\\\devv\\\\UniXNU-elish\\\\hil-watchdog\\\\run_win_hil.ps1' -Serial 551038f4 -ImagePath C:\\\\hil-staging\\\\%s\\\\candidate.img -OutDir C:\\\\hil-runs\\\\%s -MaxSeconds %s -LockPath C:\\\\hil-runs\\\\hil.lock\n" "$run" "$run" "$max_seconds"
-        printf 'When fastboot_back=True remove C:\\hil-staging\\%s\\*.img\n' "$run"
+        printf 'elish_win_hil.ps1 -Phase Cleanup -Run %s on failure\n' "$run"
         return 0
     fi
     "$SCRIPT_DIR/elish-status.sh" --gate --require-clean-hil
-    ps_code=$(printf "\$run = '%s'\n\$expectedSha = '%s'\n\$maxSeconds = %s\n" "$run" "$sha" "$max_seconds"
-        cat "$SCRIPT_DIR/elish_win_hil.ps1")
-    run_win_ps "$ps_code" <"$image"
-}
+    owner=$(python3 -c 'import uuid; print(uuid.uuid4().hex)')
+    ps_code=$(cat "$SCRIPT_DIR/elish_win_hil.ps1")
+    hil_phase() {
+        local remote
+        remote=$(printf "& {\n%s\n} -Phase %s -Run '%s' -Owner '%s' -ExpectedSha256 '%s' -MaxSeconds %s" \
+            "$ps_code" "$1" "$run" "$owner" "$sha" "$max_seconds")
+        run_win_ps "$remote" "${hil_opts[@]}"
+    }
+    trap 'if ! hil_phase Cleanup; then printf "FAIL: could not confirm staging cleanup for %s\n" "$run" >&2; fi' EXIT
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    hil_phase Prepare
+    "${upload[@]}" </dev/null
+    hil_phase Run
+    trap - EXIT
+)
 
 transfer_command() {
     python3 -c 'import shlex, sys; print(shlex.join(["exec", "sh", "-c", sys.argv[1], "elish-transfer", *sys.argv[2:]]))' "$@"
