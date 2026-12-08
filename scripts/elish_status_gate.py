@@ -53,10 +53,28 @@ def evaluate(status, *, require_clean_hil=False, allow_offline=False, recover_hi
             return 2, unavailable_hil + errors + unavailable
         owner_run = hil.get("owner_run")
         same_owner = recover_hil_run and isinstance(owner_run, str) and owner_run.lower() == recover_hil_run.lower()
-        if hil["staging"] != "clean" and not same_owner:
+        can_recover = (
+            same_owner
+            and hil.get("staging_lock") == "free"
+            and hil.get("device_lock") in ("free", "stale")
+            and hil.get("foreign_images") == 0
+            and hil["lock"] == ("BUSY" if hil["device_lock"] == "stale" else "free")
+        )
+        if (hil["staging"] != "clean" or owner_run) and not can_recover:
             errors.append(f"HIL staging {hil['staging']}")
-        if hil["lock"] != "free":
+        if hil["lock"] != "free" and not can_recover:
             errors.append(f"HIL lock {hil['lock']}")
+        if recover_hil_run and (
+            hil.get("staging_lock") not in ("free", "BUSY")
+            or hil.get("device_lock") not in ("free", "BUSY", "stale")
+        ):
+            return 2, ["HIL staging or device lock unavailable"] + errors + unavailable
+        if recover_hil_run and not can_recover and (
+            hil["lock"] != "free"
+            or hil["staging_lock"] != "free"
+            or hil["device_lock"] != "free"
+        ):
+            errors.append(f"HIL staging_lock={hil['staging_lock']} device_lock={hil['device_lock']}")
 
     if errors:
         return 1, errors + unavailable

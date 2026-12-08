@@ -40,7 +40,7 @@ run_win_ps() {
 }
 
 run_win_hil() (
-    local run="" image="" max_seconds="" dry_run=0 sha ps_code
+    local run="" image="" max_seconds="" dry_run=0 sha ps_code attempt
     local control_dir control_pid="" upload_pid="" control_ready=0 run_sent=0 line=""
     local -a hil_opts=(-o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=15 -o ServerAliveCountMax=3)
     while [ "$#" -gt 0 ]; do
@@ -75,20 +75,25 @@ run_win_hil() (
         *) image="$PWD/$image" ;;
     esac
     sha=$(shasum -a 256 <"$image" | awk '{print $1}')
-    local -a upload=(scp -s -B "${hil_opts[@]}" -- "$image" "$WIN_HOST:/C:/hil-staging/$run/candidate.img")
+    if [ "$dry_run" -eq 1 ]; then
+        attempt=ATTEMPT_ID
+    else
+        attempt=$(python3 -c 'import uuid; print(uuid.uuid4().hex)')
+    fi
+    local -a upload=(scp -s -B "${hil_opts[@]}" -- "$image" "$WIN_HOST:/C:/hil-staging/$run/$attempt/candidate.img")
     if [ "$dry_run" -eq 1 ]; then
         printf 'DRY RUN SHA-256 %s\n' "$sha"
         printf '%s --gate --require-clean-hil --recover-hil-run %s\n' "$SCRIPT_DIR/elish-status.sh" "$run"
-        printf 'elish_win_hil.ps1 -Run %s -ExpectedSha256 %s -MaxSeconds %s\n' "$run" "$sha" "$max_seconds"
+        printf 'elish_win_hil.ps1 -Run %s -AttemptId %s -ExpectedSha256 %s -MaxSeconds %s\n' "$run" "$attempt" "$sha" "$max_seconds"
         printf '%q ' "${upload[@]}"
         printf '\n'
         printf '%s\n' 'Send RUN after SCP succeeds, or ABORT if transfer fails'
-        printf "& 'D:\\\\devv\\\\UniXNU-elish\\\\hil-watchdog\\\\run_win_hil.ps1' -Serial 551038f4 -ImagePath C:\\\\hil-staging\\\\%s\\\\candidate.img -OutDir C:\\\\hil-runs\\\\%s -MaxSeconds %s -LockPath C:\\\\hil-runs\\\\hil.lock\n" "$run" "$run" "$max_seconds"
+        printf "& 'D:\\\\devv\\\\UniXNU-elish\\\\hil-watchdog\\\\run_win_hil.ps1' -Serial 551038f4 -ImagePath C:\\\\hil-staging\\\\%s\\\\%s\\\\candidate.img -OutDir C:\\\\hil-runs\\\\%s\\\\%s -MaxSeconds %s -LockPath C:\\\\hil-runs\\\\hil.lock\n" "$run" "$attempt" "$run" "$attempt" "$max_seconds"
         return 0
     fi
     "$SCRIPT_DIR/elish-status.sh" --gate --require-clean-hil --recover-hil-run "$run"
-    ps_code=$(printf "& {\n%s\n} -Run '%s' -ExpectedSha256 '%s' -MaxSeconds %s" \
-        "$(cat "$SCRIPT_DIR/elish_win_hil.ps1")" "$run" "$sha" "$max_seconds")
+    ps_code=$(printf "& {\n%s\n} -Run '%s' -AttemptId '%s' -ExpectedSha256 '%s' -MaxSeconds %s" \
+        "$(cat "$SCRIPT_DIR/elish_win_hil.ps1")" "$run" "$attempt" "$sha" "$max_seconds")
     local bootstrap payload
     bootstrap='$ErrorActionPreference = "Stop"; $code = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::ReadLine())); & ([scriptblock]::Create($code))'
     payload=$(printf '%s' "$ps_code" | base64 | tr -d '\n')
@@ -128,10 +133,10 @@ run_win_hil() (
     printf '%s\n' "$payload" >&3
     while IFS= read -r -t 30 line <&4; do
         line=${line%$'\r'}
-        [ "$line" != "HIL_READY $run" ] || break
+        [ "$line" != "HIL_READY $run $attempt" ] || break
         printf '%s\n' "$line"
     done
-    if [ "$line" != "HIL_READY $run" ]; then
+    if [ "$line" != "HIL_READY $run $attempt" ]; then
         printf 'FAIL: Windows HIL control session did not prepare %s\n' "$run" >&2
         return 1
     fi

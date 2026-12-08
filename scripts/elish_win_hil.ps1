@@ -1,5 +1,6 @@
 param(
     [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9._-]{1,64}\z')][string]$Run,
+    [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9_-]{1,64}\z')][string]$AttemptId,
     [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{64}\z')][string]$ExpectedSha256,
     [Parameter(Mandatory)][ValidateRange(60, 900)][int]$MaxSeconds
 )
@@ -9,13 +10,18 @@ $ProgressPreference = 'SilentlyContinue'
 if ($Run -match '\.$|^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(\.|$)|^hil(-staging)?\.lock$|^hil\.owner\.json$') {
     throw "Invalid HIL run identifier: $Run"
 }
+if ($AttemptId -match '^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])$') {
+    throw "Invalid HIL attempt identifier: $AttemptId"
+}
 
 $stagingRoot = 'C:\hil-staging'
 $runsRoot = 'C:\hil-runs'
-$staging = Join-Path $stagingRoot $Run
-$runDir = Join-Path $runsRoot $Run
+$stageRun = Join-Path $stagingRoot $Run
+$outputRun = Join-Path $runsRoot $Run
+$staging = Join-Path $stageRun $AttemptId
+$outDir = Join-Path $outputRun $AttemptId
 $stageImg = Join-Path $staging 'candidate.img'
-$metadata = Join-Path $runDir 'run-meta.txt'
+$metadata = Join-Path $outDir 'run-meta.txt'
 $bootLock = Join-Path $runsRoot 'hil.lock'
 $stagingLock = Join-Path $runsRoot 'hil-staging.lock'
 $ownerPath = Join-Path $runsRoot 'hil.owner.json'
@@ -31,64 +37,122 @@ using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
 public static class ElishHilPath {
+    private const uint ReadAttributes = 0x80;
+    private const uint GenericRead = 0x80000000;
+    private const uint DeleteAccess = 0x10000;
+    private const uint OpenReparsePoint = 0x00200000;
+    private const uint BackupSemantics = 0x02000000;
+
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern SafeFileHandle CreateFile(
         string path, uint access, FileShare share, IntPtr security,
         FileMode mode, uint flags, IntPtr template);
 
     [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool GetFileInformationByHandleEx(
-        SafeFileHandle handle, int infoClass, out FileBasicInfo info, uint size);
+    private static extern bool GetFileInformationByHandle(
+        SafeFileHandle handle, out BY_HANDLE_FILE_INFORMATION info);
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct FileBasicInfo {
-        public long CreationTime, LastAccessTime, LastWriteTime, ChangeTime;
+    public struct BY_HANDLE_FILE_INFORMATION {
         public FileAttributes Attributes;
+        public System.Runtime.InteropServices.ComTypes.FILETIME CreationTime, LastAccessTime, LastWriteTime;
+        public uint VolumeSerialNumber, FileSizeHigh, FileSizeLow, NumberOfLinks, FileIndexHigh, FileIndexLow;
+
+        public DateTime LastWriteTimeUtc {
+            get {
+                return DateTime.FromFileTimeUtc(((long)LastWriteTime.dwHighDateTime << 32) |
+                    (uint)LastWriteTime.dwLowDateTime);
+            }
+        }
+
+        public string Identity {
+            get { return String.Format("{0:x8}:{1:x8}{2:x8}", VolumeSerialNumber, FileIndexHigh, FileIndexLow); }
+        }
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool CreateDirectory(string path, IntPtr security);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool SetFileInformationByHandle(
+        SafeFileHandle handle, int infoClass, ref byte info, uint size);
+
+    public static SafeFileHandle CreateNewDirectory(string path) {
+        if (!CreateDirectory(path, IntPtr.Zero))
+            throw new Win32Exception(Marshal.GetLastWin32Error(), path);
+        return OpenDirectory(path);
     }
 
     public static SafeFileHandle OpenDirectory(string path) {
-        return Open(path, 0x80, FileShare.Read, FileAttributes.Directory);
+        return Open(path, ReadAttributes, FileAttributes.Directory, false);
+    }
+
+    public static SafeFileHandle FindDirectory(string path) {
+        return Open(path, ReadAttributes, FileAttributes.Directory, true);
     }
 
     public static FileStream OpenRead(string path) {
-        return new FileStream(Open(path, 0x80000000, FileShare.Read, 0), FileAccess.Read);
+        return new FileStream(Open(path, GenericRead, 0, false), FileAccess.Read);
     }
 
-    private static SafeFileHandle Open(string path, uint access, FileShare share, FileAttributes type) {
-        const uint OpenReparsePoint = 0x00200000;
-        const uint BackupSemantics = 0x02000000;
-        SafeFileHandle handle = CreateFile(path, access, share, IntPtr.Zero,
+    public static FileStream FindForDelete(string path) {
+        SafeFileHandle handle = Open(path, GenericRead | DeleteAccess, 0, true);
+        return handle == null ? null : new FileStream(handle, FileAccess.Read);
+    }
+
+    public static BY_HANDLE_FILE_INFORMATION Inspect(SafeFileHandle handle) {
+        BY_HANDLE_FILE_INFORMATION info;
+        if (!GetFileInformationByHandle(handle, out info))
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        return info;
+    }
+
+    public static void Delete(SafeFileHandle handle, string identity) {
+        if (!String.IsNullOrEmpty(identity) && Inspect(handle).Identity != identity)
+            throw new IOException("HIL path file identity changed");
+        const int FileDispositionInfo = 4;
+        byte deleteFile = 1;
+        if (!SetFileInformationByHandle(handle, FileDispositionInfo, ref deleteFile, 1))
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+    }
+
+    public static void DeleteDirectory(string path, string identity) {
+        using (SafeFileHandle handle = Open(path, ReadAttributes | DeleteAccess, FileAttributes.Directory, false))
+            Delete(handle, identity);
+    }
+
+    private static SafeFileHandle Open(string path, uint access, FileAttributes type, bool allowMissing) {
+        SafeFileHandle handle = CreateFile(path, access, FileShare.Read, IntPtr.Zero,
             FileMode.Open, OpenReparsePoint | BackupSemantics, IntPtr.Zero);
-        if (handle.IsInvalid)
-            throw new Win32Exception(Marshal.GetLastWin32Error(), path);
-        FileBasicInfo info;
-        if (!GetFileInformationByHandleEx(handle, 0, out info, (uint)Marshal.SizeOf(typeof(FileBasicInfo)))) {
+        if (handle.IsInvalid) {
             int error = Marshal.GetLastWin32Error();
             handle.Dispose();
+            if (allowMissing && (error == 2 || error == 3))
+                return null;
             throw new Win32Exception(error, path);
         }
-        if ((info.Attributes & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != type) {
+        try {
+            var info = Inspect(handle);
+            if ((info.Attributes & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != type ||
+                (type == 0 && info.NumberOfLinks != 1))
+                throw new IOException("Unexpected HIL path or hardlink: " + path);
+            return handle;
+        } catch {
             handle.Dispose();
-            throw new IOException("Unexpected HIL path: " + path);
+            throw;
         }
-        return handle;
     }
 }
 '@
 
-function Read-HilFile($Path) {
-    $stream = [ElishHilPath]::OpenRead($Path)
-    try {
-        $reader = [IO.StreamReader]::new($stream)
-        try { $reader.ReadToEnd() } finally { $reader.Dispose() }
-    } finally {
-        $stream.Dispose()
-    }
+function Read-HilText($Stream) {
+    $reader = [IO.StreamReader]::new($Stream, [Text.Encoding]::UTF8, $true, 1024, $true)
+    try { $reader.ReadToEnd() } finally { $reader.Dispose() }
 }
 
-function Write-HilOwner($Stage) {
+function Write-HilOwner($Stage, $Identity) {
     $temporary = Join-Path $runsRoot ('.hil-owner-' + [guid]::NewGuid().ToString('N') + '.tmp')
-    $value = @{run = $Run; stage = $Stage} | ConvertTo-Json -Compress
+    $value = @{run = $Run; stage = $Stage; attempt_id = $AttemptId; image_identity = $Identity} | ConvertTo-Json -Compress
     try {
         [IO.File]::WriteAllText($temporary, $value)
         if (Test-Path -LiteralPath $ownerPath) {
@@ -101,21 +165,24 @@ function Write-HilOwner($Stage) {
     }
 }
 
-function Assert-FastbootReturn($RunnerExit, $RunStartUtc) {
+function Assert-FastbootDevice {
+    $devices = & $fastboot devices
+    if ($LASTEXITCODE -ne 0 -or -not ($devices -cmatch "^$serial\s+fastboot(\s|$)")) {
+        throw "Device $serial was not confirmed in Fastboot"
+    }
+}
+
+function Assert-FastbootReturn($RunnerExit, $RunStartUtc, $RunEndUtc) {
     if ($RunnerExit -ne 0) {
         throw "HIL runner exited $RunnerExit"
     }
     $stream = [ElishHilPath]::OpenRead($metadata)
     try {
-        if ([IO.File]::GetLastWriteTimeUtc($metadata) -lt $RunStartUtc) {
-            throw 'HIL run metadata predates the runner'
+        $written = [ElishHilPath]::Inspect($stream.SafeFileHandle).LastWriteTimeUtc
+        if ($written -lt $RunStartUtc -or $written -gt $RunEndUtc) {
+            throw 'HIL run metadata timestamp is outside the runner interval'
         }
-        $reader = [IO.StreamReader]::new($stream)
-        try {
-            $lines = $reader.ReadToEnd() -split '\r?\n'
-        } finally {
-            $reader.Dispose()
-        }
+        $lines = (Read-HilText $stream) -split '\r?\n'
         foreach ($field in @{serial = $serial; image = $stageImg; fastboot_back = 'True'}.GetEnumerator()) {
             $matches = @($lines | Where-Object { $_ -like "$($field.Key)=*" })
             if ($matches.Count -ne 1 -or $matches[0] -ine "$($field.Key)=$($field.Value)") {
@@ -125,16 +192,70 @@ function Assert-FastbootReturn($RunnerExit, $RunStartUtc) {
     } finally {
         $stream.Dispose()
     }
+    Assert-FastbootDevice
 }
 
-function Remove-StagedCandidate {
-    if (Test-Path -LiteralPath $stageImg) {
-        $leaf = [ElishHilPath]::OpenRead($stageImg)
-        $leaf.Dispose()
-        Remove-Item -LiteralPath $stageImg -Force
+function Remove-HilFile($Path, $Identity) {
+    $stream = [ElishHilPath]::FindForDelete($Path)
+    if ($null -ne $stream) {
+        try { [ElishHilPath]::Delete($stream.SafeFileHandle, $Identity) }
+        finally { $stream.Dispose() }
     }
-    if (Test-Path -LiteralPath $stageImg) {
-        throw "HIL candidate still exists: $stageImg"
+    if (Test-Path -LiteralPath $Path) {
+        throw "HIL file still exists: $Path"
+    }
+}
+
+function Remove-EmptyHilDirectory($Path, $Handle) {
+    try {
+        $identity = [ElishHilPath]::Inspect($Handle).Identity
+        $empty = -not (Get-ChildItem -LiteralPath $Path -Force | Select-Object -First 1)
+    } finally {
+        $Handle.Dispose()
+    }
+    if ($empty) { [ElishHilPath]::DeleteDirectory($Path, $identity) }
+}
+
+function Remove-HilAttempt($Directory, $Handle, $ImageIdentity) {
+    try {
+        $directoryIdentity = [ElishHilPath]::Inspect($Handle).Identity
+        Remove-HilFile (Join-Path $Directory 'candidate.img') $ImageIdentity
+    } finally {
+        $Handle.Dispose()
+    }
+    [ElishHilPath]::DeleteDirectory($Directory, $directoryIdentity)
+}
+
+function Assert-NoDeviceProcesses($LockPid) {
+    $active = Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object {
+        $_.ProcessId -eq $LockPid -or $_.Name -ieq 'fastboot.exe' -or
+        $_.CommandLine -match '(?i)run_win_hil\.ps1\b'
+    }
+    if ($active) {
+        throw 'HIL watchdog lock is busy (active process)'
+    }
+}
+
+function Clear-StaleDeviceLock($PriorImage) {
+    $lockStream = [ElishHilPath]::FindForDelete($bootLock)
+    if ($null -eq $lockStream) {
+        return $false
+    }
+    try {
+        $raw = Read-HilText $lockStream
+        if (-not $PriorImage -or $raw -notmatch '\Apid=([1-9][0-9]{0,9}) image=(\S+) start=(\S+)\r?\n\z' -or
+            $Matches[2] -ine $PriorImage) {
+            throw 'HIL watchdog lock is busy or has unverified ownership'
+        }
+        $lockPid = [long]$Matches[1]
+        [void][datetimeoffset]::ParseExact($Matches[3], "yyyy-MM-dd'T'HH:mm:ss.fffK",
+            [Globalization.CultureInfo]::InvariantCulture)
+        Assert-NoDeviceProcesses $lockPid
+        Assert-FastbootDevice
+        [ElishHilPath]::Delete($lockStream.SafeFileHandle, $null)
+        return $true
+    } finally {
+        $lockStream.Dispose()
     }
 }
 
@@ -145,56 +266,53 @@ try {
         $reservation = [IO.FileStream]::new($stagingLock, [IO.FileMode]::CreateNew, [IO.FileAccess]::ReadWrite,
             [IO.FileShare]::Read, 4096, [IO.FileOptions]::DeleteOnClose)
         try {
-            if (Test-Path -LiteralPath $bootLock) {
-                throw 'HIL watchdog lock is busy'
-            }
-            $recovering = Test-Path -LiteralPath $ownerPath
-            if ($recovering) {
-                $prior = Read-HilFile $ownerPath | ConvertFrom-Json
-                if ($prior.run -ine $Run -or $prior.stage -cnotin @('transfer', 'runner')) {
+            $priorDirectory = $priorImage = $prior = $null
+            $ownerStream = [ElishHilPath]::FindForDelete($ownerPath)
+            if ($null -ne $ownerStream) {
+                try { $prior = Read-HilText $ownerStream | ConvertFrom-Json }
+                finally { $ownerStream.Dispose() }
+                if ($prior.run -ine $Run -or $prior.stage -cnotin @('transfer', 'runner') -or
+                    $prior.attempt_id -cnotmatch '^[A-Za-z0-9_-]{1,64}\z' -or
+                    $prior.attempt_id -match '^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])$' -or
+                    $prior.attempt_id -ieq $AttemptId -or
+                    (($prior.stage -ceq 'runner' -or $prior.image_identity) -and
+                        $prior.image_identity -cnotmatch '^[0-9a-f]{8}:[0-9a-f]{16}\z')) {
                     throw 'HIL recovery belongs to a different run or has invalid ownership data'
                 }
-                if ($prior.stage -eq 'runner') {
-                    $devices = & $fastboot devices -l
-                    if ($LASTEXITCODE -ne 0 -or -not ($devices -match "^$serial\s+fastboot(\s|$)")) {
-                        throw 'HIL retry requires the tablet to be back in Fastboot'
-                    }
-                }
-            } elseif ((Test-Path -LiteralPath $staging) -or (Test-Path -LiteralPath $runDir)) {
-                throw "HIL run identifier already exists: $Run"
+                $priorDirectory = Join-Path $stageRun $prior.attempt_id
+                $priorImage = Join-Path $priorDirectory 'candidate.img'
             }
             $foreignStaging = Get-ChildItem -LiteralPath $stagingRoot -Recurse -Force -File -Filter '*.img' |
-                Where-Object { -not $recovering -or $_.FullName -ine $stageImg }
+                Where-Object { $_.FullName -ine $priorImage }
             if ($foreignStaging) {
                 throw 'HIL staging directory is dirty'
             }
 
-            $keepCandidate = $recovering
-            $runHandle = $stageHandle = $imageStream = $null
-            if (-not $recovering) {
-                Write-HilOwner transfer
-            }
+            $stageRunHandle = $outputRunHandle = $outHandle = $stageHandle = $imageStream = $null
+            $imageIdentity = $null
+            $keepCandidate = $false
+            $ownsAttempt = $false
             try {
-                $stageHandle = [ElishHilPath]::OpenDirectory([IO.Directory]::CreateDirectory($staging).FullName)
-                if ($recovering) {
-                    if (Test-Path -LiteralPath $runDir) {
-                        $priorRunHandle = [ElishHilPath]::OpenDirectory($runDir)
-                        try { $hasLogs = [bool](Get-ChildItem -LiteralPath $runDir -Force) }
-                        finally { $priorRunHandle.Dispose() }
-                        if ($hasLogs) {
-                            $archive = Join-Path $runsRoot ($Run + '.previous-' + [guid]::NewGuid().ToString('N'))
-                            [IO.Directory]::Move($runDir, $archive)
-                        }
+                $deviceLockCleared = Clear-StaleDeviceLock $priorImage
+                if ($prior.stage -ceq 'runner' -and -not $deviceLockCleared) {
+                    Assert-NoDeviceProcesses $null
+                    Assert-FastbootDevice
+                }
+                $stageRunHandle = [ElishHilPath]::OpenDirectory([IO.Directory]::CreateDirectory($stageRun).FullName)
+                $outputRunHandle = [ElishHilPath]::OpenDirectory([IO.Directory]::CreateDirectory($outputRun).FullName)
+                if ($null -ne $prior) {
+                    $priorHandle = [ElishHilPath]::FindDirectory($priorDirectory)
+                    if ($null -ne $priorHandle) {
+                        Remove-HilAttempt $priorDirectory $priorHandle $prior.image_identity
                     }
-                    Remove-StagedCandidate
-                    Write-HilOwner transfer
-                    $keepCandidate = $false
+                    Remove-HilFile $ownerPath $null
                 }
-                $runHandle = [ElishHilPath]::OpenDirectory([IO.Directory]::CreateDirectory($runDir).FullName)
-                if (Get-ChildItem -LiteralPath $runDir -Force) {
-                    throw "HIL runner output directory is not empty: $runDir"
-                }
-                [Console]::WriteLine("HIL_READY $Run")
+
+                $stageHandle = [ElishHilPath]::CreateNewDirectory($staging)
+                $outHandle = [ElishHilPath]::CreateNewDirectory($outDir)
+                Write-HilOwner transfer $null
+                $ownsAttempt = $true
+                [Console]::WriteLine("HIL_READY $Run $AttemptId")
                 $control = [Console]::ReadLine()
                 if ($null -eq $control -or $control -ceq 'ABORT') {
                     throw 'HIL transfer aborted'
@@ -204,6 +322,8 @@ try {
                 }
 
                 $imageStream = [ElishHilPath]::OpenRead($stageImg)
+                $imageIdentity = [ElishHilPath]::Inspect($imageStream.SafeFileHandle).Identity
+                Write-HilOwner transfer $imageIdentity
                 $sha256 = [Security.Cryptography.SHA256]::Create()
                 try {
                     $hash = [BitConverter]::ToString($sha256.ComputeHash($imageStream)).Replace('-', '')
@@ -213,35 +333,44 @@ try {
                 if ($hash -ine $ExpectedSha256) {
                     throw 'HIL image SHA-256 mismatch after transfer'
                 }
-                if ((Test-Path -LiteralPath $metadata) -or (Get-ChildItem -LiteralPath $runDir -Force)) {
-                    throw "HIL runner output directory is not empty: $runDir"
+                if (Get-ChildItem -LiteralPath $outDir -Force | Select-Object -First 1) {
+                    throw "HIL runner output directory is not empty: $outDir"
                 }
+                if (Test-Path -LiteralPath $bootLock) { throw 'HIL watchdog lock is busy' }
                 $runner = Get-Command -Name $watchdog -CommandType ExternalScript
-                Write-HilOwner runner
+                Write-HilOwner runner $imageIdentity
                 $keepCandidate = $true
                 $runStartUtc = [DateTime]::UtcNow
-                & $runner.Path -Serial $serial -ImagePath $stageImg -OutDir $runDir `
+                & $runner.Path -Serial $serial -ImagePath $stageImg -OutDir $outDir `
                     -MaxSeconds $MaxSeconds -LockPath $bootLock -LockTimeoutSeconds 5
                 $runnerExit = $LASTEXITCODE
-                Assert-FastbootReturn $runnerExit $runStartUtc
+                $runEndUtc = [DateTime]::UtcNow
+                Assert-FastbootReturn $runnerExit $runStartUtc $runEndUtc
                 $keepCandidate = $false
             } finally {
                 if ($null -ne $imageStream) { $imageStream.Dispose() }
                 try {
-                    if (-not $keepCandidate -and $null -ne $stageHandle) {
-                        Remove-StagedCandidate
+                    if (-not $keepCandidate) {
+                        if ($null -ne $stageHandle) {
+                            Remove-HilAttempt $staging $stageHandle $imageIdentity
+                        }
+                        if ($ownsAttempt -and -not (Test-Path -LiteralPath $stageImg)) {
+                            Remove-HilFile $ownerPath $null
+                        }
                     }
                 } finally {
                     if ($null -ne $stageHandle) { $stageHandle.Dispose() }
-                    if ($null -ne $runHandle) { $runHandle.Dispose() }
-                }
-                if (-not $keepCandidate -and $null -ne $stageHandle) {
-                    [IO.Directory]::Delete($staging)
-                    if ((Test-Path -LiteralPath $runDir) -and -not (Get-ChildItem -LiteralPath $runDir -Force)) {
-                        [IO.Directory]::Delete($runDir)
-                    }
-                    if (-not (Test-Path -LiteralPath $stageImg)) {
-                        Remove-Item -LiteralPath $ownerPath
+                    try {
+                        if ($null -ne $stageRunHandle) { Remove-EmptyHilDirectory $stageRun $stageRunHandle }
+                    } finally {
+                        try {
+                            if ($null -ne $outHandle) {
+                                if ($keepCandidate) { $outHandle.Dispose() }
+                                else { Remove-EmptyHilDirectory $outDir $outHandle }
+                            }
+                        } finally {
+                            if ($null -ne $outputRunHandle) { Remove-EmptyHilDirectory $outputRun $outputRunHandle }
+                        }
                     }
                 }
             }

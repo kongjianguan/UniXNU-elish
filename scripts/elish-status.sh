@@ -252,6 +252,8 @@ try {{
   $runs = 'C:\\hil-runs'
   $ownerPresent = $false
   $owner = ''
+  $ownedImage = ''
+  $imageIdentityPattern = '^[0-9a-f]{{8}}:[0-9a-f]{{16}}\\z'
   foreach ($root in @($staging, $runs)) {{
     if ((Test-Path -LiteralPath $root -ErrorAction Stop) -and
         ((Get-Item -LiteralPath $root -Force -ErrorAction Stop).Attributes -band [IO.FileAttributes]::ReparsePoint)) {{
@@ -266,16 +268,46 @@ try {{
     $ownerPresent = $true
     if (-not ((Get-Item -LiteralPath $ownerPath -Force -ErrorAction Stop).Attributes -band [IO.FileAttributes]::ReparsePoint)) {{
       $record = Get-Content -LiteralPath $ownerPath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
-      if ($record.run -cmatch '^[A-Za-z0-9._-]{{1,64}}\\z' -and $record.stage -cin @('transfer', 'runner')) {{
+      if ($record.run -cmatch '^[A-Za-z0-9._-]{{1,64}}\\z' -and
+          $record.run -notmatch '\\.$|^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(\\.|$)|^hil(-staging)?\\.lock$|^hil\\.owner\\.json$' -and
+          $record.attempt_id -cmatch '^[A-Za-z0-9_-]{{1,64}}\\z' -and
+          $record.attempt_id -notmatch '^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])$' -and
+          $record.stage -cin @('transfer', 'runner') -and
+          (($record.stage -ceq 'transfer' -and -not $record.image_identity) -or
+           $record.image_identity -cmatch $imageIdentityPattern)) {{
         $owner = $record.run
+        $ownedImage = Join-Path (Join-Path (Join-Path $staging $owner) $record.attempt_id) 'candidate.img'
       }}
     }}
   }}
   Write-Output "HIL_OWNER_PRESENT=$([int]$ownerPresent)"
   if ($owner) {{ Write-Output "HIL_OWNER_RUN=$owner" }}
   Write-Output "STAGING_IMGS=$($imgs.Count)"
-  if ((Test-Path 'C:\\hil-runs\\hil.lock' -ErrorAction Stop) -or
-      (Test-Path 'C:\\hil-runs\\hil-staging.lock' -ErrorAction Stop)) {{
+  $foreign = @($imgs | Where-Object {{ $_.FullName -ine $ownedImage }})
+  Write-Output "HIL_FOREIGN_IMAGES=$($foreign.Count)"
+  $stagingLock = if (Test-Path 'C:\\hil-runs\\hil-staging.lock' -ErrorAction Stop) {{ 'BUSY' }} else {{ 'free' }}
+  $deviceLock = 'free'
+  $deviceLockPath = Join-Path $runs 'hil.lock'
+  if (Test-Path -LiteralPath $deviceLockPath -ErrorAction Stop) {{
+    $deviceLock = 'BUSY'
+    if ($stagingLock -eq 'free' -and $owner -and
+        -not ((Get-Item -LiteralPath $deviceLockPath -Force -ErrorAction Stop).Attributes -band [IO.FileAttributes]::ReparsePoint)) {{
+      $raw = [IO.File]::ReadAllText($deviceLockPath)
+      if ($raw -match '\\Apid=([1-9][0-9]{{0,9}}) image=(\\S+) start=(\\S+)\\r?\\n\\z' -and $Matches[2] -ieq $ownedImage) {{
+        $lockPid = [long]$Matches[1]
+        [void][datetimeoffset]::ParseExact($Matches[3], "yyyy-MM-dd'T'HH:mm:ss.fffK",
+            [Globalization.CultureInfo]::InvariantCulture)
+        $active = Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object {{
+          $_.ProcessId -eq $lockPid -or $_.Name -ieq 'fastboot.exe' -or
+          $_.CommandLine -match '(?i)run_win_hil\\.ps1\\b'
+        }}
+        if (-not $active) {{ $deviceLock = 'stale' }}
+      }}
+    }}
+  }}
+  Write-Output "HIL_STAGING_LOCK=$stagingLock"
+  Write-Output "HIL_DEVICE_LOCK=$deviceLock"
+  if ($stagingLock -ne 'free' -or $deviceLock -ne 'free') {{
     Write-Output 'HIL_LOCK=BUSY'
   }} else {{
     Write-Output 'HIL_LOCK=free'
@@ -404,6 +436,8 @@ vhdx_bytes = resolve_quota(rem.get("VHDX_BYTES"), "vhdx_bytes", win_ok)
 vhdx_gib = vhdx_bytes / (1024.0 ** 3)
 staging_n = int(rem.get("STAGING_IMGS", "-1") or "-1")
 hil_lock = rem.get("HIL_LOCK", "unknown")
+staging_lock = rem.get("HIL_STAGING_LOCK", "unknown")
+device_lock = rem.get("HIL_DEVICE_LOCK", "unknown")
 wsl_build_bytes = resolve_quota(rem.get("WSL_BUILD_BYTES"), "wsl_build_bytes", wsl_ok)
 wsl_build_gib = wsl_build_bytes / (1024.0 ** 3)
 
@@ -452,7 +486,7 @@ lines = [
     f"SSH host={win_host} win={'ok' if win_ok else 'down'} wsl={'ok' if wsl_ok else 'down'}",
     f"TREES wt={wt_s} core={core_s}",
     f"QUOTA mac={mac_q} wsl_build={wsl_q} vhdx={vhdx_q}",
-    f"HIL staging={staging_s} lock={hil_lock}",
+    f"HIL staging={staging_s} lock={hil_lock} staging_lock={staging_lock} device_lock={device_lock}",
 ]
 summary = "\n".join(lines)
 
@@ -625,7 +659,12 @@ elif mode in ("json", "gate"):
         },
         "quota_gib": {"mac": round(mac_gib, 2), "wsl_build": round(wsl_build_gib, 2), "vhdx": round(vhdx_gib, 2)},
         "quota_bytes": {"mac": mac_kb * 1024, "wsl_build": wsl_build_bytes, "vhdx": vhdx_bytes},
-        "hil": {"staging": staging_s, "lock": hil_lock, "owner_run": rem.get("HIL_OWNER_RUN")},
+        "hil": {
+            "staging": staging_s, "lock": hil_lock,
+            "staging_lock": staging_lock, "device_lock": device_lock,
+            "owner_run": rem.get("HIL_OWNER_RUN"),
+            "foreign_images": int(rem["HIL_FOREIGN_IMAGES"]) if "HIL_FOREIGN_IMAGES" in rem else None,
+        },
     }
     if mode == "gate":
         sys.exit(print_result(
