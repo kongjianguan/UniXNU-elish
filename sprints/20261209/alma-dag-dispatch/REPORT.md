@@ -17,8 +17,16 @@
 
 第 3 个线程已经结束，`1f136589f082445dbd1849131643a787` 保持 `accepted`。第 5 个线程已结束并交付 `successor-worker-report.md`，SHA-256 为 `a1a6fd4b60a3bbc8f3bce9ea8fca0df26dc5c3221992cfc07d528eb3ea95b24b`。复核发现上游在 10:55:57.397 UTC 验收，`main` 在 11:00:22 UTC 快进至 `d45ca4a`，后继在 11:00:42.419 UTC 取得资源锁。
 
-11:07:08.417 UTC，lead 将 `ce6aa409e7e646dea0246679227a7df1` 记录为 `blocked`，附上首轮报告路径和剩余条件。复查确认两个线程都已结束，SQLite 中 `reserved` 和 `dispatched` 记录数为零，`agent:dag-dispatch` 和执行工作树已释放。`AGENT-DAG-LIVE-ACCEPTANCE` 的 DAG 状态仍为 `ready`，调度器因阻断记录跳过该节点。用户启动持续执行并明确验收范围后，lead 记录解除依据，再调用 `retry` 后重新领取。完整验收须覆盖至少 24 小时、3 个真实完成节点且至少一对为直接依赖，以及并发互斥、服务重启恢复和失败重试。
+11:07:08.417 UTC，lead 将 `ce6aa409e7e646dea0246679227a7df1` 记录为 `blocked`，附上首轮报告路径和剩余条件。两个线程均已结束，`agent:dag-dispatch` 和执行工作树已释放。用户已经明确启动本轮持续执行，lead 可以继续收集证据并推进获准的可执行节点。该次整体验收记录继续阻止重复领取。完整验收仍须取得至少 24 小时连续运行和 3 个真实完成节点的证据，其中至少一对存在直接依赖，也须保留并发互斥、恢复和失败重试的证据。
+
+## 隔离并发与失败重试
+
+使用共享 Git 对象的隔离仓库 `.local/dag-runtime-probe` 和独立 SQLite，运行两个真实派发客户端，退出码分别为 `1`、`0`。只有 `e273e15f30074cc38ed121b29c60bbb3` 取得资源锁并绑定 Alma 第 7 个线程。派发进程退出后，新进程通过 `reconcile` 读回同一尝试和线程。
+
+第 7 个线程停在 Codex 的信任及 hook 审查提示。本线程关闭了测试页面，Alma 显示 `missing`，父线程收到 `pane_not_found`。11:24:44.791 UTC，`recover` 保留该线程与启动失败原因，释放隔离锁。`retry` 记录改用 Alma 原生线程的解除依据。11:24:54.317 UTC，新尝试 `9d9adc600fca439daedcdda0b5c90fb9` 取得同一资源锁并绑定第 8 个线程。该线程实际读取隔离仓库和恢复回执，报告 HEAD `802be34cebc3fbb6c461a983ab5c843d4aaa4d01`，回执 SHA-256 `4a57210882500a78dfad41bbed9bebb3abbb1b22d1e5bdf71a30add1b2af24ed`。11:29:36.858 UTC，lead 回读该线程为 `done`，记录局部证据并释放资源锁。
+
+原始输出位于 `.local/dag-runtime-probe/.local/evidence/`，包括 `dispatch-exits.txt`、`reconcile-after-process-exit.json`、`worker-blocked.json`、`retry-release.json`、`retry-worker-report.md` 和 `retry-closed.json`。本轮验证覆盖派发客户端重新进入和已关闭线程的恢复。Alma 与 Herdr 服务保持运行，服务重启证据仍缺。隔离探针计入运行证据，完整持续验收仍待后续核验。
 
 ## R45 交接状态
 
-截至本次台账复核，第 2 个线程已结束，后台动作已停止。该线程报告候选冻结在 `a938b7dfc6a98ac5ee1294b67dcc26c626e2078b`，900 秒调试镜像 SHA-256 为 `7738d0bfe11ee764eb60db9919c87783c7c72142bf79527559bc341f803a334c`，`tier_2 pre_review` 已通过。第 6 个线程正在 Alma 只读复核同一冻结候选。两项手动交接均无 SQLite 派发记录。`R45-METRICS-WINDOW-FIX` 在 DAG 中可领取，但其源码和采集工具仍待复核验收及合入。候选的下一步是接收第 6 个线程的原始 Stage 2 裁决，核对提交、基线和镜像哈希。`pre_boot` 和真机验收尚未启动。
+第 2 个线程重新领取了源码和证据的阻断修复。原候选仍冻结在 `a938b7dfc6a98ac5ee1294b67dcc26c626e2078b`，900 秒调试镜像 SHA-256 为 `7738d0bfe11ee764eb60db9919c87783c7c72142bf79527559bc341f803a334c`。第 6 个线程已结束只读 Stage 2 审查，原始裁决为 `BLOCK`，后续澄清首次启动仍受看门狗失败分支和原始证据缺件阻断。两项手动交接均无 SQLite 派发记录。`pre_boot` 和真机验收尚未启动。

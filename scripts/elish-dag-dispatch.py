@@ -141,7 +141,7 @@ def dispatch(db, args, main_root, common_dir):
         f"本次授权范围\n{brief}"
     )
     print(json.dumps({"reserved": attempt_id, "node": args.node}, ensure_ascii=False), flush=True)
-    execute("alma", "lead", "spawn", "--lead", args.lead, "--agent", "codex",
+    execute("alma", "lead", "spawn", "--lead", args.lead, "--agent", args.agent,
             "--cwd", str(worktree), title, prompt)
     child = observe(db, record(db, attempt_id), lead_status(args.lead))
     if child is None:
@@ -173,7 +173,9 @@ def evidence(args, row):
 def conclude(db, args, row, child):
     if row["state"] not in ACTIVE:
         raise ValueError(f"尝试已处于 {row['state']}")
-    if child is None and args.command == "recover":
+    if args.command == "recover" and (
+        (child is None and not row["thread"]) or (child is not None and child["state"] == "missing")
+    ):
         result = args.reason
     elif child is not None and child["state"] == "done" and args.command == "accept":
         result = evidence(args, row)
@@ -232,6 +234,7 @@ def main():
     send = commands.add_parser("dispatch")
     send.add_argument("node")
     send.add_argument("--lead", required=True)
+    send.add_argument("--agent", choices=("codex", "alma"), default="codex")
     send.add_argument("--worktree", required=True, type=Path)
     send.add_argument("--brief", required=True, type=Path)
     commands.add_parser("reconcile").add_argument("attempt")
