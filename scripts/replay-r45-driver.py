@@ -11,6 +11,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parent.parent
 ARCHIVE = "ee09ea8ca53fee84c8ae0944ab54f69999084520"
+ARCHIVED_PARSER = "1f48564387651ef901c46ec5fd01c024108404d7:scripts/elish-run-metrics.py"
 EVIDENCE = ROOT / "sprints/20261208/hil-run45-metrics/evidence/r45-replay"
 WATCHDOG_SECONDS = 600
 CONTINUOUS_US = 600_000_000
@@ -37,8 +38,9 @@ class Archive:
 
 
 def measure(serial, *options):
+    parser = subprocess.check_output(["git", "show", ARCHIVED_PARSER], cwd=ROOT, text=True)
     result = subprocess.run(
-        [sys.executable, "-B", "scripts/elish-run-metrics.py", "-", *options],
+        [sys.executable, "-B", "-c", parser, "-", *options],
         cwd=ROOT, input=serial, capture_output=True, text=True, timeout=15,
     )
     return result.returncode, json.loads(result.stdout)

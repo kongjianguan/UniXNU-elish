@@ -4,7 +4,7 @@
 
 ## 1. 生成日志
 
-镜像的内核显示路径在每次 GUI 探针循环输出一行 `[c3-boot]`。Schema 2 还需要同一次启动中的 `[c3-window] event=start` 和 `event=end`。结束标记记录窗口独立累计的完成帧数、长空档、最长间隔和刷新率。真机采集遵循[发布检查](../../.agents/skills/elish-release-preflight/SKILL.md)。Windows 运行器把该次尝试的 `usb-live.log` 和 `run-meta.txt` 保存在 `C:\hil-runs\<run>\<attempt>\`。原始日志应保存在本地忽略目录。
+镜像的内核显示路径在每次 GUI 探针循环输出 `[c3-boot]` 和 `[c3-retire]`。Schema 2 需要同一次启动中的 `[c3-window] event=start` 和 `event=end`。结束标记记录窗口累计的完成帧数、超过 50 毫秒的间隔数、长空档、最长间隔和刷新率。`[c3-retire-gap]` 保留超过 50 毫秒的每个退役间隔的单调时钟起止值、前后帧路径和窗口名称。真机采集遵循[发布检查](../../.agents/skills/elish-release-preflight/SKILL.md)。Windows 运行器把该次尝试的 `usb-live.log` 和 `run-meta.txt` 保存在 `C:\hil-runs\<run>\<attempt>\`。原始日志应保存在本地忽略目录。
 
 ## 2. 汇总为 JSON
 
@@ -36,7 +36,9 @@ python3 -B scripts/elish-run-metrics.py .local/usb-live.log --json .local/run-me
 | `pacing.mean_us` | 累计平均完成间隔 |
 | `windows[].long_gaps`、`windows[].longest_us` | 窗口独立累计的长空档次数和峰值间隔 |
 | `swaps.*` | 校验、接受、拒绝、拷贝与完成的交换数量 |
-| `scanout.*` | 直接扫描输出、GPU 交接和 CPU 拷贝的帧数 |
+| `scanout.*` | 直接扫描提交、GPU 交接和 CPU 拷贝计数 |
+| `retirement_paths.*` | 按直接、黑屏、CPU、GPU 路径统计的退役计数，四类之和必须与总退役数一致 |
+| `windows[].retirement_gaps` | 超过 50 毫秒的每次间隔，含窗口相对时间与前后帧的退役路径 |
 | `gpu.faults`、`gpu.fault2` | 两类 GPU 故障标记各自报告的最大计数，预算取两者最大值 |
 | `metal.*` | `[c3-gpu-metal]` 的最后一次打开、授权与调用计数 |
 
@@ -53,7 +55,7 @@ python3 -B scripts/replay-r45-driver.py --verify
 python3 -B scripts/replay-r45-driver.py
 ```
 
-回放通过同一解析器重新计算历史窗口、验证独立选窗与预算临界值，并在 JSON 中记录各输入文件的 SHA-256。第一条命令通过时退出 `0`。第二条按连续 600 秒要求核对同一批归档，预期退出 `1`。[历史证据与来源](../../sprints/20261208/hil-run45-metrics/evidence/r45-replay/README.md)
+回放使用历史记录对应的冻结解析器重新计算窗口、验证独立选窗与预算临界值，并在 JSON 中记录各输入文件的 SHA-256。第一条命令通过时退出 `0`。第二条按连续 600 秒要求核对同一批归档，预期退出 `1`。[历史证据与来源](../../sprints/20261208/hil-run45-metrics/evidence/r45-replay/README.md)
 
 v4 对照记录了四个调试进程 ID，窗口数为零。v5 缺少结束标记，解析退出 `2`。v6 两段竖屏窗口分别持续 `60.014 s` 和 `106.823 s`，有四项帧间隔预算超限，解析退出 `1`。v6 重连发生在滚动窗口及收尾时限之后，同名关闭记录只能确认该窗口后来收到结束标记。
 
@@ -64,11 +66,11 @@ python3 -B sprints/20261208/hil-run45-metrics/build/run45_hil_driver.py --help
 python3 -B scripts/e2e-r45-driver.py
 ```
 
-默认模式依次运行竖屏、横屏各 60 秒，要求终端确认旋转。`--continuous-600` 选择单次竖屏窗口 `portrait-scroll-600`。连续模式的前 200 秒用于开机、连接、打开页面及确认开始标记，随后连续发送滑动 600 秒，结束标记最多用 15 秒，静默采样 10 秒。最晚在第 825 秒关闭调试连接，为 900 秒看门狗保留 75 秒。看门狗到期后，驱动只读取原尝试的元数据以确认 `elapsed_sec=900`、`fastboot_back=True`、设备序列号及镜像路径。
+默认模式依次运行竖屏、横屏各 60 秒，要求终端确认旋转。`--continuous-600` 选择单次竖屏窗口 `portrait-scroll-600`。必须用 `--evidence-dir` 指向工作树 `.local/` 下的一个新目录。开始标记前，操作者根据前后截图确认目标页面，以及一次验证滑动引发的内容移动。连续模式的前 200 秒用于开机、连接、页面检查及确认开始标记，随后连续发送滑动 600 秒，结束标记最多用 15 秒，静默采样 10 秒。连续模式在窗口结束或失败后，于第 825 秒前收集退出证据并关闭调试连接，为 900 秒看门狗保留 75 秒。看门狗到期后，驱动只读取原尝试的 Windows 回执。回执核对包含 `fastboot_back=True`、设备序列号、镜像路径以及锁记录至回执写入间隔允许的耗时。
 
 驱动从匹配尝试的 Windows 看门狗锁记录取得起点。滚动中允许的最大滑动发送间隔为 1.1 秒。开始标记、滑动或结束标记的回执不明时，驱动拒绝本次采样。未知动作不重发，必要时在截止时间内发送一次同名结束标记。
 
-离线端到端命令调用实际驱动入口，使用替代时钟、Windows 回执和调试传输，验证默认模式和连续模式，以及开机预算不足、断线、动作超时、标记超时和看门狗回执时长不符的拒绝路径。真机轮次仍需确认同次尝试的镜像与锁、Mac 和 Windows 的时钟差值、调试连接、实际页面响应、原始串口的成对窗口标记、录像、指标预算及 Fastboot 回收。
+离线端到端命令使用实际 TCP 客户端、回环连接和历史 Windows 回执验证连接失败、动作回执丢失、单次关窗和看门狗耗时校验。真机轮次须核对同次尝试的镜像与锁、Mac 和 Windows 的时钟差值、调试连接、实际页面响应、原始串口的成对窗口标记、录像、指标预算及 Fastboot 回收。
 
 ## 7. 仓库前置门禁
 
