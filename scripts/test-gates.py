@@ -589,7 +589,6 @@ class Gates(unittest.TestCase):
             tier == "tier_1"
             and use_default_diff_base
             and "--diff-base" not in extra
-            and "--fast-manifest" not in extra
         ):
             extra.extend(["--diff-base", self.diff_base])
         self.command(
@@ -681,15 +680,20 @@ class Gates(unittest.TestCase):
 
     def test_stage3_fast_eligibility_rejects_restricted_domains(self):
         self.preflight()
-        for domain in ("Data", "UFS", "PMIC", "power", "PCIe", "MMU", "IRQ", "milestone", "nodog", "flash", "../boot"):
+        for domain in ("Data", "UFS", "PMIC", "power", "PCIe", "MMU", "IRQ", "milestone", "nodog", "flash"):
             with self.subTest(domain=domain):
+                path = f"tools/elish-debug/{domain}/test.py"
+                repo, base, head = self._init_mini_repo(f"restricted-{domain}", changed_rel=path)
                 manifest = self.write_json("fast.json", {
-                    "changed_paths": [f"tools/elish-debug/{domain}/test.py"],
+                    "changed_paths": [path],
                     "touch_surface": "debug_tooling",
-                    "git_head": self.git_head,
+                    "git_head": head,
                     "artifacts": self.digests,
                 })
-                self.stage3("--fast-manifest", manifest, code=1, text="rejects changed path")
+                self.stage3(
+                    "--fast-manifest", manifest, "--diff-base", base, "--repo-root", repo,
+                    code=1, text="rejects changed path",
+                )
         manifest.write_text("{")
         self.stage3("--fast-manifest", manifest, code=1, text="STAGE3_STATUS=FAIL")
         self.write_json("fast.json", {"touch_surface": "debug_tooling", "artifacts": {}})
@@ -701,6 +705,53 @@ class Gates(unittest.TestCase):
             "artifacts": self.digests,
         })
         self.stage3("--fast-manifest", manifest, code=1, text="must bind current git_head")
+
+    def test_tier1_fast_manifest_must_match_frozen_git_paths(self):
+        self.preflight()
+        allowed = "scripts/elish-run-metrics.py"
+        restricted = "kernel/power.c"
+        manifest_data = {
+            "changed_paths": [allowed],
+            "touch_surface": "debug_tooling",
+            "git_head": self.git_head,
+            "artifacts": self.digests,
+        }
+        manifest = self.write_json("fast-paths.json", manifest_data)
+        self.stage3("--fast-manifest", manifest, use_default_diff_base=False,
+                    code=1, text="requires --diff-base")
+        report = self.stage3("--fast-manifest", manifest)
+        self.assertEqual(report["tier1_eligibility"]["changed_paths"], [allowed])
+        out = self.path / "pregate-fast-manifest.json"
+        pregate = (
+            PYTHON, SCRIPTS / "elish-pregate.py",
+            "--tier", "tier_1", "--phase", "pre_review", "--repo-root", self.mini_repo,
+            "--candidate", self.files["candidate"], "--baseline", self.files["baseline"],
+            "--recipe", self.files["recipe"], "--stage1-report", self.stage1_json,
+            "--patch-dir", self.patch_dir, "--diff-base", self.diff_base, "--fast-manifest", manifest,
+            "--status-json", self.write_json("status.json", self.status), "--out", out,
+        )
+        self.command(*pregate, text="PREGATE_STATUS=PASS")
+        self.assertEqual(json.loads(out.read_text())["changed_paths"], [allowed])
+        self.write_json("fast-paths.json", dict(manifest_data, changed_paths=[allowed, "debug/extra.py"]))
+        self.stage3("--fast-manifest", manifest, code=1, text="extra=['debug/extra.py']")
+
+        restricted_file = self.mini_repo / restricted
+        restricted_file.parent.mkdir()
+        restricted_file.write_text("int power_state = 0;\n")
+        self.command("git", "-C", self.mini_repo, "add", restricted, text="")
+        self.command("git", "-C", self.mini_repo, "commit", "-m", "Record restricted path", text="Record restricted path")
+        head = subprocess.check_output(["git", "-C", str(self.mini_repo), "rev-parse", "HEAD"], text=True).strip()
+        manifest_data["git_head"] = head
+        self.write_json("fast-paths.json", manifest_data)
+        self.stage3("--fast-manifest", manifest, code=1, text=f"missing=['{restricted}']")
+
+        self.command(*pregate, code=1, text=f"missing=['{restricted}']")
+        self.assertEqual(json.loads(out.read_text())["failed_step"], "stage3")
+
+        self.write_json("fast-paths.json", dict(manifest_data, changed_paths=[allowed, restricted]))
+        self.stage3("--fast-manifest", manifest, "--changed-paths", allowed,
+                    code=1, text="--changed-paths does not match git diff")
+        self.stage3("--fast-manifest", manifest, code=1, text=f"rejects changed path: {restricted}")
 
     def test_stage3_rejects_stale_status(self):
         self.preflight()
@@ -1158,7 +1209,8 @@ class Gates(unittest.TestCase):
         self.assertEqual(t1["status_ts"], self.status["ts"])
         self.assertEqual(t1["status_sha256"], hashlib.sha256(status_file.read_bytes()).hexdigest())
 
-        # tier_1 pre_boot without delta verdict or --review-message-id fails; with both passes
+        self.assertEqual(t1["review_binding"]["artifacts"], self.digests)
+        self.assertEqual(t1["review_binding"]["diff_range"], f"{self.diff_base}..{self.git_head}")
         out_t1_noverdict = self.path / "pregate-t1-noverdict.json"
         self.command(
             PYTHON, SCRIPTS / "elish-pregate.py",
@@ -1180,24 +1232,7 @@ class Gates(unittest.TestCase):
             "--status-json", status_file, "--out", out_t1_nomsg,
             code=1, text="PREGATE_STATUS=FAIL",
         )
-        self.assertEqual(json.loads(out_t1_nomsg.read_text())["failed_step"], "review_message_id")
-
-        out_t1_post = self.path / "pregate-t1-post.json"
-        self.command(
-            PYTHON, SCRIPTS / "elish-pregate.py",
-            "--tier", "tier_1", "--phase", "pre_boot", "--repo-root", self.mini_repo,
-            "--candidate", self.files["candidate"], "--baseline", self.files["baseline"],
-            "--recipe", self.files["recipe"], "--stage1-report", self.stage1_json,
-            "--patch-dir", self.patch_dir, "--diff-base", self.diff_base,
-            "--delta-verdict", self.stage2_md, "--review-message-id", "msg_delta_01",
-            "--status-json", status_file, "--out", out_t1_post,
-            text="PREGATE_STATUS=PASS",
-        )
-        t1_post = json.loads(out_t1_post.read_text())
-        self.assertTrue(t1_post["ready_for_hil"])
-        self.assertEqual(t1_post["review_message_id"], "msg_delta_01")
-        self.assertEqual(t1_post["verdict_sha256"], hashlib.sha256(self.stage2_md.read_bytes()).hexdigest())
-        self.assertEqual(t1_post["diff_range"], f"{self.diff_base}..HEAD")
+        self.assertEqual(json.loads(out_t1_nomsg.read_text())["failed_step"], "alma_review")
 
         # Verified --numeric-only-tweak on pre_review sets reviewer_required=false and next_action=skip_reviewer_numeric_tweak
         out_t1_num_pre = self.path / "pregate-t1-num-pre.json"
@@ -1293,7 +1328,9 @@ class Gates(unittest.TestCase):
         self.assertTrue(t2_pre["reviewer_required"])
         self.assertEqual(t2_pre["review_mode"], "full_stage2")
         self.assertEqual(t2_pre["recommended_model"], "auto/gpt-6.2-sol")
-        self.assertEqual(t2_pre["next_action"], "wake_elish_reviewer")
+        self.assertEqual(t2_pre["next_action"], "request_alma_review")
+        self.assertEqual(t2_pre["review_binding"]["artifacts"], self.digests)
+        self.assertEqual(t2_pre["review_binding"]["git_head"], self.git_head)
 
         out_t2_fail_verdict = self.path / "pregate-t2-noverdict.json"
         self.command(
@@ -1307,7 +1344,6 @@ class Gates(unittest.TestCase):
         )
         self.assertFalse(json.loads(out_t2_fail_verdict.read_text())["reviewer_required"])
 
-        # Missing --review-message-id in tier_2 pre_boot fails
         out_t2_nomsg = self.path / "pregate-t2-nomsg.json"
         self.command(
             PYTHON, SCRIPTS / "elish-pregate.py",
@@ -1319,25 +1355,7 @@ class Gates(unittest.TestCase):
             "--status-json", status_file, "--out", out_t2_nomsg,
             code=1, text="PREGATE_STATUS=FAIL",
         )
-        self.assertEqual(json.loads(out_t2_nomsg.read_text())["failed_step"], "review_message_id")
-
-        out_t2_post = self.path / "pregate-t2-post.json"
-        self.command(
-            PYTHON, SCRIPTS / "elish-pregate.py",
-            "--tier", "tier_2", "--phase", "pre_boot", "--repo-root", self.mini_repo,
-            "--candidate", self.files["candidate"], "--baseline", self.files["baseline"],
-            "--recipe", self.files["recipe"], "--stage1-report", self.stage1_json,
-            "--provenance", self.provenance, "--patch-dir", self.patch_dir,
-            "--stage2-verdict", self.stage2_md, "--review-message-id", "msg_stage2_99",
-            "--status-json", status_file, "--out", out_t2_post,
-            text="PREGATE_STATUS=PASS",
-        )
-        t2_post = json.loads(out_t2_post.read_text())
-        self.assertFalse(t2_post["reviewer_required"])
-        self.assertTrue(t2_post["ready_for_hil"])
-        self.assertEqual(t2_post["review_message_id"], "msg_stage2_99")
-        self.assertEqual(t2_post["verdict_sha256"], hashlib.sha256(self.stage2_md.read_bytes()).hexdigest())
-        self.assertTrue(t2_post["diff_range"].endswith("..HEAD"))
+        self.assertEqual(json.loads(out_t2_nomsg.read_text())["failed_step"], "alma_review")
 
         # --skip-repo-tests on tier_1/tier_2 emits INCOMPLETE (exit 2)
         out_t2_inc = self.path / "pregate-t2-inc.json"
@@ -1543,13 +1561,11 @@ class Gates(unittest.TestCase):
         )
         self.assertEqual(json.loads(out_stale_gs.read_text())["failed_step"], "status_age")
 
-        # pre_boot without --delta-verdict (even with --review-message-id) MUST fail (delta_verdict_input)
         out_noverdict = self.path / "t1-gs-noverdict.json"
         self.command(
             PYTHON, SCRIPTS / "elish-pregate.py",
             "--tier", "tier_1", "--phase", "pre_boot",
             "--repo-root", gate_repo, "--diff-base", gate_base,
-            "--review-message-id", "msg_gs_01",
             "--status-json", status_file, "--out", out_noverdict,
             code=1, text="delta_verdict_input",
         )
@@ -1562,17 +1578,11 @@ class Gates(unittest.TestCase):
             PYTHON, SCRIPTS / "elish-pregate.py",
             "--tier", "tier_1", "--phase", "pre_boot",
             "--repo-root", gate_repo, "--diff-base", gate_base,
-            "--delta-verdict", stale_verdict, "--review-message-id", "msg_gs_01",
+            "--delta-verdict", stale_verdict,
             "--status-json", status_file, "--out", self.path / "t1-gs-stale.json",
             code=1, text="must bind current git_head",
         )
 
-        valid_verdict = self.path / "delta-valid.md"
-        valid_verdict.write_text(
-            f"# Delta Review\n- git_head: {gate_head}\n- diff_range: {gate_base}..HEAD\n"
-            "- review_message_id: msg_gs_01\n\nVERDICT: PASS (0 BLOCKs)\n"
-        )
-        # Missing --review-message-id fails even if verdict omits or mismatches
         nomsg_verdict = self.path / "delta-nomsg.md"
         nomsg_verdict.write_text(
             f"# Delta Review\n- git_head: {gate_head}\n- diff_range: {gate_base}..HEAD\n\nVERDICT: PASS (0 BLOCKs)\n"
@@ -1583,23 +1593,8 @@ class Gates(unittest.TestCase):
             "--repo-root", gate_repo, "--diff-base", gate_base,
             "--delta-verdict", nomsg_verdict,
             "--status-json", status_file, "--out", self.path / "t1-gs-nomsg.json",
-            code=1, text="review_message_id",
+            code=1, text="alma_review",
         )
-
-        out_post = self.path / "t1-gs-post.json"
-        self.command(
-            PYTHON, SCRIPTS / "elish-pregate.py",
-            "--tier", "tier_1", "--phase", "pre_boot",
-            "--repo-root", gate_repo, "--diff-base", gate_base,
-            "--delta-verdict", valid_verdict, "--review-message-id", "msg_gs_01",
-            "--status-json", status_file, "--out", out_post,
-            text="PREGATE_STATUS=PASS",
-        )
-        post_data = json.loads(out_post.read_text())
-        self.assertFalse(post_data["reviewer_required"])
-        self.assertTrue(post_data["ready_for_merge"])
-        self.assertEqual(post_data["verdict_sha256"], hashlib.sha256(valid_verdict.read_bytes()).hexdigest())
-        self.assertEqual(post_data["diff_range"], f"{gate_base}..HEAD")
 
         # JSON delta verdict enforces strict field equality (not substring match in arbitrary notes)
         spoof_json_verdict = self.write_json(
@@ -1609,7 +1604,6 @@ class Gates(unittest.TestCase):
                 "blocks": 0,
                 "git_head": "0" * 40,
                 "diff_range": f"{gate_base}..HEAD",
-                "review_message_id": "msg_gs_01",
                 "notes": f"mentions {gate_head} in prose",
             },
         )
@@ -1617,7 +1611,7 @@ class Gates(unittest.TestCase):
             PYTHON, SCRIPTS / "elish-pregate.py",
             "--tier", "tier_1", "--phase", "pre_boot",
             "--repo-root", gate_repo, "--diff-base", gate_base,
-            "--delta-verdict", spoof_json_verdict, "--review-message-id", "msg_gs_01",
+            "--delta-verdict", spoof_json_verdict,
             "--status-json", status_file, "--out", self.path / "t1-gs-json-spoof.json",
             code=1, text="must bind current git_head",
         )
@@ -1628,7 +1622,6 @@ class Gates(unittest.TestCase):
                 "blocks": 0,
                 "git_head": gate_head,
                 "diff_range": f"{'0' * 40}..HEAD",
-                "review_message_id": "msg_gs_01",
                 "notes": f"mentions {gate_base}..HEAD",
             },
         )
@@ -1636,7 +1629,7 @@ class Gates(unittest.TestCase):
             PYTHON, SCRIPTS / "elish-pregate.py",
             "--tier", "tier_1", "--phase", "pre_boot",
             "--repo-root", gate_repo, "--diff-base", gate_base,
-            "--delta-verdict", bad_range_json_verdict, "--review-message-id", "msg_gs_01",
+            "--delta-verdict", bad_range_json_verdict,
             "--status-json", status_file, "--out", self.path / "t1-gs-json-badrange.json",
             code=1, text="must bind diff_range",
         )
@@ -1647,7 +1640,8 @@ class Gates(unittest.TestCase):
                 "blocks": 0,
                 "git_head": gate_head,
                 "diff_range": f"{gate_base}..HEAD",
-                "review_message_id": "msg_gs_01",
+                "artifacts": {},
+                "tier": "tier_1",
             },
         )
         out_json_post = self.path / "t1-gs-json-post.json"
@@ -1655,13 +1649,9 @@ class Gates(unittest.TestCase):
             PYTHON, SCRIPTS / "elish-pregate.py",
             "--tier", "tier_1", "--phase", "pre_boot",
             "--repo-root", gate_repo, "--diff-base", gate_base,
-            "--delta-verdict", valid_json_verdict, "--review-message-id", "msg_gs_01",
+            "--delta-verdict", valid_json_verdict,
             "--status-json", status_file, "--out", out_json_post,
-            text="PREGATE_STATUS=PASS",
-        )
-        self.assertEqual(
-            json.loads(out_json_post.read_text())["verdict_sha256"],
-            hashlib.sha256(valid_json_verdict.read_bytes()).hexdigest(),
+            code=1, text="alma_review",
         )
 
         # gate_scripts pre_review rejects narrowing --diff-base past merge-base main HEAD

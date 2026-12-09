@@ -97,9 +97,9 @@ def _git_env():
     return env
 
 
-def _git_head(repo_root):
+def _git_commit(repo_root, revision):
     proc = subprocess.run(
-        ["git", "rev-parse", "HEAD"],
+        ["git", "--no-replace-objects", "rev-parse", "--verify", "--end-of-options", f"{revision}^{{commit}}"],
         cwd=repo_root,
         env=_git_env(),
         capture_output=True,
@@ -107,7 +107,7 @@ def _git_head(repo_root):
         timeout=15,
     )
     if proc.returncode != 0:
-        raise ValueError(f"git rev-parse HEAD failed in {repo_root}: {proc.stderr.strip()}")
+        raise ValueError(f"git rev-parse {revision} failed in {repo_root}: {proc.stderr.strip()}")
     return proc.stdout.strip()
 
 
@@ -182,21 +182,21 @@ def check_stage2(path, digests):
     return hashlib.sha256(payload).hexdigest()
 
 
-def _git_diff_names(repo_root, diff_base):
+def git_diff_paths(repo_root, base, head):
     proc = subprocess.run(
-        ["git", "diff", "--name-only", f"{diff_base}..HEAD"],
+        ["git", "--no-replace-objects", "diff", "--name-only", "--no-renames",
+         "--ignore-submodules=none", "-z", base, head, "--"],
         cwd=repo_root,
         env=_git_env(),
         capture_output=True,
-        text=True,
         timeout=15,
     )
+    diff_range = f"{base}..{head}"
     if proc.returncode != 0:
-        raise ValueError(f"git diff --name-only {diff_base}..HEAD failed: {proc.stderr.strip()}")
-    paths = [line.strip() for line in proc.stdout.splitlines() if line.strip()]
-    if not paths:
-        raise ValueError(f"git diff --name-only {diff_base}..HEAD returned no changed paths")
-    return paths
+        raise ValueError(f"git diff --name-only {diff_range} failed: {os.fsdecode(proc.stderr).strip()}")
+    if not proc.stdout:
+        raise ValueError(f"git diff --name-only {diff_range} returned no changed paths")
+    return proc.stdout.decode("utf-8").removesuffix("\0").split("\0")
 
 
 def _matches_scope(changed, scope):
@@ -231,32 +231,39 @@ def check_tier1_eligibility(args, report, target, digests):
     if not isinstance(target, str) or not target.endswith("-debug-hil.img"):
         raise ValueError("tier_1 eligibility requires a -debug-hil.img target identity in Stage 1")
 
+    if not args.diff_base:
+        raise ValueError("tier_1 requires --diff-base to verify changed_paths")
+
+    head_sha = _git_commit(args.repo_root, "HEAD")
+    base_sha = _git_commit(args.repo_root, args.diff_base)
+    changed_paths = git_diff_paths(args.repo_root, base_sha, head_sha)
+    git_paths = set(changed_paths)
+    if args.changed_paths is not None and set(args.changed_paths) != git_paths:
+        raise ValueError(f"--changed-paths does not match git diff for {base_sha}..{head_sha}")
+
     surface = args.touch_surface
     if args.fast_manifest is not None:
         eligibility = read_json(args.fast_manifest)
         if eligibility.get("artifacts") != digests:
             raise ValueError("fast manifest must bind each candidate, baseline and recipe SHA-256 to its role")
         manifest_head = eligibility.get("git_head") or eligibility.get("commit_sha")
-        head_sha = _git_head(args.repo_root)
         if not isinstance(manifest_head, str) or manifest_head != head_sha:
             raise ValueError(f"fast manifest must bind current git_head {head_sha} (got {manifest_head!r})")
-        changed_paths = eligibility.get("changed_paths")
-        surface = surface or eligibility.get("touch_surface")
-    elif args.diff_base is not None:
-        diff_paths = _git_diff_names(args.repo_root, args.diff_base)
-        if args.changed_paths is not None and set(args.changed_paths) != set(diff_paths):
+        manifest_paths = eligibility.get("changed_paths")
+        if not isinstance(manifest_paths, list) or not all(isinstance(path, str) for path in manifest_paths):
+            raise ValueError("fast manifest changed_paths must be a list of paths")
+        manifest_path_set = set(manifest_paths)
+        if manifest_path_set != git_paths:
+            missing = sorted(git_paths - manifest_path_set)
+            extra = sorted(manifest_path_set - git_paths)
             raise ValueError(
-                f"--changed-paths does not match git diff --name-only {args.diff_base}..HEAD: "
-                f"diff={diff_paths}, provided={args.changed_paths}"
+                f"fast manifest changed_paths does not match git diff for {base_sha}..{head_sha}: "
+                f"missing={missing}, extra={extra}"
             )
-        changed_paths = diff_paths
-        if surface is None and isinstance(report, dict) and isinstance(report.get("touch_surface"), str):
-            surface = report.get("touch_surface")
-    else:
-        raise ValueError("tier_1 requires --diff-base or commit-bound --fast-manifest to verify changed_paths")
+        surface = surface or eligibility.get("touch_surface")
+    elif surface is None and isinstance(report, dict) and isinstance(report.get("touch_surface"), str):
+        surface = report["touch_surface"]
 
-    if not isinstance(changed_paths, list) or not changed_paths:
-        raise ValueError("tier_1 eligibility requires non-empty changed_paths")
     if surface is not None and surface not in FAST_SURFACES:
         raise ValueError(f"tier_1 eligibility rejects unknown touch_surface: {surface!r}")
 
@@ -276,6 +283,8 @@ def check_tier1_eligibility(args, report, target, digests):
 
     resolved_surface = surface if surface is not None else sorted(inferred_surfaces)[0]
     return {
+        "git_head": head_sha,
+        "diff_base": base_sha,
         "touch_surface": resolved_surface,
         "matched_surfaces": sorted(inferred_surfaces),
         "changed_paths": changed_paths,

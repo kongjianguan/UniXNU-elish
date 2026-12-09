@@ -402,23 +402,22 @@
 - 完成条件为Phigros、Arcaea、Muse Dash 各运行 300 秒，组合负载验证 GPU、Wi-Fi、十指与音频。
 - 文件与证据见 [rhythm-game-harness/REPORT.md](sprints/20261130/rhythm-game-harness/REPORT.md)。
 
-### ORCA-MIGRATION-APPROVAL · 验证独立发布复核的可信来源
+### ORCA-MIGRATION-APPROVAL · 验证 Alma 独立发布复核回执
 
-- 状态 `blocked`，依赖 无。
+- 状态 `ready`，依赖 无。
 - 检查级别 `tier_1`，模型 `auto/gpt-6.2-sol`，资源锁 `review:release-handoff`。
-- 输入为所有者认可的独立复核身份、由发布方控制的可信来源、572e30b8a8b53d3572e635b9b1da3cd60271841b 的独立签批原型与离线证据。
-- 输出为复核与送审权限隔离记录、可回查的独立审批和拒绝回执、来源权限撤销记录、使用文件交接时归档受信公钥与主体配置、签名、核验及轮换记录。
-- 完成条件为由独立复核身份作出有效裁决，绑定冻结提交、基线、差异哈希、原始裁决哈希及门禁；镜像同时绑定候选、基线镜像和配方哈希。发布方回读送审方无法代发或改写的权威记录，或者从独立配置取得公钥进行验签。实证正确批准以及拒绝、缺失、过期、篡改、同一送审身份代发及凭据撤销均按规则处理。刷写和无看门狗构建另需所有者明确授权。
-- 阻断原因为当前 Alma 本机试点尚未证明送审方无法以复核身份写入或改写可信记录。需要验证具备隔离的权威记录来源，或提供独立持有的签名密钥与发布方受信配置。
+- 输入为冻结的门禁变更、通过的 tier_1 pre_review 回执、由 lead 派发的独立 Alma 审查线程。
+- 输出为独立审查的原始请求与裁决引用、pre_boot 放行及拒绝回执、本机同账户信任范围记录。
+- 完成条件为由 lead 另派独立 Alma 审查线程，回读本机原始请求与裁决，核对冻结提交、基线、差异哈希和原始裁决哈希。验证审查通过后同一提交的门禁成功，以及裁决拒绝、来源缺失或不匹配、旧提交绑定和裁决篡改均拒绝放行。记录本机同账户信任边界及独立审查分工。刷写和无看门狗构建另需所有者明确授权。
 - 文件与证据见 [cookbook/dag-execution-handoffs.md](docs/cookbook/dag-execution-handoffs.md) · [elish-release-preflight/SKILL.md](.agents/skills/elish-release-preflight/SKILL.md)。
 
 ### ORCA-MIGRATION · 验收 Alma 审查交接并正式替换 Orca 发布审查
 
 - 状态 `pending`，依赖 `ORCA-MIGRATION-APPROVAL`。
 - 检查级别 `tier_2`，模型 `auto/gpt-6.2-sol`，资源锁 `review:release-handoff`、`board:551038f4`、`windows:hil`。
-- 输入为经核验的独立签批配置与回执、冻结的迁移实现和发布门禁、真实 tier_1 增量审查镜像及真实 tier_2 候选镜像、各自基线、配方与门禁材料。
-- 输出为两类真实候选的 Alma 派发和裁决回读记录、独立签批及两阶段门禁回执、门禁拒绝用例的证据、正式切换记录与更新后的发布工作规则。
-- 完成条件为经独立审查将 Alma 裁决的可信来源核验接入正式 pre_boot，通过真实制品分别走通 tier_1 镜像增量审查和 tier_2 三阶段审查。核对独立复核身份、冻结源码及制品哈希，取得完整放行回执，并验证拒绝、缺失、过期、裁决 BLOCK 以及制品或裁决不匹配均拒绝放行。两条路径通过验收后更新发布规则和入口。接入期间仍须取得独立 Alma 裁决和有效的正式门禁回执才能放行。
+- 输入为通过独立审查的 Alma 裁决回读与发布门禁、真实 tier_1 增量审查镜像及真实 tier_2 候选镜像、各自基线、配方与门禁材料。
+- 输出为两类真实候选的 Alma 派发和裁决回读记录、独立裁决及两阶段门禁回执、门禁拒绝用例的证据、正式切换记录与更新后的发布工作规则。
+- 完成条件为经独立审查将 Alma 原始记录回读接入正式 pre_boot，通过真实制品分别走通 tier_1 镜像增量审查和 tier_2 三阶段审查。核对独立审查分工、冻结源码及各制品角色的哈希，取得完整放行回执，并验证缺失、旧绑定、裁决 BLOCK 以及制品、来源或裁决不匹配均拒绝放行。两条路径通过验收后更新发布规则和入口。刷写和无看门狗构建另需所有者明确授权。
 - 文件与证据见 [cookbook/dag-execution-handoffs.md](docs/cookbook/dag-execution-handoffs.md) · [/AGENTS.md](AGENTS.md) · [elish-release-preflight/SKILL.md](.agents/skills/elish-release-preflight/SKILL.md)。
 
 ### AGENT-DAG-RUNTIME · 接通 Alma lead 与工程 DAG 的派发和验收

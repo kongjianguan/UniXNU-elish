@@ -1,5 +1,6 @@
 import argparse
 import hashlib
+from http.client import HTTPConnection, HTTPException
 import importlib.util
 import json
 import os
@@ -14,7 +15,8 @@ SCRIPTS_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPTS_DIR.parent
 PYTHON = sys.executable
 NUM_LITERAL_RE = re.compile(r"\b(?:0x[0-9a-fA-F]+|\d+(?:\.\d+)?)\b")
-REVIEW_MSG_ID_RE = re.compile(r"^msg_[a-zA-Z0-9_-]+$")
+ALMA_ROOT = Path("/Applications/Alma.app/Contents/Resources/alma-server")
+ALMA_ID = re.compile(r"[a-zA-Z0-9_-]{1,128}")
 
 
 def _load_stage3_module():
@@ -51,7 +53,7 @@ def _git_env():
 
 def _git_run(repo_root, *args):
     return subprocess.run(
-        ["git", *args],
+        ["git", "--no-replace-objects", *args],
         cwd=repo_root,
         env=_git_env(),
         capture_output=True,
@@ -105,14 +107,11 @@ def _check_clean_git_tree(repo_root):
         )
 
 
-def _git_diff_names(repo_root, diff_base):
-    proc = _git_run(repo_root, "diff", "--name-only", f"{diff_base}..HEAD")
-    if proc.returncode != 0:
-        raise PregateFailure("git_diff", 1, f"git diff --name-only {diff_base}..HEAD failed: {proc.stderr.strip()}")
-    paths = [line.strip() for line in proc.stdout.splitlines() if line.strip()]
-    if not paths:
-        raise PregateFailure("git_diff", 1, f"git diff --name-only {diff_base}..HEAD returned no changed paths")
-    return paths
+def _git_diff_names(repo_root, diff_base, head_sha):
+    try:
+        return STAGE3.git_diff_paths(repo_root, diff_base, head_sha)
+    except ValueError as error:
+        raise PregateFailure("git_diff", 1, str(error)) from error
 
 
 def _resolve_authoritative_baseline(repo_root, *, step_name="tier0_baseline"):
@@ -192,7 +191,7 @@ def _check_tier0_gate_script_guard(repo_root, requested_diff_base):
         raise PregateFailure(
             "tier0_gate_script_guard",
             1,
-            f"gate/guard/hook script edits require tier_1+ review by bot:elish-reviewer (hit: {hits})",
+            f"gate/guard/hook script edits require tier_1+ independent Alma review (hit: {hits})",
         )
     return effective_base
 
@@ -359,25 +358,6 @@ def _recommended_tier1_model(args, tier1_info):
     return "auto/gpt-6.2-sol"
 
 
-def _extract_verdict_message_id(verdict_path):
-    if verdict_path is None or not verdict_path.is_file():
-        return None
-    text = verdict_path.read_text(encoding="utf-8")
-    if verdict_path.suffix == ".json":
-        payload = json.loads(text)
-        return payload.get("review_message_id") or payload.get("message_id")
-    for block in re.findall(r"```json\s*\n(.*?)\n```", text, re.S):
-        try:
-            payload = json.loads(block)
-        except json.JSONDecodeError:
-            continue
-        msg_id = payload.get("review_message_id") or payload.get("message_id")
-        if isinstance(msg_id, str):
-            return msg_id
-    match = re.search(r"(?im)^\s*(?:-\s*)?`?(?:review_message_id|message_id)`?[:\s`]+(msg_[a-zA-Z0-9_-]+)`?\s*$", text)
-    return match.group(1) if match else None
-
-
 def _verify_delta_verdict_text(verdict_path, *, expected_head=None, expected_bases=()):
     if verdict_path is None:
         raise PregateFailure("delta_verdict_input", 1, "delta verdict file is required")
@@ -386,7 +366,7 @@ def _verify_delta_verdict_text(verdict_path, *, expected_head=None, expected_bas
     raw_bytes = verdict_path.read_bytes()
     text = raw_bytes.decode("utf-8")
     if verdict_path.suffix == ".json":
-        payload = json.loads(text)
+        payload = json.loads(text, object_pairs_hook=STAGE3.unique_object)
         if not isinstance(payload, dict) or payload.get("verdict") != "PASS" or type(payload.get("blocks")) is not int or payload.get("blocks") != 0:
             raise PregateFailure("delta_verdict", 1, "delta verdict JSON must report PASS (0 blocks)")
         if expected_head:
@@ -433,35 +413,131 @@ def _verify_delta_verdict_text(verdict_path, *, expected_head=None, expected_bas
     return hashlib.sha256(raw_bytes).hexdigest()
 
 
-def _verify_review_message_id(args, *, required):
-    cli_id = args.review_message_id
-    if cli_id is not None and not REVIEW_MSG_ID_RE.fullmatch(cli_id.strip()):
-        raise PregateFailure(
-            "review_message_id",
-            1,
-            f"--review-message-id must match msg_[a-zA-Z0-9_-]+ (got {cli_id!r})",
-        )
-    verdict_id = _extract_verdict_message_id(args.stage2_verdict)
-    if verdict_id is not None and not REVIEW_MSG_ID_RE.fullmatch(str(verdict_id)):
-        raise PregateFailure(
-            "review_message_id",
-            1,
-            f"verdict review_message_id must match msg_[a-zA-Z0-9_-]+ (got {verdict_id!r})",
-        )
-    if cli_id is not None and verdict_id is not None and cli_id != verdict_id:
-        raise PregateFailure(
-            "review_message_id",
-            1,
-            f"verdict review_message_id {verdict_id!r} != --review-message-id {cli_id!r}",
-        )
-    resolved = cli_id or verdict_id
-    if required and not resolved:
-        raise PregateFailure(
-            "review_message_id",
-            1,
-            "pre_boot requires --review-message-id msg_... (or review_message_id in verdict receipt)",
-        )
-    return resolved
+def _alma_server(env):
+    listen = subprocess.run(
+        ["/usr/sbin/lsof", "-nP", "-a", "-iTCP@127.0.0.1:23001", "-sTCP:LISTEN", "-Fpu"],
+        env=env, capture_output=True, check=True, text=True, timeout=5,
+    ).stdout.splitlines()
+    owners = [field for field in listen if field.startswith(("p", "u"))]
+    if len(owners) != 2 or not re.fullmatch(r"p[0-9]+", owners[0]) or owners[1] != f"u{os.getuid()}":
+        raise ValueError("Alma loopback listener does not belong to the current user")
+    pid = owners[0][1:]
+    executable = subprocess.run(
+        ["/usr/sbin/lsof", "-a", "-p", pid, "-d", "txt", "-Fn"],
+        env=env, capture_output=True, check=True, text=True, timeout=5,
+    ).stdout.splitlines()
+    if executable[:3] != [f"p{pid}", "ftxt", f"n{ALMA_ROOT / 'go/alma-server'}"]:
+        raise ValueError("Alma loopback listener is not the installed Alma server")
+    return pid
+
+
+def _alma_read_review(lead, thread_id):
+    env = {"HOME": str(Path.home()), "PATH": "/usr/bin:/bin", "ALMA_API_URL": "http://127.0.0.1:23001"}
+    pid = _alma_server(env)
+    status = subprocess.run(
+        [str(ALMA_ROOT / "resources/bun/bun"), str(ALMA_ROOT / "resources/cli/alma"),
+         "lead", "status", "--lead", lead, "--json"],
+        env=env, capture_output=True, check=True, timeout=15,
+    ).stdout
+    status = json.loads(status, object_pairs_hook=STAGE3.unique_object)
+    matches = [child for child in status["children"] if child["ref"] == f"alma:{thread_id}"]
+    if (status["lead"]["ref"] != lead or len(matches) != 1
+            or matches[0]["state"] != "done" or matches[0]["origin"] != "spawn"
+            or matches[0]["kind"] != "alma" or matches[0]["agent"] != "alma"):
+        raise ValueError("Alma review must be a completed child spawned by the selected lead")
+
+    connection = HTTPConnection("127.0.0.1", 23001, timeout=15)
+    try:
+        connection.request("GET", f"/api/threads/{thread_id}")
+        response = connection.getresponse()
+        if response.status != 200 or response.headers.get_content_type() != "application/json":
+            raise ValueError(f"Alma review readback returned HTTP {response.status}")
+        raw = response.read(2_000_001)
+        if len(raw) > 2_000_000:
+            raise ValueError("Alma review readback exceeds 2 MB")
+    finally:
+        connection.close()
+    if pid != _alma_server(env):
+        raise ValueError("Alma server changed during review readback")
+    thread = json.loads(raw, object_pairs_hook=STAGE3.unique_object)
+    if (thread["id"] != thread_id or thread["isGenerating"] is not False
+            or len(thread["messages"]) != 2):
+        raise ValueError("Alma review must contain exactly one request and one completed reply")
+    return thread["messages"]
+
+
+def _alma_message_text(row, thread_id, role):
+    message = row["message"]
+    if (row["threadId"] != thread_id or message["role"] != role
+            or row["metadata"].get("versionCount", 1) != 1):
+        raise ValueError("Alma review message is edited or belongs to a different thread or role")
+    parts = message["parts"]
+    if role == "assistant":
+        last_step = max((index for index, part in enumerate(parts) if part["type"] == "step-start"), default=-1)
+        parts = parts[last_step + 1:]
+        if any(part["type"].startswith("tool-") for part in parts):
+            raise ValueError("Alma review reply must end with a verdict after its tool calls")
+    return "".join(part["text"] for part in parts if part["type"] == "text")
+
+
+def _require_alma_review(args):
+    lead, thread_id = args.alma_lead, args.alma_review_thread
+    if (not lead or not lead.startswith("alma:") or not ALMA_ID.fullmatch(lead[5:])
+            or not thread_id or not ALMA_ID.fullmatch(thread_id) or thread_id == lead[5:]):
+        raise PregateFailure("alma_review", 1, "pre_boot requires --alma-lead and an independent --alma-review-thread")
+    if args.stage2_verdict.suffix != ".json":
+        raise PregateFailure("alma_review", 1, "Alma review requires the original structured JSON verdict")
+
+
+def _verify_alma_review(args, receipt, verdict_sha256):
+    lead, thread_id = args.alma_lead, args.alma_review_thread
+    try:
+        request, reply = _alma_read_review(lead, thread_id)
+        prompt = _alma_message_text(request, thread_id, "user")
+        content = _alma_message_text(reply, thread_id, "assistant").strip()
+        metadata = request["metadata"]
+        if (request["parentId"] is not None or reply["parentId"] != request["id"]
+                or metadata.get("fromThreadId") != lead[5:] or metadata.get("source") != "thread-send"
+                or metadata.get("automated") is not True
+                or reply["metadata"].get("turnEndReason") != "stop"
+                or not isinstance(reply["metadata"].get("usage"), dict)):
+            raise ValueError("Alma did not record a completed review reply to the original lead request")
+        expected = receipt["review_binding"]
+        first_line = prompt.split("\n", 1)[0]
+        prefix = "ELISH_REVIEW_BINDING="
+        if (not first_line.startswith(prefix)
+                or json.loads(first_line[len(prefix):], object_pairs_hook=STAGE3.unique_object) != expected):
+            raise ValueError("Alma request does not bind this source range and these artifacts")
+        block = re.fullmatch(r"```json[ \t]*\n(.*?)\n```", content, re.S)
+        raw = ((block.group(1) if block else content) + "\n").encode()
+        verdict = json.loads(raw, object_pairs_hook=STAGE3.unique_object)
+        if (not isinstance(verdict, dict) or verdict.get("verdict") != "PASS" or type(verdict.get("blocks")) is not int
+                or verdict["blocks"] != 0 or any(verdict.get(key) != value for key, value in expected.items())):
+            raise ValueError("Alma verdict must report PASS with zero blocks and bind the review request")
+        if hashlib.sha256(raw).hexdigest() != verdict_sha256:
+            raise ValueError("local verdict bytes differ from the original Alma reply")
+    except (KeyError, OSError, TypeError, ValueError, HTTPException, subprocess.SubprocessError) as error:
+        raise PregateFailure("alma_review", 1, str(error)) from error
+    return {
+        "source": "alma", "lead": lead, "thread_id": thread_id, "request_id": request["id"],
+        "message_id": reply["id"], "verdict_sha256": verdict_sha256,
+    }
+
+
+def _review_binding(repo_root, receipt, base, artifacts):
+    head = receipt["git_head"]
+    diff = subprocess.run(
+        ["git", "--no-replace-objects", "diff", "--no-ext-diff", "--no-textconv", "--no-color",
+         "--no-renames", "--binary", base, head],
+        cwd=repo_root, env=_git_env(), capture_output=True, check=True, timeout=15,
+    ).stdout
+    return {
+        "tier": receipt["tier"],
+        "git_head": head,
+        "diff_range": f"{base}..{head}",
+        "diff_sha256": hashlib.sha256(diff).hexdigest(),
+        "artifacts": artifacts,
+    }
 
 
 def _execute_tier1_gate_scripts(args, phase, checks, receipt):
@@ -492,7 +568,7 @@ def _execute_tier1_gate_scripts(args, phase, checks, receipt):
     receipt["diff_base"] = req_sha
     receipt["diff_range"] = f"{req_sha}..HEAD"
 
-    changed_paths = _git_diff_names(args.repo_root, req_sha)
+    changed_paths = _git_diff_names(args.repo_root, req_sha, head_sha)
     if args.changed_paths is not None and set(args.changed_paths) != set(changed_paths):
         raise PregateFailure(
             "changed_paths",
@@ -514,8 +590,8 @@ def _execute_tier1_gate_scripts(args, phase, checks, receipt):
         receipt["numeric_only_tweak_lines"] = numeric_verified_lines
 
     verdict_sha256 = None
-    require_msg_id = phase == "pre_boot" and not args.numeric_only_tweak
-    if phase == "pre_boot" and not args.numeric_only_tweak:
+    review_required = phase == "pre_boot" and not args.numeric_only_tweak
+    if review_required:
         if args.stage2_verdict is None:
             raise PregateFailure(
                 "delta_verdict_input",
@@ -533,7 +609,10 @@ def _execute_tier1_gate_scripts(args, phase, checks, receipt):
             expected_head=head_sha,
             expected_bases=(req_sha, args.diff_base),
         )
-    review_message_id = _verify_review_message_id(args, required=require_msg_id)
+    receipt["review_binding"] = _review_binding(args.repo_root, receipt, req_sha, {})
+    if review_required:
+        _require_alma_review(args)
+        receipt["alma_review"] = _verify_alma_review(args, receipt, verdict_sha256)
 
     with tempfile.TemporaryDirectory(prefix="elish-pregate-") as tmp_name:
         tmp_dir = Path(tmp_name)
@@ -549,10 +628,9 @@ def _execute_tier1_gate_scripts(args, phase, checks, receipt):
     repo_complete = _run_repo_checks(args, checks)
     receipt["changed_paths"] = changed_paths
     receipt["touch_surface"] = "gate_scripts"
-    receipt["reviewer"] = "bot:elish-reviewer"
+    receipt["reviewer"] = "alma"
     receipt["review_mode"] = "delta_diff"
     receipt["skippable"] = bool(args.numeric_only_tweak)
-    receipt["review_message_id"] = review_message_id
     if verdict_sha256 is not None:
         receipt["verdict_sha256"] = verdict_sha256
     receipt["receipt_paths"] = {
@@ -563,7 +641,7 @@ def _execute_tier1_gate_scripts(args, phase, checks, receipt):
     if phase == "pre_review":
         receipt["reviewer_required"] = not bool(args.numeric_only_tweak)
         receipt["recommended_model"] = None if args.numeric_only_tweak else "auto/gpt-6.2-sol"
-        receipt["next_action"] = "skip_reviewer_numeric_tweak" if args.numeric_only_tweak else "wake_elish_reviewer"
+        receipt["next_action"] = "skip_reviewer_numeric_tweak" if args.numeric_only_tweak else "request_alma_review"
     else:
         receipt["reviewer_required"] = False
         receipt["recommended_model"] = None
@@ -649,7 +727,7 @@ def execute(args):
         receipt["numeric_only_tweak_verified"] = True
         receipt["numeric_only_tweak_lines"] = numeric_verified_lines
 
-    require_msg_id = phase == "pre_boot" and not (args.tier == "tier_1" and args.numeric_only_tweak)
+    review_required = phase == "pre_boot" and not args.numeric_only_tweak
     if phase == "pre_boot":
         if args.tier == "tier_2" and args.stage2_verdict is None:
             raise PregateFailure(
@@ -663,16 +741,21 @@ def execute(args):
                 1,
                 "tier_1 pre_boot requires --delta-verdict/--stage2-verdict unless verified --numeric-only-tweak",
             )
-    review_message_id = _verify_review_message_id(args, required=require_msg_id)
+    if review_required:
+        _require_alma_review(args)
 
+    if args.tier == "tier_1" and not args.diff_base:
+        raise PregateFailure("review_baseline", 1, "tier_1 image preflight requires --diff-base")
+    auth_base, _ = _resolve_authoritative_baseline(args.repo_root, step_name="review_baseline")
+    review_base = auth_base
     if args.diff_base is not None:
-        receipt["changed_paths"] = _git_diff_names(args.repo_root, args.diff_base)
-    elif args.changed_paths is not None:
-        receipt["changed_paths"] = list(args.changed_paths)
-    if phase == "pre_boot" and receipt.get("diff_range") is None:
-        auth_base, _ = _resolve_authoritative_baseline(args.repo_root, step_name="pre_boot_baseline")
-        receipt["diff_base"] = auth_base
-        receipt["diff_range"] = f"{auth_base}..HEAD"
+        review_base = _enforce_baseline_floor(
+            args.repo_root, args.diff_base, auth_base, step_name="review_baseline"
+        )
+    receipt["diff_base"] = review_base
+    receipt["diff_range"] = f"{review_base}..HEAD"
+    if args.diff_base is not None:
+        receipt["changed_paths"] = _git_diff_names(args.repo_root, review_base, head_sha)
 
     with tempfile.TemporaryDirectory(prefix="elish-pregate-") as tmp_name:
         tmp_dir = Path(tmp_name)
@@ -726,13 +809,12 @@ def execute(args):
         for proot in args.patch_root:
             stage3_cmd.extend(["--patch-root", str(proot)])
         if args.tier == "tier_1":
+            stage3_cmd.extend(["--diff-base", review_base])
             if args.fast_manifest is not None:
                 stage3_cmd.extend(["--fast-manifest", str(args.fast_manifest)])
             if args.changed_paths is not None:
                 stage3_cmd.append("--changed-paths")
                 stage3_cmd.extend(args.changed_paths)
-            if args.diff_base is not None:
-                stage3_cmd.extend(["--diff-base", args.diff_base])
             if args.touch_surface is not None:
                 stage3_cmd.extend(["--touch-surface", args.touch_surface])
         if args.tier == "tier_2" and phase == "pre_review":
@@ -742,6 +824,11 @@ def execute(args):
 
         _run_step(checks, "stage3", stage3_cmd, args.repo_root)
         stage3_data = json.loads(stage3_out.read_text(encoding="utf-8"))
+        if args.tier == "tier_1":
+            tier1_info = stage3_data["tier1_eligibility"]
+            if (tier1_info["git_head"] != head_sha or tier1_info["diff_base"] != review_base
+                    or tier1_info["changed_paths"] != receipt["changed_paths"]):
+                raise PregateFailure("stage3", 1, "Stage 3 did not verify the same frozen Git range")
 
     repo_complete = _run_repo_checks(args, checks)
 
@@ -750,7 +837,9 @@ def execute(args):
     receipt["closed_inventory_count"] = inv_data.get("closed_inventory_count")
     receipt["verified_patch_count"] = inv_data.get("verified_patch_count")
     receipt["stage3_status"] = stage3_data.get("status")
-    receipt["review_message_id"] = review_message_id
+    receipt["review_binding"] = _review_binding(args.repo_root, receipt, review_base, receipt["artifacts"])
+    if review_required:
+        receipt["alma_review"] = _verify_alma_review(args, receipt, stage3_data["stage2_verdict_sha256"])
     receipt["receipt_paths"] = {
         "recipe": str(args.recipe),
         "stage1_report": str(args.stage1_report),
@@ -760,16 +849,14 @@ def execute(args):
     }
 
     if args.tier == "tier_1":
-        tier1_info = stage3_data.get("tier1_eligibility", {})
-        receipt["changed_paths"] = tier1_info.get("changed_paths", receipt.get("changed_paths"))
         receipt["touch_surface"] = tier1_info.get("touch_surface")
-        receipt["reviewer"] = "bot:elish-reviewer"
+        receipt["reviewer"] = "alma"
         receipt["review_mode"] = "delta_diff"
         receipt["skippable"] = bool(args.numeric_only_tweak)
         if phase == "pre_review":
             receipt["reviewer_required"] = not bool(args.numeric_only_tweak)
             receipt["recommended_model"] = _recommended_tier1_model(args, tier1_info)
-            receipt["next_action"] = "skip_reviewer_numeric_tweak" if args.numeric_only_tweak else "wake_elish_reviewer"
+            receipt["next_action"] = "skip_reviewer_numeric_tweak" if args.numeric_only_tweak else "request_alma_review"
         else:
             receipt["reviewer_required"] = False
             receipt["recommended_model"] = None
@@ -779,13 +866,13 @@ def execute(args):
             receipt["ready_for_hil"] = True
             receipt["next_action"] = "ready_for_hil"
     else:
-        receipt["reviewer"] = "bot:elish-reviewer"
+        receipt["reviewer"] = "alma"
         receipt["review_mode"] = "full_stage2"
         if phase == "pre_review":
             receipt["reviewer_required"] = True
             receipt["skippable"] = False
             receipt["recommended_model"] = "auto/gpt-6.2-sol"
-            receipt["next_action"] = "wake_elish_reviewer"
+            receipt["next_action"] = "request_alma_review"
         else:
             receipt["reviewer_required"] = False
             receipt["skippable"] = False
@@ -810,7 +897,7 @@ def execute(args):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Deterministic pre-gate before waking bot:elish-reviewer or HIL.")
+    parser = argparse.ArgumentParser(description="Deterministic pre-gate for independent Alma review and HIL.")
     parser.add_argument("--tier", choices=("tier_0", "tier_1", "tier_2"), required=True)
     parser.add_argument("--phase", choices=("pre_review", "pre_boot"))
     parser.add_argument("--pre-stage2", action="store_true")
@@ -828,7 +915,8 @@ def main():
     parser.add_argument("--touch-surface")
     parser.add_argument("--diff-base")
     parser.add_argument("--stage2-verdict", "--delta-verdict", dest="stage2_verdict", type=Path)
-    parser.add_argument("--review-message-id")
+    parser.add_argument("--alma-lead")
+    parser.add_argument("--alma-review-thread")
     parser.add_argument("--numeric-only-tweak", action="store_true")
     parser.add_argument("--max-status-age-sec", type=int, default=600)
     parser.add_argument("--allow-offline", action="store_true")

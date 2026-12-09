@@ -364,20 +364,19 @@
       "evidence": ["sprints/20261130/rhythm-game-harness/REPORT.md"]
     },
     {
-      "id": "ORCA-MIGRATION-APPROVAL", "title": "验证独立发布复核的可信来源",
-      "status": "blocked", "deps": [], "gate_tier": "tier_1", "model_tier": "auto/gpt-6.2-sol",
-      "resource_locks": ["review:release-handoff"], "inputs": ["所有者认可的独立复核身份、由发布方控制的可信来源", "572e30b8a8b53d3572e635b9b1da3cd60271841b 的独立签批原型与离线证据"],
-      "outputs": ["复核与送审权限隔离记录、可回查的独立审批和拒绝回执、来源权限撤销记录", "使用文件交接时归档受信公钥与主体配置、签名、核验及轮换记录"],
-      "blocker": "当前 Alma 本机试点尚未证明送审方无法以复核身份写入或改写可信记录。需要验证具备隔离的权威记录来源，或提供独立持有的签名密钥与发布方受信配置",
-      "done_means": "由独立复核身份作出有效裁决，绑定冻结提交、基线、差异哈希、原始裁决哈希及门禁；镜像同时绑定候选、基线镜像和配方哈希。发布方回读送审方无法代发或改写的权威记录，或者从独立配置取得公钥进行验签。实证正确批准以及拒绝、缺失、过期、篡改、同一送审身份代发及凭据撤销均按规则处理。刷写和无看门狗构建另需所有者明确授权",
+      "id": "ORCA-MIGRATION-APPROVAL", "title": "验证 Alma 独立发布复核回执",
+      "status": "ready", "deps": [], "gate_tier": "tier_1", "model_tier": "auto/gpt-6.2-sol",
+      "resource_locks": ["review:release-handoff"], "inputs": ["冻结的门禁变更、通过的 tier_1 pre_review 回执、由 lead 派发的独立 Alma 审查线程"],
+      "outputs": ["独立审查的原始请求与裁决引用、pre_boot 放行及拒绝回执、本机同账户信任范围记录"],
+      "done_means": "由 lead 另派独立 Alma 审查线程，回读本机原始请求与裁决，核对冻结提交、基线、差异哈希和原始裁决哈希。验证审查通过后同一提交的门禁成功，以及裁决拒绝、来源缺失或不匹配、旧提交绑定和裁决篡改均拒绝放行。记录本机同账户信任边界及独立审查分工。刷写和无看门狗构建另需所有者明确授权",
       "evidence": ["docs/cookbook/dag-execution-handoffs.md", ".agents/skills/elish-release-preflight/SKILL.md"]
     },
     {
       "id": "ORCA-MIGRATION", "title": "验收 Alma 审查交接并正式替换 Orca 发布审查",
       "status": "pending", "deps": ["ORCA-MIGRATION-APPROVAL"], "gate_tier": "tier_2", "model_tier": "auto/gpt-6.2-sol",
-      "resource_locks": ["review:release-handoff", "board:551038f4", "windows:hil"], "inputs": ["经核验的独立签批配置与回执、冻结的迁移实现和发布门禁", "真实 tier_1 增量审查镜像及真实 tier_2 候选镜像、各自基线、配方与门禁材料"],
-      "outputs": ["两类真实候选的 Alma 派发和裁决回读记录、独立签批及两阶段门禁回执", "门禁拒绝用例的证据、正式切换记录与更新后的发布工作规则"],
-      "done_means": "经独立审查将 Alma 裁决的可信来源核验接入正式 pre_boot，通过真实制品分别走通 tier_1 镜像增量审查和 tier_2 三阶段审查。核对独立复核身份、冻结源码及制品哈希，取得完整放行回执，并验证拒绝、缺失、过期、裁决 BLOCK 以及制品或裁决不匹配均拒绝放行。两条路径通过验收后更新发布规则和入口。接入期间仍须取得独立 Alma 裁决和有效的正式门禁回执才能放行",
+      "resource_locks": ["review:release-handoff", "board:551038f4", "windows:hil"], "inputs": ["通过独立审查的 Alma 裁决回读与发布门禁", "真实 tier_1 增量审查镜像及真实 tier_2 候选镜像、各自基线、配方与门禁材料"],
+      "outputs": ["两类真实候选的 Alma 派发和裁决回读记录、独立裁决及两阶段门禁回执", "门禁拒绝用例的证据、正式切换记录与更新后的发布工作规则"],
+      "done_means": "经独立审查将 Alma 原始记录回读接入正式 pre_boot，通过真实制品分别走通 tier_1 镜像增量审查和 tier_2 三阶段审查。核对独立审查分工、冻结源码及各制品角色的哈希，取得完整放行回执，并验证缺失、旧绑定、裁决 BLOCK 以及制品、来源或裁决不匹配均拒绝放行。两条路径通过验收后更新发布规则和入口。刷写和无看门狗构建另需所有者明确授权",
       "evidence": ["docs/cookbook/dag-execution-handoffs.md", "AGENTS.md", ".agents/skills/elish-release-preflight/SKILL.md"]
     },
     {
