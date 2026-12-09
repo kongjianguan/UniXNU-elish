@@ -402,14 +402,14 @@
 - 完成条件为Phigros、Arcaea、Muse Dash 各运行 300 秒，组合负载验证 GPU、Wi-Fi、十指与音频。
 - 文件与证据见 [rhythm-game-harness/REPORT.md](sprints/20261130/rhythm-game-harness/REPORT.md)。
 
-### ORCA-MIGRATION-APPROVAL · 配置发布审查迁移的独立签批
+### ORCA-MIGRATION-APPROVAL · 验证独立发布复核的可信来源
 
 - 状态 `blocked`，依赖 无。
 - 检查级别 `tier_1`，模型 `auto/gpt-6.2-sol`，资源锁 `review:release-handoff`。
-- 输入为所有者指定的独立签批人、发布验证服务账户和受信公钥主体、572e30b8a8b53d3572e635b9b1da3cd60271841b 中的 docs/release-review-handoff-migration.md 与独立签批原型。
-- 输出为受信公钥和主体配置、职责及权限核验、撤销与轮换记录、独立身份签发的审批、拒绝和验签回执。
-- 完成条件为由独立签批身份签署冻结提交、基线、差异哈希、审查裁决哈希及适用门禁；涉及镜像时同时绑定候选、基线镜像和配方哈希。发布验证服务从独立管理的配置验签，记录正确批准、明确拒绝、缺失、篡改及撤销凭据的验证结果。
-- 阻断原因为等待所有者指定独立签批人与发布验证服务账户，并提供正式受信公钥和主体标识。现有记录使用临时密钥完成离线复验。
+- 输入为所有者认可的独立复核身份、由发布方控制的可信来源、572e30b8a8b53d3572e635b9b1da3cd60271841b 的独立签批原型与离线证据。
+- 输出为复核与送审权限隔离记录、可回查的独立审批和拒绝回执、来源权限撤销记录、使用文件交接时归档受信公钥与主体配置、签名、核验及轮换记录。
+- 完成条件为由独立复核身份作出有效裁决，绑定冻结提交、基线、差异哈希、原始裁决哈希及门禁；镜像同时绑定候选、基线镜像和配方哈希。发布方回读送审方无法代发或改写的权威记录，或者从独立配置取得公钥进行验签。实证正确批准以及拒绝、缺失、过期、篡改、同一送审身份代发及凭据撤销均按规则处理。刷写和无看门狗构建另需所有者明确授权。
+- 阻断原因为当前 Alma 本机试点尚未证明送审方无法以复核身份写入或改写可信记录。需要验证具备隔离的权威记录来源，或提供独立持有的签名密钥与发布方受信配置。
 - 文件与证据见 [cookbook/dag-execution-handoffs.md](docs/cookbook/dag-execution-handoffs.md) · [elish-release-preflight/SKILL.md](.agents/skills/elish-release-preflight/SKILL.md)。
 
 ### ORCA-MIGRATION · 验收 Alma 审查交接并正式替换 Orca 发布审查
@@ -423,16 +423,16 @@
 
 ### AGENT-DAG-RUNTIME · 接通 Alma lead 与工程 DAG 的派发和验收
 
-- 状态 `ready`，依赖 无。
+- 状态 `done`，依赖 无。
 - 检查级别 `tier_0`，模型 `auto/gpt-6.2-sol`，资源锁 `agent:dag-dispatch`。
 - 输入为用户启用的 Alma lead、真实 Herdr 执行端、当前 main 的 DAG 与授权范围。
 - 输出为Alma lead 可调用的领取和验收入口、运行说明、真实领取与执行记录、试运行的任务和线程标识、资源锁竞争与恢复记录、证据哈希、状态回写提交及后继领取回执。
 - 完成条件为通过实际 Alma lead 派发至真实 Herdr 工作树。按当前 main 的 DAG 依赖和授权范围领取，在一次事务中持久化任务版本、尝试编号和全部资源锁，并回读执行线程标识。验证重复领取被拒绝及进程重新进入后可继续核对同一次尝试。lead 按节点条件验收真实证据，记录回执并释放资源，经校验更新 main 的节点状态后可继续领取后继。记录已结束的失败或外部阻断及解除条件，其他无冲突任务可继续领取。开始与停止由所有者通过 Alma 控制，连续运行由 AGENT-DAG-LIVE-ACCEPTANCE 验收。
-- 文件与证据见 [cookbook/dag-execution-handoffs.md](docs/cookbook/dag-execution-handoffs.md) · [scripts/elish-dag-dispatch.py](scripts/elish-dag-dispatch.py) · [/AGENTS.md](AGENTS.md) · [scripts/validate-dag.py](scripts/validate-dag.py)。
+- 文件与证据见 [alma-dag-dispatch/REPORT.md](sprints/20261209/alma-dag-dispatch/REPORT.md) · [cookbook/dag-execution-handoffs.md](docs/cookbook/dag-execution-handoffs.md) · [scripts/elish-dag-dispatch.py](scripts/elish-dag-dispatch.py) · [/AGENTS.md](AGENTS.md) · [scripts/validate-dag.py](scripts/validate-dag.py)。
 
 ### AGENT-DAG-LIVE-ACCEPTANCE · 验收 Agent 持续自主领取并推进真实 DAG 任务
 
-- 状态 `pending`，依赖 `AGENT-DAG-RUNTIME`。
+- 状态 `ready`，依赖 `AGENT-DAG-RUNTIME`。
 - 检查级别 `tier_0`，模型 `auto/gpt-6.2-sol`，资源锁 `agent:dag-dispatch`。
 - 输入为用户启用的 Alma lead、已接通的真实执行端、记录版本的 DAG 和已授权的真实任务、每个入选节点的完成条件、产物约定及所需门禁。
 - 输出为连续 24 小时运行报告，含 DAG 版本、领取与执行时间线、执行身份和尝试编号、任务提交、可复核的产物与校验回执，以及并发领取、重启恢复和阻断处理记录。
