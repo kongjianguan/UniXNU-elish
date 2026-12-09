@@ -65,23 +65,23 @@
 - 阻断原因为elish-run-metrics.py 汇总整个日志且缺少采样窗口，--budget 未接入 long_gaps 和 longest_us，超过 250 毫秒的间隔单独计为空档。Run 45 的 300 秒日志只覆盖待机桌面，缺少固定滚动样本。
 - 文件与证据见 [hil-run45-metrics/REPORT.md](sprints/20261208/hil-run45-metrics/REPORT.md) · [evidence/run-metrics.json](sprints/20261208/hil-run45-metrics/evidence/run-metrics.json)。
 
-### R45-METRICS-WINDOW-FIX · 为启动与帧间隔度量加入采样窗口
+### R45-METRICS-WINDOW-FIX · 集成 Run 45 窗口度量并复验归档
 
 - 状态 `ready`，依赖 无。
 - 检查级别 `tier_1`，模型 `auto/gpt-6-luna`，资源锁 无。
-- 输入为Run 45 阻断裁决、原始串口样本、帧计数语义和 elish-run-metrics.py、归档的窗口标记、调试命令和连续滚动驱动源材料。
+- 输入为Run 45 阻断裁决、原始串口样本、帧计数语义和 elish-run-metrics.py、1824046 的连续滚动驱动与解析器、ee09ea8 的设备端窗口标记和调试命令。
 - 输出为可构建的窗口标记实现与有明确截止时间的采集驱动、--start-ms、--end-ms 窗口过滤及 long_gaps、longest_us 预算校验的可复算回执。
-- 完成条件为提交用于候选构建的窗口实现、采集驱动和解析器，用真实归档日志复验。以同一次启动的单调时钟定义起止毫秒，缺少边界样本、时间倒退或无法区分窗口时返回非零。仅统计窗口内的活动区间，明确区分 250 毫秒及以上的空档与 missed_refreshes。两个长间隔预算分别能对超限日志返回非零，归档命令、输入哈希、JSON 和退出码。连续 600 秒滚动由 R45-LIVE-HIL 验收。
-- 文件与证据见 [scripts/elish-run-metrics.py](scripts/elish-run-metrics.py) · [hil-run45-metrics/REPORT.md](sprints/20261208/hil-run45-metrics/REPORT.md)。
+- 完成条件为提交用于候选构建的窗口实现、采集驱动和解析器，用同一份冻结源码和真实归档日志复验。以同一次启动的单调时钟定义起止毫秒，缺少边界样本、时间倒退或无法区分窗口时返回非零。仅统计窗口内的活动区间，明确区分 250 毫秒及以上的空档与 missed_refreshes。两个长间隔预算分别能对超限日志返回非零，归档命令、输入哈希、JSON 和退出码。交付经复核的源码提交供 R45-HIL-CANDIDATE 构建，连续 600 秒滚动由 R45-LIVE-HIL 真机验收。
+- 文件与证据见 [cookbook/dag-execution-handoffs.md](docs/cookbook/dag-execution-handoffs.md) · [scripts/elish-run-metrics.py](scripts/elish-run-metrics.py) · [hil-run45-metrics/REPORT.md](sprints/20261208/hil-run45-metrics/REPORT.md)。
 
 ### R45-HIL-CANDIDATE · 构建并冻结 Run 45 真机验收候选镜像
 
-- 状态 `pending`，依赖 `R44-OS-STABILITY-PERF`、`R45-METRICS-WINDOW-FIX`。
+- 状态 `pending`，依赖 `R44-OS-STABILITY-PERF`、`R26-GFX-WIFI`、`R45-METRICS-WINDOW-FIX`。
 - 检查级别 `tier_2`，模型 `auto/gpt-6.2-sol`，资源锁 `build:wsl`。
-- 输入为已完成的窗口实现、采集驱动与解析器，以及 Run 44 离线认证的构建配方与供体、0ae77576b5d22a0528e5b45fb67673110e774cef 中的 sprints/20261208/hil-run45-metrics/build/watchdog-900/README.md 与 900 秒源材料。
-- 输出为独立 WSL 工作树构建的 900 秒 -debug-hil.img，镜像保存在 Git 忽略目录、冻结清单记录完整源码提交及审查基线、应用后源码与补丁清单、编译及打包回执和镜像、基线、配方的 SHA-256、同一候选的 Stage 1 报告、不变量回执、pre_review 回执、独立 Stage 2 裁决及消息编号和 pre_boot 回执。
+- 输入为窗口实现、采集驱动与解析器的冻结提交，以及 0ae77576b5d22a0528e5b45fb67673110e774cef 的 900 秒配方和补丁、已核对 SHA-256 的旧 Run 45 参考内核和 Run 26 基线镜像、归档构建脚本、供体及签名输入。
+- 输出为独立 WSL 工作树构建的 900 秒 -debug-hil.img，镜像保存在 Git 忽略目录、冻结清单记录完整源码提交及审查基线、应用后源码与补丁清单、编译及打包回执、新内核的指纹与反汇编对照，以及参考内核、新镜像、基线和配方的 SHA-256、同一候选的 Stage 1 报告、不变量回执、pre_review 回执、独立 Stage 2 裁决及消息编号和 pre_boot 回执。
 - 完成条件为在独立工作树按冻结输入完成构建与打包，确认保护树指纹、配额和 900 秒看门狗配置。tier_2 pre_review 通过后取得独立 Stage 2 裁决，再让 pre_boot 返回 PREGATE_STATUS=PASS 且 ready_for_hil=true。逐项核对冻结清单、实际文件和门禁回执的源码范围及制品哈希，归档同一候选的完整证据。改动构建输入或制品后重新冻结并取得对应回执。
-- 文件与证据见 [/AGENTS.md](AGENTS.md) · [elish-release-preflight/SKILL.md](.agents/skills/elish-release-preflight/SKILL.md) · [hil-run45-metrics/REPORT.md](sprints/20261208/hil-run45-metrics/REPORT.md)。
+- 文件与证据见 [cookbook/dag-execution-handoffs.md](docs/cookbook/dag-execution-handoffs.md) · [/AGENTS.md](AGENTS.md) · [elish-release-preflight/SKILL.md](.agents/skills/elish-release-preflight/SKILL.md) · [hil-run45-metrics/REPORT.md](sprints/20261208/hil-run45-metrics/REPORT.md)。
 
 ### R45-LIVE-HIL · Run 45 连续 600 秒滚动真机验收
 
@@ -90,7 +90,7 @@
 - 输入为R45-HIL-CANDIDATE 的冻结镜像、清单与门禁回执、固定滚动动作、采集驱动、Schema 2 解析器及运行前记录的预算。
 - 输出为同一次尝试的镜像 SHA-256、有效 pre_boot 回执、原始串口、驱动动作回执与录像、连续滚动窗口的起止标记、Schema 2 JSON 和预算退出码、同一尝试的看门狗、Fastboot 返回与暂存清理回执。
 - 完成条件为暂存前核对当前 HIL 状态、pre_boot 放行时效与实际镜像 SHA-256，仅对 551038f4 临时启动冻结候选。同一次启动记录至少 600 秒连续固定滚动，恰有一对匹配的窗口标记，动作记录与录像可核对，600 秒内无采集或滚动中断。启动与窗口预算全部通过，驱动和解析器均退出 0，运行器确认 fastboot_back=True 并清理暂存镜像。归档足够复算该窗口及预算的证据。
-- 文件与证据见 [cookbook/run_metrics.md](docs/cookbook/run_metrics.md) · [hil-run45-metrics/REPORT.md](sprints/20261208/hil-run45-metrics/REPORT.md)。
+- 文件与证据见 [cookbook/dag-execution-handoffs.md](docs/cookbook/dag-execution-handoffs.md) · [cookbook/run_metrics.md](docs/cookbook/run_metrics.md) · [hil-run45-metrics/REPORT.md](sprints/20261208/hil-run45-metrics/REPORT.md)。
 
 ### R18B-UNIFIED-RC · 统一候选基线
 
@@ -410,7 +410,7 @@
 - 输出为受信公钥和主体配置、职责及权限核验、撤销与轮换记录、独立身份签发的审批、拒绝和验签回执。
 - 完成条件为由独立签批身份签署冻结提交、基线、差异哈希、审查裁决哈希及适用门禁；涉及镜像时同时绑定候选、基线镜像和配方哈希。发布验证服务从独立管理的配置验签，记录正确批准、明确拒绝、缺失、篡改及撤销凭据的验证结果。
 - 阻断原因为等待所有者指定独立签批人与发布验证服务账户，并提供正式受信公钥和主体标识。现有记录使用临时密钥完成离线复验。
-- 文件与证据见 [elish-release-preflight/SKILL.md](.agents/skills/elish-release-preflight/SKILL.md)。
+- 文件与证据见 [cookbook/dag-execution-handoffs.md](docs/cookbook/dag-execution-handoffs.md) · [elish-release-preflight/SKILL.md](.agents/skills/elish-release-preflight/SKILL.md)。
 
 ### ORCA-MIGRATION · 验收 Alma 审查交接并正式替换 Orca 发布审查
 
@@ -418,8 +418,8 @@
 - 检查级别 `tier_2`，模型 `auto/gpt-6.2-sol`，资源锁 `review:release-handoff`、`board:551038f4`、`windows:hil`。
 - 输入为经核验的独立签批配置与回执、冻结的迁移实现和发布门禁、真实 tier_1 增量审查镜像及真实 tier_2 候选镜像、各自基线、配方与门禁材料。
 - 输出为两类真实候选的 Alma 派发和裁决回读记录、独立签批及两阶段门禁回执、门禁拒绝用例的证据、正式切换记录与更新后的发布工作规则。
-- 完成条件为以独立账户把签批核验接入正式 pre_boot，通过真实制品分别走通 tier_1 镜像增量审查和 tier_2 三阶段审查。核对 Alma 会话与裁决来源、冻结源码以及制品哈希，取得独立签批和完整放行回执，并验证拒签、缺签、旧签批以及制品或裁决不匹配均拒绝放行。两条路径通过验收后更新发布规则和入口，完成正式切换。切换前由 Orca 处理正式发布审查。
-- 文件与证据见 [/AGENTS.md](AGENTS.md) · [elish-release-preflight/SKILL.md](.agents/skills/elish-release-preflight/SKILL.md)。
+- 完成条件为经独立审查将签批核验接入正式 pre_boot，通过真实制品分别走通 tier_1 镜像增量审查和 tier_2 三阶段审查。核对 Alma 会话与裁决来源、冻结源码以及制品哈希，取得独立签批和完整放行回执，并验证拒签、缺签、旧签批、裁决 BLOCK 以及制品或裁决不匹配均拒绝放行。两条路径通过验收后更新发布规则和入口，完成正式切换。切换前由 Orca 处理正式发布审查。
+- 文件与证据见 [cookbook/dag-execution-handoffs.md](docs/cookbook/dag-execution-handoffs.md) · [/AGENTS.md](AGENTS.md) · [elish-release-preflight/SKILL.md](.agents/skills/elish-release-preflight/SKILL.md)。
 
 ### AGENT-DAG-RUNTIME · 接入 Agent 自主领取 DAG 任务的运行服务
 
@@ -427,8 +427,8 @@
 - 检查级别 `tier_0`，模型 `auto/gpt-6.2-sol`，资源锁 `agent:dag-dispatch`。
 - 输入为当前 main 的 DAG、门禁和任务权限规则、19bda323e32654a4b9b1787a8846501fa2d5642a 中的 docs/cookbook/run_metrics.md 与 R45 离线调度试点。
 - 输出为接入真实 Agent 执行端的持久调度服务、部署版本和运行说明、领取、资源锁、尝试状态、阻断和证据归档的可查记录。
-- 完成条件为服务读取经校验的 DAG 版本，按依赖、资源锁和授权范围持续选择可执行工作。领取及尝试记录持久化，重启后核对未结束的尝试，每次完成以任务验收证据为准。遇到人工审批或外部阻断时记录原因并继续选择其他可执行任务。部署实际服务和执行端，供 AGENT-DAG-LIVE-ACCEPTANCE 验收。
-- 文件与证据见 [/AGENTS.md](AGENTS.md) · [scripts/validate-dag.py](scripts/validate-dag.py)。
+- 完成条件为部署实际服务和执行端。服务读取经校验的 DAG 版本，在一次事务中记录领取、执行身份、尝试编号和全部所需资源锁。按依赖及授权范围持续选择工作。当前尝试通过节点验收后才记录完成、释放资源并为该执行端领取下一项。重启后核对外部执行和锁的实际状态。需要审批或遇到外部阻断时记录缺项、解除条件和时间，并继续派发其他可执行任务。
+- 文件与证据见 [cookbook/dag-execution-handoffs.md](docs/cookbook/dag-execution-handoffs.md) · [/AGENTS.md](AGENTS.md) · [scripts/validate-dag.py](scripts/validate-dag.py)。
 
 ### AGENT-DAG-LIVE-ACCEPTANCE · 验收 Agent 持续自主领取并推进真实 DAG 任务
 
@@ -436,8 +436,8 @@
 - 检查级别 `tier_0`，模型 `auto/gpt-6.2-sol`，资源锁 `agent:dag-dispatch`。
 - 输入为已部署的调度服务与实际执行端、固定版本的 DAG 和已授权的真实任务、每个入选节点的完成条件、产物约定及所需门禁。
 - 输出为连续 24 小时运行报告，含 DAG 版本、领取与执行时间线、执行身份和尝试编号、任务提交、可复核的产物与校验回执，以及并发领取、重启恢复和阻断处理记录。
-- 完成条件为连续运行至少 24 小时，无需人工逐项派发，至少自主完成 3 个真实 DAG 节点，其中至少一对存在直接依赖。记录先决任务提交验收证据后后继才被领取。同一任务被并发请求时只产生一次有效领取，共享资源锁的任务互斥运行。运行期间验证服务重启后可核对已有尝试并继续调度，失败重试可追踪且无重复执行副作用，受阻任务保留原因与所缺审批或输入，其余可执行任务继续推进。每个完成状态均可由节点规定的真实制品和门禁回执复核。
-- 文件与证据见 [/AGENTS.md](AGENTS.md) · [scripts/validate-dag.py](scripts/validate-dag.py)。
+- 完成条件为连续运行至少 24 小时，无需人工逐项派发，至少自主完成 3 个真实 DAG 节点，其中至少一对存在直接依赖。时间线证实先决任务验收通过并释放资源后才领取后继。同一任务被并发请求时只产生一次有效领取，共享资源锁的任务互斥运行。运行期间验证服务重启后可核对已有尝试并继续调度，失败重试可追踪且无重复执行副作用，受阻任务保留原因与所缺审批或输入，其余可执行任务继续推进。每个完成状态均可由节点规定的真实制品和门禁回执复核。
+- 文件与证据见 [cookbook/dag-execution-handoffs.md](docs/cookbook/dag-execution-handoffs.md) · [/AGENTS.md](AGENTS.md) · [scripts/validate-dag.py](scripts/validate-dag.py)。
 
 ### REL · 第二阶段整机发布与回归
 
