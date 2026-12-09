@@ -1,10 +1,108 @@
-diff --git a/drivers/ElishUfs/ElishUfs.cpp b/drivers/ElishUfs/ElishUfs.cpp
 --- a/drivers/ElishUfs/ElishUfs.cpp
 +++ b/drivers/ElishUfs/ElishUfs.cpp
-@@ -2208,9 +2208,17 @@
+@@ -1497,41 +1497,66 @@
+   asm volatile("dsb sy" ::: "memory");
+ }
+ 
+-static void elishGuiProbeWorker(void *, wait_result_t)
++static bool armGuiWatchdog(uintptr_t watchdog)
+ {
+-  OSSharedPtr<IOMemoryMap> mapping;
+-  const uintptr_t watchdog = mapRegisters(kApssWatchdogBase, 0x1000, mapping);
+   char message[256];
+-  bool armed = false;
+-  if (watchdog) {
+-    const uint32_t enable = read32(watchdog, kWatchdogEnable);
+-    const uint32_t bark = read32(watchdog, kWatchdogBark);
+-    const uint32_t bite = read32(watchdog, kWatchdogBite);
+-    if (enable != 1 || bark != kWatchdogTicks || bite != kWatchdogTicks) {
+-      writeWatchdog(watchdog, kWatchdogEnable, 0);
+-      writeWatchdog(watchdog, kWatchdogReset, 1);
+-      writeWatchdog(watchdog, kWatchdogBark, kWatchdogTicks);
+-      writeWatchdog(watchdog, kWatchdogBite, kWatchdogTicks);
+-      writeWatchdog(watchdog, kWatchdogEnable, 1);
+-      writeWatchdog(watchdog, kWatchdogReset, 1);
+-    }
+-    armed = read32(watchdog, kWatchdogEnable) == 1 &&
+-        read32(watchdog, kWatchdogBark) == kWatchdogTicks &&
+-        read32(watchdog, kWatchdogBite) == kWatchdogTicks;
+-    snprintf(message, sizeof(message), "[c3-gui] APSS handoff en=%#x bark=%#x bite=%#x armed=%u",
+-             enable, bark, bite, armed);
++  const uint32_t enable = read32(watchdog, kWatchdogEnable);
++  const uint32_t bark = read32(watchdog, kWatchdogBark);
++  const uint32_t bite = read32(watchdog, kWatchdogBite);
++  if (enable != 1 || bark != kWatchdogTicks || bite != kWatchdogTicks) {
++    writeWatchdog(watchdog, kWatchdogEnable, 0);
++    writeWatchdog(watchdog, kWatchdogReset, 1);
++    writeWatchdog(watchdog, kWatchdogBark, kWatchdogTicks);
++    writeWatchdog(watchdog, kWatchdogBite, kWatchdogTicks);
++    writeWatchdog(watchdog, kWatchdogEnable, 1);
++    writeWatchdog(watchdog, kWatchdogReset, 1);
++  }
++  const uint32_t verifiedEnable = read32(watchdog, kWatchdogEnable);
++  const uint32_t verifiedBark = read32(watchdog, kWatchdogBark);
++  const uint32_t verifiedBite = read32(watchdog, kWatchdogBite);
++  const bool armed = verifiedEnable == 1 && verifiedBark == kWatchdogTicks &&
++      verifiedBite == kWatchdogTicks;
++  snprintf(message, sizeof(message), "[c3-gui] APSS handoff en=%#x bark=%#x bite=%#x armed=%u",
++           enable, bark, bite, armed);
++  ramoopsWriteLine(message);
++  if (!armed) {
++    snprintf(message, sizeof(message), "[c3-gui] APSS arm failed en=%#x bark=%#x bite=%#x",
++             verifiedEnable, verifiedBark, verifiedBite);
+     ramoopsWriteLine(message);
+-    if (!armed) {
+-      writeWatchdog(watchdog, kWatchdogEnable, 0);
+-      snprintf(message, sizeof(message), "[c3-gui] APSS arm failed en=%#x bark=%#x bite=%#x",
+-               read32(watchdog, kWatchdogEnable), read32(watchdog, kWatchdogBark),
+-               read32(watchdog, kWatchdogBite));
+-      ramoopsWriteLine(message);
+-    }
++  }
++  return armed;
++}
++
++[[noreturn]] static void stopR45WatchdogBoot(const char *reason)
++{
++  ramoopsWriteLine(reason);
++  register uint64_t x0 __asm__("x0") = 0x84000009;
++  register uint64_t x1 __asm__("x1") = 0;
++  register uint64_t x2 __asm__("x2") = 0;
++  register uint64_t x3 __asm__("x3") = 0;
++  __asm__ volatile("dsb sy\n\tsmc #0" : "+r"(x0) : "r"(x1), "r"(x2), "r"(x3) : "memory");
++  panic("%s: PSCI SYSTEM_RESET returned %#llx", reason, static_cast<unsigned long long>(x0));
++}
++
++static void elishGuiProbeWorker(void *context, wait_result_t)
++{
++  OSSharedPtr<IOMemoryMap> mapping(static_cast<IOMemoryMap *>(context), OSNoRetain);
++  uintptr_t watchdog = 0;
++  bool armed = false;
++  if (mapping) {
++    watchdog = mapping->getVirtualAddress();
++    armed = true;
+   } else {
+-    ramoopsWriteLine("[c3-gui] APSS watchdog register mapping failed");
++    watchdog = mapRegisters(kApssWatchdogBase, 0x1000, mapping);
++    if (watchdog) {
++      armed = armGuiWatchdog(watchdog);
++      if (!armed) writeWatchdog(watchdog, kWatchdogEnable, 0);
++    } else {
++      ramoopsWriteLine("[c3-gui] APSS watchdog register mapping failed");
++    }
+   }
+ 
++  char message[256];
+   snprintf(message, sizeof(message), "[c3-gui] %s start duration=%u",
+            armed ? "watchdog" : "health probe", gGuiProbeSeconds);
+   ramoopsWriteLine(message);
+@@ -2208,12 +2233,34 @@
    }
    PE_parse_boot_argn("elish-touch-diag", &gTouchDiag, sizeof(gTouchDiag));
    PE_parse_boot_argn("elish-gui-probe-seconds", &gGuiProbeSeconds, sizeof(gGuiProbeSeconds));
+-  if (gGuiProbeSeconds) {
+-    if (gGuiProbeSeconds < 30 || gGuiProbeSeconds > 600)
+-      fail("invalid elish GUI probe duration");
 +  unsigned r45Watchdog = 0;
 +  if (PE_parse_boot_argn("elish-r45-watchdog", &r45Watchdog, sizeof(r45Watchdog))) {
 +    unsigned debug = 0;
@@ -15,9 +113,25 @@ diff --git a/drivers/ElishUfs/ElishUfs.cpp b/drivers/ElishUfs/ElishUfs.cpp
 +             (gGuiProbeSeconds < 30 || gGuiProbeSeconds > 600)) {
 +    fail("invalid elish GUI probe duration");
 +  }
-   if (gGuiProbeSeconds) {
--    if (gGuiProbeSeconds < 30 || gGuiProbeSeconds > 600)
--      fail("invalid elish GUI probe duration");
++  if (gGuiProbeSeconds) {
++    OSSharedPtr<IOMemoryMap> mapping;
++    if (r45Watchdog == 1) {
++      const uintptr_t watchdog = mapRegisters(kApssWatchdogBase, 0x1000, mapping);
++      if (!watchdog)
++        stopR45WatchdogBoot("[c3-gui] R45 APSS watchdog mapping failed");
++      if (!armGuiWatchdog(watchdog))
++        stopR45WatchdogBoot("[c3-gui] R45 APSS watchdog readback failed");
++    }
++    auto *context = mapping.detach();
      thread_t thread = nullptr;
-     if (kernel_thread_start(elishGuiProbeWorker, nullptr, &thread) != KERN_SUCCESS)
+-    if (kernel_thread_start(elishGuiProbeWorker, nullptr, &thread) != KERN_SUCCESS)
++    if (kernel_thread_start(elishGuiProbeWorker, context, &thread) != KERN_SUCCESS) {
++      if (context) {
++        context->release();
++        stopR45WatchdogBoot("[c3-gui] R45 APSS watchdog worker creation failed");
++      }
        fail("cannot start elish GUI probe worker");
++    }
+     thread_deallocate(thread);
+   } else {
+     OSSharedPtr<IOMemoryMap> mapping;
