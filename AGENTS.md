@@ -6,7 +6,9 @@
 
 本项目的独立审查由协调本任务的 Alma lead 派发并收取回执。禁止调用 Orca CLI 或应用、创建 Orca 终端、向旧审查机器人送审，或执行 `.local/**/request-stage2.sh` 等旧入口。Alma 审查通道不可用时，停止送审并报告协调线程。
 
-审查请求首行必须包含 `pre_review` 回执中的 `ELISH_REVIEW_BINDING=<JSON>`。每次送审由 lead 新建独立只读 Alma 子线程，保留一条原始请求和一条已完成的回复。裁决使用绑定提交、差异和制品哈希的原始 JSON，禁止自签或伪造回执。完整步骤见 [发布检查](.agents/skills/elish-release-preflight/SKILL.md)。
+审查请求首行必须包含 `pre_review` 回执中的 `ELISH_REVIEW_BINDING=<JSON>`。每次送审由 lead 派发独立只读 Alma 或 Codex（herdr）子线程。审查线程须独立于编码与构建线程，允许在原线程补充澄清和修正 JSON 格式。门禁以会话记录中最新的有效 JSON 裁决为准，核对原始裁决 SHA-256 及提交、差异和制品绑定。禁止自审、签署自己的裁决或伪造回执。
+
+审查时优先使用只读工具查看文件。必须执行哈希复算、反汇编片段检索或离线测试时，尽量合并为一条只读汇总命令，减少重复人工确认。`pre_boot` 通过 `--alma-lead` 和 `--alma-review-thread` 指定派发者与独立审查线程。完整步骤见 [发布检查](.agents/skills/elish-release-preflight/SKILL.md)。
 
 ## 构建与主机
 

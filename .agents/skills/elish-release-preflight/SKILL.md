@@ -9,7 +9,9 @@ description: 在暂存或启动 Elish b2-persist 镜像前执行发布检查，�
 
 ## Alma 独立审查
 
-当前 Alma lead 负责派发独立只读审查并归档原始裁决。禁止调用 Orca CLI 或应用、创建 Orca 终端、向旧审查机器人送审、执行旧的 `request-stage2.sh` 或伪造回执。Alma 渠道不可用时停止送审并报告。构建者不得自审放行。
+当前 Alma lead 负责派发独立只读审查并归档原始裁决。使用独立的 Alma 或 Codex（herdr）子线程，审查线程须独立于编码和构建线程。禁止调用 Orca CLI 或应用、创建 Orca 终端、向旧审查机器人送审、执行旧的 `request-stage2.sh` 或伪造回执。Alma 渠道不可用时停止送审并报告。
+
+优先使用只读工具阅读文件。需要复算哈希、检索反汇编片段或运行离线测试时，将相关校验尽量合并为一条只读汇总命令，集中返回相关片段、校验结果和退出状态。
 
 ## 三级门禁路由
 
@@ -63,7 +65,7 @@ python3 scripts/elish-pregate.py --tier tier_2 --phase pre_review \
 
 ## 派发独立审查并归档裁决
 
-`pre_review` 退出 `0` 且输出 `PREGATE_STATUS=PASS` 后，依据回执的 `reviewer_required` 和 `recommended_model` 派发审查。每次送审使用新建的 Alma 子线程，保留一条请求和一条完成的回复。以本轮 `pre_review` 回执为 `pre_review_receipt`，用下列命令生成请求首行，再附上交接材料与审查要求。
+`pre_review` 退出 `0` 且输出 `PREGATE_STATUS=PASS` 后，依据回执的 `reviewer_required` 和 `recommended_model` 派发审查。每次送审使用新建的独立子线程。以本轮 `pre_review` 回执为 `pre_review_receipt`，用下列命令生成请求首行，再附上交接材料与审查要求。
 
 ```sh
 jq -r '"ELISH_REVIEW_BINDING=\(.review_binding | tojson)"' "$pre_review_receipt"
@@ -76,21 +78,28 @@ jq -r '"ELISH_REVIEW_BINDING=\(.review_binding | tojson)"' "$pre_review_receipt"
 3. 前置门禁回执，以及适用的 Stage 1 报告、不变量检查回执和 Stage 3 回执。
 4. 镜像的 `candidate`、`baseline` 和 `recipe` 路径及对应 SHA-256。
 
-lead 将完整请求保存为 `review_request`，通过 `alma lead spawn --lead "$lead_ref" --agent alma --cwd "$worktree_root" "发布独立审查" --file - < "$review_request"` 派发。`tier_1` 核对差异与关键边界，涉及技能时同时审阅技能正文。`tier_2` 核对真实汇编分支、边界检查、错误返回、清理顺序、launchd/Jetsam 策略与签名。
+lead 将完整请求保存为 `review_request`，将 `review_agent` 设为 `alma` 或 `codex` 并派发。`tier_1` 核对差异与关键边界，涉及技能时同时审阅技能正文。`tier_2` 核对真实汇编分支、边界检查、错误返回、清理顺序、launchd/Jetsam 策略与签名。
 
-审查者在最后一步只输出一个 JSON 对象，保留 `review_binding` 中的 `tier`、`git_head`、`diff_range`、`diff_sha256` 和 `artifacts`，并给出 `verdict`、整数 `blocks` 及审查发现。只有 `PASS` 且 `blocks` 为 `0` 才能放行。有阻断时退回修订，随后重跑 `pre_review` 并重新派发。lead 将原始 JSON 归档为 `.json`，末尾保留一个换行，保留原始排版与字段顺序。`lead_ref` 使用 `alma:<lead线程编号>`，`review_thread_id` 使用审查子线程的原生编号。
+```sh
+alma lead spawn --lead "$lead_ref" --agent "$review_agent" --cwd "$worktree_root" \
+  "发布独立审查" --file - < "$review_request"
+```
+
+审查者在最终回复中输出一个 JSON 对象，保留 `review_binding` 中的 `tier`、`git_head`、`diff_range`、`diff_sha256` 和 `artifacts`，并给出 `verdict`、整数 `blocks` 及审查发现。允许在原线程补充澄清或修正 JSON 格式，待回复完整后重新归档。门禁从完成的回复中选取最新可解析的 JSON 裁决，再核对绑定和 `PASS`、`blocks=0`。源码或制品发生变化时，重跑 `pre_review` 并重新派发。
+
+lead 将裁决原文保存为 `.json`，保留原始空白与字段顺序，末尾缺少换行时补一个换行。门禁从已验证的本机 Alma 服务读取派发和会话记录，并核对裁决 SHA-256。`lead_ref` 使用 `alma:<lead线程编号>`。`review_thread_ref` 使用派发回执中的 `alma:<线程编号>`、`herdr:<会话窗格编号>` 或 `herdr:<计算机编号>/<会话窗格编号>`。
 
 ## Stage 3 与暂存前放行
 
 [Stage 3 检查](../../../scripts/elish-preflight-stage3.py) 接受 `--tier tier_1|tier_2`，严格要求 `.json` 格式的 Stage 1 报告、完整补丁校验、看门狗 `boot_configuration` / `binary_markers` 与 `-debug-hil.img` / `-nodog.img` 一致性、干净工作树、UTC 状态快照新鲜度（默认 `--max-status-age-sec 600`）和受保护源码树指纹。`tier_1` 使用 `--diff-base` 到冻结提交的 Git 路径执行分级。`--fast-manifest` 的 `changed_paths` 必须与该范围的 Git 路径集合完全一致，缺少或多出路径都会阻断。包含 `data|ufs|pmic|power|pcie|mmu|irq|milestone|nodog|flash` 的路径会阻断 `tier_1`。
 
-放行时复用送审的基线与输入。纯门禁脚本审查通过后，核对 `PREGATE_STATUS=PASS` 和回执中的 `ready_for_merge=true`。镜像须取得 `PREGATE_STATUS=PASS`、回执中的 `stage3_status=PASS` 与 `ready_for_hil=true`，再按设备和所有者授权规则执行。
+放行时复用送审的基线与输入。以下命令中的 `--alma-lead` 和 `--alma-review-thread` 用于核对 Alma 或 Codex 审查的派发记录与原始回复。原线程修正 JSON 格式后，传入新归档的裁决复核。纯门禁脚本审查通过后，核对 `PREGATE_STATUS=PASS` 和回执中的 `ready_for_merge=true`。镜像须取得 `PREGATE_STATUS=PASS`、回执中的 `stage3_status=PASS` 与 `ready_for_hil=true`，再按设备和所有者授权规则执行。
 
 ```sh
 # tier_1 门禁脚本放行
 python3 scripts/elish-pregate.py --tier tier_1 --phase pre_boot \
   --diff-base "$base_sha" --delta-verdict "$delta_verdict_json" \
-  --alma-lead "$lead_ref" --alma-review-thread "$review_thread_id" \
+  --alma-lead "$lead_ref" --alma-review-thread "$review_thread_ref" \
   --out .local/pregate-tier1-gatescripts-preboot.json
 
 # tier_1 镜像放行
@@ -99,7 +108,7 @@ python3 scripts/elish-pregate.py --tier tier_1 --phase pre_boot \
   --stage1-report "$stage1_report_json" --patch-root "$worktree_root" \
   --diff-base "$base_sha" --fast-manifest "$fast_manifest" \
   --delta-verdict "$delta_verdict_json" \
-  --alma-lead "$lead_ref" --alma-review-thread "$review_thread_id" \
+  --alma-lead "$lead_ref" --alma-review-thread "$review_thread_ref" \
   --out .local/pregate-tier1-preboot.json
 
 # tier_2 镜像放行
@@ -108,7 +117,7 @@ python3 scripts/elish-pregate.py --tier tier_2 --phase pre_boot \
   --stage1-report "$stage1_report_json" --provenance "$build_receipt" \
   --patch-root "$worktree_root" --diff-base "$base_sha" \
   --stage2-verdict "$stage2_verdict_json" \
-  --alma-lead "$lead_ref" --alma-review-thread "$review_thread_id" \
+  --alma-lead "$lead_ref" --alma-review-thread "$review_thread_ref" \
   --out .local/pregate-tier2-preboot.json
 ```
 

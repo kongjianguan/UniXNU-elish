@@ -28,7 +28,7 @@
 
 `572e30b8a8b53d3572e635b9b1da3cd60271841b` 中的 `docs/release-review-handoff-migration.md` 记录了 Alma 裁决回读和 OpenSSH 文件签名试点。20 项离线检查使用临时密钥。在需要防范本机同账户伪造时，文件签名方案只有在私钥独立保管、验证配置由发布方控制的情况下才能提供身份隔离。
 
-本机发布流程采用独立 Alma 子线程和本机原始记录。正式切换须分别核验真实 `tier_1` 增量镜像和 `tier_2` 候选的来源、独立裁决、两阶段门禁和拒绝回执。启用看门狗的临时启动按对应门禁与裁决放行。刷写和无看门狗构建另需所有者对具体操作的明确授权。[工作区规则](../../AGENTS.md)
+正式切换须分别核验真实 `tier_1` 增量镜像和 `tier_2` 候选的来源、独立裁决、两阶段门禁和拒绝回执。启用看门狗的临时启动按对应门禁与裁决放行。刷写和无看门狗构建另需所有者对具体操作的明确授权。[工作区规则](../../AGENTS.md)
 
 ## Agent 调度操作
 
@@ -47,13 +47,7 @@ lead 核对节点要求的实际证据与门禁，验收报告须列出尝试编
 
 ## Alma 裁决回读
 
-前置检查退出 `0` 且输出 `PREGATE_STATUS=PASS` 后，lead 通过 `alma lead spawn --agent alma` 将冻结源码与制品交给独立审查线程。请求首行由以下命令生成，随后说明审查和输出要求。审查者在最后一个步骤只输出一份 JSON，保留 `review_binding` 的字段并给出 `verdict`、整数 `blocks` 及审查发现。lead 归档原始 JSON，末尾保留一个换行，并在放行时提供 lead 引用和该审查线程的原生编号。
-
-```sh
-jq -r '"ELISH_REVIEW_BINDING=\(.review_binding | tojson)"' "$pre_review_receipt"
-```
-
-运行 `--phase pre_boot` 时，复用原审查的源码和制品输入，增加 `--alma-lead "$lead_ref" --alma-review-thread "$review_thread_id"` 及原始 JSON 的 `--delta-verdict` 或 `--stage2-verdict`。门禁核对本机 Alma 服务进程、lead 派发记录、请求和最终回复间的关系、提交及差异哈希、三种制品角色的哈希以及裁决字节。仅涉及门禁脚本的审查使用空制品清单。保留两阶段门禁回执和原始裁决。
+按[发布检查](../../.agents/skills/elish-release-preflight/SKILL.md)从当前 lead 派发独立的 Alma 或 Codex 审查、归档最新有效裁决，并在 `pre_boot` 核验。仅涉及门禁脚本的审查使用空制品清单。保留两阶段门禁回执和原始裁决。
 
 发布操作者从当前 Alma lead 选取审查引用并负责核对审查分工。来源校验依赖本机 Alma 服务及同一用户的执行环境，提供会话和内容的可追溯记录。同一系统账户的程序仍共享权限。刷写或无看门狗构建继续要求所有者明确授权。
 

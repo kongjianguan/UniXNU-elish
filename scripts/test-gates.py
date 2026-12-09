@@ -1,9 +1,11 @@
+from argparse import Namespace
 import hashlib
 from datetime import datetime, timedelta, timezone
 import io
 import json
 import os
 from pathlib import Path
+import runpy
 import shlex
 import shutil
 import subprocess
@@ -1653,6 +1655,16 @@ class Gates(unittest.TestCase):
             "--status-json", status_file, "--out", out_json_post,
             code=1, text="alma_review",
         )
+        self.command(
+            PYTHON, SCRIPTS / "elish-pregate.py",
+            "--tier", "tier_1", "--phase", "pre_boot",
+            "--repo-root", gate_repo, "--diff-base", gate_base,
+            "--delta-verdict", valid_json_verdict,
+            "--alma-lead", "alma:release-lead", "--alma-review-thread", "alma:release-lead",
+            "--status-json", status_file, "--out", out_json_post,
+            code=1, text="independent --alma-review-thread",
+        )
+        self.assertEqual(json.loads(out_json_post.read_text())["failed_step"], "alma_review")
 
         # gate_scripts pre_review rejects narrowing --diff-base past merge-base main HEAD
         branch_repo = self.path / "t1-gs-branch"
@@ -1726,6 +1738,102 @@ class Gates(unittest.TestCase):
             "--status-json", status_file, "--out", self.path / "t1-kern-fail.json",
             code=1, text="PREGATE_STATUS=FAIL",
         )
+
+    def test_independent_review_receipts(self):
+        pregate = runpy.run_path(str(SCRIPTS / "elish-pregate.py"))
+        failure = pregate["PregateFailure"]
+        lead = "alma:release-lead"
+        review = "herdr:review-pane"
+        binding = {
+            "tier": "tier_1",
+            "git_head": "a" * 40,
+            "diff_range": f"{'b' * 40}..{'a' * 40}",
+            "diff_sha256": "c" * 64,
+            "artifacts": {},
+        }
+        request_text = f"ELISH_REVIEW_BINDING={json.dumps(binding)}\nReview the frozen diff."
+        payload = binding | {"verdict": "PASS", "blocks": 0, "findings": []}
+        original = json.dumps(payload, indent=2) + "\n"
+        latest = json.dumps(payload | {"findings": ["Checked the clarification."]}, indent=2) + "\n"
+        verdict_file = self.path / "review.json"
+        verdict_file.write_bytes(latest.encode("utf-8"))
+        digest = hashlib.sha256(verdict_file.read_bytes()).hexdigest()
+        child = {"ref": review, "kind": "herdr", "agent": "codex", "origin": "spawn", "state": "done"}
+        status = {"lead": {"ref": lead}, "children": [child]}
+        self.assertEqual(pregate["_alma_review_child"](status, lead, review), child)
+        args = Namespace(alma_lead=lead, alma_review_thread=review, stage2_verdict=verdict_file)
+        self.assertEqual(pregate["_require_alma_review"](args), review)
+
+        turns = [
+            {"id": "request", "kind": "user", "text": request_text},
+            {"id": "first", "kind": "assistant", "text": original},
+            {"id": "follow-up", "kind": "user", "text": "Please clarify the result."},
+            {"id": "typo", "kind": "assistant", "text": '{"verdict": "PASS",'},
+            {"id": "format-request", "kind": "user", "text": "Please fix the JSON formatting."},
+            {"id": "latest", "kind": "assistant", "text": f"```json\n{latest}```"},
+        ]
+        for history, selected_id, expected_digest in (
+            (turns[:2], "first", hashlib.sha256(original.encode()).hexdigest()),
+            (turns, "latest", digest),
+        ):
+            with self.subTest(codex_message=selected_id):
+                request_id, prompt, replies = pregate["_herdr_review_turns"](history)
+                self.assertEqual(request_id, "request")
+                self.assertEqual(
+                    pregate["_alma_verdict_reply"](prompt, replies, binding, expected_digest), selected_id
+                )
+
+        native_id = "review-thread"
+        native_messages = []
+        for row in turns:
+            role = row["kind"]
+            metadata = {"versionCount": 1}
+            if not native_messages:
+                metadata.update(fromThreadId="release-lead", source="thread-send", automated=True)
+            if role == "assistant":
+                metadata.update(turnEndReason="stop", usage={})
+            native_messages.append({
+                "id": row["id"],
+                "parentId": native_messages[-1]["id"] if native_messages else None,
+                "threadId": native_id,
+                "message": {"role": role, "parts": [{"type": "text", "text": row["text"]}]},
+                "metadata": metadata,
+            })
+        native = {"id": native_id, "isGenerating": False, "messages": native_messages}
+        native_child = child | {"ref": f"alma:{native_id}", "kind": "alma", "agent": "alma"}
+        native_status = status | {"children": [native_child]}
+        self.assertEqual(pregate["_alma_review_child"](native_status, lead, native_child["ref"]), native_child)
+        _, prompt, replies = pregate["_alma_review_turns"](lead, native_id, native)
+        self.assertEqual(pregate["_alma_verdict_reply"](prompt, replies, binding, digest), "latest")
+        with self.assertRaisesRegex(ValueError, "completed final reply"):
+            pregate["_herdr_review_turns"](turns[:-1])
+
+        for rejected_status in (
+            status | {"lead": {"ref": "alma:other-lead"}},
+            status | {"children": [child | {"origin": "attach"}]},
+            status | {"children": [child | {"agent": "pi"}]},
+            status | {"children": [child | {"state": "working"}]},
+        ):
+            with self.subTest(status=rejected_status), self.assertRaises(failure) as rejected:
+                pregate["_alma_review_child"](rejected_status, lead, review)
+            self.assertEqual(rejected.exception.code, 1)
+
+        old_digest = hashlib.sha256(original.encode()).hexdigest()
+        reserialized = hashlib.sha256(json.dumps(json.loads(latest)).encode()).hexdigest()
+        old_binding = binding | {"diff_sha256": "d" * 64}
+        blocked = json.dumps(payload | {"verdict": "BLOCK", "blocks": 1})
+        stale = json.dumps(payload | old_binding)
+        for rejected_prompt, rejected_replies, rejected_digest in (
+            (f"ELISH_REVIEW_BINDING={json.dumps(old_binding)}", replies, digest),
+            (prompt, [*replies, ("latest-block", blocked)], digest),
+            (prompt, [*replies, ("stale", stale)], digest),
+            (prompt, replies, old_digest),
+            (prompt, replies, reserialized),
+        ):
+            with self.subTest(reply=rejected_replies[-1][0], digest=rejected_digest):
+                with self.assertRaises(failure) as rejected:
+                    pregate["_alma_verdict_reply"](rejected_prompt, rejected_replies, binding, rejected_digest)
+                self.assertEqual(rejected.exception.code, 1)
 
 
 if __name__ == "__main__":
