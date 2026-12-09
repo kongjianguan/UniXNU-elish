@@ -1801,6 +1801,7 @@ class Gates(unittest.TestCase):
         for history, selected_id, expected_digest in (
             (turns[:2], "first", hashlib.sha256(original.encode()).hexdigest()),
             (turns, "latest", digest),
+            ([*turns[:-1], {"id": "latest", "kind": "assistant", "text": f"```json\n{latest}```\n\n"}], "latest", digest),
         ):
             with self.subTest(codex_message=selected_id):
                 request_id, prompt, replies = pregate["_herdr_review_record"](history, request_file, "request")

@@ -631,6 +631,7 @@ def _alma_verdict_reply(prompt, replies, expected, verdict_sha256):
             or json.loads(first_line[len(prefix):], object_pairs_hook=STAGE3.unique_object) != expected):
         raise PregateFailure("alma_review", 1, "review request does not bind this source range and these artifacts")
     for message_id, content in reversed(replies):
+        content = content.strip()
         block = re.fullmatch(r"```json[ \t]*\n(.*?\n)```[ \t]*\n?", content, re.S)
         body = block.group(1) if block else content
         raw = (body if body.endswith("\n") else body + "\n").encode("utf-8")
