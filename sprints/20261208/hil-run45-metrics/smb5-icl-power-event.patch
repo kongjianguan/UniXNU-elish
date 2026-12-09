@@ -1,0 +1,41 @@
+--- a/package/ElishBattery.cpp
++++ b/package/ElishBattery.cpp
+@@ -12,6 +12,7 @@
+ #include <libkern/c++/OSSymbol.h>
+ #include <pexpert/pexpert.h>
+ #include <stdint.h>
++#include <sys/proc.h>
+ 
+ #include "ElishPowerI2c.h"
+ #include "ElishPowerLog.h"
+@@ -334,13 +335,29 @@
+ }
+ 
++static_assert(kIOMessageSystemCapabilityChange == 0xe0000340);
+ IOReturn smb5IclPowerInterest(void *, void *, UInt32 message, IOService *, void *, vm_size_t) {
++    const char *kind = "unknown";
++    switch (message) {
++        case kIOMessageSystemCapabilityChange: kind = "system-capability"; break;
++        case kIOMessageSystemWillSleep: kind = "system-sleep"; break;
++        case kIOMessageSystemWillPowerOff: kind = "system-poweroff"; break;
++        case kIOMessageSystemWillRestart: kind = "system-restart"; break;
++        case kIOMessageSystemHasPoweredOn: kind = "system-powered-on"; break;
++        case kIOMessageSystemWillNotSleep: kind = "system-will-not-sleep"; break;
++    }
++    const int pid = proc_selfpid();
++    char process[32] = {};
++    proc_selfname(process, sizeof(process));
+     IOLockLock(gIcl.lock);
++    elish_power_log("[c3-battery] smb5-icl power-event msg=0x%08x kind=%s paused=%u stopping=%u pending=%u pid=%d proc=%s",
++                    message, kind, static_cast<unsigned>(gIcl.paused), static_cast<unsigned>(gIcl.stopping),
++                    static_cast<unsigned>(gIcl.restorePending), pid, process);
+     if (message == kIOMessageSystemWillSleep || message == kIOMessageSystemWillPowerOff ||
+         message == kIOMessageSystemWillRestart) {
+         gIcl.paused = true;
+         gIcl.stopping = message != kIOMessageSystemWillSleep;
+         for (unsigned attempt = 0; attempt < 3; ++attempt) {
+-            restoreSmb5Icl("system-power");
++            restoreSmb5Icl(kind);
+             if (!gIcl.restorePending) break;
+         }
+     } else if (message == kIOMessageSystemHasPoweredOn || message == kIOMessageSystemWillNotSleep) {
