@@ -421,20 +421,20 @@
 - 完成条件为经独立审查将签批核验接入正式 pre_boot，通过真实制品分别走通 tier_1 镜像增量审查和 tier_2 三阶段审查。核对 Alma 会话与裁决来源、冻结源码以及制品哈希，取得独立签批和完整放行回执，并验证拒签、缺签、旧签批、裁决 BLOCK 以及制品或裁决不匹配均拒绝放行。两条路径通过验收后更新发布规则和入口，完成正式切换。切换前由 Orca 处理正式发布审查。
 - 文件与证据见 [cookbook/dag-execution-handoffs.md](docs/cookbook/dag-execution-handoffs.md) · [/AGENTS.md](AGENTS.md) · [elish-release-preflight/SKILL.md](.agents/skills/elish-release-preflight/SKILL.md)。
 
-### AGENT-DAG-RUNTIME · 接入 Agent 自主领取 DAG 任务的运行服务
+### AGENT-DAG-RUNTIME · 接通 Alma lead 与工程 DAG 的派发和验收
 
 - 状态 `ready`，依赖 无。
 - 检查级别 `tier_0`，模型 `auto/gpt-6.2-sol`，资源锁 `agent:dag-dispatch`。
-- 输入为当前 main 的 DAG、门禁和任务权限规则、19bda323e32654a4b9b1787a8846501fa2d5642a 中的 docs/cookbook/run_metrics.md 与 R45 离线调度试点。
-- 输出为接入真实 Agent 执行端的持久调度服务、部署版本和运行说明、领取、资源锁、尝试状态、阻断和证据归档的可查记录。
-- 完成条件为部署实际服务和执行端。服务读取经校验的 DAG 版本，在一次事务中记录领取、执行身份、尝试编号和全部所需资源锁。按依赖及授权范围持续选择工作。当前尝试通过节点验收后才记录完成、释放资源并为该执行端领取下一项。重启后核对外部执行和锁的实际状态。需要审批或遇到外部阻断时记录缺项、解除条件和时间，并继续派发其他可执行任务。
-- 文件与证据见 [cookbook/dag-execution-handoffs.md](docs/cookbook/dag-execution-handoffs.md) · [/AGENTS.md](AGENTS.md) · [scripts/validate-dag.py](scripts/validate-dag.py)。
+- 输入为用户启用的 Alma lead、真实 Herdr 执行端、当前 main 的 DAG 与授权范围。
+- 输出为Alma lead 可调用的领取和验收入口、运行说明、真实领取与执行记录、试运行的任务和线程标识、资源锁竞争与恢复记录、证据哈希、状态回写提交及后继领取回执。
+- 完成条件为通过实际 Alma lead 派发至真实 Herdr 工作树。按当前 main 的 DAG 依赖和授权范围领取，在一次事务中持久化任务版本、尝试编号和全部资源锁，并回读执行线程标识。验证重复领取被拒绝及进程重新进入后可继续核对同一次尝试。lead 按节点条件验收真实证据，记录回执并释放资源，经校验更新 main 的节点状态后可继续领取后继。记录已结束的失败或外部阻断及解除条件，其他无冲突任务可继续领取。开始与停止由所有者通过 Alma 控制，连续运行由 AGENT-DAG-LIVE-ACCEPTANCE 验收。
+- 文件与证据见 [cookbook/dag-execution-handoffs.md](docs/cookbook/dag-execution-handoffs.md) · [scripts/elish-dag-dispatch.py](scripts/elish-dag-dispatch.py) · [/AGENTS.md](AGENTS.md) · [scripts/validate-dag.py](scripts/validate-dag.py)。
 
 ### AGENT-DAG-LIVE-ACCEPTANCE · 验收 Agent 持续自主领取并推进真实 DAG 任务
 
 - 状态 `pending`，依赖 `AGENT-DAG-RUNTIME`。
 - 检查级别 `tier_0`，模型 `auto/gpt-6.2-sol`，资源锁 `agent:dag-dispatch`。
-- 输入为已部署的调度服务与实际执行端、固定版本的 DAG 和已授权的真实任务、每个入选节点的完成条件、产物约定及所需门禁。
+- 输入为用户启用的 Alma lead、已接通的真实执行端、记录版本的 DAG 和已授权的真实任务、每个入选节点的完成条件、产物约定及所需门禁。
 - 输出为连续 24 小时运行报告，含 DAG 版本、领取与执行时间线、执行身份和尝试编号、任务提交、可复核的产物与校验回执，以及并发领取、重启恢复和阻断处理记录。
 - 完成条件为连续运行至少 24 小时，无需人工逐项派发，至少自主完成 3 个真实 DAG 节点，其中至少一对存在直接依赖。时间线证实先决任务验收通过并释放资源后才领取后继。同一任务被并发请求时只产生一次有效领取，共享资源锁的任务互斥运行。运行期间验证服务重启后可核对已有尝试并继续调度，失败重试可追踪且无重复执行副作用，受阻任务保留原因与所缺审批或输入，其余可执行任务继续推进。每个完成状态均可由节点规定的真实制品和门禁回执复核。
 - 文件与证据见 [cookbook/dag-execution-handoffs.md](docs/cookbook/dag-execution-handoffs.md) · [/AGENTS.md](AGENTS.md) · [scripts/validate-dag.py](scripts/validate-dag.py)。
