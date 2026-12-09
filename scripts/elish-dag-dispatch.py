@@ -94,11 +94,12 @@ def observe(db, row, status):
     child = matches[0]
     if row["thread"] and row["thread"] != child["ref"]:
         raise ValueError("Alma 线程标识已变化")
-    with db:
-        db.execute(
-            "UPDATE attempts SET state = 'dispatched', thread = ? WHERE id = ? AND state = 'reserved'",
-            (child["ref"], row["id"]),
-        )
+    if row["state"] == "reserved":
+        with db:
+            db.execute(
+                "UPDATE attempts SET state = 'dispatched', thread = ? WHERE id = ? AND state = 'reserved'",
+                (child["ref"], row["id"]),
+            )
     return {key: child[key] for key in ("ref", "n", "state")}
 
 
