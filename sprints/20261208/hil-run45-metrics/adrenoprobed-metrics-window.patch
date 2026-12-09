@@ -1,0 +1,153 @@
+--- a/NativeElishDebug.mm
++++ b/NativeElishDebug.mm
+@@ -48,6 +48,8 @@
+ 
+ constexpr char kDebugNode[] = "/dev/elish_dbg";
+ [[gnu::used]] constexpr char kDebugBootArgument[] = "elish-debug=1";
++[[gnu::used]] constexpr char kWindowStart[] = "window-start";
++[[gnu::used]] constexpr char kWindowEnd[] = "window-end";
+ constexpr char kDataDirectory[] = "/private/var/ngpu";
+ constexpr char kFrameStart = '\x1e', kFrameEnd = '\x1f';
+ constexpr std::string_view kMagic = "EDBG ";
+@@ -80,6 +82,11 @@
+     uint32_t x;
+     uint32_t y;
+     uint32_t lifetime;
++};
++
++struct MetricsWindowReq {
++    uint32_t start;
++    char name[49];
+ };
+ 
+ constexpr unsigned long kEpoch = _IOR('E', 1, uint32_t);
+@@ -87,6 +94,7 @@
+ constexpr unsigned long kScreenshot = _IOWR('E', 3, ScreenshotReq);
+ constexpr unsigned long kTouch = _IOW('E', 4, TouchReq);
+ constexpr unsigned long kKey = _IOW('E', 5, uint32_t);
++constexpr unsigned long kMetricsWindow = _IOW('E', 6, MetricsWindowReq);
+ 
+ std::mutex markerLock;
+ std::mutex inputLock;
+@@ -679,9 +687,9 @@
+         payload.append(reinterpret_cast<const char *>(compressed.data()),
+                        compressed.size() - stream.avail_out);
+     }
+     deflateEnd(&stream);
+-    raw.clear();
+-    raw.shrink_to_fit();
++    std::vector<uint8_t>().swap(raw);
++    std::vector<uint8_t>().swap(compressed);
+     uint8_t *hdr = reinterpret_cast<uint8_t *>(payload.data());
+     memcpy(hdr, "ESCR", 4);
+     putBe16(hdr + 4, static_cast<uint16_t>(req.out_width));
+@@ -860,9 +868,14 @@
+         }
+         do {
+             const size_t bytes = std::min(body.size(), kResponseChunk);
+-            NSData *data = [NSData dataWithBytes:body.data() length:bytes];
+-            const std::string encoded = utf8([data base64EncodedStringWithOptions:0]);
+             const char *kind = bytes < body.size() ? "DATA" : status;
+-            if (!send("RSP " + std::to_string(sequence) + " " + kind + " " + encoded)) return false;
++            std::string line;
++            @autoreleasepool {
++                NSData *data = [[NSData alloc] initWithBytesNoCopy:const_cast<char *>(body.data())
++                                                          length:bytes freeWhenDone:NO];
++                line = "RSP " + std::to_string(sequence) + " " + kind + " " +
++                    utf8([data base64EncodedStringWithOptions:0]);
++            }
++            if (!send(line)) return false;
+             body.remove_prefix(bytes);
+         } while (!body.empty());
+@@ -1080,6 +1093,18 @@
+         const uint64_t uptime = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / NSEC_PER_MSEC;
+         return {0, "pong pid=" + std::to_string(getpid()) + " uid=" + std::to_string(getuid()) +
+             " uptime_ms=" + std::to_string(uptime) + " ip=" + addresses(true)};
++    }
++    if ((command == kWindowStart || command == kWindowEnd) && count == 2) {
++        MetricsWindowReq window{};
++        if (arg1.empty() || arg1.size() >= sizeof(window.name) ||
++            arg1.size() != [args[1] lengthOfBytesUsingEncoding:NSUTF8StringEncoding]) {
++            return failure(EINVAL, command.c_str());
++        }
++        window.start = command == kWindowStart;
++        memcpy(window.name, arg1.data(), arg1.size());
++        const int error = debugIoctl(kMetricsWindow, &window);
++        if (error) return failure(error, command.c_str());
++        return {0, command + " " + arg1};
+     }
+     if (command == "klog" && count <= 2) {
+         unsigned limit = 65536;
+@@ -1194,12 +1219,14 @@
+ bool request(const Connection &connection, std::string_view frame)
+ {
++    if (frame.substr(0, 4) != "REQ ") return false;
++    const size_t space = frame.find(' ', 4);
++    uint32_t sequence = 0;
++    if (space == std::string_view::npos || !number(frame.substr(4, space - 4), sequence)) return false;
++    frame.remove_prefix(space + 1);
++    Result result;
+     @autoreleasepool {
+-        if (frame.substr(0, 4) != "REQ ") return false;
+-        const size_t space = frame.find(' ', 4);
+-        uint32_t sequence = 0;
+-        if (space == std::string_view::npos || !number(frame.substr(4, space - 4), sequence)) return false;
+-        frame.remove_prefix(space + 1);
+-        NSData *data = [NSData dataWithBytes:frame.data() length:frame.size()];
++        NSData *data = [[NSData alloc] initWithBytesNoCopy:const_cast<char *>(frame.data())
++                                                  length:frame.size() freeWhenDone:NO];
+         id args = [NSJSONSerialization JSONObjectWithData:data options:0 error:nullptr];
+         if (![args isKindOfClass:NSArray.class] || ![args count] || [args count] > 8)
+             return connection.respond(sequence, "ERR", "invalid command array");
+@@ -1209,18 +1236,18 @@
+                 return connection.respond(sequence, "ERR", "invalid argument");
+         }
+         if (!connection.alive()) return false;
+-        Result result;
+         @try {
+             result = execute(args, connection, sequence);
+         } @catch (NSException *ex) {
+             const std::string reason = utf8(ex.reason ?: ex.name ?: @"NSException");
+             result = failure(EFAULT, reason.c_str());
+         }
+-        const bool sent = connection.respond(sequence, result.error ? "ERR" : "OK", result.body);
+-        if (sent && result.restart) {
+-            usleep(250000);
+-            (void)reboot(0);
+-        }
+-        return sent;
+     }
++    const bool sent = connection.respond(sequence, result.error ? "ERR" : "OK", result.body);
++    std::string().swap(result.body);
++    if (sent && result.restart) {
++        usleep(250000);
++        (void)reboot(0);
++    }
++    return sent;
+ }
+@@ -1311,17 +1338,23 @@
+         while (if_nametoindex("en0") == interface) {
+             pollfd event{listener.get(), POLLIN, 0};
+             const int ready = poll(&event, 1, 250);
++            if (ready < 0 && errno == EINTR) continue;
+             if (ready < 0 || (event.revents & (POLLERR | POLLHUP | POLLNVAL))) break;
+-            if (!ready) continue;
++            if (!(event.revents & POLLIN)) continue;
+             Descriptor client(accept(listener.get(), nullptr, nullptr));
+-            if (!client) break;
++            if (!client) {
++                if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR ||
++                    errno == ECONNABORTED || errno == ECONNRESET) continue;
++                break;
++            }
+             if (setsockopt(client.get(), SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof(on)) != 0 ||
+                 fcntl(client.get(), F_SETFL, O_NONBLOCK) != 0) continue;
+             TcpSession session;
+             if (!session.handshake(client.get())) continue;
+             const Connection connection{client.get(), false, 0, &session};
+             std::string line;
+             while (session.recvRecord(line, 60000) && request(connection, line)) {}
+         }
++        usleep(250000);
+     }
+ }

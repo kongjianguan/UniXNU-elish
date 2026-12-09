@@ -1,0 +1,183 @@
+diff --git a/build-run44-kernel.py b/build-run44-kernel.py
+index 7942cf4..700b7fb 100644
+--- a/build-run44-kernel.py
++++ b/build-run44-kernel.py
+@@ -211,6 +211,13 @@ def prepare_sources():
+                     inputs / "boot-frame-metrics.patch")
+     apply_git_patch("patch-smb5-icl-power-event", sources,
+                     inputs / "smb5-icl-power-event.patch")
++    watchdog_source = sources / "drivers/ElishUfs/ElishUfs.cpp"
++    require(digest(watchdog_source) == "582dec973004061757e9f48275e962b0f5b426c351b745d8dfa5046a4df0bfaf",
++            "R45 watchdog patch requires the archived ElishUfs.cpp")
++    apply_git_patch("patch-elish-ufs-r45-watchdog", sources,
++                    inputs / "elish-ufs-r45-watchdog.patch")
++    require(digest(watchdog_source) == "6953e6f5830ae7c6b0695b1349ff85220eb7b816698d9f3a2f40bd02c8cccbf4",
++            "R45 watchdog source does not match the reviewed patch")
+ 
+ 
+ def replace_option(arguments, option, value):
+diff --git a/pack-run44.py b/pack-run44.py
+index 7aad214..f4929fd 100644
+--- a/pack-run44.py
++++ b/pack-run44.py
+@@ -23,7 +23,7 @@ images = work / "images"
+ evidence = work / "evidence"
+ signed = work / "signed"
+ baseline = base / "elish-v2-b2-persist-v4-sprint-hil-26-gfx-wifi-hil.img"
+-image_debug = images / "elish-v2-b2-persist-v4-sprint-hil-45-metrics-debug-hil.img"
++image_debug = images / "elish-v2-b2-persist-v4-sprint-hil-45-metrics-900-debug-hil.img"
+ image_inspector = checkout / "scripts/inspect-release-image.py"
+ kernel = images / "kernel.macho"
+ payload = "EFI/UniXNU/Payloads"
+@@ -93,6 +93,11 @@ def baseline_identity():
+     proof = read_json(evidence / "kernel-build-receipt.json")
+     require(proof["baseline_kernel_sha256"] == base_kernel_sha and proof["kernel_sha256"] == digest(kernel),
+             "Kernel build receipt does not bind these two kernels")
++    require(proof["sources"]["ElishUfs.cpp"] == "6953e6f5830ae7c6b0695b1349ff85220eb7b816698d9f3a2f40bd02c8cccbf4",
++            "Kernel build receipt does not bind the R45 watchdog source")
++    require(digest(work / "inputs/elish-ufs-r45-watchdog.patch") ==
++            "8013fc7d45feaaef30ab4135d014638906435935d3c13518240c5b7b93d89cc3",
++            "R45 watchdog patch differs from the audited input")
+     return proof
+ 
+ 
+@@ -149,15 +154,15 @@ def update_boot_args(entry, board, recipe):
+     require(len(entry["args"].encode("ascii")) == 981 and args == board["payload"]["kernel_args"],
+             "Run 26 boot words differ from the audited board")
+     args.remove("elish-touch-diag=0")
+-    args[args.index("elish-gui-probe-seconds=300")] = "elish-gui-probe-seconds=600"
+-    args[args.index("elish-hil-run=b2da7a0000000004")] = "elish-hil-run=b2da7a000000044a"
++    args[args.index("elish-gui-probe-seconds=300")] = "elish-gui-probe-seconds=900"
++    args[args.index("elish-hil-run=b2da7a0000000004")] = "elish-hil-run=b2da7a0000000459"
+     require(2836 * 1024 * 1024 == 0xB1400000, "Memory floor aliases differ")
+     args[args.index("memory-outside-floor=0xb1400000")] = "memory-outside-floor=2836M"
+     require("elish-usb-log=1" in args, "Expected elish-usb-log=1 in baseline boot args")
+-    args.append("elish-debug=1")
++    args.extend(("elish-debug=1", "elish-r45-watchdog=1"))
+     debug_args = " ".join(args)
+     debug_count = len(debug_args.encode("ascii"))
+-    require(debug_count == 971 and debug_count <= recipe["safety"]["boot_args_max"],
++    require(debug_count == 992 and debug_count <= recipe["safety"]["boot_args_max"],
+             f"Debug boot arguments exceed contract: {debug_count}")
+ 
+     board["payload"]["kernel_args"] = args
+@@ -169,11 +174,18 @@ def update_boot_args(entry, board, recipe):
+             "elish-debug": "elish-debug=1",
+         },
+         "-debug-hil.img": {
+-            "elish-gui-probe-seconds": "elish-gui-probe-seconds=600",
++            "elish-gui-probe-seconds": "elish-gui-probe-seconds=900",
+             "elish-usb-log": "elish-usb-log=1",
+             "elish-debug": "elish-debug=1",
++            "elish-r45-watchdog": "elish-r45-watchdog=1",
+         },
+     }
++    rules["consumer"]["elish-gui-probe-seconds"]["pattern"] = "elish-gui-probe-seconds=900"
++    rules["consumer"]["elish-r45-watchdog"] = {
++        "binary": "kernel",
++        "pattern": "elish-r45-watchdog=1",
++        "evidence": "ElishUfs.cpp requires elish-debug=1 and a 900-second GUI watchdog for this profile",
++    }
+     rules["consumer"]["elish-touch-diag"]["optional"] = True
+     rules["consumer"]["memory-outside-floor"]["evidence"] += ". XNU bootargs.c getval accepts 2836M"
+     rules["consumer"]["elish-debug"] = {
+@@ -360,7 +372,7 @@ def bind_recipe(recipe, board, link, addon):
+             "gpu-memlimit-admission-and-gles.patch",
+             "usb-unplug-recovery-and-no-spin.patch",
+             "backlight-bl-enable-and-buttons-reliability.patch",
+-            "boot-frame-metrics.patch", "smb5-icl-power-event.patch",
++            "boot-frame-metrics.patch", "smb5-icl-power-event.patch", "elish-ufs-r45-watchdog.patch",
+         ),
+         "NativeAdrenoMetal": metal_patches,
+         "adrenoprobed": daemon_patches,
+@@ -401,7 +413,8 @@ def bind_recipe(recipe, board, link, addon):
+     kreq[kreq.index("display blank=%d saved=%u verified=%d attempts=%u")] = "display blank=%d saved=%u en=0x%02x verified=%d attempts=%u"
+     kreq.extend(("[usb-restore]", "elish_dbg", "NativeSandboxGrantMinMemMB", "AppleMetalGLRenderer",
+                  "[c3-boot] probe=", "[c3-window] event=start", "[c3-window] event=end",
+-                 "[c3-battery] smb5-icl power-event", "system-capability"))
++                 "[c3-battery] smb5-icl power-event", "system-capability", "elish-r45-watchdog",
++                 "invalid R45 GUI watchdog profile"))
+     group["kernel"]["debug_variant"] = "-debug-hil.img"
+     recipe["overlay"]["launchd_programs"][probe_label]["properties"] = probe_job_properties
+     recipe["overlay"]["jetsam_section_overrides"] = addon["jetsam_section_overrides"]
+@@ -622,6 +635,8 @@ def verify():
+     require(after["launchd"] == expected_launchd, "Unexpected Run 26 launchd job change")
+     require(after["boot_configuration"] == toml(images / "unixnu-debug-hil.toml") and
+             after["binary_markers"]["adrenoprobed"]["elish-debug=1"] is True and
++            "elish-gui-probe-seconds=900" in after["boot_args"].split() and
++            "elish-r45-watchdog=1" in after["boot_args"].split() and
+             after["boot_args"] == debug["boot_args"] and "staged-apps=1" not in after["boot_args"].split(),
+             "Stage 1 debug-hil boot configuration or binary markers differ")
+ 
+diff --git a/prepare-run44.sh b/prepare-run44.sh
+index 45801c3..54f88cc 100644
+--- a/prepare-run44.sh
++++ b/prepare-run44.sh
+@@ -1,7 +1,7 @@
+ set -euo pipefail
+ 
+ project=/home/misaka/workspace/unixnu-elish-build
+-work="$project/build/sprint-hil-45-metrics"
++work="$project/build/sprint-hil-45-metrics-900"
+ cd "$project"
+ export GIT_OPTIONAL_LOCKS=0 GIT_NO_LAZY_FETCH=1 LC_ALL=C
+ 
+diff --git a/run44-wsl.sh b/run44-wsl.sh
+index 6e78f0e..cc022a5 100644
+--- a/run44-wsl.sh
++++ b/run44-wsl.sh
+@@ -1,7 +1,7 @@
+ set -euo pipefail
+ 
+ project=/home/misaka/workspace/unixnu-elish-build
+-work="$project/build/sprint-hil-45-metrics"
++work="$project/build/sprint-hil-45-metrics-900"
+ baseline="$project/build/sprint-hil-26-gfx-wifi"
+ device="$project/wt-b2-persist"
+ core="$project/UniXNU"
+@@ -62,7 +62,7 @@ case "$phase" in
+         prepare_preflight
+         mount --bind "$work/images" "$work/images"
+         mount -o remount,bind,ro "$work/images"
+-        img="$work/images/elish-v2-b2-persist-v4-sprint-hil-45-metrics-debug-hil.img"
++        img="$work/images/elish-v2-b2-persist-v4-sprint-hil-45-metrics-900-debug-hil.img"
+         base_img="$baseline/images/elish-v2-b2-persist-v4-sprint-hil-26-gfx-wifi-hil.img"
+         rcpt="$work/images/build-receipt-debug-hil.json"
+         out="$work/preflight-debug-hil"
+diff --git a/collect-run45-evidence.sh b/collect-run45-evidence.sh
+index 96e8d61..09d0591 100644
+--- a/collect-run45-evidence.sh
++++ b/collect-run45-evidence.sh
+@@ -1,12 +1,12 @@
+ set -euo pipefail
+ 
+-work=/home/misaka/workspace/unixnu-elish-build/build/sprint-hil-45-metrics
++work=/home/misaka/workspace/unixnu-elish-build/build/sprint-hil-45-metrics-900
+ cd "$work"
+ out="$work/revision/reviewer"
+ mkdir -p "$out"/{evidence,preflight-debug-hil}
+ proof="$out/evidence"
+ baseline="$work/../sprint-hil-26-gfx-wifi/images/elish-v2-b2-persist-v4-sprint-hil-26-gfx-wifi-hil.img"
+-image="images/elish-v2-b2-persist-v4-sprint-hil-45-metrics-debug-hil.img"
++image="images/elish-v2-b2-persist-v4-sprint-hil-45-metrics-900-debug-hil.img"
+ receipt="images/build-receipt-debug-hil.json"
+ report=preflight-debug-hil
+ 
+@@ -75,7 +75,7 @@ rg -n 'window-start|window-end|debugIoctl\(kMetricsWindow' daemon-source/NativeE
+ 
+ {
+     cat evidence/artifact-sha256.txt
+-    sha256sum inputs/{boot-frame-metrics,smb5-icl-power-event,adrenoprobed-metrics-window}.patch
++    sha256sum inputs/{boot-frame-metrics,smb5-icl-power-event,elish-ufs-r45-watchdog,adrenoprobed-metrics-window}.patch
+     sha256sum sources/drivers/GopFramebuffer/{NativeLegacyDisplay.cpp,LegacyFramePacing.h}
+     sha256sum sources/{package/LegacyDisplayProbe.cpp,drivers/ElishUfs/ElishUfs.cpp,package/ElishBattery.cpp}
+     sha256sum sources/overlay/xnu/bsd/kern/elish_debug_device.inc daemon-source/NativeElishDebug.mm
+@@ -86,7 +86,7 @@ cp evidence/stage1-debug-hil.log "$proof/"
+ cp evidence/{run45-fingerprint-review.log,run45-adrenoprobed-sha256.txt,kernel-build-receipt.json} "$proof/"
+ cp evidence/protected-{kernel,daemon,fingerprints,fingerprint-review,pack,stage1}-{before,after}.txt "$proof/"
+ cp evidence/disassembly/*-against-archived.diff "$proof/"
+-cp evidence/kernel-commands/{patch-boot-frame-metrics,patch-smb5-icl-power-event}.{json,stderr} "$proof/"
++cp evidence/kernel-commands/{patch-boot-frame-metrics,patch-smb5-icl-power-event,patch-elish-ufs-r45-watchdog,patch-elish-ufs-r45-watchdog-apply}.{json,stderr} "$proof/"
+ cp evidence/kernel-commands/{ElishBattery-pristine,ElishBattery,archive-libElishPowerUx}.json "$proof/"
+ cp inputs/reviewed-fingerprints.json "$proof/"
+ cp images/{release-recipe.toml,build-receipt-debug-hil.json,pack-receipt.json,addon-receipt.json,kernel-fingerprints.json} "$proof/"

@@ -1,0 +1,52 @@
+[+1.8s] Discovered attempt_id=5982f80d81e440839219465bdf7d8603
+[+101.8s] Discovered en0 IP: 192.168.1.92
+[+0.3s] TCP 4822 ping OK: pong pid=58 uid=0 uptime_ms=515905 ip=192.168.1.92
+Kernel uptime_ms=515905; estimated watchdog_at in 84.1s
+[19:34:49] Saved .local/run45-rebuild-v3/hil-v4/01-init.png (400x640 scale=4, 1548 bytes)
+[19:34:53] Saved .local/run45-rebuild-v3/hil-v4/02-home.png (400x640 scale=4, 1548 bytes)
+[19:34:56] Saved .local/run45-rebuild-v3/hil-v4/03-settings.png (400x640 scale=4, 1548 bytes)
+[19:34:56] window-start portrait-scroll-1
+[19:35:56] window-end portrait-scroll-1 swipes=92
+[19:35:59] window-start portrait-scroll-2
+Traceback (most recent call last):
+  File "/Users/he/orca/workspaces/UniXNU-elish/run45-gates-and-smb5-log/.local/run45-rebuild-v3/hil-v4/driver.py", line 169, in scroll_window
+    command("swipe", *pts)
+    ~~~~~~~^^^^^^^^^^^^^^^
+  File "/Users/he/orca/workspaces/UniXNU-elish/run45-gates-and-smb5-log/.local/run45-rebuild-v3/hil-v4/driver.py", line 242, in command
+    for status, data in client.responses(next(sequences), [str(w) for w in words]):
+                        ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/he/orca/workspaces/UniXNU-elish/run45-gates-and-smb5-log/sprints/20261130/hil-run27-hotdebug-gfx/elish_dbg.py", line 435, in responses
+    line = self.recv_record()
+  File "/Users/he/orca/workspaces/UniXNU-elish/run45-gates-and-smb5-log/sprints/20261130/hil-run27-hotdebug-gfx/elish_dbg.py", line 416, in recv_record
+    length, = struct.unpack(">I", recv_exact(self.sock, 4))
+                                  ~~~~~~~~~~^^^^^^^^^^^^^^
+  File "/Users/he/orca/workspaces/UniXNU-elish/run45-gates-and-smb5-log/sprints/20261130/hil-run27-hotdebug-gfx/elish_dbg.py", line 173, in recv_exact
+    raise OSError("TCP connection closed prematurely")
+OSError: TCP connection closed prematurely
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/he/orca/workspaces/UniXNU-elish/run45-gates-and-smb5-log/.local/run45-rebuild-v3/hil-v4/driver.py", line 306, in <module>
+    raise SystemExit(main())
+                     ~~~~^^
+  File "/Users/he/orca/workspaces/UniXNU-elish/run45-gates-and-smb5-log/.local/run45-rebuild-v3/hil-v4/driver.py", line 295, in main
+    scroll_window(command, "portrait-scroll-2", WINDOW_SECONDS)
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/he/orca/workspaces/UniXNU-elish/run45-gates-and-smb5-log/.local/run45-rebuild-v3/hil-v4/driver.py", line 176, in scroll_window
+    command("window-end", name)
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^
+  File "/Users/he/orca/workspaces/UniXNU-elish/run45-gates-and-smb5-log/.local/run45-rebuild-v3/hil-v4/driver.py", line 242, in command
+    for status, data in client.responses(next(sequences), [str(w) for w in words]):
+                        ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/he/orca/workspaces/UniXNU-elish/run45-gates-and-smb5-log/sprints/20261130/hil-run27-hotdebug-gfx/elish_dbg.py", line 430, in responses
+    self.connect()
+    ~~~~~~~~~~~~^^
+  File "/Users/he/orca/workspaces/UniXNU-elish/run45-gates-and-smb5-log/sprints/20261130/hil-run27-hotdebug-gfx/elish_dbg.py", line 381, in connect
+    sock = socket.create_connection((self.address, self.port), timeout=5)
+  File "/opt/homebrew/Cellar/python@3.15/3.15.0_1/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socket.py", line 883, in create_connection
+    raise exceptions[0]
+  File "/opt/homebrew/Cellar/python@3.15/3.15.0_1/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socket.py", line 868, in create_connection
+    sock.connect(sa)
+    ~~~~~~~~~~~~^^^^
+ConnectionRefusedError: [Errno 61] Connection refused

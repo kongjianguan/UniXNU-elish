@@ -1,0 +1,23 @@
+diff --git a/drivers/ElishUfs/ElishUfs.cpp b/drivers/ElishUfs/ElishUfs.cpp
+--- a/drivers/ElishUfs/ElishUfs.cpp
++++ b/drivers/ElishUfs/ElishUfs.cpp
+@@ -2208,9 +2208,17 @@
+   }
+   PE_parse_boot_argn("elish-touch-diag", &gTouchDiag, sizeof(gTouchDiag));
+   PE_parse_boot_argn("elish-gui-probe-seconds", &gGuiProbeSeconds, sizeof(gGuiProbeSeconds));
++  unsigned r45Watchdog = 0;
++  if (PE_parse_boot_argn("elish-r45-watchdog", &r45Watchdog, sizeof(r45Watchdog))) {
++    unsigned debug = 0;
++    if (r45Watchdog != 1 || gGuiProbeSeconds != 900 ||
++        !PE_parse_boot_argn("elish-debug", &debug, sizeof(debug)) || debug != 1)
++      fail("invalid R45 GUI watchdog profile");
++  } else if (gGuiProbeSeconds &&
++             (gGuiProbeSeconds < 30 || gGuiProbeSeconds > 600)) {
++    fail("invalid elish GUI probe duration");
++  }
+   if (gGuiProbeSeconds) {
+-    if (gGuiProbeSeconds < 30 || gGuiProbeSeconds > 600)
+-      fail("invalid elish GUI probe duration");
+     thread_t thread = nullptr;
+     if (kernel_thread_start(elishGuiProbeWorker, nullptr, &thread) != KERN_SUCCESS)
+       fail("cannot start elish GUI probe worker");

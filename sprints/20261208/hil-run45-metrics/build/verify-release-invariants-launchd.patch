@@ -1,0 +1,26 @@
+--- a/verify-release-invariants.py
++++ b/inspect-release-image.py
+@@ -585,6 +585,15 @@
+                                 plist.get('Label') == label and plist.get('ProgramArguments') == argv and
+                                 argv[:1] == [MOUNT_ROOT + executable] and executable in snapshot['cdhashes'],
+                                 {'program': plist.get('ProgramArguments'), 'addon_executable': executable})
++                    if 'properties' in rule:
++                        expected = rule['properties']
++                        cached = {key: job[key] for key in expected if key in job}
++                        standalone = {key: plist[key] for key in expected if key in plist}
++                        expected_bytes = plistlib.dumps(expected, fmt=plistlib.FMT_BINARY)
++                        audit.check(5, f'launchd.properties.{label}',
++                                    plistlib.dumps(cached, fmt=plistlib.FMT_BINARY) == expected_bytes and
++                                    plistlib.dumps(standalone, fmt=plistlib.FMT_BINARY) == expected_bytes,
++                                    {'expected': expected, 'cached': cached, 'standalone': standalone})
+         providers = sorted(name for name, job in jobs.items() if 'com.apple.BlueTool' in job.get('MachServices', {}))
+         audit.check(5, 'launchd.bluetool_provider',
+                     providers == ['/System/Library/LaunchDaemons/org.unixnu.bluetooth.bluetool.plist'], providers)
+@@ -707,6 +716,7 @@
+     verdict = 'BLOCK' if blocked else 'PASS'
+     report = {'verdict': verdict, 'blocks': blocked, 'summary': f'{verdict} ({blocked} blocks)', 'suites': audit.results,
+               'recipe_sha256': file_sha(ROOT / 'release-recipe.toml'),
++              'patches': {'closed_inventory': recipe['patches']['closed_inventory']},
+               'target': target, 'baseline': baseline, 'changes': changes}
+     (args.output / 'report.json').write_text(dumps(report) + '\n')
+     (args.output / 'report.md').write_text(markdown(report))

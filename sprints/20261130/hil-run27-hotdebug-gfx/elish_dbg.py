@@ -165,9 +165,20 @@ def record_mac(mac_key, seq, ciphertext):
     return hmac.new(mac_key, header + ciphertext, hashlib.sha256).digest()
 
 
-def recv_exact(sock, length):
+def deadline_timeout(deadline, limit):
+    if deadline is None:
+        return limit
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError("Debug deadline reached")
+    return min(limit, remaining)
+
+
+def recv_exact(sock, length, deadline=None, limit=40.0):
     buf = bytearray()
     while len(buf) < length:
+        if deadline is not None:
+            sock.settimeout(deadline_timeout(deadline, limit))
         chunk = sock.recv(length - len(buf))
         if not chunk:
             raise OSError("TCP connection closed prematurely")
@@ -377,13 +388,16 @@ class EncryptedTcpClient:
             finally:
                 self.sock = None
 
-    def connect(self):
-        sock = socket.create_connection((self.address, self.port), timeout=5)
+    def connect(self, deadline=None):
+        if deadline is None:
+            deadline = time.monotonic() + 40.0
+        timeout = deadline_timeout(deadline, 40.0)
+        sock = socket.create_connection((self.address, self.port), timeout=min(5.0, timeout))
         try:
-            sock.settimeout(40)
+            sock.settimeout(deadline_timeout(deadline, timeout))
             client_nonce = os.urandom(16)
             sock.sendall(TCP_MAGIC + client_nonce)
-            server_hello = recv_exact(sock, 52)
+            server_hello = recv_exact(sock, 52, deadline, timeout)
             if server_hello[:4] != TCP_MAGIC:
                 raise OSError("Invalid TCP debug server handshake magic")
             server_nonce = server_hello[4:20]
@@ -392,6 +406,7 @@ class EncryptedTcpClient:
             if not hmac.compare_digest(server_mac, expected_srv):
                 raise OSError("Tablet mutual authentication failed")
             client_mac = hmac_label(self.auth_key, b"cli", client_nonce, server_nonce)
+            sock.settimeout(deadline_timeout(deadline, timeout))
             sock.sendall(client_mac)
             self.c2s_enc = hmac_label(self.auth_key, b"c2s-enc", client_nonce, server_nonce)
             self.c2s_mac = hmac_label(self.auth_key, b"c2s-mac", client_nonce, server_nonce)
@@ -404,20 +419,22 @@ class EncryptedTcpClient:
             sock.close()
             raise
 
-    def send_record(self, plaintext):
+    def send_record(self, plaintext, deadline=None, limit=40.0):
         if not 1 <= len(plaintext) <= MAX_REQUEST:
             raise ValueError("TCP plaintext out of bounds")
         ciphertext = aes256_ctr(self.c2s_enc, self.tx_seq, plaintext)
         tag = record_mac(self.c2s_mac, self.tx_seq, ciphertext)
         self.tx_seq += 1
+        if deadline is not None:
+            self.sock.settimeout(deadline_timeout(deadline, limit))
         self.sock.sendall(struct.pack(">I", len(ciphertext)) + ciphertext + tag)
 
-    def recv_record(self):
-        length, = struct.unpack(">I", recv_exact(self.sock, 4))
+    def recv_record(self, deadline=None, limit=40.0):
+        length, = struct.unpack(">I", recv_exact(self.sock, 4, deadline, limit))
         if not 1 <= length <= MAX_RESPONSE:
             raise OSError("Invalid encrypted TCP record length")
-        ciphertext = recv_exact(self.sock, length)
-        tag = recv_exact(self.sock, 32)
+        ciphertext = recv_exact(self.sock, length, deadline, limit)
+        tag = recv_exact(self.sock, 32, deadline, limit)
         expected = record_mac(self.s2c_mac, self.rx_seq, ciphertext)
         if not hmac.compare_digest(tag, expected):
             raise OSError("TCP response MAC verification failed")
@@ -425,17 +442,21 @@ class EncryptedTcpClient:
         self.rx_seq += 1
         return plaintext
 
-    def responses(self, sequence, arguments):
+    def responses(self, sequence, arguments, deadline=None):
+        limit = command_timeout(arguments)
+        if deadline is None:
+            deadline = time.monotonic() + limit
         if self.sock is None:
-            self.connect()
+            self.connect(deadline)
         try:
-            self.sock.settimeout(command_timeout(arguments))
-            self.send_record(request_bytes(sequence, arguments))
+            self.sock.settimeout(deadline_timeout(deadline, limit))
+            self.send_record(request_bytes(sequence, arguments), deadline, limit)
             while True:
-                line = self.recv_record()
+                line = self.recv_record(deadline, limit)
                 received, status, data = decode_response(line)
                 if received != sequence:
                     raise OSError("Unexpected TCP response sequence")
+                deadline_timeout(deadline, limit)
                 yield status, data
                 if status != b"DATA":
                     return

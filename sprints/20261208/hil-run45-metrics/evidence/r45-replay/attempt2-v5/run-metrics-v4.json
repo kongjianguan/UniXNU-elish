@@ -1,0 +1,126 @@
+{
+  "boot_ms": {
+    "display_start": 95947,
+    "first_client": 134034,
+    "first_frame": 143120,
+    "first_swap": 143111,
+    "probe": 95954
+  },
+  "budget_violations": [],
+  "clients": [
+    {
+      "name": "IOMFB_FDR_Loader",
+      "open_count": 1,
+      "open_us": 134034065,
+      "pid": 88,
+      "type": 0
+    },
+    {
+      "name": "MobileGestaltHel",
+      "open_count": 2,
+      "open_us": 136517615,
+      "pid": 101,
+      "type": 0
+    },
+    {
+      "name": "backboardd",
+      "open_count": 3,
+      "open_us": 137031217,
+      "pid": 59,
+      "type": 0
+    },
+    {
+      "name": "thermalmonitord",
+      "open_count": 7,
+      "open_us": 140974868,
+      "pid": 56,
+      "type": 0
+    },
+    {
+      "name": "PerfPowerService",
+      "open_count": 8,
+      "open_us": 141836603,
+      "pid": 134,
+      "type": 0
+    },
+    {
+      "name": "CollectionsPoste",
+      "open_count": 9,
+      "open_us": 205024843,
+      "pid": 290,
+      "type": 0
+    },
+    {
+      "name": "CollectionsPoste",
+      "open_count": 11,
+      "open_us": 443545378,
+      "pid": 4170,
+      "type": 0
+    },
+    {
+      "name": "backboardd",
+      "open_count": 13,
+      "open_us": 475898802,
+      "pid": 4719,
+      "type": 0
+    }
+  ],
+  "derived_ms": {
+    "display_start_to_first_frame": 47173,
+    "first_client_to_first_frame": 9086,
+    "first_swap_to_first_frame": 9,
+    "probe_to_first_frame": 47166
+  },
+  "errors": [
+    "window portrait-scroll-1: missing end marker",
+    "window markers are required: no complete [c3-window] sample",
+    "[c3-display] direct flips are outside [retires - 1, retires]"
+  ],
+  "gpu": {
+    "fault2": 0,
+    "faults": 0
+  },
+  "log": ".local/run45-rebuild-v3/hil-v4/usb-live.log",
+  "metal": {
+    "bad": 0,
+    "calls": 23375,
+    "closes": 110,
+    "grants": 109,
+    "inflight": 0,
+    "opens": 111,
+    "report1": "adrenopro s34 e0 v4/4 t1ad9a0337",
+    "report2": ""
+  },
+  "pacing": {
+    "hz": 60,
+    "intervals": 2912,
+    "long_gaps": 154,
+    "longest_us": 58125852,
+    "mean_us": 104918,
+    "missed_refreshes": 15502,
+    "multi_miss": 302,
+    "on_time": 1181,
+    "one_miss": 1134,
+    "retires": 2913,
+    "stall": 295
+  },
+  "scanout": {
+    "cpu_failures": 0,
+    "cpu_frames": 0,
+    "direct_flips": 2911,
+    "gpu_failures": 0,
+    "gpu_frames": 0,
+    "hz": 60
+  },
+  "schema": 2,
+  "swaps": {
+    "accepted": 2913,
+    "clients": 12,
+    "copied": 0,
+    "rejected": 0,
+    "retired": 2913,
+    "t": 375,
+    "validation": 2913
+  },
+  "windows": []
+}
