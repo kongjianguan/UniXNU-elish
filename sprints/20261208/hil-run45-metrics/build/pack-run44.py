@@ -403,7 +403,6 @@ def bind_recipe(recipe, board, link, addon):
                  "[c3-boot] probe=", "[c3-window] event=start", "[c3-window] event=end",
                  "[c3-battery] smb5-icl power-event", "system-capability"))
     group["kernel"]["debug_variant"] = "-debug-hil.img"
-    kreq.extend(("[c3-retire] retired=", "[c3-retire-gap] start_us="))
     recipe["overlay"]["launchd_programs"][probe_label]["properties"] = probe_job_properties
     recipe["overlay"]["jetsam_section_overrides"] = addon["jetsam_section_overrides"]
     group["com.apple.jetsamproperties.J120.plist"]["source_pins"]["run44_jetsam_plist_sha256"] = digest(images / "com.apple.jetsamproperties.J120.plist")
@@ -421,6 +420,7 @@ def bind_recipe(recipe, board, link, addon):
         run43_gpu_build_json_sha256=digest(signed / "NativeAdrenoMetal.bundle/gpu-build.json"),
     )
     metal_rules = group["NativeAdrenoMetal"]
+    kreq.extend(("[c3-retire] retired=", "[c3-retire-gap] start_us="))
     for marker in ("tu_darwin_note", "BoPublish", "surfaceImport", "BoPublish rejected"):
         metal_rules["required_strings"].remove(marker)
     metal_rules["required_strings"].extend(("useResources:count:usage:stages:", "commitAndWaitUntilSubmitted"))
