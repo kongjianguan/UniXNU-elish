@@ -107,14 +107,11 @@ def _check_clean_git_tree(repo_root):
         )
 
 
-def _git_diff_names(repo_root, diff_base):
-    proc = _git_run(repo_root, "diff", "--name-only", f"{diff_base}..HEAD")
-    if proc.returncode != 0:
-        raise PregateFailure("git_diff", 1, f"git diff --name-only {diff_base}..HEAD failed: {proc.stderr.strip()}")
-    paths = [line.strip() for line in proc.stdout.splitlines() if line.strip()]
-    if not paths:
-        raise PregateFailure("git_diff", 1, f"git diff --name-only {diff_base}..HEAD returned no changed paths")
-    return paths
+def _git_diff_names(repo_root, diff_base, head_sha):
+    try:
+        return STAGE3.git_diff_paths(repo_root, diff_base, head_sha)
+    except ValueError as error:
+        raise PregateFailure("git_diff", 1, str(error)) from error
 
 
 def _resolve_authoritative_baseline(repo_root, *, step_name="tier0_baseline"):
@@ -571,7 +568,7 @@ def _execute_tier1_gate_scripts(args, phase, checks, receipt):
     receipt["diff_base"] = req_sha
     receipt["diff_range"] = f"{req_sha}..HEAD"
 
-    changed_paths = _git_diff_names(args.repo_root, req_sha)
+    changed_paths = _git_diff_names(args.repo_root, req_sha, head_sha)
     if args.changed_paths is not None and set(args.changed_paths) != set(changed_paths):
         raise PregateFailure(
             "changed_paths",
@@ -747,10 +744,8 @@ def execute(args):
     if review_required:
         _require_alma_review(args)
 
-    if args.diff_base is not None:
-        receipt["changed_paths"] = _git_diff_names(args.repo_root, args.diff_base)
-    elif args.changed_paths is not None:
-        receipt["changed_paths"] = list(args.changed_paths)
+    if args.tier == "tier_1" and not args.diff_base:
+        raise PregateFailure("review_baseline", 1, "tier_1 image preflight requires --diff-base")
     auth_base, _ = _resolve_authoritative_baseline(args.repo_root, step_name="review_baseline")
     review_base = auth_base
     if args.diff_base is not None:
@@ -759,6 +754,8 @@ def execute(args):
         )
     receipt["diff_base"] = review_base
     receipt["diff_range"] = f"{review_base}..HEAD"
+    if args.diff_base is not None:
+        receipt["changed_paths"] = _git_diff_names(args.repo_root, review_base, head_sha)
 
     with tempfile.TemporaryDirectory(prefix="elish-pregate-") as tmp_name:
         tmp_dir = Path(tmp_name)
@@ -812,13 +809,12 @@ def execute(args):
         for proot in args.patch_root:
             stage3_cmd.extend(["--patch-root", str(proot)])
         if args.tier == "tier_1":
+            stage3_cmd.extend(["--diff-base", review_base])
             if args.fast_manifest is not None:
                 stage3_cmd.extend(["--fast-manifest", str(args.fast_manifest)])
             if args.changed_paths is not None:
                 stage3_cmd.append("--changed-paths")
                 stage3_cmd.extend(args.changed_paths)
-            if args.diff_base is not None:
-                stage3_cmd.extend(["--diff-base", args.diff_base])
             if args.touch_surface is not None:
                 stage3_cmd.extend(["--touch-surface", args.touch_surface])
         if args.tier == "tier_2" and phase == "pre_review":
@@ -828,6 +824,11 @@ def execute(args):
 
         _run_step(checks, "stage3", stage3_cmd, args.repo_root)
         stage3_data = json.loads(stage3_out.read_text(encoding="utf-8"))
+        if args.tier == "tier_1":
+            tier1_info = stage3_data["tier1_eligibility"]
+            if (tier1_info["git_head"] != head_sha or tier1_info["diff_base"] != review_base
+                    or tier1_info["changed_paths"] != receipt["changed_paths"]):
+                raise PregateFailure("stage3", 1, "Stage 3 did not verify the same frozen Git range")
 
     repo_complete = _run_repo_checks(args, checks)
 
@@ -848,8 +849,6 @@ def execute(args):
     }
 
     if args.tier == "tier_1":
-        tier1_info = stage3_data.get("tier1_eligibility", {})
-        receipt["changed_paths"] = tier1_info.get("changed_paths", receipt.get("changed_paths"))
         receipt["touch_surface"] = tier1_info.get("touch_surface")
         receipt["reviewer"] = "alma"
         receipt["review_mode"] = "delta_diff"

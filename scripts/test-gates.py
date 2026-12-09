@@ -589,7 +589,6 @@ class Gates(unittest.TestCase):
             tier == "tier_1"
             and use_default_diff_base
             and "--diff-base" not in extra
-            and "--fast-manifest" not in extra
         ):
             extra.extend(["--diff-base", self.diff_base])
         self.command(
@@ -681,15 +680,20 @@ class Gates(unittest.TestCase):
 
     def test_stage3_fast_eligibility_rejects_restricted_domains(self):
         self.preflight()
-        for domain in ("Data", "UFS", "PMIC", "power", "PCIe", "MMU", "IRQ", "milestone", "nodog", "flash", "../boot"):
+        for domain in ("Data", "UFS", "PMIC", "power", "PCIe", "MMU", "IRQ", "milestone", "nodog", "flash"):
             with self.subTest(domain=domain):
+                path = f"tools/elish-debug/{domain}/test.py"
+                repo, base, head = self._init_mini_repo(f"restricted-{domain}", changed_rel=path)
                 manifest = self.write_json("fast.json", {
-                    "changed_paths": [f"tools/elish-debug/{domain}/test.py"],
+                    "changed_paths": [path],
                     "touch_surface": "debug_tooling",
-                    "git_head": self.git_head,
+                    "git_head": head,
                     "artifacts": self.digests,
                 })
-                self.stage3("--fast-manifest", manifest, code=1, text="rejects changed path")
+                self.stage3(
+                    "--fast-manifest", manifest, "--diff-base", base, "--repo-root", repo,
+                    code=1, text="rejects changed path",
+                )
         manifest.write_text("{")
         self.stage3("--fast-manifest", manifest, code=1, text="STAGE3_STATUS=FAIL")
         self.write_json("fast.json", {"touch_surface": "debug_tooling", "artifacts": {}})
@@ -701,6 +705,53 @@ class Gates(unittest.TestCase):
             "artifacts": self.digests,
         })
         self.stage3("--fast-manifest", manifest, code=1, text="must bind current git_head")
+
+    def test_tier1_fast_manifest_must_match_frozen_git_paths(self):
+        self.preflight()
+        allowed = "scripts/elish-run-metrics.py"
+        restricted = "kernel/power.c"
+        manifest_data = {
+            "changed_paths": [allowed],
+            "touch_surface": "debug_tooling",
+            "git_head": self.git_head,
+            "artifacts": self.digests,
+        }
+        manifest = self.write_json("fast-paths.json", manifest_data)
+        self.stage3("--fast-manifest", manifest, use_default_diff_base=False,
+                    code=1, text="requires --diff-base")
+        report = self.stage3("--fast-manifest", manifest)
+        self.assertEqual(report["tier1_eligibility"]["changed_paths"], [allowed])
+        out = self.path / "pregate-fast-manifest.json"
+        pregate = (
+            PYTHON, SCRIPTS / "elish-pregate.py",
+            "--tier", "tier_1", "--phase", "pre_review", "--repo-root", self.mini_repo,
+            "--candidate", self.files["candidate"], "--baseline", self.files["baseline"],
+            "--recipe", self.files["recipe"], "--stage1-report", self.stage1_json,
+            "--patch-dir", self.patch_dir, "--diff-base", self.diff_base, "--fast-manifest", manifest,
+            "--status-json", self.write_json("status.json", self.status), "--out", out,
+        )
+        self.command(*pregate, text="PREGATE_STATUS=PASS")
+        self.assertEqual(json.loads(out.read_text())["changed_paths"], [allowed])
+        self.write_json("fast-paths.json", dict(manifest_data, changed_paths=[allowed, "debug/extra.py"]))
+        self.stage3("--fast-manifest", manifest, code=1, text="extra=['debug/extra.py']")
+
+        restricted_file = self.mini_repo / restricted
+        restricted_file.parent.mkdir()
+        restricted_file.write_text("int power_state = 0;\n")
+        self.command("git", "-C", self.mini_repo, "add", restricted, text="")
+        self.command("git", "-C", self.mini_repo, "commit", "-m", "Record restricted path", text="Record restricted path")
+        head = subprocess.check_output(["git", "-C", str(self.mini_repo), "rev-parse", "HEAD"], text=True).strip()
+        manifest_data["git_head"] = head
+        self.write_json("fast-paths.json", manifest_data)
+        self.stage3("--fast-manifest", manifest, code=1, text=f"missing=['{restricted}']")
+
+        self.command(*pregate, code=1, text=f"missing=['{restricted}']")
+        self.assertEqual(json.loads(out.read_text())["failed_step"], "stage3")
+
+        self.write_json("fast-paths.json", dict(manifest_data, changed_paths=[allowed, restricted]))
+        self.stage3("--fast-manifest", manifest, "--changed-paths", allowed,
+                    code=1, text="--changed-paths does not match git diff")
+        self.stage3("--fast-manifest", manifest, code=1, text=f"rejects changed path: {restricted}")
 
     def test_stage3_rejects_stale_status(self):
         self.preflight()

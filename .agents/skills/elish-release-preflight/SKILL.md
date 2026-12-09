@@ -82,7 +82,7 @@ lead 将完整请求保存为 `review_request`，通过 `alma lead spawn --lead 
 
 ## Stage 3 与暂存前放行
 
-[Stage 3 检查](../../../scripts/elish-preflight-stage3.py) 接受 `--tier tier_1|tier_2`，严格要求 `.json` 格式的 Stage 1 报告、完整补丁校验、看门狗 `boot_configuration` / `binary_markers` 与 `-debug-hil.img` / `-nodog.img` 一致性、干净工作树、UTC 状态快照新鲜度（默认 `--max-status-age-sec 600`）和受保护源码树指纹。`tier_1` 必须由 `--diff-base`（或绑定 `git_head` 的 `--fast-manifest`）验证变更路径，并拒绝 `data|ufs|pmic|power|pcie|mmu|irq|milestone|nodog|flash` 路径。
+[Stage 3 检查](../../../scripts/elish-preflight-stage3.py) 接受 `--tier tier_1|tier_2`，严格要求 `.json` 格式的 Stage 1 报告、完整补丁校验、看门狗 `boot_configuration` / `binary_markers` 与 `-debug-hil.img` / `-nodog.img` 一致性、干净工作树、UTC 状态快照新鲜度（默认 `--max-status-age-sec 600`）和受保护源码树指纹。`tier_1` 使用 `--diff-base` 到冻结提交的 Git 路径执行分级。`--fast-manifest` 的 `changed_paths` 必须与该范围的 Git 路径集合完全一致，缺少或多出路径都会阻断。包含 `data|ufs|pmic|power|pcie|mmu|irq|milestone|nodog|flash` 的路径会阻断 `tier_1`。
 
 放行时复用送审的基线与输入。纯门禁脚本审查通过后，核对 `PREGATE_STATUS=PASS` 和回执中的 `ready_for_merge=true`。镜像须取得 `PREGATE_STATUS=PASS`、回执中的 `stage3_status=PASS` 与 `ready_for_hil=true`，再按设备和所有者授权规则执行。
 
