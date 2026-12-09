@@ -85,6 +85,14 @@ alma lead spawn --lead "$lead_ref" --agent "$review_agent" --cwd "$worktree_root
   "发布独立审查" --file - < "$review_request"
 ```
 
+Codex 审查在 `alma lead spawn` 返回后立即生成派发回执。该步骤从实际会话记录读取会话标识、首条请求标识、请求时间与内容哈希，并与 `review_request` 比对，供 `pre_boot` 复核会话确属本次派发。复用旧窗格会话或首条请求不一致时，回执生成失败。
+
+```sh
+python3 scripts/elish-pregate.py --tier tier_1 --write-review-dispatch \
+  --alma-lead "$lead_ref" --alma-review-thread "$review_thread_ref" \
+  --review-request "$review_request" --out "$review_dispatch"
+```
+
 审查者在最终回复中输出一个 JSON 对象，保留 `review_binding` 中的 `tier`、`git_head`、`diff_range`、`diff_sha256` 和 `artifacts`，并给出 `verdict`、整数 `blocks` 及审查发现。允许在原线程补充澄清或修正 JSON 格式，待回复完整后重新归档。门禁从完成的回复中选取最新可解析的 JSON 裁决，再核对绑定和 `PASS`、`blocks=0`。源码或制品发生变化时，重跑 `pre_review` 并重新派发。
 
 lead 将裁决原文保存为 `.json`，保留原始空白与字段顺序，末尾缺少换行时补一个换行。门禁从已验证的本机 Alma 服务读取派发和会话记录，并核对裁决 SHA-256。`lead_ref` 使用 `alma:<lead线程编号>`。`review_thread_ref` 使用派发回执中的 `alma:<线程编号>`、`herdr:<会话窗格编号>` 或 `herdr:<计算机编号>/<会话窗格编号>`。
@@ -93,13 +101,14 @@ lead 将裁决原文保存为 `.json`，保留原始空白与字段顺序，末�
 
 [Stage 3 检查](../../../scripts/elish-preflight-stage3.py) 接受 `--tier tier_1|tier_2`，严格要求 `.json` 格式的 Stage 1 报告、完整补丁校验、看门狗 `boot_configuration` / `binary_markers` 与 `-debug-hil.img` / `-nodog.img` 一致性、干净工作树、UTC 状态快照新鲜度（默认 `--max-status-age-sec 600`）和受保护源码树指纹。`tier_1` 使用 `--diff-base` 到冻结提交的 Git 路径执行分级。`--fast-manifest` 的 `changed_paths` 必须与该范围的 Git 路径集合完全一致，缺少或多出路径都会阻断。包含 `data|ufs|pmic|power|pcie|mmu|irq|milestone|nodog|flash` 的路径会阻断 `tier_1`。
 
-放行时复用送审的基线与输入。以下命令中的 `--alma-lead` 和 `--alma-review-thread` 用于核对 Alma 或 Codex 审查的派发记录与原始回复。原线程修正 JSON 格式后，传入新归档的裁决复核。纯门禁脚本审查通过后，核对 `PREGATE_STATUS=PASS` 和回执中的 `ready_for_merge=true`。镜像须取得 `PREGATE_STATUS=PASS`、回执中的 `stage3_status=PASS` 与 `ready_for_hil=true`，再按设备和所有者授权规则执行。
+放行时复用送审的基线与输入。以下命令中的 `--alma-lead` 和 `--alma-review-thread` 用于核对 Alma 或 Codex 审查的派发记录与原始回复。Codex 审查另需传入 `--review-dispatch` 和 `--review-request`，核对会话标识、首条请求标识与请求内容哈希。原线程修正 JSON 格式后，传入新归档的裁决复核。纯门禁脚本审查通过后，核对 `PREGATE_STATUS=PASS` 和回执中的 `ready_for_merge=true`。镜像须取得 `PREGATE_STATUS=PASS`、回执中的 `stage3_status=PASS` 与 `ready_for_hil=true`，再按设备和所有者授权规则执行。
 
 ```sh
 # tier_1 门禁脚本放行
 python3 scripts/elish-pregate.py --tier tier_1 --phase pre_boot \
   --diff-base "$base_sha" --delta-verdict "$delta_verdict_json" \
   --alma-lead "$lead_ref" --alma-review-thread "$review_thread_ref" \
+  --review-dispatch "$review_dispatch" --review-request "$review_request" \
   --out .local/pregate-tier1-gatescripts-preboot.json
 
 # tier_1 镜像放行
@@ -109,6 +118,7 @@ python3 scripts/elish-pregate.py --tier tier_1 --phase pre_boot \
   --diff-base "$base_sha" --fast-manifest "$fast_manifest" \
   --delta-verdict "$delta_verdict_json" \
   --alma-lead "$lead_ref" --alma-review-thread "$review_thread_ref" \
+  --review-dispatch "$review_dispatch" --review-request "$review_request" \
   --out .local/pregate-tier1-preboot.json
 
 # tier_2 镜像放行
@@ -118,6 +128,7 @@ python3 scripts/elish-pregate.py --tier tier_2 --phase pre_boot \
   --patch-root "$worktree_root" --diff-base "$base_sha" \
   --stage2-verdict "$stage2_verdict_json" \
   --alma-lead "$lead_ref" --alma-review-thread "$review_thread_ref" \
+  --review-dispatch "$review_dispatch" --review-request "$review_request" \
   --out .local/pregate-tier2-preboot.json
 ```
 

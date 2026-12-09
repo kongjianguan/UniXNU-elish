@@ -1,4 +1,5 @@
 import argparse
+from datetime import datetime
 import hashlib
 from http.client import HTTPConnection, HTTPException
 import importlib.util
@@ -9,6 +10,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from urllib.parse import urlencode
 
 
@@ -18,6 +20,8 @@ PYTHON = sys.executable
 NUM_LITERAL_RE = re.compile(r"\b(?:0x[0-9a-fA-F]+|\d+(?:\.\d+)?)\b")
 ALMA_ROOT = Path("/Applications/Alma.app/Contents/Resources/alma-server")
 ALMA_ID = re.compile(r"[a-zA-Z0-9_-]{1,128}")
+REVIEW_SEGMENT = re.compile(r"[a-zA-Z0-9_:-]{1,128}")
+REVIEW_DISPATCH_WINDOW_MS = 5 * 60 * 1000
 
 
 def _load_stage3_module():
@@ -444,7 +448,7 @@ def _alma_get_json(connection, path, **params):
     return json.loads(raw, object_pairs_hook=STAGE3.unique_object)
 
 
-def _alma_review_child(status, lead, review_ref):
+def _alma_review_child(status, lead, review_ref, *, require_complete=True):
     matches = [child for child in status["children"] if child["ref"] == review_ref]
     if status["lead"]["ref"] != lead or len(matches) != 1 or matches[0]["origin"] != "spawn":
         raise PregateFailure("alma_review", 1, "review thread must be spawned by the selected lead")
@@ -452,12 +456,12 @@ def _alma_review_child(status, lead, review_ref):
     kind = review_ref.split(":", 1)[0]
     agent = {"alma": "alma", "herdr": "codex"}[kind]
     states = {"done"} if kind == "alma" else {"done", "idle"}
-    if child["kind"] != kind or child["agent"] != agent or child["state"] not in states:
+    if child["kind"] != kind or child["agent"] != agent or (require_complete and child["state"] not in states):
         raise PregateFailure("alma_review", 1, "review thread must be a completed Alma or Codex child")
     return child
 
 
-def _herdr_review_transcript(connection, review_ref):
+def _herdr_review_transcript(connection, review_ref, expected_session_id):
     address = review_ref.removeprefix("herdr:").split("/")
     pane = address[-1]
     path = "/api/herdr"
@@ -466,9 +470,9 @@ def _herdr_review_transcript(connection, review_ref):
     path += "/chat"
     snapshot = _alma_get_json(connection, path, pane=pane)
     session_id = snapshot["session_id"]
-    if (not session_id or session_id == os.environ.get("CODEX_THREAD_ID")
-            or snapshot["queued"] != []):
-        raise ValueError("Codex review must have an independent session and an empty input queue")
+    _check_herdr_session(session_id, expected_session_id)
+    if snapshot["queued"] != []:
+        raise ValueError("Codex review has queued input")
     page = snapshot["page"]
     pages = [page["items"]]
     while page["start"] > 0 and len(pages) < 64:
@@ -485,6 +489,12 @@ def _herdr_review_transcript(connection, review_ref):
             or current["queued"] != []):
         raise ValueError("Codex review transcript changed during readback")
     return session_id, [row for items in reversed(pages) for row in items]
+
+
+def _check_herdr_session(session_id, expected_session_id):
+    if (not session_id or (expected_session_id is not None and session_id != expected_session_id)
+            or session_id == os.environ.get("CODEX_THREAD_ID")):
+        raise ValueError("Codex review session does not match the dispatch receipt")
 
 
 def _alma_message_text(row, thread_id, role):
@@ -530,21 +540,64 @@ def _alma_review_turns(lead, thread_id, thread):
     return request["id"], prompt, replies
 
 
-def _herdr_review_turns(messages):
-    request = None
+def _herdr_request(messages):
+    request = next((row for row in messages if row["kind"] == "user"), None)
+    if request is None:
+        raise ValueError("Codex review has no original request")
+    return request
+
+
+def _review_request_sha256(path):
+    return hashlib.sha256(path.read_bytes().rstrip(b"\n")).hexdigest()
+
+
+def _check_review_freshness(request, dispatched_at):
+    if not isinstance(dispatched_at, int) or dispatched_at <= 0:
+        raise PregateFailure("alma_review", 1, "review dispatch receipt has no dispatch time")
+    try:
+        request_time = datetime.fromisoformat(request["time"].replace("Z", "+00:00")).timestamp() * 1000
+    except (AttributeError, TypeError, ValueError) as error:
+        raise PregateFailure("alma_review", 1, "Codex review request has no readable time") from error
+    if abs(request_time - dispatched_at) > REVIEW_DISPATCH_WINDOW_MS:
+        raise PregateFailure("alma_review", 1, "Codex review session predates or postdates the dispatch")
+
+
+def _herdr_review_record(messages, request_path, expected_request_id=None):
+    request = _herdr_request(messages)
     reply = None
     replies = []
     for row in messages:
         if row["kind"] == "user":
-            if request is None:
-                request = row
             if reply is not None:
                 replies.append((reply["id"], reply["text"]))
-        reply = row if request is not None and row["kind"] == "assistant" else None
-    if request is None or reply is None:
-        raise ValueError("Codex review has no original request or completed final reply")
+        reply = row if row["kind"] == "assistant" else None
+    if reply is None:
+        raise ValueError("Codex review has no completed final reply")
     replies.append((reply["id"], reply["text"]))
+    if hashlib.sha256(request["text"].encode("utf-8").rstrip(b"\n")).hexdigest() != _review_request_sha256(request_path):
+        raise ValueError("Codex review request does not match the dispatched review request")
+    if expected_request_id is not None and request["id"] != expected_request_id:
+        raise ValueError("Codex review first request differs from the dispatch receipt")
     return request["id"], request["text"], replies
+
+
+def _load_review_dispatch(path, lead, review_ref):
+    if path is None or not path.is_file():
+        raise PregateFailure("alma_review", 1, "Codex review requires --review-dispatch from the spawn step")
+    try:
+        receipt = json.loads(path.read_bytes().decode("utf-8"), object_pairs_hook=STAGE3.unique_object)
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise PregateFailure("alma_review", 1, f"invalid review dispatch receipt: {error}") from error
+    required = {"lead", "thread_ref", "title", "session_id", "request_id", "request_sha256", "created_at"}
+    if (not isinstance(receipt, dict) or set(receipt) != required
+            or receipt["lead"] != lead or receipt["thread_ref"] != review_ref
+            or not isinstance(receipt["session_id"], str) or not receipt["session_id"]
+            or not isinstance(receipt["request_id"], str) or not receipt["request_id"]
+            or not isinstance(receipt["title"], str) or not receipt["title"]
+            or type(receipt["created_at"]) is not int or receipt["created_at"] <= 0
+            or not re.fullmatch(r"[0-9a-f]{64}", str(receipt["request_sha256"]))):
+        raise PregateFailure("alma_review", 1, "review dispatch receipt does not match the selected lead and review thread")
+    return receipt
 
 
 def _require_alma_review(args):
@@ -556,12 +609,18 @@ def _require_alma_review(args):
     current_panes = {os.environ.get("HERDR_PANE_ID"), os.environ.get("HC_TERMINAL_ID")}
     if (not lead or not lead.startswith("alma:") or not ALMA_ID.fullmatch(lead[5:])
             or kind not in {"alma", "herdr"} or len(segments) > (2 if kind == "herdr" else 1)
-            or not all(ALMA_ID.fullmatch(segment) for segment in segments)
+            or not all((REVIEW_SEGMENT if kind == "herdr" else ALMA_ID).fullmatch(segment) for segment in segments)
             or review_ref == lead or (kind == "alma" and address == current_alma)
             or (kind == "herdr" and segments[-1] in current_panes)):
         raise PregateFailure("alma_review", 1, "pre_boot requires --alma-lead and an independent --alma-review-thread")
     if args.stage2_verdict.suffix != ".json":
         raise PregateFailure("alma_review", 1, "Alma review requires the original structured JSON verdict")
+    if kind == "herdr":
+        dispatch = _load_review_dispatch(args.review_dispatch, lead, review_ref)
+        if args.review_request is None or not args.review_request.is_file():
+            raise PregateFailure("alma_review", 1, "Codex review requires --review-request")
+        if _review_request_sha256(args.review_request) != dispatch["request_sha256"]:
+            raise PregateFailure("alma_review", 1, "review request file differs from the dispatch receipt")
     return review_ref
 
 
@@ -605,8 +664,12 @@ def _verify_alma_review(args, receipt, verdict_sha256):
             request_id, prompt, replies = _alma_review_turns(lead, thread_id, transcript)
             session_id = None
         else:
-            session_id, transcript = _herdr_review_transcript(connection, review_ref)
-            request_id, prompt, replies = _herdr_review_turns(transcript)
+            dispatch = _load_review_dispatch(args.review_dispatch, lead, review_ref)
+            if child["title"] != dispatch["title"]:
+                raise ValueError("Codex review thread title differs from the dispatch receipt")
+            session_id, transcript = _herdr_review_transcript(connection, review_ref, dispatch["session_id"])
+            _check_review_freshness(_herdr_request(transcript), dispatch["created_at"])
+            request_id, prompt, replies = _herdr_review_record(transcript, args.review_request, dispatch["request_id"])
         message_id = _alma_verdict_reply(prompt, replies, receipt["review_binding"], verdict_sha256)
         current = _alma_review_child(_alma_get_json(connection, "/api/lead/status", ref=lead), lead, review_ref)
         if current["updatedAt"] != child["updatedAt"] or pid != _alma_server(env):
@@ -995,6 +1058,39 @@ def execute(args):
     return 0, receipt
 
 
+def _write_review_dispatch(args):
+    if (args.alma_lead is None or args.alma_review_thread is None or args.review_request is None
+            or not args.alma_review_thread.startswith("herdr:")):
+        raise PregateFailure(
+            "alma_review", 1,
+            "--write-review-dispatch requires --alma-lead, a herdr --alma-review-thread and --review-request",
+        )
+    if not args.review_request.is_file():
+        raise PregateFailure("alma_review", 1, f"missing review request: {args.review_request}")
+    connection = HTTPConnection("127.0.0.1", 23001, timeout=15)
+    try:
+        status = _alma_get_json(connection, "/api/lead/status", ref=args.alma_lead)
+        child = _alma_review_child(status, args.alma_lead, args.alma_review_thread, require_complete=False)
+        session_id, messages = _herdr_review_transcript(connection, args.alma_review_thread, None)
+        request = _herdr_request(messages)
+        request_sha256 = _review_request_sha256(args.review_request)
+        if hashlib.sha256(request["text"].encode("utf-8").rstrip(b"\n")).hexdigest() != request_sha256:
+            raise ValueError("Codex review first request differs from --review-request")
+    except (KeyError, OSError, TypeError, ValueError, HTTPException, subprocess.SubprocessError) as error:
+        raise PregateFailure("alma_review", 1, str(error)) from error
+    finally:
+        connection.close()
+    return {
+        "lead": args.alma_lead,
+        "thread_ref": args.alma_review_thread,
+        "title": child["title"],
+        "session_id": session_id,
+        "request_id": request["id"],
+        "request_sha256": request_sha256,
+        "created_at": int(time.time() * 1000),
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description="Deterministic pre-gate for independent Alma review and HIL.")
     parser.add_argument("--tier", choices=("tier_0", "tier_1", "tier_2"), required=True)
@@ -1016,12 +1112,28 @@ def main():
     parser.add_argument("--stage2-verdict", "--delta-verdict", dest="stage2_verdict", type=Path)
     parser.add_argument("--alma-lead", help="coordinating Alma lead ref (alma:<threadId>)")
     parser.add_argument("--alma-review-thread", help="review child ref (alma:<threadId>, herdr:<pane>, or herdr:<computer>/<pane>)")
+    parser.add_argument("--review-request", type=Path, help="the exact review request sent to the thread")
+    parser.add_argument("--review-dispatch", type=Path, help="Codex review dispatch receipt from --write-review-dispatch")
+    parser.add_argument("--write-review-dispatch", action="store_true")
     parser.add_argument("--numeric-only-tweak", action="store_true")
     parser.add_argument("--max-status-age-sec", type=int, default=600)
     parser.add_argument("--allow-offline", action="store_true")
     parser.add_argument("--skip-repo-tests", action="store_true")
     parser.add_argument("--repo-root", type=Path, default=REPO_ROOT)
     args = parser.parse_args()
+
+    if args.write_review_dispatch:
+        if args.out.exists() and args.review_request is not None and args.out.samefile(args.review_request):
+            parser.error("--out must differ from --review-request")
+        try:
+            receipt = _write_review_dispatch(args)
+        except PregateFailure as failure:
+            print(f"REVIEW_DISPATCH_FAILED\n{failure.detail}", file=sys.stderr)
+            return failure.code if failure.code in (1, 2) else 1
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        print(f"REVIEW_DISPATCH={args.out}")
+        return 0
 
     if args.pre_stage2 and args.tier != "tier_2":
         parser.error("--pre-stage2 requires --tier tier_2")

@@ -1743,7 +1743,7 @@ class Gates(unittest.TestCase):
         pregate = runpy.run_path(str(SCRIPTS / "elish-pregate.py"))
         failure = pregate["PregateFailure"]
         lead = "alma:release-lead"
-        review = "herdr:review-pane"
+        review = "herdr:hc:t10"
         binding = {
             "tier": "tier_1",
             "git_head": "a" * 40,
@@ -1752,17 +1752,43 @@ class Gates(unittest.TestCase):
             "artifacts": {},
         }
         request_text = f"ELISH_REVIEW_BINDING={json.dumps(binding)}\nReview the frozen diff."
+        request_file = self.path / "review-request.md"
+        request_file.write_text(request_text + "\n", encoding="utf-8")
+        request_sha256 = hashlib.sha256(request_text.encode("utf-8")).hexdigest()
         payload = binding | {"verdict": "PASS", "blocks": 0, "findings": []}
         original = json.dumps(payload, indent=2) + "\n"
         latest = json.dumps(payload | {"findings": ["Checked the clarification."]}, indent=2) + "\n"
         verdict_file = self.path / "review.json"
         verdict_file.write_bytes(latest.encode("utf-8"))
         digest = hashlib.sha256(verdict_file.read_bytes()).hexdigest()
-        child = {"ref": review, "kind": "herdr", "agent": "codex", "origin": "spawn", "state": "done"}
+        child = {
+            "ref": review, "kind": "herdr", "agent": "codex", "origin": "spawn",
+            "state": "done", "title": "Release review",
+        }
         status = {"lead": {"ref": lead}, "children": [child]}
         self.assertEqual(pregate["_alma_review_child"](status, lead, review), child)
-        args = Namespace(alma_lead=lead, alma_review_thread=review, stage2_verdict=verdict_file)
+        dispatch = {
+            "lead": lead, "thread_ref": review, "title": child["title"],
+            "session_id": "session-1", "request_id": "request", "request_sha256": request_sha256,
+            "created_at": 1796826000000,
+        }
+        dispatch_file = self.write_json("review-dispatch.json", dispatch)
+        self.assertEqual(pregate["_load_review_dispatch"](dispatch_file, lead, review), dispatch)
+        args = Namespace(
+            alma_lead=lead, alma_review_thread=review, stage2_verdict=verdict_file,
+            review_dispatch=dispatch_file, review_request=request_file,
+        )
         self.assertEqual(pregate["_require_alma_review"](args), review)
+        pregate["_check_herdr_session"]("session-1", "session-1")
+        with self.assertRaisesRegex(ValueError, "session does not match"):
+            pregate["_check_herdr_session"]("other-session", "session-1")
+        pregate["_check_review_freshness"](
+            {"time": "2026-12-09T14:20:00.000Z"}, 1796826000000
+        )
+        with self.assertRaisesRegex(failure, "predates or postdates the dispatch"):
+            pregate["_check_review_freshness"](
+                {"time": "2026-12-09T13:00:00.000Z"}, 1796826000000
+            )
 
         turns = [
             {"id": "request", "kind": "user", "text": request_text},
@@ -1777,7 +1803,7 @@ class Gates(unittest.TestCase):
             (turns, "latest", digest),
         ):
             with self.subTest(codex_message=selected_id):
-                request_id, prompt, replies = pregate["_herdr_review_turns"](history)
+                request_id, prompt, replies = pregate["_herdr_review_record"](history, request_file, "request")
                 self.assertEqual(request_id, "request")
                 self.assertEqual(
                     pregate["_alma_verdict_reply"](prompt, replies, binding, expected_digest), selected_id
@@ -1806,7 +1832,41 @@ class Gates(unittest.TestCase):
         _, prompt, replies = pregate["_alma_review_turns"](lead, native_id, native)
         self.assertEqual(pregate["_alma_verdict_reply"](prompt, replies, binding, digest), "latest")
         with self.assertRaisesRegex(ValueError, "completed final reply"):
-            pregate["_herdr_review_turns"](turns[:-1])
+            pregate["_herdr_review_record"](turns[:-1], request_file, "request")
+
+        replacement = turns.copy()
+        replacement[0] = {"id": "request", "kind": "user", "text": "A different review request."}
+        for rejected_history, expected_request, expected_error in (
+            (turns, "other-request", "first request differs"),
+            (replacement, "request", "does not match the dispatched review request"),
+        ):
+            with self.subTest(expected_request=expected_request):
+                with self.assertRaisesRegex(ValueError, expected_error):
+                    pregate["_herdr_review_record"](rejected_history, request_file, expected_request)
+        for rejected_dispatch in (
+            dispatch | {"lead": "alma:other-lead"},
+            dispatch | {"thread_ref": "herdr:other-pane"},
+            dispatch | {"session_id": ""},
+            dispatch | {"created_at": 0},
+        ):
+            with self.subTest(dispatch=rejected_dispatch), self.assertRaises(failure) as rejected:
+                pregate["_load_review_dispatch"](self.write_json("bad-dispatch.json", rejected_dispatch), lead, review)
+            self.assertEqual(rejected.exception.code, 1)
+        missing_dispatch = Namespace(
+            alma_lead=lead, alma_review_thread=review, stage2_verdict=verdict_file,
+            review_dispatch=None, review_request=request_file,
+        )
+        with self.assertRaises(failure) as rejected:
+            pregate["_require_alma_review"](missing_dispatch)
+        self.assertEqual(rejected.exception.code, 1)
+        mismatched_request = Namespace(
+            alma_lead=lead, alma_review_thread=review, stage2_verdict=verdict_file,
+            review_dispatch=self.write_json("stale-dispatch.json", dispatch | {"request_sha256": "e" * 64}),
+            review_request=request_file,
+        )
+        with self.assertRaisesRegex(failure, "differs from the dispatch receipt") as rejected:
+            pregate["_require_alma_review"](mismatched_request)
+        self.assertEqual(rejected.exception.code, 1)
 
         for rejected_status in (
             status | {"lead": {"ref": "alma:other-lead"}},
