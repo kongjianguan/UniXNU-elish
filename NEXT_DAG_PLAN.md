@@ -418,7 +418,7 @@
 - 检查级别 `tier_2`，模型 `auto/gpt-6.2-sol`，资源锁 `review:release-handoff`、`board:551038f4`、`windows:hil`。
 - 输入为经核验的独立签批配置与回执、冻结的迁移实现和发布门禁、真实 tier_1 增量审查镜像及真实 tier_2 候选镜像、各自基线、配方与门禁材料。
 - 输出为两类真实候选的 Alma 派发和裁决回读记录、独立签批及两阶段门禁回执、门禁拒绝用例的证据、正式切换记录与更新后的发布工作规则。
-- 完成条件为经独立审查将签批核验接入正式 pre_boot，通过真实制品分别走通 tier_1 镜像增量审查和 tier_2 三阶段审查。核对 Alma 会话与裁决来源、冻结源码以及制品哈希，取得独立签批和完整放行回执，并验证拒签、缺签、旧签批、裁决 BLOCK 以及制品或裁决不匹配均拒绝放行。两条路径通过验收后更新发布规则和入口，完成正式切换。切换前由 Orca 处理正式发布审查。
+- 完成条件为经独立审查将 Alma 裁决的可信来源核验接入正式 pre_boot，通过真实制品分别走通 tier_1 镜像增量审查和 tier_2 三阶段审查。核对独立复核身份、冻结源码及制品哈希，取得完整放行回执，并验证拒绝、缺失、过期、裁决 BLOCK 以及制品或裁决不匹配均拒绝放行。两条路径通过验收后更新发布规则和入口。接入期间仍须取得独立 Alma 裁决和有效的正式门禁回执才能放行。
 - 文件与证据见 [cookbook/dag-execution-handoffs.md](docs/cookbook/dag-execution-handoffs.md) · [/AGENTS.md](AGENTS.md) · [elish-release-preflight/SKILL.md](.agents/skills/elish-release-preflight/SKILL.md)。
 
 ### AGENT-DAG-RUNTIME · 接通 Alma lead 与工程 DAG 的派发和验收
