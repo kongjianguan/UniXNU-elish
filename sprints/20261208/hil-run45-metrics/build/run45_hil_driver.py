@@ -1,6 +1,6 @@
 import argparse
 import configparser
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import errno
 import importlib.util
 from itertools import count
@@ -40,6 +40,8 @@ MAX_RESPONSE = 4 * 1024 * 1024
 READ_ONLY_COMMANDS = frozenset({"ping", "screenshot", "klog"})
 WATCHDOG_LOCK = r"C:\hil-runs\hil.lock"
 LOCK_RECORD = re.compile(r"pid=[1-9][0-9]{0,9} image=(\S+) start=(\S+)")
+FASTBOOT_RECEIPT_GRACE_SECONDS = 75
+RECEIPT_FIELDS = {"serial", "image", "port", "total_bytes", "elapsed_sec", "fastboot_back"}
 
 
 class DeadlineReached(Exception):
@@ -104,37 +106,51 @@ def inputs():
     return args
 
 
-def win_ps(command):
-    return subprocess.run(
+def win_ps_text(command, *, deadline=None):
+    timeout = 10
+    if deadline is not None:
+        timeout = min(timeout, deadline - time.monotonic())
+        if timeout <= 0:
+            raise DeadlineReached("Windows watchdog query deadline passed")
+    result = subprocess.run(
         [ROOT / "scripts/elish-ssh.sh", "win-ps", command],
-        check=False, capture_output=True, text=True, errors="replace", timeout=10,
+        check=False, capture_output=True, text=True, errors="replace", timeout=timeout,
     )
-
-
-def win_ps_text(command):
-    result = win_ps(command)
     if result.returncode != 0:
         raise RuntimeError(f"win-ps failed with {result.returncode}: {result.stderr.strip()}")
     return result.stdout.strip()
 
 
-def win_ps_flag(command):
-    value = win_ps_text(command)
+def win_ps_flag(command, *, deadline=None):
+    value = win_ps_text(command, deadline=deadline)
     if value not in ("True", "False"):
         raise RuntimeError(f"Test-Path returned {value!r}")
     return value == "True"
 
 
-def run_meta(args):
-    path = PureWindowsPath("C:/hil-runs", args.run_name, args.attempt_id, "run-meta.txt")
-    if not win_ps_flag(f"Test-Path -LiteralPath '{path}'"):
-        return {}
-    content = win_ps_text(f"Get-Content -LiteralPath '{path}'")
-    if not content:
-        return {}
-    meta = configparser.ConfigParser(interpolation=None)
+def run_meta_path(args):
+    return PureWindowsPath("C:/hil-runs", args.run_name, args.attempt_id, "run-meta.txt")
+
+
+def validate_run_meta(content, image, written, lock_started, minimum_elapsed):
+    meta = configparser.ConfigParser(interpolation=None, delimiters=("=",), comment_prefixes=())
+    meta.optionxform = str
     meta.read_string("[watchdog]\n" + content)
-    return dict(meta["watchdog"])
+    fields = meta["watchdog"]
+    if (meta.sections() != ["watchdog"] or meta.defaults() or fields.keys() != RECEIPT_FIELDS
+            or fields["serial"] != SERIAL or fields["fastboot_back"] != "True"
+            or fields["image"] != str(image)
+            or not re.fullmatch(r"(?:COM[0-9]+)?", fields["port"])
+            or not re.fullmatch(r"[0-9]{1,19}", fields["total_bytes"])
+            or not re.fullmatch(r"[0-9]{1,10}", fields["elapsed_sec"])):
+        raise RuntimeError(f"Invalid watchdog Fastboot receipt for {SERIAL} and {image}")
+    elapsed = int(fields["elapsed_sec"])
+    since_lock = (written - lock_started).total_seconds()
+    if elapsed < minimum_elapsed or since_lock < minimum_elapsed:
+        raise RuntimeError("Watchdog reported Fastboot before the expected deadline")
+    if elapsed > since_lock + 0.5:
+        raise RuntimeError("Watchdog elapsed time exceeds the interval from lock to receipt")
+    return elapsed
 
 
 def watchdog_image(args):
@@ -155,7 +171,7 @@ def watchdog_origin(args, watchdog_seconds=WATCHDOG_SECONDS):
     now = time.monotonic()
     if not 0 <= elapsed < watchdog_seconds:
         raise DeadlineReached("watchdog start is in the future or the run budget has expired")
-    return now - elapsed
+    return now - elapsed, started
 
 
 def claim_scroll_actions(args):
@@ -186,8 +202,9 @@ class DebugSession:
             if remaining <= 0:
                 raise DeadlineReached("Debug connection budget exhausted")
             try:
-                self.client = self.module.EncryptedTcpClient(self.tcp, self.token_file)
-                self.client.connect(min(deadline, time.monotonic() + CONNECT_ATTEMPT_SECONDS))
+                client = self.module.EncryptedTcpClient(self.tcp, self.token_file)
+                client.connect(min(deadline, time.monotonic() + CONNECT_ATTEMPT_SECONDS))
+                self.client = client
                 return
             except OSError as error:
                 if not isinstance(error, TimeoutError) and error.errno not in (
@@ -227,6 +244,17 @@ class DebugSession:
                     print(f"reconnect {self.reconnects} for {' '.join(payload)}", flush=True)
                     continue
                 raise CommandLost(f"{' '.join(payload)}: {error}") from error
+            except ValueError as error:
+                self.close()
+                if payload[0] in READ_ONLY_COMMANDS:
+                    raise
+                raise CommandLost(f"{' '.join(payload)}: {error}") from error
+
+
+def close_window(session, name, close_by, close_reserve):
+    close_deadline = min(close_by, time.monotonic() + close_reserve)
+    session.call("window-end", name, deadline=close_deadline)
+    require_budget(close_deadline, 0, f"window-end acknowledgement in {name}")
 
 
 def scroll_window(session, name, endpoints, end_deadline, *, seconds=WINDOW_SECONDS,
@@ -236,15 +264,15 @@ def scroll_window(session, name, endpoints, end_deadline, *, seconds=WINDOW_SECO
         time.monotonic() + START_RESERVE_SECONDS, end_deadline - seconds - close_reserve,
     )
     swipes = 0
-    start_state = "pending"
+    needs_close = False
     close_by = end_deadline
     try:
         try:
             session.call("window-start", name, deadline=start_deadline)
-        except CommandError:
-            start_state = "rejected"
+        except CommandLost:
+            needs_close = True
             raise
-        start_state = "active"
+        needs_close = True
         started = time.monotonic()
         deadline = started + seconds
         close_by = min(end_deadline, deadline + close_reserve)
@@ -273,12 +301,14 @@ def scroll_window(session, name, endpoints, end_deadline, *, seconds=WINDOW_SECO
         time.sleep(max(0, deadline - time.monotonic()))
         if max_swipe_gap is not None:
             require_budget(last_swipe + max_swipe_gap, 0, f"scroll cadence at the end of {name}")
-    finally:
-        if start_state != "rejected":
-            close_deadline = min(close_by, time.monotonic() + close_reserve)
-            session.call("window-end", name, deadline=close_deadline)
-            if max_swipe_gap is not None:
-                require_budget(close_deadline, 0, f"window-end acknowledgement in {name}")
+    except BaseException as error:
+        if needs_close and time.monotonic() < close_by:
+            try:
+                close_window(session, name, close_by, close_reserve)
+            except Exception as close_error:
+                error.add_note(f"window-end {name} failed: {close_error}")
+        raise
+    close_window(session, name, close_by, close_reserve)
     print(f"window-end {name} swipes={swipes}", flush=True)
     return time.monotonic() - started
 
@@ -292,43 +322,50 @@ def confirm_landscape(session, safe_point, deadline):
                 return
             raise RuntimeError("Terminal closed before landscape confirmation")
         if time.monotonic() < deadline:
-            try:
-                session.call("tap", *safe_point, deadline=deadline)
-            except CommandLost as error:
-                print(f"lost keep-awake tap: {error}", flush=True)
+            session.call("tap", *safe_point, deadline=deadline)
     raise DeadlineReached("Landscape confirmation exceeded the watchdog time budget")
 
 
-def wait_for_fastboot(args, session, watchdog_at, *, expected_elapsed=None):
+def wait_for_fastboot(args, session, watchdog_at, lock_started, *, minimum_elapsed=0):
+    deadline = watchdog_at + FASTBOOT_RECEIPT_GRACE_SECONDS
+    watchdog_seconds = minimum_elapsed or WATCHDOG_SECONDS
+    latest_write = lock_started + timedelta(seconds=watchdog_seconds + FASTBOOT_RECEIPT_GRACE_SECONDS)
+    path = run_meta_path(args)
     next_activity = time.monotonic()
-    while time.monotonic() < watchdog_at + 75:
+    while time.monotonic() < deadline:
         now = time.monotonic()
-        if expected_elapsed is None and next_activity <= now < watchdog_at:
+        if not minimum_elapsed and next_activity <= now < watchdog_at:
             try:
                 session.call("tap", *args.keep_awake, deadline=watchdog_at)
-            except (CommandLost, DeadlineReached) as error:
+            except DeadlineReached as error:
                 print(f"keep-awake tap skipped: {error}", flush=True)
             next_activity = now + KEEP_AWAKE_SECONDS
-        meta = run_meta(args)
-        if "fastboot_back" in meta:
-            if (meta.get("serial") != SERIAL or meta["fastboot_back"] != "True"
-                    or PureWindowsPath(meta["image"]) != watchdog_image(args)):
-                raise RuntimeError(f"Watchdog did not report Fastboot for {SERIAL}")
-            if expected_elapsed is not None:
-                if meta.get("elapsed_sec") != str(expected_elapsed):
-                    raise RuntimeError(f"Watchdog receipt must report elapsed_sec={expected_elapsed}")
-                if time.monotonic() < watchdog_at:
-                    raise RuntimeError("Watchdog reported Fastboot before the expected deadline")
-            print(f"fastboot_back=True serial={SERIAL}", flush=True)
+        if (win_ps_flag(f"Test-Path -LiteralPath '{path}'", deadline=deadline)
+                and not win_ps_flag(f"Test-Path -LiteralPath '{WATCHDOG_LOCK}'", deadline=deadline)):
+            if minimum_elapsed and time.monotonic() < watchdog_at:
+                raise RuntimeError("Watchdog reported Fastboot before the expected deadline")
+            content = win_ps_text(f"Get-Content -LiteralPath '{path}' -Raw", deadline=deadline)
+            ticks = win_ps_text(
+                f"Get-Item -LiteralPath '{path}' | Select-Object -ExpandProperty LastWriteTimeUtc"
+                " | Select-Object -ExpandProperty Ticks", deadline=deadline,
+            )
+            if not re.fullmatch(r"[0-9]{1,19}", ticks):
+                raise RuntimeError("Invalid watchdog receipt modification time")
+            written = datetime(1, 1, 1, tzinfo=timezone.utc) + timedelta(microseconds=int(ticks) // 10)
+            if written > latest_write:
+                raise RuntimeError("Watchdog receipt modification time exceeds the deadline")
+            elapsed = validate_run_meta(content, watchdog_image(args), written, lock_started, minimum_elapsed)
+            require_budget(deadline, 0, "watchdog Fastboot receipt")
+            print(f"fastboot_back=True serial={SERIAL} elapsed_sec={elapsed} source=windows-runner", flush=True)
             return
         delay = 3
-        if expected_elapsed is None and now < watchdog_at:
+        if not minimum_elapsed and now < watchdog_at:
             delay = min(delay, max(0, next_activity - time.monotonic()))
-        time.sleep(delay)
+        time.sleep(max(0, min(delay, deadline - time.monotonic())))
     raise TimeoutError(f"No watchdog Fastboot receipt for {args.run_name}")
 
 
-def continuous_scroll(args, session, started, watchdog_at):
+def continuous_scroll(args, session, started, watchdog_at, lock_started):
     tail_by = watchdog_at - CONTINUOUS_SAFETY_SECONDS
     close_reserve = CONTINUOUS_CLOSE_SECONDS - PROBE_TAIL_SECONDS
     close_by = tail_by - PROBE_TAIL_SECONDS
@@ -354,7 +391,7 @@ def continuous_scroll(args, session, started, watchdog_at):
     time.sleep(PROBE_TAIL_SECONDS)
     session.close()
     require_budget(tail_by, 0, "watchdog safety margin")
-    wait_for_fastboot(args, session, watchdog_at, expected_elapsed=CONTINUOUS_WATCHDOG_SECONDS)
+    wait_for_fastboot(args, session, watchdog_at, lock_started, minimum_elapsed=CONTINUOUS_WATCHDOG_SECONDS)
     print(f"continuous_scroll_seconds={CONTINUOUS_WINDOW_SECONDS} "
           f"start_ack_to_end_ack_seconds={elapsed:.3f} quiescent_seconds={PROBE_TAIL_SECONDS}", flush=True)
 
@@ -362,15 +399,15 @@ def continuous_scroll(args, session, started, watchdog_at):
 def main():
     args = inputs()
     watchdog_seconds = CONTINUOUS_WATCHDOG_SECONDS if args.continuous_600 else WATCHDOG_SECONDS
-    started = watchdog_origin(args, watchdog_seconds)
+    started, lock_started = watchdog_origin(args, watchdog_seconds)
     watchdog_at = started + watchdog_seconds
-    if run_meta(args):
+    if win_ps_flag(f"Test-Path -LiteralPath '{run_meta_path(args)}'"):
         raise RuntimeError(f"Watchdog receipt already exists for {args.run_name}")
     debug = load_client()
     session = DebugSession(debug, args.tcp, args.token_file)
     try:
         if args.continuous_600:
-            continuous_scroll(args, session, started, watchdog_at)
+            continuous_scroll(args, session, started, watchdog_at, lock_started)
             return
         session.connect(started + CONNECT_SECONDS)
         ping = session.call("ping", deadline=watchdog_at - PROBE_TAIL_SECONDS - SAFETY_SECONDS)
@@ -397,7 +434,7 @@ def main():
         scroll_window(session, "landscape-scroll", args.landscape_swipe, window_end)
         time.sleep(max(0.0, min(PROBE_TAIL_SECONDS, watchdog_at - SAFETY_SECONDS - time.monotonic())))
         print(f"quiescent_seconds={PROBE_TAIL_SECONDS}", flush=True)
-        wait_for_fastboot(args, session, watchdog_at)
+        wait_for_fastboot(args, session, watchdog_at, lock_started)
     finally:
         session.close()
 
