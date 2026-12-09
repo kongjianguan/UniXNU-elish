@@ -2,6 +2,12 @@
 
 目标设备为 Xiaomi Pad 5 Pro `elish`（`551038f4`，SM8250），目标系统为 iPadOS 17.7.11（`21H461`）。工作依赖和验收条件见 [NEXT_DAG_PLAN.md](NEXT_DAG_PLAN.md)。
 
+## 审查传输边界（2026-12-09）
+
+本项目的独立审查由协调本任务的 Alma lead 派发并收取回执。下文及旧技能中的 `bot:elish-reviewer` 是审查职责标识，不是启动 Orca 的授权。禁止为本项目调用 `orca open`、Orca `terminal create`、`orchestration send` 或任何等价的应用启动/送审命令；不得为获取发送身份而新建 Orca 终端。现存 `.local/**/request-stage2.sh` 等旧入口不得复用。没有可用 Alma 审查通道时停止在送审边界并报告协调线程，不得回退到 Orca。
+
+此变更仅替换传输渠道：`pre_review` PASS、独立只读审查、绑定提交/制品哈希的裁决与 `pre_boot` 校验全部保留。不得自签、伪造 `msg_...`，也不得把送达或本入口阻断当作审查通过。现有校验器若不接受 Alma 回执，须由门禁集成工作显式兼容并验证，在此之前不得暂存或启动。
+
 ## 构建与主机
 
 - 通过 [elish-ssh.sh](scripts/elish-ssh.sh) 的 `check`、`win-ps`、`wsl-run`、`wsl-push`、`wsl-pull`、`win-hil` 操作 Windows 与 WSL。构建和打包前后运行 `./scripts/elish-status.sh --gate`。
