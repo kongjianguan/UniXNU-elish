@@ -461,7 +461,7 @@ def _alma_review_child(status, lead, review_ref, *, require_complete=True):
     return child
 
 
-def _herdr_review_transcript(connection, review_ref, expected_session_id):
+def _herdr_review_transcript(connection, review_ref, expected_session_id, *, require_empty_queue=True):
     address = review_ref.removeprefix("herdr:").split("/")
     pane = address[-1]
     path = "/api/herdr"
@@ -471,7 +471,7 @@ def _herdr_review_transcript(connection, review_ref, expected_session_id):
     snapshot = _alma_get_json(connection, path, pane=pane)
     session_id = snapshot["session_id"]
     _check_herdr_session(session_id, expected_session_id)
-    if snapshot["queued"] != []:
+    if require_empty_queue and snapshot["queued"] != []:
         raise ValueError("Codex review has queued input")
     page = snapshot["page"]
     pages = [page["items"]]
@@ -486,7 +486,7 @@ def _herdr_review_transcript(connection, review_ref, expected_session_id):
         raise ValueError("unable to read the complete Codex review transcript")
     current = _alma_get_json(connection, path, pane=pane, limit=1)
     if (current["session_id"] != session_id or current["page"]["end"] != snapshot["page"]["end"]
-            or current["queued"] != []):
+            or (require_empty_queue and current["queued"] != [])):
         raise ValueError("Codex review transcript changed during readback")
     return session_id, [row for items in reversed(pages) for row in items]
 
@@ -1071,7 +1071,9 @@ def _write_review_dispatch(args):
     try:
         status = _alma_get_json(connection, "/api/lead/status", ref=args.alma_lead)
         child = _alma_review_child(status, args.alma_lead, args.alma_review_thread, require_complete=False)
-        session_id, messages = _herdr_review_transcript(connection, args.alma_review_thread, None)
+        session_id, messages = _herdr_review_transcript(
+            connection, args.alma_review_thread, None, require_empty_queue=False
+        )
         request = _herdr_request(messages)
         request_sha256 = _review_request_sha256(args.review_request)
         if hashlib.sha256(request["text"].encode("utf-8").rstrip(b"\n")).hexdigest() != request_sha256:
