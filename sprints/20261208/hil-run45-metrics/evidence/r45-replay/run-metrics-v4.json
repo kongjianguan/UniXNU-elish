@@ -1,0 +1,159 @@
+{
+  "boot_ms": {
+    "display_start": 450721,
+    "first_client": 488701,
+    "first_frame": 496158,
+    "first_swap": 496149,
+    "probe": 450728
+  },
+  "budget_violations": [
+    "window portrait-scroll-1: long_gaps: 6 > 0",
+    "window portrait-scroll-2: long_gaps: 71 > 0",
+    "window portrait-scroll-1: longest_ms: 1650.816 > 50",
+    "window portrait-scroll-2: longest_ms: 2050.337 > 50"
+  ],
+  "clients": [
+    {
+      "name": "IOMFB_FDR_Loader",
+      "open_count": 1,
+      "open_us": 488701419,
+      "pid": 88,
+      "type": 0
+    },
+    {
+      "name": "backboardd",
+      "open_count": 2,
+      "open_us": 491346493,
+      "pid": 59,
+      "type": 0
+    },
+    {
+      "name": "MobileGestaltHel",
+      "open_count": 3,
+      "open_us": 491407978,
+      "pid": 100,
+      "type": 0
+    },
+    {
+      "name": "thermalmonitord",
+      "open_count": 7,
+      "open_us": 495106252,
+      "pid": 56,
+      "type": 0
+    },
+    {
+      "name": "PerfPowerService",
+      "open_count": 8,
+      "open_us": 495963672,
+      "pid": 126,
+      "type": 0
+    },
+    {
+      "name": "CollectionsPoste",
+      "open_count": 9,
+      "open_us": 562515351,
+      "pid": 291,
+      "type": 0
+    },
+    {
+      "name": "CollectionsPoste",
+      "open_count": 11,
+      "open_us": 564747392,
+      "pid": 301,
+      "type": 0
+    }
+  ],
+  "derived_ms": {
+    "display_start_to_first_frame": 45437,
+    "first_client_to_first_frame": 7457,
+    "first_swap_to_first_frame": 9,
+    "probe_to_first_frame": 45430
+  },
+  "errors": [],
+  "gpu": {
+    "fault2": 0,
+    "faults": 0
+  },
+  "log": ".local/run45-rebuild-v3/hil-v4/usb-live.log",
+  "metal": {
+    "bad": 0,
+    "calls": 20915,
+    "closes": 57,
+    "grants": 58,
+    "inflight": 0,
+    "opens": 60,
+    "report1": "adrenopro s34 e0 v4/4 t12047c035",
+    "report2": ""
+  },
+  "pacing": {
+    "hz": 60,
+    "intervals": 2750,
+    "long_gaps": 86,
+    "longest_us": 62176340,
+    "mean_us": 81080,
+    "missed_refreshes": 10716,
+    "multi_miss": 226,
+    "on_time": 1258,
+    "one_miss": 1083,
+    "retires": 2751,
+    "stall": 183
+  },
+  "scanout": {
+    "cpu_failures": 0,
+    "cpu_frames": 0,
+    "direct_flips": 2750,
+    "gpu_failures": 0,
+    "gpu_frames": 0,
+    "hz": 60
+  },
+  "schema": 2,
+  "swaps": {
+    "accepted": 2751,
+    "clients": 12,
+    "copied": 0,
+    "rejected": 0,
+    "retired": 2751,
+    "t": 270,
+    "validation": 2751
+  },
+  "windows": [
+    {
+      "duration_ms": 60013.887,
+      "end_us": 582333856,
+      "frames_in_window": 638,
+      "hz": 60,
+      "intervals": 637,
+      "long_gaps": 6,
+      "longest_ms": 1650.816,
+      "longest_us": 1650816,
+      "mean_us": 35243,
+      "missed_refreshes": 742,
+      "multi_miss": 37,
+      "name": "portrait-scroll-1",
+      "on_time": 338,
+      "one_miss": 242,
+      "retires": 638,
+      "stall": 20,
+      "start_us": 522319969
+    },
+    {
+      "duration_ms": 106822.987,
+      "end_us": 692277404,
+      "frames_in_window": 1987,
+      "hz": 60,
+      "intervals": 1986,
+      "long_gaps": 71,
+      "longest_ms": 2050.337,
+      "longest_us": 2050337,
+      "mean_us": 53458,
+      "missed_refreshes": 4439,
+      "multi_miss": 182,
+      "name": "portrait-scroll-2",
+      "on_time": 844,
+      "one_miss": 810,
+      "retires": 1987,
+      "stall": 150,
+      "start_us": 585454417
+    }
+  ]
+}

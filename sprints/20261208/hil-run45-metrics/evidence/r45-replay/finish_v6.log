@@ -1,0 +1,35 @@
+ping: pong pid=607 uid=0 uptime_ms=680746 ip=192.168.1.92
+[19:37:37] reconnect 1 after TCP connection closed prematurely
+window-end: window-end portrait-scroll-2
+quiescent_seconds=10
+[19:37:56] reconnect 1 after TCP connection closed prematurely
+[19:38:32] reconnect 2 after timed out
+[19:39:08] reconnect 3 after timed out
+[19:39:29] reconnect 4 after [Errno 64] Host is down
+[19:39:35] reconnect 5 after [Errno 64] Host is down
+[19:39:41] reconnect 6 after [Errno 64] Host is down
+[19:39:52] reconnect 7 after timed out
+[19:39:58] reconnect 8 after [Errno 64] Host is down
+[19:40:04] reconnect 9 after [Errno 64] Host is down
+[19:40:10] reconnect 10 after [Errno 64] Host is down
+[19:40:21] reconnect 11 after [Errno 64] Host is down
+Traceback (most recent call last):
+  File "/Users/he/orca/workspaces/UniXNU-elish/run45-gates-and-smb5-log/.local/run45-rebuild-v3/hil-v4/finish_v6.py", line 106, in <module>
+    raise SystemExit(main())
+                     ~~~~^^
+  File "/Users/he/orca/workspaces/UniXNU-elish/run45-gates-and-smb5-log/.local/run45-rebuild-v3/hil-v4/finish_v6.py", line 79, in main
+    raw = command("screenshot", 4)
+  File "/Users/he/orca/workspaces/UniXNU-elish/run45-gates-and-smb5-log/.local/run45-rebuild-v3/hil-v4/finish_v6.py", line 49, in command
+    for status, data in client.responses(next(sequences), [str(w) for w in words]):
+                        ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/he/orca/workspaces/UniXNU-elish/run45-gates-and-smb5-log/sprints/20261130/hil-run27-hotdebug-gfx/elish_dbg.py", line 430, in responses
+    self.connect()
+    ~~~~~~~~~~~~^^
+  File "/Users/he/orca/workspaces/UniXNU-elish/run45-gates-and-smb5-log/sprints/20261130/hil-run27-hotdebug-gfx/elish_dbg.py", line 381, in connect
+    sock = socket.create_connection((self.address, self.port), timeout=5)
+  File "/opt/homebrew/Cellar/python@3.15/3.15.0_1/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socket.py", line 883, in create_connection
+    raise exceptions[0]
+  File "/opt/homebrew/Cellar/python@3.15/3.15.0_1/Frameworks/Python.framework/Versions/3.15/lib/python3.15/socket.py", line 868, in create_connection
+    sock.connect(sa)
+    ~~~~~~~~~~~~^^^^
+OSError: [Errno 64] Host is down

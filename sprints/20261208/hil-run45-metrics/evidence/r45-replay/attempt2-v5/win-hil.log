@@ -1,0 +1,21 @@
+ELISH_GATE PASS
+[2026-12-08T19:19:27.951+08:00] [hil-lock] acquired C:\hil-runs\hil.lock (pid=134456)
+[2026-12-08T19:19:28.006+08:00] Baseline COM ports: COM8, COM9, COM3, COM4, COM10, COM7
+[2026-12-08T19:19:28.007+08:00] Temporary fastboot boot: C:\hil-staging\run45-metrics-v5\90119896ac5445e693234d7b765f8097\candidate.img
+Sending 'boot.img' (194636 KB)                     OKAY [  4.619s]
+Booting                                            OKAY [  0.121s]
+Finished. Total time: 4.836s
+
+[2026-12-08T19:19:52.782+08:00] [t=25s] Opened USB serial port COM12
+[2026-12-08T19:29:28.082+08:00] Confirmed 551038f4 back in fastboot:
+551038f4               fastboot
+
+---SUMMARY---
+serial=551038f4
+image=C:\hil-staging\run45-metrics-v5\90119896ac5445e693234d7b765f8097\candidate.img
+port=COM12
+total_bytes=381932
+elapsed_sec=600
+fastboot_back=True
+[2026-12-08T19:29:28.094+08:00] [hil-lock] released C:\hil-runs\hil.lock (pid=134456)
+fastboot_back=True
