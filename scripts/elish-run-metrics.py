@@ -33,6 +33,18 @@ METAL = re.compile(
 FAULT = re.compile(r"\[c3-gpu-fault\][^\n]*?\bf=(\d+)\b")
 FAULT2 = re.compile(r"\[c3-gpu-fault2\][^\n]*?\bflt=(\d+)\b")
 WINDOW_NAME = r"[A-Za-z0-9][A-Za-z0-9_.-]{0,47}"
+RETIRE_PATHS = ("direct", "blank", "cpu", "gpu")
+RETIRE = re.compile(
+    r"\[c3-retire\] retired=(?P<retired>\d+) direct=(?P<direct>\d+) "
+    r"blank=(?P<blank>\d+) cpu=(?P<cpu>\d+) gpu=(?P<gpu>\d+)"
+)
+GAP = re.compile(
+    rf"\[c3-retire-gap\] start_us=(?P<start>\d+) end_us=(?P<end>\d+) "
+    rf"from=(?P<source>direct|blank|cpu|gpu) to=(?P<target>direct|blank|cpu|gpu) "
+    rf"window=(?P<window>{WINDOW_NAME}|-)"
+)
+GAP_TRACE_THRESHOLD_US = 50_000
+LONG_GAP_THRESHOLD_US = 250_000
 WINDOW_START = re.compile(
     rf"\[c3-window\] event=start name=(?P<name>{WINDOW_NAME}) us=(?P<start_us>\d+) "
     r"global_retires=(?P<global_retires>\d+)"
@@ -40,7 +52,7 @@ WINDOW_START = re.compile(
 WINDOW_END = re.compile(
     rf"\[c3-window\] event=end name=(?P<name>{WINDOW_NAME}) us=(?P<end_us>\d+) start_us=(?P<start_us>\d+) "
     + PACE_FIELDS.format(intervals=r"intervals=(?P<intervals>\d+) ")
-    + r" hz=(?P<hz>\d+) global_retires=(?P<global_retires>\d+)"
+    + r" hz=(?P<hz>\d+) global_retires=(?P<global_retires>\d+) gaps_over_50ms=(?P<gaps_over_50ms>\d+)"
 )
 BOOT_FIELDS = ("probe", "display_start", "first_client", "first_swap", "first_frame")
 INTERVAL_FIELDS = ("on_time", "one_miss", "multi_miss", "stall")
@@ -159,6 +171,65 @@ def parse_windows(lines, errors):
     return windows, last_retires
 
 
+def parse_retirements(lines, errors):
+    retirement = {}
+    for number, line in lines:
+        if not line.startswith("[c3-retire]"):
+            continue
+        sample = RETIRE.fullmatch(line)
+        if sample is None:
+            errors.append(f"line {number}: malformed [c3-retire] sample")
+            continue
+        current = counters(sample)
+        if sum(current[path] for path in RETIRE_PATHS) != current["retired"]:
+            errors.append(f"line {number}: retirement paths do not sum to retired")
+        if retirement and any(current[path] < retirement[path] for path in RETIRE_PATHS):
+            errors.append(f"line {number}: cumulative retirement path count decreased")
+        retirement = current
+    if not retirement:
+        errors.append("missing required [c3-retire] sample")
+    return retirement
+
+
+def attach_retirement_gaps(lines, windows, errors):
+    gaps = []
+    by_name = {window["name"]: window for window in windows}
+    for window in windows:
+        window["retirement_gaps"] = []
+    for number, line in lines:
+        if not line.startswith("[c3-retire-gap]"):
+            continue
+        sample = GAP.fullmatch(line)
+        if sample is None:
+            errors.append(f"line {number}: malformed [c3-retire-gap] sample")
+            continue
+        start_us, end_us = int(sample["start"]), int(sample["end"])
+        duration = end_us - start_us
+        if duration <= GAP_TRACE_THRESHOLD_US or (gaps and start_us < gaps[-1]["end_us"]):
+            errors.append(f"line {number}: invalid or overlapping retirement gap")
+            continue
+        gap = {"start_us": start_us, "end_us": end_us, "duration_us": duration,
+               "from": sample["source"], "to": sample["target"], "line": number}
+        name = sample["window"]
+        if name == "-":
+            gaps.append(gap)
+            continue
+        window = by_name.get(name)
+        if window is None or not window["start_us"] <= start_us < end_us <= window["end_us"]:
+            errors.append(f"line {number}: retirement gap falls outside window {name}")
+            continue
+        gaps.append({**gap, "window": name})
+        window["retirement_gaps"].append({**gap, "offset_us": start_us - window["start_us"]})
+    for window in windows:
+        durations = [gap["duration_us"] for gap in window["retirement_gaps"]]
+        if (len(durations) != window["gaps_over_50ms"]
+                or max(durations, default=0) != (window["longest_us"]
+                                                if window["longest_us"] > GAP_TRACE_THRESHOLD_US else 0)
+                or sum(duration >= LONG_GAP_THRESHOLD_US for duration in durations) != window["long_gaps"]):
+            errors.append(f"window {window['name']}: retirement gap trace disagrees with window counters")
+    return gaps
+
+
 def measure(log, text):
     errors = []
     lines = list(enumerate(text.splitlines(), 1))
@@ -174,15 +245,17 @@ def measure(log, text):
     boot = parse_sample(lines, "[c3-boot]", "[c3-boot]", BOOT, errors)
     swaps = parse_sample(lines, "[c3-gui] t=", "[c3-gui]", GUI, errors)
     scanout = parse_sample(lines, ("[c3-display] prepare ", "[c3-display] vsync "), "[c3-display]", DISPLAY, errors)
+    retirement = parse_retirements(lines, errors)
     windows, last_window_retires = parse_windows(lines, errors)
+    gaps = attach_retirement_gaps(lines, windows, errors)
     boot_ms = {key: boot.pop(key, None) for key in BOOT_FIELDS}
     if boot:
         boot["intervals"] = sum(boot[key] for key in INTERVAL_FIELDS)
         retires = boot["retires"]
         if swaps and (retires != swaps["retired"] or retires != swaps["accepted"]):
             errors.append("[c3-boot] retires disagree with [c3-gui] retired or accepted")
-        if scanout and not retires - 1 <= scanout["direct_flips"] <= retires:
-            errors.append("[c3-display] direct flips are outside [retires - 1, retires]")
+        if retirement and retirement["retired"] != retires:
+            errors.append("[c3-retire] retired disagrees with [c3-boot] retires")
         if scanout and boot["hz"] is not None and scanout["hz"] != boot["hz"]:
             errors.append("[c3-display] vsync hz disagrees with [c3-boot] hz")
         if sum(window["retires"] for window in windows) > retires:
@@ -220,6 +293,7 @@ def measure(log, text):
     return {
         "schema": 2, "log": str(log), "errors": errors, "windows": windows, "boot_ms": boot_ms,
         "derived_ms": derived, "pacing": boot, "swaps": swaps, "scanout": scanout, "gpu": gpu,
+        "retirement_paths": retirement, "retirement_gaps": gaps,
         "metal": {key: (int(value) if index < 6 else value.strip()) if value is not None else None
                   for index, (key, value) in enumerate(zip(metal_fields, metal_values))},
         "clients": list(clients.values()),

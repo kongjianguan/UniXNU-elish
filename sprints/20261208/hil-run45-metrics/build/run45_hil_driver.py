@@ -37,7 +37,10 @@ CONTINUOUS_CLOSE_SECONDS = 25
 CONTINUOUS_SAFETY_SECONDS = 75
 CONTINUOUS_MAX_SWIPE_GAP_SECONDS = 2 * SWIPE_INTERVAL_SECONDS
 MAX_RESPONSE = 4 * 1024 * 1024
-READ_ONLY_COMMANDS = frozenset({"ping", "screenshot", "klog"})
+READ_ONLY_COMMANDS = frozenset({
+    "ping", "screenshot", "klog", "launchd-state", "oslog-query", "ls", "stat", "cat",
+})
+TRACED_ACTIONS = frozenset({"swipe", "tap", "window-start", "window-end"})
 WATCHDOG_LOCK = r"C:\hil-runs\hil.lock"
 LOCK_RECORD = re.compile(r"pid=[1-9][0-9]{0,9} image=(\S+) start=(\S+)")
 FASTBOOT_RECEIPT_GRACE_SECONDS = 75
@@ -83,6 +86,8 @@ def inputs():
     parser.add_argument("--keep-awake", type=int, nargs=2, metavar=("X", "Y"),
                         help="Inert tap in both orientations, in device coordinates")
     parser.add_argument("--verification-png", type=Path, help="Save one scale-4 capture after rotating")
+    parser.add_argument("--evidence-dir", required=True, type=Path,
+                        help="New directory for page checks and device exit evidence")
     args = parser.parse_args()
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}", args.run_name):
         parser.error("--run-name must be a single Windows directory name")
@@ -101,8 +106,11 @@ def inputs():
         for x, y in zip(points[::2], points[1::2]):
             if not (0 <= x < 1600 and 0 <= y < 2560):
                 parser.error("Device coordinates must fit the 1600 x 2560 touch surface")
-    if not args.continuous_600 and not sys.stdin.isatty():
-        parser.error("A terminal is required to confirm the physical rotation")
+    if not sys.stdin.isatty():
+        parser.error("A terminal is required to confirm the target page and its response to a swipe")
+    args.evidence_dir = args.evidence_dir.resolve()
+    if not args.evidence_dir.is_relative_to(ROOT / ".local"):
+        parser.error("--evidence-dir must be inside the worktree's .local")
     return args
 
 
@@ -227,14 +235,21 @@ class DebugSession:
             if self.client is None:
                 self.connect(deadline)
             try:
+                sequence = next(self.sequences)
+                if payload[0] in TRACED_ACTIONS:
+                    print(f"debug-request seq={sequence} sent_utc={datetime.now(timezone.utc).isoformat()} "
+                          f"command={payload[0]}", flush=True)
                 body = bytearray()
-                for status, data in self.client.responses(next(self.sequences), payload, deadline=deadline):
+                for status, data in self.client.responses(sequence, payload, deadline=deadline):
                     if status == b"ERR":
                         raise CommandError(payload[0], data.decode("utf-8", errors="replace"))
                     body.extend(data)
                     if len(body) > MAX_RESPONSE:
                         raise RuntimeError("Debug response exceeds 4 MiB")
                     if status == b"OK":
+                        if payload[0] in TRACED_ACTIONS:
+                            print(f"debug-response seq={sequence} ack_utc={datetime.now(timezone.utc).isoformat()}",
+                                  flush=True)
                         return body
                 raise OSError("Debug connection closed before the final response")
             except OSError as error:
@@ -255,6 +270,35 @@ def close_window(session, name, close_by, close_reserve):
     close_deadline = min(close_by, time.monotonic() + close_reserve)
     session.call("window-end", name, deadline=close_deadline)
     require_budget(close_deadline, 0, f"window-end acknowledgement in {name}")
+
+
+def confirm_page_step(prompt, deadline):
+    print(prompt + " Type yes and press Enter.", flush=True)
+    remaining = deadline - time.monotonic()
+    if remaining <= 0 or not select.select([sys.stdin], [], [], remaining)[0]:
+        raise DeadlineReached("Target page confirmation timed out")
+    require_budget(deadline, 0, "target page confirmation")
+    if sys.stdin.readline().strip() != "yes":
+        raise RuntimeError("Target page confirmation declined")
+
+
+def confirm_scrollable_page(session, directory, orientation, endpoints, deadline):
+    def screenshot(phase):
+        _, _, _, png = session.module.decode_escr_to_png(session.call("screenshot", 4, deadline=deadline))
+        require_budget(deadline, 0, "target page capture")
+        path = directory / f"{orientation}-{phase}.png"
+        path.write_bytes(png)
+        return path
+
+    before = screenshot("before")
+    confirm_page_step(f"Verify the target page is visible in {before}.", deadline)
+    session.call("swipe", *endpoints, SWIPE_MS, deadline=deadline)
+    after = screenshot("after")
+    if before.read_bytes() == after.read_bytes():
+        raise RuntimeError("The target page did not change after the verification swipe")
+    confirm_page_step(f"Verify the target content scrolled between {before} and {after}, and has settled.",
+                      deadline)
+    print(f"page-confirmed orientation={orientation}", flush=True)
 
 
 def scroll_window(session, name, endpoints, end_deadline, *, seconds=WINDOW_SECONDS,
@@ -365,7 +409,60 @@ def wait_for_fastboot(args, session, watchdog_at, lock_started, *, minimum_elaps
     raise TimeoutError(f"No watchdog Fastboot receipt for {args.run_name}")
 
 
-def continuous_scroll(args, session, started, watchdog_at, lock_started):
+def collect_exit_evidence(directory, session, deadline, lock_started):
+    directory = directory / "exit-evidence"
+    directory.mkdir()
+    deadline = min(deadline, time.monotonic() + 22)
+    manifest = directory / "collection.log"
+
+    def collect(name, *command, limit=4):
+        try:
+            output = session.call(*command, deadline=min(deadline, time.monotonic() + limit))
+        except (DeadlineReached, OSError, ValueError, RuntimeError) as error:
+            with manifest.open("a") as stream:
+                print(f"{name} unavailable: {error}", file=stream)
+            return None
+        (directory / name).write_bytes(output)
+        with manifest.open("a") as stream:
+            print(f"{name} captured bytes={len(output)}", file=stream)
+        return output
+
+    collect("launchd-state.txt", "launchd-state")
+    collect("ping.txt", "ping", limit=2)
+    collect("klog.txt", "klog", 65536, limit=2)
+    collect("unified-log.txt", "oslog-query", 600, "adrenoprobed")
+    for owner in ("mobile", "root"):
+        source = f"/private/var/{owner}/Library/Logs/CrashReporter"
+        listing = collect(f"{owner}-crash-directory.txt", "ls", source, limit=1)
+        if listing is None:
+            continue
+        names = sorted(listing.decode("utf-8", errors="replace").splitlines(), reverse=True)
+        for name in names:
+            if time.monotonic() >= deadline:
+                return
+            if not re.fullmatch(r"(?:adrenoprobed|JetsamEvent)[A-Za-z0-9_.-]*\.ips", name):
+                continue
+            path = f"{source}/{name}"
+            stat = collect(f"{owner}-{name}.stat", "stat", path, limit=1)
+            if stat is None:
+                continue
+            size = re.search(rb"\bsize=(\d+)\b", stat)
+            mtime = re.search(rb"\bmtime=(\d+)\b", stat)
+            if (size is None or mtime is None or not 0 < int(size[1]) <= MAX_RESPONSE
+                    or int(mtime[1]) < int(lock_started.timestamp())):
+                continue
+            with (directory / f"{owner}-{name}.part").open("wb") as report:
+                for offset in range(0, int(size[1]), 65536):
+                    chunk = collect(f"{owner}-{name}.{offset}.chunk", "cat", path, offset, 65536, limit=1)
+                    if chunk is None or len(chunk) != min(65536, int(size[1]) - offset):
+                        break
+                    report.write(chunk)
+            partial = directory / f"{owner}-{name}.part"
+            if partial.stat().st_size == int(size[1]):
+                partial.rename(directory / f"{owner}-{name}")
+
+
+def continuous_scroll(args, session, started, watchdog_at):
     tail_by = watchdog_at - CONTINUOUS_SAFETY_SECONDS
     close_reserve = CONTINUOUS_CLOSE_SECONDS - PROBE_TAIL_SECONDS
     close_by = tail_by - PROBE_TAIL_SECONDS
@@ -381,6 +478,7 @@ def continuous_scroll(args, session, started, watchdog_at, lock_started):
     time.sleep(UNLOCK_SETTLE_SECONDS)
     session.call("tap", *args.portrait_open, deadline=ready_by - APP_SETTLE_SECONDS)
     time.sleep(APP_SETTLE_SECONDS)
+    confirm_scrollable_page(session, args.evidence_dir, "portrait", args.portrait_swipe, ready_by)
     require_budget(ready_by, 0, "start marker reserve")
     elapsed = scroll_window(
         session, "portrait-scroll-600", args.portrait_swipe, close_by,
@@ -389,9 +487,7 @@ def continuous_scroll(args, session, started, watchdog_at, lock_started):
     )
     require_budget(tail_by, PROBE_TAIL_SECONDS, "quiescent tail")
     time.sleep(PROBE_TAIL_SECONDS)
-    session.close()
     require_budget(tail_by, 0, "watchdog safety margin")
-    wait_for_fastboot(args, session, watchdog_at, lock_started, minimum_elapsed=CONTINUOUS_WATCHDOG_SECONDS)
     print(f"continuous_scroll_seconds={CONTINUOUS_WINDOW_SECONDS} "
           f"start_ack_to_end_ack_seconds={elapsed:.3f} quiescent_seconds={PROBE_TAIL_SECONDS}", flush=True)
 
@@ -404,10 +500,20 @@ def main():
     if win_ps_flag(f"Test-Path -LiteralPath '{run_meta_path(args)}'"):
         raise RuntimeError(f"Watchdog receipt already exists for {args.run_name}")
     debug = load_client()
+    args.evidence_dir.mkdir(parents=True)
     session = DebugSession(debug, args.tcp, args.token_file)
     try:
         if args.continuous_600:
-            continuous_scroll(args, session, started, watchdog_at, lock_started)
+            try:
+                continuous_scroll(args, session, started, watchdog_at)
+            finally:
+                try:
+                    collect_exit_evidence(args.evidence_dir, session,
+                                          watchdog_at - CONTINUOUS_SAFETY_SECONDS, lock_started)
+                except OSError as error:
+                    print(f"exit evidence write failed: {error}", file=sys.stderr)
+                session.close()
+            wait_for_fastboot(args, session, watchdog_at, lock_started, minimum_elapsed=CONTINUOUS_WATCHDOG_SECONDS)
             return
         session.connect(started + CONNECT_SECONDS)
         ping = session.call("ping", deadline=watchdog_at - PROBE_TAIL_SECONDS - SAFETY_SECONDS)
@@ -422,8 +528,11 @@ def main():
         time.sleep(1)
         session.call("tap", *args.portrait_open, deadline=landscape_ready_by)
         time.sleep(2)
+        confirm_scrollable_page(session, args.evidence_dir, "portrait", args.portrait_swipe,
+                                landscape_ready_by - START_RESERVE_SECONDS - WINDOW_SECONDS - END_RESERVE_SECONDS)
         scroll_window(session, "portrait-scroll", args.portrait_swipe, landscape_ready_by)
         confirm_landscape(session, args.keep_awake, landscape_ready_by)
+        confirm_scrollable_page(session, args.evidence_dir, "landscape", args.landscape_swipe, landscape_ready_by)
         if args.verification_png:
             require_budget(screenshot_deadline, SCREENSHOT_SECONDS, "verification screenshot")
             _, _, _, png = debug.decode_escr_to_png(

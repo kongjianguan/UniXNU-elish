@@ -24,7 +24,7 @@
  #if defined(NATIVE_LEGACY_MACOS) && NATIVE_LEGACY_MACOS
  #include <IOKit/IODeviceTreeSupport.h>
  #include <libkern/OSKextLib.h>
-@@ -75,6 +78,17 @@
+@@ -75,6 +78,22 @@
  // validated and not yet retired.
  extern "C" {volatile uint64_t native_legacy_center_half[2];}
  extern "C" {volatile uint64_t (*native_legacy_ring)[2]=nullptr;volatile uint32_t native_legacy_ring_cap=0;volatile uint32_t native_legacy_ring_count;volatile uint64_t native_legacy_snap[64][2];volatile uint32_t native_legacy_snap_count;volatile uint32_t native_legacy_swapstat[16];}
@@ -33,16 +33,21 @@
 +extern "C" volatile uint32_t native_legacy_retirement_calls;
 +static IOLock *legacyMetricsLock;
 +static uint64_t legacyPaceLastUs;
++enum class RetirePath : unsigned { Direct, Blank, CPU, GPU, Count };
++static constexpr const char *retirePathNames[] = {"direct", "blank", "cpu", "gpu"};
++static uint64_t retirePaths[static_cast<unsigned>(RetirePath::Count)];
++static RetirePath lastRetirePath;
 +static bool winActive;
 +static char winName[49];
 +static uint64_t winStartUs;
 +static uint64_t winMarkerUs;
 +static uint64_t winLastUs;
 +static uint64_t winPace[10];
++static uint64_t winGapsOver50ms;
  // What the compositor presents and where each frame goes: swaps accepted with [0] plain 'BGRA', [1] one-plane compressed '&BGA', [2] half-float
  // 'RGhA'; [3] swaps refused for the surface's format and [4] that format (the last one); frames [5] the display pipes fetch themselves (8-bit
  // only), handed to the GPU client as [6] 8-bit and [7] half float, converted by the CPU as [8] 8-bit and [9] half float. A render server
-@@ -87,6 +101,114 @@
+@@ -87,6 +106,136 @@
  extern "C" volatile uint32_t native_ufs_dpu_state __attribute__((weak_import));
  extern "C" void elish_ramoops_log(const char *text);
  extern "C" bool elish_backlight_set_blank(bool blank);
@@ -89,16 +94,37 @@
 +    *accepted = native_legacy_swap_accepted_count;
 +    *retired = native_legacy_retirement_calls;
 +    *direct = native_legacy_formats[5];
++    uint64_t paths[static_cast<unsigned>(RetirePath::Count)];
++    memcpy(paths, retirePaths, sizeof(paths));
 +    const unsigned hz = legacyRefreshHz();
 +    IOLockUnlock(lock);
++    char line[256];
++    snprintf(line, sizeof(line), "[c3-retire] retired=%u direct=%llu blank=%llu cpu=%llu gpu=%llu",
++             *retired, static_cast<unsigned long long>(paths[0]), static_cast<unsigned long long>(paths[1]),
++             static_cast<unsigned long long>(paths[2]), static_cast<unsigned long long>(paths[3]));
++    elish_ramoops_log(line);
 +    return hz;
 +}
 +
-+static void legacyNoteRetired(uint64_t us) {
++static void legacyNoteRetired(uint64_t us, RetirePath path) {
 +    legacyBootMark(3, us);
 +    const unsigned hz = legacyRefreshHz();
++    const uint64_t precedingUs = legacyPaceLastUs;
++    const RetirePath precedingPath = lastRetirePath;
++    const bool withinWindow = winActive && winLastUs && winLastUs == precedingUs;
++    ++retirePaths[static_cast<unsigned>(path)];
 +    legacyNoteRetired(native_legacy_pace, legacyPaceLastUs, us, hz);
 +    if (winActive) legacyNoteRetired(winPace, winLastUs, us, hz);
++    lastRetirePath = path;
++    if (precedingUs && us > precedingUs && us - precedingUs > 50000) {
++        if (withinWindow) ++winGapsOver50ms;
++        char line[192];
++        snprintf(line, sizeof(line), "[c3-retire-gap] start_us=%llu end_us=%llu from=%s to=%s window=%s",
++                 static_cast<unsigned long long>(precedingUs), static_cast<unsigned long long>(us),
++                 retirePathNames[static_cast<unsigned>(precedingPath)], retirePathNames[static_cast<unsigned>(path)],
++                 withinWindow ? winName : "-");
++        elish_ramoops_log(line);
++    }
 +}
 +
 +extern "C" int native_legacy_metrics_window(uint32_t start, const char *name) {
@@ -131,6 +157,7 @@
 +        winStartUs = us;
 +        winLastUs = 0;
 +        bzero(winPace, sizeof(winPace));
++        winGapsOver50ms = 0;
 +        winActive = true;
 +        written = snprintf(line, sizeof(line), "[c3-window] event=start name=%s us=%llu global_retires=%llu",
 +                           winName, static_cast<unsigned long long>(us), retires);
@@ -140,14 +167,14 @@
 +        written = snprintf(line, sizeof(line),
 +                           "[c3-window] event=end name=%s us=%llu start_us=%llu retires=%llu intervals=%llu "
 +                           "on=%llu one=%llu multi=%llu stall=%llu long=%llu missed=%llu max_us=%llu mean_us=%llu "
-+                           "hz=%u global_retires=%llu",
++                           "hz=%u global_retires=%llu gaps_over_50ms=%llu",
 +                           winName, static_cast<unsigned long long>(us), static_cast<unsigned long long>(winStartUs),
 +                           static_cast<unsigned long long>(winPace[0]), static_cast<unsigned long long>(winPace[1]),
 +                           static_cast<unsigned long long>(winPace[2]), static_cast<unsigned long long>(winPace[3]),
 +                           static_cast<unsigned long long>(winPace[4]), static_cast<unsigned long long>(winPace[5]),
 +                           static_cast<unsigned long long>(winPace[6]), static_cast<unsigned long long>(winPace[9]),
 +                           static_cast<unsigned long long>(winPace[8]), static_cast<unsigned long long>(mean),
-+                           legacyRefreshHz(), retires);
++                           legacyRefreshHz(), retires, static_cast<unsigned long long>(winGapsOver50ms));
 +    }
 +    const bool truncated = written < 0 || static_cast<size_t>(written) >= sizeof(line);
 +    elish_ramoops_log(truncated ? "[c3-window-truncated]" : line);
@@ -157,7 +184,7 @@
  static bool gBlankSwapActive=false;
  static void noteSurface(OSObject *surface,IOMemoryDescriptor *memory)
  {
-@@ -217,7 +339,6 @@
+@@ -217,7 +366,6 @@
      uint64_t traceNextRequest=0;
      uint64_t traceId(const OriginalLegacySwapRequest *r) {for(unsigned i=0;i<8;++i)if(validated[i]==r){if(!traceRequestIds[i])traceRequestIds[i]=++traceNextRequest;return traceRequestIds[i];}return 0;}
      uint64_t validatedAt[8];   // no initializer: IOKit objects are allocated zeroed, and a member memset would push the constructor's call to the original C2 out of the binding check's window
@@ -165,7 +192,16 @@
      unsigned validatedCount() const {unsigned n=0;for(auto entry: validated)if(entry)++n;return n;}
      void stat(unsigned index) {native_legacy_swapstat[index]=native_legacy_swapstat[index]+1;}
      void note(unsigned event,int slot,const OriginalLegacySwapRequest *request) {
-@@ -683,6 +804,16 @@
+@@ -545,7 +693,7 @@
+         stat(10);note(5,shownSlot,latchRequest);
+         const OriginalLegacySwapRequest *request=latchRequest;latchRequest=nullptr;
+         unblankFromSwap();
+-        finishTransfer(request,true);
++        finishTransfer(request, RetirePath::Direct, true);
+         blankAfterTransfer();
+     }
+     // Back to the boot loader's memory (the blank frame and the copy are drawn there).
+@@ -683,6 +831,16 @@
          OSSafeReleaseNULL(count);OSSafeReleaseNULL(layers);
      }
      bool startDisplay(IOService *provider) {
@@ -182,7 +218,16 @@
          if(!IOMobileFramebufferLegacy::start(provider))return false;
          if(!native_legacy_ring) {
              const uint32_t cap=65536;
-@@ -868,7 +999,11 @@
+@@ -817,7 +975,7 @@
+                 gBlankSwapActive=true;
+                 if(!elish_backlight_set_blank(true))elish_ramoops_log("[c3-display] backlight blank unavailable");
+             }
+-            finishTransfer(request);
++            finishTransfer(request, RetirePath::Blank);
+             return;
+         }
+         if(!surface->metaCast("IOSurface"))return;
+@@ -868,7 +1026,11 @@
              if(slot>=0 && native_ufs_dpu_clean_scanout(unsigned(slot),scanoutBytes)) {
                  native_legacy_swap_stage(1);
                  flip(directSlots[slot].iova,uint32_t(sourceStride));directBoot=false;
@@ -195,18 +240,70 @@
                  stat(9);note(4,slot,request);noteFlipDelay(request);
                  shadowValid=false;pendingSlot=slot;latchRequest=request;transferred=true;
                  latchStart=mach_absolute_time();latchTimer->setTimeoutUS(500);
-@@ -986,7 +1121,11 @@
+@@ -887,7 +1049,7 @@
+             // frame's memory, the previous frame's copy has finished (transferred held this one back), and the next swap still waits for
+             // the copy because transferred stays set until finishGpuSwap.
+             unsigned early=1;PE_parse_boot_argn("early-retire",&early,sizeof(early));
+-            if(early==1 && retireSwap(request,true)) {
++            if(early==1 && retireSwap(request, RetirePath::GPU, true)) {
+                 gpuRetired=true;native_legacy_early_retires=native_legacy_early_retires+1;
+             }
+             return;
+@@ -911,7 +1073,7 @@
+             shadowValid=false;OSSafeReleaseNULL(source);transferred=true;countFormat(9);
+             native_legacy_transfer_observed(kIOReturnSuccess,request,length);
+             unblankFromSwap();
+-            finishTransfer(request);
++            finishTransfer(request, RetirePath::CPU);
+             return;
+         }
+         if(!native_legacy_copy_layout(reinterpret_cast<volatile void *>(bootMapping->getVirtualAddress()),
+@@ -953,7 +1115,7 @@
+         OSSafeReleaseNULL(source);transferred=true;countFormat(8);
+         native_legacy_transfer_observed(kIOReturnSuccess,request,length);
+         unblankFromSwap();
+-        finishTransfer(request);
++        finishTransfer(request, RetirePath::CPU);
+     }
+     // The GPU client reported its copy (status 0) or lost it. Success retires the swap like a finished copy; anything else uses the CPU copy.
+     void finishGpuSwap(int status) {
+@@ -971,13 +1133,13 @@
+         if(status==0) {
+             unblankFromSwap();
+             native_legacy_transfer_observed(kIOReturnSuccess,request,gpuLength);
+-            finishTransfer(request,true);blankAfterTransfer();return;
++            finishTransfer(request, RetirePath::GPU, true);blankAfterTransfer();return;
+         }
+         native_legacy_gpu_fallback_observed(status);
+         transferred=false;gpuBypass=true;kickSwapQueue();
+     }
+     // Hands the pending head to the unchanged family's completion. Leaves transferred alone: the callers decide when the next frame may go.
+-    bool retireSwap(const OriginalLegacySwapRequest *request,bool force) {
++    bool retireSwap(const OriginalLegacySwapRequest *request, RetirePath path, bool force) {
+         unsigned retire=0,cpuPresent=0;
+         PE_parse_boot_argn("offline-legacy-retire",&retire,sizeof(retire));
+         PE_parse_boot_argn("offline-legacy-cpu-present",&cpuPresent,sizeof(cpuPresent));
+@@ -986,14 +1148,18 @@
          stat(11);note(6,-1,request);
          removeValidated(request);
          IOMobileFramebufferLegacy::completeCurrentSwap();
 +        IOLock *lock = __atomic_load_n(&legacyMetricsLock, __ATOMIC_ACQUIRE);
 +        IOLockLock(lock);
-+        legacyNoteRetired(nowUs());
++        legacyNoteRetired(nowUs(), path);
          native_legacy_retirement_observed(this);
 +        IOLockUnlock(lock);
          return true;
      }
      // Separately gated retirement after a real scanout store, shared by copied and blank frames.
+-    void finishTransfer(const OriginalLegacySwapRequest *request,bool force=false) {
++    void finishTransfer(const OriginalLegacySwapRequest *request, RetirePath path, bool force=false) {
+         // Only after the real copy and store barrier: select the actual pending head and let the unchanged family release it and wake
+         // waiters. This reports memory scanout completion, not a panel vblank or hardware fence.
+-        if(!retireSwap(request,force))return;
++        if(!retireSwap(request,path,force))return;
+         // The unchanged family has retired this generation and released its current reference. Permit the next independently validated
+         // single pending frame. Keep the latch set while completion can reenter this method, and whenever retirement remains disabled.
+         transferred=false;
 --- a/package/LegacyDisplayProbe.cpp
 +++ b/package/LegacyDisplayProbe.cpp
 @@ -82,6 +82,7 @@

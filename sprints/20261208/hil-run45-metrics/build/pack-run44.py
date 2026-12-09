@@ -403,6 +403,7 @@ def bind_recipe(recipe, board, link, addon):
                  "[c3-boot] probe=", "[c3-window] event=start", "[c3-window] event=end",
                  "[c3-battery] smb5-icl power-event", "system-capability"))
     group["kernel"]["debug_variant"] = "-debug-hil.img"
+    kreq.extend(("[c3-retire] retired=", "[c3-retire-gap] start_us="))
     recipe["overlay"]["launchd_programs"][probe_label]["properties"] = probe_job_properties
     recipe["overlay"]["jetsam_section_overrides"] = addon["jetsam_section_overrides"]
     group["com.apple.jetsamproperties.J120.plist"]["source_pins"]["run44_jetsam_plist_sha256"] = digest(images / "com.apple.jetsamproperties.J120.plist")
@@ -429,7 +430,7 @@ def bind_recipe(recipe, board, link, addon):
         "/dev/elish_dbg", "elish-debug=1", "EDBB", "oslog-query", "oslog-stream", "pluginkit",
         "LoggingSupport", "/private/var/tmp/elish-debug.lock", "CFPropertyListCreateWithData",
         "screenshot", "screenshot-crop", "tap", "swipe", "force-migration", "clear-migration",
-        "window-start", "window-end",
+        "window-start", "window-end", "--gpu-log-worker", "launchd-state",
     ]
     group["adrenoprobed"]["source_pins"].update(
         run26_cdhash=base_cdhashes[probe_exe],
@@ -438,6 +439,7 @@ def bind_recipe(recipe, board, link, addon):
         run42_cdhash=run42_probe_cdhash,
         run45_cdhash=addon["candidate_cdhashes"][probe_exe],
         run45_native_elish_debug_mm_sha256=digest(work / "daemon-source/NativeElishDebug.mm"),
+        run45_native_adreno_probe_daemon_cpp_sha256=digest(work / "daemon-source/NativeAdrenoProbeDaemon.cpp"),
         run45_adrenoprobed_unsigned_sha256=digest(work / "adrenoprobed.unsigned"),
     )
     recipe["payload"]["esp_bytes"] = ESP_BYTES

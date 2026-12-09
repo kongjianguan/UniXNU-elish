@@ -119,7 +119,7 @@ index 45801c3..54f88cc 100644
  
  project=/home/misaka/workspace/unixnu-elish-build
 -work="$project/build/sprint-hil-45-metrics"
-+work="$project/build/sprint-hil-45-metrics-900-fail-closed"
++work=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
  cd "$project"
  export GIT_OPTIONAL_LOCKS=0 GIT_NO_LAZY_FETCH=1 LC_ALL=C
  
@@ -132,7 +132,7 @@ index 6e78f0e..cc022a5 100644
  
  project=/home/misaka/workspace/unixnu-elish-build
 -work="$project/build/sprint-hil-45-metrics"
-+work="$project/build/sprint-hil-45-metrics-900-fail-closed"
++work=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
  baseline="$project/build/sprint-hil-26-gfx-wifi"
  device="$project/wt-b2-persist"
  core="$project/UniXNU"
@@ -153,7 +153,7 @@ index 96e8d61..09d0591 100644
  set -euo pipefail
  
 -work=/home/misaka/workspace/unixnu-elish-build/build/sprint-hil-45-metrics
-+work=/home/misaka/workspace/unixnu-elish-build/build/sprint-hil-45-metrics-900-fail-closed
++work=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
  cd "$work"
  out="$work/revision/reviewer"
  mkdir -p "$out"/{evidence,preflight-debug-hil}

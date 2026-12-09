@@ -1,6 +1,34 @@
 --- a/NativeElishDebug.mm
 +++ b/NativeElishDebug.mm
-@@ -48,6 +48,8 @@
+@@ -18,9 +18,11 @@
+ #include <mutex>
+ #include <net/if.h>
+ #include <objc/message.h>
++#include <os/log.h>
+ #include <poll.h>
+ #include <shared_mutex>
+ #include <signal.h>
++#include <spawn.h>
+ #include <stdlib.h>
+ #include <string>
+ #include <string_view>
+@@ -31,6 +33,7 @@
+ #include <sys/stat.h>
+ #include <sys/sysctl.h>
+ #include <sys/syscall.h>
++#include <sys/wait.h>
+ #include <unistd.h>
+ #include <vector>
+ #include <zlib.h>
+@@ -38,6 +41,7 @@
+ extern "C" int proc_listpids(uint32_t type, uint32_t typeinfo, void *buffer, int buffersize);
+ extern "C" int proc_pidpath(int pid, void *buffer, uint32_t buffersize);
+ extern "C" int reboot(int flags);
++extern char **environ;
+ 
+ @interface NSObject (ElishLogStreams)
+ - (instancetype)initWithSource:(id)source;
+@@ -48,6 +52,8 @@
  
  constexpr char kDebugNode[] = "/dev/elish_dbg";
  [[gnu::used]] constexpr char kDebugBootArgument[] = "elish-debug=1";
@@ -9,19 +37,17 @@
  constexpr char kDataDirectory[] = "/private/var/ngpu";
  constexpr char kFrameStart = '\x1e', kFrameEnd = '\x1f';
  constexpr std::string_view kMagic = "EDBG ";
-@@ -80,6 +82,11 @@
-     uint32_t x;
-     uint32_t y;
+@@ -82,11 +88,17 @@
      uint32_t lifetime;
-+};
-+
+ };
+ 
 +struct MetricsWindowReq {
 +    uint32_t start;
 +    char name[49];
- };
- 
++};
++
  constexpr unsigned long kEpoch = _IOR('E', 1, uint32_t);
-@@ -87,6 +94,7 @@
+ constexpr unsigned long kBindEpoch = _IOW('E', 2, uint32_t);
  constexpr unsigned long kScreenshot = _IOWR('E', 3, ScreenshotReq);
  constexpr unsigned long kTouch = _IOW('E', 4, TouchReq);
  constexpr unsigned long kKey = _IOW('E', 5, uint32_t);
@@ -29,8 +55,231 @@
  
  std::mutex markerLock;
  std::mutex inputLock;
-@@ -679,9 +687,9 @@
-         payload.append(reinterpret_cast<const char *>(compressed.data()),
+@@ -98,10 +110,14 @@
+ class Descriptor {
+ public:
+     explicit Descriptor(int fd = -1) : fd_(fd) {}
+-    ~Descriptor() { if (fd_ >= 0) close(fd_); }
++    ~Descriptor() { reset(); }
+     Descriptor(const Descriptor &) = delete;
+     Descriptor &operator=(const Descriptor &) = delete;
+     int get() const { return fd_; }
++    void reset() {
++        if (fd_ >= 0) close(fd_);
++        fd_ = -1;
++    }
+     explicit operator bool() const { return fd_ >= 0; }
+ private:
+     int fd_;
+@@ -255,7 +271,7 @@
+     size_t received = 0;
+     while (received < length) {
+         const uint64_t now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+-        if (now >= end) return false;
++        if (now >= end) { errno = ETIMEDOUT; return false; }
+         const int waitMs = static_cast<int>(std::min<uint64_t>((end - now) / NSEC_PER_MSEC + 1, 100));
+         pollfd event{fd, POLLIN, 0};
+         const int ready = poll(&event, 1, waitMs);
+@@ -263,7 +279,10 @@
+         if (ready <= 0) continue;
+         const ssize_t count = read(fd, out + received, length - received);
+         if (count < 0 && (errno == EINTR || errno == EAGAIN)) continue;
+-        if (count <= 0) return false;
++        if (count <= 0) {
++            if (!count) errno = 0;
++            return false;
++        }
+         received += static_cast<size_t>(count);
+     }
+     return true;
+@@ -275,7 +294,7 @@
+     size_t sent = 0;
+     while (sent < length) {
+         const uint64_t now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+-        if (now >= end) return false;
++        if (now >= end) { errno = ETIMEDOUT; return false; }
+         const ssize_t count = write(fd, data + sent, length - sent);
+         if (count > 0) {
+             sent += static_cast<size_t>(count);
+@@ -286,6 +305,7 @@
+             (void)poll(&event, 1, 50);
+             continue;
+         }
++        if (!count) errno = EPIPE;
+         return false;
+     }
+     return true;
+@@ -299,16 +319,24 @@
+     uint8_t s2cMac[CC_SHA256_DIGEST_LENGTH] = {};
+     uint64_t rxSeq = 0;
+     uint64_t txSeq = 0;
++    const char *closeReason = "receive-limit";
++    int closeError = 0;
+ 
++    bool failed(const char *reason, int error = 0) {
++        closeReason = reason;
++        closeError = error;
++        return false;
++    }
++
+     bool handshake(int clientFd) {
+         fd = clientFd;
+         unsigned long size = 0;
+         const uint8_t *authKey = getsectiondata(&_mh_execute_header, "__TEXT", "__elish_auth", &size);
+-        if (!authKey || size != CC_SHA256_DIGEST_LENGTH) return false;
++        if (!authKey || size != CC_SHA256_DIGEST_LENGTH) return failed("handshake-key");
+ 
+         uint8_t clientHello[20];
+-        if (!readExact(fd, clientHello, sizeof(clientHello), 2000)) return false;
+-        if (memcmp(clientHello, kTcpMagic, sizeof(kTcpMagic)) != 0) return false;
++        if (!readExact(fd, clientHello, sizeof(clientHello), 2000)) return failed("handshake-hello", errno);
++        if (memcmp(clientHello, kTcpMagic, sizeof(kTcpMagic)) != 0) return failed("handshake-magic");
+         const uint8_t *clientNonce = clientHello + 4;
+ 
+         uint8_t serverHello[52];
+@@ -316,13 +344,13 @@
+         uint8_t *serverNonce = serverHello + 4;
+         arc4random_buf(serverNonce, 16);
+         hmacLabel(authKey, "srv", clientNonce, serverNonce, serverHello + 20);
+-        if (!writeExact(fd, serverHello, sizeof(serverHello), 2000)) return false;
++        if (!writeExact(fd, serverHello, sizeof(serverHello), 2000)) return failed("handshake-response", errno);
+ 
+         uint8_t clientProof[CC_SHA256_DIGEST_LENGTH];
+-        if (!readExact(fd, clientProof, sizeof(clientProof), 2000)) return false;
++        if (!readExact(fd, clientProof, sizeof(clientProof), 2000)) return failed("handshake-proof", errno);
+         uint8_t expectedProof[CC_SHA256_DIGEST_LENGTH];
+         hmacLabel(authKey, "cli", clientNonce, serverNonce, expectedProof);
+-        if (timingsafe_bcmp(clientProof, expectedProof, sizeof(expectedProof)) != 0) return false;
++        if (timingsafe_bcmp(clientProof, expectedProof, sizeof(expectedProof)) != 0) return failed("handshake-authentication");
+ 
+         hmacLabel(authKey, "c2s-enc", clientNonce, serverNonce, c2sEnc);
+         hmacLabel(authKey, "c2s-mac", clientNonce, serverNonce, c2sMac);
+@@ -334,37 +362,40 @@
+     }
+ 
+     bool recvRecord(std::string &plaintext, unsigned milliseconds) {
+-        if (rxSeq == UINT64_MAX) return false;
++        if (rxSeq == UINT64_MAX) return failed("receive-limit");
+         uint8_t lenBytes[4];
+-        if (!readExact(fd, lenBytes, sizeof(lenBytes), milliseconds)) return false;
++        if (!readExact(fd, lenBytes, sizeof(lenBytes), milliseconds))
++            return failed(errno == 0 ? "peer-eof" : "receive-header", errno);
+         const uint32_t length = getBe32(lenBytes);
+-        if (!length || length > kMaxRequest) return false;
++        if (!length || length > kMaxRequest) return failed("receive-length");
+         std::vector<uint8_t> ciphertext(length);
+         uint8_t tag[CC_SHA256_DIGEST_LENGTH];
+-        if (!readExact(fd, ciphertext.data(), length, 2000)) return false;
+-        if (!readExact(fd, tag, sizeof(tag), 2000)) return false;
++        if (!readExact(fd, ciphertext.data(), length, 2000)) return failed("receive-payload", errno);
++        if (!readExact(fd, tag, sizeof(tag), 2000)) return failed("receive-tag", errno);
+ 
+         uint8_t expected[CC_SHA256_DIGEST_LENGTH];
+         recordMac(c2sMac, rxSeq, ciphertext.data(), length, expected);
+-        if (timingsafe_bcmp(tag, expected, sizeof(expected)) != 0) return false;
++        if (timingsafe_bcmp(tag, expected, sizeof(expected)) != 0) return failed("receive-authentication");
+ 
+         plaintext.resize(length);
+         if (!aes256Ctr(c2sEnc, rxSeq, ciphertext.data(),
+-                       reinterpret_cast<uint8_t *>(plaintext.data()), length)) return false;
++                       reinterpret_cast<uint8_t *>(plaintext.data()), length)) return failed("receive-decrypt");
+         ++rxSeq;
+         return true;
+     }
+ 
+     bool sendRecord(std::string_view plaintext) {
+-        if (txSeq == UINT64_MAX || plaintext.empty() || plaintext.size() > kMaxTcpRecord) return false;
++        if (txSeq == UINT64_MAX || plaintext.empty() || plaintext.size() > kMaxTcpRecord)
++            return failed("send-length");
+         const uint32_t length = static_cast<uint32_t>(plaintext.size());
+         std::vector<uint8_t> packet(4 + length + CC_SHA256_DIGEST_LENGTH);
+         putBe32(packet.data(), length);
+         if (!aes256Ctr(s2cEnc, txSeq, reinterpret_cast<const uint8_t *>(plaintext.data()),
+-                       packet.data() + 4, length)) return false;
++                       packet.data() + 4, length)) return failed("send-encrypt");
+         recordMac(s2cMac, txSeq, packet.data() + 4, length, packet.data() + 4 + length);
+         ++txSeq;
+-        return writeExact(fd, packet.data(), packet.size(), 3000);
++        if (!writeExact(fd, packet.data(), packet.size(), 3000)) return failed("send-record", errno);
++        return true;
+     }
+ };
+ 
+@@ -407,6 +438,73 @@
+     return {0, std::move(bytes)};
+ }
+ 
++Result launchdState()
++{
++    int pipeFds[2];
++    if (pipe(pipeFds)) return failure(errno, "launchd-state pipe");
++    Descriptor reader(pipeFds[0]), writer(pipeFds[1]);
++    if (fcntl(reader.get(), F_SETFL, O_NONBLOCK)) return failure(errno, "launchd-state read flags");
++    posix_spawn_file_actions_t actions;
++    posix_spawnattr_t attr;
++    int error = posix_spawn_file_actions_init(&actions);
++    if (error) return failure(error, "launchd-state file actions");
++    error = posix_spawnattr_init(&attr);
++    if (error) {
++        posix_spawn_file_actions_destroy(&actions);
++        return failure(error, "launchd-state spawn attributes");
++    }
++    char executable[] = "/bin/launchctl";
++    char operation[] = "print";
++    char job[] = "system/org.blu-sharky.adrenoprobed";
++    char *argv[] = {executable, operation, job, nullptr};
++    pid_t pid = 0;
++    if (!(error = posix_spawnattr_setflags(&attr, POSIX_SPAWN_CLOEXEC_DEFAULT)) &&
++        !(error = posix_spawn_file_actions_adddup2(&actions, writer.get(), STDOUT_FILENO)) &&
++        !(error = posix_spawn_file_actions_adddup2(&actions, writer.get(), STDERR_FILENO))) {
++        error = posix_spawn(&pid, executable, &actions, &attr, argv, environ);
++    }
++    posix_spawnattr_destroy(&attr);
++    posix_spawn_file_actions_destroy(&actions);
++    if (error) return failure(error, "launchd-state spawn");
++    writer.reset();
++    const uint64_t deadline = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) + 3 * NSEC_PER_SEC;
++    std::string output;
++    char buffer[4096];
++    for (;;) {
++        if (clock_gettime_nsec_np(CLOCK_UPTIME_RAW) >= deadline) {
++            error = ETIMEDOUT;
++            break;
++        }
++        const ssize_t bytes = read(reader.get(), buffer, sizeof(buffer));
++        if (bytes > 0) {
++            if (output.size() + static_cast<size_t>(bytes) > kMaxRead) {
++                error = EOVERFLOW;
++                break;
++            }
++            output.append(buffer, static_cast<size_t>(bytes));
++        } else if (!bytes) {
++            int status = 0;
++            const pid_t result = waitpid(pid, &status, WNOHANG);
++            if (result == pid) {
++                return {0, "launchctl_wait_status=" + std::to_string(status) + "\n" + output};
++            }
++            if (result < 0 && errno != EINTR) return failure(errno, "launchd-state wait");
++            usleep(10000);
++        } else if (errno == EAGAIN || errno == EINTR) {
++            pollfd event{reader.get(), POLLIN, 0};
++            (void)poll(&event, 1, 25);
++        } else {
++            error = errno;
++            break;
++        }
++    }
++    (void)kill(pid, SIGKILL);
++    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
++        while (waitpid(pid, nullptr, 0) < 0 && errno == EINTR) {}
++    });
++    return failure(error, "launchd-state capture");
++}
++
+ Result directoryList(const char *path)
+ {
+     Descriptor directory(open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW_ANY));
+@@ -680,8 +778,8 @@
                         compressed.size() - stream.avail_out);
      }
      deflateEnd(&stream);
@@ -41,7 +290,7 @@
      uint8_t *hdr = reinterpret_cast<uint8_t *>(payload.data());
      memcpy(hdr, "ESCR", 4);
      putBe16(hdr + 4, static_cast<uint16_t>(req.out_width));
-@@ -860,9 +868,14 @@
+@@ -860,10 +958,15 @@
          }
          do {
              const size_t bytes = std::min(body.size(), kResponseChunk);
@@ -59,7 +308,8 @@
 +            if (!send(line)) return false;
              body.remove_prefix(bytes);
          } while (!body.empty());
-@@ -1080,6 +1093,18 @@
+         return true;
+@@ -1080,6 +1183,18 @@
          const uint64_t uptime = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / NSEC_PER_MSEC;
          return {0, "pong pid=" + std::to_string(getpid()) + " uid=" + std::to_string(getuid()) +
              " uptime_ms=" + std::to_string(uptime) + " ip=" + addresses(true)};
@@ -78,15 +328,47 @@
      }
      if (command == "klog" && count <= 2) {
          unsigned limit = 65536;
-@@ -1194,12 +1219,14 @@
- bool request(const Connection &connection, std::string_view frame)
+@@ -1087,6 +1202,7 @@
+             return failure(EINVAL, "klog byte limit");
+         return kernelLog(limit);
+     }
++    if (command == "launchd-state" && count == 1) return launchdState();
+     if ((command == "ls" || command == "stat" || command == "cat" || command == "plist-dump") &&
+         (arg1.empty() || arg1[0] != '/')) return failure(EINVAL, "absolute path required");
+     if (command == "ls" && count == 2) return directoryList(arg1.c_str());
+@@ -1191,15 +1307,37 @@
+     return failure(EINVAL, "command or arguments");
+ }
+ 
+-bool request(const Connection &connection, std::string_view frame)
++struct SessionTrace {
++    static std::atomic<unsigned long> nextId;
++    explicit SessionTrace(const char *transport) : transport(transport) {}
++    const unsigned long id = nextId.fetch_add(1);
++    const char *transport;
++    const char *stage = "open";
++    uint32_t sequence = 0;
++
++    void log(const char *event, int error = 0) const {
++        os_log(OS_LOG_DEFAULT, "[r45-debug] %{public}s pid=%d transport=%{public}s session=%lu seq=%u stage=%{public}s errno=%d uptime_ns=%llu",
++               event, getpid(), transport, id, sequence, stage, error,
++               static_cast<unsigned long long>(clock_gettime_nsec_np(CLOCK_UPTIME_RAW)));
++    }
++};
++
++std::atomic<unsigned long> SessionTrace::nextId{1};
++
++bool request(const Connection &connection, std::string_view frame, SessionTrace &trace)
  {
++    trace.stage = "parse";
 +    if (frame.substr(0, 4) != "REQ ") return false;
 +    const size_t space = frame.find(' ', 4);
 +    uint32_t sequence = 0;
 +    if (space == std::string_view::npos || !number(frame.substr(4, space - 4), sequence)) return false;
++    trace.sequence = sequence;
 +    frame.remove_prefix(space + 1);
 +    Result result;
++    bool action = false;
      @autoreleasepool {
 -        if (frame.substr(0, 4) != "REQ ") return false;
 -        const size_t space = frame.find(' ', 4);
@@ -99,11 +381,17 @@
          id args = [NSJSONSerialization JSONObjectWithData:data options:0 error:nullptr];
          if (![args isKindOfClass:NSArray.class] || ![args count] || [args count] > 8)
              return connection.respond(sequence, "ERR", "invalid command array");
-@@ -1209,18 +1236,18 @@
+@@ -1209,20 +1347,32 @@
                  return connection.respond(sequence, "ERR", "invalid argument");
          }
          if (!connection.alive()) return false;
 -        Result result;
++        NSString *command = args[0];
++        action = [command isEqualToString:@"swipe"] || [command isEqualToString:@"tap"] ||
++                 [command isEqualToString:@"key"] || [command isEqualToString:@"window-start"] ||
++                 [command isEqualToString:@"window-end"];
++        trace.stage = "execute";
++        if (action) trace.log("request");
          @try {
              result = execute(args, connection, sequence);
          } @catch (NSException *ex) {
@@ -117,7 +405,13 @@
 -        }
 -        return sent;
      }
++    trace.stage = "respond";
++    if (action) trace.log("request", result.error);
 +    const bool sent = connection.respond(sequence, result.error ? "ERR" : "OK", result.body);
++    if (sent) {
++        trace.stage = "response-sent";
++        if (action) trace.log("request");
++    }
 +    std::string().swap(result.body);
 +    if (sent && result.restart) {
 +        usleep(250000);
@@ -125,7 +419,59 @@
 +    }
 +    return sent;
  }
-@@ -1311,17 +1338,23 @@
+ 
+ void usbServer()
+@@ -1241,10 +1391,19 @@
+         std::string frame;
+         bool collecting = false;
+         Connection connection{fd.get(), true, epoch, nullptr};
++        SessionTrace trace("usb");
++        trace.log("open");
++        const char *reason;
+         for (;;) {
+             uint32_t current = 0;
+-            if (ioctl(fd.get(), kEpoch, &current) != 0) break;
++            if (ioctl(fd.get(), kEpoch, &current) != 0) {
++                reason = "epoch-read";
++                break;
++            }
+             if (current != epoch) {
++                trace.log("epoch-change");
++                trace.sequence = 0;
++                trace.stage = "open";
+                 epoch = current;
+                 collecting = false;
+                 frame.clear();
+@@ -1254,7 +1413,10 @@
+             char data[512];
+             const ssize_t count = read(fd.get(), data, sizeof(data));
+             if (count <= 0) {
+-                if (count < 0 && errno != EAGAIN && errno != EINTR) break;
++                if (count < 0 && errno != EAGAIN && errno != EINTR) {
++                    reason = "device-read";
++                    break;
++                }
+                 usleep(2000);
+                 continue;
+             }
+@@ -1267,7 +1429,7 @@
+                 } else if (byte == kFrameEnd && collecting) {
+                     collecting = false;
+                     if (std::string_view(frame).substr(0, kMagic.size()) == kMagic)
+-                        request(connection, std::string_view(frame).substr(kMagic.size()));
++                        request(connection, std::string_view(frame).substr(kMagic.size()), trace);
+                     frame.clear();
+                 } else if (collecting && frame.size() < kMaxRequest) {
+                     frame += byte;
+@@ -1277,6 +1439,7 @@
+                 }
+             }
+         }
++        trace.log(reason, errno);
+         {
+             std::unique_lock<std::shared_mutex> lock(debugFdLock);
+             gDebugFd = -1;
+@@ -1311,18 +1474,32 @@
          while (if_nametoindex("en0") == interface) {
              pollfd event{listener.get(), POLLIN, 0};
              const int ready = poll(&event, 1, 250);
@@ -143,11 +489,106 @@
              if (setsockopt(client.get(), SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof(on)) != 0 ||
                  fcntl(client.get(), F_SETFL, O_NONBLOCK) != 0) continue;
              TcpSession session;
-             if (!session.handshake(client.get())) continue;
+-            if (!session.handshake(client.get())) continue;
++            SessionTrace trace("tcp");
++            if (!session.handshake(client.get())) {
++                trace.stage = "handshake";
++                trace.log(session.closeReason, session.closeError);
++                continue;
++            }
++            session.closeReason = nullptr;
++            trace.log("open");
              const Connection connection{client.get(), false, 0, &session};
              std::string line;
-             while (session.recvRecord(line, 60000) && request(connection, line)) {}
+-            while (session.recvRecord(line, 60000) && request(connection, line)) {}
++            while (session.recvRecord(line, 60000) && request(connection, line, trace)) {}
++            trace.log(session.closeReason ? session.closeReason : "request-rejected", session.closeError);
          }
 +        usleep(250000);
      }
+ }
+ 
+--- a/NativeAdrenoProbeDaemon.cpp
++++ b/NativeAdrenoProbeDaemon.cpp
+@@ -5,10 +5,19 @@
+ // the driver's progress markers and SetMetadata.
+ #include <signal.h>
+ #include <stdlib.h>
++#include <string.h>
+ #include "NativeAdrenoUserTest.h"
+ #if defined(ELISH_DEBUG_HIL) && ELISH_DEBUG_HIL
+ #include <dispatch/dispatch.h>
++#include <errno.h>
++#include <mach-o/dyld.h>
++#include <os/log.h>
++#include <spawn.h>
++#include <sys/param.h>
++#include <sys/wait.h>
++#include <time.h>
+ extern "C" bool nativeElishDebugStart();
++extern char **environ;
+ #endif
+ 
+ extern "C" void nativeOsLogExport();
+@@ -33,14 +42,55 @@
+     return status;
+ }
+ 
+-int main() {
+-    signal(SIGPIPE, SIG_IGN);
+ #if defined(ELISH_DEBUG_HIL) && ELISH_DEBUG_HIL
+-    const bool debugging = nativeElishDebugStart();
++static void runProbeChild() {
++    char executable[MAXPATHLEN];
++    uint32_t size = sizeof(executable);
++    if (_NSGetExecutablePath(executable, &size)) {
++        os_log_error(OS_LOG_DEFAULT, "[r45-debug] probe executable path exceeds capacity");
++        return;
++    }
++    char mode[] = "--gpu-log-worker";
++    char *argv[] = {executable, mode, nullptr};
++    pid_t child = 0;
++    const int spawnError = posix_spawn(&child, executable, nullptr, nullptr, argv, environ);
++    if (spawnError) {
++        os_log_error(OS_LOG_DEFAULT, "[r45-debug] probe spawn pid=%d error=%d", getpid(), spawnError);
++        return;
++    }
++    os_log(OS_LOG_DEFAULT, "[r45-debug] probe launched pid=%d worker=%d", getpid(), child);
++    int status = 0;
++    pid_t result;
++    do {
++        result = waitpid(child, &status, 0);
++    } while (result < 0 && errno == EINTR);
++    if (result < 0) {
++        os_log_error(OS_LOG_DEFAULT, "[r45-debug] probe wait worker=%d error=%d", child, errno);
++    } else if (WIFSIGNALED(status)) {
++        os_log_error(OS_LOG_DEFAULT, "[r45-debug] probe signalled worker=%d signal=%d", child, WTERMSIG(status));
++    } else if (WIFEXITED(status)) {
++        os_log(OS_LOG_DEFAULT, "[r45-debug] probe exited worker=%d status=%d", child, WEXITSTATUS(status));
++    }
++}
+ #endif
+-    const int status = runProbe();
++
++int main(int argc, char **argv) {
++    signal(SIGPIPE, SIG_IGN);
+ #if defined(ELISH_DEBUG_HIL) && ELISH_DEBUG_HIL
+-    if (debugging) dispatch_main();
++    if (argc == 2 && !strcmp(argv[1], "--gpu-log-worker")) {
++        os_log(OS_LOG_DEFAULT, "[r45-debug] probe start pid=%d parent=%d", getpid(), getppid());
++        return runProbe();
++    }
++    if (argc != 1) return 64;
++    os_log(OS_LOG_DEFAULT, "[r45-debug] service start pid=%d parent=%d uptime_ns=%llu",
++           getpid(), getppid(), static_cast<unsigned long long>(clock_gettime_nsec_np(CLOCK_UPTIME_RAW)));
++    if (nativeElishDebugStart()) {
++        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ runProbeChild(); });
++        dispatch_main();
++    }
++#else
++    (void)argc;
++    (void)argv;
+ #endif
+-    return status;
++    return runProbe();
  }
