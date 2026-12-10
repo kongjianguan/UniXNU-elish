@@ -4,7 +4,7 @@
 
 ## 关键路径
 
-`R45-METRICS-WINDOW-FIX` → `R45-HIL-CANDIDATE` → `R45-LIVE-HIL` → `R44-LIVE-HIL` → `DAILY-FLASH-NODOG` → `P2-DISPLAY-120HZ-VSYNC` → `P2-ZEROCOPY-SCANOUT`
+`R45-METRICS-WINDOW-FIX` → `R45-HIL-CANDIDATE` → `R45-DISPLAY-PATH-FIX` → `R45-LIVE-HIL` → `R44-LIVE-HIL` → `DAILY-FLASH-NODOG` → `P2-DISPLAY-120HZ-VSYNC` → `P2-ZEROCOPY-SCANOUT`
 
 调度时等待先决节点达到所列验收交付，并按资源锁互斥运行。设备启动和刷写授权遵循 [工作区规则](AGENTS.md)。发布前按 `tier_0`/`tier_1`/`tier_2` 运行 `scripts/elish-pregate.py`；通过后再按需唤醒持久化审查代理 `bot:elish-reviewer`。`offline_certified` 表示该节点的离线交付已通过。`ready` 表示依赖已满足。`blocked` 表示有已知阻断。
 
@@ -83,11 +83,20 @@
 - 完成条件为在独立工作树按冻结输入完成构建与打包，确认保护树指纹、配额和 900 秒看门狗配置。tier_2 pre_review 通过后取得独立 Stage 2 裁决，再让 pre_boot 返回 PREGATE_STATUS=PASS 且 ready_for_hil=true。逐项核对冻结清单、实际文件和门禁回执的源码范围及制品哈希，归档同一候选的完整证据。改动构建输入或制品后重新冻结并取得对应回执。
 - 文件与证据见 [cookbook/dag-execution-handoffs.md](docs/cookbook/dag-execution-handoffs.md) · [/AGENTS.md](AGENTS.md) · [elish-release-preflight/SKILL.md](.agents/skills/elish-release-preflight/SKILL.md) · [hil-run45-metrics/REPORT.md](sprints/20261208/hil-run45-metrics/REPORT.md)。
 
+### R45-DISPLAY-PATH-FIX · 修复 R45 页面入口、确认保活与 pogo host 停止路径
+
+- 状态 `pending`，依赖 `R45-HIL-CANDIDATE`、`R45-METRICS-WINDOW-FIX`。
+- 检查级别 `tier_2`，模型 `auto/gpt-6.2-sol`，资源锁 `build:wsl`。
+- 输入为运行 E 证据目录 .local/r45-delivery/r45-diag-900-20261210t0521z 的串口、run-metrics.json、页面截图与回执、.local/r45-delivery/R45-LIVE-RESULT.md 记录的空白页面、确认阶段缺少保活与 pogo host 停止失败定因、R45-HIL-CANDIDATE 的冻结源码、patch root 与 168 项封闭清单、run45_hil_driver.py、ElishPogo.cpp 与 pogo-xhci-bringup-v3.patch 的当前实现。
+- 输出为页面入口与确认阶段保活的驱动修改，window-start 保持在页面就绪与验证滑动之后、pogo host 停止路径的修复或睡眠复位规避，以及失败路径的离线验证、重新构建并冻结的 -debug-hil.img、Stage 1 至 Stage 3 回执与新的独立裁决。
+- 完成条件为页面入口在空白 Home 状态下可稳定进入 Settings；确认阶段用周期性惰性点击保持唤醒，睡眠不再触发 pogo host 停止失败；window-start 仍在页面就绪与验证滑动之后。重新构建的候选通过 tier_2 pre_review、独立 Stage 2 裁决和 pre_boot，取得 ready_for_hil=true。以上完成前不启动真机。
+- 文件与证据见 [hil-run45-display-path/REPORT.md](sprints/20261210/hil-run45-display-path/REPORT.md) · [build/run45_hil_driver.py](sprints/20261208/hil-run45-metrics/build/run45_hil_driver.py) · [hil-run45-metrics/REPORT.md](sprints/20261208/hil-run45-metrics/REPORT.md)。
+
 ### R45-LIVE-HIL · Run 45 连续 600 秒滚动真机验收
 
-- 状态 `pending`，依赖 `R45-HIL-CANDIDATE`。
+- 状态 `pending`，依赖 `R45-HIL-CANDIDATE`、`R45-DISPLAY-PATH-FIX`。
 - 检查级别 `tier_2`，模型 `auto/gpt-6.2-sol`，资源锁 `board:551038f4`、`windows:hil`。
-- 输入为R45-HIL-CANDIDATE 的冻结镜像、清单与门禁回执、固定滚动动作、采集驱动、Schema 2 解析器及运行前记录的预算。
+- 输入为R45-HIL-CANDIDATE 的冻结镜像、清单与门禁回执、R45-DISPLAY-PATH-FIX 的修复回执、重建镜像与新的独立裁决、固定滚动动作、采集驱动、Schema 2 解析器及运行前记录的预算。
 - 输出为同一次尝试的镜像 SHA-256、有效 pre_boot 回执、原始串口、驱动动作回执与录像、连续滚动窗口的起止标记、Schema 2 JSON 和预算退出码、同一尝试的看门狗、Fastboot 返回与暂存清理回执。
 - 完成条件为暂存前核对当前 HIL 状态、pre_boot 放行时效与实际镜像 SHA-256，仅对 551038f4 临时启动冻结候选。同一次启动记录至少 600 秒连续固定滚动，恰有一对匹配的窗口标记，动作记录与录像可核对，600 秒内无采集或滚动中断。启动与窗口预算全部通过，驱动和解析器均退出 0，运行器确认 fastboot_back=True 并清理暂存镜像。归档足够复算该窗口及预算的证据。
 - 文件与证据见 [cookbook/dag-execution-handoffs.md](docs/cookbook/dag-execution-handoffs.md) · [cookbook/run_metrics.md](docs/cookbook/run_metrics.md) · [hil-run45-metrics/REPORT.md](sprints/20261208/hil-run45-metrics/REPORT.md)。
