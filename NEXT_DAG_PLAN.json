@@ -70,11 +70,12 @@
     },
     {
       "id": "R45-DISPLAY-PATH-FIX", "title": "修复 R45 页面入口、确认保活与 pogo host 停止路径",
-      "status": "pending", "deps": ["R45-HIL-CANDIDATE", "R45-METRICS-WINDOW-FIX"], "gate_tier": "tier_2", "model_tier": "auto/gpt-6.2-sol",
+      "status": "blocked", "deps": ["R45-HIL-CANDIDATE", "R45-METRICS-WINDOW-FIX"], "gate_tier": "tier_2", "model_tier": "auto/gpt-6.2-sol",
+      "blocker": "驱动修改与 pogo 补丁已完成离线编译和端到端验证，当前冻结候选镜像早于这些改动。重建需要把 ElishPogo 加入 run45 构建单元的归档替换，并在 WSL 构建配额 14.5/15 GiB 下清理已结束的旧构建。镜像重建、Stage 1 回执与新的独立裁决完成前不得启动真机。",
       "resource_locks": ["build:wsl"], "inputs": ["运行 E 证据目录 .local/r45-delivery/r45-diag-900-20261210t0521z 的串口、run-metrics.json、页面截图与回执", ".local/r45-delivery/R45-LIVE-RESULT.md 记录的空白页面、确认阶段缺少保活与 pogo host 停止失败定因", "R45-HIL-CANDIDATE 的冻结源码、patch root 与 168 项封闭清单", "run45_hil_driver.py、ElishPogo.cpp 与 pogo-xhci-bringup-v3.patch 的当前实现"],
       "outputs": ["页面入口与确认阶段保活的驱动修改，window-start 保持在页面就绪与验证滑动之后", "pogo host 停止路径的修复或睡眠复位规避，以及失败路径的离线验证", "重新构建并冻结的 -debug-hil.img、Stage 1 至 Stage 3 回执与新的独立裁决"],
       "done_means": "页面入口在空白 Home 状态下可稳定进入 Settings；确认阶段用周期性惰性点击保持唤醒，睡眠不再触发 pogo host 停止失败；window-start 仍在页面就绪与验证滑动之后。重新构建的候选通过 tier_2 pre_review、独立 Stage 2 裁决和 pre_boot，取得 ready_for_hil=true。以上完成前不启动真机",
-      "evidence": ["sprints/20261210/hil-run45-display-path/REPORT.md", "sprints/20261208/hil-run45-metrics/build/run45_hil_driver.py", "sprints/20261208/hil-run45-metrics/REPORT.md"]
+      "evidence": ["sprints/20261210/hil-run45-display-path/REPORT.md", "sprints/20261210/hil-run45-display-path/pogo-sleep-stop.patch", "sprints/20261208/hil-run45-metrics/build/run45_hil_driver.py", "sprints/20261208/hil-run45-metrics/REPORT.md"]
     },
     {
       "id": "R45-LIVE-HIL", "title": "Run 45 连续 600 秒滚动真机验收",

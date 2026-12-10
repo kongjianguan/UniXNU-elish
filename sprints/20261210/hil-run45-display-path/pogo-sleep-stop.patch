@@ -1,0 +1,78 @@
+--- a/package/ElishPogo.cpp
++++ b/package/ElishPogo.cpp
+@@ -102,3 +102,6 @@
+ struct Pins { Pin vdd, reset, irq, mcu; };
++bool gStopRequested;
++bool gWorkerReady;
++void *gStopReference;
+ bool gStarted;
+ bool gSleeping;
+@@ -156,16 +159,21 @@
+ IOReturn powerMessage(void *, void *, UInt32 message, IOService *, void *argument, vm_size_t)
+ {
+-    if (message == kIOMessageSystemWillSleep) {
++    if (message == kIOMessageCanSystemSleep) {
+         auto *note = static_cast<sleepWakeNote *>(argument);
+-        note->returnValue = 2 * 1000 * 1000;
+-        __atomic_store_n(&gSleepReference, note->powerRef, __ATOMIC_RELEASE);
+-        __atomic_store_n(&gSleeping, true, __ATOMIC_RELEASE);
+-    } else if (message == kIOMessageCanSystemSleep) {
+-        auto *note = static_cast<sleepWakeNote *>(argument);
+         note->returnValue = 0;
+-        acknowledgeSleepWakeNotification(note->powerRef);
++        if (__atomic_load_n(&gWorkerReady, __ATOMIC_ACQUIRE)) {
++            __atomic_store_n(&gStopReference, note->powerRef, __ATOMIC_RELEASE);
++            __atomic_store_n(&gStopRequested, true, __ATOMIC_RELEASE);
++        } else {
++            acknowledgeSleepWakeNotification(note->powerRef);
++        }
++    } else if (message == kIOMessageSystemWillSleep) {
++        auto *note = static_cast<sleepWakeNote *>(argument);
++        note->returnValue = 2 * 1000 * 1000;
++        __atomic_store_n(&gSleepReference, note->powerRef, __ATOMIC_RELEASE);
++        __atomic_store_n(&gSleeping, true, __ATOMIC_RELEASE);
+     } else if (message == kIOMessageSystemHasPoweredOn) {
+         __atomic_store_n(&gSleeping, false, __ATOMIC_RELEASE);
+     }
+     return kIOReturnSuccess;
+ }
+@@ -181,8 +189,10 @@
+     }
+     const elish_pogo::PowerOps ops = {&pins, pinOutput, pinIrq, pinPull, powerDelay};
+     elish_pogo::setPower(ops, false);
++    __atomic_store_n(&gWorkerReady, true, __ATOMIC_RELEASE);
+     if (!registerSleepWakeInterest(powerMessage, nullptr)) {
++        __atomic_store_n(&gWorkerReady, false, __ATOMIC_RELEASE);
+         elish_power_log("[elish-pogo] sleep/wake notifier registration failed");
+         return;
+     }
+     bool powered = false;
+@@ -189,20 +199,22 @@
+     bool attempted = false;
+     bool connected = false;
+     for (;;) {
+-        if (__atomic_load_n(&gSleeping, __ATOMIC_ACQUIRE)) {
++        if (__atomic_load_n(&gStopRequested, __ATOMIC_ACQUIRE)) {
+             if (powered) {
+                 elish_pogo_keyboard_detached();
+                 const int status = elish_pogo_host_stop();
+-                if (status != ELISH_POGO_HOST_OK) {
++                if (status != ELISH_POGO_HOST_OK)
+                     elish_power_log("[elish-pogo] USB1 stop failed rc=%d", status);
+-                    IOSleep(20);
+-                    continue;
+-                }
+                 elish_pogo::setPower(ops, false);
+                 powered = false;
+                 connected = false;
+             }
+             attempted = false;
+-            if (void *reference = __atomic_exchange_n(&gSleepReference, nullptr, __ATOMIC_ACQ_REL))
++            if (void *reference = __atomic_exchange_n(&gStopReference, nullptr, __ATOMIC_ACQ_REL))
+                 acknowledgeSleepWakeNotification(reference);
++            __atomic_store_n(&gStopRequested, false, __ATOMIC_RELEASE);
++        } else if (__atomic_load_n(&gSleeping, __ATOMIC_ACQUIRE)) {
++            attempted = false;
++            if (void *reference = __atomic_exchange_n(&gSleepReference, nullptr, __ATOMIC_ACQ_REL))
++                acknowledgeSleepWakeNotification(reference);
+         } else if (!attempted) {

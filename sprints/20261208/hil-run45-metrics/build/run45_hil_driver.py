@@ -7,9 +7,11 @@ from itertools import count
 from pathlib import Path, PureWindowsPath
 import re
 import select
+import struct
 import subprocess
 import sys
 import time
+import zlib
 
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -27,6 +29,14 @@ SCREENSHOT_SECONDS = 30
 PNG_WRITE_SECONDS = 5
 UNLOCK_SETTLE_SECONDS = 1
 APP_SETTLE_SECONDS = 2
+ENTRY_ATTEMPTS = 3
+STATUS_BAR_KEEP_AWAKE = (800, 20)
+BLANK_TOP_FRACTION = 0.10
+BLANK_BOTTOM_FRACTION = 0.04
+BLANK_ROW_MIN_FRACTION = 0.01
+BLANK_ROW_MIN_PIXELS = 3
+BLANK_DEVIATION = 28
+BLANK_MIN_ACTIVE_ROWS = 8
 START_RESERVE_SECONDS = 10
 END_RESERVE_SECONDS = 10
 SAFETY_SECONDS = 5
@@ -94,10 +104,12 @@ def inputs():
     if not re.fullmatch(r"[0-9a-f]{32}", args.attempt_id):
         parser.error("--attempt-id must be the Windows runner's 32-digit hexadecimal ID")
     if args.continuous_600:
-        if args.landscape_swipe or args.keep_awake or args.verification_png:
+        if args.landscape_swipe or args.verification_png:
             parser.error("--continuous-600 only accepts portrait coordinates and no verification PNG")
         if args.portrait_swipe[:2] == args.portrait_swipe[2:]:
             parser.error("--continuous-600 requires distinct swipe endpoints")
+        if args.keep_awake is None:
+            args.keep_awake = STATUS_BAR_KEEP_AWAKE
     elif not (args.landscape_swipe and args.keep_awake):
         parser.error("the default mode requires --landscape-swipe and --keep-awake")
     for points in (args.portrait_open, args.portrait_swipe, args.landscape_swipe, args.keep_awake):
@@ -272,17 +284,80 @@ def close_window(session, name, close_by, close_reserve):
     require_budget(close_deadline, 0, f"window-end acknowledgement in {name}")
 
 
-def confirm_page_step(prompt, deadline):
+def capture_rgb(session, deadline):
+    payload = session.call("screenshot", 4, deadline=deadline)
+    if len(payload) < 16 or payload[:4] != b"ESCR":
+        raise RuntimeError("Screenshot payload is not ESCR")
+    width, height, fmt, scale, _reserved, raw_len = struct.unpack(">HHBBHI", payload[4:16])
+    if fmt != 1 or not width or not height or raw_len != width * height * 3:
+        raise RuntimeError(f"Unsupported screenshot geometry: {width}x{height} fmt={fmt}")
+    rgb = zlib.decompress(payload[16:])
+    if len(rgb) != raw_len:
+        raise RuntimeError(f"Screenshot size mismatch: {len(rgb)} != {raw_len}")
+    return width, height, scale, rgb
+
+
+def page_active_rows(width, height, rgb):
+    top = int(height * BLANK_TOP_FRACTION)
+    bottom = int(height * BLANK_BOTTOM_FRACTION)
+    stride = width * 3
+    step = 6 if width >= 200 else 3
+    active = 0
+    for y in range(top, height - bottom):
+        row = rgb[y * stride:(y + 1) * stride]
+        counts = {}
+        for offset in range(0, stride, step):
+            pixel = row[offset:offset + 3]
+            counts[pixel] = counts.get(pixel, 0) + 1
+        modal = max(counts, key=counts.get)
+        total = sum(counts.values())
+        deviation = sum(
+            amount for pixel, amount in counts.items()
+            if max(abs(pixel[0] - modal[0]), abs(pixel[1] - modal[1]), abs(pixel[2] - modal[2]))
+            > BLANK_DEVIATION
+        )
+        if deviation >= max(BLANK_ROW_MIN_PIXELS, int(total * BLANK_ROW_MIN_FRACTION)):
+            active += 1
+    return active
+
+
+def open_target_page(session, args, directory, deadline):
+    for attempt in range(1, ENTRY_ATTEMPTS + 1):
+        session.call("tap", *args.portrait_open, deadline=deadline)
+        time.sleep(APP_SETTLE_SECONDS)
+        require_budget(deadline, 0, "target page capture")
+        width, height, _scale, rgb = capture_rgb(session, deadline)
+        (directory / f"entry-{attempt}.png").write_bytes(
+            session.module.encode_png_rgb24(width, height, rgb))
+        active = page_active_rows(width, height, rgb)
+        print(f"entry-attempt={attempt} active_rows={active}", flush=True)
+        if active >= BLANK_MIN_ACTIVE_ROWS:
+            return
+        require_budget(deadline, UNLOCK_SETTLE_SECONDS + APP_SETTLE_SECONDS, "blank entry retry")
+        session.call("key", "home", deadline=deadline)
+        time.sleep(UNLOCK_SETTLE_SECONDS)
+    raise RuntimeError(
+        f"Target entry stayed blank after {ENTRY_ATTEMPTS} attempts; the Home page rendered no launchable content")
+
+
+def confirm_page_step(prompt, deadline, *, session=None, keep_awake=None,
+                      keep_awake_seconds=KEEP_AWAKE_SECONDS):
     print(prompt + " Type yes and press Enter.", flush=True)
-    remaining = deadline - time.monotonic()
-    if remaining <= 0 or not select.select([sys.stdin], [], [], remaining)[0]:
-        raise DeadlineReached("Target page confirmation timed out")
-    require_budget(deadline, 0, "target page confirmation")
-    if sys.stdin.readline().strip() != "yes":
-        raise RuntimeError("Target page confirmation declined")
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise DeadlineReached("Target page confirmation timed out")
+        if select.select([sys.stdin], [], [], min(keep_awake_seconds, remaining))[0]:
+            require_budget(deadline, 0, "target page confirmation")
+            if sys.stdin.readline().strip() != "yes":
+                raise RuntimeError("Target page confirmation declined")
+            return
+        if session is not None and keep_awake is not None:
+            session.call("tap", *keep_awake, deadline=deadline)
+            print("keep-awake tap during confirmation", flush=True)
 
 
-def confirm_scrollable_page(session, directory, orientation, endpoints, deadline):
+def confirm_scrollable_page(session, directory, orientation, endpoints, deadline, keep_awake=None):
     def screenshot(phase):
         _, _, _, png = session.module.decode_escr_to_png(session.call("screenshot", 4, deadline=deadline))
         require_budget(deadline, 0, "target page capture")
@@ -291,13 +366,14 @@ def confirm_scrollable_page(session, directory, orientation, endpoints, deadline
         return path
 
     before = screenshot("before")
-    confirm_page_step(f"Verify the target page is visible in {before}.", deadline)
+    confirm_page_step(f"Verify the target page is visible in {before}.", deadline,
+                      session=session, keep_awake=keep_awake)
     session.call("swipe", *endpoints, SWIPE_MS, deadline=deadline)
     after = screenshot("after")
     if before.read_bytes() == after.read_bytes():
         raise RuntimeError("The target page did not change after the verification swipe")
     confirm_page_step(f"Verify the target content scrolled between {before} and {after}, and has settled.",
-                      deadline)
+                      deadline, session=session, keep_awake=keep_awake)
     print(f"page-confirmed orientation={orientation}", flush=True)
 
 
@@ -476,9 +552,9 @@ def continuous_scroll(args, session, started, watchdog_at):
     claim_scroll_actions(args)
     session.call("swipe", 800, 2460, 800, 1040, 400, deadline=connect_by)
     time.sleep(UNLOCK_SETTLE_SECONDS)
-    session.call("tap", *args.portrait_open, deadline=ready_by - APP_SETTLE_SECONDS)
-    time.sleep(APP_SETTLE_SECONDS)
-    confirm_scrollable_page(session, args.evidence_dir, "portrait", args.portrait_swipe, ready_by)
+    open_target_page(session, args, args.evidence_dir, ready_by)
+    confirm_scrollable_page(session, args.evidence_dir, "portrait", args.portrait_swipe, ready_by,
+                            keep_awake=args.keep_awake)
     require_budget(ready_by, 0, "start marker reserve")
     elapsed = scroll_window(
         session, "portrait-scroll-600", args.portrait_swipe, close_by,
@@ -526,13 +602,16 @@ def main():
         claim_scroll_actions(args)
         session.call("swipe", 800, 2460, 800, 1040, 400, deadline=landscape_ready_by)
         time.sleep(1)
-        session.call("tap", *args.portrait_open, deadline=landscape_ready_by)
-        time.sleep(2)
+        portrait_confirm_by = (
+            landscape_ready_by - START_RESERVE_SECONDS - WINDOW_SECONDS - END_RESERVE_SECONDS
+        )
+        open_target_page(session, args, args.evidence_dir, portrait_confirm_by)
         confirm_scrollable_page(session, args.evidence_dir, "portrait", args.portrait_swipe,
-                                landscape_ready_by - START_RESERVE_SECONDS - WINDOW_SECONDS - END_RESERVE_SECONDS)
+                                portrait_confirm_by, keep_awake=args.keep_awake)
         scroll_window(session, "portrait-scroll", args.portrait_swipe, landscape_ready_by)
         confirm_landscape(session, args.keep_awake, landscape_ready_by)
-        confirm_scrollable_page(session, args.evidence_dir, "landscape", args.landscape_swipe, landscape_ready_by)
+        confirm_scrollable_page(session, args.evidence_dir, "landscape", args.landscape_swipe, landscape_ready_by,
+                                keep_awake=args.keep_awake)
         if args.verification_png:
             require_budget(screenshot_deadline, SCREENSHOT_SECONDS, "verification screenshot")
             _, _, _, png = debug.decode_escr_to_png(
