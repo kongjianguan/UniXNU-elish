@@ -73,3 +73,16 @@
 - **Evidence SHA-256**:
   - `sprints/20261212/p1-v6-probe/console.log`: `7f12a78a6ac4685473899e9369ef5c49b8c7fb626825de11107703e86e6fc86f`
   - `sprints/20261212/p1-v6-probe/klog_audio.txt`: `38844bc5b4cb06ce807b5b59453a734a595b4c54fd9fb18d54f214c4ab0c4c13`
+## [2026-12-12T08:00:00+09:00] P1-AUDIO-V3 — Done (p1-all-v7)
+- **Status**: `done` (validated via `python3 scripts/validate-dag.py --write-markdown`: `DAG PASS`)
+- **Image & Patch Artifacts**:
+  - `p1-all-v7-debug-hil.img` (SHA-256 `bb398412dd2ad4741927b016b3e8d23cdb6bc087109bed0c2f3adc664dfc3133`)
+  - `wifi-ajfix-p1-all-v7.patch` (SHA-256 `96f61231e51e7fa48821501b52530d8eea3133ccdb9730d710f41c9d2f69ebfa`)
+- **Audio Output & Mic Capture Verification**:
+  - `[c3-audio-mic] verified capture periods; input ready`
+  - `[c3-audio-stream] stream[3]=810 stream[4]=806 out_late=0 peak=4244/4244`
+  - `[c3-adsp] PAS 1 ... glink channel=apr_audio_svc up=1`, `APR ready=1`
+  - `8x CS35L41 DEVID=0x35a40 configured=1`, `CoreAudio host clock rc=0x0`, `TERT_TDM bclk=12288000`
+- **Evidence SHA-256**:
+  - `sprints/20261212/p1-v7-probe/console.log`: `e50b10d89570928afb289d8074a7cc5f5998664207f6c652fcd4cf167403bce7`
+  - `sprints/20261212/p1-v7-probe/klog_audio.txt`: `43347fecc50766c8332e3c5a263cedc0d66dbebe9138f74a2b53ee249c415ceb`

@@ -57,12 +57,12 @@
 
 ### P1-AUDIO-V3 · 替换 T970Audio ABI v3 HAL 并验收八扬声器与麦克风
 
-- 状态 `pending`，依赖 `P1-FENCE-DISPLAY`。
+- 状态 `done`，依赖 `P1-FENCE-DISPLAY`。
 - 检查级别 `tier_1`，模型 `auto/deepseek-v4.1-flash`，资源锁 `board:551038f4`、`windows:hil`。
 - 输入为.local/elish-display/b22-audio-work/hal-build/stage/T970Audio.driver。
-- 输出为p1-all-v6-debug-hil.img (SHA-256: f48cd68af7c494c788342fac78ca7b0d31b0cbb6dd37d4cc94c1a423fd4a09ee) speaker stream pass: [c3-audio-stream] stream[3]=791 stream[4]=791 out_late=0 peak=4334/4334, CoreAudio host clock rc=0x0, TERT_TDM bclk=12288000, 8x CS35L41 DEVID=0x35a40 configured=1、Remaining mic blocker: [c3-audio-mic] swr bank=1 status=0x606 fifo=0x0 / WCD938x ADC1 board setup failed step=7 detail=0x120。
+- 输出为p1-all-v7-debug-hil.img (SHA-256: bb398412dd2ad4741927b016b3e8d23cdb6bc087109bed0c2f3adc664dfc3133)、[c3-audio-mic] verified capture periods; input ready、[c3-audio-stream] stream[3]=810 stream[4]=806 out_late=0 peak=4244/4244、[c3-adsp] PAS 1 ... glink channel=apr_audio_svc up=1, APR ready=1、8x CS35L41 DEVID=0x35a40 configured=1, CoreAudio host clock rc=0x0, TERT_TDM bclk=12288000、wifi-ajfix-p1-all-v7.patch (SHA-256: 96f61231e51e7fa48821501b52530d8eea3133ccdb9730d710f41c9d2f69ebfa)。
 - 完成条件为串口打印 CoreAudio host clock rc=0x0 value=0x124f800；播放音乐时 stream[3]/[4] 同步增长、out_late=0、peak>0；麦克风 60s 录音有效。
-- 文件与证据见 [/AGENTS.md](AGENTS.md) · [p1-v4-probe/klog_audio.txt](sprints/20261212/p1-v4-probe/klog_audio.txt) · [p1-v5-probe/klog_audio.txt](sprints/20261212/p1-v5-probe/klog_audio.txt) · [p1-v6-probe/console.log](sprints/20261212/p1-v6-probe/console.log) · [p1-v6-probe/klog_audio.txt](sprints/20261212/p1-v6-probe/klog_audio.txt) · [sprints/PROGRESS_LOG.md](sprints/PROGRESS_LOG.md)。
+- 文件与证据见 [/AGENTS.md](AGENTS.md) · [p1-v4-probe/klog_audio.txt](sprints/20261212/p1-v4-probe/klog_audio.txt) · [p1-v5-probe/klog_audio.txt](sprints/20261212/p1-v5-probe/klog_audio.txt) · [p1-v6-probe/console.log](sprints/20261212/p1-v6-probe/console.log) · [p1-v6-probe/klog_audio.txt](sprints/20261212/p1-v6-probe/klog_audio.txt) · [p1-v7-probe/console.log](sprints/20261212/p1-v7-probe/console.log) · [p1-v7-probe/klog_audio.txt](sprints/20261212/p1-v7-probe/klog_audio.txt) · [sprints/PROGRESS_LOG.md](sprints/PROGRESS_LOG.md)。
 
 ### P1-APP-INSTALL · 验收 USB0 配对与自有签名 IPA 通用安装卸载
 
@@ -75,7 +75,7 @@
 
 ### P1-SLEEP-ALS · 验收休眠唤醒与自动亮度传感器闭环
 
-- 状态 `done`，依赖 `P1-WIFI-AUTOJOIN`。
+- 状态 `done`，依赖 `P1-WIFI-AUTOJOIN`、`P1-AUDIO-V3`。
 - 检查级别 `tier_1`，模型 `auto/deepseek-v4.1-flash`，资源锁 `board:551038f4`、`windows:hil`。
 - 输入为休眠/合盖唤醒测试序列与 KTZ8866 背光读回脚本。
 - 输出为p1-all-v5-debug-hil.img (6fd10a1f...), 5x key power 100 sleep/wake cycles recovered pong pid=58 & en0 192.168.1.92 (uptime_ms=152865->174606)、ElishAmbientLight (registry_id=0x10000019c), [c3-backlight] KTZ8866 id=0x21 ... brightness=1010/1110 verified。
