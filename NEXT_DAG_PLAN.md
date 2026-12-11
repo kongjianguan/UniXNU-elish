@@ -60,9 +60,9 @@
 - 状态 `pending`，依赖 `P1-FENCE-DISPLAY`。
 - 检查级别 `tier_1`，模型 `auto/deepseek-v4.1-flash`，资源锁 `board:551038f4`、`windows:hil`。
 - 输入为.local/elish-display/b22-audio-work/hal-build/stage/T970Audio.driver。
-- 输出为T970Adsp + T970Sensors coexistence fixed (APR ready=1, 8x CS35L41 configured=1, CoreAudio host clock rc=0x0, TERT_TDM bclk=12288000)、Remaining: WCD938x ADC1 board setup failed step=7 detail=0x70 + active playback stream[3]/[4]。
+- 输出为p1-all-v6-debug-hil.img (SHA-256: f48cd68af7c494c788342fac78ca7b0d31b0cbb6dd37d4cc94c1a423fd4a09ee) speaker stream pass: [c3-audio-stream] stream[3]=791 stream[4]=791 out_late=0 peak=4334/4334, CoreAudio host clock rc=0x0, TERT_TDM bclk=12288000, 8x CS35L41 DEVID=0x35a40 configured=1、Remaining mic blocker: [c3-audio-mic] swr bank=1 status=0x606 fifo=0x0 / WCD938x ADC1 board setup failed step=7 detail=0x120。
 - 完成条件为串口打印 CoreAudio host clock rc=0x0 value=0x124f800；播放音乐时 stream[3]/[4] 同步增长、out_late=0、peak>0；麦克风 60s 录音有效。
-- 文件与证据见 [/AGENTS.md](AGENTS.md) · [p1-v4-probe/klog_audio.txt](sprints/20261212/p1-v4-probe/klog_audio.txt) · [p1-v5-probe/klog_audio.txt](sprints/20261212/p1-v5-probe/klog_audio.txt) · [sprints/PROGRESS_LOG.md](sprints/PROGRESS_LOG.md)。
+- 文件与证据见 [/AGENTS.md](AGENTS.md) · [p1-v4-probe/klog_audio.txt](sprints/20261212/p1-v4-probe/klog_audio.txt) · [p1-v5-probe/klog_audio.txt](sprints/20261212/p1-v5-probe/klog_audio.txt) · [p1-v6-probe/console.log](sprints/20261212/p1-v6-probe/console.log) · [p1-v6-probe/klog_audio.txt](sprints/20261212/p1-v6-probe/klog_audio.txt) · [sprints/PROGRESS_LOG.md](sprints/PROGRESS_LOG.md)。
 
 ### P1-APP-INSTALL · 验收 USB0 配对与自有签名 IPA 通用安装卸载
 

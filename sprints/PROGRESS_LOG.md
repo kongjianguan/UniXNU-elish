@@ -61,3 +61,15 @@
   - **P1-APP-INSTALL (`done`)**: `.local/dag-bangdream/elish_install_tcp.py` (`f23e593325d58385b1bca99a115447eb1d2e135a70e68c2fba2575954b69aab5`), `bangdream-bundle.tar.gz` (`125,962,860 B`, `580 files / 28 dirs / 507,840,259 B`), `open-app com.bilibili.star` PID `255`, survived reboot into `p1-v3-probe`, clean `rm-rf` + `ls-rebuild-apps` uninstall (`has_bilibili=False`, `sprints/20261212/p1-app-install/`, `sprints/20261212/p1-v3-probe/`).
   - **P1-SLEEP-ALS (`done`)**: 5x `key power 100` sleep/wake cycles recovered `pong pid=58` & `en0 192.168.1.92` (`uptime_ms=152865->174606`), `ElishAmbientLight` (`registry_id=0x10000019c`), `[c3-backlight] KTZ8866 id=0x21 ... brightness=1010/1110 verified` (`sprints/20261212/p1-v5-probe/`).
   - **P1-AUDIO-V3 (`pending`)**: `T970Adsp` + `T970Sensors` coexistence fixed (`APR ready=1`, `8x CS35L41 configured=1`, `CoreAudio host clock rc=0x0`, `TERT_TDM bclk=12288000`); remaining: `WCD938x ADC1 board setup failed step=7 detail=0x70` + active playback `stream[3]/[4]`.
+## [2026-12-12T07:35:00+09:00] P1-AUDIO-V3 — Speaker Stream Pass, Mic Blocker Remains (p1-all-v6)
+- **Status**: `pending` (validated via `python3 scripts/validate-dag.py --write-markdown`: `DAG PASS`)
+- **Image Artifact**: `p1-all-v6-debug-hil.img` (SHA-256 `f48cd68af7c494c788342fac78ca7b0d31b0cbb6dd37d4cc94c1a423fd4a09ee`)
+- **Speaker Stream Pass**:
+  - `[c3-audio-stream] stream[3]=791 stream[4]=791 out_late=0 peak=4334/4334`
+  - `CoreAudio host clock rc=0x0`, `TERT_TDM bclk=12288000`, `8x CS35L41 DEVID=0x35a40 configured=1`
+- **Remaining Mic Blocker**:
+  - `[c3-audio-mic] swr bank=1 status=0x606 fifo=0x0`
+  - `WCD938x ADC1 board setup failed step=7 detail=0x120`
+- **Evidence SHA-256**:
+  - `sprints/20261212/p1-v6-probe/console.log`: `7f12a78a6ac4685473899e9369ef5c49b8c7fb626825de11107703e86e6fc86f`
+  - `sprints/20261212/p1-v6-probe/klog_audio.txt`: `38844bc5b4cb06ce807b5b59453a734a595b4c54fd9fb18d54f214c4ab0c4c13`
