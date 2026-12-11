@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
 import json
 import subprocess
+from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PLAN_FILE = ROOT / "NEXT_DAG_PLAN.json"
 MODEL = "auto/deepseek-v4.1-flash"
+# alma threads 不返回 isGenerating，只能按最后更新时间判断空闲
+IDLE_MINUTES = 12
+NUDGE_COOLDOWN_MIN = 45
+NUDGE_STATE = ROOT / ".alma" / "auto-nudges.json"
 PROJECT_ID = "mxgzloobvue5actbdeu"
 WORKSPACE_ID = "hc:sp01e34371f65aff64d91702c3858b4af6"
 
@@ -31,6 +36,28 @@ def get_ready_nodes(plan):
         if n["status"] in {"ready", "pending"} and all(d in completed for d in n["deps"])
     ]
 
+def minutes_since(iso):
+    if not iso:
+        return None
+    try:
+        ts = datetime.fromisoformat(iso.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return (datetime.now(timezone.utc) - ts).total_seconds() / 60.0
+
+
+def load_nudge_state():
+    try:
+        return json.loads(NUDGE_STATE.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def save_nudge_state(state):
+    NUDGE_STATE.parent.mkdir(parents=True, exist_ok=True)
+    NUDGE_STATE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
 def active_auto_threads():
     out, rc = run(["alma", "threads", "--all", "--project", PROJECT_ID, "--json"])
     if rc != 0:
@@ -54,19 +81,39 @@ def main():
     active_threads = active_auto_threads()
 
     # 检查已派发但未完成节点的线程是否中途偷懒停下，若是则自动推继续
+    # 空闲判定：最后一条消息/更新时间已超过 IDLE_MINUTES，且同一节点距上次推超过冷却时间
+    nudge_state = load_nudge_state()
+    now = datetime.now(timezone.utc)
     for nid, t in active_threads.items():
         node = nodes_by_id.get(nid)
         if not node or node["status"] in {"done", "offline_certified"}:
             continue
-        if not t.get("isGenerating", False):
-            tid = t["id"]
-            print(f"[NUDGE] Nudging idle thread {tid} for {nid}")
-            nudge_msg = (
-                f"【巡检自动推进】检测到当前线程已空闲，但节点 {nid} 在 NEXT_DAG_PLAN.json 中尚未标记为 done。\n"
-                f"请严格核对验收标准：{node['done_means']}\n"
-                "禁止用'下一轮再做'收尾或跳过真机指标采样；请立即补齐剩余验证、将代码合入 main、写入 sprints/ 报告并更新 NEXT_DAG_PLAN.json（执行 python3 scripts/validate-dag.py --write-markdown），全部完成后再结束。"
-            )
-            run(["alma", "thread", "send", tid, "--model", MODEL, nudge_msg])
+        idle_min = minutes_since(t.get("updatedAt"))
+        if idle_min is None or idle_min < IDLE_MINUTES:
+            print(f"[ALIVE] {nid} thread {t['id']} active {None if idle_min is None else round(idle_min, 1)} min ago")
+            continue
+        last = nudge_state.get(nid)
+        if last:
+            try:
+                last_dt = datetime.fromisoformat(last.replace("Z", "+00:00"))
+                if (now - last_dt).total_seconds() / 60.0 < NUDGE_COOLDOWN_MIN:
+                    print(f"[SKIP-NUDGE] {nid} nudged {round((now - last_dt).total_seconds() / 60.0, 1)} min ago")
+                    continue
+            except ValueError:
+                pass
+        tid = t["id"]
+        print(f"[NUDGE] Nudging idle thread {tid} for {nid} (idle {round(idle_min, 1)} min)")
+        nudge_msg = (
+            f"【巡检自动推进】检测到当前线程已空闲，但节点 {nid} 在 NEXT_DAG_PLAN.json 中尚未标记为 done。\n"
+            f"请严格核对验收标准：{node['done_means']}\n"
+            "禁止用'下一轮再做'收尾或跳过真机指标采样；请立即补齐剩余验证、将代码合入 main、写入 sprints/ 报告并更新 NEXT_DAG_PLAN.json（执行 python3 scripts/validate-dag.py --write-markdown），全部完成后再结束。"
+        )
+        out, rc = run(["alma", "thread", "send", tid, "--model", MODEL, nudge_msg])
+        if rc == 0:
+            nudge_state[nid] = now.isoformat()
+            save_nudge_state(nudge_state)
+        else:
+            print(f"[NUDGE-FAIL] rc={rc} {out}")
 
     ready_nodes = get_ready_nodes(plan)
     if not ready_nodes:
