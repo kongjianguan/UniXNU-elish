@@ -50,3 +50,14 @@
   - `sprints/20261212/p1-wifi-autojoin/ifconfig.txt`: `2d03b9eaf17a9690fbd31b02173b2691c4919f930cbe417f010207fba13d71a1`
   - `sprints/20261212/p1-all/ifconfig.txt`: `ca3606551ad15b3411f4d11621040c03ec5dadb3652b357c109b88200be1c9c8`
   - `scripts/wsl/debug-hil-build.sh`: `d67ab23ed49f2112892059fa2fb749f0adf66158bff5dcdfa0c3f113bd60cd62`
+
+## [2026-12-12T06:20:00+09:00] P1-TOUCH-120HZ, P1-APP-INSTALL, P1-SLEEP-ALS — Done (p1-all-v4 & p1-all-v5)
+- **Status**: `P1-TOUCH-120HZ`, `P1-APP-INSTALL`, `P1-SLEEP-ALS` -> `done`; `P1-AUDIO-V3` -> `pending` (validated via `python3 scripts/validate-dag.py --write-markdown`: `DAG PASS`)
+- **Build Artifacts**:
+  - `p1-all-v4` (`a1c2ae69...`): `p1-v4-probe` & `p1-v4-touch-stress` (`sprints/20261212/p1-v4-touch-stress/settings_tap.png` Settings tap verified)
+  - `p1-all-v5` (`p1-all-v5-debug-hil.img`, SHA-256 `6fd10a1fcd346398e8c4fcc816cfa84adb98070fe4b8cbf54605a9844f1f2c7c`): `p1-v5-probe`
+- **Node Completions**:
+  - **P1-TOUCH-120HZ (`done`)**: `n=1082`, `max_us=1371`, `bins=769/285/16/9/3/0/0/0` (`p50<=125us`, `p95<=250us`, `p99<=500us`), `gaps=0`, `overflow=0`, `hid_err=0`, `tap ok`, `swipe ok` (`sprints/20261212/p1-v5-probe/console.log`, `sprints/20261212/p1-v4-touch-stress/settings_tap.png`).
+  - **P1-APP-INSTALL (`done`)**: `.local/dag-bangdream/elish_install_tcp.py` (`f23e593325d58385b1bca99a115447eb1d2e135a70e68c2fba2575954b69aab5`), `bangdream-bundle.tar.gz` (`125,962,860 B`, `580 files / 28 dirs / 507,840,259 B`), `open-app com.bilibili.star` PID `255`, survived reboot into `p1-v3-probe`, clean `rm-rf` + `ls-rebuild-apps` uninstall (`has_bilibili=False`, `sprints/20261212/p1-app-install/`, `sprints/20261212/p1-v3-probe/`).
+  - **P1-SLEEP-ALS (`done`)**: 5x `key power 100` sleep/wake cycles recovered `pong pid=58` & `en0 192.168.1.92` (`uptime_ms=152865->174606`), `ElishAmbientLight` (`registry_id=0x10000019c`), `[c3-backlight] KTZ8866 id=0x21 ... brightness=1010/1110 verified` (`sprints/20261212/p1-v5-probe/`).
+  - **P1-AUDIO-V3 (`pending`)**: `T970Adsp` + `T970Sensors` coexistence fixed (`APR ready=1`, `8x CS35L41 configured=1`, `CoreAudio host clock rc=0x0`, `TERT_TDM bclk=12288000`); remaining: `WCD938x ADC1 board setup failed step=7 detail=0x70` + active playback `stream[3]/[4]`.

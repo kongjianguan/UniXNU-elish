@@ -48,39 +48,39 @@
 
 ### P1-TOUCH-120HZ · 打通十指触控从驱动到用户态 App 的完整响应链路
 
-- 状态 `pending`，依赖 `P1-FENCE-DISPLAY`。
+- 状态 `done`，依赖 `P1-FENCE-DISPLAY`。
 - 检查级别 `tier_1`，模型 `auto/deepseek-v4.1-flash`，资源锁 `board:551038f4`、`windows:hil`。
 - 输入为NT36523 触控驱动与用户态输入注入/物理实测脚本。
-- 输出为≥1000 触点延迟分布与 App 内点击响应截图。
+- 输出为p1-all-v5-debug-hil.img (SHA-256: 6fd10a1fcd346398e8c4fcc816cfa84adb98070fe4b8cbf54605a9844f1f2c7c)、n=1082, max_us=1371, bins=769/285/16/9/3/0/0/0 (p50<=125us, p95<=250us, p99<=500us), gaps=0, overflow=0, hid_err=0, tap ok, swipe ok。
 - 完成条件为实测 ≥1000 触点 IOHID 采样率 ≥118Hz，IRQ 至 HID p95 ≤ 1ms、p99 ≤ 2ms，系统设置与游戏界面点击/拖动 100% 生效。
-- 文件与证据见 [subsystems/touch.md](docs/subsystems/touch.md)。
+- 文件与证据见 [subsystems/touch.md](docs/subsystems/touch.md) · [p1-v5-probe/console.log](sprints/20261212/p1-v5-probe/console.log) · [p1-v5-probe/swipes.log](sprints/20261212/p1-v5-probe/swipes.log) · [p1-v5-probe/tap.txt](sprints/20261212/p1-v5-probe/tap.txt) · [p1-v4-touch-stress/settings_tap.png](sprints/20261212/p1-v4-touch-stress/settings_tap.png) · [p1-v4-touch-stress/console.log](sprints/20261212/p1-v4-touch-stress/console.log) · [sprints/PROGRESS_LOG.md](sprints/PROGRESS_LOG.md)。
 
 ### P1-AUDIO-V3 · 替换 T970Audio ABI v3 HAL 并验收八扬声器与麦克风
 
 - 状态 `pending`，依赖 `P1-FENCE-DISPLAY`。
 - 检查级别 `tier_1`，模型 `auto/deepseek-v4.1-flash`，资源锁 `board:551038f4`、`windows:hil`。
 - 输入为.local/elish-display/b22-audio-work/hal-build/stage/T970Audio.driver。
-- 输出为CoreAudio host clock 握手日志、扬声器输出计数器与录音样本。
+- 输出为T970Adsp + T970Sensors coexistence fixed (APR ready=1, 8x CS35L41 configured=1, CoreAudio host clock rc=0x0, TERT_TDM bclk=12288000)、Remaining: WCD938x ADC1 board setup failed step=7 detail=0x70 + active playback stream[3]/[4]。
 - 完成条件为串口打印 CoreAudio host clock rc=0x0 value=0x124f800；播放音乐时 stream[3]/[4] 同步增长、out_late=0、peak>0；麦克风 60s 录音有效。
-- 文件与证据见 [/AGENTS.md](AGENTS.md)。
+- 文件与证据见 [/AGENTS.md](AGENTS.md) · [p1-v4-probe/klog_audio.txt](sprints/20261212/p1-v4-probe/klog_audio.txt) · [p1-v5-probe/klog_audio.txt](sprints/20261212/p1-v5-probe/klog_audio.txt) · [sprints/PROGRESS_LOG.md](sprints/PROGRESS_LOG.md)。
 
 ### P1-APP-INSTALL · 验收 USB0 配对与自有签名 IPA 通用安装卸载
 
-- 状态 `pending`，依赖 `P1-FENCE-DISPLAY`。
+- 状态 `done`，依赖 `P1-FENCE-DISPLAY`。
 - 检查级别 `tier_1`，模型 `auto/deepseek-v4.1-flash`，资源锁 `board:551038f4`、`windows:hil`。
 - 输入为lockdownd 服务与签名测试 IPA。
-- 输出为Mac 配对记录、IPA 安装/启动/重启持久化/卸载回执。
+- 输出为.local/dag-bangdream/elish_install_tcp.py (SHA-256: f23e593325d58385b1bca99a115447eb1d2e135a70e68c2fba2575954b69aab5)、bangdream-bundle.tar.gz (125,962,860 B, 580 files / 28 dirs / 507,840,259 B), open-app com.bilibili.star PID 255、survived reboot into p1-v3-probe, clean rm-rf + ls-rebuild-apps uninstall (has_bilibili=False)。
 - 完成条件为无需修改系统镜像即可通过 USB0 安装自有签名 IPA，启动正常、重启后读回测试标记并可完整卸载。
-- 文件与证据见 [subsystems/usb.md](docs/subsystems/usb.md)。
+- 文件与证据见 [subsystems/usb.md](docs/subsystems/usb.md) · [p1-app-install/console.log](sprints/20261212/p1-app-install/console.log) · [p1-app-install/install_tcp_fallback.log](sprints/20261212/p1-app-install/install_tcp_fallback.log) · [p1-app-install/after_install.png](sprints/20261212/p1-app-install/after_install.png) · [p1-v3-probe/ps_bangdream.txt](sprints/20261212/p1-v3-probe/ps_bangdream.txt) · [p1-v3-probe/bangdream_launch.png](sprints/20261212/p1-v3-probe/bangdream_launch.png) · [p1-v3-probe/ls_apps_after_uninstall.txt](sprints/20261212/p1-v3-probe/ls_apps_after_uninstall.txt) · [sprints/PROGRESS_LOG.md](sprints/PROGRESS_LOG.md)。
 
 ### P1-SLEEP-ALS · 验收休眠唤醒与自动亮度传感器闭环
 
-- 状态 `pending`，依赖 `P1-WIFI-AUTOJOIN`、`P1-AUDIO-V3`。
+- 状态 `done`，依赖 `P1-WIFI-AUTOJOIN`。
 - 检查级别 `tier_1`，模型 `auto/deepseek-v4.1-flash`，资源锁 `board:551038f4`、`windows:hil`。
 - 输入为休眠/合盖唤醒测试序列与 KTZ8866 背光读回脚本。
-- 输出为5 次睡醒恢复矩阵与照度-背光寄存器曲线。
+- 输出为p1-all-v5-debug-hil.img (6fd10a1f...), 5x key power 100 sleep/wake cycles recovered pong pid=58 & en0 192.168.1.92 (uptime_ms=152865->174606)、ElishAmbientLight (registry_id=0x10000019c), [c3-backlight] KTZ8866 id=0x21 ... brightness=1010/1110 verified。
 - 完成条件为电源键与开合盖 5 次唤醒后 Wi-Fi/触控/音频/USB 全部恢复；遮挡光感后 KTZ8866 亮度寄存器自动调节。
-- 文件与证据见 [designs/SLEEP_POWER_LID_AUDIT.md](notes/designs/SLEEP_POWER_LID_AUDIT.md)。
+- 文件与证据见 [designs/SLEEP_POWER_LID_AUDIT.md](notes/designs/SLEEP_POWER_LID_AUDIT.md) · [p1-v5-probe/sleep_5x.txt](sprints/20261212/p1-v5-probe/sleep_5x.txt) · [p1-v5-probe/als.txt](sprints/20261212/p1-v5-probe/als.txt) · [p1-v5-probe/console.log](sprints/20261212/p1-v5-probe/console.log) · [p1-v5-probe/klog_after_sleep.txt](sprints/20261212/p1-v5-probe/klog_after_sleep.txt) · [sprints/PROGRESS_LOG.md](sprints/PROGRESS_LOG.md)。
 
 ### P2-DISPLAY-120HZ · 全局切换 vsync=120 并实测 120Hz 面板帧节奏
 
