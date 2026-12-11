@@ -1,0 +1,183 @@
+--- a/scripts/build-t970-wifi.py
++++ b/scripts/build-t970-wifi.py
+@@ -11,10 +11,20 @@
+ 
+ 
+ ROOT = Path.cwd()
+-PACKAGE = Path(os.environ["UNIXNU_DEVICE"]) / "package"
++DEVICE = Path(os.environ["UNIXNU_DEVICE"])
++PACKAGE = DEVICE / "package"
+ OUT = ROOT / "build/t970-wifi"
+ RAW = OUT / "raw"
+ 
++# Board Wi-Fi driver source. The display/EDB path used to compile the protected
++# tree's pristine package/T970WifiNet.cpp (0f32ed57…), which predates the
++# run-26/run-28/29 auto-join fixes: no APPLE80211_IOC_RSSI_BOUNDS (type 106)
++# GET, no [wifi-ajtrace] probes. Compile the R45 delivery line's staged copy
++# instead — the exact bytes build-run44-kernel.py hands to the delivery kernel —
++# and fail closed if it ever drifts. Override with T970_WIFI_NET_SOURCE.
++WIFI_NET_SHA256 = "1efc70569b363047d25474e626d32d2509d2ff3b0cb2ea769f9274023414ad67"
++WIFI_NET_DEFAULT = DEVICE.parent / "build/sprint-hil-45-metrics/sources/package/T970WifiNet.cpp"
++
+ WIFI_MODULE_REPOSITORY = "https://github.com/UniXNU/Ath12kWifi.git"
+ WIFI_MODULE_PIN = "28de7b91d7a880682b777e0e3564245a99dbc3f5"
+ LINUX_PIN = "458c6079fc1d41d564c37679c8ace02cd83ee817"
+@@ -767,10 +777,21 @@
+         "command": [str(value) for value in command],
+     }
+ 
++
++WIFI_NET_SOURCE = Path(os.environ.get("T970_WIFI_NET_SOURCE", WIFI_NET_DEFAULT))
++require(WIFI_NET_SOURCE.is_file(), f"Wi-Fi driver source {WIFI_NET_SOURCE} is missing")
++require(
++    sha(WIFI_NET_SOURCE) == WIFI_NET_SHA256,
++    f"{WIFI_NET_SOURCE} sha256 {sha(WIFI_NET_SOURCE)} does not match the "
++    f"R45 delivery pin {WIFI_NET_SHA256}",
++)
++GATE_SOURCE = PACKAGE / "WifiAjTraceGate.cpp"
++require(GATE_SOURCE.is_file(), f"{GATE_SOURCE} is missing")
+ 
+ board = [
+     board_object(PACKAGE / "T970WifiStack.cpp", OUT / "T970WifiStack.o"),
+-    board_object(PACKAGE / "T970WifiNet.cpp", OUT / "T970WifiNet.o"),
++    board_object(WIFI_NET_SOURCE, OUT / "T970WifiNet.o"),
++    board_object(GATE_SOURCE, OUT / "WifiAjTraceGate.o"),
+ ]
+ run(
+     [
+@@ -781,7 +802,11 @@
+         OUT / "T970WifiNet.late.o",
+     ]
+ )
+-board_objects = [OUT / "T970WifiStack.o", OUT / "T970WifiNet.late.o"]
++board_objects = [
++    OUT / "T970WifiStack.o",
++    OUT / "T970WifiNet.late.o",
++    OUT / "WifiAjTraceGate.o",
++]
+ for object_path in board_objects:
+     check_object(object_path)
+ 
+@@ -837,6 +862,13 @@
+                 for source, object_path, _ in JOBS
+             ],
+             "board": board,
++            "wifi_net_source": {
++                "path": str(WIFI_NET_SOURCE),
++                "sha256": sha(WIFI_NET_SOURCE),
++                "pinned_sha256": WIFI_NET_SHA256,
++                "device_tree_copy": str(PACKAGE / "T970WifiNet.cpp"),
++                "device_tree_copy_sha256": sha(PACKAGE / "T970WifiNet.cpp"),
++            },
+             "archive": str(archive),
+             "archive_sha256": sha(archive),
+             "firmware_root": FIRMWARE_ROOT,
+--- a/board.toml
++++ b/board.toml
+@@ -153,6 +153,7 @@
+   "t970-bt=257",
+   "t970-wifi=6",
+   "t970-wifi-svc=1",
++  "t970-wifi-ajtrace=1",
+   "pipa-gpu=12",
+   "pipa-ddr-vote=1",
+   "gpu-addon=1",
+--- a/build/prepare-kernel-offline.py
++++ b/build/prepare-kernel-offline.py
+@@ -2,6 +2,7 @@
+ from hashlib import sha1, sha256
+ import json
+ from pathlib import Path
++import re
+ import sys
+ 
+ output = Path(__file__).resolve().parent
+@@ -46,7 +47,11 @@
+     import shutil
+     tree = Path(ctx.tree)
+     stage = tree / '.cache/xnu-work'
+-    inc_source = Path("/home/misaka/workspace/unixnu-elish-build/wt-usb-install/patches/inputs/elish_debug_device.inc")
++    # The display thread's 11:32 refactor left this pointing at
++    # wt-usb-install/patches/inputs/, where the file no longer exists; the next
++    # display kernel build would fail on the copy below. wt-r45-edb25 holds the
++    # identical input (eb6683f6…, byte-equal to the 03:14 build's copy).
++    inc_source = Path("/home/misaka/workspace/unixnu-elish-build/wt-r45-edb25/patches/inputs/elish_debug_device.inc")
+     inc_target = stage / 'bsd/kern/elish_debug_device.inc'
+     shutil.copyfile(inc_source, inc_target)
+     kern = stage / 'bsd/kern/kern_exec.c'
+@@ -77,22 +82,21 @@
+         if 'libQcomDwc3.a' not in script and marker in script:
+             build_script.write_text(script.replace(marker, marker + '\n' + extra, 1))
+             print('Added QcomDwc3 to the kernel link', flush=True)
+-    usb_script = Path(ctx.tree) / 'scripts/build-elish-usb.py'
+-    if usb_script.is_file():
+-        usb = usb_script.read_text()
+-        old = 'usb_dir = DEVICE / "drivers/UsbCdcAcm"'
+-        new = 'usb_dir = ROOT / "drivers/UsbCdcAcm"'
+-        if old in usb and new not in usb:
+-            usb_script.write_text(usb.replace(old, new, 1))
+-            print('CDC driver now comes from the local module', flush=True)
+-    ufs_script = Path(ctx.tree) / 'scripts/build-elish-ufs.py'
+-    if ufs_script.is_file():
+-        ufs = ufs_script.read_text()
+-        old = 'src_dir = DEVICE / "drivers/ElishUfs"'
+-        new = 'src_dir = ROOT / "drivers/ElishUfs"'
+-        if old in ufs and new not in ufs:
+-            ufs_script.write_text(ufs.replace(old, new, 1))
+-            print('UFS driver now comes from the local module', flush=True)
++    # The tree's drivers/ entries are assemble-managed links and do not carry
++    # the board USB/UFS sources; take them from the device worktree instead.
++    for script_name, variable, driver in (
++        ('build-elish-usb.py', 'usb_dir', 'UsbCdcAcm'),
++        ('build-elish-ufs.py', 'src_dir', 'ElishUfs'),
++    ):
++        script = Path(ctx.tree) / 'scripts' / script_name
++        if not script.is_file():
++            continue
++        body = script.read_text()
++        fixed = re.sub(rf'{variable} = (?:ROOT|DEVICE) / "drivers/{driver}"',
++                       f'{variable} = DEVICE / "drivers/{driver}"', body)
++        if fixed != body:
++            script.write_text(fixed)
++            print(f'{variable} now comes from the device worktree', flush=True)
+     return result
+ 
+ 
+--- a/package/WifiAjTraceGate.cpp
++++ b/package/WifiAjTraceGate.cpp
+@@ -0,0 +1,35 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++// Wi-Fi auto-join trace gate for the display/EDB build path.
++//
++// The R45 delivery line defines elish_wifi_autojoin_trace_enabled() inside
++// package/KeyStoreProbe.cpp (next to the AKS selector probe). The display path
++// assembles KeyStoreProbe.cpp from UniXNU-elish-v2, which has no such function,
++// while the pinned T970WifiNet.cpp (1efc7056…) declares it as an extern "C"
++// import. This translation unit supplies that symbol with the delivery line's
++// exact semantics — same boot-argument name, same once-only latch, same value
++// test — so the driver links without replacing KeyStoreProbe wholesale (the R45
++// copy also depends on the newer ElishUfs ramoops enqueue API, which the display
++// tree does not have).
++#include <pexpert/pexpert.h>
++
++extern "C" bool elish_wifi_autojoin_trace_enabled(void);
++extern "C" void elish_ramoops_log(const char *text);
++
++// The pinned driver writes its ajtrace lines through the newer ElishUfs
++// asynchronous queue API (elish_ramoops_enqueue). The display tree's ElishUfs
++// only ships the synchronous elish_ramoops_log that the driver's pre-R45 lines
++// already use, so forward: the trace lines are low-frequency and each is
++// rate-limited (12..300 lines), which is the same write path the old driver
++// logging took.
++extern "C" void elish_ramoops_enqueue(const char *text) { elish_ramoops_log(text); }
++
++bool elish_wifi_autojoin_trace_enabled(void) {
++    static int enabled = -1;
++    int value = __atomic_load_n(&enabled, __ATOMIC_RELAXED);
++    if (value < 0) {
++        unsigned argument = 0;
++        value = PE_parse_boot_argn("t970-wifi-ajtrace", &argument, sizeof(argument)) && argument == 1;
++        __atomic_store_n(&enabled, value, __ATOMIC_RELAXED);
++    }
++    return value != 0;
++}

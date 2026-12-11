@@ -13,158 +13,299 @@
     {
       "id": "P0-REPO-UNIFY",
       "title": "收拢源码真值与合入待合并提交至 main",
-      "status": "ready",
+      "status": "done",
       "deps": [],
       "gate_tier": "tier_0",
       "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": ["build:wsl"],
-      "inputs": ["分支 253be03 / 3dccc9e / 9dd1256 与 WSL 构建树"],
-      "outputs": ["干净的 main 分支、统一构建脚本与离线通过的 -debug-hil.img"],
+      "resource_locks": [
+        "build:wsl"
+      ],
+      "inputs": [
+        "分支 253be03 / 3dccc9e / 9dd1256 与 WSL 构建树"
+      ],
+      "outputs": [
+        "干净的 main 分支、统一构建脚本与离线通过的 -debug-hil.img"
+      ],
       "done_means": "253be03、3dccc9e、9dd1256 全部合入 main，WSL 清理冗余构建目录使占用低于 10GiB，单命令可构建出带看门狗的 -debug-hil.img",
-      "evidence": ["AGENTS.md"]
+      "evidence": [
+        "sprints/20261212/p0-repo-unify/REPORT.md",
+        "sprints/20261212/p0-repo-unify/verification.txt",
+        "sprints/20261212/p0-repo-unify/disk.txt",
+        "sprints/20261212/p0-repo-unify/manifest.json",
+        "sprints/20261212/p0-repo-unify/build-log.txt"
+      ]
     },
     {
       "id": "P0-WATCHDOG-AMFI",
       "title": "排查 amfi 启动参数并验证看门狗独立于 XNU 死锁触发",
       "status": "pending",
-      "deps": ["P0-REPO-UNIFY"],
+      "deps": [
+        "P0-REPO-UNIFY"
+      ],
       "gate_tier": "tier_1",
       "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": ["board:551038f4", "windows:hil"],
-      "inputs": ["P0-REPO-UNIFY 产出的基线镜像与 amfi 参数 A/B 配置"],
-      "outputs": ["amfi 参数定位报告与看门狗强制复位回执"],
+      "resource_locks": [
+        "board:551038f4",
+        "windows:hil"
+      ],
+      "inputs": [
+        "P0-REPO-UNIFY 产出的基线镜像与 amfi 参数 A/B 配置"
+      ],
+      "outputs": [
+        "amfi 参数定位报告与看门狗强制复位回执"
+      ],
       "done_means": "明确导致 bootloader 后卡死的 amfi 参数并剔除；模拟早期死锁时看门狗在超时后自动将设备拉回 fastboot (18d1:d00d)，无需人工干预",
-      "evidence": ["AGENTS.md"]
+      "evidence": [
+        "AGENTS.md"
+      ]
     },
     {
       "id": "P1-FENCE-DISPLAY",
       "title": "上机验证三态 Fence 与消除冷启动黑屏",
       "status": "pending",
-      "deps": ["P0-WATCHDOG-AMFI"],
+      "deps": [
+        "P0-WATCHDOG-AMFI"
+      ],
       "gate_tier": "tier_1",
       "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": ["board:551038f4", "windows:hil"],
-      "inputs": ["合入 253be03 的调试镜像"],
-      "outputs": ["[c3-fence] 串口日志与非全黑桌面截图"],
+      "resource_locks": [
+        "board:551038f4",
+        "windows:hil"
+      ],
+      "inputs": [
+        "合入 253be03 的调试镜像"
+      ],
+      "outputs": [
+        "[c3-fence] 串口日志与非全黑桌面截图"
+      ],
       "done_means": "串口 [c3-fence] reads/s < 100 且 bad=0、refused=0；冷启动 30s 内进入桌面，截图有效像素行数 > 80%",
-      "evidence": ["sprints/20261211/fence-tri-state/analysis.md"]
+      "evidence": [
+        "sprints/20261211/fence-tri-state/analysis.md"
+      ]
     },
     {
       "id": "P1-WIFI-AUTOJOIN",
       "title": "验证 Wi-Fi 冷启动自动加入与 HTTPS 连通性",
       "status": "pending",
-      "deps": ["P1-FENCE-DISPLAY"],
+      "deps": [
+        "P1-FENCE-DISPLAY"
+      ],
       "gate_tier": "tier_1",
       "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": ["board:551038f4", "windows:hil"],
-      "inputs": ["合入 9dd1256 的调试镜像与已保存 WPA2 网络"],
-      "outputs": ["自动关联时间线、DHCP 与 HTTPS 请求回执"],
+      "resource_locks": [
+        "board:551038f4",
+        "windows:hil"
+      ],
+      "inputs": [
+        "合入 9dd1256 的调试镜像与已保存 WPA2 网络"
+      ],
+      "outputs": [
+        "自动关联时间线、DHCP 与 HTTPS 请求回执"
+      ],
       "done_means": "冷启动解锁后 30s 内不打开设置自动连上 2.4G/5G Wi-Fi 并获取 IP，curl HTTPS 返回 200，唤醒后自动重连",
-      "evidence": ["specs/wifi-autojoin-spec.md"]
+      "evidence": [
+        "specs/wifi-autojoin-spec.md"
+      ]
     },
     {
       "id": "P1-TOUCH-120HZ",
       "title": "打通十指触控从驱动到用户态 App 的完整响应链路",
       "status": "pending",
-      "deps": ["P1-FENCE-DISPLAY"],
+      "deps": [
+        "P1-FENCE-DISPLAY"
+      ],
       "gate_tier": "tier_1",
       "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": ["board:551038f4", "windows:hil"],
-      "inputs": ["NT36523 触控驱动与用户态输入注入/物理实测脚本"],
-      "outputs": ["≥1000 触点延迟分布与 App 内点击响应截图"],
+      "resource_locks": [
+        "board:551038f4",
+        "windows:hil"
+      ],
+      "inputs": [
+        "NT36523 触控驱动与用户态输入注入/物理实测脚本"
+      ],
+      "outputs": [
+        "≥1000 触点延迟分布与 App 内点击响应截图"
+      ],
       "done_means": "实测 ≥1000 触点 IOHID 采样率 ≥118Hz，IRQ 至 HID p95 ≤ 1ms、p99 ≤ 2ms，系统设置与游戏界面点击/拖动 100% 生效",
-      "evidence": ["docs/subsystems/touch.md"]
+      "evidence": [
+        "docs/subsystems/touch.md"
+      ]
     },
     {
       "id": "P1-AUDIO-V3",
       "title": "替换 T970Audio ABI v3 HAL 并验收八扬声器与麦克风",
       "status": "pending",
-      "deps": ["P1-FENCE-DISPLAY"],
+      "deps": [
+        "P1-FENCE-DISPLAY"
+      ],
       "gate_tier": "tier_1",
       "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": ["board:551038f4", "windows:hil"],
-      "inputs": [".local/elish-display/b22-audio-work/hal-build/stage/T970Audio.driver"],
-      "outputs": ["CoreAudio host clock 握手日志、扬声器输出计数器与录音样本"],
+      "resource_locks": [
+        "board:551038f4",
+        "windows:hil"
+      ],
+      "inputs": [
+        ".local/elish-display/b22-audio-work/hal-build/stage/T970Audio.driver"
+      ],
+      "outputs": [
+        "CoreAudio host clock 握手日志、扬声器输出计数器与录音样本"
+      ],
       "done_means": "串口打印 CoreAudio host clock rc=0x0 value=0x124f800；播放音乐时 stream[3]/[4] 同步增长、out_late=0、peak>0；麦克风 60s 录音有效",
-      "evidence": ["AGENTS.md"]
+      "evidence": [
+        "AGENTS.md"
+      ]
     },
     {
       "id": "P1-APP-INSTALL",
       "title": "验收 USB0 配对与自有签名 IPA 通用安装卸载",
       "status": "pending",
-      "deps": ["P1-FENCE-DISPLAY"],
+      "deps": [
+        "P1-FENCE-DISPLAY"
+      ],
       "gate_tier": "tier_1",
       "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": ["board:551038f4", "windows:hil"],
-      "inputs": ["lockdownd 服务与签名测试 IPA"],
-      "outputs": ["Mac 配对记录、IPA 安装/启动/重启持久化/卸载回执"],
+      "resource_locks": [
+        "board:551038f4",
+        "windows:hil"
+      ],
+      "inputs": [
+        "lockdownd 服务与签名测试 IPA"
+      ],
+      "outputs": [
+        "Mac 配对记录、IPA 安装/启动/重启持久化/卸载回执"
+      ],
       "done_means": "无需修改系统镜像即可通过 USB0 安装自有签名 IPA，启动正常、重启后读回测试标记并可完整卸载",
-      "evidence": ["docs/subsystems/usb.md"]
+      "evidence": [
+        "docs/subsystems/usb.md"
+      ]
     },
     {
       "id": "P1-SLEEP-ALS",
       "title": "验收休眠唤醒与自动亮度传感器闭环",
       "status": "pending",
-      "deps": ["P1-WIFI-AUTOJOIN", "P1-AUDIO-V3"],
+      "deps": [
+        "P1-WIFI-AUTOJOIN",
+        "P1-AUDIO-V3"
+      ],
       "gate_tier": "tier_1",
       "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": ["board:551038f4", "windows:hil"],
-      "inputs": ["休眠/合盖唤醒测试序列与 KTZ8866 背光读回脚本"],
-      "outputs": ["5 次睡醒恢复矩阵与照度-背光寄存器曲线"],
+      "resource_locks": [
+        "board:551038f4",
+        "windows:hil"
+      ],
+      "inputs": [
+        "休眠/合盖唤醒测试序列与 KTZ8866 背光读回脚本"
+      ],
+      "outputs": [
+        "5 次睡醒恢复矩阵与照度-背光寄存器曲线"
+      ],
       "done_means": "电源键与开合盖 5 次唤醒后 Wi-Fi/触控/音频/USB 全部恢复；遮挡光感后 KTZ8866 亮度寄存器自动调节",
-      "evidence": ["notes/designs/SLEEP_POWER_LID_AUDIT.md"]
+      "evidence": [
+        "notes/designs/SLEEP_POWER_LID_AUDIT.md"
+      ]
     },
     {
       "id": "P2-DISPLAY-120HZ",
       "title": "全局切换 vsync=120 并实测 120Hz 面板帧节奏",
       "status": "pending",
-      "deps": ["P1-TOUCH-120HZ"],
+      "deps": [
+        "P1-TOUCH-120HZ"
+      ],
       "gate_tier": "tier_1",
       "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": ["build:wsl", "board:551038f4", "windows:hil"],
-      "inputs": ["全仓 5 份 board.toml 配置与 120Hz 面板时序"],
-      "outputs": ["全新采集的 [c3-window] 120Hz 帧间隔统计 JSON"],
+      "resource_locks": [
+        "build:wsl",
+        "board:551038f4",
+        "windows:hil"
+      ],
+      "inputs": [
+        "全仓 5 份 board.toml 配置与 120Hz 面板时序"
+      ],
+      "outputs": [
+        "全新采集的 [c3-window] 120Hz 帧间隔统计 JSON"
+      ],
       "done_means": "全仓 board.toml 均设为 vsync=120；真机实测滑动与动画 mean_us ≤ 8500 (≥117.6FPS)、on_time ≥ 95%、missed ≤ 0.15%",
-      "evidence": ["docs/subsystems/display.md"]
+      "evidence": [
+        "docs/subsystems/display.md"
+      ]
     },
     {
       "id": "P2-ZEROCOPY-SCANOUT",
       "title": "打通 Metal/Turnip 到 DPU 的直接扫描输出零拷贝",
       "status": "pending",
-      "deps": ["P2-DISPLAY-120HZ"],
+      "deps": [
+        "P2-DISPLAY-120HZ"
+      ],
       "gate_tier": "tier_1",
       "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": ["build:wsl", "board:551038f4", "windows:hil"],
-      "inputs": ["DPU VIG0/VIG1 直接扫描路径与旋转处理"],
-      "outputs": ["direct scanout 计数、copied=0 证据与横竖屏旋转录像"],
+      "resource_locks": [
+        "build:wsl",
+        "board:551038f4",
+        "windows:hil"
+      ],
+      "inputs": [
+        "DPU VIG0/VIG1 直接扫描路径与旋转处理"
+      ],
+      "outputs": [
+        "direct scanout 计数、copied=0 证据与横竖屏旋转录像"
+      ],
       "done_means": "横竖屏连续动画下 direct 计数持续增长、copied=0、GPU/SMMU 零故障、无花屏或撕裂",
-      "evidence": ["docs/subsystems/display.md"]
+      "evidence": [
+        "docs/subsystems/display.md"
+      ]
     },
     {
       "id": "P2-VIDEO-HWDEC",
       "title": "打通 VideoToolbox 硬件视频解码 (AVC/HEVC)",
       "status": "pending",
-      "deps": ["P1-APP-INSTALL", "P2-ZEROCOPY-SCANOUT"],
+      "deps": [
+        "P1-APP-INSTALL",
+        "P2-ZEROCOPY-SCANOUT"
+      ],
       "gate_tier": "tier_1",
       "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": ["build:wsl", "board:551038f4", "windows:hil"],
-      "inputs": ["常驻 AppleD5500 服务与 VideoToolbox 测试客户端"],
-      "outputs": ["AVC/HEVC 硬解首帧、变分辨率与软硬解 CPU 对比"],
+      "resource_locks": [
+        "build:wsl",
+        "board:551038f4",
+        "windows:hil"
+      ],
+      "inputs": [
+        "常驻 AppleD5500 服务与 VideoToolbox 测试客户端"
+      ],
+      "outputs": [
+        "AVC/HEVC 硬解首帧、变分辨率与软硬解 CPU 对比"
+      ],
       "done_means": "VideoToolbox 报告硬件解码激活，1080p/4K AVC 与 HEVC 正常渲染播放且 CPU 占用较软解降低 ≥ 50%",
-      "evidence": ["notes/designs/VENUS_HWDEC_BLUEPRINT.md"]
+      "evidence": [
+        "notes/designs/VENUS_HWDEC_BLUEPRINT.md"
+      ]
     },
     {
       "id": "REL-BANGDREAM-120",
       "title": "最终整机合流与邦多利 120FPS 满血验收",
       "status": "pending",
-      "deps": ["P1-SLEEP-ALS", "P2-ZEROCOPY-SCANOUT", "P2-VIDEO-HWDEC"],
+      "deps": [
+        "P1-SLEEP-ALS",
+        "P2-ZEROCOPY-SCANOUT",
+        "P2-VIDEO-HWDEC"
+      ],
       "gate_tier": "tier_2",
       "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": ["build:wsl", "board:551038f4", "windows:hil"],
-      "inputs": ["合入全部子系统修复的候选镜像与音游测试套件"],
-      "outputs": ["邦多利 120FPS 录像与帧统计、30 分钟组合压测报告"],
+      "resource_locks": [
+        "build:wsl",
+        "board:551038f4",
+        "windows:hil"
+      ],
+      "inputs": [
+        "合入全部子系统修复的候选镜像与音游测试套件"
+      ],
+      "outputs": [
+        "邦多利 120FPS 录像与帧统计、30 分钟组合压测报告"
+      ],
       "done_means": "邦多利连续运行 300s 帧率 ≥116FPS (mean_us ≤ 8600, p99 ≤ 12000) 且进入账号登录界面；三款音游十指触控+BGM 零断音；30 分钟混合负载零崩溃",
-      "evidence": ["AGENTS.md"]
+      "evidence": [
+        "AGENTS.md"
+      ]
     }
   ]
 }

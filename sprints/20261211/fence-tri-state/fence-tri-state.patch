@@ -104,8 +104,8 @@ diff --git a/drivers/Adreno650/NativeAdrenoPublish.cpp b/drivers/Adreno650/Nativ
  extern "C" volatile uint32_t native_t970_bo_wired;
 +/* Fence progress as the display reads it (NativeAdrenoSubmit::publishFenceProgress owns the word and its contract) and what that
 + * word last held, which tells "published and nothing submitted yet" apart from "the word was never written". */
-+extern "C" {alignas(8) volatile uint64_t native_adreno_fence_snapshot;}
-+extern "C" {volatile uint32_t native_adreno_fence_publish[4];}
++extern "C" {extern volatile uint64_t native_adreno_fence_snapshot;}
++extern "C" {extern volatile uint32_t native_adreno_fence_publish[4];}
 +/* The one boot-log line that decides the on-device experiment: [0] reads, [1] PublishedNotSubmitted served, [2] of those served
 + * while a submission was already visible (must stay 0), [3] NeverPublished (unknown) served. */
 +extern "C" {volatile uint32_t native_adreno_fence_state[4];}

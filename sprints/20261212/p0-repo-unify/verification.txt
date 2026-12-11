@@ -1,0 +1,17 @@
+# P0-REPO-UNIFY machine verification
+# host: MisakaMacBook-Air.local 2026-12-11T19:16:29Z
+
+## git: the three commits are ancestors of main
+253be03 IN-MAIN Split the display fence word into three explicit states
+3dccc9e IN-MAIN open-app: readiness-gated launch + kill-by-process-name
+9dd1256 IN-MAIN Rebuild the display-path image with the WiFi autojoin fix set
+
+## image artifact
+path .local/images/unify-fence/unify-fence-debug-hil.img
+sha256 60c9cdc88127099d40673174199512cf40c892558fd0f53826e74da1dd3bd077
+bytes 324460544
+kernel_magic cffaedfe
+kernel_sha256 2d3f499371a9e3c635e75e5129cd88bfb0f913f79b8cc32373b536d7e3eb921d
+c3-fence lines 2
+publishFenceProgress lines 2
+name_suffix_debug_hil yes

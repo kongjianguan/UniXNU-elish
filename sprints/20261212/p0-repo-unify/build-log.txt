@@ -1,0 +1,146 @@
+
+== inputs
+  ok wifi-ajfix/wt/build/uniXNU-core/unixnu
+  ok wifi-ajfix/wt/build/gop/b14/GopFramebuffer
+  ok wt-usb-install/drivers/UsbCdcAcm
+  ok wt-usb-install/drivers/ElishUfs
+  ok wt-usb-install/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree/build/qcom-dwc3/libQcomDwc3.a
+  ok UniXNU/out/ipsw/21H461/kernelcache.decompressed
+  ok wifi-ajfix/wt/package/data/skip-setup-21H461-85GiB.dbr
+  ok wifi-ajfix/usb-edb25-188m-boot-watchdog-debug-hil.img
+  ok wifi-ajfix/unpack_bootimg.py
+  ok wifi-ajfix/mkbootimg.py
+  ok wsl-patches/wsl-patches/fence-tri-state.patch
+
+== shared caches
+  /home/misaka/workspace/unixnu-elish-build/wifi-ajfix/wt/.cache resolves
+
+== apply the three-state display fence patch
+  already applied (publishFenceProgress present)
+
+== source-tree bookkeeping
+  build/ names other trees (/home/misaka/workspace/unixnu-elish-build/wifi-ajfix/ ) -> dropping it
+  link.filelist is borrowed or absent -> forcing a fresh XNU pass
+
+== kernel build (jobs=12)
+unixnu: on Linux the kernel step uses the toolchain of scripts/linux/setup-toolchain.py; --skip-setup and seed-data-grow need macOS hdiutil
+== configuration elish-v2_defconfig -> /home/misaka/workspace/unixnu-elish-build/wifi-ajfix/wt/build/elish-v2/ipados-17.7.11-21H461/elish-v2/.config
+unixnu: on Linux the kernel step uses the toolchain of scripts/linux/setup-toolchain.py; --skip-setup and seed-data-grow need macOS hdiutil
+== submodules /home/misaka/workspace/unixnu-elish-build/wifi-ajfix/wt/build/uniXNU-core
+== submodules: drivers/ArmCpu has local changes, not updated
+== submodules: drivers/VirtioMmioBlock has local changes, not updated
+== submodules: kits/XnuPrelink has local changes, not updated
+== tree /home/misaka/workspace/unixnu-elish-build/wifi-ajfix/wt/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree
+== kernel preflight: 11 selected components - archive inputs present
+== kernel: XNU
+Injected elish_debug_device.inc into kern_exec.c
+Added QcomDwc3 to the kernel link
+CDC driver now comes from the local module
+UFS driver now comes from the local module
+== kernel: bootstrap pass for compile records and kernel headers
++ bash /home/misaka/workspace/unixnu-elish-build/wifi-ajfix/wt/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree/scripts/build-xnu-4k-baseline.sh
+  "_native_ram_block_volume_seed", referenced from:
+      _load_init_program in kern_exec.o
+  "_native_verified_block_manifest_sha384", referenced from:
+      _native_owner_publish_boot_manifest in IOKitBSDInit.cpo
+  "_native_verified_block_root_authorized", referenced from:
+      _bsd_init in bsd_init.o
+      _load_init_program in kern_exec.o
+  "_native_verified_block_volume_device", referenced from:
+      _load_init_program in kern_exec.o
+  "_native_verified_root_probe", referenced from:
+      _bsd_init in bsd_init.o
+  "_sheng_pmgr_run", referenced from:
+      _bsd_init in bsd_init.o
+  "_t970_adsp_start", referenced from:
+      _native_gpu_addon_prepare in kern_exec.o
+  "_t970_audio_start", referenced from:
+      _native_gpu_addon_prepare in kern_exec.o
+  "_t970_shutdown_failsafe", referenced from:
+      _reboot_kernel in kern_shutdown.o
+ld: symbol(s) not found for architecture arm64
+clang: error: linker command failed with exit code 1 (use -v to see invocation)
+make[3]: *** [/home/misaka/workspace/unixnu-elish-build/wifi-ajfix/wt/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree/.cache/xnu-work/makedefs/MakeInc.kernel:238: /home/misaka/workspace/unixnu-elish-build/wifi-ajfix/wt/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837//mach.development.bcm2837.unstripped.noctf] Error 1
+make[3]: Leaving directory '/home/misaka/workspace/unixnu-elish-build/wifi-ajfix/wt/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837'
+make[2]: *** [/home/misaka/workspace/unixnu-elish-build/wifi-ajfix/wt/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree/.cache/xnu-work/makedefs/MakeInc.dir:84: build_all] Error 2
+make[2]: Leaving directory '/home/misaka/workspace/unixnu-elish-build/wifi-ajfix/wt/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837'
+make[1]: *** [/home/misaka/workspace/unixnu-elish-build/wifi-ajfix/wt/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree/.cache/xnu-work/makedefs/MakeInc.top:524: build_all_bootstrap_DEVELOPMENT^ARM64^BCM2837] Error 2
+make[1]: Leaving directory '/home/misaka/workspace/unixnu-elish-build/wifi-ajfix/wt/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree/.cache/xnu-work'
+make: *** [Makefile:234: build] Error 2
+make: Leaving directory '/home/misaka/workspace/unixnu-elish-build/wifi-ajfix/wt/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree/.cache/xnu-work'
+build-xnu-4k-baseline.sh: line 836: make -C .cache/xnu-work "${XNU_BUILD_TARGET:-build}" SDKROOT="${XNU_SDKROOT:-iphoneos}" ARCH_CONFIGS=ARM64 MACHINE_CONFIGS=BCM2837 KERNEL_CONFIGS=DEVELOPMENT ARCH_STRING_FOR_CURRENT_MACHINE_CONFIG="$XNU_ARCH_STRING" LARGE_MEMORY_DEFINE=-UARM_LARGE_MEMORY ARM64_LINK_ADDR=0xfffffff007004000 ARM64_PLKSEG_ADDR=0xfffffff004004000 DEPLOYMENT_TARGET_FLAGS="-miphoneos-version-min=$IOS_VERSION $XNU_TARGET_DEFINE" DEPLOYMENT_LINKER_FLAGS="-Wl,-ios_version_min,$IOS_VERSION" RC_DARWIN_KERNEL_VERSION="$XNU_DARWIN" RC_ProjectSourceVersion="$XNU_VERSION" BUILD_LTO=0 BOUND_CHECKS=0 BUILD_WERROR="${XNU_BUILD_WERROR:-0}" MAKEJOBS=-j"${JOBS:-4}" CFLAGS_EXTRA="$EXTRA_CFLAGS" "${EXTRA_MAKE_ARGS[@]}" ${XNU_HOST_MAKE_ARGS[@]+"${XNU_HOST_MAKE_ARGS[@]}"} OBJROOT="$ROOT/build/xnu/ios-obj" SYMROOT="$ROOT/build/xnu/ios-sym" DSTROOT="$ROOT/build/xnu/ios-dst" failed
+== kernel: prepare storage headers
++ python3 /home/misaka/workspace/unixnu-elish-build/wifi-ajfix/wt/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree/scripts/prepare-storage-headers.py
+== kernel: archive-01-build-corecrypto-14
++ python3 /home/misaka/workspace/unixnu-elish-build/wifi-ajfix/wt/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree/scripts/build-corecrypto-14.py
+== kernel: archive-02-build-corecrypto-14
++ python3 /home/misaka/workspace/unixnu-elish-build/wifi-ajfix/wt/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree/scripts/build-corecrypto-14.py --namespace
+== kernel: component-ArmDTPlatform
++ python3 /home/misaka/workspace/unixnu-elish-build/wifi-ajfix/wt/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree/scripts/build-arm-driver.py ArmDTPlatform
+== kernel: component-ArmCpu
++ python3 /home/misaka/workspace/unixnu-elish-build/wifi-ajfix/wt/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree/scripts/build-arm-driver.py ArmCpu
+== kernel: component-SoftwareAES
++ python3 /home/misaka/workspace/unixnu-elish-build/wifi-ajfix/wt/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree/scripts/build-arm-driver.py SoftwareAES
+== kernel: archive-06-build-native-aes-bindings
++ python3 /home/misaka/workspace/unixnu-elish-build/wifi-ajfix/wt/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree/scripts/build-native-aes-bindings.py
+== kernel: archive-07-build-root-policy-archive
++ python3 /home/misaka/workspace/unixnu-elish-build/wifi-ajfix/wt/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree/scripts/build-root-policy-archive.py --tree . --policies .cache/firmware/root-policies --output build/verified-root-os-xnu-bundle
+== kernel: archive-08-build-arm-driver
++ python3 /home/misaka/workspace/unixnu-elish-build/wifi-ajfix/wt/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree/scripts/build-arm-driver.py VirtioMmioBlock --verified-root --verified-root-bundle
+== kernel: archive-09-build-storage-bindings
++ python3 /home/misaka/workspace/unixnu-elish-build/wifi-ajfix/wt/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree/scripts/build-storage-bindings.py --object build/virtio-mmio-block-verified-bundle/NativeVirtioBlock.o --archive libVirtioMmioBlock.a
+== kernel: archive-10-build-elish-ufs
++ python3 /home/misaka/workspace/unixnu-elish-build/wifi-ajfix/wt/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree/scripts/build-elish-ufs.py
+== kernel: component-RamBlock
++ python3 /home/misaka/workspace/unixnu-elish-build/wifi-ajfix/wt/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree/scripts/build-arm-driver.py RamBlock
+== kernel: archive-12-build-storage-bindings
++ python3 /home/misaka/workspace/unixnu-elish-build/wifi-ajfix/wt/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree/scripts/build-storage-bindings.py --object build/ram-block/NativeRamBlock.o --archive libRamBlock.a
+== kernel: archive-13-build-mockfs-fixture
++ python3 /home/misaka/workspace/unixnu-elish-build/wifi-ajfix/wt/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree/scripts/build-mockfs-fixture.py
+== kernel: archive-14-build-platform-power
++ python3 /home/misaka/workspace/unixnu-elish-build/wifi-ajfix/wt/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree/scripts/build-platform-power.py
+== kernel: archive-15-build-link-stubs
++ python3 /home/misaka/workspace/unixnu-elish-build/wifi-ajfix/wt/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree/scripts/build-link-stubs.py
+== kernel: archive-16-build-libpthread-kernel
++ python3 /home/misaka/workspace/unixnu-elish-build/wifi-ajfix/wt/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree/scripts/build-libpthread-kernel.py
+== kernel: component-AppleKeyStoreState
++ python3 /home/misaka/workspace/unixnu-elish-build/wifi-ajfix/wt/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree/scripts/build-arm-driver.py AppleKeyStoreState
+== kernel: archive-18-build-elish-touch
++ python3 /home/misaka/workspace/unixnu-elish-build/wifi-ajfix/wt/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree/scripts/build-elish-touch.py
+== kernel: archive-19-build-elish-usb
++ python3 /home/misaka/workspace/unixnu-elish-build/wifi-ajfix/wt/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree/scripts/build-elish-usb.py
+== kernel: archive-20-build-elish-power-ux
++ python3 /home/misaka/workspace/unixnu-elish-build/wifi-ajfix/wt/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree/scripts/build-elish-power-ux.py
+== kernel: archive-21-build-gop-legacy-display
++ python3 /home/misaka/workspace/unixnu-elish-build/wifi-ajfix/wt/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree/scripts/build-gop-legacy-display.py
+== kernel: archive-22-build-adreno650
++ python3 /home/misaka/workspace/unixnu-elish-build/wifi-ajfix/wt/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree/scripts/build-adreno650.py
+== kernel: archive-23-build-elish-audio
++ python3 /home/misaka/workspace/unixnu-elish-build/wifi-ajfix/wt/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree/scripts/build-elish-audio.py
+== kernel: archive-24-build-elish-bluetooth
++ python3 /home/misaka/workspace/unixnu-elish-build/wifi-ajfix/wt/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree/scripts/build-elish-bluetooth.py
+== kernel: archive-25-build-elish-wifi-probe
++ python3 /home/misaka/workspace/unixnu-elish-build/wifi-ajfix/wt/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree/scripts/build-elish-wifi-probe.py
+== kernel: archive-26-build-t970-wifi
++ python3 /home/misaka/workspace/unixnu-elish-build/wifi-ajfix/wt/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree/scripts/build-t970-wifi.py
++ bash /home/misaka/workspace/unixnu-elish-build/wifi-ajfix/wt/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree/scripts/build-xnu-4k-baseline.sh
+== kernel: prelink
++ python3 /home/misaka/workspace/unixnu-elish-build/wifi-ajfix/wt/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree/kits/XnuPrelink/emit_prelink.py --kernel /home/misaka/workspace/unixnu-elish-build/wifi-ajfix/wt/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped.noctf --prelinked /home/misaka/workspace/unixnu-elish-build/UniXNU/out/ipsw/21H461/kernelcache.decompressed --slide=-0x1000000 --root com.apple.AppleFSCompression.AppleFSCompressionTypeZlib --root com.apple.driver.AppleARMPlatform --root com.apple.driver.AppleARMWatchdogTimer --root com.apple.driver.AppleAudioClockLibs --root com.apple.driver.AppleEffaceableStorage --root com.apple.driver.AppleIISController --root com.apple.driver.AppleM2ScalerCSCDriver --root com.apple.driver.AppleMobileFileIntegrity --root com.apple.driver.ApplePMGR --root com.apple.driver.IODARTFamily --root com.apple.filesystems.apfs --root com.apple.iokit.CoreAnalyticsFamily --root com.apple.iokit.IOAVFamily --root com.apple.iokit.IOAudio2Family --root com.apple.iokit.IOCECFamily --root com.apple.iokit.IOCryptoAcceleratorFamily --root com.apple.iokit.IOGPUFamily --root com.apple.iokit.IOHDCPFamily --root com.apple.iokit.IOMobileGraphicsFamily --root com.apple.iokit.IOReportFamily --root com.apple.iokit.IOSlowAdaptiveClockingFamily --root com.apple.iokit.IOStorageFamily --root com.apple.iokit.IOSurface --root com.apple.kec.Libm --root com.apple.kec.corecrypto --root com.apple.kext.AppleMatch --root com.apple.kext.CoreTrust --root com.apple.security.AppleImage4 --root com.apple.security.sandbox --root com.apple.iokit.IOHIDFamily --root com.apple.iokit.IOHIDEventDriver --early-security-init com.apple.driver.AppleMobileFileIntegrity=0xfffffff005ab4ae0 --output /home/misaka/workspace/unixnu-elish-build/wifi-ajfix/wt/build/elish-v2/ipados-17.7.11-21H461/elish-v2/kernel/.prelink-sao4wiy8/kernel.macho
+== kernel: /home/misaka/workspace/unixnu-elish-build/wifi-ajfix/wt/build/elish-v2/ipados-17.7.11-21H461/elish-v2/kernel/kernel.macho sha256 2d3f499371a9e3c635e75e5129cd88bfb0f913f79b8cc32373b536d7e3eb921d
+
+== kernel assertions
+  magic=cffaedfe sha256=2d3f499371a9e3c635e75e5129cd88bfb0f913f79b8cc32373b536d7e3eb921d bytes=127324160
+
+== pack the boot image
+
+== image assertions
+  sha256=60c9cdc88127099d40673174199512cf40c892558fd0f53826e74da1dd3bd077 bytes=324460544
+
+== manifest
+  wrote /home/misaka/workspace/unixnu-elish-build/out/unify-fence.manifest.json
+
+== done
+IMAGE /home/misaka/workspace/unixnu-elish-build/out/unify-fence-debug-hil.img
+SHA256 60c9cdc88127099d40673174199512cf40c892558fd0f53826e74da1dd3bd077
+MANIFEST /home/misaka/workspace/unixnu-elish-build/out/unify-fence.manifest.json
+LOG /home/misaka/workspace/unixnu-elish-build/out/unify-fence.build.log
