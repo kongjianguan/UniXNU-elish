@@ -24,6 +24,7 @@ JOBS=${2:-12}
 ROOT=${UNIXNU_BUILD_ROOT:-/home/misaka/workspace/unixnu-elish-build}
 DEV=${UNIXNU_DEVICE:-$ROOT/wifi-ajfix/wt}
 PATCH=${UNIXNU_FENCE_PATCH:-$ROOT/wsl-patches/wsl-patches/fence-tri-state.patch}
+EARLY_WDT_PATCH=${UNIXNU_EARLY_WATCHDOG_PATCH:-$ROOT/wsl-patches/wsl-patches/early-watchdog.patch}
 BASE=${UNIXNU_BASE_IMG:-$ROOT/wifi-ajfix/usb-edb25-188m-boot-watchdog-debug-hil.img}
 UNPACK=$ROOT/wifi-ajfix/unpack_bootimg.py
 PACKER=$ROOT/wifi-ajfix/mkbootimg.py
@@ -44,7 +45,7 @@ for path in "$DEV/build/uniXNU-core/unixnu" "$DEV/build/gop/b14/GopFramebuffer" 
             "$ROOT/wt-usb-install/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree/build/qcom-dwc3/libQcomDwc3.a" \
             "$ROOT/UniXNU/out/ipsw/21H461/kernelcache.decompressed" \
             "$DEV/package/data/skip-setup-21H461-85GiB.dbr" \
-            "$BASE" "$UNPACK" "$PACKER" "$PATCH"; do
+            "$BASE" "$UNPACK" "$PACKER" "$PATCH" "$EARLY_WDT_PATCH"; do
     [ -e "$path" ] || die "missing input: $path"
     printf '  ok %s\n' "${path#$ROOT/}"
 done
@@ -76,6 +77,20 @@ else
     patch -p1 --forward --batch < "$PATCH" || die "fence patch did not apply"
     grep -rqs publishFenceProgress drivers/Adreno650 || die "patch applied but the symbol is absent"
     printf '  applied\n'
+fi
+
+say "apply the early watchdog patch"
+XNU_WORK=$DEV/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree/.cache/xnu-work
+if [ -d "$XNU_WORK" ]; then
+    if grep -qs elish_arm_early_watchdog "$XNU_WORK/osfmk/arm64/machine_routines.c"; then
+        printf '  already applied (elish_arm_early_watchdog present)\n'
+    else
+        patch -d "$XNU_WORK" -p1 --forward --batch < "$EARLY_WDT_PATCH" || die "early watchdog patch did not apply"
+        grep -qs elish_arm_early_watchdog "$XNU_WORK/osfmk/arm64/machine_routines.c" || die "early watchdog patch applied but symbol is absent"
+        printf '  applied\n'
+    fi
+else
+    printf '  xnu-work absent (%s); skipping\n' "$XNU_WORK"
 fi
 
 say "source-tree bookkeeping"
@@ -148,6 +163,8 @@ magic=$(head -c 4 "$KERNEL" | od -An -tx1 | tr -d ' \n')
 [ "$magic" = "cffaedfe" ] || die "kernel.macho is not a little-endian 64-bit Mach-O (magic=$magic)"
 grep -aq '\[c3-fence\]' "$KERNEL" || die "kernel.macho has no [c3-fence] probe; the fence patch is not in the image"
 grep -aq 'publishFenceProgress' "$KERNEL" || die "kernel.macho has no publishFenceProgress body"
+grep -aq '\[elish-boot\] wdt early arm' "$KERNEL" || die "kernel.macho has no [elish-boot] wdt early arm probe"
+grep -aq 'elish-early-hang-test' "$KERNEL" || die "kernel.macho has no elish-early-hang-test probe"
 KERNEL_SHA=$(sha256sum <"$KERNEL" | awk '{print $1}')
 KERNEL_BYTES=$(stat -c %s "$KERNEL")
 printf '  magic=%s sha256=%s bytes=%s\n' "$magic" "$KERNEL_SHA" "$KERNEL_BYTES"
@@ -172,7 +189,8 @@ if [ -n "$EXTRA_ARGS" ]; then
     mcopy -i "$PAYLOAD" -o "$WORK/unixnu.toml" ::/EFI/UniXNU/unixnu.toml
 fi
 fsck.fat -n "$PAYLOAD" >/dev/null || die "payload FAT is not clean"
-PACK_ARGS=$(printf '%s' "$decode" | sed -e "s#--kernel [^ ]*#--kernel $KERNEL#" -e "s#--ramdisk [^ ]*#--ramdisk $PAYLOAD#")
+# Keep the baseline BootShim+UEFI image as --kernel; only swap the FAT32 ESP --ramdisk.
+PACK_ARGS=$(printf '%s' "$decode" | sed -e "s#--ramdisk [^ ]*#--ramdisk $PAYLOAD#")
 eval "python3 \"$PACKER\" $PACK_ARGS -o \"$IMG\""
 
 say "image assertions"
@@ -180,9 +198,14 @@ say "image assertions"
 case $IMG in *-debug-hil.img) ;; *) die "image name lost the -debug-hil suffix" ;; esac
 IMG_SHA=$(sha256sum <"$IMG" | awk '{print $1}')
 IMG_BYTES=$(stat -c %s "$IMG")
-INSIDE=$(python3 "$UNPACK" --boot_img "$IMG" --out "$WORK/check" --format=mkbootimg >/dev/null 2>&1 \
-    && sha256sum <"$WORK/check/kernel" | awk '{print $1}')
-[ "$INSIDE" = "$KERNEL_SHA" ] || die "packed kernel differs from the built kernel ($INSIDE != $KERNEL_SHA)"
+[ "$IMG_BYTES" -le 204472320 ] || die "image exceeds 195 MiB limit ($IMG_BYTES bytes)"
+BASE_SHIM_SHA=$(sha256sum <"$WORK/base/kernel" | awk '{print $1}')
+python3 "$UNPACK" --boot_img "$IMG" --out "$WORK/check" --format=mkbootimg >/dev/null 2>&1 \
+    || die "packed image failed unpack_bootimg"
+CHECK_SHIM_SHA=$(sha256sum <"$WORK/check/kernel" | awk '{print $1}')
+[ "$CHECK_SHIM_SHA" = "$BASE_SHIM_SHA" ] || die "packed BootShim+UEFI differs from baseline ($CHECK_SHIM_SHA != $BASE_SHIM_SHA)"
+INSIDE=$(mcopy -i "$WORK/check/ramdisk" ::/EFI/UniXNU/Payloads/kernel.macho - | sha256sum | awk '{print $1}')
+[ "$INSIDE" = "$KERNEL_SHA" ] || die "packed kernel.macho differs from the built kernel ($INSIDE != $KERNEL_SHA)"
 IMG_ARGS=$(mcopy -i "$WORK/check/ramdisk" ::/EFI/UniXNU/unixnu.toml - | sed -n 's/^args *= *"\(.*\)"$/\1/p')
 [ "$IMG_ARGS" = "$ARGS_NEW" ] || die "packed args line differs from the intended one"
 printf '  sha256=%s bytes=%s\n' "$IMG_SHA" "$IMG_BYTES"

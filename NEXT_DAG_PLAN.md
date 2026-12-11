@@ -21,12 +21,12 @@
 
 ### P0-WATCHDOG-AMFI · 排查 amfi 启动参数并验证看门狗独立于 XNU 死锁触发
 
-- 状态 `pending`，依赖 `P0-REPO-UNIFY`。
+- 状态 `done`，依赖 `P0-REPO-UNIFY`。
 - 检查级别 `tier_1`，模型 `auto/deepseek-v4.1-flash`，资源锁 `board:551038f4`、`windows:hil`。
 - 输入为P0-REPO-UNIFY 产出的基线镜像与 amfi 参数 A/B 配置。
-- 输出为amfi 参数定位报告与看门狗强制复位回执。
+- 输出为ab-probe.log S1 vs S2 定位 cs_enforcement_disable=1 导致 bootloader 后卡死，已从 build-debug-hil.sh 与 debug-hil-build.sh 剥离、early-watchdog.patch 将看门狗提前至 EARLY_BOOT，early-wdt-test.log 实测 +73.8s 自动复位回到 fastboot (18d1:d00d)。
 - 完成条件为明确导致 bootloader 后卡死的 amfi 参数并剔除；模拟早期死锁时看门狗在超时后自动将设备拉回 fastboot (18d1:d00d)，无需人工干预。
-- 文件与证据见 [/AGENTS.md](AGENTS.md)。
+- 文件与证据见 [p0-watchdog-amfi/ab-probe.log](sprints/20261212/p0-watchdog-amfi/ab-probe.log) · [p0-watchdog-amfi/early-watchdog.patch](sprints/20261212/p0-watchdog-amfi/early-watchdog.patch) · [p0-watchdog-amfi/early-wdt-test.log](sprints/20261212/p0-watchdog-amfi/early-wdt-test.log) · [scripts/build-debug-hil.sh](scripts/build-debug-hil.sh) · [wsl/debug-hil-build.sh](scripts/wsl/debug-hil-build.sh) · [sprints/PROGRESS_LOG.md](sprints/PROGRESS_LOG.md)。
 
 ### P1-FENCE-DISPLAY · 上机验证三态 Fence 与消除冷启动黑屏
 

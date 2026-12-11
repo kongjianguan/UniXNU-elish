@@ -59,13 +59,14 @@ grep -q 'rssi_bounds' "$REPO_ROOT/sprints/20261210/wifi-autojoin-rssi-bounds/wif
 stage=$(mktemp -d "$REPO_ROOT/.local/stage.XXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 cp "$REPO_ROOT/sprints/20261211/fence-tri-state/fence-tri-state.patch" "$stage/"
+cp "$REPO_ROOT/sprints/20261212/p0-watchdog-amfi/early-watchdog.patch" "$stage/"
 cp "$SCRIPT_DIR/wsl/debug-hil-build.sh" "$stage/"
-for file in fence-tri-state.patch debug-hil-build.sh; do
+for file in fence-tri-state.patch early-watchdog.patch debug-hil-build.sh; do
     "$SSH" wsl-push "$stage/$file" "$STAGE" | sed 's/^/  /'
 done
 
 say "3/5 build inside wsl (jobs=$JOBS, tag=$TAG)"
-"$SSH" wsl-run "UNIXNU_BASE_IMG='$BASE' bash '$STAGE/debug-hil-build.sh' '$TAG' '$JOBS' 2>&1"
+"$SSH" wsl-run "UNIXNU_BASE_IMG='$BASE' UNIXNU_EXTRA_ARGS='${UNIXNU_EXTRA_ARGS:-}' bash '$STAGE/debug-hil-build.sh' '$TAG' '$JOBS' 2>&1"
 
 say "4/5 pull artifacts"
 if [ "$PULL" -eq 1 ]; then

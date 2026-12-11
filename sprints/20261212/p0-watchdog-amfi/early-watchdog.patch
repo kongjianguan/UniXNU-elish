@@ -1,0 +1,80 @@
+--- a/osfmk/arm64/machine_routines.c
++++ b/osfmk/arm64/machine_routines.c
+@@ -2036,6 +2036,77 @@
+ 	    ml_outside_memory_pages, ml_outside_memory_refused);
+ 	elish_ramoops_log(line);
+ }
++
++#define ELISH_APSS_WDT_BASE    0x17c10000U
++#define ELISH_APSS_WDT_RESET   0x04U
++#define ELISH_APSS_WDT_ENABLE  0x08U
++#define ELISH_APSS_WDT_BARK    0x10U
++#define ELISH_APSS_WDT_BITE    0x14U
++#define ELISH_APSS_WDT_TICKS   (90U * 32765U)
++
++static inline void
++elish_wdt_write32(vm_offset_t base, unsigned int reg, uint32_t val)
++{
++	*(volatile uint32_t *)(base + reg) = val;
++	__asm__ volatile("dsb sy" ::: "memory");
++}
++
++static inline uint32_t
++elish_wdt_read32(vm_offset_t base, unsigned int reg)
++{
++	return *(volatile uint32_t *)(base + reg);
++}
++
++__startup_func
++static void
++elish_arm_early_watchdog(void)
++{
++	uint32_t probe_seconds = 1;
++	if (PE_parse_boot_argn("elish-gui-probe-seconds", &probe_seconds, sizeof(probe_seconds)) &&
++	    probe_seconds == 0) {
++		return;
++	}
++
++	const vm_offset_t wdt = ml_io_map(ELISH_APSS_WDT_BASE, 0x1000U);
++	if (wdt == 0) {
++		kprintf("[elish-boot] wdt early map failed\n");
++		return;
++	}
++
++	const uint32_t prev_en = elish_wdt_read32(wdt, ELISH_APSS_WDT_ENABLE);
++	const uint32_t prev_bark = elish_wdt_read32(wdt, ELISH_APSS_WDT_BARK);
++	const uint32_t prev_bite = elish_wdt_read32(wdt, ELISH_APSS_WDT_BITE);
++
++	elish_wdt_write32(wdt, ELISH_APSS_WDT_ENABLE, 0);
++	elish_wdt_write32(wdt, ELISH_APSS_WDT_RESET, 1);
++	elish_wdt_write32(wdt, ELISH_APSS_WDT_BARK, ELISH_APSS_WDT_TICKS);
++	elish_wdt_write32(wdt, ELISH_APSS_WDT_BITE, ELISH_APSS_WDT_TICKS);
++	elish_wdt_write32(wdt, ELISH_APSS_WDT_ENABLE, 1);
++	elish_wdt_write32(wdt, ELISH_APSS_WDT_RESET, 1);
++
++	const unsigned int armed =
++	    (elish_wdt_read32(wdt, ELISH_APSS_WDT_ENABLE) == 1 &&
++	     elish_wdt_read32(wdt, ELISH_APSS_WDT_BARK) == ELISH_APSS_WDT_TICKS &&
++	     elish_wdt_read32(wdt, ELISH_APSS_WDT_BITE) == ELISH_APSS_WDT_TICKS) ? 1U : 0U;
++
++	kprintf("[elish-boot] wdt early arm prev_en=%#x prev_bark=%#x prev_bite=%#x armed=%u\n",
++	    prev_en, prev_bark, prev_bite, armed);
++}
++STARTUP(EARLY_BOOT, STARTUP_RANK_FIRST, elish_arm_early_watchdog);
++
++__startup_func
++static void
++elish_early_hang_test(void)
++{
++	unsigned int hang = 0;
++	if (PE_parse_boot_argn("elish-early-hang-test", &hang, sizeof(hang)) && hang != 0) {
++		kprintf("[elish-boot] elish-early-hang-test=1: entering WFE hang loop\n");
++		for (;;) {
++			__asm__ volatile("wfe");
++		}
++	}
++}
++STARTUP(EARLY_BOOT, STARTUP_RANK_MIDDLE, elish_early_hang_test);
+ 
+ /*
+  *	Routine:        ml_static_mfree

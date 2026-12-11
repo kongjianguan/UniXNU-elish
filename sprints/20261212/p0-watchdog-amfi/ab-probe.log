@@ -1,0 +1,16 @@
+[2026-12-12T03:26:16+0800] === START S1: .local/dag-bangdream/turnip-build/release/edb25-amfi-debug-hil.img (exists=True, size=199307264) ===
+[2026-12-12T03:26:21+0800] [S1] fastboot boot rc=0 stdout='' stderr="Sending 'boot.img' (194636 KB)                     OKAY [  4.482s]\nBooting                                            OKAY [  0.122s]\nFinished. Total time: 4.678s"
+[2026-12-12T03:26:21+0800] [S1] +   4.7s 18d1:d00d (FASTBOOT) APPEAR
+[2026-12-12T03:26:21+0800] [S1] CONFIRMED back in fastboot devices at +4.7s
+[2026-12-12T03:26:21+0800] === END S1: cdc_appeared=False (t=None), fb_returned=True (t=4.700058709) ===
+[2026-12-12T03:26:50+0800] [S1-cont] resuming 1Hz IOUSB poll (~15s after fastboot boot)
+[2026-12-12T03:26:50+0800] [S1-cont] ~+ 15.0s 1209:0001 (CDC) APPEAR
+[2026-12-12T03:26:55+0800] [S1-cont] EDB2 ping buf_len=19519 rsp=
+
+[2026-12-12T03:27:06+0800] [S1-cont] CDC stable >=15s, sending EDB2 reboot
+[2026-12-12T03:27:43+0800] === END S1-cont: cdc_seen=True fb_seen=False ===
+[2026-12-12T03:28:28+0800] === START S2: .local/dag-bangdream/turnip-build/release/edb25-hot-args-debug-hil.img (exists=True, size=199307264) ===
+[2026-12-12T03:28:33+0800] [S2] fastboot boot rc=0 stdout='' stderr="Sending 'boot.img' (194636 KB)                     OKAY [  4.474s]\nBooting                                            OKAY [  0.121s]\nFinished. Total time: 4.639s"
+[2026-12-12T03:28:43+0800] [S2] +  15.1s 18d1:d00d (FASTBOOT) GONE
+[2026-12-12T03:30:59+0800] [S2] TIMEOUT at 150.7s (cdc_appeared=False, fb_returned=False)
+[2026-12-12T03:30:59+0800] === END S2: cdc_appeared=False (t=None), fb_returned=False (t=None) ===

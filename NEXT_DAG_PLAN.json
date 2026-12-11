@@ -39,7 +39,7 @@
     {
       "id": "P0-WATCHDOG-AMFI",
       "title": "排查 amfi 启动参数并验证看门狗独立于 XNU 死锁触发",
-      "status": "pending",
+      "status": "done",
       "deps": [
         "P0-REPO-UNIFY"
       ],
@@ -53,11 +53,17 @@
         "P0-REPO-UNIFY 产出的基线镜像与 amfi 参数 A/B 配置"
       ],
       "outputs": [
-        "amfi 参数定位报告与看门狗强制复位回执"
+        "ab-probe.log S1 vs S2 定位 cs_enforcement_disable=1 导致 bootloader 后卡死，已从 build-debug-hil.sh 与 debug-hil-build.sh 剥离",
+        "early-watchdog.patch 将看门狗提前至 EARLY_BOOT，early-wdt-test.log 实测 +73.8s 自动复位回到 fastboot (18d1:d00d)"
       ],
       "done_means": "明确导致 bootloader 后卡死的 amfi 参数并剔除；模拟早期死锁时看门狗在超时后自动将设备拉回 fastboot (18d1:d00d)，无需人工干预",
       "evidence": [
-        "AGENTS.md"
+        "sprints/20261212/p0-watchdog-amfi/ab-probe.log",
+        "sprints/20261212/p0-watchdog-amfi/early-watchdog.patch",
+        "sprints/20261212/p0-watchdog-amfi/early-wdt-test.log",
+        "scripts/build-debug-hil.sh",
+        "scripts/wsl/debug-hil-build.sh",
+        "sprints/PROGRESS_LOG.md"
       ]
     },
     {
