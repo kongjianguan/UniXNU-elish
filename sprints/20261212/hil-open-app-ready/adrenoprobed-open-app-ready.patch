@@ -1,0 +1,69 @@
+--- a/NativeElishDebug.mm
++++ b/NativeElishDebug.mm
+@@ -1386,6 +1386,29 @@
+     return {ok ? 0 : EIO, detail};
+ }
+ 
++pid_t springBoardPid()
++{
++    std::vector<pid_t> pids(4096);
++    const int bytes = proc_listpids(kAllPids, 0, pids.data(), static_cast<int>(pids.size() * sizeof(pid_t)));
++    if (bytes <= 0) return 0;
++    pids.resize(static_cast<size_t>(bytes) / sizeof(pid_t));
++    for (const auto pid : pids) {
++        if (pid <= 0) continue;
++        const std::string path = processPath(pid);
++        if (path.empty()) continue;
++        const std::string_view name = std::string_view(path).substr(path.find_last_of('/') + 1);
++        if (name == "SpringBoard") return pid;
++    }
++    return 0;
++}
++
++Result springBoardReady()
++{
++    const pid_t pid = springBoardPid();
++    if (!pid) return {EAGAIN, "springboard-not-running"};
++    return {0, "springboard-ready pid=" + std::to_string(pid)};
++}
++
+ Result openApp(NSString *bundleId)
+ {
+     void *fbs = dlopen("/System/Library/PrivateFrameworks/FrontBoardServices.framework/FrontBoardServices", RTLD_LAZY);
+@@ -1409,10 +1432,15 @@
+                 dispatch_semaphore_signal(sem);
+             };
+             message<void>(svc, "openApplication:options:withResult:", bundleId, opts, cb);
+-            if (dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 15LL * NSEC_PER_SEC)) == 0 && fbsErr == 0) {
++            const long fbsWait = dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 15LL * NSEC_PER_SEC));
++            if (fbsWait == 0 && fbsErr == 0) {
+                 return {0, "opened via FBSSystemService(unlock): " + utf8(bundleId)};
+             }
+             if (fbsErr != 0) return {fbsErr, fbsRes};
++            // No callback within 15 s: FrontBoard/SpringBoard is not accepting a
++            // launch yet (boot race). Transient — do NOT cascade into the
++            // SpringBoardServices fallback that only yields an opaque rc=11.
++            return {EAGAIN, "frontboard-timeout (springboard-not-ready)"};
+         }
+     }
+     id ws = getLSWorkspace();
+@@ -1426,7 +1454,10 @@
+         auto fn = reinterpret_cast<LaunchFn>(dlsym(sbs, "SBSLaunchApplicationWithIdentifier"));
+         if (fn) {
+             const int rc = fn((__bridge CFStringRef)bundleId, FALSE);
+-            return {rc == 0 ? 0 : EIO, "SBSLaunchApplicationWithIdentifier rc=" + std::to_string(rc)};
++            if (rc == 0) return {0, "opened via SBSLaunchApplicationWithIdentifier: " + utf8(bundleId)};
++            // Non-zero from SpringBoardServices = not-ready / launch denied.
++            // Keep the raw code for diagnostics but tag it transient.
++            return {EAGAIN, "sbs_rc=" + std::to_string(rc) + " (springboard-not-ready)"};
+         }
+     }
+     return failure(EIO, "open-app failed");
+@@ -1623,6 +1654,7 @@
+         return lsInstall(args[1], count == 3 ? args[2] : @"Developer");
+     }
+     if (command == "open-app" && count == 2) return openApp(args[1]);
++    if (command == "springboard-ready" && count == 1) return springBoardReady();
+     if (command == "display-info" && count == 1) return displayInfo();
+     return failure(EINVAL, "command or arguments");
+ }
