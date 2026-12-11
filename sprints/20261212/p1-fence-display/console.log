@@ -1,0 +1,761 @@
+0/0(0,0,0) fw=0/0/0/0 dir=0/0/0/0/0/0 gop=0/0/0/0 tsw=0/0/0
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-gpu] t=0 iogpu=-1 IOAcceleratorES=0
+[c3-i2c] SE0 base=0x980000 gpio=28/29 firmware=0x303 fifo-disable=0x0 status=0x0
+[c3-i2c] SE11 base=0xa8c000 gpio=60/61 firmware=0x303 fifo-disable=0x0 status=0x0
+[c3-i2c] SE13 base=0xa94000 gpio=36/37 firmware=0x303 fifo-disable=0x0 status=0x0
+[c3-buttons] spmi-v=0x50010000 apids=512 pon-ppid=0x008 pon-apid=13 gpio-ppid=0x0c5 gpio-apid=25 spi=481
+[c3-buttons] pon=0x04 rc=0 gpio=0x01 rc=0 mode=2
+[c3-hall] GPIO 110 cfg=0x1 GPIO 121 cfg=0x1 lid=1 tablet=0 initial
+[c2] elish_touch_start_thread spawned
+[c2] elishTouchWorker enter
+[touch-clk] timer cntfrq=19200000
+[touch-clk] before gpll=(0x0,0xd810003d) vote=0xe3c07c0 m=0x0 s=0x80000002 core=0x4220 core2x=0x4220 s4=0x80004220
+[c3-buttons] SPI 481 attach stage=3 rc=0
+[touch-clk] after  gpll=(0x1,0xd810003d) vote=0xe3c47c0 m=0x0 s=0x80000002 core=0x4220 core2x=0x4220 s4=0x4220
+[touch-pin] before g8..11=(0x1,0x1,0x1,0x1) g33=(0x1,0x0) g69=(0x1,0x0) g39=(0x1,0x0,0xe2,0x0)
+[touch-pin] after  g8..11=(0x84,0x84,0x84,0x84) g33=(0x1,0x0) g69=(0x1,0x0) g39=(0x0,0x0,0x16,0x0)
+[touch-dbg] geni_info rc=0 proto=1 status=0x0 ver=0x20050000 fdis=0 tx=16 w=32
+[touch-dbg] init rc=0
+[touch-dbg] clk rc=0
+[touch-dbg] setup rc=0
+[c3-backlight] KTZ8866 id=0x21 cfg1=0x33 lsb=0x01 msb=0x7e en=0x5f boot=1009
+[c3-backlight] AppleARMBacklight published bus=SE11 addr=0x11 level=1009 en=0x5f
+[c3-battery] master SE13 GPIO 36/37 addr=0x55 4393 mV 0 mA SoC=99% RemCap=3379 FullCap=3414 DesignCap=4300 mAh temp=29.5 C cycles=921
+[c3-battery] slave SE0 GPIO 28/29 addr=0x55 4394 mV 0 mA SoC=98% RemCap=3448 FullCap=3519 DesignCap=4300 mAh temp=28.4 C cycles=962
+[c3-battery] SMB5 SID 2 USBIN=0x10 path=0x95 state=0x45 enabled=0x98 external=1 online=1 charging=0
+[c3-battery] IOPMPowerSource published
+[touch-id] w5a=0 w69=0 waa=0 0x3f004 rc=0 bytes=20 00 01 23 65 03
+[touch-fw] reset_state=0xb3 source=existing
+[touch-fw] start size=196608 parts=16 ilm=0x1a827/0xc0f3ab59 dlm=0xc197/0xbbd496ce
+[touch-fw] part[0] ILM bin=0x200 sram=0x0 size=0x1a827 crc=0xc0f3ab59
+[touch-fw] part[1] DLM bin=0x22000 sram=0x20000 size=0xc197 crc=0xbbd496ce
+[touch-fw] part[14] Header bin=0x0 sram=0x2c198 size=0xff crc=0x9961650b
+[touch-fw] part[15] Header bin=0x100 sram=0x2c298 size=0xff crc=0xbb1712bb
+[usb-dbg] post-reset dsts=0xd20001 dctl=0x0 gctl=0x102001
+[usb-dbg] running dsts=0x920001 dctl=0x80000000 qhs=0x10100000 qgen=0xd evcnt=0x0
+[c3-usb] start_rc=0
+[direct] DpuWindow sid=0x820/0x821 smr=84020820/00000000 s2cr=00000004/00000000 state=80000004 fsr=00000400 boot=0x9c000000 stride=6400
+[usb-ev] #1 ev=0x101 dsts=0xe0001
+[touch-fw] sram ILM first16 offset=0x0 rc=0 match=1 expected=480001a2eabe0000eabe0000eabe0000 actual=480001a2eabe0000eabe0000eabe0000
+[touch-fw] sram ILM spot16 offset=0x100 rc=0 match=1 expected=48000000480000004800000048000000 actual=48000000480000004800000048000000
+[touch-fw] sram ILM last16 offset=0x1a818 rc=0 match=1 expected=897ab8e7ffeff53f0469ed80b77e94bc actual=897ab8e7ffeff53f0469ed80b77e94bc
+[touch-fw] sram DLM first16 offset=0x0 rc=0 match=1 expected=1ae520324006000a0e0a000103010810 actual=1ae520324006000a0e0a000103010810
+[touch-fw] sram DLM last16 offset=0xc188 rc=0 match=1 expected=ffffffff01000000ff00000000000000 actual=ffffffff01000000ff00000000000000
+[touch-fw] xfer rc=0
+[touch-fw] reset_state request=0x00 t=0ms
+[touch-fw] crc/boot rc=0
+[touch-fw] reset_state=0x00 tries=1 t=5ms
+[touch-fw] reset_state=0xa0 tries=2 t=15ms
+[touch-fw] reset_state=0xa1 tries=5 t=45ms
+[usb-ev] #2 ev=0x201 dsts=0x24640
+[usb-ev] #3 ev=0xc040 dsts=0x24908
+[usb-ev] #4 ev=0x20c2 dsts=0x24908
+[usb-ev] #5 ev=0xc042 dsts=0x24998
+[usb-ev] #6 ev=0xc040 dsts=0x24a28
+[usb-ev] #7 ev=0x10c2 dsts=0x24a30
+[usb-ev] #8 ev=0xc042 dsts=0x24a30
+[usb-ev] #9 ev=0x20c0 dsts=0x24a30
+[usb-ev] #10 ev=0xc040 dsts=0x4ac0
+[usb-ev] #11 ev=0xc040 dsts=0x24ac0
+[usb-ev] #12 ev=0x10c2 dsts=0x24ac0
+[usb-ev] #13 ev=0x90c2 dsts=0x24b48
+[usb-ev] #14 ev=0xc042 dsts=0x24b48
+[usb-ev] #15 ev=0x20c0 dsts=0x24b48
+[usb-ev] #16 ev=0xc040 dsts=0x4bd8
+[c3-ufs-persist] boot-gpt writes=0 flushes=0 gpt=0
+[c3-ufs-persist] gpt-snapshot primary=2cccf200 array=3f34116b backup=2f1d9e00 userdata-end=0x1d387fa last-usable=0x1d387fa
+[touch-fw] reset_state=0xa3 tries=21 t=205ms
+[touch-crc] rc=(0,0,0,0,0) bld=0x04 r_ilm=0xc0f3ab59 (exp=0xc0f3ab59) r_dlm=0xbb1712bb (exp=0xbbd496ce) r34=0x06 r36=0x00
+[touch-reg] rc=(0,0,0,0,0,0,0,0,0,0,0,0) bld_crc=0x04 g_ilm=0xc0f3ab59 r_ilm=0xc0f3ab59 g_dlm=0xbb1712bb r_dlm=0xbb1712bb ilm_des_3f114=0x02c298 ilm_des_3f128=0x000000 ilm_len=0x01a827 dlm_des=0x020000 dlm_len=0x00c197 r34=0x06 r36=0x00
+[touch-fw] fw_info=1a e5 20 32 06 40 0a 00 w=1600 h=2560
+[touch-bridge] mapped (0,0)->(0,0) (1599,2559)->(30460,20312)
+[c2] elishTouchStart rc=0
+[c2] elishTouchWorker started
+[c2] g39 armed cfg=0x16 g39s=0x0 in=0
+[touch-rx] rd=1 t=50ms rc=-74 n=0 b0..5=ff121bfb6d64 b64=0c rst=(0,0xa3) seq=0
+[c2] touch refresh rc=-74 seq=0 cnt=0 hid_rep=0 pt0=(id=-1,hx=-1,hy=-1) st=(0x0->0x0) in=0
+[c3] ElishUfs SystemOS APFS volume 8846FE78-2910-4297-AF97-D59BB6F8FC16 published readonly=1 policy=verified
+[c3] ElishUfs OS APFS volume 04769D26-2CA0-4825-B443-E2E5F88300F2 published readonly=1 policy=verified
+[gpu] probe worker queued
+[c3-ufs-persist] gpt-check writes=0 flushes=0 gpt=0
+[c3-ufs-persist] gpt-check writes=0 flushes=0 gpt=0
+[c3-ufs-persist] window=[0x4c3de6,0x1d383fa] total=97.81GiB required=22282921 seed=match header=reuse-existing-store generation=1
+[c3-ufs-persist] gpt-check writes=0 flushes=0 gpt=0
+[touch-rx] rd=2 t=601ms rc=-74 n=0 b0..5=ff121bfb6d64 b64=0c rst=(0,0xa3) seq=0
+[touch-rx] rd=3 t=1147ms rc=-74 n=0 b0..5=ff121bfb6d64 b64=0c rst=(0,0xa3) seq=0
+[c3-audio] HAL union mount stage=5 status=0
+[c3-adsp] PAS 1 authenticated and reset ADSP at 0x8bb00000
+[c3-adsp] SMP2P ready slave=0x6 boot_ms=121
+[touch-rx] rd=4 t=1721ms rc=-74 n=0 b0..5=ff121bfb6d64 b64=0c rst=(0,0xa3) seq=0
+[c3-adsp] glink channel=apr_audio_svc up=1
+[elish-cpufreq] tsens_deci_c=475,368 thermal_valid=1 throttle=0 edge=1 d0=300/288MHz,l0,q0,n3 d1=2419/2419MHz,l85,q100,n2 d2=3187/2841MHz,l0,q0,n4
+[c3-audio] APR ready=1 framework=0x20009 services=0x8
+[c3-audio] DMA pa=0x87300000 size=0x80000 sid=0x1801 smr=0x80001801 s2cr=0x6
+[touch-rx] rd=5 t=2251ms rc=-74 n=0 b0..5=ff121bfb6d64 b64=0c rst=(0,0xa3) seq=0
+[c3-audio] CS35L41 BRH bus=1 addr=0x40 reset_gpio=6 reset=1 DEVID=0x35a40 configured=1 stage=0x808b2
+[c3-gui] t=3 clients=0 client_status=0xffffffff client_pid=0 client_type=0 scale=2 validation=0 accepted=0 rejected=0 reason=0 transfer=0 copied=0 retired=0
+[c3-display] prepare calls=0 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 0/0/0 no 0:00000000 direct 0 gpu 0/0 cpu 0/0
+[c3-gpu-addon] files=81 wr=4 same=77 fail=0 err=0 s1=5/0 s2=5/0 s3=1/2
+[c3-gpu-diag] pub=0/0 imp=0/0 f=0:0/0(0,0,0) fw=0/0/0/0 dir=0/0/0/0/0/0 gop=0/0/0/0 tsw=0/0/0
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-audio] CS35L41 BLH bus=1 addr=0x41 reset_gpio=62 reset=1 DEVID=0x35a40 configured=1 stage=0x808b2
+[elish-cpufreq] tsens_deci_c=522,395 thermal_valid=1 throttle=0 edge=1 d0=300/288MHz,l0,q0,n3 d1=2419/2419MHz,l52,q100,n2 d2=3187/2841MHz,l0,q0,n4
+[c3-audio] CS35L41 BRL bus=1 addr=0x42 reset_gpio=69 reset=1 DEVID=0x35a40 configured=1 stage=0x808b2
+[c3-audio] CS35L41 BLL bus=1 addr=0x43 reset_gpio=49 reset=1 DEVID=0x35a40 configured=1 stage=0x808b2
+[gpu] BEGIN mode=12 run=
+[gpu] MAP have=7f want=7f
+[gpu] GPU m12 gcc=ok cc=ok smmu=ok gpu=skip io=0 cx1 clocks1 ahb0
+[gpu] GCC cfg_ahb 00000001>00000001 memnoc 80004221 dvm 80000001 misc 00000000 gpll0 votes 01206d7f
+[gpu] GPUCC cx 00222001>f8222000 hw 80001fe0 gx 00222001 ahb 00000001 smmu 80000000>00000001 gmu 80004220
+[gpu] SMMU cr0 002a0406 id 4c017e06 20000005 00005511 gfsr 00000000 smr 0 first -1 00000000 s2cr 00000000 rbbm 00000000
+[gpu] CMDDB reading 0x80860000
+[gpu] CMDDB v00000001 magic 0c0330db gfx.lvl:30050/32 mx.lvl:30010/32 cx.lvl:30000/32 gmxc.lvl:1
+[gpu] CMDDB bcm SH0:50004/8 MC0:50000/8 ACV:5007c/8 CN0:50074/8
+[gpu] LVL gfx.lvl 0 48 64 128 144 192 224 256 320 384 416 0 0 0 0 0
+[gpu] LVL mx.lvl 0 16 128 192 224 256 320 384 416 0 0 0 0 0 0 0
+[gpu] LVL cx.lvl 0 16 64 128 192 256 320 384 416 0 0 0 0 0 0 0
+[gpu] CLK step 5 failed 0 polls 1/2 gpll0 0121ed7f rcg 00000000 cfg 00000602 cx_gmu 00004ff1
+[gpu] CLK ahb 00000001 cxo 00000001 axi 00100001 memnoc 00004221 pll1 00000000
+[gpu] GMU sysreset 00000001 fw 00000000 gx 000000c0 hfi 00000000 gen7 00000000
+[gpu] GMU ao_irq 00000000 fence 00000000 rscc busy 00000000 status 00000000
+[gpu] REGIONS status 0 count 8 plan 0 blocks 16
+[gpu] GMUCTX bank 1 streams 0x005 0x405
+[gpu] GMUCTX step 7 status 0 kit 0/0 routes 2 id2 5511 phase 5 wr 13 rb 1 en 1
+[gpu] PRE acr 0000001c smr5 8000007f->00000000 ml 8000007f->00000000 apps5 80000000
+[gpu] LOAD running, gpu votes 00400202..01400608 gmu 00400202
+[gpu] LOAD status 0 phase 8 blocks 16 version 20010008 init 00000100 hfi 00000001 ready 11 ao 00000000 cm3 00000001 reset 0 rsc 0
+[gpu] HFI status 0 stage 8 acked c6 error 0 transport 0 sent 4 0 ms skipped 0/0/0 health 0
+[gpu] AFTER sysreset 00000000 init 00000100 hfi 00000001 gx 000000c0 ao 00000000
+[gpu] GX on perf 7 freq 670000000 Hz vote 0 oob 2 info 80000001 gx 000000c0>00000000 gdscr f8222800 rbbm 00000001 gbif halt 0/3 rbbm halt 0/0
+[gpu] DDRV tcs 0 of 8 (16 cmds) polls 39 cmd status 10101 10101 10101 mm0 5009c:10101 sn0 50028:10101 | aux mc0 002932e0 w16
+[gpu] GPUCTX bank 0 streams 0x000 0x001 0x400 0x401
+[gpu] GPUCTX step 7 status 0 kit 0/0 routes 4 program 5/1/1 ttbr0 0 smr 00000000 s2cr 00000000 actlr 3
+[gpu] SQE version 0x112 readback 31960 bytes CP_APRIV_CNTL 0000006e
+[gpu] UCHE m600000 w1ffffffffffc0 t1fffffffff000/1fffffffff000 g0-0 0e12 0 pf 1 | nc 816 6 26 1
+[gpu] CP ok step 7 sqe 31960/0 ring 0 init 0 fence 0/1 write 0 marker a6500c0d | hwcg 0>8aa8aa82 sptp 0>0
+[gpu] CPSTATE rbbm 00000001 rptr 1b wptr 1b hwfault 0 cpint 0 int0 00100000 cb0 fsr 00000400 far 0000b71f59307e17
+[gpu] ZAP authenticated; submitting CP_SET_SECURE_MODE(0)
+[gpu] ZAP ok PAS 13 @8681a000 step 7 init 0/0 mem 0/0 auth 0/0 resumes 0 ms 14/0/1 phdrs 3 reloc 1 span 1000 secure 0 meta 117e28000
+[gpu] IRQ SPI 300 attach 0 readback a002 router 0 count 1>2 nop fence 1 seen 00100000 status now 00000000 masked 0
+[gpu] REG init 0e00: 00000001 00600000 00000000 00000000 00000000 ffffffc0 0001ffff fffff000
+[gpu] REG init 0e08: 0001ffff fffff000 0001ffff 00000000 00000000 00000000 00000000 00000000
+[gpu] REG init 0e10: 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000004
+[gpu] REG init 0e18: 00000804 00000001 00000000 00000000 00000000 00000000 00000000 00000000
+[gpu] REG init 0e20: 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+[gpu] REG init 0e28: 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+[gpu] REG init 0e30: 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+[gpu] REG init 0e38: 00000000 00000000 010200e1 00000020 00000000 00000000 00000000 00000000
+[gpu] REG init 0200: 00000001 00000000 00000000 00000000 00000000 00000000 ff370015 00000082
+[gpu] REG init 0208: 00000082 00000082 00000082 00000000 80000000 00000000 deafbead deafbead
+[gpu] REG init 0210: 00000001 00000000 00000000 00000000 deafbead 00000000 deafbead deafbead
+[gpu] REG init 0840: 00000000 00000000 00000001 00000000 0000006e 00000000 deafbead deafbead
+[gpu] REG init 3c00: 00020001 00000000 00000000 00071620 00071620 00071620 00071620 00000000
+[gpu] REG init 3c40: 00000000 81804014 00600506 00000000 00000000 00000000 00000003 00000000
+[gpu] REG init ae00: 00000000 00000001 00000026 00000000 00000000 deadbeef deadbeef deadbeef
+[gpu] REG init ae08: deadbeef deadbeef deadbeef deadbeef 00000000 deadbeef deadbeef 00000000
+[gpu] REG init b600: 00000000 00000001 00000000 deadbeef 00000006 00000000 deadbeef deadbeef
+[gpu] REG init b608: 00000000 3fe05ff4 3fa0ebee 3f5193ed 3f0243f0 deadbeef deadbeef deadbeef
+[gpu] REG init be00: 00000000 00000000 00000000 deadbeef 00000000 00000001 deadbeef deadbeef
+[gpu] REG init be08: 0000ff00 00000020 deadbeef deadbeef deadbeef deadbeef deadbeef deadbeef
+[gpu] REG init f800: 00000000 00000000 00000000 00000000 deafbead deafbead deafbead deafbead
+[gpu] REG init f808: deafbead deafbead deafbead deafbead deafbead deafbead deafbead deafbead
+[gpu] REG init f810: 00000001 deafbead deafbead deafbead deafbead deafbead deafbead deafbead
+[gpu] REG init f400: 00000000 deafbead deafbead deafbead deafbead deafbead deafbead deafbead
+[gpu] PUBLISH ok submit 0 timer 0 publish 0 | uc 0/0 first 0 at 0 cpumap 0 | rounds 0 0 | va 32/48
+[c3-audio] CS35L41 TRH bus=2 addr=0x40 reset_gpio=50 reset=1 DEVID=0x35a40 configured=1 stage=0x808b2
+[c3-gui] t=6 clients=0 client_status=0xffffffff client_pid=0 client_type=0 scale=2 validation=0 accepted=0 rejected=0 reason=0 transfer=0 copied=0 retired=0
+[c3-display] prepare calls=0 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 0/0/0 no 0:00000000 direct 0 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=2/1 imp=0/0 f=1:7/6(2,0,2) fw=2/0/0/0 dir=0/0/0/0/0/0 gop=0/0/0/0 tsw=0/2/0
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-gpu-metal] op=2/1 bad=0 gr=0 cal=20 sel=5/0 ext=6/0/0 inf=7 r1= r2=
+[c3-gpu-fault] t=6 f=0 st=0 rbbm=0/0 int=0 cp=0/0 rp=0 wp=0 fsr=0 far=0 fsyn=0
+[c3-gpu-fault2] vm=0(0,0,0) boref=0/0 imp=0/0/0 ust=0/0/0/0/0 fw=0/0/0 rs=0/0 flt=0
+[gpu] PUBLISH ok submit 0 timer 0 publish 0 | uc 36/36 first 0 at 0 cpumap 0 | rounds 4 4 | va 32/48
+[gpu] METAL ok: accelerator registered (IOGPUFamily loaded, class size 136), Turnip options nocb
+[gpu] NativeMetalWithhold=apple-families NativeSandboxGrantEntitlement=com.apple.security.ts.opengl-or-metal,com.apple.posterkit.provider
+[c3-ufs-persist] sync-ok writes=330 flushes=4
+[elish-cpufreq] tsens_deci_c=541,415 thermal_valid=1 throttle=0 edge=1 d0=300/288MHz,l0,q0,n3 d1=2419/2419MHz,l55,q100,n2 d2=3187/2841MHz,l0,q0,n8
+[c3-audio] CS35L41 TLH bus=2 addr=0x41 reset_gpio=78 reset=1 DEVID=0x35a40 configured=1 stage=0x808b2
+[c3-audio] CS35L41 TLL bus=2 addr=0x42 reset_gpio=30 reset=1 DEVID=0x35a40 configured=1 stage=0x808b2
+[c3-audio] CS35L41 TRL bus=2 addr=0x43 reset_gpio=144 reset=1 DEVID=0x35a40 configured=1 stage=0x808b2
+[c3-audio] T970Audio IOService published
+[elish-cpufreq] tsens_deci_c=553,434 thermal_valid=1 throttle=0 edge=1 d0=300/288MHz,l0,q0,n3 d1=2419/2419MHz,l33,q100,n2 d2=3187/2841MHz,l0,q0,n8
+[c3-gui] t=9 clients=0 client_status=0xffffffff client_pid=0 client_type=0 scale=2 validation=0 accepted=0 rejected=0 reason=0 transfer=0 copied=0 retired=0
+[c3-display] prepare calls=0 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 0/0/0 no 0:00000000 direct 0 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=2/2 imp=0/0 f=1:7/7(2,0,2) fw=3/0/0/0 dir=0/0/0/0/0/0 gop=0/0/0/0 tsw=0/2/0
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-gpu-metal] op=2/2 bad=0 gr=0 cal=22 sel=7/0 ext=7/0/0 inf=0 r1= r2=
+[c3-fence] t=4s reads/s=0 s0=2 s1=0 bad=0 sub=7/7 pub=6 refused=0
+[c3-battery] master SE13 GPIO 36/37 addr=0x55 4391 mV -7 mA SoC=99% RemCap=3379 FullCap=3414 DesignCap=4300 mAh temp=29.5 C cycles=921
+[c3-battery] slave SE0 GPIO 28/29 addr=0x55 4390 mV -9 mA SoC=98% RemCap=3448 FullCap=3519 DesignCap=4300 mAh temp=28.4 C cycles=962
+[c3-battery] SMB5 SID 2 USBIN=0x10 path=0x95 state=0x45 enabled=0x98 external=1 online=1 charging=0
+[elish-cpufreq] tsens_deci_c=553,430 thermal_valid=1 throttle=0 edge=1 d0=300/288MHz,l0,q0,n3 d1=2419/2419MHz,l35,q100,n2 d2=3187/2841MHz,l0,q0,n12
+[c3-bt] start delay over (12 s)
+[c3-bt] SE6 UART base=998000 sid=5a3 pins=5 bt-en=21
+[c3-bt] rails 1f rc 0
+[c3-bt] address ba:b9:73:87:66:00
+[c3-bt] dma pa 117e2a000 117e2b000 117e2c000
+[c3-bt] smmu route 70803 (3 new bank; slot<<8 bank<<16)
+[c3-gui] t=12 clients=0 client_status=0xffffffff client_pid=0 client_type=0 scale=2 validation=0 accepted=0 rejected=0 reason=0 transfer=0 copied=0 retired=0
+[c3-display] prepare calls=0 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 0/0/0 no 0:00000000 direct 0 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=2/2 imp=0/0 f=1:7/7(2,0,2) fw=3/0/0/0 dir=0/0/0/0/0/0 gop=0/0/0/0 tsw=0/2/0
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-bt] branches on: se6 4220 m_ahb 0 s_ahb 80000002 core 4220 core_2x 4220
+[c3-bt] rcg cfg 102601, se6 cbcr 4220, FW_REV 203 (proto 2), QUP 20050000
+[c3-bt] uart oversampling 16 (QUP 20050000)
+[c3-bt] BT_EN high; pins 3c, rx bytes before the first command 0
+[c3-bt] rom HCI_Reset: 0 len 1 [00 ]
+[c3-bt] rom Read_Local_Version: 0 len 9 [00 09 00 00 09 1d 00 2b 0d ]
+[c3-bt] rom: HCI 9 rev 0000 LMP 9 sub 0d2b manufacturer 001d
+[c3-bt] btqca start-up (QCA6390, 3000000 baud)
+[c3-bt] QCA Product ID   :0x00000010
+[c3-bt] QCA SOC Version  :0x400a0200
+[c3-bt] QCA ROM Version  :0x00000200
+[c3-bt] QCA Patch Version:0x00000d2b
+[c3-bt] rate 3000000 -> 0
+[c3-bt] QCA controller version 0x02000200
+[c3-bt] QCA Downloading qca/htbtfw20.tlv
+[c3-bt] fw qca/htbtfw20.tlv: 188564 bytes
+[elish-cpufreq] tsens_deci_c=553,434 thermal_valid=1 throttle=0 edge=1 d0=300/288MHz,l0,q0,n3 d1=2419/2419MHz,l40,q100,n2 d2=3187/2841MHz,l0,q0,n16
+[c3-bt] QCA Downloading qca/htnv20.bin
+[c3-bt] fw qca/htnv20.bin: 5733 bytes
+[c3-bt] QCA setup on UART is completed
+[c3-bt] qbt_boot 0: state 2 product 10 soc 400a0200 rom 200 patch d2b fw '' baud 3000000
+[c3-bt] firmware download rc=0 tlv_sent=800 tlv_acks=25 tlv_final_status=0
+[c3-bt] patched HCI_Reset: 0 len 1 [00 ]
+[c3-bt] patched Read_Local_Version: 0 len 9 [00 0b 00 00 0b 1d 00 ec 27 ]
+[c3-bt] patched: HCI 11 rev 0000 LMP 11 sub 27ec manufacturer 001d
+[c3-bt] patched Read_BD_ADDR: 0 len 7 [00 00 66 87 73 b9 ba ]
+[c3-bt] controller ready
+[c3-bt] uart.sk power 1 result 0 baud 3000000
+[c3-bt] services t=0s BlueTool pid=0 bluetoothd pid=0 (previous 0/0)
+[elish-cpufreq] tsens_deci_c=529,430 thermal_valid=1 throttle=0 edge=1 d0=300/288MHz,l0,q0,n3 d1=2419/2419MHz,l45,q100,n2 d2=844/844MHz,l0,q0,n19
+[c3-gui] t=15 clients=0 client_status=0xffffffff client_pid=0 client_type=0 scale=2 validation=0 accepted=0 rejected=0 reason=0 transfer=0 copied=0 retired=0
+[c3-display] prepare calls=0 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 0/0/0 no 0:00000000 direct 0 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=2/2 imp=0/0 f=1:7/7(2,0,2) fw=3/0/0/0 dir=0/0/0/0/0/0 gop=0/0/0/0 tsw=0/2/0
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-fence] t=10s reads/s=0 s0=2 s1=0 bad=0 sub=7/7 pub=6 refused=0
+[elish-cpufreq] tsens_deci_c=537,430 thermal_valid=1 throttle=0 edge=1 d0=300/288MHz,l0,q0,n3 d1=2419/2419MHz,l35,q100,n2 d2=844/844MHz,l0,q0,n19
+[c3-gui] t=18 clients=0 client_status=0xffffffff client_pid=0 client_type=0 scale=2 validation=0 accepted=0 rejected=0 reason=0 transfer=0 copied=0 retired=0
+[c3-display] prepare calls=0 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 0/0/0 no 0:00000000 direct 0 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=2/2 imp=0/0 f=1:7/7(2,0,2) fw=3/0/0/0 dir=0/0/0/0/0/0 gop=0/0/0/0 tsw=0/2/0
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[elish-cpufreq] tsens_deci_c=557,438 thermal_valid=1 throttle=0 edge=1 d0=300/288MHz,l0,q0,n3 d1=2419/2419MHz,l40,q100,n2 d2=3187/2841MHz,l0,q0,n20
+[c3-wifi] RPMh rail votes complete mask=0x3f
+[c3-battery] master SE13 GPIO 36/37 addr=0x55 4393 mV 0 mA SoC=99% RemCap=3379 FullCap=3414 DesignCap=4300 mAh temp=29.6 C cycles=921
+[c3-battery] slave SE0 GPIO 28/29 addr=0x55 4393 mV 0 mA SoC=98% RemCap=3448 FullCap=3519 DesignCap=4300 mAh temp=28.4 C cycles=962
+[c3-battery] SMB5 SID 2 USBIN=0x10 path=0x95 state=0x45 enabled=0x98 external=1 online=1 charging=0
+[c3-wifi] PCIe RC0 PHY ready pcs=0xa6
+[c3-wifi] PCIe SID base=0x1c00 endpoint=0x1c01 PARF=0x1000100
+[c3-wifi] PCIe RC0 link up debug0=0x32d2811 debug1=0x8000010 link=0x30110008 elapsed_ms=12
+[c3-wifi] PCIe endpoint vendor=0x17cb device=0x1101
+[c3-wifi] PCIe BAR0 address=0x60300004 mask=0xfff00004
+[c3-wifi] MHI layout BHI=0x100 BHIE=0x224 EE=0 state=0
+[c3-wifi] SMMU setup PCIe endpoint command=0x0002
+[c3-gui] t=21 clients=0 client_status=0xffffffff client_pid=0 client_type=0 scale=2 validation=0 accepted=0 rejected=0 reason=0 transfer=0 copied=0 retired=0
+[c3-display] prepare calls=0 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 0/0/0 no 0:00000000 direct 0 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=2/2 imp=0/0 f=1:7/7(2,0,2) fw=3/0/0/0 dir=0/0/0/0/0/0 gop=0/0/0/0 tsw=0/2/0
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[elish-cpufreq] tsens_deci_c=572,449 thermal_valid=1 throttle=0 edge=1 d0=300/288MHz,l0,q0,n3 d1=2419/2419MHz,l57,q100,n2 d2=3187/2841MHz,l0,q100,n22
+[c3-wifi] apps SMMU configuring CB 8 and SMR slots 9/10
+[c3-wifi] SMMU CB 8 translation SCTLR=0x00000027 CBAR=0x0001f000
+[c3-wifi] SMMU SID 0x1c01 slot 9 readback SMR 0x80001c01 S2CR 0x8 expected SMR 0x80001c01
+[c3-wifi] SMMU SID 0x1c00 slot 10 readback SMR 0x80001c00 S2CR 0x8 expected SMR 0x80001c00
+[c3-wifi] DMA arena IOVA 0xa0000000 64 MiB streams 0x1c00/0x1c01 bank 8, CPU view cached coherent (16384 physical runs), device MAIR ff
+[c3-wifi] firmware amss20.bin: 4352144 bytes
+[c3-wifi] MHI before bus master CMD=0002 CTRL=00000000 STATUS=00000000 GFSR=00000000 GFSYNR1=00000000 CBFSR=00000400
+[c3-wifi] MHI after bus master CMD=0006 CTRL=00000000 STATUS=00000000 GFSR=00000000 GFSYNR1=00000000 CBFSR=00000400
+[c3-wifi] MSI line not attached (-1), polling
+[c3-wifi] transport quirks 9f
+[c3-wifi] bank 8 VMID 0 global FSR 00000000; 1 SMRs match 0x1c01: 9:80001c01/00000008
+[c3-wifi] pci: device control 2810 -> 2810
+[c3-wifi] boot pci_mem 0x0xfffffffa07a6f000
+[c3-wifi] boot pci probe 17cb:1101 17cb:0108
+[c3-wifi] MSI vectors: 32
+[c3-wifi] qca6390 hw2.0
+[c3-wifi] firmware firmware-2.bin: error 2
+[c3-wifi] boot failed to load firmware-2.bin: -2
+[c3-wifi] boot using fw api 1
+[c3-wifi] boot pm policy 0
+[c3-wifi] Requested to power ON
+[c3-wifi] MHI power up CMD=0006 CTRL=00000000 STATUS=00000000 GFSR=00000000 GFSYNR1=00000000 CBFSR=00000400
+[c3-wifi] Attempting power on with EE: PRIMARY BOOTLOADER, state: RESET
+[c3-wifi] Power on setup success
+[c3-wifi] firmware ath11k/QCA6390/hw2.0/amss.bin: 4352144 bytes, sum of the first 512 KiB b286b45d, first word 464c457f
+[c3-wifi] Starting image download via BHI. Session ID: 556054078
+[c3-wifi] Device in READY State
+[c3-wifi] Initializing MHI registers
+[c3-wifi] Wait for device to enter SBL or Mission mode
+[c3-wifi] State change event to state: M0
+[c3-wifi] Received EE event: SECONDARY BOOTLOADER
+[c3-wifi] Starting image download via BHIe. Sequence ID: 194671790
+[c3-wifi] Received EE event: MISSION MODE
+[c3-wifi] Processing Mission Mode transition
+[c3-wifi] boot notify status reason MHI_CB_EE_MISSION_MODE
+[c3-wifi] pre-BHI rewrite 1 differences 0/128
+[c3-wifi] maintenance small 881 all 1 last 5235 KiB
+[c3-wifi] BHIe segments 9 differences 0 first -1 at 0
+[c3-wifi] qrtr: HELLO from node 7 answered
+[c3-wifi] qmi wifi fw qmi service connected
+[c3-wifi] qmi indication register request
+[c3-wifi] qrtr: data from 7:1 to port 4000, 25 bytes
+[c3-wifi] qmi host cap request
+[c3-wifi] qrtr: data from 7:1 to port 4000, 14 bytes
+[c3-wifi] qrtr: data from 7:1 to port 4000, 29 bytes
+[c3-wifi] qmi firmware request memory request
+[c3-wifi] qmi mem seg type 1 size 6160384
+[c3-wifi] qmi mem seg type 4 size 884736
+[c3-wifi] qmi req mem_seg[0] 0xfffffff9b05411c0ad 6160384 1
+[c3-wifi] qmi req mem_seg[1] 0xfffffff9b05411e0ad 884736 4
+[c3-wifi] qmi respond memory request delayed 0
+[c3-wifi] qrtr: data from 7:1 to port 4000, 7 bytes
+[c3-wifi] qmi firmware memory ready indication
+[c3-wifi] qmi target cap request
+[c3-wifi] qrtr: data from 7:1 to port 4000, 171 bytes
+[c3-wifi] wifi: MHI state 2 (mission M0), effective QMI board ID 0xff (elish default)
+[c3-wifi] chip_id 0x0 chip_family 0xb board_id 0xff soc_id 0xffffffff
+[c3-wifi] fw_version 0x101b846e fw_build_timestamp 2022-11-23 09:34 fw_build_id WLAN.HST.1.0.1.r1-01134-QCAHSTSWPL_SILICONZ-1.521653.4.549581.2
+[c3-wifi] qmi SMBIOS bdf variant name not set.
+[c3-wifi] qmi DT bdf variant name not set.
+[c3-wifi] boot using board name 'bus=pci,qmi-chip-id=0,qmi-board-id=255'
+[c3-wifi] firmware board-2.bin: error 2
+[c3-wifi] elish: board file bd_k81a.elf for effective QMI board ID 0xff
+[c3-wifi] firmware bd_k81a.elf: 57908 bytes
+[c3-wifi] boot firmware request ath11k/QCA6390/hw2.0/bd_k81a.elf size 57908
+[c3-wifi] boot using board api 1
+[c3-wifi] qmi bdf_type 1
+[c3-wifi] qmi bdf download req fixed addr type 1
+[c3-wifi] qrtr: data from 7:1 to port 4000, 14 bytes
+[c3-wifi] qmi bdf download request remaining 51764
+[c3-wifi] qmi bdf download request remaining 45620
+[c3-wifi] qmi bdf download request remaining 39476
+[c3-wifi] qmi bdf download request remaining 33332
+[c3-wifi] qmi bdf download request remaining 27188
+[c3-wifi] qmi bdf download request remaining 21044
+[c3-wifi] qmi bdf download request remaining 14900
+[c3-wifi] qmi bdf download request remaining 8756
+[c3-wifi] qmi bdf download request remaining 2612
+[c3-wifi] qmi bdf download request remaining 0
+[c3-wifi] qmi BDF download sequence completed
+[c3-wifi] firmware m3.bin: 266684 bytes
+[c3-wifi] boot firmware request ath11k/QCA6390/hw2.0/m3.bin size 266684
+[c3-wifi] qmi m3 info req
+[c3-wifi] qrtr: data from 7:1 to port 4000, 7 bytes
+[c3-wifi] qmi firmware init done
+[c3-wifi] qmi firmware start
+[c3-wifi] qrtr: data from 7:1 to port 4000, 14 bytes
+[c3-wifi] qmi wlan cfg req
+[c3-wifi] qmi wlan mode req mode 0
+[c3-wifi] boot htc service 'Control' ul pipe 0 dl pipe 2 eid 0 ready
+[c3-wifi] boot htc service 'Control' eid 0 tx flow control disabled
+[c3-wifi] boot htc service HTT Data does not allocate target credits
+[c3-wifi] boot htc service 'HTT Data' ul pipe 4 dl pipe 1 eid 1 ready
+[c3-wifi] boot htc service 'HTT Data' eid 1 tx flow control disabled
+[c3-wifi] boot htc service 'WMI' ul pipe 3 dl pipe 2 eid 2 ready
+[c3-wifi] wifi: address loaded from wlan_mac.bin
+[c3-wifi] stage 6: 0 MSIs, vectors 00000000; DMA used 50621760 peak 50621760 of 67108864, failures 0
+[c3-wifi] rings er0 rp a0080a50 wp a0080a40 er1 rp a00a0310 wp a00a02f0
+[c3-wifi] rings ch20 rp 100000001 wp a0087180 ch21 rp 100000002 wp a0087970
+[c3-wifi] er1[0..3] 02000034/15220000 02000034/14220000 02000034/15220000 02000034/14220000
+[c3-wifi] service xpc mount 0/-1; network pending
+[c3-wifi] Disabling freq 2467.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 2472.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 2484.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 5845.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 5865.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 5885.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 5955.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 5975.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 5995.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6015.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6035.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6055.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6075.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6095.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6115.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6135.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6155.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6175.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6195.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6215.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6235.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6255.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6275.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6295.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6315.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6335.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6355.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6375.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6395.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6415.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6435.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6455.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6475.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6495.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6515.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6535.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6555.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6575.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6595.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6615.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6635.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6655.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6675.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6695.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6715.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6735.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6755.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6775.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6795.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6815.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6835.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6855.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6875.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6895.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6915.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6935.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6955.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6975.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 6995.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 7015.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 7035.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 7055.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 7075.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 7095.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 7115.000 MHz as custom regd has no rule that fits it
+[c3-wifi] Disabling freq 5935.000 MHz as custom regd has no rule that fits it
+[c3-wifi] stage 6 MHI state 2 (mission M0), effective QMI board ID 0xff, network pending
+[c3-wifi] ath11k mac80211 station registered
+[c3-wifi] wifi-net: en0 is up, QCA6390 hardware address b6:ca:45:72:97:fb, capabilities 0x0
+[elish-cpufreq] tsens_deci_c=607,465 thermal_valid=1 throttle=0 edge=1 d0=300/288MHz,l0,q0,n5 d1=2419/2419MHz,l71,q100,n2 d2=3187/2841MHz,l0,q0,n24
+[c3-gui] t=24 clients=0 client_status=0xffffffff client_pid=0 client_type=0 scale=2 validation=0 accepted=0 rejected=0 reason=0 transfer=0 copied=0 retired=0
+[c3-display] prepare calls=0 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 0/0/0 no 0:00000000 direct 0 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=2/2 imp=0/0 f=1:7/7(2,0,2) fw=3/0/0/0 dir=0/0/0/0/0/0 gop=0/0/0/0 tsw=0/2/0
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[elish-cpufreq] tsens_deci_c=600,473 thermal_valid=1 throttle=0 edge=1 d0=300/288MHz,l0,q0,n7 d1=2419/2419MHz,l50,q100,n2 d2=3187/2841MHz,l0,q100,n26
+[c3-ufs-persist] sync-ok writes=405 flushes=8
+[c3-gui] t=27 clients=0 client_status=0xffffffff client_pid=0 client_type=0 scale=2 validation=0 accepted=0 rejected=0 reason=0 transfer=0 copied=0 retired=0
+[c3-display] prepare calls=0 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 0/0/0 no 0:00000000 direct 0 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=2/2 imp=0/0 f=1:7/7(2,0,2) fw=3/0/0/0 dir=0/0/0/0/0/0 gop=0/0/0/0 tsw=0/2/0
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[elish-cpufreq] tsens_deci_c=607,477 thermal_valid=1 throttle=0 edge=1 d0=300/288MHz,l0,q0,n9 d1=2419/2419MHz,l57,q100,n2 d2=3187/2841MHz,l0,q100,n26
+[c3-bt] services t=15s BlueTool pid=0 bluetoothd pid=0 (previous 0/0)
+[elish-cpufreq] tsens_deci_c=576,484 thermal_valid=1 throttle=0 edge=1 d0=1804/1804MHz,l100,q100,n12 d1=2419/2419MHz,l100,q100,n2 d2=3187/2841MHz,l92,q100,n26
+[c3-gui] t=30 clients=0 client_status=0xffffffff client_pid=0 client_type=0 scale=2 validation=0 accepted=0 rejected=0 reason=0 transfer=0 copied=0 retired=0
+[c3-display] prepare calls=0 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 0/0/0 no 0:00000000 direct 0 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=2/2 imp=0/0 f=1:7/7(2,0,2) fw=3/0/0/0 dir=0/0/0/0/0/0 gop=0/0/0/0 tsw=0/2/0
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-gpu] t=30 iogpu=-1 IOAcceleratorES=1
+[c3-battery] master SE13 GPIO 36/37 addr=0x55 4392 mV -5 mA SoC=99% RemCap=3379 FullCap=3414 DesignCap=4300 mAh temp=29.8 C cycles=921
+[c3-battery] slave SE0 GPIO 28/29 addr=0x55 4392 mV -9 mA SoC=98% RemCap=3448 FullCap=3519 DesignCap=4300 mAh temp=28.4 C cycles=962
+[c3-battery] SMB5 SID 2 USBIN=0x10 path=0x95 state=0x45 enabled=0x98 external=1 online=1 charging=0
+[c3-wifi] unixnu-wpa_suppl[39] connected to Wi-Fi control unit 1
+[c3-wifi] initial Wi-Fi scan request rc=0
+[c3-wifi] Found new beacon on frequency: 5200.000 MHz (Ch 40) on phy0
+[c3-wifi] Found new beacon on frequency: 5745.000 MHz (Ch 149) on phy0
+[elish-cpufreq] tsens_deci_c=631,492 thermal_valid=1 throttle=0 edge=1 d0=1804/1804MHz,l36,q100,n12 d1=2419/2419MHz,l85,q100,n2 d2=3187/2841MHz,l52,q100,n26
+[c3-gui] t=33 clients=0 client_status=0xffffffff client_pid=0 client_type=0 scale=2 validation=0 accepted=0 rejected=0 reason=0 transfer=0 copied=0 retired=0
+[c3-display] prepare calls=0 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 0/0/0 no 0:00000000 direct 0 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=3/3 imp=0/0 f=1:9/9(2,0,2) fw=5/0/0/0 dir=0/0/0/0/0/0 gop=0/0/0/0 tsw=0/4/0
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-gpu-metal] op=3/3 bad=0 gr=1 cal=53 sel=9/e00002c2 ext=7/e00002c2/39 inf=0 r1=adrenopro s34 e0 v4/4 t1f1e9c65  r2=
+[c3-wifi] scan IE cmcc=0 ie_len=355/355 rsn=1 wpa=0
+[c3-wifi] scan IE cmcc=0 ie_len=354/354 rsn=1 wpa=1
+[c3-wifi] scan IE cmcc=1 ie_len=462/462 rsn=1 wpa=1
+[c3-wifi] scan IE cmcc=0 ie_len=292/292 rsn=1 wpa=0
+[c3-wifi] scan IE cmcc=0 ie_len=304/304 rsn=1 wpa=0
+[c3-wifi] scan IE cmcc=0 ie_len=325/325 rsn=1 wpa=1
+[c3-wifi] scan IE cmcc=0 ie_len=405/405 rsn=1 wpa=1
+[c3-wifi] scan IE cmcc=1 ie_len=348/348 rsn=1 wpa=1
+[c3-wifi] wifi-net: Wi-Fi scan complete APs=9 source=backend gen=1 snapshot_ms=0
+[c3-wifi] Found new beacon on frequency: 5180.000 MHz (Ch 36) on phy0
+[c3-wifi] Found new beacon on frequency: 5240.000 MHz (Ch 48) on phy0
+[elish-cpufreq] tsens_deci_c=646,508 thermal_valid=1 throttle=0 edge=1 d0=1804/1804MHz,l36,q100,n12 d1=2419/2419MHz,l70,q100,n2 d2=3187/2841MHz,l38,q100,n26
+[c3-bt] services t=17s BlueTool pid=64 bluetoothd pid=0 (previous 0/0)
+[c3-bt] services t=21s BlueTool pid=64 bluetoothd pid=84 (previous 64/0)
+[c3-gui] t=36 clients=0 client_status=0xffffffff client_pid=0 client_type=0 scale=2 validation=0 accepted=0 rejected=0 reason=0 transfer=0 copied=0 retired=0
+[c3-display] prepare calls=0 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 0/0/0 no 0:00000000 direct 0 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=3/3 imp=0/0 f=1:9/9(2,0,2) fw=5/0/0/0 dir=0/0/0/0/0/0 gop=0/0/0/0 tsw=0/4/0
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[elish-cpufreq] tsens_deci_c=670,515 thermal_valid=1 throttle=0 edge=1 d0=1804/1804MHz,l38,q100,n12 d1=2419/2419MHz,l84,q100,n2 d2=3187/2841MHz,l38,q100,n26
+
+[c3-wifi] wifi-net: en0 address 192.168.1.92, packets in 784 out 930; frames to the stack 784, refused 0 (last 0)
+[c3-wifi] wifi-net: tx tx err 0 0 0 misc 0
+[c3-wifi] wifi-net: in arp 7 ip4 620 dhcp 2 ip6 157 other 0
+[c3-wifi] wifi-net: out arp 9 ip4 741 dhcp 2 ip6 180 other 0
+[c3-wifi] wifi-net: in dns 42 tcp 562 syn 0 syn-ack 40 rst 12
+[c3-wifi] wifi-net: out dns 42 tcp 675 syn 39 syn-ack 0 rst 32
+[c3-wifi] wifi-net: input stalls 0, kicks 0, cleared after a kick 0, longest 0 s
+[c3-wifi] wifi-net: rx no buffer 0, chained 0, longest frame 1506
+[c3-wifi] wifi-net: bpf on tapped 1714 dropped 0
+[c3-wifi] wifi-net: rx batches 332 largest 46
+[c3-wifi] wifi-net: buffers live 7782 peak 7782 dma-alloc 7782 failed 0
+[c3-wifi] wifi-net: buffers clones 2 cow 2 expand 3 copied-bytes 692308
+[c3-wifi] wifi-net: dma pool hits 4167 misses 7782 cached 250384 bytes in 109 blocks
+[c3-wifi] wifi-net: rx bulk allocations 336 pressure retries 0
+[c3-bt] discovery replies=19 status classic=0 le=0 extended=0 reports=0/53/0
+[elish-cpufreq] tsens_deci_c=767,597 thermal_valid=1 throttle=2 edge=1 d0=1612/1612MHz,l100,q100,n18 d1=2246/2246MHz,l100,q100,n8 d2=2745/2745MHz,l100,q100,n32
+[c3-wifi] wifi-net: property IO80211InterfaceHeartBeat set (accepted)
+[c3-bt] discovery replies=19 status classic=0 le=0 extended=0 reports=0/55/0
+[c3-bt] discovery replies=19 status classic=0 le=0 extended=0 reports=0/56/0
+[elish-cpufreq] tsens_deci_c=771,601 thermal_valid=1 throttle=2 edge=1 d0=1612/1612MHz,l100,q100,n18 d1=2246/2246MHz,l100,q100,n8 d2=2745/2745MHz,l90,q100,n32
+[c3-gui] t=75 clients=11 client_status=0 client_pid=264 client_type=0 scale=2 validation=17 accepted=17 rejected=0 reason=0 transfer=0 copied=0 retired=17
+[c3-display] prepare calls=5041 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 17/0/0 no 0:00000000 direct 17 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=11/8 imp=9/6 f=1:40/40(2,0,2) fw=139/41/38/37 dir=17/3/0/17/0/0 gop=0/0/0/0 tsw=0/10/0
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-gpu-metal] op=11/8 bad=0 gr=9 cal=1322 sel=13/0 ext=7/e00002d6/55 inf=0 r1=P4 e0 r2=
+[c3-gpu-fault] t=75 f=0 st=0 rbbm=0/0 int=0 cp=0/0 rp=0 wp=0 fsr=0 far=0 fsyn=0
+[c3-gpu-fault2] vm=0(0,0,0) boref=0/0 imp=0/19/0 ust=0/0/0/0/0 fw=41/38/37 rs=0/0 flt=0
+[c3-bt] discovery replies=19 status classic=0 le=0 extended=0 reports=0/58/0
+[elish-cpufreq] tsens_deci_c=775,597 thermal_valid=1 throttle=2 edge=1 d0=1612/1612MHz,l100,q100,n18 d1=2246/2246MHz,l95,q100,n8 d2=2745/2745MHz,l86,q100,n32
+[c3-bt] discovery replies=19 status classic=0 le=0 extended=0 reports=0/59/0
+[c3-gui] t=78 clients=11 client_status=0 client_pid=264 client_type=0 scale=2 validation=17 accepted=17 rejected=0 reason=0 transfer=0 copied=0 retired=17
+[c3-display] prepare calls=5041 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 17/0/0 no 0:00000000 direct 17 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=11/8 imp=11/6 f=1:54/54(2,0,2) fw=177/56/53/52 dir=17/3/0/17/0/0 gop=0/0/0/0 tsw=0/11/0
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-gpu-metal] op=11/8 bad=0 gr=9 cal=1519 sel=8/0 ext=7/e00002d6/55 inf=0 r1=P4 e0 r2=
+[c3-gpu-fault] t=78 f=0 st=0 rbbm=0/0 int=0 cp=0/0 rp=0 wp=0 fsr=0 far=0 fsyn=0
+[c3-gpu-fault2] vm=0(0,0,0) boref=0/0 imp=0/19/0 ust=0/0/0/0/0 fw=56/53/51 rs=0/0 flt=0
+[elish-cpufreq] tsens_deci_c=779,597 thermal_valid=1 throttle=2 edge=1 d0=1612/1612MHz,l100,q100,n18 d1=2246/2246MHz,l95,q100,n8 d2=2745/2745MHz,l50,q100,n32
+[c3-bt] discovery replies=19 status classic=0 le=0 extended=0 reports=0/61/0
+[c3-wifi] wifi-net: arp in op 1 192.168.1.1 asks 192.168.1.224
+[c3-wifi] wifi-net: arp in op 1 192.168.1.1 asks 192.168.1.92
+[c3-wifi] wifi-net: arp in op 1 192.168.1.1 asks 192.168.1.24
+[c3-wifi] wifi-net: arp out op 2 192.168.1.92 asks 192.168.1.1
+[c3-battery] master SE13 GPIO 36/37 addr=0x55 4381 mV -58 mA SoC=99% RemCap=3378 FullCap=3413 DesignCap=4300 mAh temp=31.1 C cycles=921
+[c3-battery] slave SE0 GPIO 28/29 addr=0x55 4382 mV -52 mA SoC=98% RemCap=3447 FullCap=3519 DesignCap=4300 mAh temp=28.8 C cycles=962
+[c3-battery] SMB5 SID 2 USBIN=0x10 path=0x95 state=0x45 enabled=0x98 external=1 online=1 charging=0
+[c3-bt] services t=66s BlueTool pid=64 bluetoothd pid=84 (previous 64/84)
+[c3-bt] discovery replies=19 status classic=0 le=0 extended=0 reports=0/63/0
+[c3-gui] t=81 clients=11 client_status=0 client_pid=264 client_type=0 scale=2 validation=17 accepted=17 rejected=0 reason=0 transfer=0 copied=0 retired=17
+[c3-display] prepare calls=5041 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 17/0/0 no 0:00000000 direct 17 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=11/8 imp=11/6 f=1:113/113(2,0,2) fw=330/142/113/112 dir=17/3/0/17/0/0 gop=0/0/0/0 tsw=0/11/0
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-gpu-metal] op=11/8 bad=0 gr=9 cal=1807 sel=8/0 ext=7/e00002d6/55 inf=0 r1=P4 e0 r2=
+[c3-gpu-fault] t=81 f=0 st=0 rbbm=0/0 int=0 cp=0/0 rp=0 wp=0 fsr=0 far=0 fsyn=0
+[c3-gpu-fault2] vm=0(0,0,0) boref=0/0 imp=0/19/0 ust=0/0/0/0/0 fw=142/113/106 rs=0/0 flt=0
+[elish-cpufreq] tsens_deci_c=767,597 thermal_valid=1 throttle=3 edge=1 d0=1516/1516MHz,l100,q100,n19 d1=2150/2150MHz,l95,q100,n9 d2=2649/2649MHz,l20,q100,n33
+[c3-wifi] wifi-net: property IO80211InterfaceAppAwareParams set (accepted)
+[c3-wifi] stage 6: 0 MSIs, vectors 00000000; DMA used 50890176 peak 50890176 of 67108864, failures 0
+[c3-wifi] wifi-net: event 39 bytes 184 -> 0
+[c3-wifi] link freq 5200 rssi -43 tx 960.7 Mbps flags 10 mcs 9 nss 2 bw-code 4 gi 0
+[c3-wifi] rings er0 rp a0080a50 wp a0080a40 er1 rp a00a0310 wp a00a0300
+[c3-wifi] rings ch20 rp 100000001 wp a0087180 ch21 rp 100000002 wp a0087980
+[c3-wifi] er1[0..3] 02000034/15220000 02000034/14220000 02000034/15220000 02000034/14220000
+[c3-wifi] service xpc mount 0/-1; network attached
+[c3-wifi] wifi-net: en0 address 192.168.1.92, packets in 1304 out 1486; frames to the stack 1304, refused 0 (last 0)
+[c3-wifi] wifi-net: tx tx err 0 0 0 misc 0
+[c3-wifi] wifi-net: in arp 10 ip4 854 dhcp 2 ip6 440 other 0
+[c3-wifi] wifi-net: out arp 10 ip4 1017 dhcp 2 ip6 459 other 0
+[c3-wifi] wifi-net: in dns 42 tcp 794 syn 0 syn-ack 54 rst 18
+[c3-wifi] wifi-net: out dns 42 tcp 947 syn 53 syn-ack 0 rst 38
+[c3-wifi] wifi-net: input stalls 0, kicks 0, cleared after a kick 0, longest 0 s
+[c3-wifi] wifi-net: rx no buffer 0, chained 0, longest frame 1506
+[c3-wifi] wifi-net: bpf on tapped 2790 dropped 0
+[c3-wifi] wifi-net: rx batches 575 largest 46
+[c3-wifi] wifi-net: buffers live 7784 peak 7784 dma-alloc 7784 failed 0
+[c3-wifi] wifi-net: buffers clones 2 cow 2 expand 3 copied-bytes 1205279
+[c3-wifi] wifi-net: dma pool hits 5999 misses 7784 cached 255232 bytes in 111 blocks
+[c3-wifi] wifi-net: rx bulk allocations 579 pressure retries 0
+[elish-cpufreq] tsens_deci_c=798,597 thermal_valid=1 throttle=2 edge=1 d0=1612/1612MHz,l100,q100,n20 d1=2246/2246MHz,l84,q100,n10 d2=2745/2745MHz,l19,q100,n34
+[c3-gui] t=84 clients=11 client_status=0 client_pid=264 client_type=0 scale=2 validation=17 accepted=17 rejected=0 reason=0 transfer=0 copied=0 retired=17
+[c3-display] prepare calls=5041 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 17/0/0 no 0:00000000 direct 17 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=11/8 imp=11/6 f=1:113/113(2,0,2) fw=330/142/113/112 dir=17/3/0/17/0/0 gop=0/0/0/0 tsw=0/11/0
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-bt] discovery replies=19 status classic=0 le=0 extended=0 reports=0/64/0
+[c3-wifi] wifi-net: property IO80211InterfaceAppAwareParams set (accepted)
+[c3-wifi] wifi-net: arp in op 1 192.168.1.137 asks 192.168.1.1
+[elish-cpufreq] tsens_deci_c=732,577 thermal_valid=1 throttle=0 edge=1 d0=1804/1804MHz,l0,q100,n24 d1=2419/2419MHz,l71,q100,n14 d2=3187/2841MHz,l0,q100,n38
+[c3-gui] t=87 clients=11 client_status=0 client_pid=264 client_type=0 scale=2 validation=17 accepted=17 rejected=0 reason=0 transfer=0 copied=0 retired=17
+[c3-display] prepare calls=5041 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 17/0/0 no 0:00000000 direct 17 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=11/8 imp=11/6 f=1:113/113(2,0,2) fw=330/142/113/112 dir=17/3/0/17/0/0 gop=0/0/0/0 tsw=0/11/0
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[elish-cpufreq] tsens_deci_c=755,570 thermal_valid=1 throttle=0 edge=1 d0=1804/1804MHz,l56,q100,n26 d1=2419/2419MHz,l100,q100,n16 d2=3187/2841MHz,l0,q100,n40
+[c3-bt] discovery replies=19 status classic=0 le=0 extended=0 reports=0/65/0
+[c3-bt] discovery replies=21 status classic=0 le=0 extended=0 reports=0/72/0
+[elish-cpufreq] tsens_deci_c=736,574 thermal_valid=1 throttle=0 edge=1 d0=1804/1804MHz,l61,q100,n26 d1=2419/2419MHz,l85,q100,n16 d2=3187/2841MHz,l0,q100,n40
+[c3-gui] t=90 clients=11 client_status=0 client_pid=264 client_type=0 scale=2 validation=17 accepted=17 rejected=0 reason=0 transfer=0 copied=0 retired=17
+[c3-display] prepare calls=5041 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 17/0/0 no 0:00000000 direct 17 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=11/8 imp=11/6 f=1:113/113(2,0,2) fw=330/142/113/112 dir=17/3/0/17/0/0 gop=0/0/0/0 tsw=0/11/0
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-battery] master SE13 GPIO 36/37 addr=0x55 4391 mV 0 mA SoC=99% RemCap=3378 FullCap=3413 DesignCap=4300 mAh temp=31.3 C cycles=921
+[c3-battery] slave SE0 GPIO 28/29 addr=0x55 4392 mV 0 mA SoC=98% RemCap=3447 FullCap=3519 DesignCap=4300 mAh temp=28.9 C cycles=962
+[c3-battery] SMB5 SID 2 USBIN=0x10 path=0x95 state=0x45 enabled=0x98 external=1 online=1 charging=0
+[c3-wifi] wifi-net: arp in op 1 192.168.1.1 asks 192.168.1.238
+[c3-bt] discovery replies=21 status classic=0 le=0 extended=0 reports=0/74/0
+[elish-cpufreq] tsens_deci_c=748,574 thermal_valid=1 throttle=0 edge=1 d0=1804/1804MHz,l38,q100,n26 d1=2419/2419MHz,l85,q100,n16 d2=3187/2841MHz,l45,q100,n40
+[c3-wifi] wifi-net: en0 address 192.168.1.92, packets in 1450 out 1661; frames to the stack 1450, refused 0 (last 0)
+[c3-wifi] wifi-net: tx tx err 0 0 0 misc 0
+[c3-wifi] wifi-net: in arp 13 ip4 948 dhcp 2 ip6 489 other 0
+[c3-wifi] wifi-net: out arp 10 ip4 1135 dhcp 2 ip6 516 other 0
+[c3-wifi] wifi-net: in dns 42 tcp 888 syn 0 syn-ack 58 rst 18
+[c3-wifi] wifi-net: out dns 42 tcp 1065 syn 57 syn-ack 0 rst 38
+[c3-wifi] wifi-net: input stalls 0, kicks 0, cleared after a kick 0, longest 0 s
+[c3-wifi] wifi-net: rx no buffer 0, chained 0, longest frame 1506
+[c3-wifi] wifi-net: bpf on tapped 3111 dropped 0
+[c3-wifi] wifi-net: rx batches 650 largest 46
+[c3-wifi] wifi-net: buffers live 7784 peak 7784 dma-alloc 7784 failed 0
+[c3-wifi] wifi-net: buffers clones 2 cow 2 expand 3 copied-bytes 1323244
+[c3-wifi] wifi-net: dma pool hits 6789 misses 7784 cached 255232 bytes in 111 blocks
+[c3-wifi] wifi-net: rx bulk allocations 654 pressure retries 0
+[c3-bt] discovery replies=21 status classic=0 le=0 extended=0 reports=0/76/0
+[c3-gui] t=93 clients=11 client_status=0 client_pid=264 client_type=0 scale=2 validation=22 accepted=22 rejected=0 reason=0 transfer=0 copied=0 retired=22
+[c3-display] prepare calls=7107 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 22/0/0 no 0:00000000 direct 22 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=11/8 imp=11/6 f=1:118/118(2,0,2) fw=388/150/118/117 dir=22/3/0/22/0/0 gop=0/0/0/0 tsw=0/12/0
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-gpu-metal] op=11/8 bad=0 gr=9 cal=1887 sel=6/0 ext=7/e00002d6/55 inf=0 r1=P4 e0 r2=
+[c3-gpu-fault] t=93 f=0 st=0 rbbm=0/0 int=0 cp=0/0 rp=0 wp=0 fsr=0 far=0 fsyn=0
+[c3-gpu-fault2] vm=0(0,0,0) boref=0/0 imp=0/19/0 ust=0/0/0/0/0 fw=150/118/114 rs=0/0 flt=0
+[c3-bt] discovery replies=21 status classic=0 le=0 extended=0 reports=0/77/0
+[elish-cpufreq] tsens_deci_c=744,574 thermal_valid=1 throttle=0 edge=1 d0=1804/1804MHz,l4,q100,n26 d1=2419/2419MHz,l86,q100,n16 d2=3187/2841MHz,l33,q100,n40
+[c3-bt] discovery replies=21 status classic=0 le=0 extended=0 reports=0/79/0
+[c3-wifi] wifi-net: property IO80211InterfaceAppAwareParams set (accepted)
+[c3-bt] services t=81s BlueTool pid=64 bluetoothd pid=84 (previous 64/84)
+[c3-gui] t=96 clients=11 client_status=0 client_pid=264 client_type=0 scale=2 validation=23 accepted=23 rejected=0 reason=0 transfer=0 copied=0 retired=23
+[c3-display] prepare calls=7530 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 23/0/0 no 0:00000000 direct 23 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=11/8 imp=11/6 f=1:119/119(2,0,2) fw=404/151/119/118 dir=23/3/0/23/0/0 gop=0/0/0/0 tsw=0/12/0
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-gpu-metal] op=11/8 bad=0 gr=9 cal=1969 sel=6/0 ext=7/e00002d6/55 inf=0 r1=P4 e0 r2=
+[c3-gpu-fault] t=96 f=0 st=0 rbbm=0/0 int=0 cp=0/0 rp=0 wp=0 fsr=0 far=0 fsyn=0
+[c3-gpu-fault2] vm=0(0,0,0) boref=0/0 imp=0/19/0 ust=0/0/0/0/0 fw=151/119/118 rs=0/0 flt=0
+[elish-cpufreq] tsens_deci_c=755,585 thermal_valid=1 throttle=0 edge=1 d0=1804/1804MHz,l38,q100,n26 d1=2419/2419MHz,l81,q100,n16 d2=3187/2841MHz,l28,q100,n40
+[c3-bt] discovery replies=21 status classic=0 le=0 extended=0 reports=0/80/0
+[elish-cpufreq] tsens_deci_c=732,570 thermal_valid=1 throttle=0 edge=1 d0=1804/1804MHz,l13,q100,n26 d1=2419/2419MHz,l95,q100,n16 d2=3187/2841MHz,l13,q100,n40
+[c3-gui] t=99 clients=11 client_status=0 client_pid=264 client_type=0 scale=2 validation=23 accepted=23 rejected=0 reason=0 transfer=0 copied=0 retired=23
+[c3-display] prepare calls=7530 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 23/0/0 no 0:00000000 direct 23 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=11/8 imp=11/6 f=1:119/119(2,0,2) fw=406/151/119/118 dir=23/3/0/23/0/0 gop=0/0/0/0 tsw=0/12/0
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-gpu-metal] op=11/8 bad=0 gr=9 cal=1972 sel=4/0 ext=7/e00002d6/55 inf=0 r1=P4 e0 r2=
+[c3-wifi] wifi-net: arp out op 2 192.168.1.92 asks 192.168.1.1
+[c3-battery] master SE13 GPIO 36/37 addr=0x55 4385 mV -35 mA SoC=99% RemCap=3378 FullCap=3413 DesignCap=4300 mAh temp=31.5 C cycles=921
+[c3-battery] slave SE0 GPIO 28/29 addr=0x55 4392 mV -29 mA SoC=98% RemCap=3447 FullCap=3519 DesignCap=4300 mAh temp=29.0 C cycles=962
+[c3-battery] SMB5 SID 2 USBIN=0x10 path=0x95 state=0x45 enabled=0x98 external=1 online=1 charging=0
+[elish-cpufreq] tsens_deci_c=775,581 thermal_valid=1 throttle=0 edge=1 d0=1804/1804MHz,l9,q100,n26 d1=2419/2419MHz,l80,q100,n16 d2=3187/2841MHz,l50,q100,n40
+[c3-gui] t=102 clients=11 client_status=0 client_pid=264 client_type=0 scale=2 validation=23 accepted=23 rejected=0 reason=0 transfer=0 copied=0 retired=23
+[c3-display] prepare calls=7530 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 23/0/0 no 0:00000000 direct 23 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=13/9 imp=13/6 f=1:262/260(2,0,2) fw=530/153/261/260 dir=23/3/0/23/0/0 gop=0/0/0/0 tsw=0/13/0
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-gpu-metal] op=13/9 bad=0 gr=11 cal=2460 sel=6/e00002d6 ext=7/e00002d6/55 inf=7 r1=P4 e0 r2=
+[c3-gpu-fault] t=102 f=0 st=0 rbbm=0/0 int=0 cp=0/0 rp=0 wp=0 fsr=0 far=0 fsyn=0
+[c3-gpu-fault2] vm=0(0,0,0) boref=0/0 imp=0/19/0 ust=0/0/0/0/0 fw=153/262/260 rs=0/0 flt=0
+[c3-gpu] t=102 iogpu=-1 IOAcceleratorES=1
+[c3-wifi] wifi-net: en0 address 192.168.1.92, packets in 1868 out 1915; frames to the stack 1868, refused 0 (last 0)
+[c3-wifi] wifi-net: in arp 17 ip4 1315 dhcp 2 ip6 536 other 0
+[c3-wifi] wifi-net: out arp 11 ip4 1336 dhcp 2 ip6 568 other 0
+[c3-wifi] wifi-net: in dns 42 tcp 1253 syn 0 syn-ack 59 rst 24
+[c3-wifi] wifi-net: out dns 42 tcp 1262 syn 58 syn-ack 0 rst 38
+[c3-wifi] wifi-net: bpf on tapped 3783 dropped 0
+[c3-wifi] wifi-net: rx batches 734 largest 48
+[c3-wifi] wifi-net: buffers live 7786 peak 7786 dma-alloc 7786 failed 0
+[c3-wifi] wifi-net: buffers clones 2 cow 2 expand 3 copied-bytes 1871663
+[c3-wifi] wifi-net: dma pool hits 7958 misses 7786 cached 263424 bytes in 113 blocks
+[c3-wifi] wifi-net: rx bulk allocations 745 pressure retries 0
+[elish-cpufreq] tsens_deci_c=732,570 thermal_valid=1 throttle=0 edge=1 d0=1804/1804MHz,l0,q100,n26 d1=2419/2419MHz,l95,q100,n16 d2=3187/2841MHz,l4,q100,n40
+[c3-wifi] wifi-net: property IO80211AppState set (accepted)
+[elish-cpufreq] tsens_deci_c=767,581 thermal_valid=1 throttle=0 edge=1 d0=1804/1804MHz,l40,q100,n26 d1=2419/2419MHz,l80,q100,n16 d2=3187/2841MHz,l52,q100,n40
+[c3-gui] t=105 clients=11 client_status=0 client_pid=264 client_type=0 scale=2 validation=23 accepted=23 rejected=0 reason=0 transfer=0 copied=0 retired=23
+[c3-display] prepare calls=7530 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 23/0/0 no 0:00000000 direct 23 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=13/9 imp=16/6 f=1:439/438(2,0,2) fw=680/162/378/377 dir=23/3/0/23/0/0 gop=0/0/0/0 tsw=0/13/0
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-gpu-metal] op=13/9 bad=0 gr=11 cal=2973 sel=6/0 ext=7/0/55 inf=0 r1=P4 e0 r2=
+[c3-gpu-fault] t=105 f=0 st=0 rbbm=0/0 int=0 cp=0/0 rp=0 wp=0 fsr=0 far=0 fsyn=0
+[c3-gpu-fault2] vm=0(0,0,0) boref=0/0 imp=0/19/0 ust=0/0/0/0/0 fw=162/378/370 rs=0/0 flt=0
+[elish-cpufreq] tsens_deci_c=759,581 thermal_valid=1 throttle=0 edge=1 d0=1804/1804MHz,l9,q100,n26 d1=2419/2419MHz,l71,q100,n16 d2=3187/2841MHz,l52,q100,n40
+[c3-bt] discovery replies=21 status classic=0 le=0 extended=0 reports=0/81/0
+[c3-gui] t=108 clients=11 client_status=0 client_pid=264 client_type=0 scale=2 validation=23 accepted=23 rejected=0 reason=0 transfer=0 copied=0 retired=23
+[c3-display] prepare calls=7530 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 23/0/0 no 0:00000000 direct 23 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=13/9 imp=49/6 f=1:536/535(2,0,2) fw=805/165/534/533 dir=23/3/0/23/0/0 gop=0/0/0/0 tsw=0/13/0
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-gpu-metal] op=13/9 bad=0 gr=11 cal=3353 sel=13/0 ext=7/0/55 inf=0 r1=P4 e0 r2=
+[c3-gpu-fault] t=108 f=0 st=0 rbbm=0/0 int=0 cp=0/0 rp=0 wp=0 fsr=0 far=0 fsyn=0
+[c3-gpu-fault2] vm=0(0,0,0) boref=0/0 imp=0/19/0 ust=0/0/0/0/0 fw=165/534/533 rs=0/0 flt=0
+[elish-cpufreq] tsens_deci_c=783,585 thermal_valid=1 throttle=0 edge=1 d0=1804/1804MHz,l9,q100,n26 d1=2419/2419MHz,l90,q100,n16 d2=3187/2841MHz,l57,q100,n40
+[c3-bt] services t=96s BlueTool pid=64 bluetoothd pid=84 (previous 64/84)
+[c3-battery] master SE13 GPIO 36/37 addr=0x55 4386 mV -9 mA SoC=99% RemCap=3378 FullCap=3413 DesignCap=4300 mAh temp=31.5 C cycles=921
+[c3-battery] slave SE0 GPIO 28/29 addr=0x55 4390 mV -20 mA SoC=98% RemCap=3447 FullCap=3519 DesignCap=4300 mAh temp=29.0 C cycles=962
+[c3-battery] SMB5 SID 2 USBIN=0x10 path=0x95 state=0x45 enabled=0x98 external=1 online=1 charging=0
+[c3-bt] discovery replies=23 status classic=0 le=0 extended=0 reports=0/82/0
+[c3-gui] t=111 clients=11 client_status=0 client_pid=264 client_type=0 scale=2 validation=23 accepted=23 rejected=0 reason=0 transfer=0 copied=0 retired=23
+[c3-display] prepare calls=7530 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 23/0/0 no 0:00000000 direct 23 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=13/9 imp=52/6 f=1:610/609(2,0,2) fw=941/172/608/607 dir=23/3/0/23/0/0 gop=0/0/0/0 tsw=0/13/0
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-gpu-metal] op=13/9 bad=0 gr=11 cal=3727 sel=5/0 ext=7/0/55 inf=7 r1=P4 e0 r2=
+[c3-gpu-fault] t=111 f=0 st=0 rbbm=0/0 int=0 cp=0/0 rp=0 wp=0 fsr=0 far=0 fsyn=0
+[c3-gpu-fault2] vm=0(0,0,0) boref=0/0 imp=0/19/0 ust=0/0/0/0/0 fw=172/608/607 rs=0/0 flt=0
+[elish-cpufreq] tsens_deci_c=748,570 thermal_valid=1 throttle=0 edge=1 d0=1804/1804MHz,l38,q100,n26 d1=2419/2419MHz,l82,q100,n16 d2=3187/2841MHz,l0,q100,n40
+[c3-bt] discovery replies=23 status classic=0 le=0 extended=0 reports=0/86/0
+[c3-wifi] stage 6: 0 MSIs, vectors 00000000; DMA used 50898368 peak 50898368 of 67108864, failures 0
+[c3-wifi] wifi-net: event 39 bytes 184 -> 0
+[c3-wifi] link freq 5200 rssi -36 tx 960.7 Mbps flags 10 mcs 9 nss 2 bw-code 4 gi 0
+[c3-wifi] rings er0 rp a0080a50 wp a0080a40 er1 rp a00a0310 wp a00a0300
+[c3-wifi] rings ch20 rp 100000001 wp a0087180 ch21 rp 100000002 wp a0087980
+[c3-wifi] er1[0..3] 02000034/15220000 02000034/14220000 02000034/15220000 02000034/14220000
+[c3-wifi] service xpc mount 0/-1; network attached
+[c3-wifi] wifi-net: en0 address 192.168.1.92, packets in 1948 out 1994; frames to the stack 1948, refused 0 (last 0)
+[c3-wifi] wifi-net: tx tx err 0 0 0 misc 0
+[c3-wifi] wifi-net: in arp 18 ip4 1390 dhcp 2 ip6 540 other 0
+[c3-wifi] wifi-net: out arp 11 ip4 1411 dhcp 2 ip6 572 other 0
+[c3-wifi] wifi-net: in dns 42 tcp 1328 syn 0 syn-ack 59 rst 26
+[c3-wifi] wifi-net: out dns 42 tcp 1337 syn 58 syn-ack 0 rst 38
+[c3-wifi] wifi-net: input stalls 0, kicks 0, cleared after a kick 0, longest 0 s
+[c3-wifi] wifi-net: rx no buffer 0, chained 0, longest frame 1506
+[c3-wifi] wifi-net: bpf on tapped 3942 dropped 0
+[c3-wifi] wifi-net: rx batches 753 largest 48
+[c3-wifi] wifi-net: buffers live 7786 peak 7786 dma-alloc 7786 failed 0
+[c3-wifi] wifi-net: buffers clones 2 cow 2 expand 3 copied-bytes 1969441
+[c3-wifi] wifi-net: dma pool hits 8493 misses 7786 cached 263424 bytes in 113 blocks
+[c3-wifi] wifi-net: rx bulk allocations 764 pressure retries 0
+[c3-bt] discovery replies=23 status classic=0 le=0 extended=0 reports=0/90/0
+[c3-wifi] wifi-net: property IO80211InterfaceAppAwareParams set (accepted)
+[elish-cpufreq] tsens_deci_c=728,566 thermal_valid=1 throttle=0 edge=1 d0=1804/1804MHz,l0,q100,n26 d1=2419/2419MHz,l81,q100,n16 d2=3187/2841MHz,l0,q100,n40
+[c3-bt] discovery replies=23 status classic=0 le=0 extended=0 reports=0/91/0
+[c3-gui] t=114 clients=11 client_status=0 client_pid=264 client_type=0 scale=2 validation=23 accepted=23 rejected=0 reason=0 transfer=0 copied=0 retired=23
+[c3-display] prepare calls=7530 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 23/0/0 no 0:00000000 direct 23 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=13/9 imp=52/6 f=1:677/677(2,0,2) fw=1059/173/611/610 dir=23/3/0/23/0/0 gop=0/0/0/0 tsw=0/13/0
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-gpu-metal] op=13/9 bad=0 gr=11 cal=3994 sel=8/0 ext=7/0/55 inf=6 r1=P4 e0 r2=
+[c3-gpu-fault] t=114 f=0 st=0 rbbm=0/0 int=0 cp=0/0 rp=0 wp=0 fsr=0 far=0 fsyn=0
+[c3-gpu-fault2] vm=0(0,0,0) boref=0/0 imp=0/19/0 ust=0/0/0/0/0 fw=173/611/610 rs=0/0 flt=0
+[c3-bt] discovery replies=23 status classic=0 le=0 extended=0 reports=0/93/0
+[elish-cpufreq] tsens_deci_c=728,562 thermal_valid=1 throttle=0 edge=1 d0=1804/1804MHz,l4,q100,n26 d1=2419/2419MHz,l95,q100,n16 d2=3187/2841MHz,l4,q100,n40
+[c3-bt] discovery replies=23 status classic=0 le=0 extended=0 reports=0/95/0
+[c3-gui] t=117 clients=11 client_status=0 client_pid=264 client_type=0 scale=2 validation=23 accepted=23 rejected=0 reason=0 transfer=0 copied=0 retired=23
+[c3-display] prepare calls=7530 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 23/0/0 no 0:00000000 direct 23 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=13/9 imp=84/6 f=1:723/722(2,0,2) fw=1127/173/611/610 dir=23/3/0/23/0/0 gop=0/0/0/0 tsw=0/13/0
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-gpu-metal] op=13/9 bad=0 gr=11 cal=4220 sel=5/0 ext=7/0/55 inf=7 r1=P4 e0 r2=
+[c3-wifi] Verifying active interfaces after reg change
+[elish-cpufreq] tsens_deci_c=728,558 thermal_valid=1 throttle=0 edge=1 d0=1804/1804MHz,l4,q0,n26 d1=2419/2419MHz,l77,q100,n16 d2=3187/2841MHz,l0,q100,n40
+[c3-bt] discovery replies=23 status classic=0 le=0 extended=0 reports=0/96/0
+[c3-bt] discovery replies=23 status classic=0 le=0 extended=0 reports=0/97/0
+[elish-cpufreq] tsens_deci_c=732,558 thermal_valid=1 throttle=0 edge=1 d0=1804/1804MHz,l33,q100,n26 d1=2419/2419MHz,l100,q100,n16 d2=3187/2841MHz,l0,q100,n40
+[c3-gui] t=120 clients=11 client_status=0 client_pid=264 client_type=0 scale=2 validation=23 accepted=23 rejected=0 reason=0 transfer=0 copied=0 retired=23
+[c3-display] prepare calls=7530 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 23/0/0 no 0:00000000 direct 23 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=13/9 imp=84/6 f=1:747/746(2,0,2) fw=1184/173/611/610 dir=23/3/0/23/0/0 gop=0/0/0/0 tsw=0/13/0
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-gpu-metal] op=13/9 bad=0 gr=11 cal=4361 sel=5/0 ext=7/0/55 inf=7 r1=P4 e0 r2=
+[c3-wifi] wifi-net: arp out op 2 192.168.1.92 asks 192.168.1.1
+[c3-battery] master SE13 GPIO 36/37 addr=0x55 4392 mV 0 mA SoC=99% RemCap=3378 FullCap=3413 DesignCap=4300 mAh temp=31.6 C cycles=921
+[c3-battery] slave SE0 GPIO 28/29 addr=0x55 4392 mV 0 mA SoC=98% RemCap=3447 FullCap=3519 DesignCap=4300 mAh temp=29.1 C cycles=962
+[c3-battery] SMB5 SID 2 USBIN=0x10 path=0x95 state=0x45 enabled=0x98 external=1 online=1 charging=0
+[elish-cpufreq] tsens_deci_c=716,558 thermal_valid=1 throttle=0 edge=1 d0=1804/1804MHz,l4,q100,n26 d1=2419/2419MHz,l77,q100,n16 d2=3187/2841MHz,l9,q100,n40
+[c3-wifi] wifi-net: en0 address 192.168.1.92, packets in 2001 out 2049; frames to the stack 2001, refused 0 (last 0)
+[c3-wifi] wifi-net: tx tx err 0 0 0 misc 0
+[c3-wifi] wifi-net: in arp 22 ip4 1439 dhcp 2 ip6 540 other 0
+[c3-wifi] wifi-net: out arp 12 ip4 1465 dhcp 2 ip6 572 other 0
+[c3-wifi] wifi-net: in dns 42 tcp 1376 syn 0 syn-ack 59 rst 32
+[c3-wifi] wifi-net: out dns 42 tcp 1389 syn 58 syn-ack 0 rst 38
+[c3-wifi] wifi-net: input stalls 0, kicks 0, cleared after a kick 0, longest 0 s
+[c3-wifi] wifi-net: rx no buffer 0, chained 0, longest frame 1506
+[c3-wifi] wifi-net: bpf on tapped 4050 dropped 0
+[c3-wifi] wifi-net: rx batches 774 largest 48
+[c3-wifi] wifi-net: buffers live 7786 peak 7786 dma-alloc 7786 failed 0
+[c3-wifi] wifi-net: buffers clones 2 cow 2 expand 3 copied-bytes 2022166
+[c3-wifi] wifi-net: dma pool hits 8976 misses 7786 cached 263424 bytes in 113 blocks
+[c3-wifi] wifi-net: rx bulk allocations 785 pressure retries 0
+[c3-gui] t=123 clients=11 client_status=0 client_pid=264 client_type=0 scale=2 validation=23 accepted=23 rejected=0 reason=0 transfer=0 copied=0 retired=23
+[c3-display] prepare calls=7530 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 23/0/0 no 0:00000000 direct 23 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=13/9 imp=84/6 f=1:775/775(2,0,2) fw=1214/173/611/610 dir=23/3/0/23/0/0 gop=0/0/0/0 tsw=0/13/0
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-gpu-metal] op=13/9 bad=0 gr=11 cal=4450 sel=14/0 ext=7/0/55 inf=5 r1=P4 e0 r2=

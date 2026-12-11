@@ -41,7 +41,7 @@ exec > >(tee "$LOG") 2>&1
 
 say "inputs"
 for path in "$DEV/build/uniXNU-core/unixnu" "$DEV/build/gop/b14/GopFramebuffer" \
-            "$ROOT/wt-usb-install/drivers/UsbCdcAcm" "$ROOT/wt-usb-install/drivers/ElishUfs" \
+            "$ROOT/UniXNU-elish-v2/drivers/UsbCdcAcm" "$DEV/drivers/ElishUfs" \
             "$ROOT/wt-usb-install/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree/build/qcom-dwc3/libQcomDwc3.a" \
             "$ROOT/UniXNU/out/ipsw/21H461/kernelcache.decompressed" \
             "$DEV/package/data/skip-setup-21H461-85GiB.dbr" \
@@ -148,8 +148,8 @@ UNIXNU_DEVICE="$DEV" UNIXNU_OUT="$DEV/build" flock "$DEV/build/unixnu-kernel-bui
     export XNU_EXTRA_LD_ARCHIVES="-Wl,-force_load,$1/wt-usb-install/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree/build/qcom-dwc3/libQcomDwc3.a"
     core="$PWD/build/uniXNU-core/unixnu"
     gop="driver:GopFramebuffer=$PWD/build/gop/b14/GopFramebuffer"
-    usb="driver:UsbCdcAcm=$1/wt-usb-install/drivers/UsbCdcAcm"
-    ufs="driver:ElishUfs=$1/wt-usb-install/drivers/ElishUfs"
+    usb="driver:UsbCdcAcm=$1/UniXNU-elish-v2/drivers/UsbCdcAcm"
+    ufs="driver:ElishUfs=$PWD/drivers/ElishUfs"
     "$core" defconfig --local-module "$gop" --local-module "$usb" --local-module "$ufs" elish-v2_defconfig
     python3 "$PWD/build/prepare-kernel-offline.py" build kernel \
         --local-module "$gop" --local-module "$usb" --local-module "$ufs" \

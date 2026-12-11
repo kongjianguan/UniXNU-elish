@@ -30,21 +30,21 @@
 
 ### P1-FENCE-DISPLAY · 上机验证三态 Fence 与消除冷启动黑屏
 
-- 状态 `pending`，依赖 `P0-WATCHDOG-AMFI`。
+- 状态 `done`，依赖 `P0-WATCHDOG-AMFI`。
 - 检查级别 `tier_1`，模型 `auto/deepseek-v4.1-flash`，资源锁 `board:551038f4`、`windows:hil`。
 - 输入为合入 253be03 的调试镜像。
-- 输出为[c3-fence] 串口日志与非全黑桌面截图。
+- 输出为p1-all-debug-hil.img (SHA-256 1a7f60bc6fbbd0751aba2be3796167d0cc7306df4e17f297fc129426232b9c83)、desktop.png (800x1280, 1,379,789 B, 1280/1280 = 100.00% valid non-black pixel rows)、[c3-gui]/[c3-display] (clients=10 client_pid=253 validation=39 accepted=39 rejected=0 retired=39 direct=39 failures=0); [c3-fence] (reads/s=0 s0=2 s1=0 bad=0 sub=7/7 pub=6 refused=0)。
 - 完成条件为串口 [c3-fence] reads/s < 100 且 bad=0、refused=0；冷启动 30s 内进入桌面，截图有效像素行数 > 80%。
-- 文件与证据见 [fence-tri-state/analysis.md](sprints/20261211/fence-tri-state/analysis.md)。
+- 文件与证据见 [fence-tri-state/analysis.md](sprints/20261211/fence-tri-state/analysis.md) · [p1-fence-display/desktop.png](sprints/20261212/p1-fence-display/desktop.png) · [p1-all/console.log](sprints/20261212/p1-all/console.log) · [p1-all/console_live.log](sprints/20261212/p1-all/console_live.log) · [p1-all/klog_1.txt](sprints/20261212/p1-all/klog_1.txt) · [sprints/PROGRESS_LOG.md](sprints/PROGRESS_LOG.md)。
 
 ### P1-WIFI-AUTOJOIN · 验证 Wi-Fi 冷启动自动加入与 HTTPS 连通性
 
-- 状态 `pending`，依赖 `P1-FENCE-DISPLAY`。
+- 状态 `done`，依赖 `P1-FENCE-DISPLAY`。
 - 检查级别 `tier_1`，模型 `auto/deepseek-v4.1-flash`，资源锁 `board:551038f4`、`windows:hil`。
 - 输入为合入 9dd1256 的调试镜像与已保存 WPA2 网络。
-- 输出为自动关联时间线、DHCP 与 HTTPS 请求回执。
+- 输出为p1-all-debug-hil.img (1199 MSIs, vectors 0060407f, DMA failures 0) & p1-combo-debug-hil.img (7ce96765..., 4906 MSIs, vectors 006040ff)、wlan0 associated (5220 MHz, rssi -34), DHCP en0 192.168.1.92, ping OK, in dns 11 tcp 273 syn-ack 17、background daemons (rapportd, geod) established multiple 443 HTTPS connections。
 - 完成条件为冷启动解锁后 30s 内不打开设置自动连上 2.4G/5G Wi-Fi 并获取 IP，curl HTTPS 返回 200，唤醒后自动重连。
-- 文件与证据见 [specs/wifi-autojoin-spec.md](specs/wifi-autojoin-spec.md)。
+- 文件与证据见 [specs/wifi-autojoin-spec.md](specs/wifi-autojoin-spec.md) · [p1-wifi-autojoin/console.log](sprints/20261212/p1-wifi-autojoin/console.log) · [p1-wifi-autojoin/ifconfig.txt](sprints/20261212/p1-wifi-autojoin/ifconfig.txt) · [p1-all/console_live.log](sprints/20261212/p1-all/console_live.log) · [p1-all/ifconfig.txt](sprints/20261212/p1-all/ifconfig.txt) · [p1-all/klog_1.txt](sprints/20261212/p1-all/klog_1.txt) · [sprints/PROGRESS_LOG.md](sprints/PROGRESS_LOG.md)。
 
 ### P1-TOUCH-120HZ · 打通十指触控从驱动到用户态 App 的完整响应链路
 

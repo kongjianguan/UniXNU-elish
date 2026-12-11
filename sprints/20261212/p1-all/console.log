@@ -1,0 +1,177 @@
+[c3-usb] worker rc=0
+[c3-usb] worker enter
+[c3-usb] worker spawned
+[c3-usb] pre eud=0x0 dsts=0xd2bf9c dma_bus=0x110fc7000 uncached=1
+[c3-gui] APSS handoff en=0x1 bark=0xcfef2 bite=0xcfef2 armed=1
+[c3-gui] watchdog start duration=420
+[elish-ram] memory-outside start=0xb1400000 end=0xbcc00000 adopted=47104
+[elish-ram] memory-outside start=0xc0000000 end=0xffc00000 adopted=261120
+[elish-ram] memory-outside start=0xffc20000 end=0xffe00000 adopted=480
+[elish-ram] memory-outside phys_base=0xffe7c000 window=3758096384 managed=5022547968 max_mem=5022547968 adopted=308704 refused=0
+[c3-gui] t=0 clients=0 client_status=0xffffffff client_pid=0 client_type=0 scale=2 validation=0 accepted=0 rejected=0 reason=0 transfer=0 copied=0 retired=0
+[c3-display] prepare calls=0 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 0/0/0 no 0:00000000 direct 0 gpu 0/0 cpu 0/0
+[c3-gpu-addon] files=-1 wr=0 same=0 fail=0 err=0 s1=0/-1 s2=0/-1 s3=0/-1
+[c3-gpu-diag] pub=0/0 imp=0/0 f=0:0/0(0,0,0) fw=0/0/0/0 dir=0/0/0/0/0/0 gop=0/0/0/0 tsw=0/0/0
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-gpu] t=0 iogpu=-1 IOAcceleratorES=0
+[c3-pm] t=0 pm_stage=4 pm_status=0 pm_calls=4 pm_cb=1 pm_ord=1 cls=- mob_gfx=0 null_mask=0 cli_init=-1 cli_res=ffffffff/ffffffff/ffffffff iogpu=-1
+[c3-state] d+5808: 640 a00 0 0 0 0 0 1 1 0 0 0 0 0 0 0
+[c3-cli] t=0 (empty)
+[c3-i2c] SE0 base=0x980000 gpio=28/29 firmware=0x303 fifo-disable=0x0 status=0x0
+[c3-i2c] SE11 base=0xa8c000 gpio=60/61 firmware=0x303 fifo-disable=0x0 status=0x0
+[c3-i2c] SE13 base=0xa94000 gpio=36/37 firmware=0x303 fifo-disable=0x0 status=0x0
+[c3-buttons] spmi-v=0x50010000 apids=512 pon-ppid=0x008 pon-apid=13 gpio-ppid=0x0c5 gpio-apid=25 spi=481
+[c3-buttons] pon=0x04 rc=0 gpio=0x01 rc=0 mode=2
+[c3-hall] GPIO 110 cfg=0x1 GPIO 121 cfg=0x1 lid=1 tablet=0 initial
+[c2] elish_touch_start_thread spawned
+[touch-clk] timer cntfrq=19200000
+[c3-buttons] SPI 481 attach stage=3 rc=0
+[touch-clk] before gpll=(0x0,0xd810003d) vote=0xe3c07c0 m=0x0 s=0x80000002 core=0x4220 core2x=0x4220 s4=0x80004220
+[touch-clk] after  gpll=(0x1,0xd810003d) vote=0xe3c47c0 m=0x0 s=0x80000002 core=0x4220 core2x=0x4220 s4=0x4220
+[touch-pin] before g8..11=(0x1,0x1,0x1,0x1) g33=(0x1,0x0) g69=(0x1,0x0)
+[touch-pin] after  g8..11=(0x84,0x84,0x84,0x84) g33=(0x1,0x0) g69=(0x1,0x0)
+[touch-dbg] geni_info rc=0 proto=1 status=0x0 ver=0x20050000 fdis=0 tx=16 w=32
+[touch-dbg] init rc=0
+[touch-dbg] clk rc=0
+[touch-dbg] setup rc=0
+[c3-backlight] KTZ8866 id=0x21 cfg1=0x33 lsb=0x01 msb=0x7e en=0x5f boot=1009
+[c3-backlight] AppleARMBacklight published bus=SE11 addr=0x11 level=1009 en=0x5f
+[c3-battery] master SE13 GPIO 36/37 addr=0x55 4393 mV 0 mA SoC=99% RemCap=3378 FullCap=3413 DesignCap=4300 mAh temp=29.5 C cycles=921
+[c3-battery] slave SE0 GPIO 28/29 addr=0x55 4393 mV 0 mA SoC=98% RemCap=3447 FullCap=3519 DesignCap=4300 mAh temp=28.4 C cycles=962
+[c3-battery] SMB5 SID 2 USBIN=0x10 path=0x95 state=0x45 enabled=0x98 external=1 online=1 charging=0
+[c3-battery] IOPMPowerSource published
+[touch-id] w5a=0 w69=0 waa=0 0x3f004 rc=0 bytes=20 00 01 23 65 03
+[touch-fw] reset_state=0xa7 source=existing
+[touch-fw] start size=196608 parts=16 ilm=0x1a827/0xc0f3ab59 dlm=0xc197/0xbbd496ce
+[touch-fw] part[0] ILM bin=0x200 sram=0x0 size=0x1a827 crc=0xc0f3ab59
+[touch-fw] part[1] DLM bin=0x22000 sram=0x20000 size=0xc197 crc=0xbbd496ce
+[touch-fw] part[14] Header bin=0x0 sram=0x2c198 size=0xff crc=0x9961650b
+[touch-fw] part[15] Header bin=0x100 sram=0x2c298 size=0xff crc=0xbb1712bb
+[usb-dbg] running dsts=0x920001 dctl=0x80000000 qhs=0x10100000 qgen=0xd evcnt=0x0
+[c3-usb] start_rc=0
+[elish-ngpu] 0 rc=2 /private/var/ngpu/bin/adrenoprobed
+[elish-ngpu] 1 rc=2 /private/var/ngpu/daemons/org.blu-sharky.adrenoprobed.plist
+[elish-debug] devfs /dev/elish_dbg ready
+[c3-usb] debug start=0
+[direct] DpuWindow sid=0x820/0x821 smr=84020820/00000000 s2cr=00000004/00000000 state=80000004 fsr=00000400 boot=0x9c000000 stride=6400
+[usb-ev] #1 ev=0x101 dsts=0xe0001
+[touch-fw] sram ILM first16 offset=0x0 rc=0 match=1 expected=480001a2eabe0000eabe0000eabe0000 actual=480001a2eabe0000eabe0000eabe0000
+[touch-fw] sram ILM spot16 offset=0x100 rc=0 match=1 expected=48000000480000004800000048000000 actual=48000000480000004800000048000000
+[touch-fw] sram ILM last16 offset=0x1a818 rc=0 match=1 expected=897ab8e7ffeff53f0469ed80b77e94bc actual=897ab8e7ffeff53f0469ed80b77e94bc
+[touch-fw] sram DLM first16 offset=0x0 rc=0 match=1 expected=1ae520324006000a0e0a000103010810 actual=1ae520324006000a0e0a000103010810
+[touch-fw] sram DLM last16 offset=0xc188 rc=0 match=1 expected=ffffffff01000000ff00000000000000 actual=ffffffff01000000ff00000000000000
+[touch-fw] xfer rc=0
+[touch-fw] reset_state request=0x00 t=0ms
+[touch-fw] crc/boot rc=0
+[touch-fw] reset_state=0x00 tries=1 t=5ms
+[touch-fw] reset_state=0xa0 tries=2 t=15ms
+[touch-fw] reset_state=0xa1 tries=4 t=35ms
+[usb-ev] #2 ev=0x201 dsts=0x20000
+[usb-ev] #3 ev=0xc040 dsts=0x3cc60
+[usb-ev] #4 ev=0x20c2 dsts=0x3cc60
+[usb-ev] #5 ev=0xc042 dsts=0x3ccf0
+[usb-ev] #6 ev=0xc040 dsts=0x3cd80
+[usb-ev] #7 ev=0x10c2 dsts=0x3cd80
+[usb-ev] #8 ev=0x90c2 dsts=0x3cd80
+[usb-ev] #9 ev=0xc042 dsts=0x3cd80
+[usb-ev] #10 ev=0x20c0 dsts=0x3cd80
+[usb-ev] #11 ev=0xc040 dsts=0x1ce10
+[usb-ev] #12 ev=0xc040 dsts=0x3cea0
+[usb-ev] #13 ev=0x10c2 dsts=0x3cea8
+[usb-ev] #14 ev=0x90c2 dsts=0x3cea8
+[usb-ev] #15 ev=0xc042 dsts=0x3cea8
+[usb-ev] #16 ev=0x20c0 dsts=0x3cea8
+[c3-ufs-persist] boot-gpt writes=0 flushes=0 gpt=0
+[c3-ufs-persist] gpt-snapshot primary=2cccf200 array=3f34116b backup=2f1d9e00 userdata-end=0x1d387fa last-usable=0x1d387fa
+[touch-fw] reset_state=0xa3 tries=20 t=195ms
+[touch-crc] rc=(0,0,0,0,0) bld=0x04 r_ilm=0xc0f3ab59 (exp=0xc0f3ab59) r_dlm=0xbb1712bb (exp=0xbbd496ce) r34=0x06 r36=0x00
+[touch-reg] rc=(0,0,0,0,0,0,0,0,0,0,0,0) bld_crc=0x04 g_ilm=0xc0f3ab59 r_ilm=0xc0f3ab59 g_dlm=0xbb1712bb r_dlm=0xbb1712bb ilm_des_3f114=0x02c298 ilm_des_3f128=0x000000 ilm_len=0x01a827 dlm_des=0x020000 dlm_len=0x00c197 r34=0x06 r36=0x00
+[touch-fw] fw_info=1a e5 20 32 06 40 0a 00 w=1600 h=2560
+[touch-bridge] mapped (0,0)->(0,0) (1599,2559)->(30460,20312)
+[c2] elishTouchStart rc=0
+[touch-irq] intid=240 attach=0 shared=0 readback=0xa002 router=0 usable=1
+[touch-irq] mode=irq arg=1 gpio=1 power=1 cfg=0x77
+[c3] ElishUfs SystemOS APFS volume 8846FE78-2910-4297-AF97-D59BB6F8FC16 published readonly=1 policy=verified
+[c3] ElishUfs OS APFS volume 04769D26-2CA0-4825-B443-E2E5F88300F2 published readonly=1 policy=verified
+[gpu] probe worker queued
+[c3-ufs-persist] gpt-check writes=0 flushes=0 gpt=0
+[c3-ufs-persist] gpt-check writes=0 flushes=0 gpt=0
+[c3-ufs-persist] window=[0x4c3de6,0x1d383fa] total=97.81GiB required=22282921 seed=match header=reuse-existing-store generation=1
+[c3-ufs-persist] gpt-check writes=0 flushes=0 gpt=0
+[c3-audio] HAL union mount stage=5 status=0
+[c3-adsp] PAS 1 authenticated and reset ADSP at 0x8bb00000
+[c3-adsp] SMP2P ready slave=0x6 boot_ms=117
+[c3-adsp] glink channel=apr_audio_svc up=1
+[c3-audio] APR ready=1 framework=0x20009 services=0x8
+[c3-audio] DMA pa=0x87300000 size=0x80000 sid=0x1801 smr=0x80001801 s2cr=0x6
+[elish-cpufreq] tsens_deci_c=487,368 thermal_valid=1 throttle=0 edge=1 d0=300/288MHz,l0,q0,n3 d1=2419/2419MHz,l52,q100,n2 d2=3187/2841MHz,l0,q0,n4
+[c3-audio] CS35L41 BRH bus=1 addr=0x40 reset_gpio=6 reset=1 DEVID=0x35a40 configured=1 stage=0x808b2
+[c3-gui] t=3 clients=0 client_status=0xffffffff client_pid=0 client_type=0 scale=2 validation=0 accepted=0 rejected=0 reason=0 transfer=0 copied=0 retired=0
+[c3-display] prepare calls=0 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 0/0/0 no 0:00000000 direct 0 gpu 0/0 cpu 0/0
+[c3-gpu-addon] files=81 wr=0 same=81 fail=0 err=0 s1=5/0 s2=5/0 s3=1/2
+[c3-gpu-diag] pub=0/0 imp=0/0 f=0:0/0(0,0,0) fw=0/0/0/0 dir=0/0/0/0/0/0 gop=0/0/0/0 tsw=0/0/0
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-hb] #1 cache=6 data=4/0 ufs=43105/0 disp_cli=0 disp_copy=0 hid_rep=0 seq=0 nproc=1 [1:launchd]
+[dmesg]  unencrypted: 21951283-22282240)
+[dmesg] [  666.790172]: spaceman_datazone_init:611: disk1 allocation zone on dev 0 for allocations of 1 blocks starting at paddr 4096000
+[dmesg] [  666.790176]: spaceman_datazone_init:611: disk1 allocation zone on dev 0 for allocations of 2 blocks starting at paddr 32768
+[dmesg] [  666.790178]: spaceman_datazone_init:611: disk1 allocation zone on dev 0 for allocations of 3 blocks starting at paddr 65536
+[dmesg] [  666.790181]: spaceman_datazone_init:611: disk1 allocation zone on dev 0 for allocations of 4 blocks starting at paddr 98304
+[dmesg] [  666.791251]: apfs_log_op_with_proc:3091: disk1s1 mounting volume Data, requested by: init (pid 1); parent: kernel_task (pid 0)
+[dmesg] [  666.791327]: handle_mount:817: disk1s1 vol-uuid: 15D3C8F2-375D-4A28-B0D7-E8E5E471DC7A block size: 4096 block count: 22282240 (unencrypted; flags: 0x1; features: 1.0.2)
+[dmesg] [  666.793597]: handle_mount:830: disk1s1 setting dev block size to 4096 from 512
+[dmesg] [  666.793614]: apfs_log_op_with_proc:3091: disk1s1 mount-complete volume Data, requested by: init (pid 1); parent: kernel_task (pid 0)
+[dmesg] [  666.803967]: spaceman_scan_free_blocks:3878: disk1 scan took 0.013727 s (no trims)
+[dmesg] [  666.803974]: spaceman_fxc_print_stats:473: disk1 dev 0 smfree 20735034/22282240 table 212/212 blocks 20297909 546:95744:17825140 97.89% range 40994:22241246 99.81% scans 1
+[dmesg] [  666.803983]: spaceman_fxc_print_stats:492: disk1 dev 0 scan_stats[2]: foundmax 17825140 extents 7682 blocks 437125 long 545 avg 56 2.10% range 75:21970825 98.60%
+[dmesg] [  667.830085]: elish: Wi-Fi/Bluetooth launchd cache mount stage 5 status 0
+[dmesg] [  667.837289]: [elish-policy] disabled.plist=0 disabled.migrated=0
+[dmesg] [  667.837315]: load_init_program: attempting to load /usr/appleinternal/sbin/launchd.development
+[dmesg] [  667.837795]: load_init_program: attempting to load /sbin/launchd
+[dmesg] [  667.871131]: shared_region: 0x8c0ee9013c83903d [1(launchd)] check_np(0x16f806bb0) vm_shared_region_start_address() failed
+[dmesg] [  667.877188]: shared_region: 0x8c0ee9013c83903d [1(launchd)] check_np(0x16f806150) vm_shared_region_start_address() failed
+[c3-audio] CS35L41 BLH bus=1 addr=0x41 reset_gpio=62 reset=1 DEVID=0x35a40 configured=1 stage=0x808b2
+[elish-cpufreq] tsens_deci_c=510,387 thermal_valid=1 throttle=0 edge=1 d0=300/288MHz,l0,q0,n3 d1=2419/2419MHz,l57,q100,n2 d2=844/844MHz,l0,q0,n9
+[c3-audio] CS35L41 BRL bus=1 addr=0x42 reset_gpio=69 reset=1 DEVID=0x35a40 configured=1 stage=0x808b2
+[c3-audio] CS35L41 BLL bus=1 addr=0x43 reset_gpio=49 reset=1 DEVID=0x35a40 configured=1 stage=0x808b2
+[touch-latency] irq=0 gaps=0 read_err=195 fallback=0 n=0 max_us=0 bins=0/0/0/0/0/0/0/0 overflow=0 hid_err=0
+[gpu] BEGIN mode=12 run=
+[gpu] MAP have=7f want=7f
+[gpu] GPU m12 gcc=ok cc=ok smmu=ok gpu=skip io=0 cx1 clocks1 ahb0
+[gpu] GCC cfg_ahb 00000001>00000001 memnoc 80004221 dvm 80000001 misc 00000000 gpll0 votes 01206d7f
+[gpu] GPUCC cx 00222001>f8222000 hw 80001fe0 gx 00222001 ahb 00000001 smmu 80000000>00000001 gmu 80004220
+[gpu] SMMU cr0 002e0406 id 4c017e06 20000005 00005511 gfsr 00000000 smr 0 first -1 00000000 s2cr 00000000 rbbm 00000000
+[gpu] CMDDB reading 0x80860000
+[gpu] CMDDB v00000001 magic 0c0330db gfx.lvl:30050/32 mx.lvl:30010/32 cx.lvl:30000/32 gmxc.lvl:1
+[gpu] CMDDB bcm SH0:50004/8 MC0:50000/8 ACV:5007c/8 CN0:50074/8
+[gpu] LVL gfx.lvl 0 48 64 128 144 192 224 256 320 384 416 0 0 0 0 0
+[gpu] LVL mx.lvl 0 16 128 192 224 256 320 384 416 0 0 0 0 0 0 0
+[gpu] LVL cx.lvl 0 16 64 128 192 256 320 384 416 0 0 0 0 0 0 0
+[gpu] CLK step 5 failed 0 polls 1/2 gpll0 0121ed7f rcg 00000000 cfg 00000602 cx_gmu 00004ff1
+[gpu] CLK ahb 00000001 cxo 00000001 axi 00100001 memnoc 00004221 pll1 00000000
+[gpu] GMU sysreset 00000001 fw 00000000 gx 000000c0 hfi 00000000 gen7 00000000
+[gpu] GMU ao_irq 00000000 fence 00000000 rscc busy 00000000 status 00000000
+[gpu] REGIONS status 0 count 8 plan 0 blocks 16
+[gpu] GMUCTX bank 1 streams 0x005 0x405
+[gpu] GMUCTX step 7 status 0 kit 0/0 routes 2 id2 5511 phase 5 wr 13 rb 1 en 1
+[gpu] PRE acr 0000001c smr5 8000007f->00000000 ml 8000007f->00000000 apps5 80000000
+[gpu] LOAD running, gpu votes 00400202..01400608 gmu 00400202
+[gpu] LOAD status 0 phase 8 blocks 16 version 20010008 init 00000100 hfi 00000001 ready 11 ao 00000000 cm3 00000001 reset 0 rsc 0
+[gpu] HFI status 0 stage 8 acked c6 error 0 transport 0 sent 4 0 ms skipped 0/0/0 health 0
+[gpu] AFTER sysreset 00000000 init 00000100 hfi 00000001 gx 000000c0 ao 00000000
+[gpu] GX on perf 7 freq 670000000 Hz vote 0 oob 2 info 80000001 gx 000000c0>00000000 gdscr f8222800 rbbm 00000001 gbif halt 0/3 rbbm halt 0/0
+[gpu] DDRV tcs 0 of 8 (16 cmds) polls 36 cmd status 10101 10101 10101 mm0 5009c:10101 sn0 50028:10101 | aux mc0 002932e0 w16
+[gpu] GPUCTX bank 0 streams 0x000 0x001 0x400 0x401
+[gpu] GPUCTX step 7 status 0 kit 0/0 routes 4 program 5/1/1 ttbr0 0 smr 00000000 s2cr 00000000 actlr 3
+[gpu] SQE version 0x112 readback 31960 bytes CP_APRIV_CNTL 0000006e
+[gpu] UCHE m600000 w1ffffffffffc0 t1fffffffff000/1fffffffff000 g0-0 0e12 0 pf 1 | nc 816 6 26 1
+[gpu] CP ok step 7 sqe 31960/0 ring 0 init 0 fence 0/1 write 0 marker a6500c0d | hwcg 0>8aa8aa82 sptp 0>0
+[gpu] CPSTATE rbbm 00000001 rptr 1b wptr 1b hwfault 0 cpint 0 int0 00100000 cb0 fsr 00000400 far 0000351f59307e57
+[gpu] ZAP authenticated; submitting CP_SET_SECURE_MODE(0)
+[gpu] ZAP ok PAS 13 @8681a000 step 7 init 0/0 mem 0/0 auth 0/0 resumes 0 ms 14/0/1 phdrs 3 reloc 1 span 1000 secure 0 meta 117f89000
+[gpu] IRQ SPI 300 attach 0 readback a002 router 0 count 1>2 nop fence 1 seen 00100000 status now 00000000 masked 0
+[gpu] REG init 0e00: 00000001 00600000 00000000 00000000 00000000 ffffffc0 0001ffff fffff000
+[gpu] REG init 0e08: 0001ffff fffff000 0001ffff 00000000 00000000 00000000 00000000 00000000
+[gpu] REG init 0e10: 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000004
+[gpu] REG init 0e18: 00000804 00000001 00000000 00000000 00000000 00000000 00000000 00000000
+[gpu] REG init 0e20:
