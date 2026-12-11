@@ -1,0 +1,745 @@
+--- a/package/T970WifiNet.cpp
++++ b/package/T970WifiNet.cpp
+@@ -23,6 +23,8 @@
+ #include <net/if_types.h>
+ #include <netinet/in.h>
+ #include <sys/kpi_mbuf.h>
++#include <sys/proc.h>
++#include <kern/clock.h>
+ #include <kern/locks.h>
+ #include <kern/thread.h>
+ #include <kern/thread_call.h>
+@@ -34,11 +36,16 @@
+ extern "C" void native_wifi_logf(int level, const char *fmt, ...);
+ extern "C" int t970_wifi_file(const char *name, const uint8_t **data, size_t *size);
+ extern "C" void t970_wifi_wake(void);
++extern "C" bool elish_wifi_autojoin_trace_enabled(void);
++extern "C" void elish_ramoops_enqueue(const char *);
++extern "C" void elish_ramoops_log(const char *text);
+ 
+ #define SIOCSA80211 0x802869c8UL
+ #define SIOCGA80211 0xc02869c9UL
+ 
+ extern "C" int t970_kev_post(struct kev_msg *) __asm__("_kev_post_msg");
++extern "C" const uint8_t *t970w_cfg80211_find_elem_match(uint8_t id, const uint8_t *ies,
++    unsigned length, const uint8_t *match, unsigned match_length, unsigned match_offset);
+ 
+ namespace {
+ 
+@@ -54,7 +61,7 @@
+   kSsid = 1, kAuthType = 2, kCipherKey = 3, kChannel = 4, kPowerSave = 5, kTxPower = 7, kRate = 8, kBssid = 9, kScanReq = 10, kScanResult = 11,
+   kCardCaps = 12, kState = 13, kPhyMode = 14, kOpMode = 15, kRssi = 16, kNoise = 17, kPower = 19, kAssociate = 20, kAssociateResult = 21,
+   kDisassociate = 22, kSupportedChannels = 27, kLocale = 28, kDeauth = 29, kDriverVersion = 43, kHardwareVersion = 44, kCountryCode = 51,
+-  kRadioInfo = 54, kScanReqMultiple = 86, kScanCacheClear = 90, kCurrentNetwork = 103, kChannelsInfo = 207, kHwSupportedChannels = 254,
++  kRadioInfo = 54, kScanReqMultiple = 86, kScanCacheClear = 90, kCurrentNetwork = 103, kRssiBounds = 106, kChannelsInfo = 207, kHwSupportedChannels = 254,
+ };
+ enum { kEvPowerChanged = 1, kEvSsidChanged = 2, kEvBssidChanged = 3, kEvLinkChanged = 4, kEvAssocDone = 9, kEvScanDone = 10, kEvRssiChanged = 39 };
+ enum { kAssocPending = 0, kAssocOk = 1, kAssocFailed = 2, kAssocTimeout = 9, kAssocBadKey = 21 };
+@@ -73,6 +80,11 @@
+   uint8_t rate_count, unused0; uint32_t rates[15]; uint8_t ssid_length, ssid[32], unused1[3]; uint32_t age_ms; uint8_t flags, unused2;
+   uint16_t elements_length; uint8_t elements[1024];
+ };
++struct rssi_bounds {
++  uint32_t version;
++  int32_t minimum, maximum, threshold;
++};
++static_assert(sizeof(rssi_bounds) == 16, "RSSI_BOUNDS layout");
+ struct assoc_parameters {
+   uint32_t ssid_length; uint8_t ssid[32]; uint8_t bssid[6], unused[2];
+   uint32_t key_version, key_length, key_cipher; uint16_t key_flags, key_index; uint8_t key[64];
+@@ -90,7 +102,11 @@
+   assoc_parameters network; uint8_t rest[0x358 - 0x88];
+ };
+ struct link_event { uint8_t down, unused0[3]; int32_t rssi; uint16_t snr, noise; uint8_t unused1[4]; uint8_t involuntary, unused2[3]; uint32_t reason, subreason; uint8_t unused3[4]; };
+-static_assert(sizeof(scan_result) == 1164 && __builtin_offsetof(scan_result, ssid_length) == 0x60 && __builtin_offsetof(scan_result, age_ms) == 0x84 &&
++static_assert(sizeof(scan_result) == 1164 && __builtin_offsetof(scan_result, capability) == 0x1a &&
++              __builtin_offsetof(scan_result, rate_count) == 0x22 &&
++              __builtin_offsetof(scan_result, rates) == 0x24 &&
++              __builtin_offsetof(scan_result, ssid_length) == 0x60 && __builtin_offsetof(scan_result, age_ms) == 0x84 &&
++              __builtin_offsetof(scan_result, flags) == 0x88 && __builtin_offsetof(scan_result, elements_length) == 0x8a &&
+               __builtin_offsetof(scan_result, elements) == 0x8c, "scan result layout");
+ static_assert(sizeof(nw_bss_info::ie) == sizeof(scan_result::elements) && sizeof(nw_bss_info) <= 1152,
+               "BSS snapshot capacity and kernel local storage");
+@@ -129,10 +145,103 @@
+ uint32_t gAuthLower = 1, gAuthUpper;
+ unsigned gPostJoinLog;
+ bool gJoinPending;
+-unsigned gScanCursor, gScanning;
+ bool gUserJoin;
+ uint32_t gLogged[256 / 32];
+ 
++constexpr unsigned kScanReaders = 8;
++constexpr unsigned kScanBssLimit = 128;
++constexpr uint64_t kScanReaderIdleMs = 30000;
++
++struct ScanSnapshot {
++  uint64_t generation, takenMs;
++  unsigned count;
++  nw_bss_info results[kScanBssLimit];
++};
++
++struct ScanReader {
++  uint64_t process, lastReadMs;
++  const ScanSnapshot *snapshot;
++  unsigned next;
++  bool copying, restart;
++};
++
++struct ScanCaller {
++  uint64_t process = get_current_unique_pid();
++  int pid = proc_selfpid();
++};
++
++// 最多八份结果被读取进程持有，另外保留当前结果和一个写入位置。
++using ScanSnapshots = ScanSnapshot[kScanReaders + 2];
++ScanSnapshots *gScanSnapshots;
++ScanSnapshot *gLatestScan;
++ScanReader gScanReaders[kScanReaders];
++lck_spin_t *gScanLock;
++thread_call_t gCachedScan;
++bool gScanTrace;
++
++bool radio_enabled() {
++  return __atomic_load_n(&gPower, __ATOMIC_RELAXED);
++}
++
++uint64_t scan_now_ms() {
++  uint64_t ns;
++  absolutetime_to_nanoseconds(mach_continuous_time(), &ns);
++  return ns / 1000000;
++}
++
++struct ScanReadInfo {
++  uint64_t generation, snapshotAgeMs;
++  unsigned index;
++  uint32_t bssAgeMs;
++};
++
++void trace_scan_ioctl(const ScanCaller &caller, int op, const char *source,
++                     const ScanReadInfo &info, int error) {
++  if (!gScanTrace) return;
++  if (op == kScanResult && !error && info.index % 32) return;
++  static unsigned requests, results;
++  unsigned *budget = op == kScanResult ? &results : &requests;
++  unsigned count = __atomic_load_n(budget, __ATOMIC_RELAXED);
++  if (count >= 192 || !__atomic_compare_exchange_n(budget, &count, count + 1, true,
++      __ATOMIC_RELAXED, __ATOMIC_RELAXED)) return;
++  char name[MAXCOMLEN + 1]{}, line[240];
++  proc_selfname(name, sizeof name);
++  snprintf(line, sizeof line,
++           "[wifi-loc] caller=%s pid=%d proc=%llu op=%d source=%s gen=%llu index=%u snapshot_ms=%llu bss_ms=%u rc=%d",
++           name, caller.pid, static_cast<unsigned long long>(caller.process), op, source,
++           static_cast<unsigned long long>(info.generation), info.index,
++           static_cast<unsigned long long>(info.snapshotAgeMs), info.bssAgeMs, error);
++  elish_ramoops_enqueue(line);
++}
++
++void trace_autojoin_ioctl(const apple80211req &rq, bool set, uint32_t inputLength,
++                          int error, unsigned channels, unsigned flags) {
++  if (!elish_wifi_autojoin_trace_enabled() || (rq.req_type == kScanResult && !error)) return;
++  constexpr int observed[] = {kScanReq, kScanResult, kCardCaps, kPower, kAssociate,
++      kAssociateResult, kDisassociate, kCountryCode, kChannelsInfo, kHwSupportedChannels,
++      382, 422, 481, 483};
++  static unsigned seen[sizeof observed / sizeof *observed];
++  unsigned slot = 0;
++  while (slot < sizeof observed / sizeof *observed && observed[slot] != rq.req_type) ++slot;
++  if (slot == sizeof observed / sizeof *observed) return;
++  char process[MAXCOMLEN + 1]{};
++  proc_selfname(process, sizeof process);
++  if (strcmp(process, "wifid") != 0) return;
++  unsigned count = __atomic_load_n(&seen[slot], __ATOMIC_RELAXED);
++  if (count >= 48 || !__atomic_compare_exchange_n(&seen[slot], &count, count + 1, true,
++      __ATOMIC_RELAXED, __ATOMIC_RELAXED)) return;
++  static unsigned sequence;
++  unsigned previous = __atomic_load_n(&sequence, __ATOMIC_RELAXED);
++  if (!__atomic_compare_exchange_n(&sequence, &previous, previous + 1, true,
++      __ATOMIC_RELAXED, __ATOMIC_RELAXED)) return;
++  char line[176];
++  snprintf(line, sizeof line,
++           "[wifi-ajtrace] ioctl seq=%u ms=%llu pid=%d type=%d %s rc=%d in=%u out=%u channels=%u if_flags=%#x",
++           previous + 1, static_cast<unsigned long long>(scan_now_ms()), proc_selfpid(), rq.req_type,
++           set ? "set" : "get", error, inputLength, rq.req_len, channels, flags);
++  elish_ramoops_enqueue(line);
++}
++
+ void log(int level, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+ void log(int level, const char *fmt, ...) {
+   char line[160]; va_list ap; va_start(ap, fmt); vsnprintf(line, sizeof line, fmt, ap); va_end(ap);
+@@ -148,9 +257,13 @@
+   const int error = t970_kev_post(&msg);
+   if (code != kEvScanDone || error) log(6, "wifi-net: event %u bytes %u -> %d", code, static_cast<unsigned>(length), error);
+ }
++void update_running(ifnet_t interface) {
++  if (!interface) return;
++  const bool enabled = radio_enabled() && (ifnet_flags(interface) & IFF_UP);
++  ifnet_set_flags(interface, enabled ? IFF_RUNNING : 0, IFF_RUNNING);
++}
+ void post_link(bool up) {
+   if (!gIf) return;
+-  ifnet_set_flags(gIf, up ? IFF_RUNNING : 0, IFF_RUNNING);
+   struct { struct net_event_data data; } payload; memset(&payload, 0, sizeof payload);
+   payload.data.if_family = IFNET_FAMILY_ETHERNET; payload.data.if_unit = 0; snprintf(payload.data.if_name, sizeof payload.data.if_name, "en");
+   struct kev_msg msg; memset(&msg, 0, sizeof msg);
+@@ -195,31 +308,68 @@
+ }
+ void visible_status(nw_wifi_status &st) {
+   nw_wifi_status_get(&st);
+-  if (!gPower || gLinkSuppressed) {
++  if (!radio_enabled() || gLinkSuppressed) {
+     st.state = NW_STA_IDLE; st.ssid_len = 0; memset(st.ssid, 0, sizeof st.ssid);
+     memset(st.bssid, 0, sizeof st.bssid); st.freq_mhz = 0; st.signal_dbm = 0;
+   }
+ }
+ 
+-void on_scan_done() {
+-  __atomic_store_n(&gScanning, 0u, __ATOMIC_RELEASE);
+-  gScanCursor = 0;
+-  const int count = nw_wifi_bss_count();
+-  log(6, "wifi-net: Wi-Fi scan complete APs=%d", count);
+-  for (int index = 0; index < count && index < 24; ++index) {
+-    nw_bss_info result;
+-    if (!nw_wifi_bss_get(index, &result)) {
+-      log(6, "wifi-net: scan result %d: %u MHz, %d dBm, %.*s",
+-          index + 1, result.freq_mhz, result.signal_dbm, result.ssid_len,
+-          reinterpret_cast<const char *>(result.ssid));
+-    }
++void publish_scan_snapshot() {
++  // 只有 nw_wifi_step 所在的无线工作线程更新后端结果、统计和此回调。
++  // 超时和确认回执也会调用 scan_done，但不会增加后端的 scans 计数。
++  static uint32_t lastScanCount;
++  if (nw_wifi_stats.scans == lastScanCount) return;
++  lastScanCount = nw_wifi_stats.scans;
++
++  ScanSnapshot *next = nullptr;
++  lck_spin_lock(gScanLock);
++  for (auto &snapshot : *gScanSnapshots) {
++    if (&snapshot == gLatestScan) continue;
++    bool pinned = false;
++    for (const auto &reader : gScanReaders)
++      if (reader.snapshot == &snapshot) { pinned = true; break; }
++    if (!pinned) { next = &snapshot; break; }
+   }
++  lck_spin_unlock(gScanLock);
++  if (!next) return;
++
++  const uint64_t takenMs = scan_now_ms();
++  const int count = nw_wifi_bss_count();
++  if (count < 0 || count > static_cast<int>(kScanBssLimit)) return;
++  for (int index = 0; index < count; ++index)
++    if (nw_wifi_bss_get(index, &next->results[index])) return;
++  next->takenMs = takenMs;
++  next->count = static_cast<unsigned>(count);
++
++  lck_spin_lock(gScanLock);
++  next->generation = gLatestScan ? gLatestScan->generation + 1 : 1;
++  gLatestScan = next;
++  lck_spin_unlock(gScanLock);
++}
++
++void complete_scan(const char *source) {
++  static unsigned completions;
++  uint64_t generation = 0, ageMs = 0;
++  unsigned count = 0;
++  lck_spin_lock(gScanLock);
++  if (gLatestScan) {
++    generation = gLatestScan->generation;
++    ageMs = scan_now_ms() - gLatestScan->takenMs;
++    count = gLatestScan->count;
++  }
++  lck_spin_unlock(gScanLock);
++  if (__atomic_fetch_add(&completions, 1u, __ATOMIC_RELAXED) < 192)
++    log(6, "wifi-net: Wi-Fi scan complete APs=%u source=%s gen=%llu snapshot_ms=%llu", count, source,
++        static_cast<unsigned long long>(generation), static_cast<unsigned long long>(ageMs));
+   post_event(kEvScanDone, nullptr, 0);
+ }
+-thread_call_t gCachedScan;
+-void cached_scan_done(thread_call_param_t, thread_call_param_t) { on_scan_done(); }
++void on_scan_done() {
++  publish_scan_snapshot();
++  complete_scan("backend");
++}
++void cached_scan_done(thread_call_param_t, thread_call_param_t) { complete_scan("cache"); }
+ void on_connect_done(int result) {
+-  if (!gPower || gLinkSuppressed) {
++  if (!radio_enabled() || gLinkSuppressed) {
+     log(6, "wifi-net: ignore join completion after explicit disconnect: %d", result);
+     return;
+   }
+@@ -258,7 +408,7 @@
+   post_event(kEvRssiChanged, e, sizeof e);
+ }
+ void on_link_update(const nw_wifi_status *status) {
+-  if (!gPower || gLinkSuppressed || status->state != NW_STA_UP || status->signal_dbm >= 0) return;
++  if (!radio_enabled() || gLinkSuppressed || status->state != NW_STA_UP || status->signal_dbm >= 0) return;
+   post_rssi(status->signal_dbm);
+   if (!gLinkRepeat) { if (gLinkSignalPosted) return; gLinkSignalPosted = true; }
+   link_event event{}; event.rssi = status->signal_dbm;
+@@ -434,12 +584,67 @@
+   c.version = 1;
+   if (mhz >= 4900) { c.channel = (mhz - 5000) / 5; c.flags = 0x2 | 0x10; } else { c.channel = mhz == 2484 ? 14 : (mhz - 2407) / 5; c.flags = 0x2 | 0x8; }
+ }
++void fill_rates(scan_result &r) {
++  constexpr uint8_t supportedRates = 1;
++  constexpr uint8_t extendedSupportedRates = 50;
++  const uint8_t ids[] = {supportedRates, extendedSupportedRates};
++  for (uint8_t id : ids) {
++    const uint8_t *element = t970w_cfg80211_find_elem_match(id, r.elements, r.elements_length, nullptr, 0, 0);
++    if (!element) continue;
++    for (unsigned i = 0; i < element[1]; ++i) {
++      if (r.rate_count == sizeof r.rates / sizeof r.rates[0]) return;
++      const unsigned halfMbps = element[2 + i] & 0x7f;
++      // 21H461 用整数 Mbps 分类传统速率。成员选择器使用更高的编码。
++      if (halfMbps >= 2 && halfMbps <= 108)
++        r.rates[r.rate_count++] = halfMbps / 2;
++    }
++  }
++}
+ void fill_result(scan_result &r, const nw_bss_info &b) {
+   memset(&r, 0, sizeof r); r.version = 1; fill_channel(r.ch, b.freq_mhz); r.noise_known = 1; r.noise = -95; r.rssi = b.signal_dbm; r.snr = b.signal_dbm + 95;
+   r.beacon_interval = b.beacon_int; r.capability = b.caps; memcpy(r.bssid, b.bssid, 6); r.ssid_length = b.ssid_len; memcpy(r.ssid, b.ssid, 32);
+   r.age_ms = b.age_ms; r.elements_length = b.ie_len > sizeof r.elements ? sizeof r.elements : b.ie_len; memcpy(r.elements, b.ie, r.elements_length);
+-  r.rate_count = 0;
++  fill_rates(r);
++}
++
++bool trace_wifid() {
++  char caller[MAXCOMLEN + 1];
++  proc_selfname(caller, sizeof(caller));
++  return !strcmp(caller, "wifid");
++}
++
++void trace_scan_result(const scan_result &result, int error) {
++  if (!elish_wifi_autojoin_trace_enabled()) return;
++  static constexpr char target5[] = "CMCC-Zkgy-5G";
++  static constexpr char target24[] = "CMCC-Zkgy";
++  unsigned target = 0;
++  if (result.ssid_length == sizeof(target5) - 1 && !memcmp(result.ssid, target5, sizeof(target5) - 1))
++    target = 5;
++  else if (result.ssid_length == sizeof(target24) - 1 && !memcmp(result.ssid, target24, sizeof(target24) - 1))
++    target = 24;
++  if (!target || !trace_wifid()) return;
++  static unsigned seen[2];
++  unsigned *budget = &seen[target == 5];
++  unsigned count = __atomic_load_n(budget, __ATOMIC_RELAXED);
++  if (count >= 8 || !__atomic_compare_exchange_n(budget, &count, count + 1, true,
++      __ATOMIC_RELAXED, __ATOMIC_RELAXED)) return;
++
++  const uint8_t *mac = result.bssid;
++  const bool validBssid = !(mac[0] & 1) && (mac[0] | mac[1] | mac[2] | mac[3] | mac[4] | mac[5]);
++  static constexpr uint8_t wpaOuiType[] = {0x00, 0x50, 0xf2, 0x01};
++  const bool hasRsn = t970w_cfg80211_find_elem_match(48, result.elements, result.elements_length, nullptr, 0, 0);
++  const bool hasWpa = t970w_cfg80211_find_elem_match(221, result.elements, result.elements_length,
++                                                   wpaOuiType, sizeof wpaOuiType, 0);
++  char line[192];
++  snprintf(line, sizeof(line),
++           "[wifi-ajtrace] scan-result band=%u rc=%d ch=%u flags=%#x rssi=%d caps=%#x ie_len=%u bssid_valid=%u age_ms=%u rates=%u net_flags=%#x rsn=%u wpa=%u",
++           target, error, result.ch.channel, result.ch.flags, result.rssi,
++           static_cast<unsigned>(result.capability), static_cast<unsigned>(result.elements_length),
++           static_cast<unsigned>(validBssid), result.age_ms, static_cast<unsigned>(result.rate_count),
++           static_cast<unsigned>(result.flags), static_cast<unsigned>(hasRsn), static_cast<unsigned>(hasWpa));
++  elish_ramoops_enqueue(line);
+ }
++
+ int copy_out(const apple80211req &rq, const void *src, size_t size) {
+   if (rq.req_len == 0 || !rq.req_data) return EINVAL;
+   return copyout(src, rq.req_data, rq.req_len < size ? rq.req_len : size);
+@@ -457,6 +662,133 @@
+   memset(dst, 0, size);
+   return copyin(rq.req_data, dst, rq.req_len < size ? rq.req_len : size);
+ }
++
++int queue_scan(const apple80211req &rq, const nw_wifi_status &st, bool &cached) {
++  if (!radio_enabled()) return ENETDOWN;
++  if (gLinkSuppressed) {
++    nw_wifi_status current; nw_wifi_status_get(&current);
++    if (current.state >= NW_STA_AUTH) return EBUSY;
++  }
++  uint8_t buf[0x80];
++  if (copy_in(rq, buf, sizeof buf)) return EFAULT;
++  cached = st.state >= NW_STA_AUTH && nw_wifi_bss_count() > 0;
++  if (cached) return 0;
++  uint32_t ssidLength;
++  memcpy(&ssidLength, buf + 16, sizeof ssidLength);
++  return nw_wifi_scan(ssidLength && ssidLength <= 32 ? buf + 20 : nullptr,
++                      ssidLength <= 32 ? ssidLength : 0) ? ENETDOWN : 0;
++}
++
++int request_scan(const apple80211req &rq, const nw_wifi_status &st) {
++  const ScanCaller caller;
++  bool cached = false;
++  const int error = queue_scan(rq, st, cached);
++  ScanReadInfo info{};
++  lck_spin_lock(gScanLock);
++  if (!error) {
++    for (auto &reader : gScanReaders) {
++      if (!reader.snapshot || reader.process != caller.process) continue;
++      if (reader.copying) reader.restart = true;
++      else reader = {};
++      break;
++    }
++  }
++  if (gLatestScan) {
++    info.generation = gLatestScan->generation;
++    info.snapshotAgeMs = scan_now_ms() - gLatestScan->takenMs;
++  }
++  lck_spin_unlock(gScanLock);
++  trace_scan_ioctl(caller, rq.req_type, cached ? "cache" : "backend", info, error);
++  if (error) return error;
++  if (cached) {
++    uint64_t deadline;
++    clock_interval_to_deadline(2000, kMillisecondScale, &deadline);
++    thread_call_enter_delayed(gCachedScan, deadline);
++  } else {
++    t970_wifi_wake();
++  }
++  return 0;
++}
++
++// 每个调用进程仅有一个结果序列。重用 PID 的进程拥有新的唯一标识。
++int begin_scan_read(const ScanCaller &caller, ScanReadInfo &info, ScanReader *&reader) {
++  if (!radio_enabled()) return ENETDOWN;
++  if (caller.pid <= 0 || !caller.process) return EINVAL;
++  const uint64_t now = scan_now_ms();
++
++  ScanReader *freeReader = nullptr;
++  ScanReader *idleReader = nullptr;
++  for (auto &entry : gScanReaders) {
++    if (entry.snapshot && entry.process == caller.process) { reader = &entry; break; }
++    if (!entry.snapshot && !freeReader) freeReader = &entry;
++    if (entry.snapshot && !entry.copying && now - entry.lastReadMs >= kScanReaderIdleMs && !idleReader)
++      idleReader = &entry;
++  }
++  if (!reader) {
++    if (!gLatestScan) return EIO;
++    info = {gLatestScan->generation, now - gLatestScan->takenMs, 0, 0};
++    if (!gLatestScan->count) return EIO;
++    reader = freeReader ? freeReader : idleReader;
++    if (!reader) return EBUSY;
++    *reader = {caller.process, now, gLatestScan, 0, true, false};
++    return 0;
++  }
++  info = {reader->snapshot->generation, now - reader->snapshot->takenMs, reader->next, 0};
++  if (reader->copying) return EBUSY;
++  if (reader->next == reader->snapshot->count || now - reader->lastReadMs >= kScanReaderIdleMs) {
++    *reader = {};
++    return EIO;
++  }
++  reader->copying = true;
++  return 0;
++}
++
++int read_scan_result(const apple80211req &rq, scan_result &out) {
++  constexpr size_t ieOffset = __builtin_offsetof(scan_result, elements);
++  if (rq.req_len < ieOffset || !rq.req_data) return EINVAL;
++  // 21H461 在 IE 长度字段中传入容量，驱动在返回时写入实际长度。
++  uint16_t ieCapacity;
++  const int inputError = copyin(rq.req_data + __builtin_offsetof(scan_result, elements_length),
++                                &ieCapacity, sizeof ieCapacity);
++  if (inputError) return inputError;
++
++  const ScanCaller caller;
++  ScanReadInfo info{};
++  ScanReader *reader = nullptr;
++  lck_spin_lock(gScanLock);
++  int error = begin_scan_read(caller, info, reader);
++  lck_spin_unlock(gScanLock);
++  if (error) {
++    trace_scan_ioctl(caller, kScanResult, "snapshot", info, error);
++    return error;
++  }
++
++  const nw_bss_info &bss = reader->snapshot->results[info.index];
++  fill_result(out, bss);
++  const uint64_t ageMs = static_cast<uint64_t>(bss.age_ms) + info.snapshotAgeMs;
++  out.age_ms = ageMs > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(ageMs);
++  info.bssAgeMs = out.age_ms;
++  if (out.elements_length > ieCapacity || out.elements_length > rq.req_len - ieOffset) {
++    error = EMSGSIZE;
++  } else {
++    const size_t ieBytes = ieCapacity < sizeof out.elements ? ieCapacity : sizeof out.elements;
++    error = copy_out(rq, &out, ieOffset + ieBytes);
++    trace_scan_result(out, error);
++  }
++
++  lck_spin_lock(gScanLock);
++  if (reader->restart) {
++    *reader = {};
++  } else {
++    if (!error) ++reader->next;
++    reader->lastReadMs = scan_now_ms();
++    reader->copying = false;
++  }
++  lck_spin_unlock(gScanLock);
++  trace_scan_ioctl(caller, kScanResult, "snapshot", info, error);
++  return error;
++}
++
+ int copy_association(const apple80211req &rq, assoc_parameters &out) {
+   if (rq.req_len != sizeof(assoc_request) && rq.req_len != sizeof(assoc_request27) && rq.req_len != sizeof(assoc_request17)) {
+     log(4, "wifi-net: unsupported association layout: %u bytes", rq.req_len);
+@@ -498,7 +830,7 @@
+ }
+ int map_state(unsigned s) { switch (s) { case NW_STA_SCANNING: return 1; case NW_STA_AUTH: return 2; case NW_STA_ASSOC: case NW_STA_KEYS: return 3; case NW_STA_UP: return 4; default: return 0; } }
+ 
+-int apple80211(bool set, apple80211req &rq) {
++int apple80211(bool set, apple80211req &rq, unsigned &channelCount) {
+   nw_wifi_status st; visible_status(st);
+   const int type = rq.req_type;
+   union Out { uint8_t raw[5120]; channels_list chans; scan_result res; };
+@@ -510,23 +842,21 @@
+   uint32_t *w = reinterpret_cast<uint32_t *>(out.raw);
+   if (set) {
+     switch (type) {
+-    case kPower: { uint32_t in[6]; if (copy_in(rq, in, sizeof in)) return EFAULT; gUserJoin = true; gPower = in[2] != 0; log(6, "wifi-net: power set %u", in[2]); if (!gPower) disconnect_user(); nw_wifi_power(gPower); t970_wifi_wake(); post_event(kEvPowerChanged, nullptr, 0); return 0; }
+-    case kScanReq: case kScanReqMultiple: {
+-      if (!gPower) return ENETDOWN;
+-      if (gLinkSuppressed) {
+-        nw_wifi_status current; nw_wifi_status_get(&current);
+-        if (current.state >= NW_STA_AUTH) return EBUSY;
+-      }
+-      uint8_t buf[0x80]; if (copy_in(rq, buf, sizeof buf)) return EFAULT;
+-      uint32_t ssidLength; memcpy(&ssidLength, buf + 16, 4); const uint8_t *ssid = buf + 20;
+-      if (st.state >= NW_STA_AUTH && nw_wifi_bss_count() > 0) {
+-        if (!gCachedScan) gCachedScan = thread_call_allocate(cached_scan_done, nullptr);
+-        static unsigned answered; if (++answered <= 8 || answered % 64 == 0) log(6, "wifi-net: scan %u while joined: answered from the cache", answered);
+-        gScanning = 1; gScanCursor = 0; uint64_t at; clock_interval_to_deadline(2000, kMillisecondScale, &at); thread_call_enter_delayed(gCachedScan, at); return 0; }
+-      gScanning = 1; gScanCursor = 0;
+-      int result = nw_wifi_scan(ssidLength && ssidLength <= 32 ? ssid : nullptr, ssidLength <= 32 ? ssidLength : 0);
+-      if (result) { __atomic_store_n(&gScanning, 0u, __ATOMIC_RELEASE); return ENETDOWN; }
+-      t970_wifi_wake(); return 0; }
++    case kPower: {
++      uint32_t in[6];
++      if (copy_in(rq, in, sizeof in)) return EFAULT;
++      gUserJoin = true;
++      const bool enabled = in[2] != 0;
++      __atomic_store_n(&gPower, enabled, __ATOMIC_RELAXED);
++      log(6, "wifi-net: power set %u", in[2]);
++      update_running(gIf);
++      if (!enabled) disconnect_user();
++      nw_wifi_power(enabled);
++      t970_wifi_wake();
++      post_event(kEvPowerChanged, nullptr, 0);
++      return 0;
++    }
++    case kScanReq: case kScanReqMultiple: return request_scan(rq, st);
+     case kAssociate: {
+       assoc_parameters a{};
+       struct Clear { assoc_parameters &p; ~Clear() { memset(&p, 0, sizeof p); } } clear{a};
+@@ -541,12 +871,12 @@
+       if (a.key_length && !hasPmk && !hasPassphrase) return EINVAL;
+       const bool hasBssid = (a.bssid[0] | a.bssid[1] | a.bssid[2] | a.bssid[3] | a.bssid[4] | a.bssid[5]) != 0;
+       const bool hasKey = a.key_length != 0 && a.key_length <= 64;
+-      if (!gPower) return ENETDOWN;
++      if (!radio_enabled()) return ENETDOWN;
+       nw_wifi_status current; nw_wifi_status_get(&current);
+       if (current.state >= NW_STA_AUTH) {
+         log(6, "wifi-net: switching network: draining state %u", current.state);
+         int error = drain_disconnect(); if (error) return error;
+-        if (!gPower) return ENETDOWN;
++        if (!radio_enabled()) return ENETDOWN;
+       }
+       char pass[65]; memset(pass, 0, sizeof pass); if (hasKey) memcpy(pass, a.key, a.key_length);
+       unsigned keyLength = a.key_length;
+@@ -579,10 +909,14 @@
+     }
+   }
+   switch (type) {
+-  case kPower: w[0] = 1; w[1] = 1; w[2] = gPower && st.state != NW_STA_OFF ? 1 : 0; return copy_out(rq, w, 24);
+-  case kState: return answer_value(rq, static_cast<uint32_t>(gPower ? map_state(st.state) : 0));
++  case kPower: w[0] = 1; w[1] = 1; w[2] = radio_enabled() && st.state != NW_STA_OFF ? 1 : 0; return copy_out(rq, w, 24);
++  case kState: return answer_value(rq, static_cast<uint32_t>(radio_enabled() ? map_state(st.state) : 0));
+   case kOpMode: return answer_value(rq, 1);
+   case kAuthType: w[0] = 1; w[1] = gAuthLower; w[2] = st.state >= NW_STA_ASSOC ? gAuthUpper : 0; w[3] = 0; return copy_out(rq, w, 16);
++  case kRssiBounds: {
++    const rssi_bounds bounds{1, -100, -20, -75};
++    return copy_out(rq, &bounds, sizeof bounds);
++  }
+   case kPowerSave: return answer_value(rq, 0);
+   case kCardCaps: {
+     static const uint8_t has[] = { 1, 2, 3, 6, 9, 10, 12, 13, 14, 15, 17, 19 };
+@@ -608,12 +942,9 @@
+     out.chans.version = 1; unsigned n = 0;
+     static const uint16_t known[] = { 2412, 2417, 2422, 2427, 2432, 2437, 2442, 2447, 2452, 2457, 2462, 5180, 5200, 5220, 5240, 5745, 5765, 5785, 5805, 5825 };
+     for (uint16_t f : known) { fill_channel(*reinterpret_cast<channel *>(&out.chans.list[n]), f); out.chans.list[n].flags |= 0x80; n++; }
+-    out.chans.count = n; return copy_out(rq, &out.chans, sizeof out.chans); }
+-  case kScanResult: {
+-    nw_bss_info b; const int count = nw_wifi_bss_count();
+-    if (gScanCursor >= static_cast<unsigned>(count) || nw_wifi_bss_get(static_cast<int>(gScanCursor), &b)) { gScanCursor = 0; return EIO; }
+-    gScanCursor++; fill_result(out.res, b);
+-    return copy_out(rq, &out.res, sizeof out.res); }
++    out.chans.count = n; channelCount = n;
++    return copy_out(rq, &out.chans, sizeof out.chans); }
++  case kScanResult: return read_scan_result(rq, out.res);
+   case kCurrentNetwork: {
+     if (st.state < NW_STA_ASSOC) return ENOENT;
+     nw_bss_info b; const int count = nw_wifi_bss_count();
+@@ -627,12 +958,15 @@
+   }
+ }
+ 
+-errno_t if_ioctl(ifnet_t, unsigned long cmd, void *data) {
++errno_t if_ioctl(ifnet_t interface, unsigned long cmd, void *data) {
+   switch (cmd) {
+   case SIOCGA80211: case SIOCSA80211: {
+     apple80211req *rq = static_cast<apple80211req *>(data);
+     const uint32_t len = rq->req_len; const int32_t val = rq->req_val;
+-    int e = apple80211(cmd == SIOCSA80211, *rq);
++    const bool set = cmd == SIOCSA80211;
++    unsigned channelCount = 0;
++    int e = apple80211(set, *rq, channelCount);
++    trace_autojoin_ioctl(*rq, set, len, e, channelCount, ifnet_flags(interface));
+     static unsigned shown; const int type = rq->req_type; const bool first = type >= 0 && type < 256 && !(gLogged[type / 32] & (1u << (type % 32)));
+     if (type >= 0 && type < 256) gLogged[type / 32] |= 1u << (type % 32);
+     const bool joinState = type == kAssociate || type == kAssociateResult || type == kAuthType || type == kState || type == kDisassociate;
+@@ -671,7 +1005,10 @@
+     r->ifr_devmtu.ifdm_current = 1500; r->ifr_devmtu.ifdm_min = 1280; r->ifr_devmtu.ifdm_max = 1500;
+     return 0;
+   }
+-  case SIOCSIFFLAGS: case SIOCSIFMTU: case SIOCADDMULTI: case SIOCDELMULTI: case SIOCSIFADDR: case SIOCSIFMEDIA: return 0;
++  case SIOCSIFFLAGS:
++    update_running(interface);
++    return 0;
++  case SIOCSIFMTU: case SIOCADDMULTI: case SIOCDELMULTI: case SIOCSIFADDR: case SIOCSIFMEDIA: return 0;
+   default: { static unsigned said; if (said++ < 16) log(6, "wifi-net: interface request %lx not handled", cmd); return EOPNOTSUPP; }
+   }
+ }
+@@ -865,8 +1202,12 @@
+ 
+ }  // namespace
+ 
++extern "C" void dlil_post_sifflags_msg(ifnet_t interface);
++
+ extern "C" void t970_wifi_net_start(const uint8_t mac[6]) {
+   if (gIf) return;
++  if (elish_wifi_autojoin_trace_enabled())
++    elish_ramoops_log("[wifi-ajtrace] enabled");
+   memcpy(gMac, mac, 6);
+   gGrp = lck_grp_alloc_init("t970-qca6390-wifi-net", LCK_GRP_ATTR_NULL); gLock = lck_mtx_alloc_init(gGrp, LCK_ATTR_NULL);
+   gTapLock = lck_spin_alloc_init(gGrp, LCK_ATTR_NULL); gTapCall = thread_call_allocate(tap_drain, nullptr);
+@@ -876,15 +1217,42 @@
+   p.ioctl = if_ioctl; p.event = if_event_stub; static const uint8_t bcast[6] = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff }; p.broadcast_addr = bcast; p.broadcast_len = 6;
+   ifnet_t ifp = nullptr; errno_t e = ifnet_allocate_extended(&p, &ifp);
+   if (e || !ifp) { log(3, "wifi-net: ifnet allocation failed: %d", e); return; }
++  gScanSnapshots = static_cast<ScanSnapshots *>(IOMallocData(sizeof(ScanSnapshots)));
++  if (!gScanSnapshots) { log(3, "wifi-net: scan snapshot allocation failed"); ifnet_release(ifp); return; }
++  gScanLock = lck_spin_alloc_init(gGrp, LCK_ATTR_NULL);
++  gCachedScan = thread_call_allocate(cached_scan_done, nullptr);
++  if (!gScanLock || !gCachedScan) {
++    log(3, "wifi-net: scan synchronization allocation failed");
++    if (gCachedScan) thread_call_free(gCachedScan);
++    if (gScanLock) lck_spin_free(gScanLock, gGrp);
++    IOFreeData(gScanSnapshots, sizeof(ScanSnapshots));
++    ifnet_release(ifp);
++    return;
++  }
++  unsigned locationd = 0;
++  PE_parse_boot_argn("elish-locationd", &locationd, sizeof locationd);
++  gScanTrace = locationd == 1 || elish_wifi_autojoin_trace_enabled();
+   ifnet_set_mtu(ifp, 1500); ifnet_set_flags(ifp, IFF_BROADCAST | IFF_SIMPLEX | IFF_MULTICAST, 0xffff); ifnet_set_baudrate(ifp, 54000000ULL);
+   ifnet_set_hdrlen(ifp, 14); ifnet_set_addrlen(ifp, 6); ifnet_set_eflags(ifp, IFEF_ENQUEUE_MULTI, IFEF_ENQUEUE_MULTI);
+   e = ifnet_attach(ifp, nullptr);
+-  if (e) { log(3, "wifi-net: ifnet attach failed: %d", e); ifnet_release(ifp); return; }
++  if (e) {
++    log(3, "wifi-net: ifnet attach failed: %d", e);
++    thread_call_free(gCachedScan);
++    lck_spin_free(gScanLock, gGrp);
++    IOFreeData(gScanSnapshots, sizeof(ScanSnapshots));
++    ifnet_release(ifp);
++    return;
++  }
+   ifnet_set_lladdr(ifp, mac, 6);
+   e = bpf_attach(ifp, DLT_EN10MB, 14, nullptr, nullptr); if (e) log(3, "wifi-net: packet filter attach failed: %d", e);
+-  gIf = ifp; ifnet_set_flags(ifp, IFF_UP, IFF_UP);
++  gIf = ifp;
++  constexpr uint16_t adminFlags = IFF_UP | IFF_RUNNING;
++  // 接口资源已就绪。无线链路状态由媒体状态和链路事件报告。
++  ifnet_set_flags(ifp, radio_enabled() ? adminFlags : IFF_UP, adminFlags);
+   nw_wifi_set_events(&gEvents);
+   publish_registry("en0");
++  // wifid 的接口状态监听器通过 KEV_DL_SIFFLAGS 重新读取 IFF_UP。
++  dlil_post_sifflags_msg(ifp);
+   { uint32_t bpf = 1; PE_parse_boot_argn("t970-wifi-bpf", &bpf, sizeof bpf); gBpfTap = bpf != 0; }
+   { uint32_t repeat = 0; PE_parse_boot_argn("t970-wifi-linkrepeat", &repeat, sizeof repeat); gLinkRepeat = repeat != 0; }
+   { uint32_t lqm = 1; PE_parse_boot_argn("t970-wifi-lqm", &lqm, sizeof lqm); gLqm = lqm != 0; }
+--- a/package/KeyStoreProbe.cpp
++++ b/package/KeyStoreProbe.cpp
+@@ -9,6 +9,7 @@
+ #include <pexpert/pexpert.h>
+ #include <mach/kmod.h>
+ #include <libkern/libkern.h>
++#include <sys/proc.h>
+ extern kmod_info_t g_kernel_kmod_info;
+ extern "C" void native_keyevents_static_init(void) __asm__("__GLOBAL__sub_I_NativeKeyStoreEvents.cpp");
+ extern "C" IOService *native_keyevents_allocate(void);
+@@ -28,6 +29,43 @@
+ volatile uint32_t native_aks_opens, native_aks_calls;
+ static volatile uint32_t aks_count[96];
+ static volatile int32_t aks_rc[96];
++void elish_ramoops_log(const char *text);
++
++bool elish_wifi_autojoin_trace_enabled(void) {
++    static int enabled = -1;
++    int value = __atomic_load_n(&enabled, __ATOMIC_RELAXED);
++    if (value < 0) {
++        unsigned argument = 0;
++        value = PE_parse_boot_argn("t970-wifi-ajtrace", &argument, sizeof(argument)) && argument == 1;
++        __atomic_store_n(&enabled, value, __ATOMIC_RELAXED);
++    }
++    return value != 0;
++}
++
++static void trace_wifi_aks(uint32_t selector, int32_t result) {
++    if ((selector != 7 && selector != 17 && selector != 35 && selector != 11) ||
++        !elish_wifi_autojoin_trace_enabled())
++        return;
++
++    char caller[MAXCOMLEN + 1];
++    proc_selfname(caller, sizeof(caller));
++    unsigned process;
++    if (!strcmp(caller, "wifid")) process = 0;
++    else if (!strcmp(caller, "keybagd")) process = 1;
++    else if (!strcmp(caller, "securityd")) process = 2;
++    else return;
++
++    static unsigned counts[3][4];
++    const unsigned operation = selector == 7 ? 0 : selector == 17 ? 1 : selector == 35 ? 2 : 3;
++    if (__atomic_fetch_add(&counts[process][operation], 1u, __ATOMIC_RELAXED) >= 12)
++        return;
++
++    char line[112];
++    snprintf(line, sizeof(line), "[wifi-ajtrace] aks %s sel=%u rc=%#x",
++             caller, selector, static_cast<unsigned>(result));
++    elish_ramoops_log(line);
++}
++
+ bool native_aks_state_enabled(void) {
+     static int cached = -1;
+     if (cached < 0) {
+@@ -94,6 +132,7 @@
+     native_aks_calls = native_aks_calls + 1;
+     if (selector < 96) { aks_count[selector] = aks_count[selector] + 1; aks_rc[selector] = result; }
+     aks_publish();
++    trace_wifi_aks(selector, result);
+     /* The counters above only reach the diagnostic page's extension rows, and a boot with the
+      * page off carries no AKS line at all -- usb180's log showed the two rows empty, which is not
+      * the same as "the queries completed". The component's acceptance is that the required state
+@@ -175,3 +214,8 @@
+     native_keystore_checkpoint();
+ }
+ }
++
++extern "C" void elish_ramoops_log(const char *text);
++extern "C" void elish_ramoops_enqueue(const char *text) {
++  if (text) elish_ramoops_log(text);
++}
+--- a/build/prepare-kernel-offline.py
++++ b/build/prepare-kernel-offline.py
+@@ -46,7 +46,7 @@
+     import shutil
+     tree = Path(ctx.tree)
+     stage = tree / '.cache/xnu-work'
+-    inc_source = Path("/home/misaka/workspace/unixnu-elish-build/wt-usb-install/patches/inputs/elish_debug_device.inc")
++    inc_source = Path("/home/misaka/workspace/unixnu-elish-build/wt-b2-persist/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree/.cache/xnu-work/bsd/kern/elish_debug_device.inc")
+     inc_target = stage / 'bsd/kern/elish_debug_device.inc'
+     shutil.copyfile(inc_source, inc_target)
+     kern = stage / 'bsd/kern/kern_exec.c'
