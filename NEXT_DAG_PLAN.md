@@ -17,7 +17,7 @@
 - 输入为分支 253be03 / 3dccc9e / 9dd1256 与 WSL 构建树。
 - 输出为干净的 main 分支、统一构建脚本与离线通过的 -debug-hil.img。
 - 完成条件为253be03、3dccc9e、9dd1256 全部合入 main，WSL 清理冗余构建目录使占用低于 10GiB，单命令可构建出带看门狗的 -debug-hil.img。
-- 文件与证据见 [p0-repo-unify/REPORT.md](sprints/20261212/p0-repo-unify/REPORT.md) · [p0-repo-unify/verification.txt](sprints/20261212/p0-repo-unify/verification.txt) · [p0-repo-unify/disk.txt](sprints/20261212/p0-repo-unify/disk.txt) · [p0-repo-unify/manifest.json](sprints/20261212/p0-repo-unify/manifest.json) · [p0-repo-unify/build-log.txt](sprints/20261212/p0-repo-unify/build-log.txt)。
+- 文件与证据见 [p0-repo-unify/REPORT.md](sprints/20261212/p0-repo-unify/REPORT.md) · [p0-repo-unify/verification.txt](sprints/20261212/p0-repo-unify/verification.txt) · [p0-repo-unify/disk.txt](sprints/20261212/p0-repo-unify/disk.txt) · [p0-repo-unify/manifest.json](sprints/20261212/p0-repo-unify/manifest.json) · [p0-repo-unify/manifest-replay.json](sprints/20261212/p0-repo-unify/manifest-replay.json) · [p0-repo-unify/build-log.txt](sprints/20261212/p0-repo-unify/build-log.txt)。
 
 ### P0-WATCHDOG-AMFI · 排查 amfi 启动参数并验证看门狗独立于 XNU 死锁触发
 

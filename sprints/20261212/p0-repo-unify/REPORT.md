@@ -9,7 +9,7 @@
 | 253be03 合入 main | ✅ | `git merge-base --is-ancestor 253be03 main` → IN-MAIN |
 | 3dccc9e 合入 main | ✅ | IN-MAIN |
 | 9dd1256 合入 main | ✅ | IN-MAIN |
-| WSL 构建根占用 < 10GiB | ✅ | 100,168,162,551 B (93.29 GiB) → **8,182,375,206 B (7.62 GiB)** |
+| WSL 构建根占用 < 10GiB | ✅ | 100,168,162,551 B (93.29 GiB) → **8,182,375,206 B (7.62 GiB)**；两次构建产物都在盘上时 8,506,899,908 B (7.92 GiB) |
 | 单命令构建带看门狗的 image | ✅ | `./scripts/build-debug-hil.sh` → `unify-fence-debug-hil.img` 324,460,544 B，本地 sha256 与 manifest 一致 |
 
 原始读数：`verification.txt`、`disk.txt`、`manifest.json`、`build-log.txt`（本目录）。
@@ -63,6 +63,23 @@ sha256 `60c9cdc88127099d40673174199512cf40c892558fd0f53826e74da1dd3bd077`，
 Mach-O magic `cffaedfe`；payload 内含 `[c3-fence]` 与 `publishFenceProgress`（各 2 处命中），
 启动参数与 watchdog 基线完全一致（`args_delta` 为空，`elish-debug=1 elish-gui-probe-seconds=420`）。
 
+### 3.1 复跑（提交版脚本，带拉取与本地断言）
+
+修完四处缺陷后，用**已提交的脚本**原样再跑一次：
+
+| | 首次 | 复跑 |
+|---|---|---|
+| tag | `unify-fence` | `unify-replay` |
+| image sha256 | `60c9cdc888…3bd077` | `2011294ed3…91ef82` |
+| image bytes | 324,460,544 | 324,460,544 |
+| kernel bytes | 127,324,160 | 127,324,160 |
+| kernel sha256 | `2d3f4993…eb921d` | `6fbfbc23…2b21be` |
+| 本地断言 | — | sha256 对齐 manifest、`cffaedfe`、`[c3-fence]`、`publishFenceProgress` 全绿 |
+
+两次内核字节数相同而哈希不同，差的是**构建时刻**：`Darwin Kernel Version 23.6.0: Sat Dec 12
+03:13:30 CST 2026` vs `03:18:33 CST 2026`，其余一致。也就是说这棵树除了版本串里的时间戳之外
+是确定的——这一点写在这里，免得把"两次哈希不同"当成随机噪声，也免得把"哈希相同"当成必然。
+
 ## 4. 这一轮真正修掉的四个缺陷
 
 单命令第一次跑通之前失败了四次，每一次都是"源码真值不唯一"的直接后果，不是环境小毛病：
@@ -106,3 +123,6 @@ for c in 253be03 3dccc9e 9dd1256; do git merge-base --is-ancestor $c main && ech
   构建输入的一部分，而不是一个可能指错地方的名字。
 - 设备树 `wifi-ajfix/wt` 仍是**不带 .git 的副本**，靠 patch 文件回放来复现状态。这是下一层
   该收拢的东西：把它变成 `UniXNU-elish-v2` 的 worktree，补丁就不再需要单独推。
+- 内核除版本串里的构建时间外确定，但**不是逐字节可复现**：要把 `SOURCE_DATE_EPOCH` 一类的
+  固定时间喂进 XNU 的 `version.c` 才谈得上。当前没有需求，不假装有。
+- `origin/main` 还停在 `511dae2`，本地 main 已领先。是否推远端由主人决定，本轮只动本地分支。
