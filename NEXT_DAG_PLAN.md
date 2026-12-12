@@ -89,7 +89,7 @@
 - 输入为全仓 5 份 board.toml 配置与 120Hz 面板时序。
 - 输出为全新采集的 [c3-window] 120Hz 帧间隔统计 JSON。
 - 完成条件为全仓 board.toml 均设为 vsync=120；真机实测滑动与动画 mean_us ≤ 8500 (≥117.6FPS)、on_time ≥ 95%、missed ≤ 0.15%。
-- 文件与证据见 [subsystems/display.md](docs/subsystems/display.md)。
+- 文件与证据见 [subsystems/display.md](docs/subsystems/display.md) · [p2-elish/REPORT.md](sprints/20261212/p2-elish/REPORT.md)。
 
 ### P2-ZEROCOPY-SCANOUT · 打通 Metal/Turnip 到 DPU 的直接扫描输出零拷贝
 
@@ -98,7 +98,7 @@
 - 输入为DPU VIG0/VIG1 直接扫描路径与旋转处理。
 - 输出为direct scanout 计数、copied=0 证据与横竖屏旋转录像。
 - 完成条件为横竖屏连续动画下 direct 计数持续增长、copied=0、GPU/SMMU 零故障、无花屏或撕裂。
-- 文件与证据见 [subsystems/display.md](docs/subsystems/display.md)。
+- 文件与证据见 [subsystems/display.md](docs/subsystems/display.md) · [p2-elish/REPORT.md](sprints/20261212/p2-elish/REPORT.md)。
 
 ### P2-VIDEO-HWDEC · 打通 VideoToolbox 硬件视频解码 (AVC/HEVC)
 
@@ -107,7 +107,7 @@
 - 输入为常驻 AppleD5500 服务与 VideoToolbox 测试客户端。
 - 输出为AVC/HEVC 硬解首帧、变分辨率与软硬解 CPU 对比。
 - 完成条件为VideoToolbox 报告硬件解码激活，1080p/4K AVC 与 HEVC 正常渲染播放且 CPU 占用较软解降低 ≥ 50%。
-- 文件与证据见 [designs/VENUS_HWDEC_BLUEPRINT.md](notes/designs/VENUS_HWDEC_BLUEPRINT.md)。
+- 文件与证据见 [designs/VENUS_HWDEC_BLUEPRINT.md](notes/designs/VENUS_HWDEC_BLUEPRINT.md) · [p2-elish/REPORT.md](sprints/20261212/p2-elish/REPORT.md)。
 
 ### REL-BANGDREAM-120 · 最终整机合流与邦多利 120FPS 满血验收
 

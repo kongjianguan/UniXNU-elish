@@ -1,0 +1,627 @@
+[c3-gui] APSS handoff en=0x1 bark=0xcfef2 bite=0xcfef2 armed=1
+[c3-gui] watchdog start duration=420
+[c3-gui] t=0 clients=0 client_status=0xffffffff client_pid=0 client_type=0 scale=2 validation=0 accepted=0 rejected=0 reason=0 transfer=0 copied=0 retired=0
+[c3-display] prepare calls=0 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 0/0/0 no 0:00000000 direct 0 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=0/0 imp=0/0 f=0:0/0(0,0,0) fw=0/0/0/0 dir=0/0/0/0/0/0 gop=0/0/0/0 tsw=0/0/0 latch_max=0 latch_sum=0
+[elish-venus] resident AppleD5500 published (elish-d5500=1)
+[elish-venus] carveout EFI-reserved XNU-unmanaged [0x86e00000,0x87300000) page=4096
+[elish-venus] GIC SPI=174 INTID=206 attach=0 readback=0xa000 router=0 expected=0
+[elish-venus] power offset=0xb004 saved=0x80000000 read=0x1 ok=1
+[elish-venus] SMMU ID=0x4c017e57/0x6000004a/0x5111 global-fault=0
+[c3-adsp] PAS 1 authenticated and reset ADSP at 0x8bb00000
+[elish-venus] session DMA IOVA=0x25c00000 bytes=33554432 leaves=8960
+[elish-venus] SMMU CB=6 ASID=134 slots=7,8 SMR=0x80002100,0x80002500 S2CR=0x6,0x6 IOVA=0x25800000 FSR=0
+[elish-venus] RPMh snapshot address=0x30080 raw=0 rc=2
+[elish-venus] failed stage=power
+[elish-venus] SMMU before restore CB=6 FSR=0 global-fault=0
+[elish-venus] SMMU restore CB=6 SCTLR=0x100 SMR=0,0 S2CR=0x200ff,0x200ff prior-routes=7 changed=0 ok=1
+[elish-venus] power restore offset=0xb004 read=0x80000000 ok=1
+[elish-venus] teardown idle=1 PAS=1 GIC=1 SMMU=1 power=1
+[c3-adsp] SMP2P ready slave=0x6 boot_ms=681
+[elish-venus] probe ended with rollback
+[c3-adsp] glink channel=apr_audio_svc up=1
+[c3-gui] t=3 clients=0 client_status=0xffffffff client_pid=0 client_type=0 scale=2 validation=0 accepted=0 rejected=0 reason=0 transfer=0 copied=0 retired=0
+[c3-display] prepare calls=0 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 0/0/0 no 0:00000000 direct 0 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=0/0 imp=0/0 f=0:0/0(0,0,0) fw=0/0/0/0 dir=0/0/0/0/0/0 gop=0/0/0/0 tsw=0/0/0 latch_max=0 latch_sum=0
+[c3-gui] t=6 clients=0 client_status=0xffffffff client_pid=0 client_type=0 scale=2 validation=0 accepted=0 rejected=0 reason=0 transfer=0 copied=0 retired=0
+[c3-display] prepare calls=0 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 0/0/0 no 0:00000000 direct 0 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=2/1 imp=0/0 f=1:7/6(2,0,2) fw=2/0/0/0 dir=0/0/0/0/0/0 gop=0/0/0/0 tsw=0/2/0 latch_max=0 latch_sum=0
+[c3-gpu-metal] op=2/1 bad=0 gr=0 cal=20 sel=5/0 ext=6/0/0 inf=7 r1= r2=
+[c3-gpu-fault] t=6 f=0 st=0 rbbm=0/0 int=0 cp=0/0 rp=0 wp=0 fsr=0 far=0 fsyn=0
+[c3-gpu-fault2] vm=0(0,0,0) boref=0/0 imp=0/0/0 ust=0/0/0/0/0 fw=0/0/0 rs=0/0 flt=0
+[c3-gui] t=9 clients=0 client_status=0xffffffff client_pid=0 client_type=0 scale=2 validation=0 accepted=0 rejected=0 reason=0 transfer=0 copied=0 retired=0
+[c3-display] prepare calls=0 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 0/0/0 no 0:00000000 direct 0 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=2/2 imp=0/0 f=1:7/7(2,0,2) fw=3/0/0/0 dir=0/0/0/0/0/0 gop=0/0/0/0 tsw=0/2/0 latch_max=0 latch_sum=0
+[c3-gpu-metal] op=2/2 bad=0 gr=0 cal=22 sel=7/0 ext=7/0/0 inf=0 r1= r2=
+[c3-gui] t=12 clients=0 client_status=0xffffffff client_pid=0 client_type=0 scale=2 validation=0 accepted=0 rejected=0 reason=0 transfer=0 copied=0 retired=0
+[c3-display] prepare calls=0 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 0/0/0 no 0:00000000 direct 0 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=2/2 imp=0/0 f=1:7/7(2,0,2) fw=3/0/0/0 dir=0/0/0/0/0/0 gop=0/0/0/0 tsw=0/2/0 latch_max=0 latch_sum=0
+[c3-gui] t=15 clients=0 client_status=0xffffffff client_pid=0 client_type=0 scale=2 validation=0 accepted=0 rejected=0 reason=0 transfer=0 copied=0 retired=0
+[c3-display] prepare calls=0 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 0/0/0 no 0:00000000 direct 0 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=2/2 imp=0/0 f=1:7/7(2,0,2) fw=3/0/0/0 dir=0/0/0/0/0/0 gop=0/0/0/0 tsw=0/2/0 latch_max=0 latch_sum=0
+[c3-gui] t=18 clients=0 client_status=0xffffffff client_pid=0 client_type=0 scale=2 validation=0 accepted=0 rejected=0 reason=0 transfer=0 copied=0 retired=0
+[c3-display] prepare calls=0 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 0/0/0 no 0:00000000 direct 0 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=2/2 imp=0/0 f=1:7/7(2,0,2) fw=3/0/0/0 dir=0/0/0/0/0/0 gop=0/0/0/0 tsw=0/2/0 latch_max=0 latch_sum=0
+[c3-gui] t=21 clients=0 client_status=0xffffffff client_pid=0 client_type=0 scale=2 validation=0 accepted=0 rejected=0 reason=0 transfer=0 copied=0 retired=0
+[c3-display] prepare calls=0 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 0/0/0 no 0:00000000 direct 0 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=2/2 imp=0/0 f=1:7/7(2,0,2) fw=3/0/0/0 dir=0/0/0/0/0/0 gop=0/0/0/0 tsw=0/2/0 latch_max=0 latch_sum=0
+[c3-gui] t=24 clients=0 client_status=0xffffffff client_pid=0 client_type=0 scale=2 validation=0 accepted=0 rejected=0 reason=0 transfer=0 copied=0 retired=0
+[c3-display] prepare calls=0 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 0/0/0 no 0:00000000 direct 0 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=2/2 imp=0/0 f=1:7/7(2,0,2) fw=3/0/0/0 dir=0/0/0/0/0/0 gop=0/0/0/0 tsw=0/2/0 latch_max=0 latch_sum=0
+[c3-gui] t=27 clients=0 client_status=0xffffffff client_pid=0 client_type=0 scale=2 validation=0 accepted=0 rejected=0 reason=0 transfer=0 copied=0 retired=0
+[c3-display] prepare calls=0 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 0/0/0 no 0:00000000 direct 0 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=2/2 imp=0/0 f=1:7/7(2,0,2) fw=3/0/0/0 dir=0/0/0/0/0/0 gop=0/0/0/0 tsw=0/2/0 latch_max=0 latch_sum=0
+[c3-gui] t=30 clients=0 client_status=0xffffffff client_pid=0 client_type=0 scale=2 validation=0 accepted=0 rejected=0 reason=0 transfer=0 copied=0 retired=0
+[c3-display] prepare calls=0 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 0/0/0 no 0:00000000 direct 0 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=2/2 imp=0/0 f=1:7/7(2,0,2) fw=3/0/0/0 dir=0/0/0/0/0/0 gop=0/0/0/0 tsw=0/2/0 latch_max=0 latch_sum=0
+[c3-gui] t=33 clients=0 client_status=0xffffffff client_pid=0 client_type=0 scale=2 validation=0 accepted=0 rejected=0 reason=0 transfer=0 copied=0 retired=0
+[c3-display] prepare calls=0 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 0/0/0 no 0:00000000 direct 0 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=3/3 imp=0/0 f=1:9/9(2,0,2) fw=5/0/0/0 dir=0/0/0/0/0/0 gop=0/0/0/0 tsw=0/4/0 latch_max=0 latch_sum=0
+[c3-gpu-metal] op=3/3 bad=0 gr=1 cal=53 sel=9/e00002c2 ext=7/e00002c2/39 inf=0 r1=adrenopro s34 e0 v4/4 t1f2997c1  r2=
+[c3-gui] t=36 clients=0 client_status=0xffffffff client_pid=0 client_type=0 scale=2 validation=0 accepted=0 rejected=0 reason=0 transfer=0 copied=0 retired=0
+[c3-display] prepare calls=0 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 0/0/0 no 0:00000000 direct 0 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=3/3 imp=0/0 f=1:9/9(2,0,2) fw=5/0/0/0 dir=0/0/0/0/0/0 gop=0/0/0/0 tsw=0/4/0 latch_max=0 latch_sum=0
+[c3-gui] t=39 clients=1 client_status=0 client_pid=88 client_type=0 scale=2 validation=0 accepted=0 rejected=0 reason=0 transfer=0 copied=0 retired=0
+[c3-display] prepare calls=0 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 0/0/0 no 0:00000000 direct 0 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=3/3 imp=0/0 f=1:9/9(2,0,2) fw=5/0/0/0 dir=0/0/0/0/0/0 gop=0/0/0/0 tsw=0/4/0 latch_max=0 latch_sum=0
+[c3-gui] t=42 clients=3 client_status=0 client_pid=103 client_type=0 scale=2 validation=0 accepted=0 rejected=0 reason=0 transfer=0 copied=0 retired=0
+[c3-display] prepare calls=0 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 0/0/0 no 0:00000000 direct 0 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=3/3 imp=0/0 f=1:9/9(2,0,2) fw=5/0/0/0 dir=0/0/0/0/0/0 gop=0/0/0/0 tsw=0/4/0 latch_max=0 latch_sum=0
+[c3-gpu-metal] op=3/3 bad=0 gr=1 cal=53 sel=9/e00002c2 ext=7/e00002c2/42 inf=0 r1=adrenopro s34 e0 v4/4 t1f2997c1  r2=
+[c3-gui] t=45 clients=6 client_status=0 client_pid=59 client_type=0 scale=2 validation=0 accepted=0 rejected=0 reason=0 transfer=0 copied=0 retired=0
+[c3-display] prepare calls=0 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 0/0/0 no 0:00000000 direct 0 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=7/6 imp=0/0 f=1:10/10(2,0,2) fw=22/0/0/0 dir=0/0/0/0/0/0 gop=0/0/0/0 tsw=0/5/0 latch_max=0 latch_sum=0
+[c3-gpu-metal] op=7/6 bad=0 gr=5 cal=179 sel=13/0 ext=7/0/45 inf=0 r1=adrenopro s34 e0 v4/4 t1f2997c1  r2=
+[c3-dpu-timing] en=0x1 hsync=0x3b20014 vper=0x27cfac vstart=0xec8 vend=0x0 fcnt=155797 acth=0x34e002e actv=0xaac00ac tot=0xac503b1
+[c3-swap-us] n=1 submit=1301461964 offer=1301562373 done=1301566829
+[c3-swap-us] n=2 submit=1301623825 offer=1301724166 done=1301725259
+[c3-swap-us] n=3 submit=1302520496 offer=1302620658 done=1302625233
+[c3-gui] t=48 clients=8 client_status=0 client_pid=77 client_type=0 scale=2 validation=3 accepted=3 rejected=0 reason=0 transfer=0 copied=0 retired=3
+[c3-display] prepare calls=1211 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 3/0/0 no 0:00000000 direct 3 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=7/6 imp=0/3 f=1:13/13(2,0,2) fw=29/3/13/12 dir=3/2/0/3/0/0 gop=0/0/0/0 tsw=0/5/0 latch_max=4567 latch_sum=10099
+[c3-gpu-metal] op=7/6 bad=0 gr=5 cal=280 sel=8/0 ext=7/0/55 inf=0 r1=P4 e0 r2=
+[c3-gpu-fault] t=48 f=0 st=0 rbbm=0/0 int=0 cp=0/0 rp=0 wp=0 fsr=0 far=0 fsyn=0
+[c3-gpu-fault2] vm=0(0,0,0) boref=0/0 imp=0/19/0 ust=0/0/0/0/0 fw=3/13/12 rs=0/0 flt=0
+[c3-gui] t=51 clients=8 client_status=0 client_pid=77 client_type=0 scale=2 validation=3 accepted=3 rejected=0 reason=0 transfer=0 copied=0 retired=3
+[c3-display] prepare calls=1211 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 3/0/0 no 0:00000000 direct 3 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=7/6 imp=0/3 f=1:13/13(2,0,2) fw=29/3/13/12 dir=3/2/0/3/0/0 gop=0/0/0/0 tsw=0/5/0 latch_max=4567 latch_sum=10099
+[c3-gpu-metal] op=7/6 bad=0 gr=5 cal=331 sel=13/0 ext=7/e00002d6/55 inf=0 r1=P4 e0 r2=
+[c3-gui] t=54 clients=8 client_status=0 client_pid=77 client_type=0 scale=2 validation=3 accepted=3 rejected=0 reason=0 transfer=0 copied=0 retired=3
+[c3-display] prepare calls=1211 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 3/0/0 no 0:00000000 direct 3 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=7/6 imp=0/3 f=1:13/13(2,0,2) fw=29/3/13/12 dir=3/2/0/3/0/0 gop=0/0/0/0 tsw=0/5/0 latch_max=4567 latch_sum=10099
+[c3-gui] t=57 clients=8 client_status=0 client_pid=77 client_type=0 scale=2 validation=3 accepted=3 rejected=0 reason=0 transfer=0 copied=0 retired=3
+[c3-display] prepare calls=1211 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 3/0/0 no 0:00000000 direct 3 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=7/6 imp=0/3 f=1:13/13(2,0,2) fw=29/3/13/12 dir=3/2/0/3/0/0 gop=0/0/0/0 tsw=0/5/0 latch_max=4567 latch_sum=10099
+[c3-gui] t=60 clients=8 client_status=0 client_pid=77 client_type=0 scale=2 validation=3 accepted=3 rejected=0 reason=0 transfer=0 copied=0 retired=3
+[c3-display] prepare calls=1211 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 3/0/0 no 0:00000000 direct 3 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=7/6 imp=0/3 f=1:13/13(2,0,2) fw=29/3/13/12 dir=3/2/0/3/0/0 gop=0/0/0/0 tsw=0/5/0 latch_max=4567 latch_sum=10099
+[c3-gui] t=63 clients=8 client_status=0 client_pid=77 client_type=0 scale=2 validation=3 accepted=3 rejected=0 reason=0 transfer=0 copied=0 retired=3
+[c3-display] prepare calls=1211 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 3/0/0 no 0:00000000 direct 3 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=7/6 imp=0/3 f=1:13/13(2,0,2) fw=29/3/13/12 dir=3/2/0/3/0/0 gop=0/0/0/0 tsw=0/5/0 latch_max=4567 latch_sum=10099
+[c3-gui] t=66 clients=10 client_status=0 client_pid=230 client_type=0 scale=2 validation=3 accepted=3 rejected=0 reason=0 transfer=0 copied=0 retired=3
+[c3-display] prepare calls=1211 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 3/0/0 no 0:00000000 direct 3 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=7/6 imp=0/3 f=1:13/13(2,0,2) fw=29/3/13/12 dir=3/2/0/3/0/0 gop=0/0/0/0 tsw=0/5/0 latch_max=4567 latch_sum=10099
+[c3-swap-us] n=4 submit=1322106026 offer=1322206250 done=1322209156
+[c3-swap-us] n=5 submit=1322257611 offer=1322269722 done=1322275318
+[c3-swap-us] n=6 submit=1322272610 offer=1322372724 done=1322375559
+[c3-swap-us] n=7 submit=1322375810 offer=1322477576 done=1322484348
+[c3-swap-us] n=8 submit=1322480909 offer=1322587213 done=1322591972
+[c3-swap-us] n=9 submit=1322656299 offer=1322757438 done=1322759163
+[c3-swap-us] n=10 submit=1322765410 offer=1322865459 done=1322867891
+[c3-swap-us] n=11 submit=1322870537 offer=1322971909 done=1322975615
+[c3-swap-us] n=12 submit=1322974731 offer=1323075098 done=1323075693
+[c3-swap-us] n=13 submit=1323262284 offer=1323362880 done=1323367039
+[c3-swap-us] n=14 submit=1323366038 offer=1323368835 done=1323375757
+[c3-gui] t=69 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=14 accepted=14 rejected=0 reason=0 transfer=0 copied=0 retired=14
+[c3-display] prepare calls=3971 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 14/0/0 no 0:00000000 direct 14 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=11/8 imp=0/4 f=1:26/26(2,0,2) fw=93/16/24/23 dir=14/3/0/14/0/0 gop=0/0/0/0 tsw=0/8/0 latch_max=6911 latch_sum=52378
+[c3-gpu-metal] op=11/8 bad=0 gr=9 cal=785 sel=13/0 ext=7/0/55 inf=0 r1=P4 e0 r2=
+[c3-gpu-fault] t=69 f=0 st=0 rbbm=0/0 int=0 cp=0/0 rp=0 wp=0 fsr=0 far=0 fsyn=0
+[c3-gpu-fault2] vm=0(0,0,0) boref=0/0 imp=0/19/0 ust=0/0/0/0/0 fw=16/24/23 rs=0/0 flt=0
+[c3-swap-us] n=15 submit=1324029445 offer=1324031428 done=1324034481
+[c3-swap-us] n=16 submit=1324043809 offer=1324044401 done=1324053988
+[c3-swap-us] n=17 submit=1324055582 offer=1324156033 done=1324159176
+[c3-swap-us] n=18 submit=1324160958 offer=1324161377 done=1324167250
+[c3-swap-us] n=19 submit=1324163882 offer=1324167326 done=1324175833
+[c3-swap-us] n=20 submit=1324170453 offer=1324182558 done=1324183698
+[c3-swap-us] n=21 submit=1324182991 offer=1324183803 done=1324192153
+[c3-swap-us] n=22 submit=1324191834 offer=1324192936 done=1324200337
+[c3-swap-us] n=23 submit=1324199288 offer=1324201476 done=1324212565
+[c3-swap-us] n=24 submit=1324205849 offer=1324212674 done=1324217184
+[c3-swap-us] n=25 submit=1324222026 offer=1324223286 done=1324225814
+[c3-swap-us] n=26 submit=1324233487 offer=1324233865 done=1324242414
+[c3-swap-us] n=27 submit=1324239378 offer=1324242514 done=1324250717
+[c3-swap-us] n=28 submit=1324248837 offer=1324250814 done=1324258704
+[c3-swap-us] n=29 submit=1324258933 offer=1324259321 done=1324267539
+[c3-swap-us] n=30 submit=1324265709 offer=1324267639 done=1324282166
+[c3-swap-us] n=31 submit=1324273253 offer=1324282237 done=1324284061
+[c3-swap-us] n=32 submit=1324859006 offer=1324871747 done=1324875411
+[c3-swap-us] n=33 submit=1324872835 offer=1324887463 done=1324892192
+[c3-swap-us] n=34 submit=1324890000 offer=1324915887 done=1324920040
+[c3-swap-us] n=35 submit=1324918587 offer=1324935488 done=1324942502
+[c3-swap-us] n=36 submit=1324938443 offer=1324948627 done=1324950522
+[c3-swap-us] n=37 submit=1324951251 offer=1324971921 done=1324975378
+[c3-swap-us] n=38 submit=1324972824 offer=1324981798 done=1324983998
+[c3-swap-us] n=39 submit=1324986925 offer=1324987293 done=1324993696
+[c3-swap-us] n=40 submit=1325047897 offer=1325064148 done=1325067589
+[c3-swap-us] n=41 submit=1325076315 offer=1325094748 done=1325101531
+[c3-swap-us] n=42 submit=1325102128 offer=1325205184 done=1325208784
+[c3-swap-us] n=43 submit=1325219847 offer=1325320066 done=1325325849
+[c3-swap-us] n=44 submit=1325326367 offer=1325418418 done=1325425449
+[c3-swap-us] n=45 submit=1325419723 offer=1325519838 done=1325525505
+[c3-swap-us] n=46 submit=1325527972 offer=1325563848 done=1325567359
+[c3-swap-us] n=47 submit=1325580683 offer=1325588550 done=1325592022
+[c3-swap-us] n=48 submit=1325610772 offer=1325621557 done=1325625354
+[c3-swap-us] n=49 submit=1325632293 offer=1325727730 done=1325734193
+[c3-swap-us] n=50 submit=1325732829 offer=1325833373 done=1325834106
+[c3-swap-us] n=51 submit=1325835404 offer=1325935640 done=1325942344
+[c3-swap-us] n=52 submit=1325937965 offer=1325942440 done=1325950893
+[c3-swap-us] n=53 submit=1325947870 offer=1325986813 done=1325992107
+[c3-swap-us] n=54 submit=1325991573 offer=1325992177 done=1326000811
+[c3-swap-us] n=55 submit=1325999010 offer=1326000900 done=1326008861
+[c3-swap-us] n=56 submit=1326006211 offer=1326011389 done=1326017208
+[c3-swap-us] n=57 submit=1326012348 offer=1326019553 done=1326025721
+[c3-swap-us] n=58 submit=1326020953 offer=1326025836 done=1326033748
+[c3-swap-us] n=59 submit=1326028981 offer=1326033824 done=1326042469
+[c3-swap-us] n=60 submit=1326037042 offer=1326042555 done=1326050721
+[c3-swap-us] n=61 submit=1326050805 offer=1326051621 done=1326058948
+[c3-swap-us] n=62 submit=1326055446 offer=1326059024 done=1326067049
+[c3-swap-us] n=63 submit=1326065588 offer=1326067128 done=1326075792
+[c3-swap-us] n=64 submit=1326072830 offer=1326075901 done=1326087555
+[c3-swap-us] n=65 submit=1326082401 offer=1326087630 done=1326092592
+[c3-swap-us] n=66 submit=1326097465 offer=1326197743 done=1326200484
+[c3-gui] t=72 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=66 accepted=66 rejected=0 reason=0 transfer=0 copied=0 retired=66
+[c3-display] prepare calls=7816 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 66/0/0 no 0:00000000 direct 66 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=13/9 imp=10/4 f=1:92/92(2,0,2) fw=325/53/91/90 dir=66/3/0/49/0/0 gop=0/0/0/0 tsw=0/23/0 latch_max=14519 latch_sum=367203
+[c3-gpu-metal] op=13/9 bad=0 gr=11 cal=1612 sel=6/0 ext=7/0/55 inf=0 r1=P4 e0 r2=
+[c3-gpu-fault] t=72 f=0 st=0 rbbm=0/0 int=0 cp=0/0 rp=0 wp=0 fsr=0 far=0 fsyn=0
+[c3-gpu-fault2] vm=0(0,0,0) boref=0/0 imp=0/19/0 ust=0/0/0/0/0 fw=53/91/90 rs=0/0 flt=0
+[c3-swap-us] n=67 submit=1327682906 offer=1327783123 done=1327784798
+[c3-swap-us] n=68 submit=1327876884 offer=1327977152 done=1327984112
+[c3-swap-us] n=69 submit=1327980647 offer=1328080538 done=1328083810
+[c3-swap-us] n=70 submit=1328082841 offer=1328183132 done=1328183725
+[c3-swap-us] n=71 submit=1328185272 offer=1328276219 done=1328284122
+[c3-swap-us] n=72 submit=1328279044 offer=1328284209 done=1328292403
+[c3-swap-us] n=73 submit=1328289713 offer=1328292500 done=1328300663
+[c3-swap-us] n=74 submit=1328352610 offer=1328352920 done=1328358963
+[c3-gui] t=75 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=74 accepted=74 rejected=0 reason=0 transfer=0 copied=0 retired=74
+[c3-display] prepare calls=9725 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 74/0/0 no 0:00000000 direct 74 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=15/10 imp=10/4 f=1:103/103(2,0,2) fw=377/58/98/97 dir=74/3/0/55/0/0 gop=0/0/0/0 tsw=0/26/0 latch_max=14519 latch_sum=409931
+[c3-gpu-metal] op=15/10 bad=0 gr=13 cal=1835 sel=13/0 ext=7/e00002d6/55 inf=0 r1=P4 e0 r2=
+[c3-gpu-fault] t=75 f=0 st=0 rbbm=0/0 int=0 cp=0/0 rp=0 wp=0 fsr=0 far=0 fsyn=0
+[c3-gpu-fault2] vm=0(0,0,0) boref=0/0 imp=0/19/0 ust=0/0/0/0/0 fw=58/98/97 rs=0/0 flt=0
+[c3-gui] t=78 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=74 accepted=74 rejected=0 reason=0 transfer=0 copied=0 retired=74
+[c3-display] prepare calls=9725 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 74/0/0 no 0:00000000 direct 74 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=17/11 imp=12/6 f=1:108/108(2,0,2) fw=409/61/107/106 dir=74/3/0/55/0/0 gop=0/0/0/0 tsw=0/29/0 latch_max=14519 latch_sum=409931
+[c3-gpu-metal] op=17/11 bad=0 gr=15 cal=2048 sel=13/0 ext=7/0/55 inf=0 r1=P4 e0 r2=
+[c3-gpu-fault] t=78 f=0 st=0 rbbm=0/0 int=0 cp=0/0 rp=0 wp=0 fsr=0 far=0 fsyn=0
+[c3-gpu-fault2] vm=0(0,0,0) boref=0/0 imp=0/19/0 ust=0/0/0/0/0 fw=61/107/106 rs=0/0 flt=0
+[c3-gui] t=81 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=74 accepted=74 rejected=0 reason=0 transfer=0 copied=0 retired=74
+[c3-display] prepare calls=9725 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 74/0/0 no 0:00000000 direct 74 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=24/18 imp=12/6 f=1:112/112(2,0,2) fw=445/61/107/106 dir=74/3/0/55/0/0 gop=0/0/0/0 tsw=0/33/0 latch_max=14519 latch_sum=409931
+[c3-gpu-metal] op=24/18 bad=0 gr=22 cal=2197 sel=6/0 ext=7/0/55 inf=0 r1=P4 e0 r2=
+[c3-gui] t=84 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=74 accepted=74 rejected=0 reason=0 transfer=0 copied=0 retired=74
+[c3-display] prepare calls=9725 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 74/0/0 no 0:00000000 direct 74 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=28/22 imp=12/6 f=1:116/116(2,0,2) fw=481/61/107/106 dir=74/3/0/55/0/0 gop=0/0/0/0 tsw=0/37/0 latch_max=14519 latch_sum=409931
+[c3-gpu-metal] op=28/22 bad=0 gr=26 cal=2343 sel=6/0 ext=7/e00002d6/55 inf=0 r1=P4 e0 r2=
+[c3-swap-us] n=75 submit=1340458903 offer=1340563292 done=1340568435
+[c3-swap-us] n=76 submit=1340812196 offer=1340908156 done=1340909315
+[c3-swap-us] n=77 submit=1340910539 offer=1341008914 done=1341009432
+[c3-swap-us] n=78 submit=1341011761 offer=1341037127 done=1341042807
+[c3-swap-us] n=79 submit=1341041137 offer=1341053948 done=1341059304
+[c3-swap-us] n=80 submit=1341058145 offer=1341067107 done=1341067696
+[c3-swap-us] n=81 submit=1341070530 offer=1341079693 done=1341083950
+[c3-swap-us] n=82 submit=1341086676 offer=1341095196 done=1341101057
+[c3-swap-us] n=83 submit=1341098286 offer=1341107113 done=1341109410
+[c3-swap-us] n=84 submit=1341112511 offer=1341132449 done=1341135958
+[c3-swap-us] n=85 submit=1341135381 offer=1341148722 done=1341151021
+[c3-swap-us] n=86 submit=1341152091 offer=1341164648 done=1341167586
+[c3-swap-us] n=87 submit=1341167541 offer=1341180025 done=1341184349
+[c3-swap-us] n=88 submit=1341183535 offer=1341198594 done=1341200911
+[c3-swap-us] n=89 submit=1341206939 offer=1341214487 done=1341217778
+[c3-swap-us] n=90 submit=1341222601 offer=1341242572 done=1341250758
+[c3-swap-us] n=91 submit=1341245727 offer=1341258425 done=1341258944
+[c3-swap-us] n=92 submit=1341267642 offer=1341279529 done=1341283985
+[c3-swap-us] n=93 submit=1341282608 offer=1341385406 done=1341392542
+[c3-swap-us] n=94 submit=1341391640 offer=1341493919 done=1341500906
+[c3-swap-us] n=95 submit=1341500536 offer=1341616120 done=1341617770
+[c3-swap-us] n=96 submit=1341517423 offer=1341631549 done=1341634418
+[c3-gui] t=87 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=96 accepted=96 rejected=0 reason=0 transfer=0 copied=0 retired=96
+[c3-display] prepare calls=12529 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 96/0/0 no 0:00000000 direct 96 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=32/26 imp=12/6 f=1:143/143(2,0,2) fw=643/108/143/142 dir=96/3/0/76/0/0 gop=0/0/0/0 tsw=0/49/0 latch_max=14519 latch_sum=491060
+[c3-gpu-metal] op=32/26 bad=0 gr=30 cal=2700 sel=8/0 ext=7/0/55 inf=0 r1=P4 e0 r2=
+[c3-gpu-fault] t=87 f=0 st=0 rbbm=0/0 int=0 cp=0/0 rp=0 wp=0 fsr=0 far=0 fsyn=0
+[c3-gpu-fault2] vm=0(0,0,0) boref=0/0 imp=0/19/0 ust=0/0/0/0/0 fw=108/143/142 rs=0/0 flt=0
+[c3-gui] t=90 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=96 accepted=96 rejected=0 reason=0 transfer=0 copied=0 retired=96
+[c3-display] prepare calls=12529 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 96/0/0 no 0:00000000 direct 96 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=36/30 imp=12/6 f=1:147/147(2,0,2) fw=679/108/143/142 dir=96/3/0/76/0/0 gop=0/0/0/0 tsw=0/53/0 latch_max=14519 latch_sum=491060
+[c3-gpu-metal] op=36/30 bad=0 gr=34 cal=2846 sel=6/0 ext=7/e00002d6/55 inf=0 r1=P4 e0 r2=
+[c3-gui] t=93 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=96 accepted=96 rejected=0 reason=0 transfer=0 copied=0 retired=96
+[c3-display] prepare calls=12529 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 96/0/0 no 0:00000000 direct 96 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=42/36 imp=12/6 f=1:153/153(2,0,2) fw=733/108/143/142 dir=96/3/0/76/0/0 gop=0/0/0/0 tsw=0/59/0 latch_max=14519 latch_sum=491060
+[c3-gpu-metal] op=42/36 bad=0 gr=40 cal=3065 sel=6/0 ext=7/0/55 inf=0 r1=P4 e0 r2=
+[c3-swap-us] n=97 submit=1350096160 offer=1350187169 done=1350192466
+[c3-swap-us] n=98 submit=1350189692 offer=1350288562 done=1350292629
+[c3-swap-us] n=99 submit=1350294485 offer=1350389102 done=1350392573
+[c3-swap-us] n=100 submit=1350391542 offer=1350481093 done=1350484367
+[c3-swap-us] n=101 submit=1350484019 offer=1350569292 done=1350575874
+[c3-swap-us] n=102 submit=1350572101 offer=1350674651 done=1350675807
+[c3-swap-us] n=103 submit=1350678196 offer=1350700603 done=1350701199
+[c3-swap-us] n=104 submit=1350716364 offer=1350819175 done=1350825828
+[c3-gui] t=96 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=105 accepted=105 rejected=0 reason=0 transfer=0 copied=0 retired=104
+[c3-display] prepare calls=15507 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 105/0/0 no 0:00000000 direct 104 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=44/38 imp=12/6 f=1:164/163(2,0,2) fw=815/151/164/163 dir=104/3/0/85/0/0 gop=0/0/0/0 tsw=0/62/0 latch_max=14519 latch_sum=522077
+[c3-gpu-metal] op=44/38 bad=0 gr=42 cal=3263 sel=13/0 ext=7/0/55 inf=0 r1=P4 e0 r2=
+[c3-gpu-fault] t=96 f=0 st=0 rbbm=0/0 int=0 cp=0/0 rp=0 wp=0 fsr=0 far=0 fsyn=0
+[c3-gpu-fault2] vm=0(0,0,0) boref=0/0 imp=0/19/0 ust=0/0/0/0/0 fw=151/164/163 rs=0/0 flt=0
+[c3-swap-us] n=105 submit=1350831792 offer=1350934789 done=1350942976
+[c3-swap-us] n=106 submit=1350947691 offer=1351050810 done=1351059246
+[c3-swap-us] n=107 submit=1351070862 offer=1351175982 done=1351184656
+[c3-swap-us] n=108 submit=1351195462 offer=1351297657 done=1351300850
+[c3-swap-us] n=109 submit=1351310245 offer=1351412699 done=1351417503
+[c3-swap-us] n=110 submit=1352469475 offer=1352484460 done=1352492832
+[c3-gui] t=99 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=110 accepted=110 rejected=0 reason=0 transfer=0 copied=0 retired=110
+[c3-display] prepare calls=17325 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 110/0/0 no 0:00000000 direct 110 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=14/6 f=1:271/269(2,0,2) fw=974/165/218/217 dir=110/3/0/90/0/0 gop=0/0/0/0 tsw=0/65/0 latch_max=14519 latch_sum=563686
+[c3-gpu-metal] op=46/39 bad=0 gr=44 cal=3925 sel=13/0 ext=7/0/55 inf=0 r1=P4 e0 r2=
+[c3-gpu-fault] t=99 f=0 st=0 rbbm=0/0 int=0 cp=0/0 rp=0 wp=0 fsr=0 far=0 fsyn=0
+[c3-gpu-fault2] vm=0(0,0,0) boref=0/0 imp=0/19/0 ust=0/0/0/0/0 fw=165/218/210 rs=0/0 flt=0
+[c3-gui] t=102 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=110 accepted=110 rejected=0 reason=0 transfer=0 copied=0 retired=110
+[c3-display] prepare calls=17325 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 110/0/0 no 0:00000000 direct 110 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=17/6 f=1:438/436(2,0,2) fw=1120/180/416/415 dir=110/3/0/90/0/0 gop=0/0/0/0 tsw=0/65/0 latch_max=14519 latch_sum=563686
+[c3-gpu-metal] op=46/39 bad=0 gr=44 cal=4468 sel=5/0 ext=7/0/55 inf=7 r1=P4 e0 r2=
+[c3-gpu-fault] t=102 f=0 st=0 rbbm=0/0 int=0 cp=0/0 rp=0 wp=0 fsr=0 far=0 fsyn=0
+[c3-gpu-fault2] vm=0(0,0,0) boref=0/0 imp=0/19/0 ust=0/0/0/0/0 fw=180/416/414 rs=0/0 flt=0
+[c3-gui] t=105 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=110 accepted=110 rejected=0 reason=0 transfer=0 copied=0 retired=110
+[c3-display] prepare calls=17325 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 110/0/0 no 0:00000000 direct 110 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=17/6 f=1:567/565(2,0,2) fw=1249/180/416/415 dir=110/3/0/90/0/0 gop=0/0/0/0 tsw=0/65/0 latch_max=14519 latch_sum=563686
+[c3-gpu-metal] op=46/39 bad=0 gr=44 cal=4838 sel=13/0 ext=7/0/55 inf=0 r1=P4 e0 r2=
+[c3-gui] t=108 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=110 accepted=110 rejected=0 reason=0 transfer=0 copied=0 retired=110
+[c3-display] prepare calls=17325 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 110/0/0 no 0:00000000 direct 110 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=53/6 f=1:637/635(2,0,2) fw=1363/192/611/610 dir=110/3/0/90/0/0 gop=0/0/0/0 tsw=0/65/0 latch_max=14519 latch_sum=563686
+[c3-gpu-metal] op=46/39 bad=0 gr=44 cal=5243 sel=5/0 ext=7/0/55 inf=7 r1=P4 e0 r2=
+[c3-gpu-fault] t=108 f=0 st=0 rbbm=0/0 int=0 cp=0/0 rp=0 wp=0 fsr=0 far=0 fsyn=0
+[c3-gpu-fault2] vm=0(0,0,0) boref=0/0 imp=0/19/0 ust=0/0/0/0/0 fw=192/611/609 rs=0/0 flt=0
+[c3-gui] t=111 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=110 accepted=110 rejected=0 reason=0 transfer=0 copied=0 retired=110
+[c3-display] prepare calls=17325 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 110/0/0 no 0:00000000 direct 110 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=53/6 f=1:696/694(2,0,2) fw=1500/193/646/645 dir=110/3/0/90/0/0 gop=0/0/0/0 tsw=0/65/0 latch_max=14519 latch_sum=563686
+[c3-gpu-metal] op=46/39 bad=0 gr=44 cal=5538 sel=5/0 ext=7/0/55 inf=7 r1=P4 e0 r2=
+[c3-gpu-fault] t=111 f=0 st=0 rbbm=0/0 int=0 cp=0/0 rp=0 wp=0 fsr=0 far=0 fsyn=0
+[c3-gpu-fault2] vm=0(0,0,0) boref=0/0 imp=0/19/0 ust=0/0/0/0/0 fw=193/646/645 rs=0/0 flt=0
+[c3-gui] t=114 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=110 accepted=110 rejected=0 reason=0 transfer=0 copied=0 retired=110
+[c3-display] prepare calls=17325 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 110/0/0 no 0:00000000 direct 110 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=85/6 f=1:754/753(2,0,2) fw=1596/194/713/712 dir=110/3/0/90/0/0 gop=0/0/0/0 tsw=0/65/0 latch_max=14519 latch_sum=563686
+[c3-gpu-metal] op=46/39 bad=0 gr=44 cal=5818 sel=5/0 ext=7/0/55 inf=7 r1=P4 e0 r2=
+[c3-gpu-fault] t=114 f=0 st=0 rbbm=0/0 int=0 cp=0/0 rp=0 wp=0 fsr=0 far=0 fsyn=0
+[c3-gpu-fault2] vm=0(0,0,0) boref=0/0 imp=0/19/0 ust=0/0/0/0/0 fw=194/713/710 rs=0/0 flt=0
+[c3-gui] t=117 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=110 accepted=110 rejected=0 reason=0 transfer=0 copied=0 retired=110
+[c3-display] prepare calls=17325 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 110/0/0 no 0:00000000 direct 110 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=85/6 f=1:782/781(2,0,2) fw=1624/194/713/712 dir=110/3/0/90/0/0 gop=0/0/0/0 tsw=0/65/0 latch_max=14519 latch_sum=563686
+[c3-gpu-metal] op=46/39 bad=0 gr=44 cal=5908 sel=5/0 ext=7/0/55 inf=7 r1=P4 e0 r2=
+[c3-swap-us] n=111 submit=1373837765 offer=1373851855 done=1373859882
+[c3-gui] t=120 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=111 accepted=111 rejected=0 reason=0 transfer=0 copied=0 retired=111
+[c3-display] prepare calls=17384 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 111/0/0 no 0:00000000 direct 111 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=85/6 f=1:811/810(2,0,2) fw=1764/203/798/797 dir=111/3/0/91/0/0 gop=0/0/0/0 tsw=0/67/0 latch_max=14519 latch_sum=571704
+[c3-gpu-metal] op=46/39 bad=0 gr=44 cal=6148 sel=5/0 ext=7/0/55 inf=7 r1=P4 e0 r2=
+[c3-gpu-fault] t=120 f=0 st=0 rbbm=0/0 int=0 cp=0/0 rp=0 wp=0 fsr=0 far=0 fsyn=0
+[c3-gpu-fault2] vm=0(0,0,0) boref=0/0 imp=0/19/0 ust=0/0/0/0/0 fw=203/798/796 rs=0/0 flt=0
+[c3-gui] t=123 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=111 accepted=111 rejected=0 reason=0 transfer=0 copied=0 retired=111
+[c3-display] prepare calls=17384 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 111/0/0 no 0:00000000 direct 111 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=117/6 f=1:836/835(2,0,2) fw=1789/203/798/797 dir=111/3/0/91/0/0 gop=0/0/0/0 tsw=0/67/0 latch_max=14519 latch_sum=571704
+[c3-gpu-metal] op=46/39 bad=0 gr=44 cal=6287 sel=5/0 ext=7/0/55 inf=7 r1=P4 e0 r2=
+[c3-gui] t=126 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=111 accepted=111 rejected=0 reason=0 transfer=0 copied=0 retired=111
+[c3-display] prepare calls=17384 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 111/0/0 no 0:00000000 direct 111 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=117/6 f=1:862/862(2,0,2) fw=1830/203/798/797 dir=111/3/0/91/0/0 gop=0/0/0/0 tsw=0/67/0 latch_max=14519 latch_sum=571704
+[c3-gpu-metal] op=46/39 bad=0 gr=44 cal=6395 sel=4/0 ext=7/0/55 inf=0 r1=P4 e0 r2=
+[c3-gui] t=129 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=111 accepted=111 rejected=0 reason=0 transfer=0 copied=0 retired=111
+[c3-display] prepare calls=17384 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 111/0/0 no 0:00000000 direct 111 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=117/6 f=1:889/888(2,0,2) fw=1874/203/798/797 dir=111/3/0/91/0/0 gop=0/0/0/0 tsw=0/67/0 latch_max=14519 latch_sum=571704
+[c3-gpu-metal] op=46/39 bad=0 gr=44 cal=6510 sel=5/0 ext=7/0/55 inf=7 r1=P4 e0 r2=
+[c3-gui] t=132 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=111 accepted=111 rejected=0 reason=0 transfer=0 copied=0 retired=111
+[c3-display] prepare calls=17384 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 111/0/0 no 0:00000000 direct 111 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:914/913(2,0,2) fw=1899/203/798/797 dir=111/3/0/91/0/0 gop=0/0/0/0 tsw=0/67/0 latch_max=14519 latch_sum=571704
+[c3-gpu-metal] op=46/39 bad=0 gr=44 cal=6649 sel=5/0 ext=7/0/55 inf=7 r1=P4 e0 r2=
+[c3-gui] t=135 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=111 accepted=111 rejected=0 reason=0 transfer=0 copied=0 retired=111
+[c3-display] prepare calls=17384 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 111/0/0 no 0:00000000 direct 111 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:938/937(2,0,2) fw=1955/203/798/797 dir=111/3/0/91/0/0 gop=0/0/0/0 tsw=0/67/0 latch_max=14519 latch_sum=571704
+[c3-gpu-metal] op=46/39 bad=0 gr=44 cal=6785 sel=5/0 ext=7/0/55 inf=7 r1=P4 e0 r2=
+[c3-gui] t=138 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=111 accepted=111 rejected=0 reason=0 transfer=0 copied=0 retired=111
+[c3-display] prepare calls=17384 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 111/0/0 no 0:00000000 direct 111 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:952/952(2,0,2) fw=1974/203/798/797 dir=111/3/0/91/0/0 gop=0/0/0/0 tsw=0/67/0 latch_max=14519 latch_sum=571704
+[c3-gpu-metal] op=46/39 bad=0 gr=44 cal=6833 sel=6/0 ext=7/e00002d6/55 inf=0 r1=P4 e0 r2=
+[c3-gui] t=141 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=111 accepted=111 rejected=0 reason=0 transfer=0 copied=0 retired=111
+[c3-display] prepare calls=17384 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 111/0/0 no 0:00000000 direct 111 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:952/952(2,0,2) fw=1974/203/798/797 dir=111/3/0/91/0/0 gop=0/0/0/0 tsw=0/67/0 latch_max=14519 latch_sum=571704
+[c3-gui] t=144 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=111 accepted=111 rejected=0 reason=0 transfer=0 copied=0 retired=111
+[c3-display] prepare calls=17384 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 111/0/0 no 0:00000000 direct 111 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:952/952(2,0,2) fw=1974/203/798/797 dir=111/3/0/91/0/0 gop=0/0/0/0 tsw=0/67/0 latch_max=14519 latch_sum=571704
+[c3-gui] t=147 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=111 accepted=111 rejected=0 reason=0 transfer=0 copied=0 retired=111
+[c3-display] prepare calls=17384 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 111/0/0 no 0:00000000 direct 111 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:952/952(2,0,2) fw=1974/203/798/797 dir=111/3/0/91/0/0 gop=0/0/0/0 tsw=0/67/0 latch_max=14519 latch_sum=571704
+[c3-gui] t=150 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=111 accepted=111 rejected=0 reason=0 transfer=0 copied=0 retired=111
+[c3-display] prepare calls=17384 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 111/0/0 no 0:00000000 direct 111 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:952/952(2,0,2) fw=1974/203/798/797 dir=111/3/0/91/0/0 gop=0/0/0/0 tsw=0/67/0 latch_max=14519 latch_sum=571704
+[c3-gui] t=153 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=111 accepted=111 rejected=0 reason=0 transfer=0 copied=0 retired=111
+[c3-display] prepare calls=17384 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 111/0/0 no 0:00000000 direct 111 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:952/952(2,0,2) fw=1974/203/798/797 dir=111/3/0/91/0/0 gop=0/0/0/0 tsw=0/67/0 latch_max=14519 latch_sum=571704
+[c3-gui] t=156 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=111 accepted=111 rejected=0 reason=0 transfer=0 copied=0 retired=111
+[c3-display] prepare calls=17384 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 111/0/0 no 0:00000000 direct 111 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:952/952(2,0,2) fw=1974/203/798/797 dir=111/3/0/91/0/0 gop=0/0/0/0 tsw=0/67/0 latch_max=14519 latch_sum=571704
+[c3-gui] t=159 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=111 accepted=111 rejected=0 reason=0 transfer=0 copied=0 retired=111
+[c3-display] prepare calls=17384 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 111/0/0 no 0:00000000 direct 111 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:952/952(2,0,2) fw=1974/203/798/797 dir=111/3/0/91/0/0 gop=0/0/0/0 tsw=0/67/0 latch_max=14519 latch_sum=571704
+[c3-gui] t=162 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=111 accepted=111 rejected=0 reason=0 transfer=0 copied=0 retired=111
+[c3-display] prepare calls=17384 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 111/0/0 no 0:00000000 direct 111 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:952/952(2,0,2) fw=1974/203/798/797 dir=111/3/0/91/0/0 gop=0/0/0/0 tsw=0/67/0 latch_max=14519 latch_sum=571704
+[c3-gui] t=165 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=111 accepted=111 rejected=0 reason=0 transfer=0 copied=0 retired=111
+[c3-display] prepare calls=17384 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 111/0/0 no 0:00000000 direct 111 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:952/952(2,0,2) fw=1974/203/798/797 dir=111/3/0/91/0/0 gop=0/0/0/0 tsw=0/67/0 latch_max=14519 latch_sum=571704
+[c3-gui] t=168 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=111 accepted=111 rejected=0 reason=0 transfer=0 copied=0 retired=111
+[c3-display] prepare calls=17384 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 111/0/0 no 0:00000000 direct 111 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:952/952(2,0,2) fw=1974/203/798/797 dir=111/3/0/91/0/0 gop=0/0/0/0 tsw=0/67/0 latch_max=14519 latch_sum=571704
+[c3-gui] t=171 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=111 accepted=111 rejected=0 reason=0 transfer=0 copied=0 retired=111
+[c3-display] prepare calls=17384 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 111/0/0 no 0:00000000 direct 111 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:952/952(2,0,2) fw=1974/203/798/797 dir=111/3/0/91/0/0 gop=0/0/0/0 tsw=0/67/0 latch_max=14519 latch_sum=571704
+[c3-gui] t=174 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=111 accepted=111 rejected=0 reason=0 transfer=0 copied=0 retired=111
+[c3-display] prepare calls=17384 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 111/0/0 no 0:00000000 direct 111 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:952/952(2,0,2) fw=1974/203/798/797 dir=111/3/0/91/0/0 gop=0/0/0/0 tsw=0/67/0 latch_max=14519 latch_sum=571704
+[c3-gui] t=177 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=111 accepted=111 rejected=0 reason=0 transfer=0 copied=0 retired=111
+[c3-display] prepare calls=17384 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 111/0/0 no 0:00000000 direct 111 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:952/952(2,0,2) fw=1974/203/798/797 dir=111/3/0/91/0/0 gop=0/0/0/0 tsw=0/67/0 latch_max=14519 latch_sum=571704
+[c3-swap-us] n=112 submit=1433829881 offer=1433931886 done=1433935865
+[c3-gui] t=180 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=112 accepted=112 rejected=0 reason=0 transfer=0 copied=0 retired=112
+[c3-display] prepare calls=17820 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 112/0/0 no 0:00000000 direct 112 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:953/953(2,0,2) fw=2026/204/953/952 dir=112/3/0/92/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=575675
+[c3-gpu-metal] op=46/39 bad=0 gr=44 cal=7023 sel=6/0 ext=7/e00002d6/55 inf=0 r1=P4 e0 r2=
+[c3-gpu-fault] t=180 f=0 st=0 rbbm=0/0 int=0 cp=0/0 rp=0 wp=0 fsr=0 far=0 fsyn=0
+[c3-gpu-fault2] vm=0(0,0,0) boref=0/0 imp=0/19/0 ust=0/0/0/0/0 fw=204/953/952 rs=0/0 flt=0
+[c3-gui] t=183 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=112 accepted=112 rejected=0 reason=0 transfer=0 copied=0 retired=112
+[c3-display] prepare calls=17820 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 112/0/0 no 0:00000000 direct 112 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:953/953(2,0,2) fw=2026/204/953/952 dir=112/3/0/92/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=575675
+[c3-gui] t=186 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=112 accepted=112 rejected=0 reason=0 transfer=0 copied=0 retired=112
+[c3-display] prepare calls=17820 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 112/0/0 no 0:00000000 direct 112 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:953/953(2,0,2) fw=2026/204/953/952 dir=112/3/0/92/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=575675
+[c3-gui] t=189 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=112 accepted=112 rejected=0 reason=0 transfer=0 copied=0 retired=112
+[c3-display] prepare calls=17820 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 112/0/0 no 0:00000000 direct 112 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:953/953(2,0,2) fw=2026/204/953/952 dir=112/3/0/92/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=575675
+[c3-gui] t=192 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=112 accepted=112 rejected=0 reason=0 transfer=0 copied=0 retired=112
+[c3-display] prepare calls=17820 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 112/0/0 no 0:00000000 direct 112 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:953/953(2,0,2) fw=2026/204/953/952 dir=112/3/0/92/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=575675
+[c3-gui] t=195 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=112 accepted=112 rejected=0 reason=0 transfer=0 copied=0 retired=112
+[c3-display] prepare calls=17820 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 112/0/0 no 0:00000000 direct 112 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:953/953(2,0,2) fw=2026/204/953/952 dir=112/3/0/92/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=575675
+[c3-gui] t=198 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=112 accepted=112 rejected=0 reason=0 transfer=0 copied=0 retired=112
+[c3-display] prepare calls=17820 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 112/0/0 no 0:00000000 direct 112 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:953/953(2,0,2) fw=2026/204/953/952 dir=112/3/0/92/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=575675
+[c3-gui] t=201 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=112 accepted=112 rejected=0 reason=0 transfer=0 copied=0 retired=112
+[c3-display] prepare calls=17820 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 112/0/0 no 0:00000000 direct 112 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:953/953(2,0,2) fw=2026/204/953/952 dir=112/3/0/92/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=575675
+[c3-gui] t=204 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=112 accepted=112 rejected=0 reason=0 transfer=0 copied=0 retired=112
+[c3-display] prepare calls=17820 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 112/0/0 no 0:00000000 direct 112 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:953/953(2,0,2) fw=2026/204/953/952 dir=112/3/0/92/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=575675
+[c3-gui] t=207 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=112 accepted=112 rejected=0 reason=0 transfer=0 copied=0 retired=112
+[c3-display] prepare calls=17820 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 112/0/0 no 0:00000000 direct 112 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:953/953(2,0,2) fw=2026/204/953/952 dir=112/3/0/92/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=575675
+[c3-gui] t=210 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=112 accepted=112 rejected=0 reason=0 transfer=0 copied=0 retired=112
+[c3-display] prepare calls=17820 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 112/0/0 no 0:00000000 direct 112 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:953/953(2,0,2) fw=2026/204/953/952 dir=112/3/0/92/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=575675
+[c3-gui] t=213 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=112 accepted=112 rejected=0 reason=0 transfer=0 copied=0 retired=112
+[c3-display] prepare calls=17820 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 112/0/0 no 0:00000000 direct 112 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:953/953(2,0,2) fw=2026/204/953/952 dir=112/3/0/92/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=575675
+[c3-gui] t=216 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=112 accepted=112 rejected=0 reason=0 transfer=0 copied=0 retired=112
+[c3-display] prepare calls=17820 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 112/0/0 no 0:00000000 direct 112 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:953/953(2,0,2) fw=2026/204/953/952 dir=112/3/0/92/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=575675
+[c3-gui] t=219 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=112 accepted=112 rejected=0 reason=0 transfer=0 copied=0 retired=112
+[c3-display] prepare calls=17820 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 112/0/0 no 0:00000000 direct 112 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:953/953(2,0,2) fw=2026/204/953/952 dir=112/3/0/92/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=575675
+[c3-gui] t=222 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=112 accepted=112 rejected=0 reason=0 transfer=0 copied=0 retired=112
+[c3-display] prepare calls=17820 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 112/0/0 no 0:00000000 direct 112 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:953/953(2,0,2) fw=2026/204/953/952 dir=112/3/0/92/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=575675
+[c3-gui] t=225 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=112 accepted=112 rejected=0 reason=0 transfer=0 copied=0 retired=112
+[c3-display] prepare calls=17820 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 112/0/0 no 0:00000000 direct 112 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:953/953(2,0,2) fw=2026/204/953/952 dir=112/3/0/92/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=575675
+[c3-gui] t=228 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=112 accepted=112 rejected=0 reason=0 transfer=0 copied=0 retired=112
+[c3-display] prepare calls=17820 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 112/0/0 no 0:00000000 direct 112 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:953/953(2,0,2) fw=2026/204/953/952 dir=112/3/0/92/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=575675
+[c3-gui] t=231 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=112 accepted=112 rejected=0 reason=0 transfer=0 copied=0 retired=112
+[c3-display] prepare calls=17820 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 112/0/0 no 0:00000000 direct 112 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:953/953(2,0,2) fw=2026/204/953/952 dir=112/3/0/92/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=575675
+[c3-gui] t=234 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=112 accepted=112 rejected=0 reason=0 transfer=0 copied=0 retired=112
+[c3-display] prepare calls=17820 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 112/0/0 no 0:00000000 direct 112 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:953/953(2,0,2) fw=2026/204/953/952 dir=112/3/0/92/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=575675
+[c3-gui] t=237 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=112 accepted=112 rejected=0 reason=0 transfer=0 copied=0 retired=112
+[c3-display] prepare calls=17820 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 112/0/0 no 0:00000000 direct 112 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:953/953(2,0,2) fw=2026/204/953/952 dir=112/3/0/92/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=575675
+[c3-swap-us] n=113 submit=1493829871 offer=1493931764 done=1493936899
+[c3-gui] t=240 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=113 accepted=113 rejected=0 reason=0 transfer=0 copied=0 retired=113
+[c3-display] prepare calls=18256 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 113/0/0 no 0:00000000 direct 113 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:954/954(2,0,2) fw=2050/205/954/953 dir=113/3/0/93/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=580801
+[c3-gpu-metal] op=46/39 bad=0 gr=44 cal=7149 sel=6/0 ext=7/e00002d6/55 inf=0 r1=P4 e0 r2=
+[c3-gpu-fault] t=240 f=0 st=0 rbbm=0/0 int=0 cp=0/0 rp=0 wp=0 fsr=0 far=0 fsyn=0
+[c3-gpu-fault2] vm=0(0,0,0) boref=0/0 imp=0/19/0 ust=0/0/0/0/0 fw=205/954/953 rs=0/0 flt=0
+[c3-gui] t=243 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=113 accepted=113 rejected=0 reason=0 transfer=0 copied=0 retired=113
+[c3-display] prepare calls=18256 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 113/0/0 no 0:00000000 direct 113 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:954/954(2,0,2) fw=2050/205/954/953 dir=113/3/0/93/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=580801
+[c3-gui] t=246 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=113 accepted=113 rejected=0 reason=0 transfer=0 copied=0 retired=113
+[c3-display] prepare calls=18256 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 113/0/0 no 0:00000000 direct 113 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:954/954(2,0,2) fw=2050/205/954/953 dir=113/3/0/93/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=580801
+[c3-gui] t=249 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=113 accepted=113 rejected=0 reason=0 transfer=0 copied=0 retired=113
+[c3-display] prepare calls=18256 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 113/0/0 no 0:00000000 direct 113 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:954/954(2,0,2) fw=2050/205/954/953 dir=113/3/0/93/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=580801
+[c3-gui] t=252 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=113 accepted=113 rejected=0 reason=0 transfer=0 copied=0 retired=113
+[c3-display] prepare calls=18256 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 113/0/0 no 0:00000000 direct 113 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:954/954(2,0,2) fw=2050/205/954/953 dir=113/3/0/93/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=580801
+[c3-gui] t=255 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=113 accepted=113 rejected=0 reason=0 transfer=0 copied=0 retired=113
+[c3-display] prepare calls=18256 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 113/0/0 no 0:00000000 direct 113 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:954/954(2,0,2) fw=2050/205/954/953 dir=113/3/0/93/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=580801
+[c3-gui] t=258 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=113 accepted=113 rejected=0 reason=0 transfer=0 copied=0 retired=113
+[c3-display] prepare calls=18256 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 113/0/0 no 0:00000000 direct 113 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:954/954(2,0,2) fw=2050/205/954/953 dir=113/3/0/93/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=580801
+[c3-gui] t=261 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=113 accepted=113 rejected=0 reason=0 transfer=0 copied=0 retired=113
+[c3-display] prepare calls=18256 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 113/0/0 no 0:00000000 direct 113 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:954/954(2,0,2) fw=2050/205/954/953 dir=113/3/0/93/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=580801
+[c3-gui] t=264 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=113 accepted=113 rejected=0 reason=0 transfer=0 copied=0 retired=113
+[c3-display] prepare calls=18256 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 113/0/0 no 0:00000000 direct 113 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:954/954(2,0,2) fw=2050/205/954/953 dir=113/3/0/93/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=580801
+[c3-gui] t=267 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=113 accepted=113 rejected=0 reason=0 transfer=0 copied=0 retired=113
+[c3-display] prepare calls=18256 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 113/0/0 no 0:00000000 direct 113 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:954/954(2,0,2) fw=2050/205/954/953 dir=113/3/0/93/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=580801
+[c3-gui] t=270 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=113 accepted=113 rejected=0 reason=0 transfer=0 copied=0 retired=113
+[c3-display] prepare calls=18256 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 113/0/0 no 0:00000000 direct 113 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:954/954(2,0,2) fw=2050/205/954/953 dir=113/3/0/93/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=580801
+[c3-gui] t=273 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=113 accepted=113 rejected=0 reason=0 transfer=0 copied=0 retired=113
+[c3-display] prepare calls=18256 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 113/0/0 no 0:00000000 direct 113 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:954/954(2,0,2) fw=2050/205/954/953 dir=113/3/0/93/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=580801
+[c3-gui] t=276 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=113 accepted=113 rejected=0 reason=0 transfer=0 copied=0 retired=113
+[c3-display] prepare calls=18256 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 113/0/0 no 0:00000000 direct 113 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:954/954(2,0,2) fw=2050/205/954/953 dir=113/3/0/93/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=580801
+[c3-gui] t=279 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=113 accepted=113 rejected=0 reason=0 transfer=0 copied=0 retired=113
+[c3-display] prepare calls=18256 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 113/0/0 no 0:00000000 direct 113 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:954/954(2,0,2) fw=2050/205/954/953 dir=113/3/0/93/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=580801
+[c3-gui] t=282 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=113 accepted=113 rejected=0 reason=0 transfer=0 copied=0 retired=113
+[c3-display] prepare calls=18256 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 113/0/0 no 0:00000000 direct 113 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:954/954(2,0,2) fw=2050/205/954/953 dir=113/3/0/93/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=580801
+[c3-gui] t=285 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=113 accepted=113 rejected=0 reason=0 transfer=0 copied=0 retired=113
+[c3-display] prepare calls=18256 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 113/0/0 no 0:00000000 direct 113 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:954/954(2,0,2) fw=2050/205/954/953 dir=113/3/0/93/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=580801
+[c3-gui] t=288 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=113 accepted=113 rejected=0 reason=0 transfer=0 copied=0 retired=113
+[c3-display] prepare calls=18256 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 113/0/0 no 0:00000000 direct 113 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:954/954(2,0,2) fw=2050/205/954/953 dir=113/3/0/93/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=580801
+[c3-gui] t=291 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=113 accepted=113 rejected=0 reason=0 transfer=0 copied=0 retired=113
+[c3-display] prepare calls=18256 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 113/0/0 no 0:00000000 direct 113 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:954/954(2,0,2) fw=2050/205/954/953 dir=113/3/0/93/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=580801
+[c3-gui] t=294 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=113 accepted=113 rejected=0 reason=0 transfer=0 copied=0 retired=113
+[c3-display] prepare calls=18256 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 113/0/0 no 0:00000000 direct 113 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:954/954(2,0,2) fw=2050/205/954/953 dir=113/3/0/93/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=580801
+[c3-gui] t=297 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=113 accepted=113 rejected=0 reason=0 transfer=0 copied=0 retired=113
+[c3-display] prepare calls=18256 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 113/0/0 no 0:00000000 direct 113 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:954/954(2,0,2) fw=2050/205/954/953 dir=113/3/0/93/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=580801
+[c3-swap-us] n=114 submit=1553829621 offer=1553931513 done=1553937764
+[c3-gui] t=300 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=114 accepted=114 rejected=0 reason=0 transfer=0 copied=0 retired=114
+[c3-display] prepare calls=18692 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 114/0/0 no 0:00000000 direct 114 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:955/955(2,0,2) fw=2052/206/955/954 dir=114/3/0/94/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=587043
+[c3-gpu-metal] op=46/39 bad=0 gr=44 cal=7197 sel=8/0 ext=7/e00002d6/55 inf=0 r1=P4 e0 r2=
+[c3-gpu-fault] t=300 f=0 st=0 rbbm=0/0 int=0 cp=0/0 rp=0 wp=0 fsr=0 far=0 fsyn=0
+[c3-gpu-fault2] vm=0(0,0,0) boref=0/0 imp=0/19/0 ust=0/0/0/0/0 fw=206/955/954 rs=0/0 flt=0
+[c3-gui] t=303 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=114 accepted=114 rejected=0 reason=0 transfer=0 copied=0 retired=114
+[c3-display] prepare calls=18692 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 114/0/0 no 0:00000000 direct 114 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:955/955(2,0,2) fw=2052/206/955/954 dir=114/3/0/94/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=587043
+[c3-gui] t=306 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=114 accepted=114 rejected=0 reason=0 transfer=0 copied=0 retired=114
+[c3-display] prepare calls=18692 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 114/0/0 no 0:00000000 direct 114 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:955/955(2,0,2) fw=2052/206/955/954 dir=114/3/0/94/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=587043
+[c3-gui] t=309 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=114 accepted=114 rejected=0 reason=0 transfer=0 copied=0 retired=114
+[c3-display] prepare calls=18692 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 114/0/0 no 0:00000000 direct 114 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:955/955(2,0,2) fw=2052/206/955/954 dir=114/3/0/94/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=587043
+[c3-gui] t=312 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=114 accepted=114 rejected=0 reason=0 transfer=0 copied=0 retired=114
+[c3-display] prepare calls=18692 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 114/0/0 no 0:00000000 direct 114 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:955/955(2,0,2) fw=2052/206/955/954 dir=114/3/0/94/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=587043
+[c3-gui] t=315 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=114 accepted=114 rejected=0 reason=0 transfer=0 copied=0 retired=114
+[c3-display] prepare calls=18692 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 114/0/0 no 0:00000000 direct 114 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:955/955(2,0,2) fw=2052/206/955/954 dir=114/3/0/94/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=587043
+[c3-gui] t=318 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=114 accepted=114 rejected=0 reason=0 transfer=0 copied=0 retired=114
+[c3-display] prepare calls=18692 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 114/0/0 no 0:00000000 direct 114 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:955/955(2,0,2) fw=2052/206/955/954 dir=114/3/0/94/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=587043
+[c3-gui] t=321 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=114 accepted=114 rejected=0 reason=0 transfer=0 copied=0 retired=114
+[c3-display] prepare calls=18692 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 114/0/0 no 0:00000000 direct 114 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:955/955(2,0,2) fw=2052/206/955/954 dir=114/3/0/94/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=587043
+[c3-gui] t=324 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=114 accepted=114 rejected=0 reason=0 transfer=0 copied=0 retired=114
+[c3-display] prepare calls=18692 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 114/0/0 no 0:00000000 direct 114 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:955/955(2,0,2) fw=2052/206/955/954 dir=114/3/0/94/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=587043
+[c3-gui] t=327 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=114 accepted=114 rejected=0 reason=0 transfer=0 copied=0 retired=114
+[c3-display] prepare calls=18692 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 114/0/0 no 0:00000000 direct 114 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:955/955(2,0,2) fw=2052/206/955/954 dir=114/3/0/94/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=587043
+[c3-gui] t=330 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=114 accepted=114 rejected=0 reason=0 transfer=0 copied=0 retired=114
+[c3-display] prepare calls=18692 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 114/0/0 no 0:00000000 direct 114 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:955/955(2,0,2) fw=2052/206/955/954 dir=114/3/0/94/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=587043
+[c3-gui] t=333 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=114 accepted=114 rejected=0 reason=0 transfer=0 copied=0 retired=114
+[c3-display] prepare calls=18692 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 114/0/0 no 0:00000000 direct 114 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:955/955(2,0,2) fw=2052/206/955/954 dir=114/3/0/94/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=587043
+[c3-gui] t=336 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=114 accepted=114 rejected=0 reason=0 transfer=0 copied=0 retired=114
+[c3-display] prepare calls=18692 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 114/0/0 no 0:00000000 direct 114 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:955/955(2,0,2) fw=2052/206/955/954 dir=114/3/0/94/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=587043
+[c3-gui] t=339 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=114 accepted=114 rejected=0 reason=0 transfer=0 copied=0 retired=114
+[c3-display] prepare calls=18692 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 114/0/0 no 0:00000000 direct 114 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:955/955(2,0,2) fw=2052/206/955/954 dir=114/3/0/94/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=587043
+[c3-gui] t=342 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=114 accepted=114 rejected=0 reason=0 transfer=0 copied=0 retired=114
+[c3-display] prepare calls=18692 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 114/0/0 no 0:00000000 direct 114 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:955/955(2,0,2) fw=2052/206/955/954 dir=114/3/0/94/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=587043
+[c3-gui] t=345 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=114 accepted=114 rejected=0 reason=0 transfer=0 copied=0 retired=114
+[c3-display] prepare calls=18692 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 114/0/0 no 0:00000000 direct 114 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:955/955(2,0,2) fw=2052/206/955/954 dir=114/3/0/94/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=587043
+[c3-gui] t=348 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=114 accepted=114 rejected=0 reason=0 transfer=0 copied=0 retired=114
+[c3-display] prepare calls=18692 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 114/0/0 no 0:00000000 direct 114 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:955/955(2,0,2) fw=2052/206/955/954 dir=114/3/0/94/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=587043
+[c3-gui] t=351 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=114 accepted=114 rejected=0 reason=0 transfer=0 copied=0 retired=114
+[c3-display] prepare calls=18692 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 114/0/0 no 0:00000000 direct 114 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:955/955(2,0,2) fw=2052/206/955/954 dir=114/3/0/94/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=587043
+[c3-gui] t=354 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=114 accepted=114 rejected=0 reason=0 transfer=0 copied=0 retired=114
+[c3-display] prepare calls=18692 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 114/0/0 no 0:00000000 direct 114 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:955/955(2,0,2) fw=2052/206/955/954 dir=114/3/0/94/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=587043
+[c3-gui] t=357 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=114 accepted=114 rejected=0 reason=0 transfer=0 copied=0 retired=114
+[c3-display] prepare calls=18692 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 114/0/0 no 0:00000000 direct 114 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:955/955(2,0,2) fw=2052/206/955/954 dir=114/3/0/94/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=587043
+[c3-swap-us] n=115 submit=1613830438 offer=1613932431 done=1613938730
+[c3-gui] t=360 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=115 accepted=115 rejected=0 reason=0 transfer=0 copied=0 retired=115
+[c3-display] prepare calls=19127 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 115/0/0 no 0:00000000 direct 115 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:956/956(2,0,2) fw=2055/207/956/955 dir=115/3/0/95/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=593333
+[c3-gpu-metal] op=46/39 bad=0 gr=44 cal=7202 sel=6/0 ext=7/e00002d6/55 inf=0 r1=P4 e0 r2=
+[c3-gpu-fault] t=360 f=0 st=0 rbbm=0/0 int=0 cp=0/0 rp=0 wp=0 fsr=0 far=0 fsyn=0
+[c3-gpu-fault2] vm=0(0,0,0) boref=0/0 imp=0/19/0 ust=0/0/0/0/0 fw=207/956/955 rs=0/0 flt=0
+[c3-gui] t=363 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=115 accepted=115 rejected=0 reason=0 transfer=0 copied=0 retired=115
+[c3-display] prepare calls=19127 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 115/0/0 no 0:00000000 direct 115 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:956/956(2,0,2) fw=2055/207/956/955 dir=115/3/0/95/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=593333
+[c3-gui] t=366 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=115 accepted=115 rejected=0 reason=0 transfer=0 copied=0 retired=115
+[c3-display] prepare calls=19127 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 115/0/0 no 0:00000000 direct 115 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:956/956(2,0,2) fw=2055/207/956/955 dir=115/3/0/95/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=593333
+[c3-gui] t=369 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=115 accepted=115 rejected=0 reason=0 transfer=0 copied=0 retired=115
+[c3-display] prepare calls=19127 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 115/0/0 no 0:00000000 direct 115 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:956/956(2,0,2) fw=2055/207/956/955 dir=115/3/0/95/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=593333
+[c3-gui] t=372 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=115 accepted=115 rejected=0 reason=0 transfer=0 copied=0 retired=115
+[c3-display] prepare calls=19127 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 115/0/0 no 0:00000000 direct 115 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:956/956(2,0,2) fw=2055/207/956/955 dir=115/3/0/95/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=593333
+[c3-gui] t=375 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=115 accepted=115 rejected=0 reason=0 transfer=0 copied=0 retired=115
+[c3-display] prepare calls=19127 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 115/0/0 no 0:00000000 direct 115 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:956/956(2,0,2) fw=2055/207/956/955 dir=115/3/0/95/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=593333
+[c3-gui] t=378 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=115 accepted=115 rejected=0 reason=0 transfer=0 copied=0 retired=115
+[c3-display] prepare calls=19127 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 115/0/0 no 0:00000000 direct 115 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:956/956(2,0,2) fw=2055/207/956/955 dir=115/3/0/95/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=593333
+[c3-gui] t=381 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=115 accepted=115 rejected=0 reason=0 transfer=0 copied=0 retired=115
+[c3-display] prepare calls=19127 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 115/0/0 no 0:00000000 direct 115 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:956/956(2,0,2) fw=2055/207/956/955 dir=115/3/0/95/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=593333
+[c3-gui] t=384 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=115 accepted=115 rejected=0 reason=0 transfer=0 copied=0 retired=115
+[c3-display] prepare calls=19127 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 115/0/0 no 0:00000000 direct 115 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:956/956(2,0,2) fw=2055/207/956/955 dir=115/3/0/95/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=593333
+[c3-gui] t=387 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=115 accepted=115 rejected=0 reason=0 transfer=0 copied=0 retired=115
+[c3-display] prepare calls=19127 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 115/0/0 no 0:00000000 direct 115 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:956/956(2,0,2) fw=2055/207/956/955 dir=115/3/0/95/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=593333
+[c3-gui] t=390 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=115 accepted=115 rejected=0 reason=0 transfer=0 copied=0 retired=115
+[c3-display] prepare calls=19127 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 115/0/0 no 0:00000000 direct 115 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:956/956(2,0,2) fw=2055/207/956/955 dir=115/3/0/95/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=593333
+[c3-gui] t=393 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=115 accepted=115 rejected=0 reason=0 transfer=0 copied=0 retired=115
+[c3-display] prepare calls=19127 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 115/0/0 no 0:00000000 direct 115 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:956/956(2,0,2) fw=2055/207/956/955 dir=115/3/0/95/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=593333
+[c3-gui] t=396 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=115 accepted=115 rejected=0 reason=0 transfer=0 copied=0 retired=115
+[c3-display] prepare calls=19127 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 115/0/0 no 0:00000000 direct 115 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:956/956(2,0,2) fw=2055/207/956/955 dir=115/3/0/95/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=593333
+[c3-gui] t=399 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=115 accepted=115 rejected=0 reason=0 transfer=0 copied=0 retired=115
+[c3-display] prepare calls=19127 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 115/0/0 no 0:00000000 direct 115 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:956/956(2,0,2) fw=2055/207/956/955 dir=115/3/0/95/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=593333
+[c3-gui] t=402 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=115 accepted=115 rejected=0 reason=0 transfer=0 copied=0 retired=115
+[c3-display] prepare calls=19127 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 115/0/0 no 0:00000000 direct 115 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:956/956(2,0,2) fw=2055/207/956/955 dir=115/3/0/95/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=593333
+[c3-gui] t=405 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=115 accepted=115 rejected=0 reason=0 transfer=0 copied=0 retired=115
+[c3-display] prepare calls=19127 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 115/0/0 no 0:00000000 direct 115 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:956/956(2,0,2) fw=2055/207/956/955 dir=115/3/0/95/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=593333
+[c3-gui] t=408 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=115 accepted=115 rejected=0 reason=0 transfer=0 copied=0 retired=115
+[c3-display] prepare calls=19127 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 115/0/0 no 0:00000000 direct 115 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:956/956(2,0,2) fw=2055/207/956/955 dir=115/3/0/95/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=593333
+[c3-gui] t=411 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=115 accepted=115 rejected=0 reason=0 transfer=0 copied=0 retired=115
+[c3-display] prepare calls=19127 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 115/0/0 no 0:00000000 direct 115 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:956/956(2,0,2) fw=2055/207/956/955 dir=115/3/0/95/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=593333
+[c3-gui] t=414 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=115 accepted=115 rejected=0 reason=0 transfer=0 copied=0 retired=115
+[c3-display] prepare calls=19127 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 115/0/0 no 0:00000000 direct 115 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:956/956(2,0,2) fw=2055/207/956/955 dir=115/3/0/95/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=593333
+[c3-gui] t=417 clients=12 client_status=0 client_pid=280 client_type=0 scale=2 validation=115 accepted=115 rejected=0 reason=0 transfer=0 copied=0 retired=115
+[c3-display] prepare calls=19127 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 115/0/0 no 0:00000000 direct 115 gpu 0/0 cpu 0/0
+[c3-gpu-diag] pub=46/39 imp=149/6 f=1:956/956(2,0,2) fw=2055/207/956/955 dir=115/3/0/95/0/0 gop=0/0/0/0 tsw=0/68/0 latch_max=14519 latch_sum=593333
+[c3-swap-us] n=116 submit=1673832596 offer=1673934564 done=1673939730

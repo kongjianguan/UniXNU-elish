@@ -1,0 +1,137 @@
+{
+  "tag": "p2-v7",
+  "started": "13:51:40",
+  "serial": "551038f4",
+  "raw_log": ".local/p2-work/p2-v7/console.log",
+  "raw_sha256": "b006a04e4529f2a5830d47e83487601b3563a70e1798c139fb134573dacbc20d",
+  "raw_bytes": 630894,
+  "recovery": "13:59:32",
+  "image_sha256": "fec2faa63f6e71948daa7e5abf0259c6a387c5b7ab7c8d39aff83a858fd1a157",
+  "kernel_sha256": "19a1b9380a365989ff7fa97d8277655155b1091836b681bb4a2406225bacfd03",
+  "media_probe": null,
+  "capture_lines": 7439,
+  "tail_lines": 3,
+  "venus": [],
+  "scanout": {
+    "blank": 1,
+    "cpu": 0,
+    "direct": 2436,
+    "gpu": 0,
+    "retired": 2437
+  },
+  "gpu": {
+    "faults": 0,
+    "fsr_values": [
+      0
+    ],
+    "restarts": 0,
+    "smmu_fault_samples": 0,
+    "stall_fence_max": 0,
+    "vm_failures": 0
+  },
+  "copied": 0,
+  "windows": [
+    {
+      "name": "scroll",
+      "intervals": 98,
+      "mean_us": 32397,
+      "on_time": 19,
+      "on_time_percent": 19.387755102040817,
+      "missed_refreshes": 283,
+      "missed_percent": 74.2782152230971,
+      "timing_pass": false,
+      "timed_swaps": 99,
+      "scanout_samples": {
+        "direct": [
+          149
+        ],
+        "copied": [
+          0
+        ],
+        "direct_growing": false,
+        "zero_copies": true
+      },
+      "mean_stage_us": {
+        "submit_to_offer": 9160.2,
+        "offer_to_done": 4175.5
+      }
+    },
+    {
+      "name": "scroll2",
+      "intervals": 162,
+      "mean_us": 18726,
+      "on_time": 25,
+      "on_time_percent": 15.432098765432098,
+      "missed_refreshes": 202,
+      "missed_percent": 55.494505494505496,
+      "timing_pass": false,
+      "timed_swaps": 163,
+      "scanout_samples": {
+        "direct": [
+          276
+        ],
+        "copied": [
+          0
+        ],
+        "direct_growing": false,
+        "zero_copies": true
+      },
+      "mean_stage_us": {
+        "submit_to_offer": 9339.8,
+        "offer_to_done": 4716.3
+      }
+    },
+    {
+      "name": "spring",
+      "intervals": 31,
+      "mean_us": 73934,
+      "on_time": 0,
+      "on_time_percent": 0.0,
+      "missed_refreshes": 244,
+      "missed_percent": 88.72727272727273,
+      "timing_pass": false,
+      "timed_swaps": 32,
+      "scanout_samples": {
+        "direct": [
+          1195
+        ],
+        "copied": [
+          0
+        ],
+        "direct_growing": false,
+        "zero_copies": true
+      },
+      "mean_stage_us": {
+        "submit_to_offer": 7279.3,
+        "offer_to_done": 4427.4
+      }
+    },
+    {
+      "name": "clock",
+      "intervals": 119,
+      "mean_us": 50069,
+      "on_time": 0,
+      "on_time_percent": 0.0,
+      "missed_refreshes": 596,
+      "missed_percent": 83.35664335664336,
+      "timing_pass": false,
+      "timed_swaps": 120,
+      "scanout_samples": {
+        "direct": [
+          2317,
+          2377
+        ],
+        "copied": [
+          0,
+          0
+        ],
+        "direct_growing": true,
+        "zero_copies": true
+      },
+      "mean_stage_us": {
+        "submit_to_offer": 411.9,
+        "offer_to_done": 6510.7
+      }
+    }
+  ]
+}

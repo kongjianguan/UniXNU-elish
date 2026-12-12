@@ -1,0 +1,5505 @@
+{
+  "boot_ms": {
+    "display_start": 119911,
+    "first_client": 157406,
+    "first_frame": 166003,
+    "first_swap": 165997,
+    "probe": 119918
+  },
+  "budget_violations": [],
+  "clients": [],
+  "derived_ms": {
+    "display_start_to_first_frame": 46092,
+    "first_client_to_first_frame": 8597,
+    "first_swap_to_first_frame": 6,
+    "probe_to_first_frame": 46085
+  },
+  "errors": [],
+  "gpu": {
+    "faults": 0,
+    "fsr_values": [
+      0,
+      1024
+    ],
+    "restarts": 0,
+    "smmu_fault_samples": 0,
+    "stall_fence_max": 4400,
+    "vm_failures": 0
+  },
+  "log": "sprints/20261212/p2-elish/p2-v10/telemetry.log",
+  "metal": {
+    "bad": 0,
+    "calls": 24565,
+    "closes": 22,
+    "grants": 20,
+    "inflight": 0,
+    "opens": 22,
+    "report1": "P4 e0",
+    "report2": ""
+  },
+  "pacing": {
+    "hz": 120,
+    "intervals": 3284,
+    "long_gaps": 25,
+    "longest_us": 60000845,
+    "mean_us": 88640,
+    "missed_refreshes": 31646,
+    "multi_miss": 243,
+    "on_time": 2673,
+    "one_miss": 70,
+    "retires": 3285,
+    "stall": 298
+  },
+  "retirement_gaps": [
+    {
+      "duration_us": 116101,
+      "end_us": 166127941,
+      "from": "direct",
+      "line": 98,
+      "start_us": 166011840,
+      "to": "direct"
+    },
+    {
+      "duration_us": 3391553,
+      "end_us": 169519494,
+      "from": "direct",
+      "line": 108,
+      "start_us": 166127941,
+      "to": "direct"
+    },
+    {
+      "duration_us": 17058874,
+      "end_us": 186578368,
+      "from": "direct",
+      "line": 145,
+      "start_us": 169519494,
+      "to": "direct"
+    },
+    {
+      "duration_us": 168093,
+      "end_us": 186746461,
+      "from": "direct",
+      "line": 147,
+      "start_us": 186578368,
+      "to": "direct"
+    },
+    {
+      "duration_us": 102580,
+      "end_us": 186861423,
+      "from": "direct",
+      "line": 150,
+      "start_us": 186758843,
+      "to": "direct"
+    },
+    {
+      "duration_us": 100945,
+      "end_us": 186962368,
+      "from": "direct",
+      "line": 152,
+      "start_us": 186861423,
+      "to": "direct"
+    },
+    {
+      "duration_us": 100277,
+      "end_us": 187062645,
+      "from": "direct",
+      "line": 154,
+      "start_us": 186962368,
+      "to": "direct"
+    },
+    {
+      "duration_us": 107247,
+      "end_us": 187169892,
+      "from": "direct",
+      "line": 156,
+      "start_us": 187062645,
+      "to": "direct"
+    },
+    {
+      "duration_us": 108136,
+      "end_us": 187278028,
+      "from": "direct",
+      "line": 158,
+      "start_us": 187169892,
+      "to": "direct"
+    },
+    {
+      "duration_us": 99914,
+      "end_us": 187377942,
+      "from": "direct",
+      "line": 160,
+      "start_us": 187278028,
+      "to": "direct"
+    },
+    {
+      "duration_us": 366608,
+      "end_us": 187753356,
+      "from": "direct",
+      "line": 163,
+      "start_us": 187386748,
+      "to": "direct"
+    },
+    {
+      "duration_us": 291351,
+      "end_us": 188044707,
+      "from": "direct",
+      "line": 165,
+      "start_us": 187753356,
+      "to": "direct"
+    },
+    {
+      "duration_us": 100185,
+      "end_us": 188153250,
+      "from": "direct",
+      "line": 168,
+      "start_us": 188053065,
+      "to": "direct"
+    },
+    {
+      "duration_us": 91633,
+      "end_us": 188244883,
+      "from": "direct",
+      "line": 170,
+      "start_us": 188153250,
+      "to": "direct"
+    },
+    {
+      "duration_us": 91360,
+      "end_us": 188336243,
+      "from": "direct",
+      "line": 172,
+      "start_us": 188244883,
+      "to": "direct"
+    },
+    {
+      "duration_us": 249978,
+      "end_us": 188586221,
+      "from": "direct",
+      "line": 174,
+      "start_us": 188336243,
+      "to": "direct"
+    },
+    {
+      "duration_us": 150005,
+      "end_us": 188753065,
+      "from": "direct",
+      "line": 177,
+      "start_us": 188603060,
+      "to": "direct"
+    },
+    {
+      "duration_us": 74941,
+      "end_us": 188828006,
+      "from": "direct",
+      "line": 179,
+      "start_us": 188753065,
+      "to": "direct"
+    },
+    {
+      "duration_us": 542002,
+      "end_us": 189536583,
+      "from": "direct",
+      "line": 209,
+      "start_us": 188994581,
+      "to": "direct"
+    },
+    {
+      "duration_us": 107962,
+      "end_us": 189644545,
+      "from": "direct",
+      "line": 211,
+      "start_us": 189536583,
+      "to": "direct"
+    },
+    {
+      "duration_us": 108672,
+      "end_us": 189753217,
+      "from": "direct",
+      "line": 213,
+      "start_us": 189644545,
+      "to": "direct"
+    },
+    {
+      "duration_us": 108600,
+      "end_us": 189861817,
+      "from": "direct",
+      "line": 215,
+      "start_us": 189753217,
+      "to": "direct"
+    },
+    {
+      "duration_us": 108050,
+      "end_us": 189969867,
+      "from": "direct",
+      "line": 217,
+      "start_us": 189861817,
+      "to": "direct"
+    },
+    {
+      "duration_us": 116416,
+      "end_us": 190086283,
+      "from": "direct",
+      "line": 219,
+      "start_us": 189969867,
+      "to": "direct"
+    },
+    {
+      "duration_us": 108375,
+      "end_us": 190194658,
+      "from": "direct",
+      "line": 221,
+      "start_us": 190086283,
+      "to": "direct"
+    },
+    {
+      "duration_us": 107883,
+      "end_us": 190394500,
+      "from": "direct",
+      "line": 227,
+      "start_us": 190286617,
+      "to": "direct"
+    },
+    {
+      "duration_us": 92107,
+      "end_us": 190486607,
+      "from": "direct",
+      "line": 229,
+      "start_us": 190394500,
+      "to": "direct"
+    },
+    {
+      "duration_us": 91471,
+      "end_us": 190578078,
+      "from": "direct",
+      "line": 231,
+      "start_us": 190486607,
+      "to": "direct"
+    },
+    {
+      "duration_us": 1983605,
+      "end_us": 192561683,
+      "from": "direct",
+      "line": 241,
+      "start_us": 190578078,
+      "to": "direct"
+    },
+    {
+      "duration_us": 199680,
+      "end_us": 192761363,
+      "from": "direct",
+      "line": 243,
+      "start_us": 192561683,
+      "to": "direct"
+    },
+    {
+      "duration_us": 99926,
+      "end_us": 192861289,
+      "from": "direct",
+      "line": 245,
+      "start_us": 192761363,
+      "to": "direct"
+    },
+    {
+      "duration_us": 92114,
+      "end_us": 192953403,
+      "from": "direct",
+      "line": 247,
+      "start_us": 192861289,
+      "to": "direct"
+    },
+    {
+      "duration_us": 99699,
+      "end_us": 193053102,
+      "from": "direct",
+      "line": 249,
+      "start_us": 192953403,
+      "to": "direct"
+    },
+    {
+      "duration_us": 108580,
+      "end_us": 193161682,
+      "from": "direct",
+      "line": 251,
+      "start_us": 193053102,
+      "to": "direct"
+    },
+    {
+      "duration_us": 83413,
+      "end_us": 193245095,
+      "from": "direct",
+      "line": 253,
+      "start_us": 193161682,
+      "to": "direct"
+    },
+    {
+      "duration_us": 13758505,
+      "end_us": 207011844,
+      "from": "direct",
+      "line": 287,
+      "start_us": 193253339,
+      "to": "direct"
+    },
+    {
+      "duration_us": 283445,
+      "end_us": 207295289,
+      "from": "direct",
+      "line": 289,
+      "start_us": 207011844,
+      "to": "direct"
+    },
+    {
+      "duration_us": 107891,
+      "end_us": 207403180,
+      "from": "direct",
+      "line": 291,
+      "start_us": 207295289,
+      "to": "direct"
+    },
+    {
+      "duration_us": 91773,
+      "end_us": 207494953,
+      "from": "direct",
+      "line": 293,
+      "start_us": 207403180,
+      "to": "direct"
+    },
+    {
+      "duration_us": 91526,
+      "end_us": 207586479,
+      "from": "direct",
+      "line": 295,
+      "start_us": 207494953,
+      "to": "direct"
+    },
+    {
+      "duration_us": 991487,
+      "end_us": 208819898,
+      "from": "direct",
+      "line": 305,
+      "start_us": 207828411,
+      "to": "direct"
+    },
+    {
+      "duration_us": 91634,
+      "end_us": 208911532,
+      "from": "direct",
+      "line": 307,
+      "start_us": 208819898,
+      "to": "direct"
+    },
+    {
+      "duration_us": 50444,
+      "end_us": 208970301,
+      "from": "direct",
+      "line": 310,
+      "start_us": 208919857,
+      "to": "direct"
+    },
+    {
+      "duration_us": 108432,
+      "end_us": 209128636,
+      "from": "direct",
+      "line": 313,
+      "start_us": 209020204,
+      "to": "direct"
+    },
+    {
+      "duration_us": 91292,
+      "end_us": 209219928,
+      "from": "direct",
+      "line": 315,
+      "start_us": 209128636,
+      "to": "direct"
+    },
+    {
+      "duration_us": 99997,
+      "end_us": 209319925,
+      "from": "direct",
+      "line": 317,
+      "start_us": 209219928,
+      "to": "direct"
+    },
+    {
+      "duration_us": 116905,
+      "end_us": 209436830,
+      "from": "direct",
+      "line": 319,
+      "start_us": 209319925,
+      "to": "direct"
+    },
+    {
+      "duration_us": 124715,
+      "end_us": 209561545,
+      "from": "direct",
+      "line": 321,
+      "start_us": 209436830,
+      "to": "direct"
+    },
+    {
+      "duration_us": 117023,
+      "end_us": 209678568,
+      "from": "direct",
+      "line": 323,
+      "start_us": 209561545,
+      "to": "direct"
+    },
+    {
+      "duration_us": 116278,
+      "end_us": 209794846,
+      "from": "direct",
+      "line": 325,
+      "start_us": 209678568,
+      "to": "direct"
+    },
+    {
+      "duration_us": 125110,
+      "end_us": 209919956,
+      "from": "direct",
+      "line": 327,
+      "start_us": 209794846,
+      "to": "direct"
+    },
+    {
+      "duration_us": 116706,
+      "end_us": 210036662,
+      "from": "direct",
+      "line": 337,
+      "start_us": 209919956,
+      "to": "direct"
+    },
+    {
+      "duration_us": 1049823,
+      "end_us": 211094963,
+      "from": "direct",
+      "line": 341,
+      "start_us": 210045140,
+      "to": "direct"
+    },
+    {
+      "duration_us": 117074,
+      "end_us": 211212037,
+      "from": "direct",
+      "line": 343,
+      "start_us": 211094963,
+      "to": "direct",
+      "window": "scroll"
+    },
+    {
+      "duration_us": 92830,
+      "end_us": 211304867,
+      "from": "direct",
+      "line": 345,
+      "start_us": 211212037,
+      "to": "direct",
+      "window": "scroll"
+    },
+    {
+      "duration_us": 108610,
+      "end_us": 211428718,
+      "from": "direct",
+      "line": 348,
+      "start_us": 211320108,
+      "to": "direct",
+      "window": "scroll"
+    },
+    {
+      "duration_us": 91489,
+      "end_us": 211520207,
+      "from": "direct",
+      "line": 350,
+      "start_us": 211428718,
+      "to": "direct",
+      "window": "scroll"
+    },
+    {
+      "duration_us": 108182,
+      "end_us": 211628389,
+      "from": "direct",
+      "line": 352,
+      "start_us": 211520207,
+      "to": "direct",
+      "window": "scroll"
+    },
+    {
+      "duration_us": 99862,
+      "end_us": 211728251,
+      "from": "direct",
+      "line": 354,
+      "start_us": 211628389,
+      "to": "direct",
+      "window": "scroll"
+    },
+    {
+      "duration_us": 108829,
+      "end_us": 211837080,
+      "from": "direct",
+      "line": 356,
+      "start_us": 211728251,
+      "to": "direct",
+      "window": "scroll"
+    },
+    {
+      "duration_us": 91592,
+      "end_us": 211928672,
+      "from": "direct",
+      "line": 358,
+      "start_us": 211837080,
+      "to": "direct",
+      "window": "scroll"
+    },
+    {
+      "duration_us": 108397,
+      "end_us": 212037069,
+      "from": "direct",
+      "line": 360,
+      "start_us": 211928672,
+      "to": "direct",
+      "window": "scroll"
+    },
+    {
+      "duration_us": 91415,
+      "end_us": 212128484,
+      "from": "direct",
+      "line": 362,
+      "start_us": 212037069,
+      "to": "direct",
+      "window": "scroll"
+    },
+    {
+      "duration_us": 108118,
+      "end_us": 212236602,
+      "from": "direct",
+      "line": 364,
+      "start_us": 212128484,
+      "to": "direct",
+      "window": "scroll"
+    },
+    {
+      "duration_us": 100051,
+      "end_us": 212336653,
+      "from": "direct",
+      "line": 366,
+      "start_us": 212236602,
+      "to": "direct",
+      "window": "scroll"
+    },
+    {
+      "duration_us": 108242,
+      "end_us": 212444895,
+      "from": "direct",
+      "line": 368,
+      "start_us": 212336653,
+      "to": "direct",
+      "window": "scroll"
+    },
+    {
+      "duration_us": 91651,
+      "end_us": 212536546,
+      "from": "direct",
+      "line": 370,
+      "start_us": 212444895,
+      "to": "direct",
+      "window": "scroll"
+    },
+    {
+      "duration_us": 50215,
+      "end_us": 212595325,
+      "from": "direct",
+      "line": 373,
+      "start_us": 212545110,
+      "to": "direct",
+      "window": "scroll"
+    },
+    {
+      "duration_us": 108476,
+      "end_us": 212703801,
+      "from": "direct",
+      "line": 375,
+      "start_us": 212595325,
+      "to": "direct",
+      "window": "scroll"
+    },
+    {
+      "duration_us": 91687,
+      "end_us": 212795488,
+      "from": "direct",
+      "line": 377,
+      "start_us": 212703801,
+      "to": "direct",
+      "window": "scroll"
+    },
+    {
+      "duration_us": 99697,
+      "end_us": 212895185,
+      "from": "direct",
+      "line": 379,
+      "start_us": 212795488,
+      "to": "direct",
+      "window": "scroll"
+    },
+    {
+      "duration_us": 83331,
+      "end_us": 212978516,
+      "from": "direct",
+      "line": 389,
+      "start_us": 212895185,
+      "to": "direct",
+      "window": "scroll"
+    },
+    {
+      "duration_us": 83462,
+      "end_us": 213061978,
+      "from": "direct",
+      "line": 391,
+      "start_us": 212978516,
+      "to": "direct",
+      "window": "scroll"
+    },
+    {
+      "duration_us": 83125,
+      "end_us": 213145103,
+      "from": "direct",
+      "line": 393,
+      "start_us": 213061978,
+      "to": "direct",
+      "window": "scroll"
+    },
+    {
+      "duration_us": 75320,
+      "end_us": 213220423,
+      "from": "direct",
+      "line": 395,
+      "start_us": 213145103,
+      "to": "direct",
+      "window": "scroll"
+    },
+    {
+      "duration_us": 74693,
+      "end_us": 213295116,
+      "from": "direct",
+      "line": 397,
+      "start_us": 213220423,
+      "to": "direct",
+      "window": "scroll"
+    },
+    {
+      "duration_us": 108286,
+      "end_us": 213403402,
+      "from": "direct",
+      "line": 399,
+      "start_us": 213295116,
+      "to": "direct",
+      "window": "scroll"
+    },
+    {
+      "duration_us": 91887,
+      "end_us": 213495289,
+      "from": "direct",
+      "line": 401,
+      "start_us": 213403402,
+      "to": "direct",
+      "window": "scroll"
+    },
+    {
+      "duration_us": 116790,
+      "end_us": 213745422,
+      "from": "direct",
+      "line": 407,
+      "start_us": 213628632,
+      "to": "direct",
+      "window": "scroll"
+    },
+    {
+      "duration_us": 91559,
+      "end_us": 213836981,
+      "from": "direct",
+      "line": 409,
+      "start_us": 213745422,
+      "to": "direct",
+      "window": "scroll"
+    },
+    {
+      "duration_us": 108356,
+      "end_us": 213945337,
+      "from": "direct",
+      "line": 411,
+      "start_us": 213836981,
+      "to": "direct",
+      "window": "scroll"
+    },
+    {
+      "duration_us": 133400,
+      "end_us": 214078737,
+      "from": "direct",
+      "line": 414,
+      "start_us": 213945337,
+      "to": "direct"
+    },
+    {
+      "duration_us": 874942,
+      "end_us": 214978595,
+      "from": "direct",
+      "line": 417,
+      "start_us": 214103653,
+      "to": "direct"
+    },
+    {
+      "duration_us": 91438,
+      "end_us": 215070033,
+      "from": "direct",
+      "line": 419,
+      "start_us": 214978595,
+      "to": "direct"
+    },
+    {
+      "duration_us": 66694,
+      "end_us": 215170373,
+      "from": "direct",
+      "line": 422,
+      "start_us": 215103679,
+      "to": "direct"
+    },
+    {
+      "duration_us": 525197,
+      "end_us": 215737046,
+      "from": "direct",
+      "line": 426,
+      "start_us": 215211849,
+      "to": "direct"
+    },
+    {
+      "duration_us": 99980,
+      "end_us": 215837026,
+      "from": "direct",
+      "line": 428,
+      "start_us": 215737046,
+      "to": "direct",
+      "window": "scroll2"
+    },
+    {
+      "duration_us": 99796,
+      "end_us": 215936822,
+      "from": "direct",
+      "line": 430,
+      "start_us": 215837026,
+      "to": "direct",
+      "window": "scroll2"
+    },
+    {
+      "duration_us": 108388,
+      "end_us": 216045210,
+      "from": "direct",
+      "line": 440,
+      "start_us": 215936822,
+      "to": "direct",
+      "window": "scroll2"
+    },
+    {
+      "duration_us": 91745,
+      "end_us": 216136955,
+      "from": "direct",
+      "line": 442,
+      "start_us": 216045210,
+      "to": "direct",
+      "window": "scroll2"
+    },
+    {
+      "duration_us": 50252,
+      "end_us": 216245273,
+      "from": "direct",
+      "line": 446,
+      "start_us": 216195021,
+      "to": "direct",
+      "window": "scroll2"
+    },
+    {
+      "duration_us": 108418,
+      "end_us": 216395059,
+      "from": "direct",
+      "line": 449,
+      "start_us": 216286641,
+      "to": "direct",
+      "window": "scroll2"
+    },
+    {
+      "duration_us": 91694,
+      "end_us": 216486753,
+      "from": "direct",
+      "line": 451,
+      "start_us": 216395059,
+      "to": "direct",
+      "window": "scroll2"
+    },
+    {
+      "duration_us": 108321,
+      "end_us": 216653670,
+      "from": "direct",
+      "line": 455,
+      "start_us": 216545349,
+      "to": "direct",
+      "window": "scroll2"
+    },
+    {
+      "duration_us": 91728,
+      "end_us": 216745398,
+      "from": "direct",
+      "line": 457,
+      "start_us": 216653670,
+      "to": "direct",
+      "window": "scroll2"
+    },
+    {
+      "duration_us": 108084,
+      "end_us": 216853482,
+      "from": "direct",
+      "line": 459,
+      "start_us": 216745398,
+      "to": "direct",
+      "window": "scroll2"
+    },
+    {
+      "duration_us": 83615,
+      "end_us": 216937097,
+      "from": "direct",
+      "line": 461,
+      "start_us": 216853482,
+      "to": "direct",
+      "window": "scroll2"
+    },
+    {
+      "duration_us": 116526,
+      "end_us": 217053623,
+      "from": "direct",
+      "line": 463,
+      "start_us": 216937097,
+      "to": "direct",
+      "window": "scroll2"
+    },
+    {
+      "duration_us": 91736,
+      "end_us": 217145359,
+      "from": "direct",
+      "line": 465,
+      "start_us": 217053623,
+      "to": "direct",
+      "window": "scroll2"
+    },
+    {
+      "duration_us": 50499,
+      "end_us": 217212145,
+      "from": "direct",
+      "line": 468,
+      "start_us": 217161646,
+      "to": "direct",
+      "window": "scroll2"
+    },
+    {
+      "duration_us": 107838,
+      "end_us": 217319983,
+      "from": "direct",
+      "line": 470,
+      "start_us": 217212145,
+      "to": "direct",
+      "window": "scroll2"
+    },
+    {
+      "duration_us": 91977,
+      "end_us": 217411960,
+      "from": "direct",
+      "line": 472,
+      "start_us": 217319983,
+      "to": "direct",
+      "window": "scroll2"
+    },
+    {
+      "duration_us": 108513,
+      "end_us": 217787143,
+      "from": "direct",
+      "line": 484,
+      "start_us": 217678630,
+      "to": "direct",
+      "window": "scroll2"
+    },
+    {
+      "duration_us": 50060,
+      "end_us": 218687005,
+      "from": "direct",
+      "line": 530,
+      "start_us": 218636945,
+      "to": "direct",
+      "window": "scroll2"
+    },
+    {
+      "duration_us": 1041232,
+      "end_us": 219803355,
+      "from": "direct",
+      "line": 543,
+      "start_us": 218762123,
+      "to": "direct"
+    },
+    {
+      "duration_us": 91952,
+      "end_us": 219895307,
+      "from": "direct",
+      "line": 545,
+      "start_us": 219803355,
+      "to": "direct"
+    },
+    {
+      "duration_us": 66705,
+      "end_us": 219995106,
+      "from": "direct",
+      "line": 548,
+      "start_us": 219928401,
+      "to": "direct"
+    },
+    {
+      "duration_us": 58671,
+      "end_us": 220053777,
+      "from": "direct",
+      "line": 550,
+      "start_us": 219995106,
+      "to": "direct"
+    },
+    {
+      "duration_us": 3799644,
+      "end_us": 223853421,
+      "from": "direct",
+      "line": 560,
+      "start_us": 220053777,
+      "to": "direct"
+    },
+    {
+      "duration_us": 175033,
+      "end_us": 224028454,
+      "from": "direct",
+      "line": 562,
+      "start_us": 223853421,
+      "to": "direct"
+    },
+    {
+      "duration_us": 117008,
+      "end_us": 224145462,
+      "from": "direct",
+      "line": 564,
+      "start_us": 224028454,
+      "to": "direct"
+    },
+    {
+      "duration_us": 99681,
+      "end_us": 224245143,
+      "from": "direct",
+      "line": 566,
+      "start_us": 224145462,
+      "to": "direct"
+    },
+    {
+      "duration_us": 150252,
+      "end_us": 224395395,
+      "from": "direct",
+      "line": 568,
+      "start_us": 224245143,
+      "to": "direct"
+    },
+    {
+      "duration_us": 316824,
+      "end_us": 224712219,
+      "from": "direct",
+      "line": 570,
+      "start_us": 224395395,
+      "to": "direct"
+    },
+    {
+      "duration_us": 158097,
+      "end_us": 224870316,
+      "from": "direct",
+      "line": 572,
+      "start_us": 224712219,
+      "to": "direct"
+    },
+    {
+      "duration_us": 58241,
+      "end_us": 224928557,
+      "from": "direct",
+      "line": 574,
+      "start_us": 224870316,
+      "to": "direct"
+    },
+    {
+      "duration_us": 208769,
+      "end_us": 225404253,
+      "from": "direct",
+      "line": 611,
+      "start_us": 225195484,
+      "to": "direct"
+    },
+    {
+      "duration_us": 249867,
+      "end_us": 227461845,
+      "from": "direct",
+      "line": 799,
+      "start_us": 227211978,
+      "to": "direct"
+    },
+    {
+      "duration_us": 275084,
+      "end_us": 227878793,
+      "from": "direct",
+      "line": 817,
+      "start_us": 227603709,
+      "to": "direct"
+    },
+    {
+      "duration_us": 83165,
+      "end_us": 227961958,
+      "from": "direct",
+      "line": 827,
+      "start_us": 227878793,
+      "to": "direct"
+    },
+    {
+      "duration_us": 1183583,
+      "end_us": 229145541,
+      "from": "direct",
+      "line": 894,
+      "start_us": 227961958,
+      "to": "direct"
+    },
+    {
+      "duration_us": 58159,
+      "end_us": 229203700,
+      "from": "direct",
+      "line": 896,
+      "start_us": 229145541,
+      "to": "direct"
+    },
+    {
+      "duration_us": 58675,
+      "end_us": 229262375,
+      "from": "direct",
+      "line": 903,
+      "start_us": 229203700,
+      "to": "direct"
+    },
+    {
+      "duration_us": 66564,
+      "end_us": 229328939,
+      "from": "direct",
+      "line": 905,
+      "start_us": 229262375,
+      "to": "direct"
+    },
+    {
+      "duration_us": 1449735,
+      "end_us": 230778674,
+      "from": "direct",
+      "line": 972,
+      "start_us": 229328939,
+      "to": "direct"
+    },
+    {
+      "duration_us": 58433,
+      "end_us": 230837107,
+      "from": "direct",
+      "line": 974,
+      "start_us": 230778674,
+      "to": "direct"
+    },
+    {
+      "duration_us": 28542253,
+      "end_us": 259387488,
+      "from": "direct",
+      "line": 1035,
+      "start_us": 230845235,
+      "to": "direct"
+    },
+    {
+      "duration_us": 58487,
+      "end_us": 259445975,
+      "from": "direct",
+      "line": 1037,
+      "start_us": 259387488,
+      "to": "direct"
+    },
+    {
+      "duration_us": 216671,
+      "end_us": 278671161,
+      "from": "direct",
+      "line": 3366,
+      "start_us": 278454490,
+      "to": "direct"
+    },
+    {
+      "duration_us": 99806,
+      "end_us": 278779397,
+      "from": "direct",
+      "line": 3369,
+      "start_us": 278679591,
+      "to": "direct"
+    },
+    {
+      "duration_us": 100069,
+      "end_us": 278879466,
+      "from": "direct",
+      "line": 3371,
+      "start_us": 278779397,
+      "to": "direct"
+    },
+    {
+      "duration_us": 191557,
+      "end_us": 279071023,
+      "from": "direct",
+      "line": 3381,
+      "start_us": 278879466,
+      "to": "direct"
+    },
+    {
+      "duration_us": 125206,
+      "end_us": 279196229,
+      "from": "direct",
+      "line": 3383,
+      "start_us": 279071023,
+      "to": "direct"
+    },
+    {
+      "duration_us": 366758,
+      "end_us": 279562987,
+      "from": "direct",
+      "line": 3385,
+      "start_us": 279196229,
+      "to": "direct"
+    },
+    {
+      "duration_us": 125126,
+      "end_us": 279688113,
+      "from": "direct",
+      "line": 3387,
+      "start_us": 279562987,
+      "to": "direct"
+    },
+    {
+      "duration_us": 91747,
+      "end_us": 279779860,
+      "from": "direct",
+      "line": 3389,
+      "start_us": 279688113,
+      "to": "direct"
+    },
+    {
+      "duration_us": 132952,
+      "end_us": 279912812,
+      "from": "direct",
+      "line": 3391,
+      "start_us": 279779860,
+      "to": "direct"
+    },
+    {
+      "duration_us": 108525,
+      "end_us": 280021337,
+      "from": "direct",
+      "line": 3393,
+      "start_us": 279912812,
+      "to": "direct"
+    },
+    {
+      "duration_us": 75156,
+      "end_us": 280096493,
+      "from": "direct",
+      "line": 3395,
+      "start_us": 280021337,
+      "to": "direct"
+    },
+    {
+      "duration_us": 108273,
+      "end_us": 280204766,
+      "from": "direct",
+      "line": 3397,
+      "start_us": 280096493,
+      "to": "direct"
+    },
+    {
+      "duration_us": 99717,
+      "end_us": 280304483,
+      "from": "direct",
+      "line": 3399,
+      "start_us": 280204766,
+      "to": "direct"
+    },
+    {
+      "duration_us": 108613,
+      "end_us": 280413096,
+      "from": "direct",
+      "line": 3401,
+      "start_us": 280304483,
+      "to": "direct"
+    },
+    {
+      "duration_us": 100149,
+      "end_us": 280513245,
+      "from": "direct",
+      "line": 3403,
+      "start_us": 280413096,
+      "to": "direct"
+    },
+    {
+      "duration_us": 108343,
+      "end_us": 280621588,
+      "from": "direct",
+      "line": 3405,
+      "start_us": 280513245,
+      "to": "direct"
+    },
+    {
+      "duration_us": 91221,
+      "end_us": 280712809,
+      "from": "direct",
+      "line": 3407,
+      "start_us": 280621588,
+      "to": "direct"
+    },
+    {
+      "duration_us": 100135,
+      "end_us": 280812944,
+      "from": "direct",
+      "line": 3409,
+      "start_us": 280712809,
+      "to": "direct"
+    },
+    {
+      "duration_us": 108145,
+      "end_us": 280921089,
+      "from": "direct",
+      "line": 3411,
+      "start_us": 280812944,
+      "to": "direct"
+    },
+    {
+      "duration_us": 91690,
+      "end_us": 281012779,
+      "from": "direct",
+      "line": 3413,
+      "start_us": 280921089,
+      "to": "direct"
+    },
+    {
+      "duration_us": 92014,
+      "end_us": 281104793,
+      "from": "direct",
+      "line": 3415,
+      "start_us": 281012779,
+      "to": "direct"
+    },
+    {
+      "duration_us": 91347,
+      "end_us": 281196140,
+      "from": "direct",
+      "line": 3417,
+      "start_us": 281104793,
+      "to": "direct"
+    },
+    {
+      "duration_us": 75455,
+      "end_us": 281271595,
+      "from": "direct",
+      "line": 3419,
+      "start_us": 281196140,
+      "to": "direct"
+    },
+    {
+      "duration_us": 83076,
+      "end_us": 281354671,
+      "from": "direct",
+      "line": 3421,
+      "start_us": 281271595,
+      "to": "direct"
+    },
+    {
+      "duration_us": 75185,
+      "end_us": 281429856,
+      "from": "direct",
+      "line": 3423,
+      "start_us": 281354671,
+      "to": "direct"
+    },
+    {
+      "duration_us": 74656,
+      "end_us": 281504512,
+      "from": "direct",
+      "line": 3425,
+      "start_us": 281429856,
+      "to": "direct"
+    },
+    {
+      "duration_us": 66901,
+      "end_us": 281571413,
+      "from": "direct",
+      "line": 3427,
+      "start_us": 281504512,
+      "to": "direct"
+    },
+    {
+      "duration_us": 66348,
+      "end_us": 281637761,
+      "from": "direct",
+      "line": 3429,
+      "start_us": 281571413,
+      "to": "direct"
+    },
+    {
+      "duration_us": 58337,
+      "end_us": 281696098,
+      "from": "direct",
+      "line": 3431,
+      "start_us": 281637761,
+      "to": "direct"
+    },
+    {
+      "duration_us": 50144,
+      "end_us": 281746242,
+      "from": "direct",
+      "line": 3433,
+      "start_us": 281696098,
+      "to": "direct"
+    },
+    {
+      "duration_us": 58580,
+      "end_us": 281804822,
+      "from": "direct",
+      "line": 3435,
+      "start_us": 281746242,
+      "to": "direct"
+    },
+    {
+      "duration_us": 50367,
+      "end_us": 281904913,
+      "from": "direct",
+      "line": 3438,
+      "start_us": 281854546,
+      "to": "direct"
+    },
+    {
+      "duration_us": 58261,
+      "end_us": 281963174,
+      "from": "direct",
+      "line": 3448,
+      "start_us": 281904913,
+      "to": "direct"
+    },
+    {
+      "duration_us": 50444,
+      "end_us": 282063241,
+      "from": "direct",
+      "line": 3451,
+      "start_us": 282012797,
+      "to": "direct"
+    },
+    {
+      "duration_us": 58300,
+      "end_us": 282121541,
+      "from": "direct",
+      "line": 3453,
+      "start_us": 282063241,
+      "to": "direct"
+    },
+    {
+      "duration_us": 58113,
+      "end_us": 282229446,
+      "from": "direct",
+      "line": 3456,
+      "start_us": 282171333,
+      "to": "direct"
+    },
+    {
+      "duration_us": 50349,
+      "end_us": 282279795,
+      "from": "direct",
+      "line": 3458,
+      "start_us": 282229446,
+      "to": "direct"
+    },
+    {
+      "duration_us": 58311,
+      "end_us": 282387788,
+      "from": "direct",
+      "line": 3461,
+      "start_us": 282329477,
+      "to": "direct"
+    },
+    {
+      "duration_us": 50256,
+      "end_us": 282438044,
+      "from": "direct",
+      "line": 3463,
+      "start_us": 282387788,
+      "to": "direct"
+    },
+    {
+      "duration_us": 58723,
+      "end_us": 282546510,
+      "from": "direct",
+      "line": 3466,
+      "start_us": 282487787,
+      "to": "direct"
+    },
+    {
+      "duration_us": 50385,
+      "end_us": 282646464,
+      "from": "direct",
+      "line": 3469,
+      "start_us": 282596079,
+      "to": "direct"
+    },
+    {
+      "duration_us": 58008,
+      "end_us": 282704472,
+      "from": "direct",
+      "line": 3471,
+      "start_us": 282646464,
+      "to": "direct"
+    },
+    {
+      "duration_us": 50213,
+      "end_us": 282754685,
+      "from": "direct",
+      "line": 3473,
+      "start_us": 282704472,
+      "to": "direct"
+    },
+    {
+      "duration_us": 58284,
+      "end_us": 282812969,
+      "from": "direct",
+      "line": 3475,
+      "start_us": 282754685,
+      "to": "direct"
+    },
+    {
+      "duration_us": 50278,
+      "end_us": 282863247,
+      "from": "direct",
+      "line": 3477,
+      "start_us": 282812969,
+      "to": "direct"
+    },
+    {
+      "duration_us": 58233,
+      "end_us": 282971284,
+      "from": "direct",
+      "line": 3480,
+      "start_us": 282913051,
+      "to": "direct"
+    },
+    {
+      "duration_us": 50171,
+      "end_us": 283021455,
+      "from": "direct",
+      "line": 3482,
+      "start_us": 282971284,
+      "to": "direct"
+    },
+    {
+      "duration_us": 58264,
+      "end_us": 283129481,
+      "from": "direct",
+      "line": 3485,
+      "start_us": 283071217,
+      "to": "direct"
+    },
+    {
+      "duration_us": 50062,
+      "end_us": 283179543,
+      "from": "direct",
+      "line": 3487,
+      "start_us": 283129481,
+      "to": "direct"
+    },
+    {
+      "duration_us": 50431,
+      "end_us": 283229974,
+      "from": "direct",
+      "line": 3489,
+      "start_us": 283179543,
+      "to": "direct"
+    },
+    {
+      "duration_us": 57833,
+      "end_us": 283287807,
+      "from": "direct",
+      "line": 3491,
+      "start_us": 283229974,
+      "to": "direct"
+    },
+    {
+      "duration_us": 50317,
+      "end_us": 283338124,
+      "from": "direct",
+      "line": 3493,
+      "start_us": 283287807,
+      "to": "direct"
+    },
+    {
+      "duration_us": 58313,
+      "end_us": 283396437,
+      "from": "direct",
+      "line": 3495,
+      "start_us": 283338124,
+      "to": "direct"
+    },
+    {
+      "duration_us": 58338,
+      "end_us": 283554417,
+      "from": "direct",
+      "line": 3499,
+      "start_us": 283496079,
+      "to": "direct"
+    },
+    {
+      "duration_us": 50193,
+      "end_us": 283604610,
+      "from": "direct",
+      "line": 3501,
+      "start_us": 283554417,
+      "to": "direct"
+    },
+    {
+      "duration_us": 50011,
+      "end_us": 283654621,
+      "from": "direct",
+      "line": 3503,
+      "start_us": 283604610,
+      "to": "direct"
+    },
+    {
+      "duration_us": 58328,
+      "end_us": 283712949,
+      "from": "direct",
+      "line": 3505,
+      "start_us": 283654621,
+      "to": "direct"
+    },
+    {
+      "duration_us": 50219,
+      "end_us": 283763168,
+      "from": "direct",
+      "line": 3507,
+      "start_us": 283712949,
+      "to": "direct"
+    },
+    {
+      "duration_us": 58423,
+      "end_us": 283921183,
+      "from": "direct",
+      "line": 3511,
+      "start_us": 283862760,
+      "to": "direct"
+    },
+    {
+      "duration_us": 50394,
+      "end_us": 283971577,
+      "from": "direct",
+      "line": 3513,
+      "start_us": 283921183,
+      "to": "direct"
+    },
+    {
+      "duration_us": 58324,
+      "end_us": 284029901,
+      "from": "direct",
+      "line": 3515,
+      "start_us": 283971577,
+      "to": "direct"
+    },
+    {
+      "duration_us": 50282,
+      "end_us": 284129882,
+      "from": "direct",
+      "line": 3518,
+      "start_us": 284079600,
+      "to": "direct"
+    },
+    {
+      "duration_us": 58213,
+      "end_us": 284188095,
+      "from": "direct",
+      "line": 3520,
+      "start_us": 284129882,
+      "to": "direct"
+    },
+    {
+      "duration_us": 50128,
+      "end_us": 284238223,
+      "from": "direct",
+      "line": 3522,
+      "start_us": 284188095,
+      "to": "direct"
+    },
+    {
+      "duration_us": 58219,
+      "end_us": 284346201,
+      "from": "direct",
+      "line": 3525,
+      "start_us": 284287982,
+      "to": "direct"
+    },
+    {
+      "duration_us": 50116,
+      "end_us": 284396317,
+      "from": "direct",
+      "line": 3527,
+      "start_us": 284346201,
+      "to": "direct"
+    },
+    {
+      "duration_us": 50255,
+      "end_us": 284446572,
+      "from": "direct",
+      "line": 3529,
+      "start_us": 284396317,
+      "to": "direct"
+    },
+    {
+      "duration_us": 57957,
+      "end_us": 284504529,
+      "from": "direct",
+      "line": 3531,
+      "start_us": 284446572,
+      "to": "direct"
+    },
+    {
+      "duration_us": 50078,
+      "end_us": 284554607,
+      "from": "direct",
+      "line": 3533,
+      "start_us": 284504529,
+      "to": "direct"
+    },
+    {
+      "duration_us": 50212,
+      "end_us": 284604819,
+      "from": "direct",
+      "line": 3535,
+      "start_us": 284554607,
+      "to": "direct"
+    },
+    {
+      "duration_us": 57979,
+      "end_us": 284662798,
+      "from": "direct",
+      "line": 3537,
+      "start_us": 284604819,
+      "to": "direct"
+    },
+    {
+      "duration_us": 50307,
+      "end_us": 284713105,
+      "from": "direct",
+      "line": 3539,
+      "start_us": 284662798,
+      "to": "direct"
+    },
+    {
+      "duration_us": 58635,
+      "end_us": 284821617,
+      "from": "direct",
+      "line": 3543,
+      "start_us": 284762982,
+      "to": "direct"
+    },
+    {
+      "duration_us": 58246,
+      "end_us": 284929822,
+      "from": "direct",
+      "line": 3546,
+      "start_us": 284871576,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58356,
+      "end_us": 285087815,
+      "from": "direct",
+      "line": 3558,
+      "start_us": 285029459,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50347,
+      "end_us": 285138162,
+      "from": "direct",
+      "line": 3560,
+      "start_us": 285087815,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50100,
+      "end_us": 285188262,
+      "from": "direct",
+      "line": 3562,
+      "start_us": 285138162,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58198,
+      "end_us": 285246460,
+      "from": "direct",
+      "line": 3564,
+      "start_us": 285188262,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50214,
+      "end_us": 285346638,
+      "from": "direct",
+      "line": 3567,
+      "start_us": 285296424,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 57995,
+      "end_us": 285404633,
+      "from": "direct",
+      "line": 3569,
+      "start_us": 285346638,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50257,
+      "end_us": 285454890,
+      "from": "direct",
+      "line": 3571,
+      "start_us": 285404633,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58399,
+      "end_us": 285563060,
+      "from": "direct",
+      "line": 3574,
+      "start_us": 285504661,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50089,
+      "end_us": 285613149,
+      "from": "direct",
+      "line": 3576,
+      "start_us": 285563060,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50173,
+      "end_us": 285663322,
+      "from": "direct",
+      "line": 3578,
+      "start_us": 285613149,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58271,
+      "end_us": 285721593,
+      "from": "direct",
+      "line": 3580,
+      "start_us": 285663322,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58164,
+      "end_us": 285829699,
+      "from": "direct",
+      "line": 3583,
+      "start_us": 285771535,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50060,
+      "end_us": 285929589,
+      "from": "direct",
+      "line": 3586,
+      "start_us": 285879529,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58707,
+      "end_us": 285988296,
+      "from": "direct",
+      "line": 3588,
+      "start_us": 285929589,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50371,
+      "end_us": 286088407,
+      "from": "direct",
+      "line": 3591,
+      "start_us": 286038036,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58223,
+      "end_us": 286146630,
+      "from": "direct",
+      "line": 3593,
+      "start_us": 286088407,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50039,
+      "end_us": 286196669,
+      "from": "direct",
+      "line": 3595,
+      "start_us": 286146630,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58210,
+      "end_us": 286254879,
+      "from": "direct",
+      "line": 3597,
+      "start_us": 286196669,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58430,
+      "end_us": 286362999,
+      "from": "direct",
+      "line": 3600,
+      "start_us": 286304569,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58642,
+      "end_us": 286521483,
+      "from": "direct",
+      "line": 3604,
+      "start_us": 286462841,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50130,
+      "end_us": 286621286,
+      "from": "direct",
+      "line": 3607,
+      "start_us": 286571156,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58509,
+      "end_us": 286679795,
+      "from": "direct",
+      "line": 3609,
+      "start_us": 286621286,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58215,
+      "end_us": 286787981,
+      "from": "direct",
+      "line": 3612,
+      "start_us": 286729766,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50029,
+      "end_us": 286838010,
+      "from": "direct",
+      "line": 3614,
+      "start_us": 286787981,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50042,
+      "end_us": 286888052,
+      "from": "direct",
+      "line": 3616,
+      "start_us": 286838010,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50253,
+      "end_us": 286938305,
+      "from": "direct",
+      "line": 3618,
+      "start_us": 286888052,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58329,
+      "end_us": 286996634,
+      "from": "direct",
+      "line": 3620,
+      "start_us": 286938305,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58297,
+      "end_us": 287104672,
+      "from": "direct",
+      "line": 3623,
+      "start_us": 287046375,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50058,
+      "end_us": 287154730,
+      "from": "direct",
+      "line": 3625,
+      "start_us": 287104672,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58147,
+      "end_us": 287262833,
+      "from": "direct",
+      "line": 3628,
+      "start_us": 287204686,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50182,
+      "end_us": 287313015,
+      "from": "direct",
+      "line": 3630,
+      "start_us": 287262833,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58494,
+      "end_us": 287421390,
+      "from": "direct",
+      "line": 3633,
+      "start_us": 287362896,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58529,
+      "end_us": 287529827,
+      "from": "direct",
+      "line": 3636,
+      "start_us": 287471298,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50056,
+      "end_us": 287629626,
+      "from": "direct",
+      "line": 3639,
+      "start_us": 287579570,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58592,
+      "end_us": 287688218,
+      "from": "direct",
+      "line": 3641,
+      "start_us": 287629626,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50161,
+      "end_us": 287738379,
+      "from": "direct",
+      "line": 3643,
+      "start_us": 287688218,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58342,
+      "end_us": 287846534,
+      "from": "direct",
+      "line": 3646,
+      "start_us": 287788192,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50113,
+      "end_us": 287946522,
+      "from": "direct",
+      "line": 3649,
+      "start_us": 287896409,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58305,
+      "end_us": 288004827,
+      "from": "direct",
+      "line": 3659,
+      "start_us": 287946522,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50090,
+      "end_us": 288104840,
+      "from": "direct",
+      "line": 3662,
+      "start_us": 288054750,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58332,
+      "end_us": 288163172,
+      "from": "direct",
+      "line": 3664,
+      "start_us": 288104840,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50324,
+      "end_us": 288263219,
+      "from": "direct",
+      "line": 3667,
+      "start_us": 288212895,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58028,
+      "end_us": 288321247,
+      "from": "direct",
+      "line": 3669,
+      "start_us": 288263219,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50176,
+      "end_us": 288371423,
+      "from": "direct",
+      "line": 3671,
+      "start_us": 288321247,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50113,
+      "end_us": 288421536,
+      "from": "direct",
+      "line": 3673,
+      "start_us": 288371423,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58206,
+      "end_us": 288479742,
+      "from": "direct",
+      "line": 3675,
+      "start_us": 288421536,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50210,
+      "end_us": 288579817,
+      "from": "direct",
+      "line": 3678,
+      "start_us": 288529607,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58284,
+      "end_us": 288638101,
+      "from": "direct",
+      "line": 3680,
+      "start_us": 288579817,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50077,
+      "end_us": 288688178,
+      "from": "direct",
+      "line": 3682,
+      "start_us": 288638101,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58307,
+      "end_us": 288746485,
+      "from": "direct",
+      "line": 3684,
+      "start_us": 288688178,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50021,
+      "end_us": 288846261,
+      "from": "direct",
+      "line": 3687,
+      "start_us": 288796240,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58786,
+      "end_us": 288905047,
+      "from": "direct",
+      "line": 3689,
+      "start_us": 288846261,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58029,
+      "end_us": 289062884,
+      "from": "direct",
+      "line": 3693,
+      "start_us": 289004855,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50050,
+      "end_us": 289112934,
+      "from": "direct",
+      "line": 3695,
+      "start_us": 289062884,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50206,
+      "end_us": 289163140,
+      "from": "direct",
+      "line": 3697,
+      "start_us": 289112934,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58621,
+      "end_us": 289221761,
+      "from": "direct",
+      "line": 3699,
+      "start_us": 289163140,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58477,
+      "end_us": 289379697,
+      "from": "direct",
+      "line": 3703,
+      "start_us": 289321220,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50262,
+      "end_us": 289479836,
+      "from": "direct",
+      "line": 3706,
+      "start_us": 289429574,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58168,
+      "end_us": 289538004,
+      "from": "direct",
+      "line": 3708,
+      "start_us": 289479836,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50218,
+      "end_us": 289588222,
+      "from": "direct",
+      "line": 3710,
+      "start_us": 289538004,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50102,
+      "end_us": 289638324,
+      "from": "direct",
+      "line": 3712,
+      "start_us": 289588222,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50030,
+      "end_us": 289688354,
+      "from": "direct",
+      "line": 3714,
+      "start_us": 289638324,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58272,
+      "end_us": 289746626,
+      "from": "direct",
+      "line": 3716,
+      "start_us": 289688354,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58561,
+      "end_us": 289854884,
+      "from": "direct",
+      "line": 3719,
+      "start_us": 289796323,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50161,
+      "end_us": 289905045,
+      "from": "direct",
+      "line": 3721,
+      "start_us": 289854884,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 57847,
+      "end_us": 289962892,
+      "from": "direct",
+      "line": 3723,
+      "start_us": 289905045,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50305,
+      "end_us": 290013197,
+      "from": "direct",
+      "line": 3725,
+      "start_us": 289962892,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58725,
+      "end_us": 290121685,
+      "from": "direct",
+      "line": 3728,
+      "start_us": 290062960,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50509,
+      "end_us": 290221755,
+      "from": "direct",
+      "line": 3731,
+      "start_us": 290171246,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58106,
+      "end_us": 290279861,
+      "from": "direct",
+      "line": 3733,
+      "start_us": 290221755,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50014,
+      "end_us": 290329875,
+      "from": "direct",
+      "line": 3735,
+      "start_us": 290279861,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58431,
+      "end_us": 290388306,
+      "from": "direct",
+      "line": 3737,
+      "start_us": 290329875,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58535,
+      "end_us": 290546703,
+      "from": "direct",
+      "line": 3741,
+      "start_us": 290488168,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50508,
+      "end_us": 290646756,
+      "from": "direct",
+      "line": 3744,
+      "start_us": 290596248,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58055,
+      "end_us": 290704811,
+      "from": "direct",
+      "line": 3746,
+      "start_us": 290646756,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50225,
+      "end_us": 290755036,
+      "from": "direct",
+      "line": 3748,
+      "start_us": 290704811,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58032,
+      "end_us": 290813068,
+      "from": "direct",
+      "line": 3750,
+      "start_us": 290755036,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50193,
+      "end_us": 290863261,
+      "from": "direct",
+      "line": 3752,
+      "start_us": 290813068,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 74831,
+      "end_us": 290938092,
+      "from": "direct",
+      "line": 3754,
+      "start_us": 290863261,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50217,
+      "end_us": 290988309,
+      "from": "direct",
+      "line": 3764,
+      "start_us": 290938092,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 57934,
+      "end_us": 291046243,
+      "from": "direct",
+      "line": 3766,
+      "start_us": 290988309,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50045,
+      "end_us": 291096288,
+      "from": "direct",
+      "line": 3768,
+      "start_us": 291046243,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50394,
+      "end_us": 291146682,
+      "from": "direct",
+      "line": 3770,
+      "start_us": 291096288,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 57900,
+      "end_us": 291204582,
+      "from": "direct",
+      "line": 3772,
+      "start_us": 291146682,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50394,
+      "end_us": 291254976,
+      "from": "direct",
+      "line": 3774,
+      "start_us": 291204582,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58040,
+      "end_us": 291362989,
+      "from": "direct",
+      "line": 3777,
+      "start_us": 291304949,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50167,
+      "end_us": 291413156,
+      "from": "direct",
+      "line": 3779,
+      "start_us": 291362989,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50273,
+      "end_us": 291463429,
+      "from": "direct",
+      "line": 3781,
+      "start_us": 291413156,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58045,
+      "end_us": 291521474,
+      "from": "direct",
+      "line": 3783,
+      "start_us": 291463429,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50326,
+      "end_us": 291571800,
+      "from": "direct",
+      "line": 3785,
+      "start_us": 291521474,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58447,
+      "end_us": 291680044,
+      "from": "direct",
+      "line": 3788,
+      "start_us": 291621597,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58468,
+      "end_us": 291788090,
+      "from": "direct",
+      "line": 3791,
+      "start_us": 291729622,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58425,
+      "end_us": 291896350,
+      "from": "direct",
+      "line": 3794,
+      "start_us": 291837925,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58822,
+      "end_us": 292005060,
+      "from": "direct",
+      "line": 3797,
+      "start_us": 291946238,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50237,
+      "end_us": 292105028,
+      "from": "direct",
+      "line": 3800,
+      "start_us": 292054791,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 57957,
+      "end_us": 292162985,
+      "from": "direct",
+      "line": 3802,
+      "start_us": 292105028,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50024,
+      "end_us": 292213009,
+      "from": "direct",
+      "line": 3804,
+      "start_us": 292162985,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58327,
+      "end_us": 292271336,
+      "from": "direct",
+      "line": 3806,
+      "start_us": 292213009,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50410,
+      "end_us": 292321746,
+      "from": "direct",
+      "line": 3808,
+      "start_us": 292271336,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 57927,
+      "end_us": 292379673,
+      "from": "direct",
+      "line": 3810,
+      "start_us": 292321746,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58746,
+      "end_us": 292538353,
+      "from": "direct",
+      "line": 3814,
+      "start_us": 292479607,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50053,
+      "end_us": 292588406,
+      "from": "direct",
+      "line": 3816,
+      "start_us": 292538353,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58211,
+      "end_us": 292696439,
+      "from": "direct",
+      "line": 3819,
+      "start_us": 292638228,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50227,
+      "end_us": 292746666,
+      "from": "direct",
+      "line": 3821,
+      "start_us": 292696439,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58078,
+      "end_us": 292854722,
+      "from": "direct",
+      "line": 3824,
+      "start_us": 292796644,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50010,
+      "end_us": 292904732,
+      "from": "direct",
+      "line": 3826,
+      "start_us": 292854722,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50173,
+      "end_us": 292954905,
+      "from": "direct",
+      "line": 3828,
+      "start_us": 292904732,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58300,
+      "end_us": 293013205,
+      "from": "direct",
+      "line": 3830,
+      "start_us": 292954905,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50090,
+      "end_us": 293063295,
+      "from": "direct",
+      "line": 3832,
+      "start_us": 293013205,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58121,
+      "end_us": 293171364,
+      "from": "direct",
+      "line": 3835,
+      "start_us": 293113243,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50267,
+      "end_us": 293221631,
+      "from": "direct",
+      "line": 3837,
+      "start_us": 293171364,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58181,
+      "end_us": 293329649,
+      "from": "direct",
+      "line": 3840,
+      "start_us": 293271468,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50291,
+      "end_us": 293379940,
+      "from": "direct",
+      "line": 3842,
+      "start_us": 293329649,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50073,
+      "end_us": 293430013,
+      "from": "direct",
+      "line": 3844,
+      "start_us": 293379940,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 57907,
+      "end_us": 293487920,
+      "from": "direct",
+      "line": 3846,
+      "start_us": 293430013,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50223,
+      "end_us": 293538143,
+      "from": "direct",
+      "line": 3848,
+      "start_us": 293487920,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58261,
+      "end_us": 293596404,
+      "from": "direct",
+      "line": 3850,
+      "start_us": 293538143,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50334,
+      "end_us": 293646738,
+      "from": "direct",
+      "line": 3852,
+      "start_us": 293596404,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58265,
+      "end_us": 293754997,
+      "from": "direct",
+      "line": 3855,
+      "start_us": 293696732,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50398,
+      "end_us": 293855175,
+      "from": "direct",
+      "line": 3858,
+      "start_us": 293804777,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 57975,
+      "end_us": 293913150,
+      "from": "direct",
+      "line": 3860,
+      "start_us": 293855175,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50257,
+      "end_us": 293963407,
+      "from": "direct",
+      "line": 3870,
+      "start_us": 293913150,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50077,
+      "end_us": 294013484,
+      "from": "direct",
+      "line": 3872,
+      "start_us": 293963407,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 57793,
+      "end_us": 294071277,
+      "from": "direct",
+      "line": 3874,
+      "start_us": 294013484,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50421,
+      "end_us": 294121698,
+      "from": "direct",
+      "line": 3876,
+      "start_us": 294071277,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58247,
+      "end_us": 294229908,
+      "from": "direct",
+      "line": 3879,
+      "start_us": 294171661,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50218,
+      "end_us": 294280126,
+      "from": "direct",
+      "line": 3881,
+      "start_us": 294229908,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58099,
+      "end_us": 294388130,
+      "from": "direct",
+      "line": 3884,
+      "start_us": 294330031,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50334,
+      "end_us": 294438464,
+      "from": "direct",
+      "line": 3886,
+      "start_us": 294388130,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58350,
+      "end_us": 294546376,
+      "from": "direct",
+      "line": 3889,
+      "start_us": 294488026,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50090,
+      "end_us": 294596466,
+      "from": "direct",
+      "line": 3891,
+      "start_us": 294546376,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50061,
+      "end_us": 294646527,
+      "from": "direct",
+      "line": 3893,
+      "start_us": 294596466,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58113,
+      "end_us": 294704640,
+      "from": "direct",
+      "line": 3895,
+      "start_us": 294646527,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50318,
+      "end_us": 294754958,
+      "from": "direct",
+      "line": 3897,
+      "start_us": 294704640,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58097,
+      "end_us": 294862959,
+      "from": "direct",
+      "line": 3900,
+      "start_us": 294804862,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50434,
+      "end_us": 294913393,
+      "from": "direct",
+      "line": 3902,
+      "start_us": 294862959,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58191,
+      "end_us": 294971584,
+      "from": "direct",
+      "line": 3904,
+      "start_us": 294913393,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50181,
+      "end_us": 295071661,
+      "from": "direct",
+      "line": 3907,
+      "start_us": 295021480,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58228,
+      "end_us": 295129889,
+      "from": "direct",
+      "line": 3909,
+      "start_us": 295071661,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50140,
+      "end_us": 295180029,
+      "from": "direct",
+      "line": 3911,
+      "start_us": 295129889,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58131,
+      "end_us": 295287964,
+      "from": "direct",
+      "line": 3914,
+      "start_us": 295229833,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50157,
+      "end_us": 295338121,
+      "from": "direct",
+      "line": 3916,
+      "start_us": 295287964,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50120,
+      "end_us": 295438154,
+      "from": "direct",
+      "line": 3919,
+      "start_us": 295388034,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58234,
+      "end_us": 295496388,
+      "from": "direct",
+      "line": 3921,
+      "start_us": 295438154,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50099,
+      "end_us": 295546487,
+      "from": "direct",
+      "line": 3923,
+      "start_us": 295496388,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58337,
+      "end_us": 295604824,
+      "from": "direct",
+      "line": 3925,
+      "start_us": 295546487,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50131,
+      "end_us": 295654955,
+      "from": "direct",
+      "line": 3927,
+      "start_us": 295604824,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50030,
+      "end_us": 295704985,
+      "from": "direct",
+      "line": 3929,
+      "start_us": 295654955,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58469,
+      "end_us": 295763454,
+      "from": "direct",
+      "line": 3931,
+      "start_us": 295704985,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58689,
+      "end_us": 295921675,
+      "from": "direct",
+      "line": 3935,
+      "start_us": 295862986,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50133,
+      "end_us": 296021709,
+      "from": "direct",
+      "line": 3938,
+      "start_us": 295971576,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58011,
+      "end_us": 296079720,
+      "from": "direct",
+      "line": 3940,
+      "start_us": 296021709,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50216,
+      "end_us": 296179931,
+      "from": "direct",
+      "line": 3943,
+      "start_us": 296129715,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58089,
+      "end_us": 296238020,
+      "from": "direct",
+      "line": 3945,
+      "start_us": 296179931,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50361,
+      "end_us": 296288381,
+      "from": "direct",
+      "line": 3947,
+      "start_us": 296238020,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58377,
+      "end_us": 296396451,
+      "from": "direct",
+      "line": 3950,
+      "start_us": 296338074,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50276,
+      "end_us": 296446727,
+      "from": "direct",
+      "line": 3952,
+      "start_us": 296396451,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58465,
+      "end_us": 296505192,
+      "from": "direct",
+      "line": 3954,
+      "start_us": 296446727,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 50242,
+      "end_us": 296605066,
+      "from": "direct",
+      "line": 3957,
+      "start_us": 296554824,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58177,
+      "end_us": 296663243,
+      "from": "direct",
+      "line": 3959,
+      "start_us": 296605066,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 58668,
+      "end_us": 296771792,
+      "from": "direct",
+      "line": 3962,
+      "start_us": 296713124,
+      "to": "direct",
+      "window": "continuousWide"
+    },
+    {
+      "duration_us": 299846,
+      "end_us": 297071638,
+      "from": "direct",
+      "line": 3973,
+      "start_us": 296771792,
+      "to": "direct"
+    },
+    {
+      "duration_us": 58200,
+      "end_us": 297179664,
+      "from": "direct",
+      "line": 3976,
+      "start_us": 297121464,
+      "to": "direct"
+    },
+    {
+      "duration_us": 50181,
+      "end_us": 297229845,
+      "from": "direct",
+      "line": 3978,
+      "start_us": 297179664,
+      "to": "direct"
+    },
+    {
+      "duration_us": 108456,
+      "end_us": 297338301,
+      "from": "direct",
+      "line": 3980,
+      "start_us": 297229845,
+      "to": "direct"
+    },
+    {
+      "duration_us": 208180,
+      "end_us": 297546481,
+      "from": "direct",
+      "line": 3982,
+      "start_us": 297338301,
+      "to": "direct"
+    },
+    {
+      "duration_us": 266832,
+      "end_us": 297821532,
+      "from": "direct",
+      "line": 3985,
+      "start_us": 297554700,
+      "to": "direct"
+    },
+    {
+      "duration_us": 108473,
+      "end_us": 297930005,
+      "from": "direct",
+      "line": 3987,
+      "start_us": 297821532,
+      "to": "direct"
+    },
+    {
+      "duration_us": 100136,
+      "end_us": 298030141,
+      "from": "direct",
+      "line": 3989,
+      "start_us": 297930005,
+      "to": "direct"
+    },
+    {
+      "duration_us": 108183,
+      "end_us": 298138324,
+      "from": "direct",
+      "line": 3991,
+      "start_us": 298030141,
+      "to": "direct"
+    },
+    {
+      "duration_us": 108582,
+      "end_us": 298246906,
+      "from": "direct",
+      "line": 3993,
+      "start_us": 298138324,
+      "to": "direct"
+    },
+    {
+      "duration_us": 107771,
+      "end_us": 298354677,
+      "from": "direct",
+      "line": 3995,
+      "start_us": 298246906,
+      "to": "direct"
+    },
+    {
+      "duration_us": 108349,
+      "end_us": 298463026,
+      "from": "direct",
+      "line": 3997,
+      "start_us": 298354677,
+      "to": "direct"
+    },
+    {
+      "duration_us": 100170,
+      "end_us": 298563196,
+      "from": "direct",
+      "line": 3999,
+      "start_us": 298463026,
+      "to": "direct"
+    },
+    {
+      "duration_us": 91933,
+      "end_us": 298655129,
+      "from": "direct",
+      "line": 4001,
+      "start_us": 298563196,
+      "to": "direct"
+    },
+    {
+      "duration_us": 99745,
+      "end_us": 298754874,
+      "from": "direct",
+      "line": 4003,
+      "start_us": 298655129,
+      "to": "direct"
+    },
+    {
+      "duration_us": 91562,
+      "end_us": 298846436,
+      "from": "direct",
+      "line": 4005,
+      "start_us": 298754874,
+      "to": "direct"
+    },
+    {
+      "duration_us": 108466,
+      "end_us": 298954902,
+      "from": "direct",
+      "line": 4007,
+      "start_us": 298846436,
+      "to": "direct"
+    },
+    {
+      "duration_us": 91981,
+      "end_us": 299046883,
+      "from": "direct",
+      "line": 4009,
+      "start_us": 298954902,
+      "to": "direct"
+    },
+    {
+      "duration_us": 91205,
+      "end_us": 299138088,
+      "from": "direct",
+      "line": 4011,
+      "start_us": 299046883,
+      "to": "direct"
+    },
+    {
+      "duration_us": 83658,
+      "end_us": 299221746,
+      "from": "direct",
+      "line": 4013,
+      "start_us": 299138088,
+      "to": "direct"
+    },
+    {
+      "duration_us": 83037,
+      "end_us": 299304783,
+      "from": "direct",
+      "line": 4015,
+      "start_us": 299221746,
+      "to": "direct"
+    },
+    {
+      "duration_us": 75097,
+      "end_us": 299379880,
+      "from": "direct",
+      "line": 4017,
+      "start_us": 299304783,
+      "to": "direct"
+    },
+    {
+      "duration_us": 75355,
+      "end_us": 299455235,
+      "from": "direct",
+      "line": 4019,
+      "start_us": 299379880,
+      "to": "direct"
+    },
+    {
+      "duration_us": 66335,
+      "end_us": 299521570,
+      "from": "direct",
+      "line": 4021,
+      "start_us": 299455235,
+      "to": "direct"
+    },
+    {
+      "duration_us": 66719,
+      "end_us": 299588289,
+      "from": "direct",
+      "line": 4023,
+      "start_us": 299521570,
+      "to": "direct"
+    },
+    {
+      "duration_us": 58472,
+      "end_us": 299646761,
+      "from": "direct",
+      "line": 4025,
+      "start_us": 299588289,
+      "to": "direct"
+    },
+    {
+      "duration_us": 58351,
+      "end_us": 299705112,
+      "from": "direct",
+      "line": 4027,
+      "start_us": 299646761,
+      "to": "direct"
+    },
+    {
+      "duration_us": 99634,
+      "end_us": 299896434,
+      "from": "direct",
+      "line": 4039,
+      "start_us": 299796800,
+      "to": "direct"
+    },
+    {
+      "duration_us": 91874,
+      "end_us": 299988308,
+      "from": "direct",
+      "line": 4049,
+      "start_us": 299896434,
+      "to": "direct"
+    },
+    {
+      "duration_us": 91540,
+      "end_us": 300079848,
+      "from": "direct",
+      "line": 4051,
+      "start_us": 299988308,
+      "to": "direct"
+    },
+    {
+      "duration_us": 83427,
+      "end_us": 300163275,
+      "from": "direct",
+      "line": 4053,
+      "start_us": 300079848,
+      "to": "direct"
+    },
+    {
+      "duration_us": 83120,
+      "end_us": 300246395,
+      "from": "direct",
+      "line": 4055,
+      "start_us": 300163275,
+      "to": "direct"
+    },
+    {
+      "duration_us": 75274,
+      "end_us": 300321669,
+      "from": "direct",
+      "line": 4057,
+      "start_us": 300246395,
+      "to": "direct"
+    },
+    {
+      "duration_us": 74729,
+      "end_us": 300396398,
+      "from": "direct",
+      "line": 4059,
+      "start_us": 300321669,
+      "to": "direct"
+    },
+    {
+      "duration_us": 66804,
+      "end_us": 300463202,
+      "from": "direct",
+      "line": 4061,
+      "start_us": 300396398,
+      "to": "direct"
+    },
+    {
+      "duration_us": 58174,
+      "end_us": 300521376,
+      "from": "direct",
+      "line": 4063,
+      "start_us": 300463202,
+      "to": "direct"
+    },
+    {
+      "duration_us": 58652,
+      "end_us": 300580028,
+      "from": "direct",
+      "line": 4065,
+      "start_us": 300521376,
+      "to": "direct"
+    },
+    {
+      "duration_us": 158676,
+      "end_us": 302371943,
+      "from": "direct",
+      "line": 4237,
+      "start_us": 302213267,
+      "to": "direct"
+    },
+    {
+      "duration_us": 66220,
+      "end_us": 302446462,
+      "from": "direct",
+      "line": 4240,
+      "start_us": 302380242,
+      "to": "direct"
+    },
+    {
+      "duration_us": 66757,
+      "end_us": 302513219,
+      "from": "direct",
+      "line": 4242,
+      "start_us": 302446462,
+      "to": "direct"
+    },
+    {
+      "duration_us": 66774,
+      "end_us": 302579993,
+      "from": "direct",
+      "line": 4244,
+      "start_us": 302513219,
+      "to": "direct"
+    },
+    {
+      "duration_us": 34525406,
+      "end_us": 337105399,
+      "from": "direct",
+      "line": 4311,
+      "start_us": 302579993,
+      "to": "direct"
+    },
+    {
+      "duration_us": 59993096,
+      "end_us": 397098495,
+      "from": "direct",
+      "line": 4416,
+      "start_us": 337105399,
+      "to": "direct"
+    },
+    {
+      "duration_us": 60000845,
+      "end_us": 457099340,
+      "from": "direct",
+      "line": 4521,
+      "start_us": 397098495,
+      "to": "direct"
+    }
+  ],
+  "retirement_paths": {
+    "blank": 0,
+    "cpu": 0,
+    "direct": 3285,
+    "gpu": 0,
+    "retired": 3285
+  },
+  "scanout": {
+    "cpu_failures": 0,
+    "cpu_frames": 0,
+    "direct_flips": 3285,
+    "gpu_failures": 0,
+    "gpu_frames": 0,
+    "hz": 120
+  },
+  "schema": 2,
+  "swaps": {
+    "accepted": 3285,
+    "clients": 10,
+    "copied": 0,
+    "rejected": 0,
+    "retired": 3285,
+    "t": 417,
+    "validation": 3285
+  },
+  "windows": [
+    {
+      "duration_ms": 3378.599,
+      "end_us": 213997423,
+      "frames_in_window": 35,
+      "gaps_over_50ms": 28,
+      "hz": 120,
+      "intervals": 34,
+      "long_gaps": 0,
+      "longest_ms": 117.074,
+      "longest_us": 117074,
+      "mean_us": 83834,
+      "missed_refreshes": 308,
+      "multi_miss": 4,
+      "name": "scroll",
+      "on_time": 1,
+      "one_miss": 2,
+      "retirement_gaps": [
+        {
+          "duration_us": 117074,
+          "end_us": 211212037,
+          "from": "direct",
+          "line": 343,
+          "offset_us": 476139,
+          "start_us": 211094963,
+          "to": "direct"
+        },
+        {
+          "duration_us": 92830,
+          "end_us": 211304867,
+          "from": "direct",
+          "line": 345,
+          "offset_us": 593213,
+          "start_us": 211212037,
+          "to": "direct"
+        },
+        {
+          "duration_us": 108610,
+          "end_us": 211428718,
+          "from": "direct",
+          "line": 348,
+          "offset_us": 701284,
+          "start_us": 211320108,
+          "to": "direct"
+        },
+        {
+          "duration_us": 91489,
+          "end_us": 211520207,
+          "from": "direct",
+          "line": 350,
+          "offset_us": 809894,
+          "start_us": 211428718,
+          "to": "direct"
+        },
+        {
+          "duration_us": 108182,
+          "end_us": 211628389,
+          "from": "direct",
+          "line": 352,
+          "offset_us": 901383,
+          "start_us": 211520207,
+          "to": "direct"
+        },
+        {
+          "duration_us": 99862,
+          "end_us": 211728251,
+          "from": "direct",
+          "line": 354,
+          "offset_us": 1009565,
+          "start_us": 211628389,
+          "to": "direct"
+        },
+        {
+          "duration_us": 108829,
+          "end_us": 211837080,
+          "from": "direct",
+          "line": 356,
+          "offset_us": 1109427,
+          "start_us": 211728251,
+          "to": "direct"
+        },
+        {
+          "duration_us": 91592,
+          "end_us": 211928672,
+          "from": "direct",
+          "line": 358,
+          "offset_us": 1218256,
+          "start_us": 211837080,
+          "to": "direct"
+        },
+        {
+          "duration_us": 108397,
+          "end_us": 212037069,
+          "from": "direct",
+          "line": 360,
+          "offset_us": 1309848,
+          "start_us": 211928672,
+          "to": "direct"
+        },
+        {
+          "duration_us": 91415,
+          "end_us": 212128484,
+          "from": "direct",
+          "line": 362,
+          "offset_us": 1418245,
+          "start_us": 212037069,
+          "to": "direct"
+        },
+        {
+          "duration_us": 108118,
+          "end_us": 212236602,
+          "from": "direct",
+          "line": 364,
+          "offset_us": 1509660,
+          "start_us": 212128484,
+          "to": "direct"
+        },
+        {
+          "duration_us": 100051,
+          "end_us": 212336653,
+          "from": "direct",
+          "line": 366,
+          "offset_us": 1617778,
+          "start_us": 212236602,
+          "to": "direct"
+        },
+        {
+          "duration_us": 108242,
+          "end_us": 212444895,
+          "from": "direct",
+          "line": 368,
+          "offset_us": 1717829,
+          "start_us": 212336653,
+          "to": "direct"
+        },
+        {
+          "duration_us": 91651,
+          "end_us": 212536546,
+          "from": "direct",
+          "line": 370,
+          "offset_us": 1826071,
+          "start_us": 212444895,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50215,
+          "end_us": 212595325,
+          "from": "direct",
+          "line": 373,
+          "offset_us": 1926286,
+          "start_us": 212545110,
+          "to": "direct"
+        },
+        {
+          "duration_us": 108476,
+          "end_us": 212703801,
+          "from": "direct",
+          "line": 375,
+          "offset_us": 1976501,
+          "start_us": 212595325,
+          "to": "direct"
+        },
+        {
+          "duration_us": 91687,
+          "end_us": 212795488,
+          "from": "direct",
+          "line": 377,
+          "offset_us": 2084977,
+          "start_us": 212703801,
+          "to": "direct"
+        },
+        {
+          "duration_us": 99697,
+          "end_us": 212895185,
+          "from": "direct",
+          "line": 379,
+          "offset_us": 2176664,
+          "start_us": 212795488,
+          "to": "direct"
+        },
+        {
+          "duration_us": 83331,
+          "end_us": 212978516,
+          "from": "direct",
+          "line": 389,
+          "offset_us": 2276361,
+          "start_us": 212895185,
+          "to": "direct"
+        },
+        {
+          "duration_us": 83462,
+          "end_us": 213061978,
+          "from": "direct",
+          "line": 391,
+          "offset_us": 2359692,
+          "start_us": 212978516,
+          "to": "direct"
+        },
+        {
+          "duration_us": 83125,
+          "end_us": 213145103,
+          "from": "direct",
+          "line": 393,
+          "offset_us": 2443154,
+          "start_us": 213061978,
+          "to": "direct"
+        },
+        {
+          "duration_us": 75320,
+          "end_us": 213220423,
+          "from": "direct",
+          "line": 395,
+          "offset_us": 2526279,
+          "start_us": 213145103,
+          "to": "direct"
+        },
+        {
+          "duration_us": 74693,
+          "end_us": 213295116,
+          "from": "direct",
+          "line": 397,
+          "offset_us": 2601599,
+          "start_us": 213220423,
+          "to": "direct"
+        },
+        {
+          "duration_us": 108286,
+          "end_us": 213403402,
+          "from": "direct",
+          "line": 399,
+          "offset_us": 2676292,
+          "start_us": 213295116,
+          "to": "direct"
+        },
+        {
+          "duration_us": 91887,
+          "end_us": 213495289,
+          "from": "direct",
+          "line": 401,
+          "offset_us": 2784578,
+          "start_us": 213403402,
+          "to": "direct"
+        },
+        {
+          "duration_us": 116790,
+          "end_us": 213745422,
+          "from": "direct",
+          "line": 407,
+          "offset_us": 3009808,
+          "start_us": 213628632,
+          "to": "direct"
+        },
+        {
+          "duration_us": 91559,
+          "end_us": 213836981,
+          "from": "direct",
+          "line": 409,
+          "offset_us": 3126598,
+          "start_us": 213745422,
+          "to": "direct"
+        },
+        {
+          "duration_us": 108356,
+          "end_us": 213945337,
+          "from": "direct",
+          "line": 411,
+          "offset_us": 3218157,
+          "start_us": 213836981,
+          "to": "direct"
+        }
+      ],
+      "retires": 35,
+      "stall": 27,
+      "start_us": 210618824
+    },
+    {
+      "duration_ms": 3367.709,
+      "end_us": 219029494,
+      "frames_in_window": 81,
+      "gaps_over_50ms": 18,
+      "hz": 120,
+      "intervals": 80,
+      "long_gaps": 0,
+      "longest_ms": 116.526,
+      "longest_us": 116526,
+      "mean_us": 37813,
+      "missed_refreshes": 283,
+      "multi_miss": 27,
+      "name": "scroll2",
+      "on_time": 5,
+      "one_miss": 33,
+      "retirement_gaps": [
+        {
+          "duration_us": 99980,
+          "end_us": 215837026,
+          "from": "direct",
+          "line": 428,
+          "offset_us": 75261,
+          "start_us": 215737046,
+          "to": "direct"
+        },
+        {
+          "duration_us": 99796,
+          "end_us": 215936822,
+          "from": "direct",
+          "line": 430,
+          "offset_us": 175241,
+          "start_us": 215837026,
+          "to": "direct"
+        },
+        {
+          "duration_us": 108388,
+          "end_us": 216045210,
+          "from": "direct",
+          "line": 440,
+          "offset_us": 275037,
+          "start_us": 215936822,
+          "to": "direct"
+        },
+        {
+          "duration_us": 91745,
+          "end_us": 216136955,
+          "from": "direct",
+          "line": 442,
+          "offset_us": 383425,
+          "start_us": 216045210,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50252,
+          "end_us": 216245273,
+          "from": "direct",
+          "line": 446,
+          "offset_us": 533236,
+          "start_us": 216195021,
+          "to": "direct"
+        },
+        {
+          "duration_us": 108418,
+          "end_us": 216395059,
+          "from": "direct",
+          "line": 449,
+          "offset_us": 624856,
+          "start_us": 216286641,
+          "to": "direct"
+        },
+        {
+          "duration_us": 91694,
+          "end_us": 216486753,
+          "from": "direct",
+          "line": 451,
+          "offset_us": 733274,
+          "start_us": 216395059,
+          "to": "direct"
+        },
+        {
+          "duration_us": 108321,
+          "end_us": 216653670,
+          "from": "direct",
+          "line": 455,
+          "offset_us": 883564,
+          "start_us": 216545349,
+          "to": "direct"
+        },
+        {
+          "duration_us": 91728,
+          "end_us": 216745398,
+          "from": "direct",
+          "line": 457,
+          "offset_us": 991885,
+          "start_us": 216653670,
+          "to": "direct"
+        },
+        {
+          "duration_us": 108084,
+          "end_us": 216853482,
+          "from": "direct",
+          "line": 459,
+          "offset_us": 1083613,
+          "start_us": 216745398,
+          "to": "direct"
+        },
+        {
+          "duration_us": 83615,
+          "end_us": 216937097,
+          "from": "direct",
+          "line": 461,
+          "offset_us": 1191697,
+          "start_us": 216853482,
+          "to": "direct"
+        },
+        {
+          "duration_us": 116526,
+          "end_us": 217053623,
+          "from": "direct",
+          "line": 463,
+          "offset_us": 1275312,
+          "start_us": 216937097,
+          "to": "direct"
+        },
+        {
+          "duration_us": 91736,
+          "end_us": 217145359,
+          "from": "direct",
+          "line": 465,
+          "offset_us": 1391838,
+          "start_us": 217053623,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50499,
+          "end_us": 217212145,
+          "from": "direct",
+          "line": 468,
+          "offset_us": 1499861,
+          "start_us": 217161646,
+          "to": "direct"
+        },
+        {
+          "duration_us": 107838,
+          "end_us": 217319983,
+          "from": "direct",
+          "line": 470,
+          "offset_us": 1550360,
+          "start_us": 217212145,
+          "to": "direct"
+        },
+        {
+          "duration_us": 91977,
+          "end_us": 217411960,
+          "from": "direct",
+          "line": 472,
+          "offset_us": 1658198,
+          "start_us": 217319983,
+          "to": "direct"
+        },
+        {
+          "duration_us": 108513,
+          "end_us": 217787143,
+          "from": "direct",
+          "line": 484,
+          "offset_us": 2016845,
+          "start_us": 217678630,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50060,
+          "end_us": 218687005,
+          "from": "direct",
+          "line": 530,
+          "offset_us": 2975160,
+          "start_us": 218636945,
+          "to": "direct"
+        }
+      ],
+      "retires": 81,
+      "stall": 15,
+      "start_us": 215661785
+    },
+    {
+      "duration_ms": 15017.622,
+      "end_us": 278448360,
+      "frames_in_window": 1802,
+      "gaps_over_50ms": 0,
+      "hz": 120,
+      "intervals": 1801,
+      "long_gaps": 0,
+      "longest_ms": 8.897,
+      "longest_us": 8897,
+      "mean_us": 8333,
+      "missed_refreshes": 0,
+      "multi_miss": 0,
+      "name": "continuous",
+      "on_time": 1801,
+      "one_miss": 0,
+      "retirement_gaps": [],
+      "retires": 1802,
+      "stall": 0,
+      "start_us": 263430738
+    },
+    {
+      "duration_ms": 12009.286,
+      "end_us": 296808025,
+      "frames_in_window": 226,
+      "gaps_over_50ms": 162,
+      "hz": 120,
+      "intervals": 225,
+      "long_gaps": 0,
+      "longest_ms": 74.831,
+      "longest_us": 74831,
+      "mean_us": 53111,
+      "missed_refreshes": 1209,
+      "multi_miss": 143,
+      "name": "continuousWide",
+      "on_time": 0,
+      "one_miss": 0,
+      "retirement_gaps": [
+        {
+          "duration_us": 58246,
+          "end_us": 284929822,
+          "from": "direct",
+          "line": 3546,
+          "offset_us": 72837,
+          "start_us": 284871576,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58356,
+          "end_us": 285087815,
+          "from": "direct",
+          "line": 3558,
+          "offset_us": 230720,
+          "start_us": 285029459,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50347,
+          "end_us": 285138162,
+          "from": "direct",
+          "line": 3560,
+          "offset_us": 289076,
+          "start_us": 285087815,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50100,
+          "end_us": 285188262,
+          "from": "direct",
+          "line": 3562,
+          "offset_us": 339423,
+          "start_us": 285138162,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58198,
+          "end_us": 285246460,
+          "from": "direct",
+          "line": 3564,
+          "offset_us": 389523,
+          "start_us": 285188262,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50214,
+          "end_us": 285346638,
+          "from": "direct",
+          "line": 3567,
+          "offset_us": 497685,
+          "start_us": 285296424,
+          "to": "direct"
+        },
+        {
+          "duration_us": 57995,
+          "end_us": 285404633,
+          "from": "direct",
+          "line": 3569,
+          "offset_us": 547899,
+          "start_us": 285346638,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50257,
+          "end_us": 285454890,
+          "from": "direct",
+          "line": 3571,
+          "offset_us": 605894,
+          "start_us": 285404633,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58399,
+          "end_us": 285563060,
+          "from": "direct",
+          "line": 3574,
+          "offset_us": 705922,
+          "start_us": 285504661,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50089,
+          "end_us": 285613149,
+          "from": "direct",
+          "line": 3576,
+          "offset_us": 764321,
+          "start_us": 285563060,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50173,
+          "end_us": 285663322,
+          "from": "direct",
+          "line": 3578,
+          "offset_us": 814410,
+          "start_us": 285613149,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58271,
+          "end_us": 285721593,
+          "from": "direct",
+          "line": 3580,
+          "offset_us": 864583,
+          "start_us": 285663322,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58164,
+          "end_us": 285829699,
+          "from": "direct",
+          "line": 3583,
+          "offset_us": 972796,
+          "start_us": 285771535,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50060,
+          "end_us": 285929589,
+          "from": "direct",
+          "line": 3586,
+          "offset_us": 1080790,
+          "start_us": 285879529,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58707,
+          "end_us": 285988296,
+          "from": "direct",
+          "line": 3588,
+          "offset_us": 1130850,
+          "start_us": 285929589,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50371,
+          "end_us": 286088407,
+          "from": "direct",
+          "line": 3591,
+          "offset_us": 1239297,
+          "start_us": 286038036,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58223,
+          "end_us": 286146630,
+          "from": "direct",
+          "line": 3593,
+          "offset_us": 1289668,
+          "start_us": 286088407,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50039,
+          "end_us": 286196669,
+          "from": "direct",
+          "line": 3595,
+          "offset_us": 1347891,
+          "start_us": 286146630,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58210,
+          "end_us": 286254879,
+          "from": "direct",
+          "line": 3597,
+          "offset_us": 1397930,
+          "start_us": 286196669,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58430,
+          "end_us": 286362999,
+          "from": "direct",
+          "line": 3600,
+          "offset_us": 1505830,
+          "start_us": 286304569,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58642,
+          "end_us": 286521483,
+          "from": "direct",
+          "line": 3604,
+          "offset_us": 1664102,
+          "start_us": 286462841,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50130,
+          "end_us": 286621286,
+          "from": "direct",
+          "line": 3607,
+          "offset_us": 1772417,
+          "start_us": 286571156,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58509,
+          "end_us": 286679795,
+          "from": "direct",
+          "line": 3609,
+          "offset_us": 1822547,
+          "start_us": 286621286,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58215,
+          "end_us": 286787981,
+          "from": "direct",
+          "line": 3612,
+          "offset_us": 1931027,
+          "start_us": 286729766,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50029,
+          "end_us": 286838010,
+          "from": "direct",
+          "line": 3614,
+          "offset_us": 1989242,
+          "start_us": 286787981,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50042,
+          "end_us": 286888052,
+          "from": "direct",
+          "line": 3616,
+          "offset_us": 2039271,
+          "start_us": 286838010,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50253,
+          "end_us": 286938305,
+          "from": "direct",
+          "line": 3618,
+          "offset_us": 2089313,
+          "start_us": 286888052,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58329,
+          "end_us": 286996634,
+          "from": "direct",
+          "line": 3620,
+          "offset_us": 2139566,
+          "start_us": 286938305,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58297,
+          "end_us": 287104672,
+          "from": "direct",
+          "line": 3623,
+          "offset_us": 2247636,
+          "start_us": 287046375,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50058,
+          "end_us": 287154730,
+          "from": "direct",
+          "line": 3625,
+          "offset_us": 2305933,
+          "start_us": 287104672,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58147,
+          "end_us": 287262833,
+          "from": "direct",
+          "line": 3628,
+          "offset_us": 2405947,
+          "start_us": 287204686,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50182,
+          "end_us": 287313015,
+          "from": "direct",
+          "line": 3630,
+          "offset_us": 2464094,
+          "start_us": 287262833,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58494,
+          "end_us": 287421390,
+          "from": "direct",
+          "line": 3633,
+          "offset_us": 2564157,
+          "start_us": 287362896,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58529,
+          "end_us": 287529827,
+          "from": "direct",
+          "line": 3636,
+          "offset_us": 2672559,
+          "start_us": 287471298,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50056,
+          "end_us": 287629626,
+          "from": "direct",
+          "line": 3639,
+          "offset_us": 2780831,
+          "start_us": 287579570,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58592,
+          "end_us": 287688218,
+          "from": "direct",
+          "line": 3641,
+          "offset_us": 2830887,
+          "start_us": 287629626,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50161,
+          "end_us": 287738379,
+          "from": "direct",
+          "line": 3643,
+          "offset_us": 2889479,
+          "start_us": 287688218,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58342,
+          "end_us": 287846534,
+          "from": "direct",
+          "line": 3646,
+          "offset_us": 2989453,
+          "start_us": 287788192,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50113,
+          "end_us": 287946522,
+          "from": "direct",
+          "line": 3649,
+          "offset_us": 3097670,
+          "start_us": 287896409,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58305,
+          "end_us": 288004827,
+          "from": "direct",
+          "line": 3659,
+          "offset_us": 3147783,
+          "start_us": 287946522,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50090,
+          "end_us": 288104840,
+          "from": "direct",
+          "line": 3662,
+          "offset_us": 3256011,
+          "start_us": 288054750,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58332,
+          "end_us": 288163172,
+          "from": "direct",
+          "line": 3664,
+          "offset_us": 3306101,
+          "start_us": 288104840,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50324,
+          "end_us": 288263219,
+          "from": "direct",
+          "line": 3667,
+          "offset_us": 3414156,
+          "start_us": 288212895,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58028,
+          "end_us": 288321247,
+          "from": "direct",
+          "line": 3669,
+          "offset_us": 3464480,
+          "start_us": 288263219,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50176,
+          "end_us": 288371423,
+          "from": "direct",
+          "line": 3671,
+          "offset_us": 3522508,
+          "start_us": 288321247,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50113,
+          "end_us": 288421536,
+          "from": "direct",
+          "line": 3673,
+          "offset_us": 3572684,
+          "start_us": 288371423,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58206,
+          "end_us": 288479742,
+          "from": "direct",
+          "line": 3675,
+          "offset_us": 3622797,
+          "start_us": 288421536,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50210,
+          "end_us": 288579817,
+          "from": "direct",
+          "line": 3678,
+          "offset_us": 3730868,
+          "start_us": 288529607,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58284,
+          "end_us": 288638101,
+          "from": "direct",
+          "line": 3680,
+          "offset_us": 3781078,
+          "start_us": 288579817,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50077,
+          "end_us": 288688178,
+          "from": "direct",
+          "line": 3682,
+          "offset_us": 3839362,
+          "start_us": 288638101,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58307,
+          "end_us": 288746485,
+          "from": "direct",
+          "line": 3684,
+          "offset_us": 3889439,
+          "start_us": 288688178,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50021,
+          "end_us": 288846261,
+          "from": "direct",
+          "line": 3687,
+          "offset_us": 3997501,
+          "start_us": 288796240,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58786,
+          "end_us": 288905047,
+          "from": "direct",
+          "line": 3689,
+          "offset_us": 4047522,
+          "start_us": 288846261,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58029,
+          "end_us": 289062884,
+          "from": "direct",
+          "line": 3693,
+          "offset_us": 4206116,
+          "start_us": 289004855,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50050,
+          "end_us": 289112934,
+          "from": "direct",
+          "line": 3695,
+          "offset_us": 4264145,
+          "start_us": 289062884,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50206,
+          "end_us": 289163140,
+          "from": "direct",
+          "line": 3697,
+          "offset_us": 4314195,
+          "start_us": 289112934,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58621,
+          "end_us": 289221761,
+          "from": "direct",
+          "line": 3699,
+          "offset_us": 4364401,
+          "start_us": 289163140,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58477,
+          "end_us": 289379697,
+          "from": "direct",
+          "line": 3703,
+          "offset_us": 4522481,
+          "start_us": 289321220,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50262,
+          "end_us": 289479836,
+          "from": "direct",
+          "line": 3706,
+          "offset_us": 4630835,
+          "start_us": 289429574,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58168,
+          "end_us": 289538004,
+          "from": "direct",
+          "line": 3708,
+          "offset_us": 4681097,
+          "start_us": 289479836,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50218,
+          "end_us": 289588222,
+          "from": "direct",
+          "line": 3710,
+          "offset_us": 4739265,
+          "start_us": 289538004,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50102,
+          "end_us": 289638324,
+          "from": "direct",
+          "line": 3712,
+          "offset_us": 4789483,
+          "start_us": 289588222,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50030,
+          "end_us": 289688354,
+          "from": "direct",
+          "line": 3714,
+          "offset_us": 4839585,
+          "start_us": 289638324,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58272,
+          "end_us": 289746626,
+          "from": "direct",
+          "line": 3716,
+          "offset_us": 4889615,
+          "start_us": 289688354,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58561,
+          "end_us": 289854884,
+          "from": "direct",
+          "line": 3719,
+          "offset_us": 4997584,
+          "start_us": 289796323,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50161,
+          "end_us": 289905045,
+          "from": "direct",
+          "line": 3721,
+          "offset_us": 5056145,
+          "start_us": 289854884,
+          "to": "direct"
+        },
+        {
+          "duration_us": 57847,
+          "end_us": 289962892,
+          "from": "direct",
+          "line": 3723,
+          "offset_us": 5106306,
+          "start_us": 289905045,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50305,
+          "end_us": 290013197,
+          "from": "direct",
+          "line": 3725,
+          "offset_us": 5164153,
+          "start_us": 289962892,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58725,
+          "end_us": 290121685,
+          "from": "direct",
+          "line": 3728,
+          "offset_us": 5264221,
+          "start_us": 290062960,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50509,
+          "end_us": 290221755,
+          "from": "direct",
+          "line": 3731,
+          "offset_us": 5372507,
+          "start_us": 290171246,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58106,
+          "end_us": 290279861,
+          "from": "direct",
+          "line": 3733,
+          "offset_us": 5423016,
+          "start_us": 290221755,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50014,
+          "end_us": 290329875,
+          "from": "direct",
+          "line": 3735,
+          "offset_us": 5481122,
+          "start_us": 290279861,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58431,
+          "end_us": 290388306,
+          "from": "direct",
+          "line": 3737,
+          "offset_us": 5531136,
+          "start_us": 290329875,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58535,
+          "end_us": 290546703,
+          "from": "direct",
+          "line": 3741,
+          "offset_us": 5689429,
+          "start_us": 290488168,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50508,
+          "end_us": 290646756,
+          "from": "direct",
+          "line": 3744,
+          "offset_us": 5797509,
+          "start_us": 290596248,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58055,
+          "end_us": 290704811,
+          "from": "direct",
+          "line": 3746,
+          "offset_us": 5848017,
+          "start_us": 290646756,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50225,
+          "end_us": 290755036,
+          "from": "direct",
+          "line": 3748,
+          "offset_us": 5906072,
+          "start_us": 290704811,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58032,
+          "end_us": 290813068,
+          "from": "direct",
+          "line": 3750,
+          "offset_us": 5956297,
+          "start_us": 290755036,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50193,
+          "end_us": 290863261,
+          "from": "direct",
+          "line": 3752,
+          "offset_us": 6014329,
+          "start_us": 290813068,
+          "to": "direct"
+        },
+        {
+          "duration_us": 74831,
+          "end_us": 290938092,
+          "from": "direct",
+          "line": 3754,
+          "offset_us": 6064522,
+          "start_us": 290863261,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50217,
+          "end_us": 290988309,
+          "from": "direct",
+          "line": 3764,
+          "offset_us": 6139353,
+          "start_us": 290938092,
+          "to": "direct"
+        },
+        {
+          "duration_us": 57934,
+          "end_us": 291046243,
+          "from": "direct",
+          "line": 3766,
+          "offset_us": 6189570,
+          "start_us": 290988309,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50045,
+          "end_us": 291096288,
+          "from": "direct",
+          "line": 3768,
+          "offset_us": 6247504,
+          "start_us": 291046243,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50394,
+          "end_us": 291146682,
+          "from": "direct",
+          "line": 3770,
+          "offset_us": 6297549,
+          "start_us": 291096288,
+          "to": "direct"
+        },
+        {
+          "duration_us": 57900,
+          "end_us": 291204582,
+          "from": "direct",
+          "line": 3772,
+          "offset_us": 6347943,
+          "start_us": 291146682,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50394,
+          "end_us": 291254976,
+          "from": "direct",
+          "line": 3774,
+          "offset_us": 6405843,
+          "start_us": 291204582,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58040,
+          "end_us": 291362989,
+          "from": "direct",
+          "line": 3777,
+          "offset_us": 6506210,
+          "start_us": 291304949,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50167,
+          "end_us": 291413156,
+          "from": "direct",
+          "line": 3779,
+          "offset_us": 6564250,
+          "start_us": 291362989,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50273,
+          "end_us": 291463429,
+          "from": "direct",
+          "line": 3781,
+          "offset_us": 6614417,
+          "start_us": 291413156,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58045,
+          "end_us": 291521474,
+          "from": "direct",
+          "line": 3783,
+          "offset_us": 6664690,
+          "start_us": 291463429,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50326,
+          "end_us": 291571800,
+          "from": "direct",
+          "line": 3785,
+          "offset_us": 6722735,
+          "start_us": 291521474,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58447,
+          "end_us": 291680044,
+          "from": "direct",
+          "line": 3788,
+          "offset_us": 6822858,
+          "start_us": 291621597,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58468,
+          "end_us": 291788090,
+          "from": "direct",
+          "line": 3791,
+          "offset_us": 6930883,
+          "start_us": 291729622,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58425,
+          "end_us": 291896350,
+          "from": "direct",
+          "line": 3794,
+          "offset_us": 7039186,
+          "start_us": 291837925,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58822,
+          "end_us": 292005060,
+          "from": "direct",
+          "line": 3797,
+          "offset_us": 7147499,
+          "start_us": 291946238,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50237,
+          "end_us": 292105028,
+          "from": "direct",
+          "line": 3800,
+          "offset_us": 7256052,
+          "start_us": 292054791,
+          "to": "direct"
+        },
+        {
+          "duration_us": 57957,
+          "end_us": 292162985,
+          "from": "direct",
+          "line": 3802,
+          "offset_us": 7306289,
+          "start_us": 292105028,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50024,
+          "end_us": 292213009,
+          "from": "direct",
+          "line": 3804,
+          "offset_us": 7364246,
+          "start_us": 292162985,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58327,
+          "end_us": 292271336,
+          "from": "direct",
+          "line": 3806,
+          "offset_us": 7414270,
+          "start_us": 292213009,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50410,
+          "end_us": 292321746,
+          "from": "direct",
+          "line": 3808,
+          "offset_us": 7472597,
+          "start_us": 292271336,
+          "to": "direct"
+        },
+        {
+          "duration_us": 57927,
+          "end_us": 292379673,
+          "from": "direct",
+          "line": 3810,
+          "offset_us": 7523007,
+          "start_us": 292321746,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58746,
+          "end_us": 292538353,
+          "from": "direct",
+          "line": 3814,
+          "offset_us": 7680868,
+          "start_us": 292479607,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50053,
+          "end_us": 292588406,
+          "from": "direct",
+          "line": 3816,
+          "offset_us": 7739614,
+          "start_us": 292538353,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58211,
+          "end_us": 292696439,
+          "from": "direct",
+          "line": 3819,
+          "offset_us": 7839489,
+          "start_us": 292638228,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50227,
+          "end_us": 292746666,
+          "from": "direct",
+          "line": 3821,
+          "offset_us": 7897700,
+          "start_us": 292696439,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58078,
+          "end_us": 292854722,
+          "from": "direct",
+          "line": 3824,
+          "offset_us": 7997905,
+          "start_us": 292796644,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50010,
+          "end_us": 292904732,
+          "from": "direct",
+          "line": 3826,
+          "offset_us": 8055983,
+          "start_us": 292854722,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50173,
+          "end_us": 292954905,
+          "from": "direct",
+          "line": 3828,
+          "offset_us": 8105993,
+          "start_us": 292904732,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58300,
+          "end_us": 293013205,
+          "from": "direct",
+          "line": 3830,
+          "offset_us": 8156166,
+          "start_us": 292954905,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50090,
+          "end_us": 293063295,
+          "from": "direct",
+          "line": 3832,
+          "offset_us": 8214466,
+          "start_us": 293013205,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58121,
+          "end_us": 293171364,
+          "from": "direct",
+          "line": 3835,
+          "offset_us": 8314504,
+          "start_us": 293113243,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50267,
+          "end_us": 293221631,
+          "from": "direct",
+          "line": 3837,
+          "offset_us": 8372625,
+          "start_us": 293171364,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58181,
+          "end_us": 293329649,
+          "from": "direct",
+          "line": 3840,
+          "offset_us": 8472729,
+          "start_us": 293271468,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50291,
+          "end_us": 293379940,
+          "from": "direct",
+          "line": 3842,
+          "offset_us": 8530910,
+          "start_us": 293329649,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50073,
+          "end_us": 293430013,
+          "from": "direct",
+          "line": 3844,
+          "offset_us": 8581201,
+          "start_us": 293379940,
+          "to": "direct"
+        },
+        {
+          "duration_us": 57907,
+          "end_us": 293487920,
+          "from": "direct",
+          "line": 3846,
+          "offset_us": 8631274,
+          "start_us": 293430013,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50223,
+          "end_us": 293538143,
+          "from": "direct",
+          "line": 3848,
+          "offset_us": 8689181,
+          "start_us": 293487920,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58261,
+          "end_us": 293596404,
+          "from": "direct",
+          "line": 3850,
+          "offset_us": 8739404,
+          "start_us": 293538143,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50334,
+          "end_us": 293646738,
+          "from": "direct",
+          "line": 3852,
+          "offset_us": 8797665,
+          "start_us": 293596404,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58265,
+          "end_us": 293754997,
+          "from": "direct",
+          "line": 3855,
+          "offset_us": 8897993,
+          "start_us": 293696732,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50398,
+          "end_us": 293855175,
+          "from": "direct",
+          "line": 3858,
+          "offset_us": 9006038,
+          "start_us": 293804777,
+          "to": "direct"
+        },
+        {
+          "duration_us": 57975,
+          "end_us": 293913150,
+          "from": "direct",
+          "line": 3860,
+          "offset_us": 9056436,
+          "start_us": 293855175,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50257,
+          "end_us": 293963407,
+          "from": "direct",
+          "line": 3870,
+          "offset_us": 9114411,
+          "start_us": 293913150,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50077,
+          "end_us": 294013484,
+          "from": "direct",
+          "line": 3872,
+          "offset_us": 9164668,
+          "start_us": 293963407,
+          "to": "direct"
+        },
+        {
+          "duration_us": 57793,
+          "end_us": 294071277,
+          "from": "direct",
+          "line": 3874,
+          "offset_us": 9214745,
+          "start_us": 294013484,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50421,
+          "end_us": 294121698,
+          "from": "direct",
+          "line": 3876,
+          "offset_us": 9272538,
+          "start_us": 294071277,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58247,
+          "end_us": 294229908,
+          "from": "direct",
+          "line": 3879,
+          "offset_us": 9372922,
+          "start_us": 294171661,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50218,
+          "end_us": 294280126,
+          "from": "direct",
+          "line": 3881,
+          "offset_us": 9431169,
+          "start_us": 294229908,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58099,
+          "end_us": 294388130,
+          "from": "direct",
+          "line": 3884,
+          "offset_us": 9531292,
+          "start_us": 294330031,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50334,
+          "end_us": 294438464,
+          "from": "direct",
+          "line": 3886,
+          "offset_us": 9589391,
+          "start_us": 294388130,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58350,
+          "end_us": 294546376,
+          "from": "direct",
+          "line": 3889,
+          "offset_us": 9689287,
+          "start_us": 294488026,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50090,
+          "end_us": 294596466,
+          "from": "direct",
+          "line": 3891,
+          "offset_us": 9747637,
+          "start_us": 294546376,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50061,
+          "end_us": 294646527,
+          "from": "direct",
+          "line": 3893,
+          "offset_us": 9797727,
+          "start_us": 294596466,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58113,
+          "end_us": 294704640,
+          "from": "direct",
+          "line": 3895,
+          "offset_us": 9847788,
+          "start_us": 294646527,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50318,
+          "end_us": 294754958,
+          "from": "direct",
+          "line": 3897,
+          "offset_us": 9905901,
+          "start_us": 294704640,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58097,
+          "end_us": 294862959,
+          "from": "direct",
+          "line": 3900,
+          "offset_us": 10006123,
+          "start_us": 294804862,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50434,
+          "end_us": 294913393,
+          "from": "direct",
+          "line": 3902,
+          "offset_us": 10064220,
+          "start_us": 294862959,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58191,
+          "end_us": 294971584,
+          "from": "direct",
+          "line": 3904,
+          "offset_us": 10114654,
+          "start_us": 294913393,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50181,
+          "end_us": 295071661,
+          "from": "direct",
+          "line": 3907,
+          "offset_us": 10222741,
+          "start_us": 295021480,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58228,
+          "end_us": 295129889,
+          "from": "direct",
+          "line": 3909,
+          "offset_us": 10272922,
+          "start_us": 295071661,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50140,
+          "end_us": 295180029,
+          "from": "direct",
+          "line": 3911,
+          "offset_us": 10331150,
+          "start_us": 295129889,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58131,
+          "end_us": 295287964,
+          "from": "direct",
+          "line": 3914,
+          "offset_us": 10431094,
+          "start_us": 295229833,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50157,
+          "end_us": 295338121,
+          "from": "direct",
+          "line": 3916,
+          "offset_us": 10489225,
+          "start_us": 295287964,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50120,
+          "end_us": 295438154,
+          "from": "direct",
+          "line": 3919,
+          "offset_us": 10589295,
+          "start_us": 295388034,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58234,
+          "end_us": 295496388,
+          "from": "direct",
+          "line": 3921,
+          "offset_us": 10639415,
+          "start_us": 295438154,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50099,
+          "end_us": 295546487,
+          "from": "direct",
+          "line": 3923,
+          "offset_us": 10697649,
+          "start_us": 295496388,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58337,
+          "end_us": 295604824,
+          "from": "direct",
+          "line": 3925,
+          "offset_us": 10747748,
+          "start_us": 295546487,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50131,
+          "end_us": 295654955,
+          "from": "direct",
+          "line": 3927,
+          "offset_us": 10806085,
+          "start_us": 295604824,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50030,
+          "end_us": 295704985,
+          "from": "direct",
+          "line": 3929,
+          "offset_us": 10856216,
+          "start_us": 295654955,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58469,
+          "end_us": 295763454,
+          "from": "direct",
+          "line": 3931,
+          "offset_us": 10906246,
+          "start_us": 295704985,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58689,
+          "end_us": 295921675,
+          "from": "direct",
+          "line": 3935,
+          "offset_us": 11064247,
+          "start_us": 295862986,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50133,
+          "end_us": 296021709,
+          "from": "direct",
+          "line": 3938,
+          "offset_us": 11172837,
+          "start_us": 295971576,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58011,
+          "end_us": 296079720,
+          "from": "direct",
+          "line": 3940,
+          "offset_us": 11222970,
+          "start_us": 296021709,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50216,
+          "end_us": 296179931,
+          "from": "direct",
+          "line": 3943,
+          "offset_us": 11330976,
+          "start_us": 296129715,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58089,
+          "end_us": 296238020,
+          "from": "direct",
+          "line": 3945,
+          "offset_us": 11381192,
+          "start_us": 296179931,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50361,
+          "end_us": 296288381,
+          "from": "direct",
+          "line": 3947,
+          "offset_us": 11439281,
+          "start_us": 296238020,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58377,
+          "end_us": 296396451,
+          "from": "direct",
+          "line": 3950,
+          "offset_us": 11539335,
+          "start_us": 296338074,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50276,
+          "end_us": 296446727,
+          "from": "direct",
+          "line": 3952,
+          "offset_us": 11597712,
+          "start_us": 296396451,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58465,
+          "end_us": 296505192,
+          "from": "direct",
+          "line": 3954,
+          "offset_us": 11647988,
+          "start_us": 296446727,
+          "to": "direct"
+        },
+        {
+          "duration_us": 50242,
+          "end_us": 296605066,
+          "from": "direct",
+          "line": 3957,
+          "offset_us": 11756085,
+          "start_us": 296554824,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58177,
+          "end_us": 296663243,
+          "from": "direct",
+          "line": 3959,
+          "offset_us": 11806327,
+          "start_us": 296605066,
+          "to": "direct"
+        },
+        {
+          "duration_us": 58668,
+          "end_us": 296771792,
+          "from": "direct",
+          "line": 3962,
+          "offset_us": 11914385,
+          "start_us": 296713124,
+          "to": "direct"
+        }
+      ],
+      "retires": 226,
+      "stall": 82,
+      "start_us": 284798739
+    }
+  ]
+}

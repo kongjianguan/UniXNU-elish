@@ -1,0 +1,171 @@
+{
+  "tag": "p2-v10",
+  "started": "14:08:59",
+  "serial": "551038f4",
+  "raw_log": ".local/p2-work/p2-v10/console.log",
+  "raw_sha256": "22561fa71f3d47e08f7bf9722232585ecaa8cc665e54d831163617d8347059fa",
+  "raw_bytes": 790862,
+  "recovery": "14:16:51",
+  "image_sha256": "778bb08664533efaeb754727ed8938c506c15f5948912dab536818f29a6f4dc1",
+  "kernel_sha256": "c422c477ae8ffba079d9b859cf314189acaa315a064b86a6a5ca9ec593216d6d",
+  "media_probe": {
+    "cdhash": "b49ec7855b67737fed1bcd6e2e07095e0c217a0d",
+    "sha256": "22c790b2af680471d8504969f825c243de72e88f678817f3e49497ea77d35051"
+  },
+  "capture_lines": 7571,
+  "tail_lines": 0,
+  "venus": [],
+  "scanout": {
+    "blank": 0,
+    "cpu": 0,
+    "direct": 3285,
+    "gpu": 0,
+    "retired": 3285
+  },
+  "gpu": {
+    "faults": 0,
+    "fsr_values": [
+      0,
+      1024
+    ],
+    "restarts": 0,
+    "smmu_fault_samples": 0,
+    "stall_fence_max": 4400,
+    "vm_failures": 0
+  },
+  "copied": 0,
+  "windows": [
+    {
+      "name": "scroll",
+      "intervals": 34,
+      "mean_us": 83834,
+      "on_time": 1,
+      "on_time_percent": 2.9411764705882355,
+      "missed_refreshes": 308,
+      "missed_percent": 90.05847953216374,
+      "timing_pass": false,
+      "timed_swaps": 35,
+      "scanout_samples": {
+        "direct": [
+          115
+        ],
+        "copied": [
+          0
+        ],
+        "direct_growing": false,
+        "zero_copies": true
+      },
+      "mean_stage_us": {
+        "submit_to_offer": 8075.7,
+        "offer_to_done": 5075.3,
+        "queue": 30.8,
+        "fence": 7997.6,
+        "mapping": 0.2,
+        "clean": 47.0
+      }
+    },
+    {
+      "name": "scroll2",
+      "intervals": 80,
+      "mean_us": 37813,
+      "on_time": 5,
+      "on_time_percent": 6.25,
+      "missed_refreshes": 283,
+      "missed_percent": 77.96143250688705,
+      "timing_pass": false,
+      "timed_swaps": 81,
+      "scanout_samples": {
+        "direct": [
+          139,
+          217
+        ],
+        "copied": [
+          0,
+          0
+        ],
+        "direct_growing": true,
+        "zero_copies": true
+      },
+      "mean_stage_us": {
+        "submit_to_offer": 7452.5,
+        "offer_to_done": 4471.2,
+        "queue": 95.4,
+        "fence": 7327.7,
+        "mapping": 0.0,
+        "clean": 29.4
+      }
+    },
+    {
+      "name": "continuous",
+      "intervals": 1801,
+      "mean_us": 8333,
+      "on_time": 1801,
+      "on_time_percent": 100.0,
+      "missed_refreshes": 0,
+      "missed_percent": 0.0,
+      "timing_pass": true,
+      "timed_swaps": 1802,
+      "scanout_samples": {
+        "direct": [
+          1004,
+          1364,
+          1724,
+          2084,
+          2444
+        ],
+        "copied": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "direct_growing": true,
+        "zero_copies": true
+      },
+      "mean_stage_us": {
+        "submit_to_offer": 305.6,
+        "offer_to_done": 7086.3,
+        "queue": 28.0,
+        "fence": 243.6,
+        "mapping": 0.1,
+        "clean": 33.9
+      }
+    },
+    {
+      "name": "continuousWide",
+      "intervals": 225,
+      "mean_us": 53111,
+      "on_time": 0,
+      "on_time_percent": 0.0,
+      "missed_refreshes": 1209,
+      "missed_percent": 84.30962343096235,
+      "timing_pass": false,
+      "timed_swaps": 226,
+      "scanout_samples": {
+        "direct": [
+          2835,
+          2892,
+          2948,
+          3004
+        ],
+        "copied": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "direct_growing": true,
+        "zero_copies": true
+      },
+      "mean_stage_us": {
+        "submit_to_offer": 56638.6,
+        "offer_to_done": 4398.0,
+        "queue": 8275.2,
+        "fence": 48331.5,
+        "mapping": 0.1,
+        "clean": 31.8
+      }
+    }
+  ]
+}

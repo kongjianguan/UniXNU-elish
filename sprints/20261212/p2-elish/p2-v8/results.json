@@ -1,0 +1,213 @@
+{
+  "tag": "p2-v8",
+  "started": "13:59:36",
+  "serial": "551038f4",
+  "raw_log": ".local/p2-work/p2-v8/console.log",
+  "raw_sha256": "5ce46503ae9d8182f4205283a0c0b55641a0c99d269eefe7c2a945fd7419b016",
+  "raw_bytes": 1214140,
+  "recovery": "14:07:29",
+  "image_sha256": "b4e3d289001db50a9d809b36785bfbe571f43b24970db4aef1a651a61970612c",
+  "kernel_sha256": "3d2e0ab6c7b17d68ce30fcb8bbd7e51f59277b3092fd51e026acfce08dc7777f",
+  "media_probe": {
+    "cdhash": "b49ec7855b67737fed1bcd6e2e07095e0c217a0d",
+    "sha256": "22c790b2af680471d8504969f825c243de72e88f678817f3e49497ea77d35051"
+  },
+  "capture_lines": 15817,
+  "tail_lines": 3,
+  "venus": [],
+  "scanout": {
+    "blank": 1,
+    "cpu": 0,
+    "direct": 10780,
+    "gpu": 0,
+    "retired": 10781
+  },
+  "gpu": {
+    "faults": 0,
+    "fsr_values": [
+      0,
+      1024
+    ],
+    "restarts": 0,
+    "smmu_fault_samples": 0,
+    "stall_fence_max": 8234,
+    "vm_failures": 0
+  },
+  "copied": 0,
+  "windows": [
+    {
+      "name": "portrait",
+      "intervals": 830,
+      "mean_us": 8444,
+      "on_time": 819,
+      "on_time_percent": 98.67469879518072,
+      "missed_refreshes": 11,
+      "missed_percent": 1.3079667063020215,
+      "timing_pass": false,
+      "timed_swaps": 831,
+      "scanout_samples": {
+        "direct": [
+          1435,
+          1788
+        ],
+        "copied": [
+          0,
+          0
+        ],
+        "direct_growing": true,
+        "zero_copies": true
+      },
+      "mean_stage_us": {
+        "submit_to_offer": 1299.6,
+        "offer_to_done": 7520.0
+      }
+    },
+    {
+      "name": "landscape",
+      "intervals": 108,
+      "mean_us": 54861,
+      "on_time": 0,
+      "on_time_percent": 0.0,
+      "missed_refreshes": 603,
+      "missed_percent": 84.81012658227849,
+      "timing_pass": false,
+      "timed_swaps": 109,
+      "scanout_samples": {
+        "direct": [
+          2471,
+          2526
+        ],
+        "copied": [
+          0,
+          0
+        ],
+        "direct_growing": true,
+        "zero_copies": true
+      },
+      "mean_stage_us": {
+        "submit_to_offer": 51765.1,
+        "offer_to_done": 4402.0
+      }
+    },
+    {
+      "name": "portrait2",
+      "intervals": 768,
+      "mean_us": 9049,
+      "on_time": 753,
+      "on_time_percent": 98.046875,
+      "missed_refreshes": 66,
+      "missed_percent": 7.913669064748201,
+      "timing_pass": false,
+      "timed_swaps": 769,
+      "scanout_samples": {
+        "direct": [
+          2993,
+          3353
+        ],
+        "copied": [
+          0,
+          0
+        ],
+        "direct_growing": true,
+        "zero_copies": true
+      },
+      "mean_stage_us": {
+        "submit_to_offer": 2514.6,
+        "offer_to_done": 8181.9
+      }
+    },
+    {
+      "name": "continuous",
+      "intervals": 1801,
+      "mean_us": 8333,
+      "on_time": 1801,
+      "on_time_percent": 100.0,
+      "missed_refreshes": 0,
+      "missed_percent": 0.0,
+      "timing_pass": true,
+      "timed_swaps": 1802,
+      "scanout_samples": {
+        "direct": [
+          5859,
+          6219,
+          6579,
+          6939,
+          7299
+        ],
+        "copied": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "direct_growing": true,
+        "zero_copies": true
+      },
+      "mean_stage_us": {
+        "submit_to_offer": 3057.3,
+        "offer_to_done": 8270.8
+      }
+    },
+    {
+      "name": "continuousWide",
+      "intervals": 279,
+      "mean_us": 53613,
+      "on_time": 0,
+      "on_time_percent": 0.0,
+      "missed_refreshes": 1516,
+      "missed_percent": 84.45682451253482,
+      "timing_pass": false,
+      "timed_swaps": 280,
+      "scanout_samples": {
+        "direct": [
+          7890,
+          7947,
+          8004,
+          8060,
+          8117
+        ],
+        "copied": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "direct_growing": true,
+        "zero_copies": true
+      },
+      "mean_stage_us": {
+        "submit_to_offer": 56359.0,
+        "offer_to_done": 4166.2
+      }
+    },
+    {
+      "name": "scrolling",
+      "intervals": 110,
+      "mean_us": 35526,
+      "on_time": 19,
+      "on_time_percent": 17.272727272727273,
+      "missed_refreshes": 359,
+      "missed_percent": 76.54584221748401,
+      "timing_pass": false,
+      "timed_swaps": 111,
+      "scanout_samples": {
+        "direct": [
+          10665,
+          10752
+        ],
+        "copied": [
+          0,
+          0
+        ],
+        "direct_growing": true,
+        "zero_copies": true
+      },
+      "mean_stage_us": {
+        "submit_to_offer": 8139.8,
+        "offer_to_done": 4454.1
+      }
+    }
+  ]
+}
