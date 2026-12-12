@@ -75,7 +75,7 @@ if b'[c3-swap-unmatched]' in serial:
     raise ValueError('Unmatched display request')
 if len(swaps) != trace.count(b'[c3-swap-us]'):
     raise ValueError('Incomplete swap timing record')
-canceled = re.findall(rb'^[c3-swap-cancel] n=(d+) us=(d+)$', trace, re.MULTILINE)
+canceled = re.findall(rb'^\[c3-swap-cancel\] n=(\d+) us=(\d+)$', trace, re.MULTILINE)
 if len(canceled) != serial.count(b'[c3-swap-cancel]'):
     raise ValueError('Incomplete cancellation record')
 summary = []
