@@ -109,3 +109,9 @@
 - FAIL。300.500449 秒内显示完成 4,355 帧，14.4925 FPS，平均间隔 68,991 微秒，p99 为 266,103 微秒。两张解锁过渡画面之后的 148 张截图全黑，未出现登录界面。
 - BLOCKED。三款音游十指触控和 BGM 联合测试缺少应用，30 分钟混合负载缺少连续实测。两个直接前置节点仍未完成。发布清单验证 89/91，`tier_2` 缺少 Stage 1 报告及构建来源证明，仓库门禁测试 40/41 通过。
 - [验收报告](20261212/rel-bangdream-120/REPORT.md)、[真机串口](20261212/rel-bangdream-120/bd11-02/telemetry.log)、[进程与帧统计](20261212/rel-bangdream-120/bd11-02/results.json)、[采样录像](20261212/rel-bangdream-120/bd11-02/launch.mp4)。
+
+## 2026-12-12 19:26:44 UTC+08:00 · REL-BANGDREAM-120 黑屏复测 · BLOCKED
+
+- PASS。两次复测均记录到同一游戏进程连续运行 300 秒。三次新增临时启动均恢复 fastboot，最后核对产品 `elish`、序列号 `551038f4`、USB `18d1:d00d`。
+- FAIL。原始 14.4925 FPS 统计全局显示交换。[原始窗口](20261212/rel-bangdream-120/bd11-02/timing.json)平均等待 GPU 完成 56.87 毫秒。[bd12](20261212/rel-bangdream-120/bd12-direct/results.json) 和 [bd13](20261212/rel-bangdream-120/bd13-direct/results.json) 分别为 15.4243 和 15.3591 FPS。各有 166/170 张截图全黑，独立扫描各有 539/541 组 RGB 全零，未出现登录画面。bd13 逐帧编号异常，保留原始顺序，校验失败。
+- BLOCKED。[对照日志](20261212/rel-bangdream-120/unity/pid-495.log)中 Unity 报告 Null Device，[原测试](20261212/rel-bangdream-120/unity/pid-262.log)已打开 Adreno 650。运行时主数据错误和黑屏的因果关系未确定。工作区限额、发布预检和联合负载要求见[验收报告](20261212/rel-bangdream-120/REPORT.md)。

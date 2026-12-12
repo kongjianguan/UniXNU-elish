@@ -1,6 +1,6 @@
 # REL-BANGDREAM-120 真机验收
 
-2026-12-12，时间采用测试主机的 UTC+08:00。设备为 Xiaomi Pad 5 Pro `elish`，序列号 `551038f4`，系统为 iPadOS 17.7.11（21H461）。本次使用带看门狗的 `p2-v11-debug-hil.img` 临时启动，保留原启动分区。节点状态为 **BLOCKED**。
+2026-12-12，时间采用测试主机的 UTC+08:00。设备为 Xiaomi Pad 5 Pro `elish`，序列号 `551038f4`，系统为 iPadOS 17.7.11（21H461）。`p2-v11`、`bd12` 和 `bd13` 均使用带看门狗的 `-debug-hil.img` 临时启动，保留原启动分区。节点状态为 **BLOCKED**。
 
 ## 300 秒游戏测试
 
@@ -28,6 +28,37 @@
 
 [设备应用清单](bd11-02/ls-apps.txt) 共 188 条。当前计划仅写明三款音游，按提交 `253be03` 中的测试套件核查了 Phigros、Arcaea 和 Muse Dash。设备上未发现这三款应用，当前仓库和 WSL 构建区也未找到对应的可用安装包。现有单项音频、触控和短时启动记录均未计入组合负载验收。
 
+## 显示完成速率与 GPU 等待时间
+
+`NativeLegacyDisplay.cpp` 的 `native_legacy_metrics_window()` 用 `name` 标记时间窗口。`legacyNoteRetired()` 统计整个显示设备的完成事件，没有进程筛选。原窗口的 `global_retires` 从 27 增至 4,382，差值 4,355 除以 300.500449 秒即为 **14.4925 FPS**。GPU 任务提交、显示完成和游戏有效画面分别计量，游戏有效帧率目前未知。
+
+- [原始窗口](bd11-02/timing.json)：4,355 次交换中有 4,324 次等待 GPU 超过 50 毫秒，平均等待 56,867.83 微秒。
+- [bd12 直接启动](bd12-direct/timing.json)：4,630 次中有 4,603 次超过 50 毫秒，平均等待 53,785.84 微秒。
+- [bd13 直接启动](bd13-direct/timing.json)：4,610 条记录中有 4,609 条具备完整的阶段时间，其中 4,579 次超过 50 毫秒，平均等待 53,751.42 微秒。逐帧校验 **FAIL**。
+
+`ready - begin` 从首次检查 `gpuWrote()` 开始，包含驱动等待和定时器重新调度。驱动第一次取得全局 GPU 提交进度时记录等待目标，直到观察到完成进度达到该目标。这个区间无法单独衡量游戏的 GPU 执行时间。三次启动的[原始窗口 GPU 计数](bd11-02/gpu.json)、[bd12 GPU 计数](bd12-direct/gpu.json)和 [bd13 GPU 计数](bd13-direct/gpu.json)均未记录 GPU 或 SMMU 故障、重启或 VM 失败。
+
+## 原启动顺序的两次复测
+
+- [bd12 结果](bd12-direct/results.json)：PID 264，170 次采样，末次 300.108 秒。300.175411 秒内全局显示完成 4,630 次，15.4243 FPS，平均间隔 64,643 微秒，p99 为 75,496 微秒。游戏提交 4,617 次，`backboardd` 提交 4,636 次。全进程提交序号 15 至 9,780 连续。19:03:51 返回 fastboot。见[启动记录](bd12-direct/boot.log)、[串口](bd12-direct/telemetry.log)、[图形采样](bd12-direct/graphics.log)和[录像](bd12-direct/launch.mp4)。
+- [bd13 结果](bd13-direct/results.json)：PID 261，170 次采样，末次 300.088 秒。300.147375 秒内全局显示完成 4,610 次，15.3591 FPS，平均间隔 64,935 微秒，p99 为 76,085 微秒。游戏提交 4,594 次，`backboardd` 提交 4,615 次。全进程提交序号 15 至 9,887 连续。19:26:44 返回 fastboot，复核产品 `elish`、序列号 `551038f4` 和 USB `18d1:d00d`。见[启动记录](bd13-direct/boot.log)、[串口](bd13-direct/telemetry.log)、[图形采样](bd13-direct/graphics.log)和[录像](bd13-direct/launch.mp4)。
+
+两次复测的进程连续性 **PASS**，显示性能与账号登录画面 **FAIL**。两次分别有 166/170 张截图全黑，全部直接读取已锁存缓冲区，行跨度为 6,400 字节，读取结果与 PNG 一致。每次窗口内另有 541 组独立扫描采样，每组 160 个位置，539 组的 RGB 全零。所有采样点均不透明，两路扫描地址匹配，刷新检查无错误。黑色在 PNG 编码前的显示缓冲区中已经存在。该证据只覆盖复测的采样位置和时刻，无法回查原先 148 张截图对应的全部像素，也不能证明物理面板每次刷新时的画面。
+
+`bd13` 在提交前抽查游戏和 `backboardd` 各自导入的 12,582,912 字节缓冲区。每个进程有 829 组读数，每组 128 个位置，全部读满，RGB 和 alpha 均为零。此处按大小选择缓冲区，没有验证两端属于同一块物理内存，也未取得 GPU 完成写入后的同步读数。无法由此判定游戏输出了完整透明帧。
+
+`bd13` 的 `[c3-swap-us]` 编号依次为 4230、4232、4231、4233，4232 的 `begin`、`ready`、`mapped` 全为零。报告保留原始顺序，`swap_p99_us` 留空，复算脚本返回 1。独立的 `[c3-retire-gap]` 记录了全部 4,602 个超过 50 毫秒的间隔。4,609 个间隔的最近秩 p99 为第 4,563 个，取长间隔中的第 4,556 个。全局计数、均值和该 p99 均未使用异常的阶段时间。
+
+## 游戏初始化与黑屏对照
+
+[bd12 对照启动](bd12-control/boot.log)的[看门狗](bd12-control/watchdog.log)时限为 420 秒，18:55:20 返回 fastboot。[系统设置](bd12-control/settings.png)、[竖屏动画](bd12-control/motion.png)、[横屏动画](bd12-control/wide.png)和[返回设置](bd12-control/recovered.png)均有非黑内容。26 组原始截图响应和 PNG 的 SHA-256 均与[控制记录](bd12-control/control.jsonl)和[冷启动记录](bd12-control/cold.jsonl)一致。
+
+[PID 270](unity/pid-270.log) 和 [PID 495](unity/pid-495.log) 创建设备时均返回 `DeviceRefused`、`VkResultCode(-2)`，Unity 报告 `Null Device`。两个不截图的独立窗口分别持续 15.018033 秒和 15.018239 秒，显示完成数均为零。[串口](bd12-control/telemetry.log)未见这两个 PID 的提交记录。切换为空白显示后，`pitch=0` 代表读取 GOP，不能据此推断游戏缓冲区内容。见[进程采样](bd12-control/control-samples.log)、[返回设置](bd12-control/return.log)和[冷启动日志](bd12-control/cold.log)。
+
+切回设置后出现 [PID 270 崩溃](bd12-control/pid-270.json)和 [PID 495 崩溃](bd12-control/pid-495.json)。两次均为主线程 `EXC_BAD_ACCESS`、`SIGSEGV`，`UnityFramework` 首帧偏移均为 10,370,280。历史 PID 255 的首帧偏移为 2,562,344。两次切换时的崩溃无法解释连续 300 秒存活的黑屏。
+
+[PID 406](unity/pid-406.log) 和 [PID 262](unity/pid-262.log) 均成功打开 Metal 设备，Unity 初始化 `Turnip Adreno (TM) 650`。四个进程均记录了 `TitleController:GameStart()` 和四次 `master data load error.`，涉及标题界面的文案加载。原 IPA 和本次上传的安装包中，Unity `Data` 目录下 [71 个文件的路径与 SHA-256](prior/data.json) 全部一致。设备上的运行时数据和网络下载内容尚未核验，主数据错误与黑屏之间的因果关系未确定。
+
 ## 安装与启动复查
 
 - PASS。`p2-v11` 首次测试在 14:19:00 收到 `pong`，成功打开系统设置，14:25:23 回到 fastboot。见[启动日志](prior/p2-v11.hil.log)、[看门狗读数](prior/watchdog.log)和[设置截图](prior/settings.png)。这次启动没有运行游戏。
@@ -44,11 +75,15 @@
 | 当前候选镜像身份 | PASS | Mac 和 WSL 的 SHA-256 一致，199,303,168 字节，两个整合补丁在实际构建树通过反向应用检查 |
 | 发布清单 | FAIL | [原始校验结果](prior/p2-v11-invariants.json)有 5 项阻断。启动参数缺少调试镜像定义，常规镜像缺少 USB 日志设置。两份启动服务补丁哈希不匹配，完整清单仅通过 89/91 |
 | `tier_2` 发布预检 | FAIL | [原工作区](prior/tier2.json)有未提交内容。[干净提交 5c1fef5](prior/tier2-main.json)缺少对应的 Stage 1 报告和构建来源证明 |
+| 诊断镜像发布预检 | FAIL | 在干净提交 `9ccd306` 检查 [bd12](prior/tier2-bd12.json) 和 [bd13](prior/tier2-bd13.json)，均缺 Stage 1 报告及构建来源证明。[仓库门禁复查](prior/bd13-gates.log)仍有一项错误 |
+| 设备测试前置检查 | BLOCKED | [工作区限额检查](prior/status.log)显示 Mac 仓库占用 44,586,786,816 字节，超过 32,212,254,720 字节上限 |
 | 计划文件一致性 | PASS | `scripts/validate-dag.py` 校验 12 个节点及对应 Markdown，当前节点状态为 `blocked` |
 | 仓库门禁测试 | FAIL | [41 项记录](prior/test-gates.log)中 40 项通过。`scripts/test-gates.py` 第 808 行仍引用旧计划的 `R45-METRICS-BASELINE`，在[起始提交 b65bb6d](prior/initial-gate.log)独立复现 |
 | 发布 | BLOCKED | `REL-BANGDREAM-120` 的交付物为录像、统计和压测报告。未发布镜像，未写入设备启动分区 |
 
 `elish-bluetooth-launchd.patch` 与 `wt-b2-persist` 的文件一致，清单记录的是 `UniXNU-elish-v2` 文件的哈希。`elish-launchd-policy.patch` 在实际构建树根据 `t970-sensors` 选择是否启用 `locationd`，与清单对应的基线有差异。校验使用构建树里的实际文件，保留原始发布规则。
+
+`3b9d5b6`、`9ccd306` 和 `a6bd963` 记录显示采样、进程提交、日志核对及逐帧校验。两次直接启动属于诊断采集，`tier_2` 预检未通过，未取得发布放行。原始串口的 GPU 检查使用 `scripts/elish-run-metrics.py --budget gpu_faults=0`，三个 300 秒样本的退出码均为 0。
 
 `39d285a` 记录测试镜像构建输入，`5c1fef5` 记录真机启动、游戏采集和统计脚本，`21a0008` 记录进程连续性和录像时间校验。这三个提交都在本地 `main`。复核时 `git ls-remote origin refs/heads/main` 返回 `511dae2bff08e256410c3b0c651d9e74314a5e00`。本次没有推送远端。
 
@@ -64,12 +99,20 @@
 | `BanGDream.app/BanGDream` | `d1017c4f7a88dbf64a7f0915d27536141c9f3d9fb6fc232e8efde59bb65d6b0b` |
 | `.local/p2-work/bd11-01/BanGDream-2026-12-12-053646.ips` | `7346e98eefbb75513ba8b19321140aeab854a0587d8e8afe51bc13bc0bd89430` |
 
-使用现有测试镜像、原始串口和截图，在仓库根目录复算。命令会将两个版本的结果输出到独立目录。
+新增原始串口位于 `.local/p2-work/{bd12,bd12-direct,bd13-direct}/console.log`。截图位于 `.local/p2-work/bd12/{control,cold}/`、`.local/p2-work/bd12-direct/game-185727/` 和 `.local/p2-work/bd13-direct/game-192023/`。控制组的[原始文件摘要](bd12-control/sha256.txt)包括串口、崩溃报告、tracev3 和 timesync。复测的镜像和串口摘要见各自的 `results.json`。
+
+离线使用 `.local/p2-work/bd12/boot.logarchive`，其中 `Info.plist` 为本地归档元数据。系统工具 `log raw-dump --hexdump` 输出到 `Chunks` 行后返回 1，存在映像格式字符串缺失。仅提取可核对的动态消息。`scripts/bangdream-unity-log.sh` 的输入依次为原始十六进制输出、`log show --info --debug --style ndjson` 的四个 PID 索引和输出目录。按应用 UUID、启动 UUID、PID、Unity 加载地址及发送位置核对 `0x11978` 的消息数，分别为 60、60、280、280，共 680 条。入库文件仅摘录设备状态和标题初始化相关行。该归档没有覆盖两次直接启动复测。
+
+在仓库根目录以原始输入复算。`bd13-direct` 会生成结果并以退出码 1 报告逐帧校验失败。
 
 ```bash
 python3 scripts/bangdream-report.py .local/p2-work/bd11-01 .local/p2-work/replayed
 python3 scripts/bangdream-report.py .local/p2-work/bd11-02 .local/p2-work/replayed
+python3 scripts/bangdream-report.py .local/p2-work/bd12-direct .local/p2-work/replayed
+python3 scripts/bangdream-data.py "$HOME/Downloads/BanG Dream!-9.4.3.ipa" .local/dag-bangdream/staging/bangdream-bundle.tar.gz
+python3 scripts/elish-run-metrics.py .local/p2-work/bd13-direct/console.log --budget gpu_faults=0
 python3 scripts/validate-dag.py
+python3 scripts/bangdream-report.py .local/p2-work/bd13-direct .local/p2-work/replayed
 ```
 
 发布清单复查使用 WSL 构建区内 `wifi-ajfix/wt/release-recipe.toml`。将 [verify_inventory.py](prior/verify_inventory.py) 与本仓库的 `scripts/verify-release-invariants.py` 放在同一检查目录，在 WSL 构建区根目录使用 `.venv312/bin/python` 执行 `verify_inventory.py`。显式路径按清单读取，上游补丁来自 `patches/xnu/upstream/`。

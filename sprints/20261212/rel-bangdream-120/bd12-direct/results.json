@@ -1,0 +1,85 @@
+{
+  "source": ".local/p2-work/bd12-direct/console.log",
+  "console_sha256": "d3f241fe7d98a681fae74d7dcd8b34bcb0e509e1678afed2cd06ec7cdba3527c",
+  "boot": "PASS",
+  "fastboot_return": "PASS",
+  "process": {
+    "pids": [
+      264
+    ],
+    "samples": 170,
+    "last_elapsed_s": 300.108,
+    "continuous_300s": "PASS"
+  },
+  "image": ".local/images/bd12/bd12-debug-hil.img",
+  "image_sha256": "4da1a736fa9e92911674c9301aff55742859d1c23ed9ef22e9aa07f6011a0bf3",
+  "launch": "18:55:59",
+  "recovery": "19:03:51",
+  "windows": [
+    {
+      "name": "bangdream",
+      "start_us": 133915284,
+      "end_us": 434090695,
+      "duration_us": 300175411,
+      "frames": 4630,
+      "intervals": 4629,
+      "display_fps": 15.4243,
+      "mean_us": 64643,
+      "swap_p99_us": 75480,
+      "retire_p99_us": 75496,
+      "over_50ms": 4625,
+      "max_us": 5859485,
+      "hz": 120,
+      "duration_pass": true,
+      "fps_pass": false,
+      "mean_pass": false,
+      "p99_pass": false,
+      "display_gate": "FAIL"
+    }
+  ],
+  "clips": [
+    {
+      "source": ".local/p2-work/bd12-direct/game-185727/frames.jsonl",
+      "file": "launch.mp4",
+      "frames": 170,
+      "black": 166
+    }
+  ],
+  "graphics": {
+    "display_scope": "global_retires",
+    "game_content_fps": null,
+    "game_submits": 4617,
+    "submits_by_pid": {
+      "59": 4636,
+      "251": 7,
+      "264": 4617,
+      "260": 1,
+      "27": 3,
+      "356": 477,
+      "518": 1,
+      "524": 2,
+      "528": 2,
+      "532": 2,
+      "535": 2,
+      "537": 2,
+      "540": 2,
+      "543": 2,
+      "546": 2,
+      "549": 2,
+      "552": 2,
+      "555": 2,
+      "557": 2
+    },
+    "failed_submits_by_pid": {},
+    "first_fence": 15,
+    "last_fence": 9780,
+    "captures": 170,
+    "direct_captures": 170,
+    "capture_zero_rgb": 166,
+    "scan_samples": 541,
+    "scan_zero_rgb": 539,
+    "scan_invalid": 0,
+    "scan_all_opaque": 541,
+    "imports_by_pid": {}
+  }
+}

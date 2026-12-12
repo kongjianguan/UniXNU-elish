@@ -1,0 +1,62 @@
+{
+  "name": "BanGDream",
+  "version": "9.4.3",
+  "time": "2026-12-12 18:51:35.00 +0800",
+  "pid": 495,
+  "process": "BanGDream",
+  "launched": "2026-12-12 18:51:03.9289 +0800",
+  "exception": {
+    "codes": "0x0000000000000001, 0x0000000000000028",
+    "rawCodes": [
+      1,
+      40
+    ],
+    "type": "EXC_BAD_ACCESS",
+    "signal": "SIGSEGV",
+    "subtype": "KERN_INVALID_ADDRESS at 0x0000000000000028"
+  },
+  "termination": null,
+  "thread": 0,
+  "frames": [
+    {
+      "module": "UnityFramework",
+      "imageOffset": 10370280,
+      "symbol": null
+    },
+    {
+      "module": "UnityFramework",
+      "imageOffset": 10492380,
+      "symbol": null
+    },
+    {
+      "module": "UnityFramework",
+      "imageOffset": 67140,
+      "symbol": null
+    },
+    {
+      "module": "UIKitCore",
+      "imageOffset": 4014320,
+      "symbol": "-[UIApplication _deactivateForReason:notify:]"
+    },
+    {
+      "module": "UIKitCore",
+      "imageOffset": 4012168,
+      "symbol": "-[_UISceneLifecycleMultiplexer _performBlock:withApplicationOfDeactivationReasons:fromReasons:]"
+    },
+    {
+      "module": "UIKitCore",
+      "imageOffset": 1589728,
+      "symbol": "-[_UISceneLifecycleMultiplexer _evalTransitionToSettings:fromSettings:forceExit:withTransitionStore:]"
+    },
+    {
+      "module": "UIKitCore",
+      "imageOffset": 1396244,
+      "symbol": "-[_UISceneLifecycleMultiplexer uiScene:transitionedFromState:withTransitionContext:]"
+    },
+    {
+      "module": "UIKitCore",
+      "imageOffset": 1394624,
+      "symbol": "__186-[_UIWindowSceneFBSSceneTransitionContextDrivenLifecycleSettingsDiffAction _performActionsForUIScene:withUpdatedFBSScene:settingsDiff:fromSettings:transitionContext:lifecycleActionType:]_block_invoke"
+    }
+  ]
+}

@@ -1,0 +1,131 @@
+{
+  "source": ".local/p2-work/bd13-direct/console.log",
+  "console_sha256": "6d5732cdc1c506278fb295e09f912eb14b3ca8a94f76b9c5fe5336bc52fbf427",
+  "boot": "PASS",
+  "fastboot_return": "PASS",
+  "process": {
+    "pids": [
+      261
+    ],
+    "samples": 170,
+    "last_elapsed_s": 300.088,
+    "continuous_300s": "PASS"
+  },
+  "image": ".local/images/bd13/bd13-debug-hil.img",
+  "image_sha256": "1edfcd342c2e02509007882b7817ddf68c5720c5ff55ed5ff1411e100eef447f",
+  "launch": "19:18:53",
+  "recovery": "19:26:44",
+  "windows": [
+    {
+      "name": "bangdream",
+      "start_us": 998071916,
+      "end_us": 1298219291,
+      "duration_us": 300147375,
+      "frames": 4610,
+      "intervals": 4609,
+      "display_fps": 15.3591,
+      "mean_us": 64935,
+      "swap_p99_us": null,
+      "retire_p99_us": 76085,
+      "over_50ms": 4602,
+      "max_us": 6401230,
+      "hz": 120,
+      "duration_pass": true,
+      "fps_pass": false,
+      "mean_pass": false,
+      "p99_pass": false,
+      "swap_sequence": "FAIL",
+      "swap_stages": "FAIL",
+      "display_gate": "FAIL"
+    }
+  ],
+  "clips": [
+    {
+      "source": ".local/p2-work/bd13-direct/game-192023/frames.jsonl",
+      "file": "launch.mp4",
+      "frames": 170,
+      "black": 166
+    }
+  ],
+  "graphics": {
+    "display_scope": "global_retires",
+    "game_content_fps": null,
+    "game_submits": 4594,
+    "submits_by_pid": {
+      "59": 4615,
+      "252": 15,
+      "261": 4594,
+      "258": 1,
+      "28": 3,
+      "350": 620,
+      "393": 1,
+      "400": 2,
+      "404": 2,
+      "408": 2,
+      "411": 2,
+      "414": 2,
+      "417": 2,
+      "420": 2,
+      "423": 2,
+      "426": 2,
+      "430": 2,
+      "433": 2,
+      "435": 2
+    },
+    "failed_submits_by_pid": {},
+    "first_fence": 15,
+    "last_fence": 9887,
+    "captures": 170,
+    "direct_captures": 170,
+    "capture_zero_rgb": 166,
+    "scan_samples": 541,
+    "scan_zero_rgb": 539,
+    "scan_invalid": 0,
+    "scan_all_opaque": 541,
+    "imports_by_pid": {
+      "261": {
+        "samples": 829,
+        "short_reads": 0,
+        "zero_rgb": 829,
+        "zero_alpha": 829,
+        "all_opaque": 0,
+        "distinct_hashes": 1
+      },
+      "59": {
+        "samples": 829,
+        "short_reads": 0,
+        "zero_rgb": 829,
+        "zero_alpha": 829,
+        "all_opaque": 0,
+        "distinct_hashes": 1
+      }
+    }
+  },
+  "swap_sequence_errors": [
+    {
+      "name": "bangdream",
+      "nonconsecutive_pairs": [
+        [
+          4230,
+          4232
+        ],
+        [
+          4232,
+          4231
+        ],
+        [
+          4231,
+          4233
+        ]
+      ]
+    }
+  ],
+  "swap_stage_errors": [
+    {
+      "name": "bangdream",
+      "invalid_stages": [
+        4232
+      ]
+    }
+  ]
+}
