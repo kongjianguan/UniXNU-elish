@@ -11,6 +11,26 @@ def digest(path):
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
+def check_display(tree, device):
+    out = tree / 'build/native-legacy-display'
+    report = json.loads((out / 'build-report.json').read_text())
+    required = {'drivers/GopFramebuffer/NativeLegacyDisplay.cpp', 'kits/elish/LegacyDisplayProbe.cpp'}
+    if report['pass'] != 2 or not required.issubset(report['source_sha256']):
+        raise ValueError('Missing final display build inputs')
+    for name, value in report['source_sha256'].items():
+        if not (tree / name).resolve().is_relative_to(device) or digest(tree / name) != value:
+            raise ValueError(f'Display input mismatch {name}')
+    outputs = dict(compiled_object='NativeLegacyDisplay.o', late_object='NativeLegacyDisplay.late.o',
+                   probe_object='LegacyDisplayProbe.o', cpufreq_object='CpuFreqProbe.o',
+                   presenter_object='NativeGOPPresenter.late.o', archive='libNativeLegacyDisplay.late.a')
+    hashes = {name: digest(out / name) for name in outputs.values()}
+    for key, name in outputs.items():
+        if hashes[name] != report[key + '_sha256']:
+            raise ValueError(f'Display output mismatch {name}')
+    return dict(sources=report['source_sha256'], outputs=hashes,
+                reference_kernel=report['original_candidate_sha256'], report_sha256=digest(out / 'build-report.json'))
+
+
 def check(root, manifest_path):
     device = root / 'wifi-ajfix/wt'
     work = device / 'build/elish-v2/ipados-17.7.11-21H461/elish-v2'
@@ -53,7 +73,11 @@ def check(root, manifest_path):
     if len(ids) != len(set(ids)):
         raise ValueError('Ambiguous XNU patch names')
     common = [key for key in expected['patches'] if key in ids]
-    return dict(scope='xnu', image_sha256=manifest['image_sha256'], kernel_sha256=kernel,
+    debug_header = digest(source / 'bsd/kern/elish_debug_device.inc')
+    if debug_header != digest(device / 'build/elish_debug_device.inc'):
+        raise ValueError('XNU and device debug header differ')
+    return dict(scope='xnu_and_display', image_sha256=manifest['image_sha256'], kernel_sha256=kernel,
+                display=check_display(work / 'tree', device), debug_header_sha256=debug_header,
                 xnu_commit=head, stamp_sha256=digest(stamp), patches=patches,
                 recipe_sha256=digest(recipe_path),
                 common_order_matches=common == [key for key in ids if key in common],
