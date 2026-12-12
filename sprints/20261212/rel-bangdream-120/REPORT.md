@@ -139,6 +139,12 @@
 
 在 WSL 构建根目录执行 `.venv312/bin/python -B build/hil-pack/bd17-audit/compare-elish-kernels.py . build/hil-pack/bd17-audit/report.json` 可复算。检查程序在读取反汇编前验证当前内核和配方是否对应这份报告。
 
+## Metal 文件与签名
+
+[bd17 的 Metal 核验](bd17/inputs.json)使用 EDB25 输入中的归档附加包。逐项比较五个文件的内容摘要、大小与权限，均与 bd17 和 Run 45 的预检记录相同。按 Run 45 记录的校验工具摘要核实代码，再检查 18 项二进制标记、资源签名、Info.plist、Vulkan 和 GPU 构建信息。得到的 CDHash 为 `a01a81436f6833099265fac76b732081eda8c89b`，与两个镜像的记录相同。
+
+Run 45 的预检要求 `BoPublish` 不出现，当前构建目录的检查工具要求它存在。两份检查的要求相互冲突。复核只证明这五个文件的身份和签名，整镜像仍以当前 Stage 1 的原始结果为准。
+
 ## 游戏网络记录
 
 [逐条核验结果](unity/timeline.json)覆盖 680 条 Unity 动态日志和 208 条 CFNetwork 摘要。使用 macos-unifiedlogs 解析原始 tracev3，将每条记录的启动 UUID、PID、线程和 machTimestamp 与系统日志索引匹配。888 条记录均唯一匹配。根据 21H461 的 dyld 缓存核对四种摘要格式中的 response_status 位置。原始记录在 `.local/p2-work/bd12/boot.logarchive/`，索引在 `.local/p2-work/bd12/diagnostics/pid.jsonl`，未覆盖 bd12-direct 和 bd13-direct。

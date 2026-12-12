@@ -3,6 +3,7 @@ import copy
 import hashlib
 import json
 from pathlib import Path
+import runpy
 import struct
 import tomllib
 
@@ -62,6 +63,41 @@ def ancestor_inputs(edb, original, receipt, before, parent):
                 kernel_source='EDB25 Stage 1', boot_args_added=[item for item in parent['args'] if item not in old_args])
 
 
+def verify_metal(edb, lineage, target):
+    report = read(Path('sprints/20261208/hil-run45-metrics/preflight-debug-hil/report.json'))
+    historical = report['target']
+    require(report['verdict'] == 'PASS' and not report['blocks'] and historical['image_sha256'] ==
+            '4686c6c389108827206671188a33fe23083a243b25f089da1b99aa30810eba15', 'Run 45')
+    paths = edb.parents[1] / 'passlog-pack'
+    reader = paths / 'addon-add-dir.py'
+    packer = paths / 'pack-b2-daily-addon.py'
+    require(digest(reader) == '1786f7d73d3a5c180c659019a42b8dd1262ebc4f24a35d0b13d203363e455417', 'addon reader')
+    rules = {rule['rule']: rule['detail'] for suite in report['suites'].values() for rule in suite
+             if rule['verdict'] == 'PASS'}
+    require(rules['run27-pack-b2-daily-addon.py'] == 'inputs/run27/pack-b2-daily-addon.py SHA-256 ' + digest(packer),
+            'Run 45 Metal verifier')
+    verify = runpy.run_path(str(packer))
+    source = edb / 'inputs/scripts/r45-gpuaddon.bin'
+    require(digest(source) == lineage['inputs']['r45-gpuaddon-source'], 'archived addon')
+    bundle = {}
+    for key, mode, data in runpy.run_path(str(reader))['read'](source):
+        if not key.startswith(verify['METAL_BUNDLE']):
+            continue
+        identity = dict(sha256=hashlib.sha256(data).hexdigest(), bytes=len(data), mode=oct(mode))
+        require(key not in bundle and identity == target['addon'][key] == historical['addon'][key], key)
+        bundle[key] = data
+    binary = verify['METAL_ADDON_PATH']
+    require(set(bundle) == {binary, *(verify['METAL_BUNDLE'] + name for name in verify['METAL_RESOURCES'])},
+            'Metal inventory')
+    markers = historical['binary_markers']['NativeAdrenoMetal']
+    for key, present in markers.items():
+        require((key.encode() in bundle[binary]) == present, key)
+    cdhash = verify['verify_metal_bundle'](bundle, expect_frontend_publish=markers['BoPublish'])
+    require(cdhash == rules['metal.bundle_seal'] == target['cdhashes'][binary], 'Metal resource seal')
+    return dict(reference=historical['image_sha256'], files=sorted(bundle), sha256=target['addon'][binary]['sha256'],
+                cdhash=cdhash, markers=markers, verifier=digest(packer))
+
+
 def audit(folder, parent, edb):
     tag = folder.name
     manifest = read(folder / f'{tag}.manifest.json')
@@ -83,6 +119,7 @@ def audit(folder, parent, edb):
     require(ancestor == original['target']['image_sha256'] == parent['baseline_sha256'] == receipt['image_sha256'], 'EDB')
     require(digest(edb / 'release-recipe.toml') == original['recipe_sha256'] == receipt['recipe_sha256'], 'EDB recipe')
     lineage = ancestor_inputs(edb, original, receipt, before, parent)
+    metal = verify_metal(edb, lineage, after)
     inherited = ['Payloads/' + key for key in ('kernel.macho.adt', 'kernel.macho.gpuaddon',
                                               'kernel.macho.trustcache', 'scratch-data.img')]
     for key in inherited:
@@ -130,7 +167,7 @@ def audit(folder, parent, edb):
     require(sum(map(len, blocked.values())) == report['blocks'], 'block count')
     return dict(image_sha256=image, kernel_sha256=xnu['kernel_sha256'], baseline_sha256=parent['image_sha256'],
                 ancestor_sha256=ancestor, ancestor_inputs=lineage, ancestor_payloads=inherited, inherited_addon_files=len(before['addon']) - 1,
-                audio_hal=audio,
+                audio_hal=audio, metal_reference=metal,
                 added_firmware=sorted(added), added_cdhash=cdhash, boot_argument_bytes=len(after['boot_args'].encode('ascii')),
                 stage1_sha256=digest(folder / 'report.json'), recipe_sha256=report['recipe_sha256'],
                 verdict=report['verdict'], blocks=report['blocks'], blocked=blocked)
