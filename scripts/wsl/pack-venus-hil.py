@@ -20,7 +20,10 @@ parser.add_argument('tag')
 parser.add_argument('--self-test', action='store_true')
 parser.add_argument('--media-probe', action='store_true')
 parser.add_argument('--bangdream', action='store_true')
+parser.add_argument('--metal-capture', action='store_true')
 options = parser.parse_args()
+if options.metal_capture and not options.bangdream:
+    parser.error('--metal-capture requires --bangdream')
 root = options.root.resolve()
 source, tag = options.source, options.tag
 if not all(re.fullmatch(r'[a-zA-Z0-9._-]{1,64}', item) for item in (source, tag)) or tag == source:
@@ -147,20 +150,37 @@ def add_firmware(path):
     return {name: digest(data) for name, (_, data) in extra.items()}
 
 
-def sign_probe(trust, work):
-    executable = (stage / 'ElishMediaProbe').read_bytes()
-    require(b'local.elish.MediaProbe' in executable and b'_VTDecompressionSessionCreate' in executable,
-            'unexpected media probe')
+def add_diagnostic_trust(trust, work, executable):
     cdhash = daily['executable_cdhash'](executable, expected_shift=12)
     before, known = daily['trust_hashes'](trust)
-    require(cdhash not in known, 'media probe already present')
+    require(cdhash not in known, 'diagnostic executable already present')
     updated = work / 'owner-trust.bundle'
     run(sys.executable, core / 'trust-append-module.py', trust, updated, cdhash)
     after, trusted = daily['trust_hashes'](updated)
     require(after[:-1] == before and trusted == known | {cdhash} and
-            daily['trust_module_hashes'](after[-1]) == {cdhash}, 'media probe trust readback')
+            daily['trust_module_hashes'](after[-1]) == {cdhash}, 'diagnostic trust readback')
     updated.replace(trust)
     return {'cdhash': cdhash, 'sha256': digest(executable)}
+
+
+def add_metal_capture(path, trust, work):
+    key = 'bin/adrenoprobed'
+    original = addon['read'](path)
+    current, = [data for name, mode, data in original if name == key and mode == 0o755]
+    require(digest(current) == 'a8d47bfeb09fd2c24a1c200953dc339961353a180c96a8f96f0cc91984090969', 'EDB25 service')
+    receipt = json.loads((stage / 'metal-capture/build.json').read_text())
+    executable = (stage / 'metal-capture/adrenoprobed').read_bytes()
+    require(receipt['original'] == digest(current) and receipt['sha256'] == digest(executable), 'capture service inputs')
+    for marker in (b'com.bilibili.star', b'NATIVE_METAL_DUMP_CB', b'256:4', b'NATIVE_METAL_DUMP_PASS',
+                   b'NATIVE_METAL_DUMP_LOG', b'FBSDebugOptionKeyEnvironment'):
+        require(marker in executable, marker)
+    before = daily['executable_signature'](current)[1]
+    after = daily['executable_signature'](executable)[1]
+    require(before[5] == after[5] and before[7] == after[7], 'service entitlements')
+    updated = [(name, mode, executable if name == key else data) for name, mode, data in original]
+    addon['write'](path, updated)
+    require(addon['read'](path) == updated, 'diagnostic service readback')
+    return dict(add_diagnostic_trust(trust, work, executable), bytes=len(executable), build=receipt)
 
 
 def arguments(path, kernel_sha):
@@ -226,7 +246,12 @@ def build(work):
     trust = kpath + '.trustcache'
     changed = [kpath, kpath + '.adt', kpath + '.gpuaddon', config, trust]
     if options.media_probe or options.bangdream:
-        manifest['media_probe'] = sign_probe(files / trust, work)
+        executable = (stage / 'ElishMediaProbe').read_bytes()
+        require(b'local.elish.MediaProbe' in executable and b'_VTDecompressionSessionCreate' in executable,
+                'unexpected media probe')
+        manifest['media_probe'] = add_diagnostic_trust(files / trust, work, executable)
+        if options.metal_capture:
+            manifest['metal_capture'] = add_metal_capture(files / (kpath + '.gpuaddon'), files / trust, work)
     for item in changed:
         run('mcopy', '-o', '-i', work / 'ramdisk', files / item, '::/' + item)
         expected[item] = digest((files / item).read_bytes())

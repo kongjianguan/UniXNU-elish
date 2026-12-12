@@ -1,0 +1,21 @@
+--- a/NativeElishDebug.mm
++++ b/NativeElishDebug.mm
+@@ -1398,6 +1398,18 @@ Result openApp(NSString *bundleId)
+             auto *promptSym = reinterpret_cast<__unsafe_unretained NSString **>(dlsym(fbs, "FBSOpenApplicationOptionKeyPromptUnlockDevice"));
+             if (unlockSym && *unlockSym) opts[*unlockSym] = @YES;
+             if (promptSym && *promptSym) opts[*promptSym] = @YES;
++            if ([bundleId isEqualToString:@"com.bilibili.star"]) {
++                auto *debugKey = reinterpret_cast<__unsafe_unretained NSString **>(dlsym(fbs, "FBSOpenApplicationOptionKeyDebuggingOptions"));
++                auto *envKey = reinterpret_cast<__unsafe_unretained NSString **>(dlsym(fbs, "FBSDebugOptionKeyEnvironment"));
++                if (!debugKey || !*debugKey || !envKey || !*envKey) return failure(ENOENT, "Metal capture options unavailable");
++                opts[*debugKey] = @{
++                    *envKey: @{
++                        @"NATIVE_METAL_DUMP_CB": @"256:4",
++                        @"NATIVE_METAL_DUMP_PASS": @"1",
++                        @"NATIVE_METAL_DUMP_LOG": @"1"
++                    }
++                };
++            }
+             dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+             __block std::string fbsRes = "fbs_ok";
+             __block int fbsErr = 0;

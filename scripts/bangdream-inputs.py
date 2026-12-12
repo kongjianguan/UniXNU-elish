@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import runpy
 import struct
+import subprocess
 import tomllib
 
 
@@ -138,7 +139,23 @@ def audit(folder, parent, edb):
             'baseline HAL')
     require(audio['sha256'] == '935c0dac685b75978e88bba1bd02e6d8b20e91226c7257ffe95dcbd3b365e50d'
             and audio['cdhash'] == '4698331447b2768ed450ed7603e19c74239a3c86', 'P1 HAL')
-    require(after['cdhashes'] == {**before['cdhashes'], hal: audio['cdhash']}, 'signed addon files')
+    signed = {**before['cdhashes'], hal: audio['cdhash']}
+    capture = manifest.get('metal_capture')
+    service = 'bin/adrenoprobed'
+    if capture:
+        build = Path('.local/elish-media-probe/metal-capture')
+        binary = build / 'adrenoprobed'
+        receipt = read(build / 'build.json')
+        require(receipt == capture['build'] and receipt['original'] == before['addon'][service]['sha256'], 'EDB25 origin')
+        require(receipt['sha256'] == digest(binary) == capture['sha256'] and binary.stat().st_size == capture['bytes'],
+                'diagnostic service identity')
+        for name, sha in receipt['inputs'].items():
+            require(digest(Path(name)) == sha, name)
+        subprocess.run(['codesign', '--verify', '--strict', binary], check=True)
+        signature = subprocess.check_output(['codesign', '-dvvv', binary], stderr=subprocess.STDOUT, text=True)
+        require('CDHash=' + capture['cdhash'] in signature.splitlines(), 'diagnostic service signature')
+        signed[service] = capture['cdhash']
+    require(after['cdhashes'] == signed, 'signed addon files')
     expected = copy.deepcopy(before['adt'])
     chosen = expected['/chosen']
     require('elish-venus-carveout' not in chosen, 'existing Venus reservation')
@@ -149,6 +166,8 @@ def audit(folder, parent, edb):
     for key, entry in before['addon'].items():
         if key == hal:
             entry = dict(entry, sha256=audio['sha256'], bytes=88176)
+        if capture and key == service:
+            entry = dict(entry, sha256=capture['sha256'], bytes=capture['bytes'])
         require(after['addon'][key] == entry, key)
     added = after['addon'].keys() - before['addon'].keys()
     require(added == manifest['venus'].keys() and len(added) == 13, 'Venus inventory')
@@ -157,16 +176,20 @@ def audit(folder, parent, edb):
         require(key.startswith('firmware/venus/') and entry['mode'] == '0o444'
                 and entry['sha256'] == manifest['venus'][key], key)
     previous, current = before['owner_trust'], after['owner_trust']
-    require(current['modules'][:-2] == previous['modules'], 'existing trust modules')
     cdhash = manifest['media_probe']['cdhash']
     additions = [audio['cdhash'], cdhash]
-    require(len(set(additions)) == 2 and not set(additions).intersection(previous['cdhashes'])
-            and sorted(current['cdhashes']) == sorted(previous['cdhashes'] + additions), 'HAL and MediaProbe')
+    if capture:
+        additions.append(capture['cdhash'])
+    require(current['modules'][:-len(additions)] == previous['modules'], 'existing trust modules')
+    require(len(set(additions)) == len(additions) and not set(additions).intersection(previous['cdhashes'])
+            and sorted(current['cdhashes']) == sorted(previous['cdhashes'] + additions), 'diagnostic trust inventory')
     blocked = {suite: [item['rule'] for item in checks if item['verdict'] == 'BLOCK']
                for suite, checks in report['suites'].items()}
     require(sum(map(len, blocked.values())) == report['blocks'], 'block count')
     return dict(image_sha256=image, kernel_sha256=xnu['kernel_sha256'], baseline_sha256=parent['image_sha256'],
-                ancestor_sha256=ancestor, ancestor_inputs=lineage, ancestor_payloads=inherited, inherited_addon_files=len(before['addon']) - 1,
+                ancestor_sha256=ancestor, ancestor_inputs=lineage, ancestor_payloads=inherited,
+                inherited_addon_files=len(before['addon']) - 1 - int(bool(capture)),
+                **({'metal_capture': capture} if capture else {}),
                 audio_hal=audio, metal_reference=metal,
                 added_firmware=sorted(added), added_cdhash=cdhash, boot_argument_bytes=len(after['boot_args'].encode('ascii')),
                 stage1_sha256=digest(folder / 'report.json'), recipe_sha256=report['recipe_sha256'],
