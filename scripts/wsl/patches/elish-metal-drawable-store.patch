@@ -1,0 +1,10 @@
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -3602,4 +3602,7 @@
+   const size_t copiesBefore=resolveCopies.size();
+   out.texture=texture.handle;out.level=a.level;out.slice=a.slice;out.depth_plane=a.depthPlane;out.load=a.loadAction;out.store=a.storeAction;
++  if(attachmentIndex<8 && out.store==MTLStoreActionUnknown && texture.isDrawable && !a.resolveTexture &&
++     texture.storageMode!=MTLStorageModeMemoryless && !strcmp(getprogname(),"BanGDream"))
++   out.store=MTLStoreActionStore;
+   if(a.resolveTexture) {
+    if(![(id)a.resolveTexture isKindOfClass:[NBTexture class]])return false;

@@ -130,8 +130,10 @@ def audit(folder, parent, edb):
         build = read(folder_source / 'build.json')
         require(build == readback['build'], 'readback build')
         for name, sha in build['inputs'].items():
-            if archived and name == 'scripts/bangdream-readback-build.py':
-                source = subprocess.check_output(['git', 'cat-file', 'blob', '93deae6f5c2993f17f7441c7949b4ade78027d76'])
+            if name == 'scripts/bangdream-readback-build.py' and 'capture' not in build:
+                blob = ('93deae6f5c2993f17f7441c7949b4ade78027d76' if archived else
+                        'c4d3822e87dd91eb777badd280d30bc99671da4c')
+                source = subprocess.check_output(['git', 'cat-file', 'blob', blob])
                 require(hashlib.sha256(source).hexdigest() == sha, name)
             else:
                 require(digest(Path(name)) == sha, name)

@@ -24,8 +24,12 @@ original = local / 'run45-work/signed/NativeAdrenoMetal.bundle'
 sdk, = (display / 'mac-gpu-addon/sdks').glob('*.sdk')
 parser = argparse.ArgumentParser()
 parser.add_argument('output', type=Path)
-parser.add_argument('--surface-store', action='store_true')
+mode = parser.add_mutually_exclusive_group()
+mode.add_argument('--surface-store', action='store_true')
+mode.add_argument('--drawable-store', action='store_true')
 args = parser.parse_args()
+if args.drawable_store:
+    patch = root / 'scripts/wsl/patches/elish-metal-drawable-store.patch'
 store_patch = root / 'scripts/wsl/patches/elish-metal-surface-store.patch'
 out = args.output.resolve() / 'readback'
 out.mkdir(parents=True, exist_ok=True)
@@ -88,10 +92,12 @@ with tempfile.TemporaryDirectory(dir=out) as folder:
     run('codesign', '--force', '-s', '-', '--identifier', 'org.blu-sharky.NativeAdrenoMetal', '--pagesize', '4096', bundle)
     run('codesign', '--verify', '--strict', bundle)
     data = executable.read_bytes()
-    if not all(k in data for k in (b'BanGDream', b'rgb_nonzero=', b'NativeAdrenoMetal CB dump')):
-        raise ValueError('Missing readback markers')
+    if b'BanGDream' not in data or b'NativeAdrenoMetal CB dump' not in data:
+        raise ValueError('Missing Metal markers')
+    if (b'rgb_nonzero' in data) == args.drawable_store:
+        raise ValueError('Unexpected capture mode')
     files = {str(p.relative_to(bundle)): digest(p) for p in bundle.rglob('*') if p.is_file()}
-    receipt = dict(inputs=hashes, sources=sources, files=files,
+    receipt = dict(inputs=hashes, sources=sources, files=files, capture=not args.drawable_store,
                    compiler=subprocess.check_output(['clang', '--version'], text=True).splitlines()[0])
     shutil.copytree(bundle, out / bundle.name, dirs_exist_ok=True)
     (out / 'build.json').write_text(json.dumps(receipt, indent=2, sort_keys=True) + '\n')

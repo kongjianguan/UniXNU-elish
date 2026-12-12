@@ -85,7 +85,9 @@ unity_id = '0BB40E9A-E8B3-3534-91ED-FD1ADA749B25'
 metal_id = '4C4C4441-5555-3144-A105-951F35DDDD21'
 readback_id = '7C864CA7-6152-391F-A50C-1CFAFBA8A669'
 store_id = '1DF1F008-40FE-3A24-B82C-CC40D6837FC1'
+drawable_id = 'C59BCC03-6EA9-380B-820C-9F1944175793'
 metal_sites = {(metal_id, 0x7f4c): ('metal', 0x1514fd4),
+               (drawable_id, 0x7920): ('metal', 0x1758000),
                (store_id, 0x7920): ('metal', 0x175c000),
                (store_id, 0x48714): ('dump', 0x175c251),
                (readback_id, 0x7920): ('metal', 0x1758000),
