@@ -38,6 +38,8 @@
 
 `ready - begin` 从首次检查 `gpuWrote()` 开始，包含驱动等待和定时器重新调度。驱动第一次取得全局 GPU 提交进度时记录等待目标，直到观察到完成进度达到该目标。这个区间无法单独衡量游戏的 GPU 执行时间。三次启动的[原始窗口 GPU 计数](bd11-02/gpu.json)、[bd12 GPU 计数](bd12-direct/gpu.json)和 [bd13 GPU 计数](bd13-direct/gpu.json)均未记录 GPU 或 SMMU 故障、重启或 VM 失败。
 
+串口在每次 300 秒窗口内记录了 100 个 GPU 进度快照。将已完成编号之后的第一笔未完成任务与提交日志关联，[bd12](bd12-direct/queue.json) 有 84 次指向 backboardd、10 次指向游戏，另有 6 次空闲。[bd13](bd13-direct/queue.json) 有 77 次指向 backboardd、18 次指向游戏、1 次指向 MapKit，另有 4 次空闲。两轮每次采样时最多有 1 笔尚未报告完成的任务。每个快照都记录了原始串口行号。进度读取可能沿用驱动上次公布的值，无法据此计算各进程的 GPU 耗时占比或推断每个显示请求等待的目标。
+
 ## 原启动顺序的两次复测
 
 - [bd12 结果](bd12-direct/results.json)：PID 264，170 次采样，末次 300.108 秒。300.175411 秒内全局显示完成 4,630 次，15.4243 FPS，平均间隔 64,643 微秒，p99 为 75,496 微秒。游戏提交 4,617 次，`backboardd` 提交 4,636 次。全进程提交序号 15 至 9,780 连续。19:03:51 返回 fastboot。见[启动记录](bd12-direct/boot.log)、[串口](bd12-direct/telemetry.log)、[图形采样](bd12-direct/graphics.log)和[录像](bd12-direct/launch.mp4)。

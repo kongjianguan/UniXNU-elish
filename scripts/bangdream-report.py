@@ -169,6 +169,49 @@ result = dict(source=str(source / 'console.log'), console_sha256=hashlib.sha256(
               boot='PASS', fastboot_return='PASS', process=process,
               image=image, image_sha256=digest, launch=launch, recovery=boot_text.split()[-1],
               windows=summary, clips=clips)
+def queue_snapshots(window, owners):
+    active = False
+    records = []
+    pending = Counter()
+    counts = Counter()
+    for number, raw in enumerate(serial.splitlines(), 1):
+        if raw.startswith(b'[c3-window]'):
+            marker = raw.decode()
+            start = metrics['WINDOW_START'].fullmatch(marker)
+            end = metrics['WINDOW_END'].fullmatch(marker)
+            if not (start or end) or (start or end)['name'] != window['name']:
+                raise ValueError(f'Unexpected window at line {number}')
+            active = bool(start)
+            continue
+        if not active or not raw.startswith(b'[c3-gpu-diag]'):
+            continue
+        match = re.search(rb' f=([01]):(\d+)/(\d+)\(([0-9a-f]+),([01]),([0-9a-f]+)\) ', raw)
+        if not match:
+            raise ValueError(f'Invalid GPU snapshot at line {number}')
+        known, issued, done = map(int, match.groups()[:3])
+        if not known:
+            state = 'unknown'
+        elif issued < done:
+            raise ValueError(f'Reversed GPU progress at line {number}')
+        elif issued == done:
+            state = 'idle'
+        else:
+            state = 'pending'
+            first = owners[done + 1]
+            if issued not in owners or not window['start_us'] <= int(first['us']) < window['end_us']:
+                raise ValueError(f'Unmatched GPU progress at line {number}')
+            pending[first['name']] += 1
+        counts[state] += 1
+        records.append(dict(line=number, issued=issued, done=done, state=state,
+                            first_pending_pid=int(first['pid']) if state == 'pending' else None,
+                            advanced_by_poll=match[5] == b'1'))
+    if not records:
+        return None
+    (out / 'queue.json').write_text(json.dumps(records, indent=2) + '\n')
+    return dict(samples=len(records), states=dict(counts), first_pending_owner=dict(pending),
+                max_depth=max((r['issued'] - r['done'] for r in records if r['state'] != 'unknown'), default=None))
+
+
 def diagnose():
     if len(summary) != 1 or len(pids) != 1 or len(clips) != 1:
         raise ValueError('Diagnostic runs require one PID, window and clip')
@@ -255,6 +298,7 @@ def diagnose():
     shared = set().union(*(layouts.get(pid, set()) for pid in server)) & layouts.get(str(pids[0]), set())
     return dict(display_scope='global_retires', game_content_fps=None,
                 waits_over_50ms=long_waits, game_submit_entered_during_long_wait=entered,
+                queue_snapshots=queue_snapshots(w, owners),
                 target_submission_owner=dict(by_owner) if targets else None,
                 matching_idle_layout_hashes=len(shared) if layouts else None,
                 game_submits=jobs[str(pids[0])], submits_by_pid=dict(jobs), failed_submits_by_pid=dict(failures),
