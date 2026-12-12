@@ -119,6 +119,16 @@
 
 两次检查均从 EDB25 历史构建记录核对了 P2 基线的设备树、GPU 附加包、信任缓存及数据镜像。P2 基线中的 81 个附加文件内容和权限保留，新增 13 份 Venus 固件。原有信任模块保持不变，增加一个 MediaProbe 签名摘要。原始报告在 Mac `.local/images/{bd15,bd16}/report.json` 和 WSL `build/hil-pack/{bd15,bd16}-audit/report.json`，双端哈希一致。
 
+## bd17 音频输出
+
+[系统日志逐条核对](bd17/timeline-audio.json)覆盖 1,000 条游戏事件，包含 680 条 Unity 日志、208 条网络摘要、101 条 SQLite 日志和 11 条音频错误。四个进程共 10 次 `AUIOClient_StartIO failed`，返回 1852797029（0x6e6f7065）。PID 406 另有一次 IOThread 退出。SQLite 记录涉及关闭连接时仍有未结束的语句，无法据此确定游戏主数据所在的数据库。
+
+[音频插件反汇编](bd17/hal-mapping.log)显示，P2 基线中 T970Audio 的输出映射必须大于 0x4776f 字节。实际内核按 65,536 帧、双声道、每个采样 2 字节分配 262,144 字节，相差 30,576 字节。这两套接口的版本字段都是 4。插件的长度检查发生在读取版本字段之前。
+
+[通过播放验证的 P1 串口](../p1-v7-probe/console.log)记录了 810 次送出、806 次返回、out_late=0 和 peak=4244/4244。对应镜像中音频插件要求的最小长度为 262,144 字节。Mac 使用相同的 [HAL 源码补丁](../../../scripts/wsl/patches/elish-audio-hal.patch)和内核头文件重新编译后，输出与 P1 镜像中的插件逐字节相同。构建入口验证镜像、插件、权限和签名，核对其余 80 个附加文件以及原有的所有信任模块。
+
+[构建清单](bd17/bd17.manifest.json)与[源码清单](bd17/bd17.source.sha256)覆盖 328 个受控文件。镜像 SHA-256 为 5121db89519986f84f7cb89f1dac3985a7e2a0b8d7a4373c5d997482e4e80d52。实际 Stage 1 报告位于 `.local/images/bd17/report.json`，与 WSL 的 `build/hil-pack/bd17-audit/report.json` 相同。[整镜像检查](bd17/inputs.json)仍有 50 项阻断，[补丁检查](bd17/bd17-invariants.json)通过 89/91。未启动 bd17，游戏音频、登录画面和帧率均待真机验证。
+
 ## 游戏网络记录
 
 [逐条核验结果](unity/timeline.json)覆盖 680 条 Unity 动态日志和 208 条 CFNetwork 摘要。使用 macos-unifiedlogs 解析原始 tracev3，将每条记录的启动 UUID、PID、线程和 machTimestamp 与系统日志索引匹配。888 条记录均唯一匹配。根据 21H461 的 dyld 缓存核对四种摘要格式中的 response_status 位置。原始记录在 `.local/p2-work/bd12/boot.logarchive/`，索引在 `.local/p2-work/bd12/diagnostics/pid.jsonl`，未覆盖 bd12-direct 和 bd13-direct。
@@ -140,7 +150,7 @@ mkdir -p "$TMPDIR"
 cargo build --locked --manifest-path scripts/bangdream-trace/Cargo.toml
 python3 -B scripts/bangdream-network.py .local/p2-work/bd12/diagnostics/pid.jsonl .local/p2-work/bd12/boot.logarchive .local/elish-display/venus-hwdec/apple-evidence/dsc-21H461/dyld_shared_cache_arm64 --decoder .local/p2-work/logdecode/target/debug/bangdream-trace
 python3 -B scripts/bangdream-network.py .local/p2-work/bd12/diagnostics/pid.jsonl .local/p2-work/bd12/boot.logarchive .local/elish-display/venus-hwdec/apple-evidence/dsc-21H461/dyld_shared_cache_arm64
-python3 -B scripts/bangdream-inputs.py .local/images/bd16
+python3 -B scripts/bangdream-inputs.py .local/images/bd17
 ```
 
 第二条命令在 Stage 1 存在阻断时退出 1。

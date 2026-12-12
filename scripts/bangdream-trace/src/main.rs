@@ -20,7 +20,16 @@ fn main() {
                         let pc = event.firehose_non_activity.pc_id;
                         let fmt = event.format_string_location;
                         let unity = fmt == 0x8001_1978;
+                        let system = event.firehose_non_activity.firehose_formatters.shared_cache
+                            && matches!(
+                                (pc, fmt),
+                                (791355088, 792788270)
+                                    | (792698208, 792789470)
+                                    | (2079694064, 2080564681)
+                                    | (2079726260, 2080565228)
+                            );
                         if !unity
+                            && !system
                             && !matches!(
                                 (pc, fmt),
                                 (0x8f723ec, 0x929279a)
@@ -45,6 +54,17 @@ fn main() {
                                 "null_device": text.contains("NullGfxDevice:"),
                                 "game_start": text.contains("TitleController:GameStart()")
                             })
+                        } else if system {
+                            match pc {
+                                791355088 => {
+                                    let text = &args[0].message_strings;
+                                    json!({"unfinalized": text.starts_with("unable to close due to unfinalized statement")})
+                                }
+                                792698208 => json!({"close_failed": true}),
+                                _ => {
+                                    json!({"audio": args.last().unwrap().message_strings.parse::<i64>().unwrap()})
+                                }
+                            }
                         } else {
                             let length = match fmt {
                                 0x929279a => 19,

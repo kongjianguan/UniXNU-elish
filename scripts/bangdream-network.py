@@ -75,10 +75,20 @@ def summaries(index, archive):
                            for (boot, pid), n in sorted(counts.items(), key=lambda item: item[0][1])])
 
 
+system_formats = {
+    791355088: (792788270, b'%s'),
+    792698208: (792789470, b'unable to close due to unfinalized statements or unfinished backups'),
+    2079694064: (2080564681, b'%25s:%-5d AUIOClient_StartIO failed (%d)'),
+    2079726260: (2080565228, b'%25s:%-5d AURemoteIO@%p: IOThread exiting with error 0x%x'),
+}
 unity_id = '0BB40E9A-E8B3-3534-91ED-FD1ADA749B25'
 
 
-def timeline(index, archive, decoder):
+def timeline(index, archive, decoder, cache):
+    for address, expected in system_formats.values():
+        data = subprocess.check_output(['ipsw', 'dyld', 'dump', cache, hex(0x180000000 + address), '-s', '128', '-b'])
+        if data.split(bytes(1), 1)[0] != expected:
+            raise ValueError(f'Unexpected system format at {address:#x}')
     events = {}
     for line in index.read_text().splitlines():
         row = json.loads(line)
@@ -91,6 +101,8 @@ def timeline(index, archive, decoder):
             if row['senderImageUUID'] != cache_id or pc not in formats:
                 raise ValueError('Unknown summary origin')
             kind = 'network'
+        elif row['senderImageUUID'] == cache_id and pc in system_formats:
+            kind = 'system'
         else:
             continue
         key = (UUID(row['bootUUID']), row['processID'], row['threadID'], row['machTimestamp'])
@@ -115,6 +127,10 @@ def timeline(index, archive, decoder):
         if kind == 'network':
             if row['pc'] != pc or row['format'] not in formats[pc]:
                 raise ValueError(f'Mismatched CFNetwork event {key}')
+        elif kind == 'system':
+            if row['pc'] != pc or row['format'] != system_formats[pc][0]:
+                raise ValueError(f'Mismatched system event {key}')
+            row['fields']['pc'] = pc
         elif row['format'] != (0x80000000 | pc) or row['fields']['items'] != 1:
             raise ValueError(f'Mismatched Unity event {key}')
         grouped[key[:2]].append((key[3], time, kind, row['fields']))
@@ -130,6 +146,11 @@ def timeline(index, archive, decoder):
         unity = [f for _, _, kind, f in group if kind == 'unity']
         markers = {key: sum(f[key] for f in unity) for key in
                    ('metal', 'null_device', 'shader_error', 'shader_unsupported', 'game_start')}
+        system = [(time, f) for _, time, kind, f in group if kind == 'system']
+        audio = [dict(timestamp=time, status=f['audio'], operation='StartIO' if f['pc'] == 2079694064 else 'IOThread')
+                 for time, f in system if 'audio' in f]
+        sqlite = dict(unfinalized=sum(f.get('unfinalized', False) for _, f in system),
+                      close_faults=sum(f.get('close_failed', False) for _, f in system))
         other = []
         for ticks, time, fields in requests:
             if fields['response_status'] == 200:
@@ -140,6 +161,7 @@ def timeline(index, archive, decoder):
                 event['ms_since_last_master_error'] = round(delta.total_seconds() * 1000, 3)
             other.append(event)
         results.append(dict(boot_uuid=str(boot).upper(), pid=pid, unity_messages=len(unity), markers=markers,
+                            audio_errors=audio, sqlite=sqlite,
                             master_errors=[dict(mach=t, timestamp=time) for t, time in errors],
                             summaries=len(requests), outcomes=dict(Counter(f['outcome'] for _, _, f in requests)),
                             http_status=dict(sorted(Counter(f['response_status'] for _, _, f in requests).items())),
@@ -157,6 +179,6 @@ if __name__ == '__main__':
     parser.add_argument('--decoder', type=Path)
     args = parser.parse_args()
     check_cache(args.cache)
-    result = (timeline(args.index, args.archive, args.decoder) if args.decoder
+    result = (timeline(args.index, args.archive, args.decoder, args.cache) if args.decoder
               else summaries(args.index, args.archive))
     print(json.dumps(result, indent=2))

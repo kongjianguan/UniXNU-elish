@@ -47,8 +47,18 @@ def audit(folder, parent, edb):
                 == before['artifacts'][key], key)
     require(manifest['loader']['shim_sha256'] == original['target']['artifacts']['BootShim'], 'BootShim')
     require(manifest['loader']['preserved_modules'] == 111, 'UEFI modules')
-    for key in ('launchd', 'j120', 'cdhashes'):
+    for key in ('launchd', 'j120'):
         require(before[key] == after[key], key)
+    audio = manifest['audio_hal']
+    reference = Path('.local/images/p1-all-v7/p1-all-v7-debug-hil.img')
+    require(digest(reference) == audio['image_sha256'] ==
+            'bb398412dd2ad4741927b016b3e8d23cdb6bc087109bed0c2f3adc664dfc3133', 'P1 image')
+    hal = 'audio/T970Audio.driver/T970Audio'
+    require(before['addon'][hal]['sha256'] == 'c34eb53ec20e3155aa4833673bc5de76750af2d78f1e0d14e7a95be38832f2e3',
+            'baseline HAL')
+    require(audio['sha256'] == '935c0dac685b75978e88bba1bd02e6d8b20e91226c7257ffe95dcbd3b365e50d'
+            and audio['cdhash'] == '4698331447b2768ed450ed7603e19c74239a3c86', 'P1 HAL')
+    require(after['cdhashes'] == {**before['cdhashes'], hal: audio['cdhash']}, 'signed addon files')
     expected = copy.deepcopy(before['adt'])
     chosen = expected['/chosen']
     require('elish-venus-carveout' not in chosen, 'existing Venus reservation')
@@ -57,6 +67,8 @@ def audit(folder, parent, edb):
     chosen['elish-venus-carveout'] = {'flag': False, 'value': {'hex': '00000000'}}
     require(expected == after['adt'], 'ADT')
     for key, entry in before['addon'].items():
+        if key == hal:
+            entry = dict(entry, sha256=audio['sha256'], bytes=88176)
         require(after['addon'][key] == entry, key)
     added = after['addon'].keys() - before['addon'].keys()
     require(added == manifest['venus'].keys() and len(added) == 13, 'Venus inventory')
@@ -65,14 +77,17 @@ def audit(folder, parent, edb):
         require(key.startswith('firmware/venus/') and entry['mode'] == '0o444'
                 and entry['sha256'] == manifest['venus'][key], key)
     previous, current = before['owner_trust'], after['owner_trust']
-    require(current['modules'][:-1] == previous['modules'], 'existing trust modules')
+    require(current['modules'][:-2] == previous['modules'], 'existing trust modules')
     cdhash = manifest['media_probe']['cdhash']
-    require(cdhash not in previous['cdhashes'] and sorted(current['cdhashes']) == sorted(previous['cdhashes'] + [cdhash]), 'MediaProbe')
+    additions = [audio['cdhash'], cdhash]
+    require(len(set(additions)) == 2 and not set(additions).intersection(previous['cdhashes'])
+            and sorted(current['cdhashes']) == sorted(previous['cdhashes'] + additions), 'HAL and MediaProbe')
     blocked = {suite: [item['rule'] for item in checks if item['verdict'] == 'BLOCK']
                for suite, checks in report['suites'].items()}
     require(sum(map(len, blocked.values())) == report['blocks'], 'block count')
     return dict(image_sha256=image, kernel_sha256=xnu['kernel_sha256'], baseline_sha256=parent['image_sha256'],
-                ancestor_sha256=ancestor, ancestor_payloads=inherited, inherited_addon_files=len(before['addon']),
+                ancestor_sha256=ancestor, ancestor_payloads=inherited, inherited_addon_files=len(before['addon']) - 1,
+                audio_hal=audio,
                 added_firmware=sorted(added), added_cdhash=cdhash, boot_argument_bytes=len(after['boot_args'].encode('ascii')),
                 stage1_sha256=digest(folder / 'report.json'), recipe_sha256=report['recipe_sha256'],
                 verdict=report['verdict'], blocks=report['blocks'], blocked=blocked)
