@@ -1,0 +1,13 @@
+00:37:04 ping b'pong pid=58 uid=0 uptime_ms=507060 ip=192.168.1.92'
+00:37:04 ls-apps ['com.bilibili.star\t/private/var/containers/Bundle/Application/FE2A8098-4129-57FD-A19C-7096C2991C8F/BanGDream.app']
+00:37:05 executable d1017c4f7a88dbf64a7f0915d27536141c9f3d9fb6fc232e8efde59bb65d6b0b
+Traceback (most recent call last):
+  File "/Users/he/workspace/git_repo/UniXNU-elish/scripts/bangdream-hil.py", line 160, in <module>
+    setup()
+    ~~~~~^^
+  File "/Users/he/workspace/git_repo/UniXNU-elish/scripts/bangdream-hil.py", line 101, in setup
+    log('open', command('open-app',package))
+                ~~~~~~~^^^^^^^^^^^^^^^^^^^^
+  File "/Users/he/workspace/git_repo/UniXNU-elish/scripts/bangdream-hil.py", line 34, in command
+    raise RuntimeError(words[0], data.decode(errors='replace'))
+RuntimeError: ('open-app', 'fbs_err=Error Domain=FBSOpenApplicationErrorDomain Code=3 "Missing entitlement required to launch applications for debugging." UserInfo={BSErrorCodeDescription=Security, NSLocalizedFailureReason=Missing entitlement required to launch applications for debugging.}')

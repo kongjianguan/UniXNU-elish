@@ -1,0 +1,114 @@
+.local/images/bd20/bd20-debug-hil.img c40c871d46a6bcb1ebd68a371574fd67af3b089947d0800ecd4158361f6c9958 00:35:32
+Sending 'boot.img' (194632 KB)                     OKAY [  4.492s]
+Booting                                            OKAY [  0.120s]
+Finished. Total time: 4.644s
+00:35:50 ping
+00:35:54 ping
+00:35:58 ping
+[Errno 65] No route to host
+00:35:59 ping
+[Errno 64] Host is down
+00:36:00 ping
+[Errno 64] Host is down
+00:36:01 ping
+[Errno 64] Host is down
+00:36:02 ping
+[Errno 64] Host is down
+00:36:03 ping
+[Errno 64] Host is down
+00:36:05 ping
+[Errno 64] Host is down
+00:36:06 ping
+[Errno 64] Host is down
+00:36:07 ping
+[Errno 64] Host is down
+00:36:08 ping
+[Errno 64] Host is down
+00:36:09 ping
+[Errno 64] Host is down
+00:36:10 ping
+[Errno 64] Host is down
+00:36:11 ping
+[Errno 64] Host is down
+00:36:12 ping
+[Errno 64] Host is down
+00:36:13 ping
+[Errno 64] Host is down
+00:36:14 ping
+[Errno 64] Host is down
+00:36:15 ping
+[Errno 64] Host is down
+00:36:16 ping
+[Errno 64] Host is down
+00:36:18 ping
+[Errno 64] Host is down
+00:36:19 ping
+00:36:23 ping
+00:36:27 ping
+[Errno 64] Host is down
+00:36:28 ping
+[Errno 64] Host is down
+00:36:29 ping
+[Errno 64] Host is down
+00:36:30 ping
+[Errno 64] Host is down
+00:36:31 ping
+[Errno 64] Host is down
+00:36:32 ping
+[Errno 64] Host is down
+00:36:33 ping
+[Errno 64] Host is down
+00:36:34 ping
+[Errno 64] Host is down
+00:36:35 ping
+[Errno 64] Host is down
+00:36:36 ping
+[Errno 64] Host is down
+00:36:38 ping
+[Errno 64] Host is down
+00:36:39 ping
+[Errno 64] Host is down
+00:36:40 ping
+[Errno 64] Host is down
+00:36:41 ping
+[Errno 64] Host is down
+00:36:42 ping
+[Errno 64] Host is down
+00:36:43 ping
+[Errno 64] Host is down
+00:36:44 ping
+00:36:48 ping
+00:36:52 ping
+[Errno 64] Host is down
+00:36:53 ping
+[Errno 64] Host is down
+00:36:54 ping
+[Errno 64] Host is down
+00:36:55 ping
+[Errno 64] Host is down
+00:36:57 ping
+[Errno 64] Host is down
+00:36:58 ping
+[Errno 64] Host is down
+00:36:59 ping
+[Errno 64] Host is down
+00:37:00 ping
+[Errno 64] Host is down
+00:37:01 ping
+[Errno 64] Host is down
+00:37:02 ping
+pong pid=58 uid=0 uptime_ms=506964 ip=192.168.1.9200:37:05 reboot
+orderly reboot551038f4	 fastboot
+recovered 00:43:24
+Traceback (most recent call last):
+  File "/Users/he/workspace/git_repo/UniXNU-elish/scripts/elish-media-probe/boot.py", line 68, in <module>
+    subprocess.run([sys.executable, '-u', 'scripts/bangdream-hil.py', str(folder)],
+    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                   check=True, timeout=415 - (time.monotonic() - start),
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                   stdout=log, stderr=subprocess.STDOUT)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.0_1/Frameworks/Python.framework/Versions/3.15/lib/python3.15/subprocess.py", line 692, in run
+    raise CalledProcessError(retcode, process.args,
+                             output=stdout, stderr=stderr)
+subprocess.CalledProcessError: Command '['/opt/homebrew/opt/python@3.15/bin/python3.15', '-u', 'scripts/bangdream-hil.py', '.local/p2-work/bd20-direct']' returned non-zero exit status 1.

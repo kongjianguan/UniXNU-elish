@@ -346,7 +346,7 @@
       "id": "REL-BANGDREAM-120",
       "title": "最终整机合流与邦多利 120FPS 满血验收",
       "status": "blocked",
-      "blocker": "bd18 和 bd19 均完成 300 秒测量，系统音频输出计数持续增长，游戏仍然黑屏，未见账号登录界面。全局显示完成速率约 15 FPS，游戏内容帧率无法确认。bd19 的 Stage 1 有 50 项阻断，缺少完整镜像构建凭据。前置节点、三款音游和连续 30 分钟混合负载尚未完成",
+      "blocker": "bd23 已显示角色动画和标题画面。9.4.3 客户端点击开始后显示更新维护公告，记录到 HTTP 426，中国区 App Store 版本为 10.1.3。部分文字显示为色块，未进入账号登录界面。300 秒全局显示完成速率为 15.2921 FPS，未取得游玩帧率。Stage 1 仍有 49 项阻断，前置节点、三款音游和连续 30 分钟混合负载尚未完成",
       "deps": [
         "P1-SLEEP-ALS",
         "P2-ZEROCOPY-SCANOUT",
@@ -412,7 +412,19 @@
         "sprints/20261212/rel-bangdream-120/bd19-direct/inputs.json",
         "sprints/20261212/rel-bangdream-120/bd19-direct/timeline.json",
         "sprints/20261212/rel-bangdream-120/bd19-direct/results.json",
-        "sprints/20261212/rel-bangdream-120/bd19-direct/launch.mp4"
+        "sprints/20261212/rel-bangdream-120/bd19-direct/launch.mp4",
+        "sprints/20261212/rel-bangdream-120/bd20-direct/game.log",
+        "sprints/20261212/rel-bangdream-120/bd21-direct/telemetry.log",
+        "sprints/20261212/rel-bangdream-120/bd21-repeat/telemetry.log",
+        "sprints/20261212/rel-bangdream-120/bd22-direct/passes.json",
+        "sprints/20261212/rel-bangdream-120/bd22-direct/gpu.json",
+        "sprints/20261212/rel-bangdream-120/bd23-direct/inputs.json",
+        "sprints/20261212/rel-bangdream-120/bd23-direct/results.json",
+        "sprints/20261212/rel-bangdream-120/bd23-direct/passes.json",
+        "sprints/20261212/rel-bangdream-120/bd23-direct/timeline.json",
+        "sprints/20261212/rel-bangdream-120/bd23-direct/launch.mp4",
+        "sprints/20261212/rel-bangdream-120/bd23-direct/title-land.png",
+        "sprints/20261212/rel-bangdream-120/bd23-direct/maintenance-land.png"
       ]
     }
   ]

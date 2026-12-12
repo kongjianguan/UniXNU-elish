@@ -2,7 +2,39 @@
 
 2026-12-12 至 2026-12-13，时间采用测试主机的 UTC+08:00。设备为 Xiaomi Pad 5 Pro `elish`，序列号 `551038f4`，系统为 iPadOS 17.7.11（21H461）。`p2-v11`、`bd12` 和 `bd13` 均使用带看门狗的 `-debug-hil.img` 临时启动，保留原启动分区。节点状态为 **BLOCKED**。
 
-## 300 秒游戏测试
+## bd23 标题画面与版本检查
+
+[启动动画](bd23-direct/intro.png)之后出现[标题画面](bd23-direct/title-land.png)。01:04:47 [点击 TAP TO START](bd23-direct/tap.log)，随后出现[更新维护公告](bd23-direct/maintenance-land.png)。公告要求到应用商店更新。公告正文可读，标题、按钮和标题画面上部分文字显示为色块。未进入账号登录界面。原始截图见 `.local/p2-work/bd23-direct/game-010405/`、`bd23-direct/title.png` 和 `bd23-direct/maintenance.png`，横屏图仅旋转方向。
+
+[设备 Info.plist](bd23-direct/installed.json)记录 `com.bilibili.star` 版本 9.4.3，构建号 22。[中国区 App Store 查询](bd23-direct/appstore.json)显示同一标识符的应用版本为 10.1.3，最低系统版本为 13.0，发布时间为 2026 年 9 月 29 日 10:00:27（UTC+08:00）。查询使用 `itunes.apple.com/lookup`，参数为 `country=cn` 和 `bundleId=com.bilibili.star`。工作区与下载目录中可核实的客户端均为 9.4.3。
+
+[统一日志](bd23-direct/timeline.json)按设备时间记录，PID 255 有 304 条匹配事件，其中 88 条 Unity 消息、45 条网络摘要、23 条 SQLite 事件、1 条 Metal 设备状态和 147 条渲染诊断。开始时有 44 条 HTTP 200 和四次主数据错误。01:04:46.505795 记录一次 HTTP 426，响应 721 字节，耗时 156 毫秒，随后约 51 至 111 毫秒内有六次主数据错误。设备与主机时间有偏差。由本次时间基准 625/12 换算，426 发生在窗口开始后约 43.43 秒，与点击时间相符。摘要未包含响应正文或具体 URL，无法逐项判定主数据错误的来源。前四次错误也出现在能够绘制标题画面的进程内。
+
+[bd23 的 300 秒测量](bd23-direct/results.json)持续 300.286635 秒，PID 保持为 255。全局显示完成 4,592 次，15.2921 FPS，平均间隔 65,249 微秒，完成间隔 p99 为 75,338 微秒。窗口内既有动画，也有静止公告，不能作为游玩帧率。[录像](bd23-direct/launch.mp4)包含 165 张低频截图，其中 20 张全黑。[GPU 检查](bd23-direct/gpu.json)通过，故障、重启、SMMU 故障、VM 失败均为 0。[启动日志](bd23-direct/boot.log)确认 01:10:29 回到 fastboot，已核对 `elish`、`551038f4` 和 USB `18d1:d00d`。原始串口为 `.local/p2-work/bd23-direct/console.log`。[Stage 1](bd23-direct/inputs.json)有 49 项阻断。
+
+[bd18](bd18-direct/audio.log)、[bd19](bd19-direct/audio.log)、[bd22](bd22-direct/audio.log) 和 [bd23](bd23-direct/audio.log) 均记录 `verified capture periods; input ready`，且 `audiomxd` 已打开 T970Audio。内核 `T970Audio.cpp` 中 `qualifyInput()` 要求至少两段采集、存在有效信号、没有隔离或故障，分配输入环形缓冲区并设置 `T970AudioInputReady` 后才输出这条消息。该结果覆盖启动自检。bd23 窗口内 300 条输出计数均递增，送出从 209 至 29,984，返回从 205 至 29,980，迟到计数为 0，峰值为 21,360/21,360。未测得游戏录音请求或实际 BGM 听感。
+
+## bd20 至 bd23 的 Metal 证据
+
+[bd20](bd20-direct/inputs.json)仅更换调试服务并增加相应信任记录。FrontBoard [返回 Code 3](bd20-direct/game.log)，调试服务缺少调试启动权限，游戏没有启动。[启动日志](bd20-direct/boot.log)记录 00:43:24 回到 fastboot。bd21 使用原服务，改由插件在游戏进程中请求采样。[首次启动](bd21-direct/telemetry.log)和[复测](bd21-repeat/telemetry.log)分别在 GPU 服务注册和寄存器初始化附近中断，未捕获崩溃位置。分别于 [00:51:19](bd21-direct/boot.log) 和 [00:52:11](bd21-repeat/boot.log) 回到 fastboot。原始串口在 `.local/p2-work/{bd20-direct,bd21-direct,bd21-repeat}/console.log`。
+
+[bd22](bd22-direct/bd22.manifest.json)与 [bd21](bd21-direct/bd21.manifest.json) 的内核和 Metal 插件相同，仅移除 `bd=1`。应用启动成功，不能据此将中断归因于这个参数。原始串口为 `.local/p2-work/bd22-direct/console.log`，截图为 `.local/p2-work/bd22-direct/game-005544/`。[测量窗口](bd22-direct/results.json)为 300.154286 秒，全局显示完成 4,588 次，15.2855 FPS，平均间隔 65,406 微秒，完成间隔 p99 为 75,158 微秒。[录像](bd22-direct/launch.mp4)有 167 个样本，其中 162 张全黑。窗口结束时累计完成 4,597 次。完整串口末尾显示接受 4,669 次，完成 4,668 次，[完整检查](bd22-direct/gpu.json)退出 2。[启动日志](bd22-direct/boot.log)记录 01:02:07 回到 fastboot。
+
+[bd22 逐次读回](bd22-direct/passes.json)和 [bd23 逐次读回](bd23-direct/passes.json)覆盖第 256 至 259 个命令缓冲区。每个缓冲区第一阶段绘制 29 次，第二阶段绘制 1 次。每张 2048 × 1536 纹理均匀抽取 64 行，共 131,072 个像素。两组第一阶段的相机颜色纹理 f92 全部样本均有非零 RGB。深度格式 f260 未读回。
+
+| 检查项 | bd22 | bd23 |
+| --- | --- | --- |
+| 第二阶段开始时颜色保存方式 | Unknown | Unknown |
+| 送给运行库的显示目标保存方式 | Unknown | Store |
+| 第二阶段绑定的相机纹理 | 未采样 | 四次均与第一阶段输出为同一对象 |
+| 每次 CAMetalLayer f81 非零 RGB 样本 | 0 | 131,072 |
+| 每次 CAMetalLayer 透明度均值 | 0 | 1 |
+
+前端读取描述符时保存方式为 `MTLStoreActionUnknown`，未实现 `setColorStoreAction:atIndex:`。Run 43 的 `render.rs` 在编码结束时将仍未确定的颜色保存方式按 `DontCare` 处理。[bd23 的诊断补丁](../../../scripts/wsl/patches/elish-metal-surface-store.patch)要求保留游戏的共享显示目标并采样第二阶段输入。记录显示 `Hidden/Universal/CoreBlit` 绘制一个覆盖全屏的三角形，写入的 IOSurface 编号依次为 16、17、15、16。读回会增加 GPU 工作量，不能由这四个缓冲区推算游戏帧率。
+
+[bd22 采集](bd22-direct/capture.jsonl)期间 Persist 01da 从 6,777,616 字节增长至 6,880,840 字节。[bd23 采集](bd23-direct/capture.jsonl)期间 Persist 01db 从 7,299,112 字节增长至 7,393,840 字节。两次只读取起始长度。原始日志在 `.local/p2-work/{bd22-direct,bd23-direct}/diagnostics/`。在仓库根目录执行 `python3 -B scripts/bangdream-passes.py sprints/20261212/rel-bangdream-120/bd23-direct` 可从时间线复算，替换目录名可复算 bd22。
+
+## 早期 300 秒游戏测试
 
 18:04:13 至 18:09:13，`com.bilibili.star` 从启动到采集结束均为 PID 262，150 次进程采样和窗口前后的独立进程查询一致。游戏进程运行时间达到要求。进入应用后持续黑屏，未看到账号登录界面。
 
@@ -141,7 +173,7 @@
 
 [原始音频计数](bd18-direct/telemetry.log)在窗口内出现 300 次，送出从 5 增长到 29,910，返回从 1 增长到 29,906，每次均有增长，out_late 始终为 0，峰值为 21,548/21,548。计数来自系统音频输出，不能确认实际播放曲目及听感。
 
-[系统日志](bd18-direct/timeline.json)覆盖 PID 259 的 00:14:10.090521 至 00:16:29.394239，匹配 60 条 Unity 消息、44 条 HTTP 200 摘要和 23 条 SQLite 事件。没有匹配到 StartIO 或 IOThread 错误。Metal 和 GameStart 均有记录，未出现 Null Device 或着色器错误。主数据加载错误仍有四次。[采集记录](bd18-direct/capture.jsonl)保留读取前后的字节数。Persist 的 01d7 文件在读取时仍在增长，归档仅包含开始读取时的 7,953,832 字节。原始串口和截图位于 `.local/p2-work/bd18-direct/console.log`、`.local/p2-work/bd18-direct/game-001409/`，系统日志在 `.local/p2-work/bd18-late/diagnostics/`。
+[系统日志](bd18-direct/timeline.json)覆盖 PID 259 的 00:14:10.090521 至 00:16:29.394239，匹配 60 条 Unity 消息、44 条 HTTP 200 摘要、23 条 SQLite 事件和 1 条 Metal 设备状态。没有匹配到 StartIO 或 IOThread 错误。Metal 和 GameStart 均有记录，未出现 Null Device 或着色器错误。主数据加载错误仍有四次。[采集记录](bd18-direct/capture.jsonl)保留读取前后的字节数。Persist 的 01d7 文件在读取时仍在增长，归档仅包含开始读取时的 7,953,832 字节。原始串口和截图位于 `.local/p2-work/bd18-direct/console.log`、`.local/p2-work/bd18-direct/game-001409/`，系统日志在 `.local/p2-work/bd18-late/diagnostics/`。
 
 ## bd19 游戏提交和显示等待
 
@@ -153,7 +185,7 @@
 
 [提交与采样日志](bd19-direct/graphics.log)中，游戏和 backboardd 在驱动报告全部提交完成后分别读到 97 和 196 组样本，三种内存布局摘要相同，每组 128 个位置 RGB 与 alpha 均为零。当前读数无法确认渲染目标、像素布局和缓存可见性。[完整串口检查](bd19-direct/gpu.json)退出 2，420 秒时 USB 断开，最后一条显示记录不完整。此前的 GPU、SMMU、重启和 VM 故障计数均为零。300 秒窗口的结束标记在截断前已完整记录。
 
-窗口内 300 条音频记录显示送出从 5 增长至 29,857，返回从 1 增长至 29,853，out_late 始终为 0，峰值为 24,474/24,474。[系统日志](bd19-direct/timeline.json)覆盖 00:22:22.476607 至 00:24:54.048957，PID 266 的 127 条目标事件均匹配。Metal 初始化成功，44 条网络摘要均为 HTTP 200，记录到四次主数据错误，未发现两种已识别的 CoreAudio 错误。[原始文件清单](bd19-direct/capture.jsonl)对应 `.local/p2-work/bd19-direct/diagnostics/`。
+窗口内 300 条音频记录显示送出从 5 增长至 29,857，返回从 1 增长至 29,853，out_late 始终为 0，峰值为 24,474/24,474。[系统日志](bd19-direct/timeline.json)覆盖 00:22:22.476607 至 00:24:54.048957，PID 266 的 128 条目标事件均匹配。Metal 初始化成功，44 条网络摘要均为 HTTP 200，记录到四次主数据错误，未发现两种已识别的 CoreAudio 错误。[原始文件清单](bd19-direct/capture.jsonl)对应 `.local/p2-work/bd19-direct/diagnostics/`。
 
 离线复算使用以下命令。系统日志采集程序 `scripts/bangdream-diagnostics.py` 需在游戏进程运行期间使用，保存文件前后均读取源文件大小。
 
@@ -186,7 +218,7 @@ Run 45 的预检要求 `BoPublish` 不出现，当前构建目录的检查工具
 
 ## 游戏网络记录
 
-[逐条核验结果](unity/timeline.json)覆盖 680 条 Unity 动态日志和 208 条 CFNetwork 摘要。使用 macos-unifiedlogs 解析原始 tracev3，将每条记录的启动 UUID、PID、线程和 machTimestamp 与系统日志索引匹配。888 条记录均唯一匹配。根据 21H461 的 dyld 缓存核对四种摘要格式中的 response_status 位置。原始记录在 `.local/p2-work/bd12/boot.logarchive/`，索引在 `.local/p2-work/bd12/diagnostics/pid.jsonl`，未覆盖 bd12-direct 和 bd13-direct。
+[逐条核验结果](unity/timeline.json)覆盖 680 条 Unity 动态日志、208 条 CFNetwork 摘要、101 条 SQLite 日志、11 条音频错误和 4 条 Metal 设备状态。使用 macos-unifiedlogs 解析原始 tracev3，将每条记录的启动 UUID、PID、线程和 machTimestamp 与系统日志索引匹配。1,004 条记录均唯一匹配。根据 21H461 的 dyld 缓存核对四种摘要格式中的 response_status 位置。原始记录在 `.local/p2-work/bd12/boot.logarchive/`，索引在 `.local/p2-work/bd12/diagnostics/pid.jsonl`，未覆盖 bd12-direct 和 bd13-direct。
 
 | PID | Unity 设备 | 着色器报错 | 主数据报错 | 首次主数据报错前已记录的 HTTP 200 | 全部 HTTP 200 | HTTP 502 |
 | ---: | --- | ---: | ---: | ---: | ---: | ---: |
