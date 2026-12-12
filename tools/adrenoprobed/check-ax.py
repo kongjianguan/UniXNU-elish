@@ -6,7 +6,7 @@ import subprocess
 import sys
 import tomllib
 
-from pip._vendor import tomli_w
+import tomli_w
 
 from build import digest, entitlements, original, permissions, root
 
@@ -46,11 +46,14 @@ signature = subprocess.check_output(['codesign', '-dvvv', executable], text=True
 require('service signature', 'CDHash=' + manifest['cdhash'] in signature.splitlines())
 grants = plistlib.loads(permissions.read_bytes())
 require('accessibility entitlement', entitlements(executable) == grants | {'com.apple.accessibility.api': True})
-for name, sha in service['inputs'].items():
+entries = service['inputs'] | manifest['packing_inputs']
+for name, sha in entries.items():
     require(name, digest(root / name) == sha)
 template = root / '.local/dag-bangdream/release/evidence/release-recipe.toml'
 recipe = tomllib.loads(template.read_text())
 require('payload inventory', set(before) == set(after) == set(recipe['payload']['files']))
+require('P1-v7 kernel', before[kernel] == after[kernel] == manifest['kernel_sha256'] ==
+        '343d5bcafc26ce0d873f5461ea09b49928598e9c9166640db380130584f447a8')
 changes = sorted(key for key in before if before[key] != after[key])
 require('debug service and trust only', changes == [addon, trust])
 require('seed', after['EFI/UniXNU/Payloads/scratch-data.img'] == recipe['payload']['seed_sha256'])
@@ -64,7 +67,6 @@ markers = {key: key.encode() in binary for key in ('[elish-boot] wdt early arm',
                                                     'elish-debug=1', 'elish-usb-log=1')}
 require('watchdog readback', all(markers.values()) and flags.encode() in binary)
 patch = 'tools/adrenoprobed/elish-ax.patch'
-entries = dict(service['inputs'])
 entries['tools/adrenoprobed/pack-ax.py'] = manifest['packer_sha256']
 inputs = {name: dict(path=name, sha256=sha) for name, sha in entries.items()}
 inputs['baseline'] = dict(path=str(baseline.relative_to(root)), sha256=manifest['baseline_sha256'])

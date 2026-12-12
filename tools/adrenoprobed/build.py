@@ -25,7 +25,7 @@ def digest(path):
 
 
 def entitlements(path):
-    return plistlib.loads(subprocess.check_output(['codesign', '-d', '--entitlements', ':-', path]))
+    return plistlib.loads(subprocess.check_output(['codesign', '-d', '--entitlements', '-', '--xml', path]))
 
 
 def build(output, patch, markers, *, ax=False):
