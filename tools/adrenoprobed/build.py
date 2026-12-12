@@ -52,11 +52,12 @@ def build(output, patch, markers, *, ax=False):
         shutil.copyfile(source / debug.name, debug)
         subprocess.run(['patch', '-p1', '-F0', '-f', '-i', patch], cwd=work, check=True)
         grants = entitlements(original)
+        signing = permissions
         if ax:
             grants['com.apple.accessibility.api'] = True
             shutil.copyfile(Path(__file__).with_name('ElishAX.inc'), work / 'ElishAX.inc')
-        signing = work / 'entitlements.plist'
-        signing.write_bytes(plistlib.dumps(grants))
+            signing = work / 'entitlements.plist'
+            signing.write_bytes(plistlib.dumps(grants))
         flags = ['-target', 'arm64-apple-ios17.0', '-isysroot', sdk, '-O2', '-Wall', '-Wextra', '-Werror',
                  '-Wno-deprecated-declarations', '-fstack-protector-strong']
         obj = work / 'AdrenoPM4.o'

@@ -20,6 +20,7 @@ struct Runtime {
     bool originallyEnabled = false;
     unsigned generation = 0;
     NSDictionary<NSString *, NSNumber *> *traits = nil;
+    NSCache<NSString *, NSArray *> *paths = [NSCache new];
 
     bool load() {
         if (!framework || !support || !element || !automation || !enabled || !setAutomation ||
@@ -36,11 +37,13 @@ struct Runtime {
             values[name] = @(*field);
         }
         traits = [values copy];
+        paths.countLimit = 4096;
         timeout(1000);
         return true;
     }
 
     void restore() {
+        [paths removeAllObjects];
         if (!ownsAutomation) return;
         setAutomation(false);
         if (originallyEnabled && !enabled()) setEnabled(true);
@@ -57,7 +60,6 @@ struct Runtime {
     }
 
     void scheduleRestore() {
-        if (!ownsAutomation) return;
         const unsigned lease = ++generation;
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 45 * NSEC_PER_SEC),
                        dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
@@ -87,7 +89,8 @@ Result json(id object) {
 
 NSString *stringValue(id value) {
     if ([value isKindOfClass:NSString.class]) return value;
-    if ([value isKindOfClass:NSAttributedString.class]) return [value string];
+    if ([value isKindOfClass:NSAttributedString.class] || [value isKindOfClass:NSClassFromString(@"AXAttributedString")])
+        return [value string];
     if ([value isKindOfClass:NSNumber.class]) return [value stringValue];
     return @"";
 }
@@ -105,7 +108,7 @@ NSString *role(uint64_t bits) {
     return @"Other";
 }
 
-NSString *reference(int pid, NSString *path, NSString *identifier, NSString *label, NSString *type) {
+NSString *reference(int pid, NSArray *path, NSString *identifier, NSString *label, NSString *type) {
     NSData *data = [NSJSONSerialization dataWithJSONObject:@[@(pid), path, identifier, label, type]
                                                   options:0 error:nullptr];
     unsigned char digest[CC_SHA256_DIGEST_LENGTH];
@@ -113,7 +116,7 @@ NSString *reference(int pid, NSString *path, NSString *identifier, NSString *lab
     return [[NSData dataWithBytes:digest length:12] base64EncodedStringWithOptions:0];
 }
 
-NSDictionary *describe(id element, int pid, NSString *path, NSInteger parent, NSInteger index) {
+NSDictionary *describe(id element, int pid, NSArray *path, NSInteger parent, NSInteger index) {
     id ui = message<id>(element, "uiElement");
     message<void>(ui, "enableCache:", false);
     // 21H461 的 AX 属性依次为特征、边界、可见性、标识符。
@@ -144,39 +147,83 @@ bool matches(NSDictionary *node, NSDictionary *query) {
     return true;
 }
 
+id resolve(id app, NSArray<NSNumber *> *path) {
+    id element = app;
+    for (NSNumber *part in path) {
+        if (has(message<uint64_t>(element, "traits"), @"SecureTextField")) return nil;
+        NSArray *children = message<id>(element, "children");
+        if (part.unsignedIntegerValue >= children.count) return nil;
+        element = children[part.unsignedIntegerValue];
+    }
+    return element;
+}
+
 struct Snapshot {
     const Connection &connection;
     int pid;
     NSDictionary *query;
+    bool tree;
     NSMutableArray *nodes = [NSMutableArray array];
     NSMutableSet *seen = [NSMutableSet set];
-    NSMutableArray *results = [NSMutableArray array];
     id target = nil;
-    NSString *targetPath = nil;
+    NSArray *targetPath = nil;
     const uint64_t deadline = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) + 27 * NSEC_PER_SEC;
 
-    int visit(id element, NSString *path, NSInteger parent, unsigned depth) {
+    bool candidate(id element, uint64_t bits, NSInteger parent) {
+        if (query[@"type"] && ![query[@"type"] isEqual:(parent < 0 ? @"Application" : role(bits))]) return false;
+        if (query[@"editing"] && [query[@"editing"] boolValue] != has(bits, @"IsEditing")) return false;
+        if (query[@"selected"] && [query[@"selected"] boolValue] != has(bits, @"Selected")) return false;
+        if (query[@"enabled"] && [query[@"enabled"] boolValue] == has(bits, @"NotEnabled")) return false;
+        if (has(bits, @"SecureTextField")) return !query[@"identifier"] && !query[@"label"] && !query[@"value"];
+        if (query[@"identifier"] && ![query[@"identifier"] isEqual:stringValue(message<id>(element, "identifier"))])
+            return false;
+        return !query[@"label"] || [query[@"label"] isEqual:stringValue(message<id>(element, "label"))];
+    }
+
+    void record(id element, NSArray *path, NSDictionary *node) {
+        if (!tree && !matches(node, query)) return;
+        [nodes addObject:node];
+        [runtime().paths setObject:@[path, node[@"parent"], node[@"index"]] forKey:node[@"ref"]];
+        target = element;
+        targetPath = path;
+    }
+
+    int read(id app) {
+        if (!query[@"ref"]) {
+            int error = visit(app, @[], -1);
+            if (error) return error;
+            return seen.count < 2 ? ENODATA : 0;
+        }
+        NSArray *entry = [runtime().paths objectForKey:query[@"ref"]];
+        if (!entry) return ESTALE;
+        id element = resolve(app, entry[0]);
+        if (!element) return ESTALE;
+        NSDictionary *node = describe(element, pid, entry[0], [entry[1] integerValue], [entry[2] integerValue]);
+        if (![node[@"ref"] isEqual:query[@"ref"]]) return ESTALE;
+        record(element, entry[0], node);
+        return 0;
+    }
+
+    int visit(id element, NSArray *path, NSInteger parent) {
         if (!element || [seen containsObject:element]) return 0;
-        if (depth > 50 || nodes.count >= 2048) return EOVERFLOW;
+        if (path.count > 50 || seen.count >= 2048) return EOVERFLOW;
         if (!connection.alive()) return ECONNRESET;
         if (clock_gettime_nsec_np(CLOCK_UPTIME_RAW) >= deadline) return ETIMEDOUT;
+        NSInteger index = seen.count;
         [seen addObject:element];
-        NSInteger index = nodes.count;
-        NSDictionary *node = describe(element, pid, path, parent, index);
-        [nodes addObject:node];
-        if (query.count && matches(node, query)) {
-            [results addObject:node];
-            target = element;
-            targetPath = path;
+        uint64_t bits = tree ? 0 : message<uint64_t>(element, "traits");
+        if (tree || candidate(element, bits, parent)) {
+            NSDictionary *node = describe(element, pid, path, parent, index);
+            bits = [node[@"traits"] unsignedLongLongValue];
+            record(element, path, node);
         }
-        if ([node[@"secure"] boolValue]) return 0;
+        if (has(bits, @"SecureTextField")) return 0;
         NSArray *children = message<id>(element, "children");
         if (children && ![children isKindOfClass:NSArray.class]) return EPROTO;
         NSUInteger position = 0;
         for (id child in children) {
             @autoreleasepool {
-                NSString *childPath = [path stringByAppendingFormat:@".%lu", (unsigned long)position++];
-                int error = visit(child, childPath, index, depth + 1);
+                int error = visit(child, [path arrayByAddingObject:@(position++)], index);
                 if (error) return error;
             }
         }
@@ -243,7 +290,8 @@ Result executeRequest(NSArray<NSString *> *args, const Connection &connection) {
     } session;
     if (!api.enabled()) return failure(EIO, "AX application accessibility inactive");
     id system = message<id>(api.element, "systemApplication");
-    if (!system || message<bool>(system, "isScreenLocked")) return failure(EACCES, "AX screen locked");
+    if (!system || message<int>(system, "pid") <= 0) return failure(EAGAIN, "AX system not ready");
+    if (message<bool>(system, "isScreenLocked")) return failure(EACCES, "AX screen locked");
     id app = nil;
     for (int attempt = 0; attempt < 20; ++attempt) {
         if (!connection.alive()) return failure(ECONNRESET, "AX client");
@@ -259,22 +307,21 @@ Result executeRequest(NSArray<NSString *> *args, const Connection &connection) {
     }
     NSString *bundle = stringValue(message<id>(app, "bundleId"));
     if (query[@"bundle"] && ![bundle isEqual:query[@"bundle"]]) return failure(ESTALE, "AX bundle");
-    Snapshot snapshot{connection, pid, query};
-    int error = snapshot.visit(app, @"0", -1, 0);
+    Snapshot snapshot{connection, pid, query, tree};
+    int error = snapshot.read(app);
     if (error) return failure(error, "AX traversal");
-    if (snapshot.nodes.count < 2) return failure(ENODATA, "AX empty application");
     id current = message<id>(api.element, "primaryApp");
     if (message<int>(current, "pid") != pid || ![bundle isEqual:message<id>(current, "bundleId")] ||
         message<bool>(system, "isScreenLocked")) return failure(ESTALE, "AX foreground");
     if (tree || find) {
-        NSArray *nodes = tree ? snapshot.nodes : snapshot.results;
+        NSArray *nodes = snapshot.nodes;
         return json(@{@"bundle": bundle, @"pid": @(pid), @"count": @(nodes.count), @"nodes": nodes});
     }
-    if (snapshot.results.count != 1) {
-        return {EINVAL, "AX expected one match, got " + std::to_string(snapshot.results.count)};
+    if (snapshot.nodes.count != 1) {
+        return {EINVAL, "AX expected one match, got " + std::to_string(snapshot.nodes.count)};
     }
     id target = snapshot.target;
-    NSDictionary *node = snapshot.results.firstObject;
+    NSDictionary *node = snapshot.nodes.firstObject;
     if (![node[@"enabled"] boolValue] || [node[@"secure"] boolValue] || [node[@"parent"] integerValue] < 0)
         return failure(EPERM, "AX protected target");
     if (!connection.alive() || !message<bool>(target, "isValid")) return failure(ESTALE, "AX target");
@@ -291,11 +338,21 @@ Result executeRequest(NSArray<NSString *> *args, const Connection &connection) {
             !(has(bits, @"SearchField") || has(bits, @"TextEntry") || has(bits, @"TextArea")))
             return failure(EPERM, "AX editable text required");
         message<void>(target, "setValue:", args[3]);
-        for (int check = 0; check < 15; ++check) {
-            usleep(50000);
-            if (!connection.alive() || !message<bool>(target, "isValid") ||
-                has(message<uint64_t>(target, "traits"), @"SecureTextField")) return failure(ESTALE, "AX input");
-            if ([args[3] isEqual:stringValue(message<id>(target, "value"))]) {
+        for (int check = 0; check < 5; ++check) {
+            usleep(150000);
+            id front = message<id>(api.element, "primaryApp");
+            if (!connection.alive() || message<int>(front, "pid") != pid ||
+                message<bool>(system, "isScreenLocked")) return failure(ESTALE, "AX input foreground");
+            id field = resolve(front, snapshot.targetPath);
+            if (!field) return failure(ESTALE, "AX input path");
+            NSDictionary *updated = describe(field, pid, snapshot.targetPath, [node[@"parent"] integerValue],
+                                             [node[@"index"] integerValue]);
+            if (![updated[@"ref"] isEqual:node[@"ref"]] || [updated[@"secure"] boolValue])
+                return failure(ESTALE, "AX input field");
+            bool placeholder = !args[3].length && has(bits, @"SearchField") &&
+                               [updated[@"value"] isEqual:updated[@"label"]] &&
+                               NSEqualRanges(message<NSRange>(field, "selectedTextRange"), NSMakeRange(0, 0));
+            if ([args[3] isEqual:updated[@"value"]] || placeholder) {
                 return json(@{@"bundle": bundle, @"pid": @(pid), @"action": op, @"ref": node[@"ref"],
                               @"dispatched": @YES, @"verified": @YES});
             }
