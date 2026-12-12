@@ -1,0 +1,48 @@
+{
+  "source": ".local/p2-work/bd11-02/console.log",
+  "console_sha256": "2bb6622c5ad8d83c091c92740a6d2d5d36167414d3802551ede3c3f28575033d",
+  "boot": "PASS",
+  "fastboot_return": "PASS",
+  "process": {
+    "pids": [
+      262
+    ],
+    "samples": 150,
+    "last_elapsed_s": 300.367,
+    "continuous_300s": "PASS"
+  },
+  "image": ".local/images/p2-v11/p2-v11-debug-hil.img",
+  "image_sha256": "ed1e6dca411beafe5d5252c00b1684cb8c05df3402eb5101801bb39ca89f2d42",
+  "launch": "18:02:42",
+  "recovery": "18:10:33",
+  "windows": [
+    {
+      "name": "bangdream",
+      "start_us": 98310679,
+      "end_us": 398811128,
+      "duration_us": 300500449,
+      "frames": 4355,
+      "intervals": 4354,
+      "display_fps": 14.4925,
+      "mean_us": 68991,
+      "swap_p99_us": 266118,
+      "retire_p99_us": 266103,
+      "over_50ms": 4342,
+      "max_us": 7225598,
+      "hz": 120,
+      "duration_pass": true,
+      "fps_pass": false,
+      "mean_pass": false,
+      "p99_pass": false,
+      "display_gate": "FAIL"
+    }
+  ],
+  "clips": [
+    {
+      "source": ".local/p2-work/bd11-02/game-180413/frames.jsonl",
+      "file": "launch.mp4",
+      "frames": 150,
+      "black": 148
+    }
+  ]
+}

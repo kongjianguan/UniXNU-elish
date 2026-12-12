@@ -102,3 +102,10 @@
   - `sprints/20261212/p2-v3-fling/c3_metrics.txt`: `af93dac16e4ddfb3a25da055e50b689fb697823f191ce079fac73bd2105556a5`
   - `sprints/20261212/p2-v3-fling/prefs_scroll.png`: `a49079b9c1574ad6bb7aad3df2ed1011b1d8dbefb9051eb93da8a2a4d24a847a`
   - `sprints/20261212/p2-v3-probe/c3_metrics.txt`: `fb0c2f4b5831c7a8999e09859b676cfb9e0458dc6ffe5e23dd23ee9e5ad9952d`
+
+## 2026-12-12 18:10:33 UTC+08:00 · REL-BANGDREAM-120 · BLOCKED
+
+- PASS。带看门狗的 `p2-v11-debug-hil.img` 两次临时启动，分别在 18:02:41 和 18:10:33 确认 `551038f4` 返回 fastboot。游戏包读回一致，重启后保留注册。第二次测试 PID 262 的 150 次采样一致。
+- FAIL。300.500449 秒内显示完成 4,355 帧，14.4925 FPS，平均间隔 68,991 微秒，p99 为 266,103 微秒。两张解锁过渡画面之后的 148 张截图全黑，未出现登录界面。
+- BLOCKED。三款音游十指触控和 BGM 联合测试缺少应用，30 分钟混合负载缺少连续实测。两个直接前置节点仍未完成。发布清单验证 89/91，`tier_2` 缺少 Stage 1 报告及构建来源证明，仓库门禁测试 40/41 通过。
+- [验收报告](20261212/rel-bangdream-120/REPORT.md)、[真机串口](20261212/rel-bangdream-120/bd11-02/telemetry.log)、[进程与帧统计](20261212/rel-bangdream-120/bd11-02/results.json)、[采样录像](20261212/rel-bangdream-120/bd11-02/launch.mp4)。

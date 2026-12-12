@@ -1,0 +1,16 @@
+b65bb6d194177f1615cae8045fcfa33e8cd62eba
+test_dag_has_run45_remediation_before_run44_sampling (__main__.Gates.test_dag_has_run45_remediation_before_run44_sampling) ... ERROR
+
+======================================================================
+ERROR: test_dag_has_run45_remediation_before_run44_sampling (__main__.Gates.test_dag_has_run45_remediation_before_run44_sampling)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/he/workspace/git_repo/UniXNU-elish/.local/p2-work/bd-original/scripts/test-gates.py", line 808, in test_dag_has_run45_remediation_before_run44_sampling
+    self.assertEqual(nodes["R45-METRICS-BASELINE"]["status"], "blocked")
+                     ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+KeyError: 'R45-METRICS-BASELINE'
+
+----------------------------------------------------------------------
+Ran 1 test in 0.001s
+
+FAILED (errors=1)

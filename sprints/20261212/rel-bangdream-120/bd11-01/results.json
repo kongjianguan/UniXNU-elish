@@ -1,0 +1,74 @@
+{
+  "source": ".local/p2-work/bd11-01/console.log",
+  "console_sha256": "ecebf7321e219acd7ec22d4421f2d8e00d4efb3caf215af4dd2a4c8a9860694c",
+  "boot": "PASS",
+  "fastboot_return": "PASS",
+  "process": {
+    "pids": [
+      406
+    ],
+    "samples": 55,
+    "last_elapsed_s": 58.537,
+    "continuous_300s": "BLOCKED"
+  },
+  "image": ".local/images/p2-v11/p2-v11-debug-hil.img",
+  "image_sha256": "ed1e6dca411beafe5d5252c00b1684cb8c05df3402eb5101801bb39ca89f2d42",
+  "launch": "17:54:48",
+  "recovery": "18:02:41",
+  "windows": [
+    {
+      "name": "bangdream",
+      "start_us": 12735421054,
+      "end_us": 12796181132,
+      "duration_us": 60760078,
+      "frames": 15,
+      "intervals": 14,
+      "display_fps": 0.2469,
+      "mean_us": 614293,
+      "swap_p99_us": 6566908,
+      "retire_p99_us": 6566940,
+      "over_50ms": 14,
+      "max_us": 6566940,
+      "hz": 120,
+      "duration_pass": false,
+      "fps_pass": false,
+      "mean_pass": false,
+      "p99_pass": false,
+      "display_gate": "BLOCKED"
+    },
+    {
+      "name": "game",
+      "start_us": 12796187313,
+      "end_us": 12861638739,
+      "duration_us": 65451426,
+      "frames": 955,
+      "intervals": 954,
+      "display_fps": 14.591,
+      "mean_us": 68431,
+      "swap_p99_us": 233245,
+      "retire_p99_us": 233247,
+      "over_50ms": 950,
+      "max_us": 2142332,
+      "hz": 120,
+      "duration_pass": false,
+      "fps_pass": false,
+      "mean_pass": false,
+      "p99_pass": false,
+      "display_gate": "BLOCKED"
+    }
+  ],
+  "clips": [
+    {
+      "source": ".local/p2-work/bd11-01/game-175733/frames.jsonl",
+      "file": "launch.mp4",
+      "frames": 55,
+      "black": 17
+    },
+    {
+      "source": ".local/p2-work/bd11-01/gameplay/frames.jsonl",
+      "file": "gameplay.mp4",
+      "frames": 17,
+      "black": 17
+    }
+  ]
+}

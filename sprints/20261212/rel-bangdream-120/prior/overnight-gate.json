@@ -1,0 +1,185 @@
+{
+  "source": ".local/dag-bangdream/overnight/evidence/gate-overnight-final-usb-edb25-diag-amfi.img.json",
+  "sha256": "5f8365f588095273986ceaea10670c6905564dd65df95c0490d01282518f58dd",
+  "image": "overnight-final-usb-edb25-diag-amfi.img",
+  "ok": true,
+  "problems": [],
+  "checks": [
+    {
+      "check": "ramdisk_size==sectors*512",
+      "ok": true
+    },
+    {
+      "check": "fat.bps=512",
+      "ok": true
+    },
+    {
+      "check": "fat.spc=4",
+      "ok": true
+    },
+    {
+      "check": "fat.rsvd=32",
+      "ok": true
+    },
+    {
+      "check": "fat.nfat=2",
+      "ok": true
+    },
+    {
+      "check": "fat.fatsz=750",
+      "ok": true
+    },
+    {
+      "check": "fat.root_cluster=2",
+      "ok": true
+    },
+    {
+      "check": "fat.cluster_bytes=2048",
+      "ok": true
+    },
+    {
+      "check": "fat.data_clusters=95873",
+      "ok": true
+    },
+    {
+      "check": "ramdisk_bytes==total_sectors*512",
+      "ok": true
+    },
+    {
+      "check": "dir:EFI.contiguous",
+      "ok": true
+    },
+    {
+      "check": "dir:EFI/UniXNU.contiguous",
+      "ok": true
+    },
+    {
+      "check": "dir:EFI/UniXNU/Payloads.contiguous",
+      "ok": true
+    },
+    {
+      "check": "extent:EFI/UniXNU/Payloads/kernel.macho.contiguous",
+      "ok": true
+    },
+    {
+      "check": "extent:EFI/UniXNU/Payloads/kernel.macho.chain_len",
+      "ok": true
+    },
+    {
+      "check": "extent:EFI/UniXNU/Payloads/kernel.macho.in_bounds",
+      "ok": true
+    },
+    {
+      "check": "extent:EFI/UniXNU/Payloads/kernel.macho.no_overlap",
+      "ok": true
+    },
+    {
+      "check": "extent:EFI/UniXNU/Payloads/scratch-data.img.contiguous",
+      "ok": true
+    },
+    {
+      "check": "extent:EFI/UniXNU/Payloads/scratch-data.img.chain_len",
+      "ok": true
+    },
+    {
+      "check": "extent:EFI/UniXNU/Payloads/scratch-data.img.in_bounds",
+      "ok": true
+    },
+    {
+      "check": "extent:EFI/UniXNU/Payloads/scratch-data.img.no_overlap",
+      "ok": true
+    },
+    {
+      "check": "extent:EFI/UniXNU/Payloads/kernel.macho.trustcache.contiguous",
+      "ok": true
+    },
+    {
+      "check": "extent:EFI/UniXNU/Payloads/kernel.macho.trustcache.chain_len",
+      "ok": true
+    },
+    {
+      "check": "extent:EFI/UniXNU/Payloads/kernel.macho.trustcache.in_bounds",
+      "ok": true
+    },
+    {
+      "check": "extent:EFI/UniXNU/Payloads/kernel.macho.trustcache.no_overlap",
+      "ok": true
+    },
+    {
+      "check": "extent:EFI/UniXNU/Payloads/kernel.macho.adt.contiguous",
+      "ok": true
+    },
+    {
+      "check": "extent:EFI/UniXNU/Payloads/kernel.macho.adt.chain_len",
+      "ok": true
+    },
+    {
+      "check": "extent:EFI/UniXNU/Payloads/kernel.macho.adt.in_bounds",
+      "ok": true
+    },
+    {
+      "check": "extent:EFI/UniXNU/Payloads/kernel.macho.adt.no_overlap",
+      "ok": true
+    },
+    {
+      "check": "extent:EFI/UniXNU/Payloads/kernel.macho.gpuaddon.contiguous",
+      "ok": true
+    },
+    {
+      "check": "extent:EFI/UniXNU/Payloads/kernel.macho.gpuaddon.chain_len",
+      "ok": true
+    },
+    {
+      "check": "extent:EFI/UniXNU/Payloads/kernel.macho.gpuaddon.in_bounds",
+      "ok": true
+    },
+    {
+      "check": "extent:EFI/UniXNU/Payloads/kernel.macho.gpuaddon.no_overlap",
+      "ok": true
+    },
+    {
+      "check": "extent:EFI/UniXNU/unixnu.toml.contiguous",
+      "ok": true
+    },
+    {
+      "check": "extent:EFI/UniXNU/unixnu.toml.chain_len",
+      "ok": true
+    },
+    {
+      "check": "extent:EFI/UniXNU/unixnu.toml.in_bounds",
+      "ok": true
+    },
+    {
+      "check": "extent:EFI/UniXNU/unixnu.toml.no_overlap",
+      "ok": true
+    },
+    {
+      "check": "boot-args:amfi_get_out_of_my_way=1",
+      "ok": true
+    },
+    {
+      "check": "boot-args:cs_enforcement_disable=1",
+      "ok": true
+    },
+    {
+      "check": "boot-args:wifi-secret-token",
+      "ok": true
+    },
+    {
+      "check": "kernel.macho.magic",
+      "ok": true
+    },
+    {
+      "check": "kernel.macho:[elish-boot] outside pages",
+      "ok": true
+    },
+    {
+      "check": "binary:wifi-ajtrace",
+      "ok": true
+    },
+    {
+      "check": "binary:type106/RSSI_BOUNDS(const{1,-100,-20,-75})",
+      "ok": true
+    }
+  ]
+}

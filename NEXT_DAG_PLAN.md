@@ -111,9 +111,10 @@
 
 ### REL-BANGDREAM-120 · 最终整机合流与邦多利 120FPS 满血验收
 
-- 状态 `pending`，依赖 `P1-SLEEP-ALS`、`P2-ZEROCOPY-SCANOUT`、`P2-VIDEO-HWDEC`。
+- 状态 `blocked`，依赖 `P1-SLEEP-ALS`、`P2-ZEROCOPY-SCANOUT`、`P2-VIDEO-HWDEC`。
 - 检查级别 `tier_2`，模型 `auto/deepseek-v4.1-flash`，资源锁 `build:wsl`、`board:551038f4`、`windows:hil`。
 - 输入为合入全部子系统修复的候选镜像与音游测试套件。
 - 输出为邦多利 120FPS 录像与帧统计、30 分钟组合压测报告。
 - 完成条件为邦多利连续运行 300s 帧率 ≥116FPS (mean_us ≤ 8600, p99 ≤ 12000) 且进入账号登录界面；三款音游十指触控+BGM 零断音；30 分钟混合负载零崩溃。
-- 文件与证据见 [/AGENTS.md](AGENTS.md)。
+- 阻断原因为p2-v11 真机运行 300.50 秒，显示完成速率 14.49 FPS，平均间隔 68991 微秒，p99 为 266103 微秒，未出现登录界面。三款音游和连续 30 分钟混合负载缺少实测，前置节点及发布检查未通过。
+- 文件与证据见 [/AGENTS.md](AGENTS.md) · [rel-bangdream-120/REPORT.md](sprints/20261212/rel-bangdream-120/REPORT.md) · [bd11-01/results.json](sprints/20261212/rel-bangdream-120/bd11-01/results.json) · [bd11-02/results.json](sprints/20261212/rel-bangdream-120/bd11-02/results.json) · [bd11-02/launch.mp4](sprints/20261212/rel-bangdream-120/bd11-02/launch.mp4) · [prior/tier2-main.json](sprints/20261212/rel-bangdream-120/prior/tier2-main.json) · [prior/p2-v11-invariants.json](sprints/20261212/rel-bangdream-120/prior/p2-v11-invariants.json)。

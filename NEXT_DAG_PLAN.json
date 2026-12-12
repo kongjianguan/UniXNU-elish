@@ -340,7 +340,8 @@
     {
       "id": "REL-BANGDREAM-120",
       "title": "最终整机合流与邦多利 120FPS 满血验收",
-      "status": "pending",
+      "status": "blocked",
+      "blocker": "p2-v11 真机运行 300.50 秒，显示完成速率 14.49 FPS，平均间隔 68991 微秒，p99 为 266103 微秒，未出现登录界面。三款音游和连续 30 分钟混合负载缺少实测，前置节点及发布检查未通过",
       "deps": [
         "P1-SLEEP-ALS",
         "P2-ZEROCOPY-SCANOUT",
@@ -361,7 +362,13 @@
       ],
       "done_means": "邦多利连续运行 300s 帧率 ≥116FPS (mean_us ≤ 8600, p99 ≤ 12000) 且进入账号登录界面；三款音游十指触控+BGM 零断音；30 分钟混合负载零崩溃",
       "evidence": [
-        "AGENTS.md"
+        "AGENTS.md",
+        "sprints/20261212/rel-bangdream-120/REPORT.md",
+        "sprints/20261212/rel-bangdream-120/bd11-01/results.json",
+        "sprints/20261212/rel-bangdream-120/bd11-02/results.json",
+        "sprints/20261212/rel-bangdream-120/bd11-02/launch.mp4",
+        "sprints/20261212/rel-bangdream-120/prior/tier2-main.json",
+        "sprints/20261212/rel-bangdream-120/prior/p2-v11-invariants.json"
       ]
     }
   ]
