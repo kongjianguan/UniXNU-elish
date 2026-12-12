@@ -34,9 +34,20 @@
 
 [p2-v10 的应用输出](p2-v10/result.png)与[解码记录](p2-v10/telemetry.log)尚未证明 VideoToolbox 成功激活硬件解码。1080p、4K、变分辨率以及相对软解至少降低 50% CPU 占用的验收仍待完成。
 
+## Mac 端测量程序验证
+
+[Mac 的八次解码记录](mac-playback.json)来自与 iPadOS 共用的 `Playback.h`。四段视频分别要求硬解和禁用硬解，每次实际输出 36 帧。逐帧核对宽度、高度和从零开始的 24 FPS 时间戳，检查解码器和显示层状态。四次硬解属性均为真。禁用硬解时 Mac 返回属性不受支持（-12900），保留原始状态码。
+
+整机 CPU 占用按采样窗口内非空闲时钟数除以总时钟数计算。降低比例为 1 减去硬解占用与软解占用之比，包含系统后台负载。任何片段帧数或解码状态不合格、时钟计数缺失时均不计算降低比例。Mac 上四组数据均低于 50%。平板需要单独采集。
+
 ## 复核命令
 
 ```sh
+export TMPDIR="$PWD/.local/elish-media-probe/work"
+clang -fobjc-arc -O2 -Wno-deprecated-declarations -framework Foundation -framework AVFoundation \
+    -framework VideoToolbox -framework CoreMedia -framework CoreVideo -framework QuartzCore \
+    -framework CoreGraphics scripts/elish-media-probe/host.m -o "$TMPDIR/decode"
+"$TMPDIR/decode" .local/elish-media-probe/ElishMediaProbe.app
 for tag in p2-v4 p2-v5 p2-v6 p2-v7 p2-v8 p2-v10; do
     python3 -B scripts/elish-media-probe/report.py "$tag" sprints/20261212/p2-elish
 done
