@@ -162,7 +162,7 @@
     },
     {
       "id": "P1-AUDIO-V3",
-      "title": "替换 T970Audio ABI v3 HAL 并验收八扬声器与麦克风",
+      "title": "核验 T970Audio ABI 4 音频插件、八扬声器与麦克风",
       "status": "done",
       "deps": [
         "P1-FENCE-DISPLAY"
@@ -174,7 +174,9 @@
         "windows:hil"
       ],
       "inputs": [
-        ".local/elish-display/b22-audio-work/hal-build/stage/T970Audio.driver"
+        "scripts/wsl/patches/elish-audio-hal.patch",
+        "sprints/20261212/p1-v3-probe/wifi-ajfix-p1-all-v3.patch",
+        ".local/t970-hal-out/stage/T970Audio.driver"
       ],
       "outputs": [
         "p1-all-v7-debug-hil.img (SHA-256: bb398412dd2ad4741927b016b3e8d23cdb6bc087109bed0c2f3adc664dfc3133)",
@@ -399,7 +401,8 @@
         "sprints/20261212/rel-bangdream-120/bd17/inputs.json",
         "sprints/20261212/rel-bangdream-120/bd17/bd17-invariants.json",
         "sprints/20261212/rel-bangdream-120/bd17/timeline-audio.json",
-        "sprints/20261212/rel-bangdream-120/bd17/hal-mapping.log"
+        "sprints/20261212/rel-bangdream-120/bd17/hal-mapping.log",
+        "sprints/20261212/rel-bangdream-120/bd17/comparison.json"
       ]
     }
   ]

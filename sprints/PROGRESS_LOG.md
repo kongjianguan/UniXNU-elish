@@ -115,3 +115,9 @@
 - PASS。两次复测均记录到同一游戏进程连续运行 300 秒。三次新增临时启动均恢复 fastboot，最后核对产品 `elish`、序列号 `551038f4`、USB `18d1:d00d`。
 - FAIL。原始 14.4925 FPS 统计全局显示交换。[原始窗口](20261212/rel-bangdream-120/bd11-02/timing.json)平均等待 GPU 完成 56.87 毫秒。[bd12](20261212/rel-bangdream-120/bd12-direct/results.json) 和 [bd13](20261212/rel-bangdream-120/bd13-direct/results.json) 分别为 15.4243 和 15.3591 FPS。各有 166/170 张截图全黑，独立扫描各有 539/541 组 RGB 全零，未出现登录画面。bd13 逐帧编号异常，保留原始顺序，校验失败。
 - BLOCKED。[对照日志](20261212/rel-bangdream-120/unity/pid-495.log)中 Unity 报告 Null Device，[原测试](20261212/rel-bangdream-120/unity/pid-262.log)已打开 Adreno 650。运行时主数据错误和黑屏的因果关系未确定。工作区限额、发布预检和联合负载要求见[验收报告](20261212/rel-bangdream-120/REPORT.md)。
+
+## 2026-12-12 23:54 UTC+08:00 · 邦多利音频与启动检查
+
+- [原始事件复核](20261212/rel-bangdream-120/bd17/timeline-audio.json)匹配 1,000 条日志。四次游戏启动均出现 CoreAudio 启动错误。唯一的 HTTP 502 晚于对应的主数据加载错误。
+- [bd17](20261212/rel-bangdream-120/REPORT.md)使用与 P1 播放镜像一致的音频插件，已核对 328 个构建输入、79 个 XNU 补丁和 10 个内核函数。Stage 1 仍有 50 项阻断，未启动新镜像。
+- [P2 测量记录](20261212/p2-elish/REPORT.md)保留两轮竖屏连续动画的 120 Hz 数据及横屏、滑动与解码的未达标结果。

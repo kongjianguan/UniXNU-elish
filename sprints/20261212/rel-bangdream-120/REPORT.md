@@ -129,6 +129,16 @@
 
 [构建清单](bd17/bd17.manifest.json)与[源码清单](bd17/bd17.source.sha256)覆盖 328 个受控文件。镜像 SHA-256 为 5121db89519986f84f7cb89f1dac3985a7e2a0b8d7a4373c5d997482e4e80d52。实际 Stage 1 报告位于 `.local/images/bd17/report.json`，与 WSL 的 `build/hil-pack/bd17-audit/report.json` 相同。[整镜像检查](bd17/inputs.json)仍有 50 项阻断，[补丁检查](bd17/bd17-invariants.json)通过 89/91。未启动 bd17，游戏音频、登录画面和帧率均待真机验证。
 
+## 内核与构建来源
+
+[上游输入核验](bd17/inputs.json)逐项核对 EDB25 的六个组件、25 个输入和各组件记录的脚本与补丁顺序。其中 18 份输入直接读取历史脚本与补丁，另有基线镜像、内核和五份打包文件。EDB25 内核另从 WSL 受保护目录只读计算摘要。P2 的完整启动配置可由 EDB25 的配置和清单中的七个新增参数复现。历史凭据仅覆盖相应的上游组件。
+
+[内核反汇编对照](bd17/comparison.json)使用 Stage 1 同一套函数检查逻辑复核十个函数。目标内核和 P2 基线的指纹取自同一次预检，另行重新计算了目标、EDB25 和两个历史内核的指纹。十个函数中有两个与当前配方相同。与 EDB25 相同的三个函数负责清理 GPU 缓存、限制导入内存的范围和保护 UFS 分区首尾。
+
+与 EDB25 比较，挂载函数的 105 条指令仅有两条不同，两个地址都指向 `bindfs`。UFS 打开函数两边均为 273 条指令，操作码名称、调用顺序和能解析到的 17 个直接字符串引用相同。其余数据地址尚未逐一核对。挂载准备函数增加了 Venus 初始化调用。GPU 提交、launchd 初始化及 Wi-Fi 的指令序列存在差异。所有检查仍保留原始判定。
+
+在 WSL 构建根目录执行 `.venv312/bin/python -B build/hil-pack/bd17-audit/compare-elish-kernels.py . build/hil-pack/bd17-audit/report.json` 可复算。检查程序在读取反汇编前验证当前内核和配方是否对应这份报告。
+
 ## 游戏网络记录
 
 [逐条核验结果](unity/timeline.json)覆盖 680 条 Unity 动态日志和 208 条 CFNetwork 摘要。使用 macos-unifiedlogs 解析原始 tracev3，将每条记录的启动 UUID、PID、线程和 machTimestamp 与系统日志索引匹配。888 条记录均唯一匹配。根据 21H461 的 dyld 缓存核对四种摘要格式中的 response_status 位置。原始记录在 `.local/p2-work/bd12/boot.logarchive/`，索引在 `.local/p2-work/bd12/diagnostics/pid.jsonl`，未覆盖 bd12-direct 和 bd13-direct。

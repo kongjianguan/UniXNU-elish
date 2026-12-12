@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import struct
+import tomllib
 
 
 def digest(path):
@@ -18,6 +19,47 @@ def read(path):
 def require(ok, field):
     if not ok:
         raise ValueError(f'Input mismatch: {field}')
+
+
+def ancestor_inputs(edb, original, receipt, before, parent):
+    recipe = tomllib.loads((edb / 'release-recipe.toml').read_text())
+    require(original['verdict'] == 'PASS' and original['blocks'] == 0, 'EDB25 Stage 1')
+    require(recipe['component'].keys() == receipt['components'].keys(), 'EDB25 component set')
+    source = original['target']
+    artifacts = source['artifacts']
+    previous = original['baseline']
+    measured = {'baseline-image': digest(edb.parents[1] / 'images' / previous['image']),
+                'kernel-image': artifacts['EFI/UniXNU/Payloads/kernel.macho'],
+                'gpu-addon': before['artifacts']['Payloads/kernel.macho.gpuaddon'],
+                'trust-cache': before['artifacts']['Payloads/kernel.macho.trustcache'],
+                'signed-adrenoprobed': before['addon']['bin/adrenoprobed']['sha256'],
+                'kernel.macho.adt': before['artifacts']['Payloads/kernel.macho.adt'],
+                'scratch-data.img': before['artifacts']['Payloads/scratch-data.img']}
+    require(measured['baseline-image'] == previous['image_sha256'], 'EDB25 baseline')
+    for key, entry in recipe['input'].items():
+        if key not in measured:
+            path = (edb / entry['path']).resolve()
+            require(path.is_relative_to((edb / 'inputs').resolve()), key)
+            measured[key] = digest(path)
+        require(measured[key] == entry['sha256'], key)
+    referenced = set()
+    for key, component in recipe['component'].items():
+        record = receipt['components'][key]
+        require(record['source_pins'] == component['source_pins'], key + ' revisions')
+        require(record['artifact_sha256'] == artifacts[component['path']], key + ' artifact')
+        for group in ('scripts', 'patches'):
+            ids = component.get(group, [])
+            referenced.update(ids)
+            require(record[group] == [dict(id=item, sha256=measured[item]) for item in ids], key + ' ' + group)
+    require(referenced == measured.keys(), 'EDB25 input coverage')
+    config = copy.deepcopy(source['boot_configuration'])
+    require(tomllib.loads((edb / 'inputs/scripts/unixnu.toml').read_text()) == config, 'EDB25 boot configuration')
+    old_args = config['entry'][0]['args'].split()
+    require(list(dict.fromkeys(old_args + parent['args_delta'])) == parent['args'], 'P2 arguments')
+    config['entry'][0]['args'] = ' '.join(parent['args'])
+    require(config == before['boot_configuration'], 'P2 boot configuration')
+    return dict(components=sorted(receipt['components']), inputs=measured, receipt_sha256=digest(edb / 'build-receipt.json'),
+                kernel_source='EDB25 Stage 1', boot_args_added=[item for item in parent['args'] if item not in old_args])
 
 
 def audit(folder, parent, edb):
@@ -40,6 +82,7 @@ def audit(folder, parent, edb):
     ancestor = digest(edb.parents[1] / 'images' / original['target']['image'])
     require(ancestor == original['target']['image_sha256'] == parent['baseline_sha256'] == receipt['image_sha256'], 'EDB')
     require(digest(edb / 'release-recipe.toml') == original['recipe_sha256'] == receipt['recipe_sha256'], 'EDB recipe')
+    lineage = ancestor_inputs(edb, original, receipt, before, parent)
     inherited = ['Payloads/' + key for key in ('kernel.macho.adt', 'kernel.macho.gpuaddon',
                                               'kernel.macho.trustcache', 'scratch-data.img')]
     for key in inherited:
@@ -86,7 +129,7 @@ def audit(folder, parent, edb):
                for suite, checks in report['suites'].items()}
     require(sum(map(len, blocked.values())) == report['blocks'], 'block count')
     return dict(image_sha256=image, kernel_sha256=xnu['kernel_sha256'], baseline_sha256=parent['image_sha256'],
-                ancestor_sha256=ancestor, ancestor_payloads=inherited, inherited_addon_files=len(before['addon']) - 1,
+                ancestor_sha256=ancestor, ancestor_inputs=lineage, ancestor_payloads=inherited, inherited_addon_files=len(before['addon']) - 1,
                 audio_hal=audio,
                 added_firmware=sorted(added), added_cdhash=cdhash, boot_argument_bytes=len(after['boot_args'].encode('ascii')),
                 stage1_sha256=digest(folder / 'report.json'), recipe_sha256=report['recipe_sha256'],
