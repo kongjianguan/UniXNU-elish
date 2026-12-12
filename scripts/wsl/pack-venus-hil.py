@@ -22,8 +22,8 @@ parser.add_argument('--media-probe', action='store_true')
 parser.add_argument('--bangdream', action='store_true')
 parser.add_argument('--metal-capture', action='store_true')
 options = parser.parse_args()
-if options.metal_capture and not options.bangdream:
-    parser.error('--metal-capture requires --bangdream')
+if options.metal_capture and not (options.media_probe or options.bangdream):
+    parser.error('--metal-capture requires --media-probe or --bangdream')
 root = options.root.resolve()
 source, tag = options.source, options.tag
 if not all(re.fullmatch(r'[a-zA-Z0-9._-]{1,64}', item) for item in (source, tag)) or tag == source:
@@ -205,7 +205,7 @@ def arguments(path, kernel_sha):
              'dpu-scanout=2', 'elish-gui-probe-seconds=420'}.issubset(args), 'HIL inputs')
     new = ' '.join(args)
     require(len(new.encode('ascii')) <= 1023, 'DarwinBoot argument limit')
-    if options.bangdream:
+    if options.bangdream or options.metal_capture:
         limit = tomllib.loads((device / 'release-recipe.toml').read_text())['safety']['boot_args_max']
         require(len(new) <= limit, 'Bang Dream boot argument limit')
     path.write_text(text.replace(old, new))
