@@ -13,6 +13,7 @@ import tomllib
 import tomli_w
 
 from metal_bundle import build, original, root
+import turnip
 
 here = Path(__file__).resolve().parent
 tools = root / 'tools/adrenoprobed'
@@ -23,7 +24,7 @@ images = root / '.local/images'
 base = images / 'ax-08'
 baseline = base / 'ax-08-debug-hil.img'
 reference = 'e739eebac6627336176a4dec95f8a5d056b329eacd68702672ab20c8546e1f17'
-limit_mib = 896
+limit_mib = 1152
 invariants = runpy.run_path(str(root / 'scripts/verify-release-invariants.py'))
 checks = []
 
@@ -64,25 +65,34 @@ def packed(stage, work, receipt):
         if binary != content[prefix + key]:
             changes[prefix + key] = binary
     check('Metal changes', changes.keys() == {prefix + name for name in
-          ('NativeAdrenoMetal', 'gpu-build.json', '_CodeSignature/CodeResources')})
+          ('NativeAdrenoMetal', turnip.name, 'gpu-build.json', '_CodeSignature/CodeResources')})
     updated = [(key, mode, changes.get(key, data)) for key, mode, data in previous]
     check('frame capture', b'elish-display.trace' in changes[daily['METAL_ADDON_PATH']] and
           b'elish-game.trace' in changes[daily['METAL_ADDON_PATH']] and not receipt['capture'])
     cdhash = daily['verify_metal_bundle'](content | changes, expect_frontend_publish=False)
     signature = subprocess.check_output(['codesign', '-dvvv', library], text=True, stderr=subprocess.STDOUT)
     check('Metal CDHash', 'CDHash=' + cdhash in signature.splitlines())
+    driver = library / turnip.name
+    metadata = json.loads((library / 'gpu-build.json').read_text())
+    check('Turnip UUID', turnip.identity(driver)['uuid'] == metadata['turnip_uuid'] and
+          metadata['cache_build'] == metadata['runtime'] + '-' + metadata['turnip_uuid'])
+    driver_hash = daily['executable_cdhash'](changes[prefix + turnip.name], expected_shift=12)
+    signature = subprocess.check_output(['codesign', '-dvvv', driver], text=True, stderr=subprocess.STDOUT)
+    check('Turnip CDHash', 'CDHash=' + driver_hash in signature.splitlines())
+    added = {cdhash, driver_hash}
     modules, hashes = daily['trust_hashes'](trust)
-    check('AX trust', identity['cdhash'] in hashes and cdhash not in hashes)
+    check('AX trust', identity['cdhash'] in hashes and len(added) == 2 and added.isdisjoint(hashes))
     addon['write'](bundle, updated)
     signed = work / 'trust.bundle'
-    run(sys.executable, core / 'trust-append-module.py', trust, signed, cdhash)
+    run(sys.executable, core / 'trust-append-module.py', trust, signed, *sorted(added))
     signed.replace(trust)
     pending, readback, after = seal(work, image, args, before, updated)
     new_modules, new_hashes = daily['trust_hashes'](readback / trust.name)
-    check('trust readback', new_modules[:-1] == modules and new_hashes == hashes | {cdhash} and
-          daily['trust_module_hashes'](new_modules[-1]) == {cdhash})
-    check('Metal readback', daily['verify_metal_bundle'](
-          {key: data for key, _, data in addon['read'](readback / bundle.name)}, expect_frontend_publish=False) == cdhash)
+    check('trust readback', new_modules[:-1] == modules and new_hashes == hashes | added and
+          daily['trust_module_hashes'](new_modules[-1]) == added)
+    actual = {key: data for key, _, data in addon['read'](readback / bundle.name)}
+    check('Metal readback', daily['verify_metal_bundle'](actual, expect_frontend_publish=False) == cdhash)
+    check('Turnip readback', daily['executable_cdhash'](actual[prefix + turnip.name], expected_shift=12) == driver_hash)
     check('kernel', after[kernel] == before[kernel] == '343d5bcafc26ce0d873f5461ea09b49928598e9c9166640db380130584f447a8')
     check('image size', 0 < pending.stat().st_size <= invariants['MAX_IMAGE_BYTES'])
     pending.replace(image)
@@ -94,7 +104,7 @@ def packed(stage, work, receipt):
     return dict(tag=tag, image=image.name, image_sha256=digest(image), image_bytes=image.stat().st_size,
                 baseline=baseline.name, baseline_sha256=reference, boot_configuration=boot, args=flags.split(),
                 watchdog_image_suffix=True, kernel_sha256=after[kernel], before=before, payload=after, inputs=inputs,
-                metal=receipt, cdhash=cdhash, addon_files=len(updated), changed_addon_files=sorted(changes))
+                metal=receipt, cdhash=cdhash, turnip_cdhash=driver_hash, addon_files=len(updated), changed_addon_files=sorted(changes))
 
 
 def verify(stage, manifest):
@@ -155,7 +165,7 @@ def main():
         stage.mkdir()
         os.environ['TMPDIR'] = str(stage)
         os.environ['PYTHONDONTWRITEBYTECODE'] = '1'
-        receipt = build(stage, drawable_store=True, extra_patches=[here / 'frame-profile.patch'])
+        receipt = build(stage, drawable_store=True, extra_patches=[here / 'frame-profile.patch'], vulkan=turnip.turnip())
         os.environ['TMPDIR'] = str(stage)
         with tempfile.TemporaryDirectory(dir=stage) as folder:
             manifest = packed(stage, Path(folder), receipt)

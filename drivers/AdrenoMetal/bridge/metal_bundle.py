@@ -33,7 +33,7 @@ def run(*args):
     subprocess.run(args, check=True)
 
 
-def build(output, *, drawable_store=False, surface_store=False, extra_patches=()):
+def build(output, *, drawable_store=False, surface_store=False, extra_patches=(), vulkan=None):
     archive = original_archive
     patch = drawable_patch if drawable_store else readback_patch
     out = output.resolve() / 'readback'
@@ -52,8 +52,9 @@ def build(output, *, drawable_store=False, surface_store=False, extra_patches=()
         work = Path(folder)
         bundle = work / original.name
         bundle.mkdir()
-        for name in ('Info.plist', 'libvulkan_freedreno.dylib'):
-            shutil.copyfile(original / name, bundle / name)
+        shutil.copyfile(original / 'Info.plist', bundle / 'Info.plist')
+        driver = original / 'libvulkan_freedreno.dylib' if vulkan is None else vulkan[0]
+        shutil.copyfile(driver, bundle / driver.name)
         for source, change in [(plugin, cache_patch), (frontend, patch)]:
             shutil.copyfile(source, work / source.name)
             run('patch', '-f', '-p1', '-F0', '-d', work, '-i', change)
@@ -67,12 +68,19 @@ def build(output, *, drawable_store=False, surface_store=False, extra_patches=()
         if surface_store:
             inputs.append(store_patch)
         inputs.extend(extra_patches)
-        inputs.extend(original / name for name in ('Info.plist', 'gpu-build.json', 'libvulkan_freedreno.dylib'))
+        inputs.extend((original / 'Info.plist', original / 'gpu-build.json', driver))
         for directory in includes[1:]:
             inputs.extend(sorted(directory.glob('*.h')))
         hashes = {str(p.relative_to(root)): digest(p) for p in inputs}
         sources = {p.name: digest(p) for p in work.glob('*.mm')}
         metadata = json.loads((original / 'gpu-build.json').read_text())
+        if vulkan is not None:
+            info = vulkan[1]
+            if digest(bundle / driver.name) != info['binary']['sha256']:
+                raise ValueError(driver)
+            hashes.update(info['inputs'])
+            metadata['turnip_uuid'] = info['binary']['uuid']
+            metadata['cache_build'] = metadata['runtime'] + '-' + metadata['turnip_uuid']
         metadata['metal_source_sha256'] = hashlib.sha256(json.dumps([sources, hashes], sort_keys=True).encode()).hexdigest()
         metadata['metal_patch_sha256'] = digest(store_patch if surface_store else patch)
         (bundle / 'gpu-build.json').write_text(json.dumps(metadata, indent=2) + '\n')
