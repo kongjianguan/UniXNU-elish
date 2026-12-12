@@ -68,19 +68,43 @@ windows, _ = metrics['parse_windows'](lines, errors)
 if errors:
     raise ValueError(errors)
 swaps = [tuple(map(int, match.groups())) for match in re.finditer(
-    rb'\[c3-swap-us\] n=(\d+) submit=\d+ offer=\d+ done=(\d+)', trace)]
+    rb'^\[c3-swap-us\] n=(\d+) submit=(\d+) offer=(\d+) done=(\d+) begin=(\d+) ready=(\d+) mapped=(\d+)$',
+    trace, re.MULTILINE)]
+if len(swaps) != trace.count(b'[c3-swap-us]'):
+    raise ValueError('Incomplete swap timing record')
 summary = []
+sequence_errors = []
+stage_errors = []
+timing = []
 for w in windows:
     name = w['name']
     duration = w['end_us'] - w['start_us']
     fps = w['retires'] * 1_000_000 / duration
-    frames = [(i, t) for i, t in swaps if w['start_us'] <= t < w['end_us']]
+    frames = []
+    waits = []
+    invalid = []
+    for n, submit, offer, done, begin, ready, mapped in swaps:
+        if not w['start_us'] <= done < w['end_us']:
+            continue
+        frames.append((n, done))
+        if not 0 < submit <= begin <= ready <= mapped <= offer <= done:
+            invalid.append(n)
+            continue
+        waits.append(ready - begin)
+    if invalid:
+        stage_errors.append(dict(name=name, invalid_stages=invalid))
+    timing.append(dict(name=name, records=len(frames), invalid_stages=invalid, valid_waits=len(waits),
+                       fence_mean_us=round(sum(waits) / len(waits), 2) if waits else None,
+                       fence_over_50ms=sum(wait > 50_000 for wait in waits)))
     deltas = [b - a for (_, a), (_, b) in zip(frames, frames[1:])]
-    if (len(frames) != w['retires'] or len(deltas) != w['intervals'] or
-            any(b != a + 1 for (a, _), (b, _) in zip(frames, frames[1:])) or any(d <= 0 for d in deltas)):
-        raise ValueError(f'{name}: incomplete or non-monotonic frame trace')
-    rank = (len(deltas) * 99 + 99) // 100
-    p99 = sorted(deltas)[rank-1] if deltas else None
+    if (len(frames) != w['retires'] or len(deltas) != w['intervals'] or any(d <= 0 for d in deltas)
+            or (frames and sorted(n for n, _ in frames) != list(range(min(frames)[0], min(frames)[0] + len(frames))))):
+        raise ValueError(f'{name}: incomplete frame trace or non-monotonic completion times')
+    discontinuities = [(a, b) for (a, _), (b, _) in zip(frames, frames[1:]) if b != a + 1]
+    if discontinuities:
+        sequence_errors.append(dict(name=name, nonconsecutive_pairs=discontinuities))
+    rank = (w['intervals'] * 99 + 99) // 100
+    p99 = sorted(deltas)[rank-1] if deltas and not discontinuities else None
     gaps = sorted(int(g['end']) - int(g['start']) for _, line in lines
                   if (g := metrics['GAP'].fullmatch(line)) and g['window'] == name)
     if len(gaps) != w['gaps_over_50ms']:
@@ -120,7 +144,13 @@ if not clips:
 if complete and (len(clips) != 1 or clips[0]['frames'] != len(stamps)):
     raise ValueError('Process and screenshot sample counts disagree')
 for w in summary:
-    if not w['duration_pass'] or not complete:
+    if any(error['name'] == w['name'] for error in sequence_errors):
+        w['swap_sequence'] = 'FAIL'
+    if any(error['name'] == w['name'] for error in stage_errors):
+        w['swap_stages'] = 'FAIL'
+    if 'swap_sequence' in w or 'swap_stages' in w:
+        w['display_gate'] = 'FAIL'
+    elif not w['duration_pass'] or not complete:
         w['display_gate'] = 'BLOCKED'
     elif not (w['fps_pass'] and w['mean_pass'] and w['p99_pass']):
         w['display_gate'] = 'FAIL'
@@ -190,5 +220,12 @@ def diagnose():
 
 if b'[bd-job]' in serial:
     result['graphics'] = diagnose()
+if sequence_errors:
+    result['swap_sequence_errors'] = sequence_errors
+if stage_errors:
+    result['swap_stage_errors'] = stage_errors
+(out / 'timing.json').write_text(json.dumps(timing, indent=2) + '\n')
 (out / 'results.json').write_text(json.dumps(result, indent=2) + '\n')
 print(json.dumps(summary))
+if sequence_errors or stage_errors:
+    sys.exit(f'FAIL: swap trace: {sequence_errors + stage_errors}')
