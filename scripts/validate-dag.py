@@ -88,6 +88,35 @@ def validate(plan, root):
     for dependency, successor in zip(critical_path, critical_path[1:]):
         if dependency not in graph[successor]:
             raise ValueError(f"{successor}: critical path must directly depend on {dependency}")
+    if "terminal" in plan or "DAILY" in nodes:
+        terminal = plan["terminal"]
+        if terminal != "DAILY" or terminal not in nodes:
+            raise ValueError("expected DAILY as the daily-use terminal")
+        depth = {}
+        required = {key for key, node in nodes.items() if node["scope"] == "必需"}
+        parents = set()
+        for key in TopologicalSorter(graph).static_order():
+            node = nodes[key]
+            if node["scope"] not in {"必需", "可选", "SKU限制"}:
+                raise ValueError(f"{key}: invalid scope")
+            if node["status"] == "offline_certified" and "board:551038f4" in node["resource_locks"]:
+                raise ValueError(f"{key}: hardware acceptance requires device evidence")
+            if not node["resource_locks"] or not node["report"].startswith("sprints/"):
+                raise ValueError(f"{key}: missing lock or report")
+            if node["status"] in COMPLETED and node["report"] not in node["evidence"]:
+                raise ValueError(f"{key}: missing actual report")
+            if key not in required:
+                continue
+            if set(graph[key]) - required:
+                raise ValueError(f"{key}: optional dependency in daily requirements")
+            parents.update(graph[key])
+            depth[key] = 1 + max((depth[d] for d in graph[key]), default=0)
+        if required - parents != {terminal}:
+            raise ValueError("all required nodes must lead to DAILY")
+        if "REL-BANGDREAM-120" not in parents or any(terminal in ds for ds in graph.values()):
+            raise ValueError("game milestone must precede the daily terminal")
+        if critical_path[-1] != terminal or len(critical_path) != depth[terminal]:
+            raise ValueError("expected a longest dependency chain ending at DAILY")
     return nodes
 
 
@@ -96,11 +125,12 @@ def render(plan, nodes):
         "# UniXNU Elish 工程计划", "",
         "计划数据维护在 [NEXT_DAG_PLAN.json](NEXT_DAG_PLAN.json)。编辑后运行 "
         "`python3 scripts/validate-dag.py --write-markdown` 更新本页。", "",
+        *([plan["goal"], "", *(f"- {rule}" for rule in plan["rules"]), ""] if "terminal" in plan else []),
         "## 关键路径", "",
         " → ".join(f"`{name}`" for name in plan["critical_path"]), "",
         "调度时等待先决节点达到所列验收交付，并按资源锁互斥运行。设备启动和刷写授权遵循 "
         "[工作区规则](AGENTS.md)。发布前按 `tier_0`/`tier_1`/`tier_2` 运行 `scripts/elish-pregate.py`；"
-        "通过后再按需唤醒持久化审查代理 `bot:elish-reviewer`。`offline_certified` 表示该节点的离线交付已通过。"
+        "`offline_certified` 表示该节点的离线交付已通过。"
         "`ready` 表示依赖已满足。`blocked` 表示有已知阻断。", "",
         "## 节点", "",
     ]
@@ -115,6 +145,8 @@ def render(plan, nodes):
             f"- 输出为{'、'.join(node['outputs'])}。",
             f"- 完成条件为{node['done_means']}。",
         ])
+        if "terminal" in plan:
+            lines.append(f"- 范围：{node['scope']}。验收报告：`{node['report']}`。")
         if node["status"] == "blocked":
             lines.append(f"- 阻断原因为{node['blocker']}。")
         if node["evidence"]:
