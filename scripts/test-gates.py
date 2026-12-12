@@ -804,12 +804,36 @@ class Gates(unittest.TestCase):
         self.command(SCRIPTS / "check-docs.sh", text="DOCS PASS", cwd=self.path)
 
     def test_dag_has_run45_remediation_before_run44_sampling(self):
-        nodes = {node["id"]: node for node in json.loads((ROOT / "NEXT_DAG_PLAN.json").read_text())["nodes"]}
+        archived = self.command("git", "show", "253be03b6e3ef612ce92c4a29d6f90898536851b:NEXT_DAG_PLAN.json")
+        nodes = {node["id"]: node for node in json.loads(archived)["nodes"]}
         self.assertEqual(nodes["R45-METRICS-BASELINE"]["status"], "blocked")
         self.assertEqual(nodes["R45-METRICS-WINDOW-FIX"]["status"], "ready")
         self.assertIn("R45-METRICS-WINDOW-FIX", nodes["R44-LIVE-HIL"]["deps"])
         self.assertIn("--start-ms", nodes["R44-LIVE-HIL"]["done_means"])
         self.assertIn("--end-ms", nodes["R44-LIVE-HIL"]["done_means"])
+
+        current = {node["id"]: node for node in json.loads((ROOT / "NEXT_DAG_PLAN.json").read_text())["nodes"]}
+        release = current["REL-BANGDREAM-120"]
+        self.assertEqual(release["gate_tier"], "tier_2")
+        self.assertTrue({"P1-SLEEP-ALS", "P2-ZEROCOPY-SCANOUT", "P2-VIDEO-HWDEC"} <= set(release["deps"]))
+        self.assertIn("P2-DISPLAY-120HZ", current["P2-ZEROCOPY-SCANOUT"]["deps"])
+        for run in ("bd11-02", "bd12-direct", "bd13-direct"):
+            with self.subTest(run=run):
+                receipt = f"sprints/20261212/rel-bangdream-120/{run}/results.json"
+                self.assertIn(receipt, release["evidence"])
+                path = ROOT / receipt
+                window, = json.loads(path.read_text())["windows"]
+                start, end = window["start_us"], window["end_us"]
+                self.assertGreaterEqual(end - start, 300_000_000)
+                report = self.path / f"{run}.json"
+                cmd = (PYTHON, SCRIPTS / "elish-run-metrics.py", path.with_name("telemetry.log"),
+                       "--json", report, "--budget", "gpu_faults=0", "--start-ms", f"{start / 1000:.3f}", "--end-ms")
+                self.command(*cmd, f"{end / 1000:.3f}")
+                sample, = json.loads(report.read_text())["windows"]
+                self.assertEqual(sample["frames_in_window"], window["frames"])
+                self.assertEqual(sample["intervals"], window["frames"] - 1)
+                self.assertEqual(sample["mean_us"], window["mean_us"])
+                self.command(*cmd, f"{(end - 1) / 1000:.3f}", code=2, text="do not match a complete [c3-window]")
 
     def test_wsl_pull_archives_validate_before_writing(self):
         archive_path = self.path / "pull.tar.gz"
