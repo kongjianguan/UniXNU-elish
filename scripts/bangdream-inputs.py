@@ -120,7 +120,33 @@ def audit(folder, parent, edb):
     require(ancestor == original['target']['image_sha256'] == parent['baseline_sha256'] == receipt['image_sha256'], 'EDB')
     require(digest(edb / 'release-recipe.toml') == original['recipe_sha256'] == receipt['recipe_sha256'], 'EDB recipe')
     lineage = ancestor_inputs(edb, original, receipt, before, parent)
-    metal = verify_metal(edb, lineage, after)
+    readback = manifest.get('metal_readback')
+    metal = verify_metal(edb, lineage, before if readback else after)
+    replacements = {}
+    if readback:
+        folder_source = Path('.local/elish-media-probe/readback')
+        bundle = folder_source / 'NativeAdrenoMetal.bundle'
+        build = read(folder_source / 'build.json')
+        require(build == readback['build'], 'readback build')
+        for name, sha in build['inputs'].items():
+            require(digest(Path(name)) == sha, name)
+        subprocess.run(['codesign', '--verify', '--strict', bundle], check=True)
+        verifier = edb.parents[1] / 'passlog-pack/pack-b2-daily-addon.py'
+        require(digest(verifier) == metal['verifier'], 'Run 45 verifier')
+        verify = runpy.run_path(str(verifier))
+        files = {}
+        for key in metal['files']:
+            name = key.removeprefix(verify['METAL_BUNDLE'])
+            data = (bundle / name).read_bytes()
+            sha = hashlib.sha256(data).hexdigest()
+            require(sha == build['files'][name] == after['addon'][key]['sha256'], key)
+            files[key] = data
+            if sha != before['addon'][key]['sha256']:
+                replacements[key] = dict(before['addon'][key], sha256=sha, bytes=len(data))
+        require(set(replacements) == {verify['METAL_BUNDLE'] + name for name in
+                ('NativeAdrenoMetal', '_CodeSignature/CodeResources', 'gpu-build.json')}, 'Metal changes')
+        actual = verify['verify_metal_bundle'](files, expect_frontend_publish=metal['markers']['BoPublish'])
+        require(actual == readback['cdhash'] and readback['sha256'] == digest(bundle / 'NativeAdrenoMetal'), 'readback seal')
     inherited = ['Payloads/' + key for key in ('kernel.macho.adt', 'kernel.macho.gpuaddon',
                                               'kernel.macho.trustcache', 'scratch-data.img')]
     for key in inherited:
@@ -155,6 +181,8 @@ def audit(folder, parent, edb):
         signature = subprocess.check_output(['codesign', '-dvvv', binary], stderr=subprocess.STDOUT, text=True)
         require('CDHash=' + capture['cdhash'] in signature.splitlines(), 'diagnostic service signature')
         signed[service] = capture['cdhash']
+    if readback:
+        signed[verify['METAL_ADDON_PATH']] = readback['cdhash']
     require(after['cdhashes'] == signed, 'signed addon files')
     expected = copy.deepcopy(before['adt'])
     chosen = expected['/chosen']
@@ -168,7 +196,7 @@ def audit(folder, parent, edb):
             entry = dict(entry, sha256=audio['sha256'], bytes=88176)
         if capture and key == service:
             entry = dict(entry, sha256=capture['sha256'], bytes=capture['bytes'])
-        require(after['addon'][key] == entry, key)
+        require(after['addon'][key] == replacements.get(key, entry), key)
     added = after['addon'].keys() - before['addon'].keys()
     require(added == manifest['venus'].keys() and len(added) == 13, 'Venus inventory')
     for key in sorted(added):
@@ -178,6 +206,8 @@ def audit(folder, parent, edb):
     previous, current = before['owner_trust'], after['owner_trust']
     cdhash = manifest['media_probe']['cdhash']
     additions = [audio['cdhash'], cdhash]
+    if readback:
+        additions.append(readback['cdhash'])
     if capture:
         additions.append(capture['cdhash'])
     require(current['modules'][:-len(additions)] == previous['modules'], 'existing trust modules')
@@ -188,7 +218,8 @@ def audit(folder, parent, edb):
     require(sum(map(len, blocked.values())) == report['blocks'], 'block count')
     return dict(image_sha256=image, kernel_sha256=xnu['kernel_sha256'], baseline_sha256=parent['image_sha256'],
                 ancestor_sha256=ancestor, ancestor_inputs=lineage, ancestor_payloads=inherited,
-                inherited_addon_files=len(before['addon']) - 1 - int(bool(capture)),
+                inherited_addon_files=len(before['addon']) - 1 - int(bool(capture)) - len(replacements),
+                **({'metal_readback': readback} if readback else {}),
                 **({'metal_capture': capture} if capture else {}),
                 audio_hal=audio, metal_reference=metal,
                 added_firmware=sorted(added), added_cdhash=cdhash, boot_argument_bytes=len(after['boot_args'].encode('ascii')),

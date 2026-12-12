@@ -1,0 +1,61 @@
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -2258,7 +2258,12 @@
+ // maximum and mean, its NaNs and infinities, and a 32x8 grid of brightness ('.' exactly black, 0-9, '+' above 1, '!' a NaN), from 64
+ // rows spread down it: where a frame goes black or wrong, the first texture that does names the pass.
++static bool gameCapture() {
++ static const bool enabled=!strcmp(getprogname(),"BanGDream");
++ return enabled;
++}
+ static std::atomic<uint64_t> gAppCommits;
+ static std::pair<uint32_t,uint32_t> dumpRange() {
+  static const std::pair<uint32_t,uint32_t> range=[]{
++  if(gameCapture())return std::make_pair(256u,4u);
+   unsigned first=0,count=0;const char *v=getenv("NATIVE_METAL_DUMP_CB");
+   if(v && sscanf(v,"%u:%u",&first,&count)>=1)return std::make_pair((uint32_t)first,(uint32_t)(count?count:1));
+@@ -2279,5 +2284,5 @@
+ }
+ static bool dumpAtPassEnd() {
+- static const bool enabled=getenv("NATIVE_METAL_DUMP_PASS")!=nullptr;
++ static const bool enabled=gameCapture() || getenv("NATIVE_METAL_DUMP_PASS")!=nullptr;
+  return enabled;
+ }
+@@ -3236,5 +3241,5 @@
+   }
+  }
+- static const bool unified=[]{const char *value=getenv("NATIVE_METAL_DUMP_LOG");return value && !strcmp(value,"1");}();
++ static const bool unified=[]{if(gameCapture())return true;const char *value=getenv("NATIVE_METAL_DUMP_LOG");return value && !strcmp(value,"1");}();
+  if(unified) {
+   static std::atomic<uint64_t> sequence;
+@@ -3283,5 +3288,5 @@
+  if(!bytes){dumpWrite("%s: no readback contents\n",head);return;}
+  double sum[4]={},lo[4]={INFINITY,INFINITY,INFINITY,INFINITY},hi[4]={-INFINITY,-INFINITY,-INFINITY,-INFINITY};
+- uint64_t finite[4]={},nans=0,infs=0,black=0,texels=0;unsigned channels=1;
++ uint64_t finite[4]={},nans=0,infs=0,black=0,texels=0,rgb=0;unsigned channels=1;
+  double cell[8][32]={};uint32_t cellCount[8][32]={},cellNan[8][32]={},cellLit[8][32]={};
+  for(unsigned r=0;r<rows;r++)for(unsigned x=0;x<w;x++) {
+@@ -3296,4 +3301,5 @@
+   }
+   nans+=nan;texels++;black+=zero && !nan;
++  if(channels>=3 && (c[0]!=0 || c[1]!=0 || c[2]!=0))++rgb;
+   const unsigned gy=std::min(7u,r*8/rows),gx=std::min(31u,x*32/w);
+   cellCount[gy][gx]++;cellNan[gy][gx]+=nan;
+@@ -3307,4 +3313,8 @@
+  snprintf(part,sizeof part,"; nan %llu inf %llu black %.1f%% of %llu",(unsigned long long)nans,(unsigned long long)infs,
+           texels?100.0*black/texels:0.0,(unsigned long long)texels);line+=part;
++ if(gameCapture()) {
++  if(channels>=3)line+=" rgb_nonzero="+std::to_string(rgb);
++  dumpWrite("%s\n",line.c_str());return;
++ }
+  dumpWrite("%s\n",line.c_str());
+  for(unsigned gy=0;gy<8;gy++) {
+@@ -3378,5 +3388,8 @@
+  else dumpWrite("native-metal dump cb %llu: %lu targets, %u passes, %u kernels%s\n",(unsigned long long)appIndex,
+               (unsigned long)targets.count,source.dumpPasses,source.dumpKernels,dumpAtPassEnd()?"; pass snapshots":"");
+- for(NSString *line in source.dumpLog)dumpWrite("native-metal dump cb %llu: %s\n",(unsigned long long)appIndex,line.UTF8String);
++ for(NSString *line in source.dumpLog) {
++  if(gameCapture() && !([line hasPrefix:@"pass "] && ([line containsString:@" load "] || [line containsString:@" draws "])))continue;
++  dumpWrite("native-metal dump cb %llu: %s\n",(unsigned long long)appIndex,line.UTF8String);
++ }
+  if(dumpAtPassEnd() || !targets.count)return;
+  NBCommandBuffer *readback=(NBCommandBuffer *)[(id<MTLCommandQueue>)source.queue commandBuffer];

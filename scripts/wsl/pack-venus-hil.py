@@ -164,23 +164,28 @@ def add_diagnostic_trust(trust, work, executable):
 
 
 def add_metal_capture(path, trust, work):
-    key = 'bin/adrenoprobed'
     original = addon['read'](path)
-    current, = [data for name, mode, data in original if name == key and mode == 0o755]
-    require(digest(current) == 'a8d47bfeb09fd2c24a1c200953dc339961353a180c96a8f96f0cc91984090969', 'EDB25 service')
-    receipt = json.loads((stage / 'metal-capture/build.json').read_text())
-    executable = (stage / 'metal-capture/adrenoprobed').read_bytes()
-    require(receipt['original'] == digest(current) and receipt['sha256'] == digest(executable), 'capture service inputs')
-    for marker in (b'com.bilibili.star', b'NATIVE_METAL_DUMP_CB', b'256:4', b'NATIVE_METAL_DUMP_PASS',
-                   b'NATIVE_METAL_DUMP_LOG', b'FBSDebugOptionKeyEnvironment'):
-        require(marker in executable, marker)
-    before = daily['executable_signature'](current)[1]
-    after = daily['executable_signature'](executable)[1]
-    require(before[5] == after[5] and before[7] == after[7], 'service entitlements')
-    updated = [(name, mode, executable if name == key else data) for name, mode, data in original]
+    folder = stage / 'readback'
+    receipt = json.loads((folder / 'build.json').read_text())
+    prefix = daily['METAL_BUNDLE']
+    files = {key.removeprefix(prefix): data for key, _, data in original if key.startswith(prefix)}
+    require(files.keys() == receipt['files'].keys() and len(files) == 5, 'Metal inventory')
+    require(digest(files['NativeAdrenoMetal']) == '6a7d5ede44f8112d18572e3a026e0fd66aaf942197d5c7201312860de1024c4c',
+            'Run 45 Metal executable')
+    changes = {}
+    for key, sha in receipt['files'].items():
+        data = (folder / 'NativeAdrenoMetal.bundle' / key).read_bytes()
+        require(digest(data) == sha, key)
+        if files[key] != data:
+            changes[prefix + key] = data
+    require(set(changes) == {prefix + key for key in ('NativeAdrenoMetal', 'gpu-build.json', '_CodeSignature/CodeResources')},
+            'Metal changes')
+    executable = changes[daily['METAL_ADDON_PATH']]
+    require(b'BanGDream' in executable and b'NativeAdrenoMetal CB dump' in executable, 'readback markers')
+    updated = [(name, mode, changes.get(name, data)) for name, mode, data in original]
     addon['write'](path, updated)
-    require(addon['read'](path) == updated, 'diagnostic service readback')
-    return dict(add_diagnostic_trust(trust, work, executable), bytes=len(executable), build=receipt)
+    require(addon['read'](path) == updated, 'Metal addon readback')
+    return dict(add_diagnostic_trust(trust, work, executable), build=receipt)
 
 
 def arguments(path, kernel_sha):
@@ -251,7 +256,7 @@ def build(work):
                 'unexpected media probe')
         manifest['media_probe'] = add_diagnostic_trust(files / trust, work, executable)
         if options.metal_capture:
-            manifest['metal_capture'] = add_metal_capture(files / (kpath + '.gpuaddon'), files / trust, work)
+            manifest['metal_readback'] = add_metal_capture(files / (kpath + '.gpuaddon'), files / trust, work)
     for item in changed:
         run('mcopy', '-o', '-i', work / 'ramdisk', files / item, '::/' + item)
         expected[item] = digest((files / item).read_bytes())
