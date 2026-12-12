@@ -1,0 +1,731 @@
+{
+  "image": "ax-08-debug-hil.img",
+  "sha256": "e739eebac6627336176a4dec95f8a5d056b329eacd68702672ab20c8546e1f17",
+  "source": "def18e05c2b0227c6e0ce93b6d4f594fc42dbe4c",
+  "checks": 26,
+  "gates": {
+    "status_age": "PASS",
+    "status_gate": "PASS",
+    "verify_invariants": "PASS",
+    "stage3": "PASS",
+    "check_docs": "PASS",
+    "validate_dag": "PASS",
+    "test_gates": "PASS"
+  },
+  "watchdog_s": 420,
+  "local_files": {
+    ".local/ax-hil/ax-08-full/boot.log": "fe44f3b3216611693580b6541338ed7f93b083ce785e0351e3977cadd7585ef6",
+    ".local/ax-hil/ax-08-full/console.log": "d74df710573b875a2822cf8908fcf71bb156e4915395fe85b3f83bb5d7f8bd9f",
+    ".local/ax-hil/ax-08-full/requests.jsonl": "c27c9ef701c87108d8672791e015072ccd309300ed7070c8bec59fd199958058",
+    ".local/images/ax-08/ax-08-verify/pregate.json": "7460cf2ab0ccfbbcbad6802530f10e53a27bfb1df06bf699bb963e5abde3dd15",
+    ".local/images/ax-08/report.json": "91d9727b4b796d7a484169f63994160199f2ae3c16640a602c14f6e6e0298c99",
+    ".local/ax-hil/ax-08-full/e2e/evidence.json": "b54615dcfdc8d3ddc17877ea092c9e3b219dda4f67390ebaffa75007d609cbd8"
+  },
+  "verdict": "PASS",
+  "bundle": "com.apple.Preferences",
+  "metrics": {
+    "general": 301,
+    "button_path_changed": true,
+    "display": 275,
+    "scroll_y": [
+      720,
+      -438,
+      668
+    ],
+    "search": 450
+  },
+  "steps": [
+    {
+      "name": "initial",
+      "command": [
+        "ax",
+        "status"
+      ],
+      "ms": 293,
+      "file": "initial.json",
+      "sha256": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532",
+      "exit": 0
+    },
+    {
+      "name": "open",
+      "command": [
+        "open-app",
+        "com.apple.Preferences"
+      ],
+      "ms": 305,
+      "file": "open.txt",
+      "sha256": "99971d1e79908c5af4c6bb26e015e6ff93d54501860e2b607a279226d989505d",
+      "exit": 0
+    },
+    {
+      "name": "general",
+      "command": [
+        "ax",
+        "tree",
+        "--bundle",
+        "com.apple.Preferences"
+      ],
+      "ms": 20078,
+      "file": "general.json",
+      "sha256": "3e028abb81ec32547c0c0c06a60766326e7e74262c3d61b3fec192277883e31f",
+      "exit": 0
+    },
+    {
+      "name": "foreground",
+      "command": [
+        "ax",
+        "status"
+      ],
+      "ms": 268,
+      "file": "foreground.json",
+      "sha256": "1494ef1aed3869e3aeac6bbbdba6b9898cbe6b09e58a62cf6a13d5980622ade9",
+      "exit": 0
+    },
+    {
+      "name": "foreign",
+      "command": [
+        "ax",
+        "find",
+        "--bundle",
+        "com.apple.springboard",
+        "--type",
+        "Button"
+      ],
+      "ms": 87,
+      "file": "foreign.txt",
+      "sha256": "56f9c06352b2dc38b41c1eb7508ad7a03ba2f45728f9349f603bea3bac7a645e",
+      "exit": 1
+    },
+    {
+      "name": "ambiguous",
+      "command": [
+        "ax",
+        "press",
+        "--bundle",
+        "com.apple.Preferences",
+        "--label",
+        "通用"
+      ],
+      "ms": 958,
+      "file": "ambiguous.txt",
+      "sha256": "73825064897df86a180afaff2717f43f5a24f1f1df8e6bf3e6d919eac1f16a30",
+      "exit": 1
+    },
+    {
+      "name": "missing",
+      "command": [
+        "ax",
+        "press",
+        "--bundle",
+        "com.apple.Preferences",
+        "--label",
+        "ElishAbsentControl"
+      ],
+      "ms": 877,
+      "file": "missing.txt",
+      "sha256": "20a174d610b97c2b9282b23dbbf20827cf104212ce807994fbb4588a22e08874",
+      "exit": 1
+    },
+    {
+      "name": "match",
+      "command": [
+        "ax",
+        "find",
+        "--bundle",
+        "com.apple.Preferences",
+        "--identifier",
+        "0:17",
+        "--type",
+        "Button",
+        "--label",
+        "显示与亮度",
+        "--selected",
+        "false",
+        "--enabled",
+        "true",
+        "--visible",
+        "true"
+      ],
+      "ms": 893,
+      "file": "match.json",
+      "sha256": "ec3af27b728d694f1ed5597b282af566b27cd1dda5ebcb2cab858bdc1ce57ecc",
+      "exit": 0
+    },
+    {
+      "name": "activate",
+      "command": [
+        "ax",
+        "press",
+        "--bundle",
+        "com.apple.Preferences",
+        "--ref",
+        "rAtuskOZYTKkM+x3"
+      ],
+      "ms": 368,
+      "file": "activate.json",
+      "sha256": "b63acaeecfd32e148977a90347429283775b442c05aefda86a5738c430b0f14a",
+      "exit": 0
+    },
+    {
+      "name": "display",
+      "command": [
+        "screenshot",
+        "--scale",
+        "4"
+      ],
+      "ms": 228,
+      "file": "display.png",
+      "sha256": "80262869fcece6cf2b2390201460d84fa34f821d718579b4c89c01a27c4496e4",
+      "exit": 0
+    },
+    {
+      "name": "selected",
+      "command": [
+        "ax",
+        "tree",
+        "--bundle",
+        "com.apple.Preferences"
+      ],
+      "ms": 13088,
+      "file": "selected.json",
+      "sha256": "4ddbd99abd317f51b18fc105d228b3c99daa5e3c10ce84490e5606aa50f702be",
+      "exit": 0
+    },
+    {
+      "name": "down",
+      "command": [
+        "ax",
+        "scroll",
+        "--bundle",
+        "com.apple.Preferences",
+        "down",
+        "--ref",
+        "rAtuskOZYTKkM+x3"
+      ],
+      "ms": 274,
+      "file": "down.json",
+      "sha256": "e7edc9df4faf284218fedc4877e674360a661d3cd15cc6d7163f65b3d019a5ee",
+      "exit": 0
+    },
+    {
+      "name": "lower",
+      "command": [
+        "screenshot",
+        "--scale",
+        "4"
+      ],
+      "ms": 230,
+      "file": "lower.png",
+      "sha256": "48071fc67574b995a682ebafe6e47675a9bff4de9e059e7b79eceafa277114e6",
+      "exit": 0
+    },
+    {
+      "name": "lower-state",
+      "command": [
+        "ax",
+        "find",
+        "--bundle",
+        "com.apple.Preferences",
+        "--ref",
+        "rAtuskOZYTKkM+x3"
+      ],
+      "ms": 298,
+      "file": "lower-state.json",
+      "sha256": "7c7348ecc886a25b0adcbcb9586dc8d9853deac83e9d9997498ba736fd9d7d0a",
+      "exit": 0
+    },
+    {
+      "name": "up",
+      "command": [
+        "ax",
+        "scroll",
+        "--bundle",
+        "com.apple.Preferences",
+        "up",
+        "--ref",
+        "3TisFRFfVWZ7/Jkl"
+      ],
+      "ms": 147,
+      "file": "up.json",
+      "sha256": "862f509fb18747244ddfb9aa5d521bc1fdd55533b79f42d2010576fc7b00327b",
+      "exit": 0
+    },
+    {
+      "name": "higher",
+      "command": [
+        "screenshot",
+        "--scale",
+        "4"
+      ],
+      "ms": 244,
+      "file": "higher.png",
+      "sha256": "39ac96a228e4ab78f28c64fecc01fab1f8128ba447223b60e6dfd1eb78832615",
+      "exit": 0
+    },
+    {
+      "name": "higher-state",
+      "command": [
+        "ax",
+        "find",
+        "--bundle",
+        "com.apple.Preferences",
+        "--label",
+        "显示与亮度",
+        "--type",
+        "Button",
+        "--visible",
+        "true"
+      ],
+      "ms": 804,
+      "file": "higher-state.json",
+      "sha256": "06fde29ecb1c7bb5b7370f68a3c3f342cb314f5a01c42bb75ed27e5494d15e76",
+      "exit": 0
+    },
+    {
+      "name": "reveal",
+      "command": [
+        "swipe",
+        "300",
+        "900",
+        "300",
+        "1920",
+        "470"
+      ],
+      "ms": 636,
+      "file": "reveal.txt",
+      "sha256": "98e37cd8e78d6e993ed2cd4c89aa007d99c38eea4d7b38c7dfbd4c2046f7b367",
+      "exit": 0
+    },
+    {
+      "name": "search",
+      "command": [
+        "ax",
+        "find",
+        "--bundle",
+        "com.apple.Preferences",
+        "--type",
+        "SearchField",
+        "--visible",
+        "true",
+        "--editing",
+        "false"
+      ],
+      "ms": 780,
+      "file": "search.json",
+      "sha256": "f8b5162063598c747b4185aeba8217aec5f22bcf6bc0124dfdd4f5a1121f6e4d",
+      "exit": 0
+    },
+    {
+      "name": "focus",
+      "command": [
+        "ax",
+        "press",
+        "--bundle",
+        "com.apple.Preferences",
+        "--ref",
+        "2Yo3ZKT9adFKMHBb"
+      ],
+      "ms": 3115,
+      "file": "focus.json",
+      "sha256": "30c4c033d61438ee7fc500ea8227af7baa59ec7d58d580eecda5a9715560b7f9",
+      "exit": 0
+    },
+    {
+      "name": "editing",
+      "command": [
+        "ax",
+        "find",
+        "--bundle",
+        "com.apple.Preferences",
+        "--type",
+        "SearchField",
+        "--visible",
+        "true",
+        "--editing",
+        "true"
+      ],
+      "ms": 1107,
+      "file": "editing.json",
+      "sha256": "0a9edc19261181594d8ffc0c354001ece90a33b989cd48e74a45dbd0a8cd58ee",
+      "exit": 0
+    },
+    {
+      "name": "stale",
+      "command": [
+        "ax",
+        "press",
+        "--bundle",
+        "com.apple.Preferences",
+        "--ref",
+        "2Yo3ZKT9adFKMHBb"
+      ],
+      "ms": 127,
+      "file": "stale.txt",
+      "sha256": "7ac333d65daa76b7acd51ffdc89c11d8615376d2adf2842dbe51899e4e2179ff",
+      "exit": 1
+    },
+    {
+      "name": "input",
+      "command": [
+        "ax",
+        "input",
+        "--bundle",
+        "com.apple.Preferences",
+        "蓝牙",
+        "--ref",
+        "LzPpWx3u58v/kDD/"
+      ],
+      "ms": 796,
+      "file": "input.json",
+      "sha256": "c69c2faef98f796b4ecfcea3733b75cd31052a2620bc4e986c57fa0e02ba3359",
+      "exit": 0
+    },
+    {
+      "name": "results",
+      "command": [
+        "screenshot",
+        "--scale",
+        "4"
+      ],
+      "ms": 201,
+      "file": "results.png",
+      "sha256": "9c12f1111a44e4c03e260f09d8430337c63bb24d183143509c1e88a3796242a8",
+      "exit": 0
+    },
+    {
+      "name": "typed",
+      "command": [
+        "ax",
+        "find",
+        "--bundle",
+        "com.apple.Preferences",
+        "--ref",
+        "LzPpWx3u58v/kDD/",
+        "--value",
+        "蓝牙",
+        "--editing",
+        "true"
+      ],
+      "ms": 140,
+      "file": "typed.json",
+      "sha256": "27c7724425ef54517d7b11ed3cc7b534d9fedd2bd9ce9434b20fb12e29b1273c",
+      "exit": 0
+    },
+    {
+      "name": "search-results",
+      "command": [
+        "ax",
+        "tree",
+        "--bundle",
+        "com.apple.Preferences"
+      ],
+      "ms": 16196,
+      "file": "search-results.json",
+      "sha256": "6f11b2aa81b76d567f7b45bc6c3b764467a7252a95ce30a1e864a9bcf78b5c93",
+      "exit": 0
+    },
+    {
+      "name": "clear",
+      "command": [
+        "ax",
+        "input",
+        "--bundle",
+        "com.apple.Preferences",
+        "",
+        "--ref",
+        "LzPpWx3u58v/kDD/"
+      ],
+      "ms": 408,
+      "file": "clear.json",
+      "sha256": "c69c2faef98f796b4ecfcea3733b75cd31052a2620bc4e986c57fa0e02ba3359",
+      "exit": 0
+    },
+    {
+      "name": "empty",
+      "command": [
+        "ax",
+        "find",
+        "--bundle",
+        "com.apple.Preferences",
+        "--ref",
+        "LzPpWx3u58v/kDD/",
+        "--type",
+        "SearchField",
+        "--editing",
+        "true"
+      ],
+      "ms": 138,
+      "file": "empty.json",
+      "sha256": "0a9edc19261181594d8ffc0c354001ece90a33b989cd48e74a45dbd0a8cd58ee",
+      "exit": 0
+    },
+    {
+      "name": "cancel",
+      "command": [
+        "ax",
+        "press",
+        "--bundle",
+        "com.apple.Preferences",
+        "--label",
+        "取消",
+        "--type",
+        "Button",
+        "--visible",
+        "true"
+      ],
+      "ms": 981,
+      "file": "cancel.json",
+      "sha256": "661cb32c5c087ccb923008582e3b3d9437c9dcc3bd0b6f7521d62db5eb750dee",
+      "exit": 0
+    },
+    {
+      "name": "cancelled",
+      "command": [
+        "ax",
+        "find",
+        "--bundle",
+        "com.apple.Preferences",
+        "--label",
+        "显示与亮度",
+        "--type",
+        "Button",
+        "--selected",
+        "true",
+        "--visible",
+        "true"
+      ],
+      "ms": 829,
+      "file": "cancelled.json",
+      "sha256": "29abb03f8805ac1494e8c0ad73ce083c733ec9ac57273de2c76ef0bc3321174e",
+      "exit": 0
+    },
+    {
+      "name": "wifi",
+      "command": [
+        "ax",
+        "press",
+        "--bundle",
+        "com.apple.Preferences",
+        "--label",
+        "Wi-Fi",
+        "--type",
+        "Button",
+        "--visible",
+        "true"
+      ],
+      "ms": 822,
+      "file": "wifi.json",
+      "sha256": "2878b7001ae391825223f43f8de83edebb3ba27c03faf2b17ca5bcb514771f1e",
+      "exit": 0
+    },
+    {
+      "name": "wifi-selected",
+      "command": [
+        "ax",
+        "find",
+        "--bundle",
+        "com.apple.Preferences",
+        "--label",
+        "Wi-Fi",
+        "--type",
+        "Button",
+        "--selected",
+        "true"
+      ],
+      "ms": 970,
+      "file": "wifi-selected.json",
+      "sha256": "a34ba74be4198c984b74ef3e1d794e0c3dd44f7cbff22ba11295e05b2fcff512",
+      "exit": 0
+    },
+    {
+      "name": "other",
+      "command": [
+        "ax",
+        "find",
+        "--bundle",
+        "com.apple.Preferences",
+        "--label",
+        "其他…",
+        "--type",
+        "StaticText"
+      ],
+      "ms": 1618,
+      "file": "other.json",
+      "sha256": "cd5494af626c309fc98990b46242a56723c06047c31b353e73c4a93f4936e068",
+      "exit": 0
+    },
+    {
+      "name": "dialog",
+      "command": [
+        "ax",
+        "press",
+        "--bundle",
+        "com.apple.Preferences",
+        "--ref",
+        "AduylUUEbygW4Gtt",
+        "--label",
+        "其他…"
+      ],
+      "ms": 417,
+      "file": "dialog.json",
+      "sha256": "77c8a9526ecbd6b01b1fb4dd60198ce1df2639b0a2a5940c390749d58eb03fe2",
+      "exit": 0
+    },
+    {
+      "name": "secure",
+      "command": [
+        "ax",
+        "find",
+        "--bundle",
+        "com.apple.Preferences",
+        "--type",
+        "SecureTextField",
+        "--visible",
+        "true"
+      ],
+      "ms": 1551,
+      "file": "secure.json",
+      "sha256": "e4d4cea4ed1bdc902299ec4a61ec538a85c5a8666ffee9c488d5783229cc5987",
+      "exit": 0
+    },
+    {
+      "name": "protected",
+      "command": [
+        "ax",
+        "press",
+        "--bundle",
+        "com.apple.Preferences",
+        "--ref",
+        "xIlaKTog9siDn4g7"
+      ],
+      "ms": 182,
+      "file": "protected.txt",
+      "sha256": "991e97510591efa419d9771dffaa2401326b5bd94cd485e24e4a9500867057bf",
+      "exit": 1
+    },
+    {
+      "name": "unchanged",
+      "command": [
+        "ax",
+        "find",
+        "--bundle",
+        "com.apple.Preferences",
+        "--ref",
+        "xIlaKTog9siDn4g7"
+      ],
+      "ms": 172,
+      "file": "unchanged.json",
+      "sha256": "e4d4cea4ed1bdc902299ec4a61ec538a85c5a8666ffee9c488d5783229cc5987",
+      "exit": 0
+    },
+    {
+      "name": "dismiss",
+      "command": [
+        "ax",
+        "press",
+        "--bundle",
+        "com.apple.Preferences",
+        "--label",
+        "取消",
+        "--type",
+        "Button",
+        "--visible",
+        "true"
+      ],
+      "ms": 1553,
+      "file": "dismiss.json",
+      "sha256": "164561f04ec06176901ff1e477bb36cbbef42c1e106b74162415ff771e3f27fd",
+      "exit": 0
+    },
+    {
+      "name": "dismissed",
+      "command": [
+        "ax",
+        "find",
+        "--bundle",
+        "com.apple.Preferences",
+        "--type",
+        "SecureTextField"
+      ],
+      "ms": 1187,
+      "file": "dismissed.json",
+      "sha256": "aa76c6841ad79f4746c230a86f56d3be67301eeaa9b7764946dfa39ffcf53a57",
+      "exit": 0
+    },
+    {
+      "name": "return",
+      "command": [
+        "ax",
+        "press",
+        "--bundle",
+        "com.apple.Preferences",
+        "--label",
+        "通用",
+        "--type",
+        "Button",
+        "--visible",
+        "true"
+      ],
+      "ms": 1229,
+      "file": "return.json",
+      "sha256": "4249ec1394fe391291da38848c2cf6a931fb032e09b73184cfea1f6cbddb4257",
+      "exit": 0
+    },
+    {
+      "name": "returned",
+      "command": [
+        "ax",
+        "find",
+        "--bundle",
+        "com.apple.Preferences",
+        "--label",
+        "通用",
+        "--type",
+        "Button",
+        "--selected",
+        "true",
+        "--visible",
+        "true"
+      ],
+      "ms": 888,
+      "file": "returned.json",
+      "sha256": "05481ea302c852e802cff266808b14898fa06d670f5c8d4d05c85f7fa34efd5c",
+      "exit": 0
+    },
+    {
+      "name": "close",
+      "command": [
+        "ax",
+        "close"
+      ],
+      "ms": 119,
+      "file": "close.json",
+      "sha256": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532",
+      "exit": 0
+    },
+    {
+      "name": "final",
+      "command": [
+        "ax",
+        "status"
+      ],
+      "ms": 67,
+      "file": "final.json",
+      "sha256": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532",
+      "exit": 0
+    }
+  ],
+  "usb": {
+    "count": 301,
+    "tree_ms": 13629,
+    "match_ms": 712,
+    "found": 1,
+    "owned_after_idle": false,
+    "local_files": {
+      ".local/ax-hil/ax-08-verify/boot.log": "eee656a5e751f2943cb6df768d9a1c971f32bd185f97150e587682f63cbf066c",
+      ".local/ax-hil/ax-08-verify/console.log": "2b4f9f53b9bd47644e60c9b6c353909cd9aebd0d270638083d30f33382effd2e",
+      ".local/ax-hil/ax-08-verify/requests.jsonl": "fbdbb39305f81c91fdab0d05b2351af17cef5222f395a6e01209a1694e7a505e"
+    }
+  },
+  "client_source": "f8460f964dbf803f1508cfd486cda1c83de2c615"
+}
