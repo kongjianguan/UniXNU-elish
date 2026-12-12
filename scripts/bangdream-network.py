@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
+from uuid import UUID
 
 
 cache_id = '590D839A-82D2-30F1-A17D-0CC053420F73'
@@ -19,7 +20,11 @@ def check_cache(cache):
     for addresses in formats.values():
         for address in addresses:
             raw = subprocess.check_output(['ipsw', 'dyld', 'dump', cache, hex(0x180000000 + address), '-s', '680', '-b'])
-            if not raw.startswith(b'Task <%{public,uuid_t}.16P>.<%lu> summary for %{public}s '):
+            pattern = raw.split(b'\x00', 1)[0]
+            if (not pattern.startswith(b'Task <%{public,uuid_t}.16P>.<%lu> summary for %{public}s '
+                                       b'{transaction_duration_ms=%u, response_status=%ld, ')
+                    or not pattern.endswith(b'cache_hit=%{bool}d}')
+                    or (address != 0x9292bb9 and b'response_bytes=%lld, cache_hit=' not in pattern)):
                 raise ValueError(f'Unexpected CFNetwork summary at {address:#x}')
 
 
@@ -70,11 +75,88 @@ def summaries(index, archive):
                            for (boot, pid), n in sorted(counts.items(), key=lambda item: item[0][1])])
 
 
+unity_id = '0BB40E9A-E8B3-3534-91ED-FD1ADA749B25'
+
+
+def timeline(index, archive, decoder):
+    events = {}
+    for line in index.read_text().splitlines():
+        row = json.loads(line)
+        if row.get('processImageUUID') != app_id:
+            continue
+        pc = row['senderProgramCounter']
+        if row['senderImageUUID'] == unity_id and pc == 0x11978:
+            kind = 'unity'
+        elif row['subsystem'] == 'com.apple.CFNetwork' and row['category'] == 'Summary':
+            if row['senderImageUUID'] != cache_id or pc not in formats:
+                raise ValueError('Unknown summary origin')
+            kind = 'network'
+        else:
+            continue
+        key = (UUID(row['bootUUID']), row['processID'], row['threadID'], row['machTimestamp'])
+        if key in events:
+            raise ValueError(f'Duplicate archive index entry {key}')
+        events[key] = (kind, pc, row['timestamp'])
+    if not events:
+        raise ValueError('Missing game index')
+    files = sorted(archive.glob('*/*.tracev3'))
+    decoded = subprocess.check_output([decoder, *files], text=True)
+    grouped = defaultdict(list)
+    seen = set()
+    for line in decoded.splitlines():
+        row = json.loads(line)
+        key = (UUID(row['boot']), row['pid'], row['thread'], row['timestamp'])
+        if key not in events:
+            continue
+        if key in seen:
+            raise ValueError(f'Duplicate trace event {key}')
+        seen.add(key)
+        kind, pc, time = events[key]
+        if kind == 'network':
+            if row['pc'] != pc or row['format'] not in formats[pc]:
+                raise ValueError(f'Mismatched CFNetwork event {key}')
+        elif row['format'] != (0x80000000 | pc) or row['fields']['items'] != 1:
+            raise ValueError(f'Mismatched Unity event {key}')
+        grouped[key[:2]].append((key[3], time, kind, row['fields']))
+    if events.keys() != seen:
+        raise ValueError(f'Unmatched events: {len(events.keys() - seen)}')
+    results = []
+    for (boot, pid), group in sorted(grouped.items(), key=lambda x: x[0][1]):
+        group.sort()
+        requests = [(t, time, f) for t, time, kind, f in group if kind == 'network']
+        errors = [(t, time) for t, time, kind, f in group if kind == 'unity' and f['master_error']]
+        if not requests:
+            raise ValueError(f'No summaries for {pid}')
+        unity = [f for _, _, kind, f in group if kind == 'unity']
+        markers = {key: sum(f[key] for f in unity) for key in
+                   ('metal', 'null_device', 'shader_error', 'shader_unsupported', 'game_start')}
+        other = []
+        for ticks, time, fields in requests:
+            if fields['response_status'] == 200:
+                continue
+            event = dict(timestamp=time, mach=ticks, **fields)
+            if errors:
+                delta = datetime.datetime.fromisoformat(time) - datetime.datetime.fromisoformat(errors[-1][1])
+                event['ms_since_last_master_error'] = round(delta.total_seconds() * 1000, 3)
+            other.append(event)
+        results.append(dict(boot_uuid=str(boot).upper(), pid=pid, unity_messages=len(unity), markers=markers,
+                            master_errors=[dict(mach=t, timestamp=time) for t, time in errors],
+                            summaries=len(requests), outcomes=dict(Counter(f['outcome'] for _, _, f in requests)),
+                            http_status=dict(sorted(Counter(f['response_status'] for _, _, f in requests).items())),
+                            non_200=other,
+                            statuses_before_first_error=dict(Counter(f['response_status'] for t, _, f in requests
+                                                                     if t < errors[0][0])) if errors else None))
+    return dict(indexed=len(events), matched=len(seen), trace_files=[str(f) for f in files], processes=results)
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('index', type=Path)
     parser.add_argument('archive', type=Path)
     parser.add_argument('cache', type=Path)
+    parser.add_argument('--decoder', type=Path)
     args = parser.parse_args()
     check_cache(args.cache)
-    print(json.dumps(summaries(args.index, args.archive), indent=2))
+    result = (timeline(args.index, args.archive, args.decoder) if args.decoder
+              else summaries(args.index, args.archive))
+    print(json.dumps(result, indent=2))

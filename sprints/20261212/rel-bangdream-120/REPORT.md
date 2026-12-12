@@ -121,9 +121,24 @@
 
 ## 游戏网络记录
 
-[历史网络任务](bd16/network.json)按进程 UUID、系统缓存 UUID、线程、时间和程序计数器核对 148 组 CFNetwork 摘要。同一秒内有多条摘要时按组核对数量和归属。PID 262、270、406、495 分别有 45、47、67、49 条记录，全部包含 `task success`。该标记只表示网络任务成功结束，无法从这些摘要确认 HTTP 业务结果、主数据文件名称或内容。原始档案的 `log raw-dump` 退出码为 1。核对范围限于索引中这 208 条记录，未覆盖 bd12-direct 和 bd13-direct。
+[逐条核验结果](unity/timeline.json)覆盖 680 条 Unity 动态日志和 208 条 CFNetwork 摘要。使用 macos-unifiedlogs 解析原始 tracev3，将每条记录的启动 UUID、PID、线程和 machTimestamp 与系统日志索引匹配。888 条记录均唯一匹配。根据 21H461 的 dyld 缓存核对四种摘要格式中的 response_status 位置。原始记录在 `.local/p2-work/bd12/boot.logarchive/`，索引在 `.local/p2-work/bd12/diagnostics/pid.jsonl`，未覆盖 bd12-direct 和 bd13-direct。
+
+| PID | Unity 设备 | 着色器报错 | 主数据报错 | 首次主数据报错前已记录的 HTTP 200 | 全部 HTTP 200 | HTTP 502 |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 262 | Metal | 0 | 4 | 4 | 45 | 0 |
+| 270 | Null Device | 66 | 4 | 5 | 47 | 0 |
+| 406 | Metal | 0 | 4 | 22 | 66 | 1 |
+| 495 | Null Device | 66 | 4 | 4 | 49 | 0 |
+
+PID 406 的最后一次主数据报错发生于 17:58:45.045937。唯一一条 502 摘要记录于 18:00:05.698626，事务耗时 267 毫秒，响应 569 字节。它晚于该进程的四次主数据错误，无法解释已经发生的错误。HTTP 200 无法确认具体文件及业务内容。着色器报错集中在两个 Null Device 进程中，未在正常创建 Metal 设备的两次启动中观察到。
+
+[独立核对记录](bd16/network.json)按秒、线程和程序计数器分为 148 组，208 条摘要均包含 `task success`。原始 `log raw-dump` 退出码为 1。
 
 ```sh
+export TMPDIR="$PWD/.local/p2-work/logdecode" CARGO_TARGET_DIR="$PWD/.local/p2-work/logdecode/target"
+mkdir -p "$TMPDIR"
+cargo build --locked --manifest-path scripts/bangdream-trace/Cargo.toml
+python3 -B scripts/bangdream-network.py .local/p2-work/bd12/diagnostics/pid.jsonl .local/p2-work/bd12/boot.logarchive .local/elish-display/venus-hwdec/apple-evidence/dsc-21H461/dyld_shared_cache_arm64 --decoder .local/p2-work/logdecode/target/debug/bangdream-trace
 python3 -B scripts/bangdream-network.py .local/p2-work/bd12/diagnostics/pid.jsonl .local/p2-work/bd12/boot.logarchive .local/elish-display/venus-hwdec/apple-evidence/dsc-21H461/dyld_shared_cache_arm64
 python3 -B scripts/bangdream-inputs.py .local/images/bd16
 ```
