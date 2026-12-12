@@ -23,7 +23,8 @@ if [[ $mode == --media-probe || $mode == --bangdream ]]; then
     codesign --verify --strict "$probe"
     "$remote" wsl-push "$probe/ElishMediaProbe" "$stage"
 fi
-for item in "$scripts"/wsl/patches/elish-{venus,display-pace}.patch "$scripts"/wsl/venus-tests/venus.*-test \
+for item in "$scripts"/wsl/verify-elish-source.sh "$scripts"/wsl/patches/{elish-c581af2,elish-ufs-input,t970-memory-outside-pages}.patch \
+            "$scripts"/wsl/patches/elish-{venus,display-pace}.patch "$scripts"/wsl/venus-tests/venus.*-test \
             "$scripts/wsl/venus-loader" "$scripts/wsl/pack-venus-hil.py"; do
     "$remote" wsl-push "$item" "$stage"
 done
@@ -36,6 +37,7 @@ done
         fi
         git apply --reverse --check \"\$patch\"
     done
+    bash '$stage/verify-elish-source.sh' '$root'
     bash '$stage/venus-loader/build.sh' '$root' '$root/wifi-ajfix/wt' '$stage/mu' '$jobs' 2>&1"
 "$scripts/build-debug-hil.sh" --tag "$tag-kernel" --jobs "$jobs" --no-pull
 "$remote" wsl-run "PYTHONDONTWRITEBYTECODE=1 '$root/.venv312/bin/python' '$stage/pack-venus-hil.py' '$root' '$tag-kernel' '$tag' $mode 2>&1"
