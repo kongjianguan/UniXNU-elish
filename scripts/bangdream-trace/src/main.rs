@@ -20,6 +20,8 @@ fn main() {
                         let pc = event.firehose_non_activity.pc_id;
                         let fmt = event.format_string_location;
                         let unity = fmt == 0x8001_1978;
+                        let metal_device = matches!(fmt, 0x0151_4fd4 | 0x0175_8000 | 0x0175_c000);
+                        let metal_dump = matches!(fmt, 0x0175_8251 | 0x0175_c251);
                         let system = event.firehose_non_activity.firehose_formatters.shared_cache
                             && matches!(
                                 (pc, fmt),
@@ -29,6 +31,8 @@ fn main() {
                                     | (2079726260, 2080565228)
                             );
                         if !unity
+                            && !metal_device
+                            && !metal_dump
                             && !system
                             && !matches!(
                                 (pc, fmt),
@@ -43,7 +47,22 @@ fn main() {
                             + u64::from(event.continous_time_delta);
                         let args = event.message.item_info;
                         assert_eq!(usize::from(event.number_items), args.len());
-                        let fields = if unity {
+                        let fields = if metal_dump {
+                            assert_eq!(args.len(), 4);
+                            let number = |i: usize| args[i].message_strings.parse::<u64>().unwrap();
+                            json!({
+                                "entry": number(0), "part": number(1), "parts": number(2),
+                                "line": args[3].message_strings.trim_end_matches('\0')
+                            })
+                        } else if metal_device {
+                            assert_eq!(args.len(), 1);
+                            let state = &args[0].message_strings;
+                            json!({
+                                "game": state.starts_with(&format!("proc=BanGDream pid={pid} ")),
+                                "device_open": state.contains(" device=open failure="),
+                                "failed": !state.trim_end_matches('\0').trim_end().ends_with(" failure=")
+                            })
+                        } else if unity {
                             let text = &args[0].message_strings;
                             json!({
                                 "items": args.len(),

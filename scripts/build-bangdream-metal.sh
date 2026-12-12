@@ -13,22 +13,22 @@ local_dir=.local/images/$tag
 exec 9<scripts/elish_disk.py
 python3 -B scripts/elish_disk.py --guard --profile venus
 mkdir "$local_dir"
-python3 -B scripts/bangdream-readback-build.py
+python3 -B scripts/bangdream-readback-build.py "$local_dir" "${@:3}"
 "$remote" wsl-push scripts/wsl/pack-venus-hil.py "$stage"
-"$remote" wsl-push .local/elish-media-probe/readback "$stage"
+"$remote" wsl-push "$local_dir/readback" "$stage"
 "$remote" wsl-run "set -euo pipefail
     cd '$root'
     test ! -e '$out/$tag-debug-hil.img'
     bash '$stage/verify-elish-source.sh' '$root' >'$out/$tag.source.sha256'
     cmp '$out/$source_tag.source.sha256' '$out/$tag.source.sha256'
-    .venv312/bin/python -B '$stage/pack-venus-hil.py' '$root' '$source_tag-kernel' '$tag' --bangdream --metal-capture
+    .venv312/bin/python -B '$stage/pack-venus-hil.py' '$root' '$source_tag-kernel' '$tag' --media-probe --metal-capture
     .venv312/bin/python -B '$stage/verify-xnu-inputs.py' '$root' '$out/$tag.manifest.json' >'$out/$tag.xnu.json'"
 for file in "$tag.manifest.json" "$tag.source.sha256" "$tag.xnu.json" "$tag-debug-hil.img"; do
     "$remote" wsl-pull "$out/$file" "$local_dir"
 done
 cmp ".local/images/$source_tag/$source_tag.source.sha256" "$local_dir/$tag.source.sha256"
-jq -e --slurpfile base ".local/images/$source_tag/$source_tag.manifest.json" --slurpfile readback .local/elish-media-probe/readback/build.json '
-    def common: del(.tag,.image,.image_sha256,.metal_readback,.payload["EFI/UniXNU/Payloads/kernel.macho.gpuaddon"],.payload["EFI/UniXNU/Payloads/kernel.macho.trustcache"]);
-    (common == ($base[0] | common)) and (.metal_readback.build == $readback[0])' "$local_dir/$tag.manifest.json"
+jq -e --slurpfile base ".local/images/$source_tag/$source_tag.manifest.json" --slurpfile readback "$local_dir/readback/build.json" '
+    def common: del(.tag,.image,.image_sha256,.args,.payload["EFI/UniXNU/unixnu.toml"],.metal_readback,.payload["EFI/UniXNU/Payloads/kernel.macho.gpuaddon"],.payload["EFI/UniXNU/Payloads/kernel.macho.trustcache"]);
+    (.args == ($base[0].args - ["bd=1"])) and (common == ($base[0] | common)) and (.metal_readback.build == $readback[0])' "$local_dir/$tag.manifest.json"
 cd "$local_dir"
 jq -r '.image_sha256+"  "+.tag+"-debug-hil.img"' "$tag.manifest.json" | shasum -a 256 -c -

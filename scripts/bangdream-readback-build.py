@@ -1,3 +1,4 @@
+import argparse
 import hashlib
 import json
 import os
@@ -21,7 +22,12 @@ patch = root / 'scripts/wsl/patches/elish-metal-readback.patch'
 cache_patch = root / 'sprints/20261130/hil-run44-os-stability-perf/patches/metal-sandbox-shader-cache.patch'
 original = local / 'run45-work/signed/NativeAdrenoMetal.bundle'
 sdk, = (display / 'mac-gpu-addon/sdks').glob('*.sdk')
-out = local / 'elish-media-probe/readback'
+parser = argparse.ArgumentParser()
+parser.add_argument('output', type=Path)
+parser.add_argument('--surface-store', action='store_true')
+args = parser.parse_args()
+store_patch = root / 'scripts/wsl/patches/elish-metal-surface-store.patch'
+out = args.output.resolve() / 'readback'
 out.mkdir(parents=True, exist_ok=True)
 os.environ['TMPDIR'] = str(out)
 
@@ -52,23 +58,27 @@ with tempfile.TemporaryDirectory(dir=out) as folder:
     for source, change in [(plugin, cache_patch), (frontend, patch)]:
         shutil.copyfile(source, work / source.name)
         run('patch', '-f', '-p1', '-F0', '-d', work, '-i', change)
+    if args.surface_store:
+        run('patch', '-f', '-p1', '-F0', '-d', work, '-i', store_patch)
     pm4 = base / 'kits/AdrenoPM4'
     includes = [header.parents[1], base / 'drivers/AdrenoMetal', base / 'drivers/Adreno740', pm4, base / 'include']
     inputs = [Path(__file__).resolve(), frontend, plugin, cache_patch, patch, archive, header, pm4 / 'AdrenoPM4.c']
+    if args.surface_store:
+        inputs.append(store_patch)
     for directory in includes[1:]:
         inputs.extend(sorted(directory.glob('*.h')))
     hashes = {str(p.relative_to(root)): digest(p) for p in inputs}
     sources = {p.name: digest(p) for p in work.glob('*.mm')}
     metadata = json.loads((original / 'gpu-build.json').read_text())
     metadata['metal_source_sha256'] = hashlib.sha256(json.dumps([sources, hashes], sort_keys=True).encode()).hexdigest()
-    metadata['metal_patch_sha256'] = digest(patch)
+    metadata['metal_patch_sha256'] = digest(store_patch if args.surface_store else patch)
     (bundle / 'gpu-build.json').write_text(json.dumps(metadata, indent=2) + '\n')
     flags = ['-target', 'arm64-apple-ios17.0', '-isysroot', sdk, '-O2', '-Wall', '-Wextra', '-Werror',
              '-fstack-protector-strong']
     obj = work / 'pm4.o'
     run('clang', *flags, '-c', pm4 / 'AdrenoPM4.c', '-o', obj)
     executable = bundle / 'NativeAdrenoMetal'
-    run('clang++', *flags, '-std=c++17', '-fobjc-arc', '-Wno-deprecated-declarations', '-bundle',
+    run('clang++', *flags, f'-ffile-prefix-map={work}=AdrenoMetal', '-std=c++17', '-fobjc-arc', '-Wno-deprecated-declarations', '-bundle',
         '-DMTLMathModeSafe=0', '-DMTLMathModeRelaxed=1', '-DMTLMathModeFast=2',
         '-DMTLMathFloatingPointFunctionsFast=0', '-DMTLMathFloatingPointFunctionsPrecise=1',
         f'-DNATIVE_METAL_BUILD_ID="{metadata["metal_source_sha256"]}"', *['-I' + str(p) for p in includes],

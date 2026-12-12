@@ -1,0 +1,27 @@
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -2664,5 +2664,5 @@
+  if(gDrawStats)[self noteState:kDSTexture key:stage<<8|(uint32_t)index object:(__bridge const void *)texture value:0];
+  static const bool captureInputs=getenv("NATIVE_METAL_DUMP_INPUTS")!=nullptr;
+- const bool captureInput=stage==2 && captureInputs;
++ const bool captureInput=stage==2 && (captureInputs || (gameCapture() && _commandBuffer.dumpPasses==2));
+  if(texture && ((stage==0 && (texture.usage&MTLTextureUsageShaderWrite)) || captureInput) && dumpMaybe(_commandBuffer)) {
+   if(!_dumpEntries)_dumpEntries=[NSMutableArray array];
+@@ -3389,5 +3389,5 @@
+               (unsigned long)targets.count,source.dumpPasses,source.dumpKernels,dumpAtPassEnd()?"; pass snapshots":"");
+  for(NSString *line in source.dumpLog) {
+-  if(gameCapture() && !([line hasPrefix:@"pass "] && ([line containsString:@" load "] || [line containsString:@" draws "])))continue;
++  if(gameCapture() && ![line hasPrefix:@"pass 2 "] && !([line hasPrefix:@"pass "] && ([line containsString:@" load "] || [line containsString:@" draws "])))continue;
+   dumpWrite("native-metal dump cb %llu: %s\n",(unsigned long long)appIndex,line.UTF8String);
+  }
+@@ -3615,4 +3615,10 @@
+   const size_t copiesBefore=resolveCopies.size();
+   out.texture=texture.handle;out.level=a.level;out.slice=a.slice;out.depth_plane=a.depthPlane;out.load=a.loadAction;out.store=a.storeAction;
++  if(gameCapture() && attachmentIndex<8 && out.store==MTLStoreActionUnknown && !a.resolveTexture &&
++     (texture.surface || texture.isDrawable) && texture.storageMode!=MTLStorageModeMemoryless) {
++   out.store=MTLStoreActionStore;
++   if(dumpMaybe(self))dumpLine(self,[NSString stringWithFormat:@"pass %u color %u store 4 to 1 surface %u drawable %d",_dumpPasses,attachmentIndex,
++              texture.surface?IOSurfaceGetID(texture.surface):0,(int)texture.isDrawable]);
++  }
+   if(a.resolveTexture) {
+    if(![(id)a.resolveTexture isKindOfClass:[NBTexture class]])return false;

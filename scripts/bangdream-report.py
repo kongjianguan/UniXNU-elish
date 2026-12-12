@@ -27,6 +27,9 @@ if (not image.endswith('-debug-hil.img') or hashlib.sha256(Path(image).read_byte
         or not re.search(r'551038f4\s+fastboot\s+recovered \d\d:\d\d:\d\d', boot_text)):
     raise ValueError('Missing boot or recovery evidence')
 serial = (source / 'console.log').read_bytes()
+audio = [line.rstrip() for line in serial.splitlines() if line.startswith((b'[c3-audio]', b'[c3-audio-mic]'))]
+if audio:
+    (out / 'audio.log').write_bytes(b'\n'.join(audio) + b'\n')
 markers = re.compile(rb'^\[c3-(?:boot|window|gui|retire|retire-gap|swap-us|swap-cancel|gpu-fault2?|audio-stream|display)\]')
 rows = [row for row in serial.splitlines() if markers.match(row) or b':BanGDream,' in row]
 trace = b'\n'.join(rows) + b'\n'

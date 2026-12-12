@@ -124,12 +124,17 @@ def audit(folder, parent, edb):
     metal = verify_metal(edb, lineage, before if readback else after)
     replacements = {}
     if readback:
-        folder_source = Path('.local/elish-media-probe/readback')
+        archived = readback['sha256'] == 'b31123a41199a8f0cae0211feea48836ee1ddb2c298694336683522bb4b281c1'
+        folder_source = Path('.local/elish-media-probe/readback') if archived else folder / 'readback'
         bundle = folder_source / 'NativeAdrenoMetal.bundle'
         build = read(folder_source / 'build.json')
         require(build == readback['build'], 'readback build')
         for name, sha in build['inputs'].items():
-            require(digest(Path(name)) == sha, name)
+            if archived and name == 'scripts/bangdream-readback-build.py':
+                source = subprocess.check_output(['git', 'cat-file', 'blob', '93deae6f5c2993f17f7441c7949b4ade78027d76'])
+                require(hashlib.sha256(source).hexdigest() == sha, name)
+            else:
+                require(digest(Path(name)) == sha, name)
         subprocess.run(['codesign', '--verify', '--strict', bundle], check=True)
         verifier = edb.parents[1] / 'passlog-pack/pack-b2-daily-addon.py'
         require(digest(verifier) == metal['verifier'], 'Run 45 verifier')

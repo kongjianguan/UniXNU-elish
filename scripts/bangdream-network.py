@@ -82,6 +82,35 @@ system_formats = {
     2079726260: (2080565228, b'%25s:%-5d AURemoteIO@%p: IOThread exiting with error 0x%x'),
 }
 unity_id = '0BB40E9A-E8B3-3534-91ED-FD1ADA749B25'
+metal_id = '4C4C4441-5555-3144-A105-951F35DDDD21'
+readback_id = '7C864CA7-6152-391F-A50C-1CFAFBA8A669'
+store_id = '1DF1F008-40FE-3A24-B82C-CC40D6837FC1'
+metal_sites = {(metal_id, 0x7f4c): ('metal', 0x1514fd4),
+               (store_id, 0x7920): ('metal', 0x175c000),
+               (store_id, 0x48714): ('dump', 0x175c251),
+               (readback_id, 0x7920): ('metal', 0x1758000),
+               (readback_id, 0x48420): ('dump', 0x1758251)}
+
+
+def readbacks(group):
+    entries = defaultdict(list)
+    for ticks, time, kind, fields in group:
+        if kind == 'dump':
+            entries[fields['entry']].append((ticks, time, fields))
+    result = []
+    for number, chunks in sorted(entries.items()):
+        chunks.sort(key=lambda c: c[2]['part'])
+        ticks, time, first = chunks[0]
+        if number != len(result) + 1 or any(f['part'] != i or f['parts'] != len(chunks)
+                                            for i, (_, _, f) in enumerate(chunks, 1)):
+            raise ValueError(f'Incomplete Metal entry {number}')
+        line = ''.join(f['line'] for _, _, f in chunks).rstrip()
+        match = re.fullmatch(r'native-metal dump (?:cb (\d+): |pipeline )(.*)', line)
+        if not match:
+            raise ValueError(f'Unexpected Metal entry {number}')
+        result.append(dict(entry=number, mach=ticks, timestamp=time, thread=first['thread'],
+                           cb=int(match[1]) if match[1] else None, detail=match[2]))
+    return result
 
 
 def timeline(index, archive, decoder, cache):
@@ -95,8 +124,11 @@ def timeline(index, archive, decoder, cache):
         if row.get('processImageUUID') != app_id:
             continue
         pc = row['senderProgramCounter']
+        site = metal_sites.get((row['senderImageUUID'], pc))
         if row['senderImageUUID'] == unity_id and pc == 0x11978:
             kind = 'unity'
+        elif site:
+            kind = site[0]
         elif row['subsystem'] == 'com.apple.CFNetwork' and row['category'] == 'Summary':
             if row['senderImageUUID'] != cache_id or pc not in formats:
                 raise ValueError('Unknown summary origin')
@@ -108,7 +140,7 @@ def timeline(index, archive, decoder, cache):
         key = (UUID(row['bootUUID']), row['processID'], row['threadID'], row['machTimestamp'])
         if key in events:
             raise ValueError(f'Duplicate archive index entry {key}')
-        events[key] = (kind, pc, row['timestamp'])
+        events[key] = (kind, pc, row['timestamp'], site)
     if not events:
         raise ValueError('Missing game index')
     files = sorted(archive.glob('*/*.tracev3'))
@@ -123,10 +155,14 @@ def timeline(index, archive, decoder, cache):
         if key in seen:
             raise ValueError(f'Duplicate trace event {key}')
         seen.add(key)
-        kind, pc, time = events[key]
+        kind, pc, time, site = events[key]
         if kind == 'network':
             if row['pc'] != pc or row['format'] not in formats[pc]:
                 raise ValueError(f'Mismatched CFNetwork event {key}')
+        elif site:
+            if row['format'] != site[1] or (row['pc'] - pc) % 4096 or (kind == 'metal' and not row['fields']['game']):
+                raise ValueError(f'Mismatched Metal state {key}')
+            row['fields']['thread'] = key[2]
         elif kind == 'system':
             if row['pc'] != pc or row['format'] != system_formats[pc][0]:
                 raise ValueError(f'Mismatched system event {key}')
@@ -160,7 +196,9 @@ def timeline(index, archive, decoder, cache):
                 delta = datetime.datetime.fromisoformat(time) - datetime.datetime.fromisoformat(errors[-1][1])
                 event['ms_since_last_master_error'] = round(delta.total_seconds() * 1000, 3)
             other.append(event)
+        devices = [dict(mach=t, timestamp=time, **fields) for t, time, kind, fields in group if kind == 'metal']
         results.append(dict(boot_uuid=str(boot).upper(), pid=pid, unity_messages=len(unity), markers=markers,
+                            metal_states=devices, readbacks=readbacks(group),
                             audio_errors=audio, sqlite=sqlite,
                             master_errors=[dict(mach=t, timestamp=time) for t, time in errors],
                             summaries=len(requests), outcomes=dict(Counter(f['outcome'] for _, _, f in requests)),
