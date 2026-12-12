@@ -23,7 +23,8 @@ if [[ $mode == --media-probe || $mode == --bangdream ]]; then
     codesign --verify --strict "$probe"
     "$remote" wsl-push "$probe/ElishMediaProbe" "$stage"
 fi
-for item in "$scripts"/wsl/verify-elish-source.sh "$scripts"/wsl/patches/{elish-c581af2,elish-ufs-input,t970-memory-outside-pages}.patch \
+for item in "$scripts"/wsl/verify-elish-source.sh "$scripts"/wsl/verify-xnu-inputs.py \
+            "$scripts"/wsl/patches/{elish-c581af2,elish-ufs-input,elish-sensor-policy,t970-memory-outside-pages}.patch \
             "$scripts"/wsl/patches/elish-{venus,display-pace}.patch "$scripts"/wsl/venus-tests/venus.*-test \
             "$scripts/wsl/venus-loader" "$scripts/wsl/pack-venus-hil.py"; do
     "$remote" wsl-push "$item" "$stage"
@@ -41,7 +42,8 @@ done
     bash '$stage/venus-loader/build.sh' '$root' '$root/wifi-ajfix/wt' '$stage/mu' '$jobs' 2>&1"
 "$scripts/build-debug-hil.sh" --tag "$tag-kernel" --jobs "$jobs" --no-pull
 "$remote" wsl-run "PYTHONDONTWRITEBYTECODE=1 '$root/.venv312/bin/python' '$stage/pack-venus-hil.py' '$root' '$tag-kernel' '$tag' $mode 2>&1"
-for item in "$tag.manifest.json" "$tag-kernel.build.log" "$tag-debug-hil.img"; do
+"$remote" wsl-run "'$root/.venv312/bin/python' -B '$stage/verify-xnu-inputs.py' '$root' '$root/build/hil-pack/$tag.manifest.json' >'$root/build/hil-pack/$tag.xnu.json'"
+for item in "$tag.manifest.json" "$tag.xnu.json" "$tag-kernel.build.log" "$tag-debug-hil.img"; do
     "$remote" wsl-pull "$root/build/hil-pack/$item" "$local_dir"
 done
 cd "$local_dir"

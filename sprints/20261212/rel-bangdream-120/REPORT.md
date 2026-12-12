@@ -76,12 +76,12 @@
 | 发布清单 | FAIL | [原始校验结果](prior/p2-v11-invariants.json)有 5 项阻断。启动参数缺少调试镜像定义，常规镜像缺少 USB 日志设置。两份启动服务补丁哈希不匹配，完整清单仅通过 89/91 |
 | `tier_2` 发布预检 | FAIL | [原工作区](prior/tier2.json)有未提交内容。[干净提交 5c1fef5](prior/tier2-main.json)缺少对应的 Stage 1 报告和构建来源证明 |
 | 诊断镜像发布预检 | FAIL | 在干净提交 `9ccd306` 检查 [bd12](prior/tier2-bd12.json) 和 [bd13](prior/tier2-bd13.json)，均缺 Stage 1 报告及构建来源证明。[仓库门禁复查](prior/bd13-gates.log)仍有一项错误 |
-| 设备测试前置检查 | BLOCKED | [磁盘预留](bd14/disk.json)满足要求。[状态检查](bd14/status.log)发现 `wt-b2-persist` 四处修改 |
+| 工作区与设备状态检查 | PASS | [磁盘预留](bd14/disk.json)满足要求，恢复基线后[状态检查](bd14/recovery/status.log)通过 |
 | 计划文件一致性 | PASS | `scripts/validate-dag.py` 校验 12 个节点及对应 Markdown，当前节点状态为 `blocked` |
-| 仓库门禁测试 | FAIL | [41 项记录](prior/test-gates.log)中 40 项通过。`scripts/test-gates.py` 第 808 行仍引用旧计划的 `R45-METRICS-BASELINE`，在[起始提交 b65bb6d](prior/initial-gate.log)独立复现 |
+| 仓库门禁测试 | PASS | [41 项测试](bd14/recovery/gates.log)全部通过。旧节点在 `253be03` 计划中核对，当前计划核对发布依赖、三个完整窗口和截短窗口的拒绝行为 |
 | 发布 | BLOCKED | `REL-BANGDREAM-120` 的交付物为录像、统计和压测报告。未发布镜像，未写入设备启动分区 |
 
-`elish-bluetooth-launchd.patch` 与 `wt-b2-persist` 的文件一致，清单记录的是 `UniXNU-elish-v2` 文件的哈希。`elish-launchd-policy.patch` 在实际构建树根据 `t970-sensors` 选择是否启用 `locationd`，与清单对应的基线有差异。校验使用构建树里的实际文件，保留原始发布规则。
+`elish-bluetooth-launchd.patch` 在构建树中使用传感器配置，发布清单记录的哈希与干净的 `wt-b2-persist` 基线一致。`elish-launchd-policy.patch` 在实际构建树根据 `t970-sensors` 选择是否启用 `locationd`，与清单对应的基线有差异。校验使用构建树里的实际文件，保留原始发布规则。
 
 `3b9d5b6`、`9ccd306` 和 `a6bd963` 记录显示采样、进程提交、日志核对及逐帧校验。两次直接启动属于诊断采集，`tier_2` 预检未通过，未取得发布放行。原始串口的 GPU 检查使用 `scripts/elish-run-metrics.py --budget gpu_faults=0`，三个 300 秒样本的退出码均为 0。
 
@@ -99,7 +99,15 @@
 
 [与 Run 45 比对](bd14/run45-comparison.json)的 89 项中有 78 项一致，包括 Metal、Vulkan 和 GPU 构建信息。另有 11 项变化及 13 份新增 Venus 固件。WSL 配方要求 Metal 含有 `BoPublish`，[Run 44 配方](../../20261130/hil-run44-os-stability-perf/evidence/release-recipe.toml)明确禁止该标记。历史报告不能用于本次放行。
 
-[全部补丁检查](bd14/bd14-invariants.json)通过 89/91 项。使用 [检查脚本](bd14/check-bd14.py) 读取全部输入和当前 Stage 1 报告。[原工作区](bd14/tier2.json)存在未跟踪文件，[干净提交](bd14/tier2-clean.json)缺少可证明实际补丁顺序的构建凭据。受保护基线的差异保存在 WSL `build/hil-pack/baseline-c581af2.patch`，SHA-256 为 `54dadcf2f8f4600ace7e19ef6c03d7679a6ddcdde1f3c1771b433ca3a34f5383`。构建前后摘要相同。音频源码和蓝牙补丁与实际构建树共用硬链接，任何原地修改都会同时影响两份路径。
+[全部补丁检查](bd14/bd14-invariants.json)通过 89/91 项。使用 [检查脚本](bd14/check-bd14.py) 读取全部输入和当前 Stage 1 报告。[原工作区](bd14/tier2.json)存在未跟踪文件，[干净提交](bd14/tier2-clean.json)缺少可证明实际补丁顺序的构建凭据。受保护基线的差异保存在 WSL `build/hil-pack/baseline-c581af2.patch`，SHA-256 为 `54dadcf2f8f4600ace7e19ef6c03d7679a6ddcdde1f3c1771b433ca3a34f5383`。构建前后摘要相同。
+
+## 工作树与编译输入核验
+
+12 月 12 日 22:14，经授权将四处修改完整保存在 WSL `build/hil-pack/source-c581af2/edited/`，再用独立文件逐个替换基线中的对应文件。基线提交为 `c581af28b1be8bb5b2e68ddf3bfb6106c57c1058`。音频源码和蓝牙补丁的硬链接已分离。四个构建文件的哈希均未改变，`UniXNU` 的差异摘要仍与门禁匹配。
+
+构建前从干净基线复制文件、按顺序应用受控补丁并逐字节比较。[六份文件的摘要](bd14/recovery/sources.sha256)覆盖四个原始文件、传感器策略及内存补丁。
+
+[bd14 的 XNU 输入](bd14/recovery/bd14.xnu.json)核对了镜像、打包内核、编译输出、XNU 提交、构建记录和全部 79 个 XNU 补丁。与清单共有的 77 个补丁顺序一致，其中两份 launchd 补丁哈希不同。其余两项为早期看门狗及内存补丁。发布清单另有 5 个组件补丁在 XNU 列表以外。该记录只覆盖 XNU，完整镜像的构建凭据仍缺失。
 
 ## 原始输入与复查
 

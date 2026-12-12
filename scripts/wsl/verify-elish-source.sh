@@ -11,7 +11,7 @@ status=$(git -C "$base" status --porcelain)
 [[ -z $status ]] || { printf 'Baseline modified
 %s
 ' "$status" >&2; exit 1; }
-files=(drivers/ElishUfs/ElishUfs.cpp package/T970Adsp.cpp patches/xnu/elish-bluetooth-launchd.patch patches/xnu/series)
+files=(drivers/ElishUfs/ElishUfs.cpp package/T970Adsp.cpp patches/xnu/elish-launchd-policy.patch patches/xnu/elish-bluetooth-launchd.patch patches/xnu/series)
 work=$(mktemp -d "$root/build/hil-pack/source.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 (
@@ -20,6 +20,7 @@ trap 'rm -rf -- "$work"' EXIT
 )
 cd "$work"
 git apply --whitespace=nowarn "$inputs/elish-c581af2.patch"
+git apply --whitespace=nowarn "$inputs/elish-sensor-policy.patch"
 git apply "$inputs/elish-ufs-input.patch"
 git apply --include=drivers/ElishUfs/ElishUfs.cpp "$inputs/elish-display-pace.patch"
 git apply --whitespace=nowarn "$inputs/t970-memory-outside-pages.patch"
