@@ -40,7 +40,7 @@ done
 "$scripts/build-debug-hil.sh" --tag "$tag-kernel" --jobs "$jobs" --no-pull
 "$remote" wsl-run "PYTHONDONTWRITEBYTECODE=1 '$root/.venv312/bin/python' '$stage/pack-venus-hil.py' '$root' '$tag-kernel' '$tag' $mode 2>&1"
 for item in "$tag.manifest.json" "$tag-kernel.build.log" "$tag-debug-hil.img"; do
-    "$remote" wsl-pull "$root/out/$item" "$local_dir"
+    "$remote" wsl-pull "$root/build/hil-pack/$item" "$local_dir"
 done
 cd "$local_dir"
 python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); print(m["image_sha256"], "", m["tag"]+"-debug-hil.img")' \

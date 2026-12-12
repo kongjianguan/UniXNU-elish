@@ -25,7 +25,7 @@ EARLY_WDT_PATCH=${UNIXNU_EARLY_WATCHDOG_PATCH:-$ROOT/wsl-patches/wsl-patches/ear
 BASE=${UNIXNU_BASE_IMG:-$ROOT/wifi-ajfix/usb-edb25-188m-boot-watchdog-debug-hil.img}
 UNPACK=$ROOT/wifi-ajfix/unpack_bootimg.py
 PACKER=$ROOT/wifi-ajfix/mkbootimg.py
-OUT_DIR=$ROOT/out
+OUT_DIR=$ROOT/build/hil-pack
 LOG=$OUT_DIR/$TAG.build.log
 IMG=$OUT_DIR/$TAG-debug-hil.img
 MANIFEST=$OUT_DIR/$TAG.manifest.json
@@ -81,8 +81,11 @@ else
 fi
 
 say "apply the early watchdog patch"
-cp "$EARLY_WDT_PATCH" "$DEV/patches/xnu/early-watchdog.patch"
+if ! cmp -s "$EARLY_WDT_PATCH" "$DEV/patches/xnu/early-watchdog.patch"; then
+    install -m 0644 "$EARLY_WDT_PATCH" "$DEV/patches/xnu/early-watchdog.patch"
+fi
 if ! grep -Fxq early-watchdog.patch "$DEV/patches/xnu/series"; then
+    [ "$(stat -c %h "$DEV/patches/xnu/series")" = 1 ] || die "shared series file"
     printf '%s\n' early-watchdog.patch >> "$DEV/patches/xnu/series"
 fi
 
@@ -97,7 +100,7 @@ mkdir -p "$DEV/build/tmp"
 UNIXNU_DEVICE="$DEV" UNIXNU_OUT="$DEV/build" flock "$DEV/build/unixnu-kernel-build.lock" \
     unshare -Urnm --propagation private bash -euo pipefail -c '
     root=$1
-    for source in UniXNU UniXNU-elish-v2 refs wt-usb-dwc3 wt-b2-periph; do
+    for source in wt-b2-persist UniXNU UniXNU-elish-v2 refs wt-usb-dwc3 wt-b2-periph; do
         path="$root/$source"
         [ -e "$path" ] || continue
         mount --bind "$path" "$path"

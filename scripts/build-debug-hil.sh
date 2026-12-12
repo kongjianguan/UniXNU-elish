@@ -54,7 +54,9 @@ if [ "$PULL" -eq 0 ]; then profile=no-pull; fi
 if [ "$DRY_RUN" -eq 1 ]; then
     exec python3 -B "$SCRIPT_DIR/elish_disk.py" --dry-run --profile "$profile"
 fi
-[[ /dev/fd/9 -ef "$SCRIPT_DIR/elish_disk.py" ]] || exec 9<"$SCRIPT_DIR/elish_disk.py"
+if ! { : <&9; } 2>/dev/null; then
+    exec 9<"$SCRIPT_DIR/elish_disk.py"
+fi
 python3 -B "$SCRIPT_DIR/elish_disk.py" --guard --profile "$profile"
 
 say "1/5 windows+wsl reachable"
@@ -83,12 +85,12 @@ say "4/5 pull artifacts"
 if [ "$PULL" -eq 1 ]; then
     dest=$REPO_ROOT/.local/images/$TAG
     mkdir -p "$dest"
-    "$SSH" wsl-pull "$WSL_ROOT/out/$TAG-debug-hil.img" "$dest" | sed 's/^/  /'
-    "$SSH" wsl-pull "$WSL_ROOT/out/$TAG.manifest.json" "$dest" | sed 's/^/  /'
-    "$SSH" wsl-pull "$WSL_ROOT/out/$TAG.build.log" "$dest" | sed 's/^/  /'
+    "$SSH" wsl-pull "$WSL_ROOT/build/hil-pack/$TAG-debug-hil.img" "$dest" | sed 's/^/  /'
+    "$SSH" wsl-pull "$WSL_ROOT/build/hil-pack/$TAG.manifest.json" "$dest" | sed 's/^/  /'
+    "$SSH" wsl-pull "$WSL_ROOT/build/hil-pack/$TAG.build.log" "$dest" | sed 's/^/  /'
     IMG=$dest/$TAG-debug-hil.img
 else
-    IMG=$WSL_ROOT/out/$TAG-debug-hil.img
+    IMG=$WSL_ROOT/build/hil-pack/$TAG-debug-hil.img
     printf 'IMAGE %s\n' "$IMG"
     exit 0
 fi

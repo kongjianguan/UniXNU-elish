@@ -126,7 +126,7 @@ index 0000000000000000000000000000000000000000..f91f632c570fef562a591f2f2b907321
 +    pace[bucket] = pace[bucket] + 1;
 +}
 diff --git a/build/gop/b14/GopFramebuffer/NativeLegacyDisplay.cpp b/build/gop/b14/GopFramebuffer/NativeLegacyDisplay.cpp
-index df38cfdbaeadcd52099d20203bc6b0537ba4c096..64b3335583d2e9041bc798072e3b33f240e57e67 100644
+index df38cfdbaeadcd52099d20203bc6b0537ba4c096..964387da0b78e0d2f66dd3770f9ad2cb111582e1 100644
 --- a/build/gop/b14/GopFramebuffer/NativeLegacyDisplay.cpp
 +++ b/build/gop/b14/GopFramebuffer/NativeLegacyDisplay.cpp
 @@ -1,6 +1,7 @@
@@ -154,6 +154,15 @@ index df38cfdbaeadcd52099d20203bc6b0537ba4c096..64b3335583d2e9041bc798072e3b33f2
  #if defined(NATIVE_LEGACY_MACOS) && NATIVE_LEGACY_MACOS
  #include <IOKit/IODeviceTreeSupport.h>
  #include <libkern/OSKextLib.h>
+@@ -32,7 +36,7 @@ extern "C" __attribute__((noreturn)) void native_legacy_backend_guard(unsigned,v
+ extern "C" IOService *native_legacy_display_allocate(void);
+ extern "C" bool native_legacy_gop_mapping_observed(IOService *,IOMemoryMap *,uint32_t,uint32_t);
+ extern "C" void native_legacy_registration_observed(IOService *);
+-extern "C" void native_legacy_swap_stage(unsigned);
++extern "C" unsigned native_legacy_swap_stage(unsigned,const void *);
+ extern "C" void native_legacy_client_enter(task_t,uint32_t);
+ extern "C" void native_legacy_client_observed(IOReturn,IOUserClient *);
+ extern "C" void native_legacy_pm_observed(unsigned,IOReturn,unsigned long);
 @@ -74,6 +78,22 @@ extern "C" bool native_adreno_fences_detail(uint32_t *,uint32_t *,uint32_t *) __
  // validated and not yet retired.
  extern "C" {volatile uint64_t native_legacy_center_half[2];}
@@ -403,7 +412,7 @@ index df38cfdbaeadcd52099d20203bc6b0537ba4c096..64b3335583d2e9041bc798072e3b33f2
          stat(10);note(5,shownSlot,latchRequest);
          const OriginalLegacySwapRequest *request=latchRequest;latchRequest=nullptr;
 -        finishTransfer(request,true);
-+        native_legacy_swap_stage(2);
++        native_legacy_swap_stage(2,request);
 +        finishTransfer(request, RetirePath::Direct, true);
          blankAfterTransfer();
      }
@@ -434,18 +443,24 @@ index df38cfdbaeadcd52099d20203bc6b0537ba4c096..64b3335583d2e9041bc798072e3b33f2
              return;
          }
          if(!surface->metaCast("IOSurface"))return;
-@@ -836,13 +1025,20 @@ public:
+@@ -836,13 +1025,25 @@ public:
          }
          if(directOn && !half && !gpuBypass && latchRequest)stat(5);
          if(directOn && !half && !gpuBypass && !latchRequest) {
-+            native_legacy_swap_stage(3);
++            native_legacy_swap_stage(3,request);
              if(!gpuWrote(request)) {transferred=true;return;}
-+            native_legacy_swap_stage(4);
++            const unsigned sequence=native_legacy_swap_stage(4,request);
++            if(traceFrames==1 && traceGpuComplete) {
++                char line[112];
++                snprintf(line,sizeof line,"[bd-fence] us=%llu n=%u target=%u",(unsigned long long)nowUs(),sequence,fenceTarget);
++                elish_ramoops_log(line);
++            }
              const int slot=directSlot(surface,memory);
-+            native_legacy_swap_stage(5);
++            native_legacy_swap_stage(5,request);
              const uint64_t scanoutBytes=sourceStride*(height-1)+uint64_t(width)*4;
              if(slot>=0 && native_ufs_dpu_clean_scanout(unsigned(slot),scanoutBytes)) {
-                 native_legacy_swap_stage(1);
+-                native_legacy_swap_stage(1);
++                native_legacy_swap_stage(1,request);
                  flip(directSlots[slot].iova,uint32_t(sourceStride));directBoot=false;
 -                native_legacy_direct[0]=native_legacy_direct[0]+1;countFormat(5);
 +                native_legacy_direct[0]=native_legacy_direct[0]+1;
@@ -456,7 +471,15 @@ index df38cfdbaeadcd52099d20203bc6b0537ba4c096..64b3335583d2e9041bc798072e3b33f2
                  stat(9);note(4,slot,request);noteFlipDelay(request);
                  shadowValid=false;pendingSlot=slot;latchRequest=request;transferred=true;
                  latchStart=mach_absolute_time();latchTimer->setTimeoutUS(500);
-@@ -861,7 +1057,7 @@ public:
+@@ -854,14 +1055,14 @@ public:
+         stat(7);note(7,-1,request);
+         if(!gpuBypass && native_legacy_gpu_offer(this,memory,sourceStride,width,height,half?halfOfferFormat():NGP_BGRX8888)) {
+             // The GPU writes the scanout memory behind the CPU's back: the differential copy's picture of it is stale from now on.
+-            native_legacy_swap_stage(1);countFormat(half?7:6);
++            native_legacy_swap_stage(1,request);countFormat(half?7:6);
+             shadowValid=false;gpuRequest=request;gpuTraceRequest=traceId(request);gpuLength=length;transferred=true;
+             // The compositor renders the next frame only after this swap retires, so retiring at the end of the copy serialized render and
+             // copy (int-243: about 4.4 ms render then about 3 ms copy per frame). Retire now: the presenter holds its own reference to this
              // frame's memory, the previous frame's copy has finished (transferred held this one back), and the next swap still waits for
              // the copy because transferred stays set until finishGpuSwap.
              unsigned early=1;PE_parse_boot_argn("early-retire",&early,sizeof(early));
@@ -465,7 +488,7 @@ index df38cfdbaeadcd52099d20203bc6b0537ba4c096..64b3335583d2e9041bc798072e3b33f2
                  gpuRetired=true;native_legacy_early_retires=native_legacy_early_retires+1;
              }
              return;
-@@ -884,7 +1080,7 @@ public:
+@@ -884,7 +1085,7 @@ public:
              {uint64_t copyEnd;__asm__ volatile("isb\n\tmrs %0, cntpct_el0":"=r"(copyEnd));native_legacy_copy_timing_observed(copyEnd-copyStart,length);}
              shadowValid=false;OSSafeReleaseNULL(source);transferred=true;countFormat(9);
              native_legacy_transfer_observed(kIOReturnSuccess,request,length);
@@ -474,7 +497,7 @@ index df38cfdbaeadcd52099d20203bc6b0537ba4c096..64b3335583d2e9041bc798072e3b33f2
              return;
          }
          if(!native_legacy_copy_layout(reinterpret_cast<volatile void *>(bootMapping->getVirtualAddress()),
-@@ -925,7 +1121,7 @@ public:
+@@ -925,7 +1126,7 @@ public:
          {uint64_t copyEnd;__asm__ volatile("isb\n\tmrs %0, cntpct_el0":"=r"(copyEnd));native_legacy_copy_timing_observed(copyEnd-copyStart,stored);}
          OSSafeReleaseNULL(source);transferred=true;countFormat(8);
          native_legacy_transfer_observed(kIOReturnSuccess,request,length);
@@ -483,7 +506,7 @@ index df38cfdbaeadcd52099d20203bc6b0537ba4c096..64b3335583d2e9041bc798072e3b33f2
      }
      // The GPU client reported its copy (status 0) or lost it. Success retires the swap like a finished copy; anything else uses the CPU copy.
      void finishGpuSwap(int status) {
-@@ -942,13 +1138,13 @@ public:
+@@ -942,13 +1143,13 @@ public:
          }
          if(status==0) {
              native_legacy_transfer_observed(kIOReturnSuccess,request,gpuLength);
@@ -499,7 +522,7 @@ index df38cfdbaeadcd52099d20203bc6b0537ba4c096..64b3335583d2e9041bc798072e3b33f2
          unsigned retire=0,cpuPresent=0;
          PE_parse_boot_argn("offline-legacy-retire",&retire,sizeof(retire));
          PE_parse_boot_argn("offline-legacy-cpu-present",&cpuPresent,sizeof(cpuPresent));
-@@ -957,14 +1153,18 @@ public:
+@@ -957,14 +1158,18 @@ public:
          stat(11);note(6,-1,request);
          removeValidated(request);
          IOMobileFramebufferLegacy::completeCurrentSwap();
@@ -520,7 +543,7 @@ index df38cfdbaeadcd52099d20203bc6b0537ba4c096..64b3335583d2e9041bc798072e3b33f2
          // The unchanged family has retired this generation and released its current reference. Permit the next independently validated
          // single pending frame. Keep the latch set while completion can reenter this method, and whenever retirement remains disabled.
          transferred=false;
-@@ -1386,6 +1586,13 @@ public:
+@@ -1386,6 +1591,13 @@ public:
  #pragma clang diagnostic ignored "-Wmissing-designated-field-initializers"
  OSDefineMetaClassAndStructors(NativeLegacyDisplay,IOMobileFramebufferLegacy)
  #pragma clang diagnostic pop
@@ -561,10 +584,10 @@ index 1da87659544d41298f55e3c96a38d14cff2cddc5..ce1a8d773bd30fdaccf48afaef844609
      bool importedBy(uint64_t task) const {return imported_ && prepared_ && !quarantined_ && imported_task_==task;}
      /* Memory from allocateSystem: the VM owns its pages' attribute, and its client views map the descriptor. */
 diff --git a/drivers/Adreno650/NativeAdrenoPublish.cpp b/drivers/Adreno650/NativeAdrenoPublish.cpp
-index ce621676e0836b9d1bc7dc36dd744833c698f1c3..0e721d4c72d8c71e027d7dd9a446f70963019954 100644
+index ce621676e0836b9d1bc7dc36dd744833c698f1c3..216d95cb95bfb3cb2a50e38fe7710c771c663065 100644
 --- a/drivers/Adreno650/NativeAdrenoPublish.cpp
 +++ b/drivers/Adreno650/NativeAdrenoPublish.cpp
-@@ -288,6 +288,11 @@ class AGXDeviceUserClient : public IOUserClient {
+@@ -288,6 +288,12 @@ class AGXDeviceUserClient : public IOUserClient {
      NativeAdrenoProcessVm *space_=nullptr;   /* a user connection's own address space */
      unsigned row_=4;
      char name_[20]{};
@@ -572,11 +595,12 @@ index ce621676e0836b9d1bc7dc36dd744833c698f1c3..0e721d4c72d8c71e027d7dd9a446f709
 +    uint64_t imageHandles_[4]={};
 +    unsigned nextImage_=0;
 +    uint64_t sampleTime_=0;
++    uint32_t lastSubmit_=0;
 +    void sampleImports();
      /* One user-view descriptor per BO token, reused by every clientMemoryForType call. IOConnectUnmapMemory64 asks clientMemoryForType for
       * the descriptor again and unmaps only a mapping that belongs to THAT descriptor (kIOMapReference); a fresh descriptor per call made the
       * unmap a silent no-op, the user PTEs outlived BoCpuUnmap, and BoFree handed pages with a live user mapping to the VM:
-@@ -361,6 +366,7 @@ static NativeAdrenoClientRecord *clientRecord(const char *name)
+@@ -361,6 +367,7 @@ static NativeAdrenoClientRecord *clientRecord(const char *name)
  bool AGXDeviceUserClient::mount(bool kernel)
  {
      proc_selfname(name_,sizeof name_);
@@ -584,22 +608,30 @@ index ce621676e0836b9d1bc7dc36dd744833c698f1c3..0e721d4c72d8c71e027d7dd9a446f709
      NativeAdrenoUserClient *core=new NativeAdrenoUserClient;
      if(!core)return false;
      IOLockLock(g.lock);
-@@ -641,6 +647,37 @@ static bool fencePending(uint64_t fence)
+@@ -641,6 +648,46 @@ static bool fencePending(uint64_t fence)
      if(!pair)return false;
      return fence<=static_cast<uint32_t>(pair) && static_cast<uint32_t>(pair>>32)<fence;
  }
 +void AGXDeviceUserClient::sampleImports()
 +{
-+    if(!nextImage_)return;
++    if(!nextImage_ || !lastSubmit_ || !g.submit)return;
 +    uint64_t ns=0;
 +    absolutetime_to_nanoseconds(mach_absolute_time(),&ns);
 +    if(ns-sampleTime_<1000000000ull)return;
++    uint32_t issued=0,done=0;
++    if(!g.submit->fenceProgress(&issued,&done) || issued!=done || int32_t(done-lastSubmit_)<0)return;
 +    sampleTime_=ns;
 +    for(unsigned i=0;i<4;++i) {
 +        if(!imageHandles_[i])continue;
 +        NativeAdrenoMemory *memory=core_->memoryOf(imageHandles_[i]);
 +        IOMemoryDescriptor *source=memory?memory->preparedImport():nullptr;
-+        if(!source){imageHandles_[i]=0;continue;}
++        if(!source || memory->bytes()!=12582912 || !memory->spanCount()){imageHandles_[i]=0;continue;}
++        uint64_t layout=14695981039346656037ull;
++        for(size_t j=0;j<memory->spanCount();++j) {
++            const auto &span=memory->spans()[j];
++            layout=(layout^span.physical)*1099511628211ull;
++            layout=(layout^span.bytes)*1099511628211ull;
++        }
 +        unsigned count=0,colored=0,opaque=0,alpha=0;
 +        uint32_t hash=2166136261u;
 +        const uint64_t words=source->getLength()/4;
@@ -613,16 +645,25 @@ index ce621676e0836b9d1bc7dc36dd744833c698f1c3..0e721d4c72d8c71e027d7dd9a446f709
 +            alpha+=(px>>24)!=0;
 +            hash=(hash^px)*16777619u;
 +        }
-+        char line[176];
-+        snprintf(line,sizeof(line),"[bd-import] us=%llu pid=%d slot=%u samples=%u rgb=%u alpha=%u opaque=%u hash=%08x",
-+                 (unsigned long long)(ns/1000),proc_selfpid(),i,count,colored,alpha,opaque,hash);
++        char line[224];
++        snprintf(line,sizeof(line),"[bd-import] us=%llu pid=%d slot=%u samples=%u rgb=%u alpha=%u opaque=%u hash=%08x layout=%016llx last=%u done=%u",
++                 (unsigned long long)(ns/1000),proc_selfpid(),i,count,colored,alpha,opaque,hash,
++                 (unsigned long long)layout,lastSubmit_,done);
 +        elish_ramoops_log(line);
 +    }
 +}
  static IOReturn runCore(AGXDeviceUserClient *connection,uint32_t method,const void *input,size_t input_size,void *output,size_t output_size,uint64_t *lockWait)
  {
      if(method==NativeAdrenoMethodSetMetadata && input && input_size==sizeof(NativeAdrenoAbiMetadata)) {
-@@ -729,6 +766,8 @@ static IOReturn runCore(AGXDeviceUserClient *connection,uint32_t method,const vo
+@@ -678,6 +725,7 @@ static IOReturn runCore(AGXDeviceUserClient *connection,uint32_t method,const vo
+                 /* The connection's own core while it is live; a close that ran between two polls ends the wait. */
+                 lockTimed(lockWait);
+                 status=connection->live_?connection->core_->dispatch(method,&poll,sizeof(poll),output,output_size,&g.clock):kIOReturnNotReady;
++                if(!status && connection->traceFrames_==1)connection->sampleImports();
+                 unlockTimed(lockWait);
+                 polled=true;
+                 waited=g.clock.now_us(g.clock.cookie)-began;
+@@ -729,10 +777,15 @@ static IOReturn runCore(AGXDeviceUserClient *connection,uint32_t method,const vo
          const bool freeing=method==NativeAdrenoMethodBoFree;
          lockTimed(lockWait);
          locked=mach_absolute_time();
@@ -631,7 +672,14 @@ index ce621676e0836b9d1bc7dc36dd744833c698f1c3..0e721d4c72d8c71e027d7dd9a446f709
          spans=native_adreno_bo_memory[1];
          if(connection->live_)connection->core_->offerSystemPages(pages.descriptor?&pages:nullptr);
          if(connection->live_ && freeing)connection->core_->collectFreedPages(&freed);
-@@ -769,6 +808,20 @@ IOReturn AGXDeviceUserClient::run(uint32_t method,const void *input,size_t input
+         status=connection->live_?connection->core_->dispatch(method,input,input_size,output,output_size,&g.clock):kIOReturnNotReady;
++        if(!status && method==NativeAdrenoMethodSubmit && connection->traceFrames_==1 &&
++           output && output_size==sizeof(NativeAdrenoAbiSubmitReply))
++            connection->lastSubmit_=uint32_t(static_cast<const NativeAdrenoAbiSubmitReply *>(output)->fence);
+         if(connection->live_)connection->core_->offerSystemPages(nullptr);
+         if(connection->live_ && freeing)connection->core_->collectFreedPages(nullptr);
+         if(method==NativeAdrenoMethodBoMap && !status && connection->live_ && !connection->kernel_)
+@@ -769,6 +822,20 @@ IOReturn AGXDeviceUserClient::run(uint32_t method,const void *input,size_t input
      uint64_t lockClock[LockClockWords]={};
      const uint64_t entered=mach_absolute_time();
      const IOReturn status=runTimed(method,input,input_size,output,output_size,lockClock);
@@ -644,15 +692,15 @@ index ce621676e0836b9d1bc7dc36dd744833c698f1c3..0e721d4c72d8c71e027d7dd9a446f709
 +        if(method==NativeAdrenoMethodBoImport && input && input_size==sizeof(NativeAdrenoAbiBoImport))
 +            bytes=static_cast<const NativeAdrenoAbiBoImport *>(input)->bytes;
 +        char line[192];
-+        snprintf(line,sizeof(line),"[bd-job] us=%llu pid=%d name=%.19s method=%u status=%x fence=%llu bytes=%llu",
++        snprintf(line,sizeof(line),"[bd-job] us=%llu pid=%d name=%.19s method=%u status=%x fence=%llu bytes=%llu elapsed=%u",
 +                 (unsigned long long)(ns/1000),proc_selfpid(),name_,method,unsigned(status),
-+                 (unsigned long long)fence,(unsigned long long)bytes);
++                 (unsigned long long)fence,(unsigned long long)bytes,microseconds(entered,mach_absolute_time()));
 +        elish_ramoops_log(line);
 +    }
      if(NativeAdrenoCallRec *ring=native_adreno_call_ring) {
          const uint32_t held=microseconds(0,lockClock[LockHeld])/16;
          const uint32_t n=__atomic_fetch_add(&native_adreno_call_count,1,__ATOMIC_RELAXED);
-@@ -886,6 +939,9 @@ IOReturn AGXDeviceUserClient::runTimed(uint32_t method,const void *input,size_t
+@@ -886,6 +953,9 @@ IOReturn AGXDeviceUserClient::runTimed(uint32_t method,const void *input,size_t
          native_adreno_metal_diag.inflight=method+1;
          lockTimed(lockWait);
          const IOReturn status=live_?core_->importBo(&request,current_task(),&reply):kIOReturnNotReady;
@@ -662,7 +710,7 @@ index ce621676e0836b9d1bc7dc36dd744833c698f1c3..0e721d4c72d8c71e027d7dd9a446f709
          unlockTimed(lockWait);
          native_adreno_metal_diag.inflight=0;
          native_adreno_metal_diag.calls=native_adreno_metal_diag.calls+1;
-@@ -1217,25 +1273,7 @@ extern "C" bool native_adreno_preempt_irq()
+@@ -1217,25 +1287,7 @@ extern "C" bool native_adreno_preempt_irq()
      IOLockUnlock(g.lock);
      return done;
  }
@@ -689,7 +737,7 @@ index ce621676e0836b9d1bc7dc36dd744833c698f1c3..0e721d4c72d8c71e027d7dd9a446f709
  enum : uint32_t {FenceNeverPublished=0,FencePublishedNotSubmitted=1,FenceSubmitted=2};
  extern "C" bool native_adreno_fences_detail(uint32_t *submitted,uint32_t *retired,uint32_t *detail)
  {
-@@ -1256,6 +1294,15 @@ extern "C" bool native_adreno_fences_detail(uint32_t *submitted,uint32_t *retire
+@@ -1256,6 +1308,15 @@ extern "C" bool native_adreno_fences_detail(uint32_t *submitted,uint32_t *retire
          if(detail){detail[0]=FencePublishedNotSubmitted;detail[2]=2;}
          return true;
      }
@@ -861,10 +909,18 @@ index c76979622f98958d596ca77aaa7b1a9705a660f5..6975f29a15d94afbfc224f05ceb98605
      req->out_width = outW;
      req->out_height = outH;
 diff --git a/package/LegacyDisplayProbe.cpp b/package/LegacyDisplayProbe.cpp
-index 9363fe3df134de236f001263ffffdb1b68054af6..0fa6a27cd4194809295349864caab731a467a71c 100644
+index 9363fe3df134de236f001263ffffdb1b68054af6..ee336932eff2972313a9d56c2a115420f1e3820d 100644
 --- a/package/LegacyDisplayProbe.cpp
 +++ b/package/LegacyDisplayProbe.cpp
-@@ -82,6 +82,7 @@ volatile uint32_t native_legacy_client_calls,native_legacy_client_type;
+@@ -4,6 +4,7 @@
+ #include <IOKit/IODeviceMemory.h>
+ #include <IOKit/IODeviceTreeSupport.h>
+ #include <IOKit/IOLib.h>
++#include <IOKit/IOLocks.h>
+ #include <IOKit/IOUserClient.h>
+ #include <libkern/c++/OSMetaClass.h>
+ #include <libkern/c++/OSSerialize.h>
+@@ -82,6 +83,7 @@ volatile uint32_t native_legacy_client_calls,native_legacy_client_type;
  volatile int native_legacy_client_pid,native_legacy_client_status=-1;
  volatile uint64_t native_legacy_client_task,native_legacy_client_object;
  char native_legacy_client_class[64];
@@ -872,46 +928,75 @@ index 9363fe3df134de236f001263ffffdb1b68054af6..0fa6a27cd4194809295349864caab731
  extern kern_return_t OSKextLoadKextWithIdentifier(const char *);
  extern int boot_progress_prepare_scanout(void) __attribute__((weak_import));
  extern void boot_progress_cancel_scanout(void) __attribute__((weak_import));
-@@ -200,19 +201,34 @@ void native_legacy_frame_colors_observed(const uint32_t *colors,const uint64_t *
+@@ -200,22 +202,54 @@ void native_legacy_frame_colors_observed(const uint32_t *colors,const uint64_t *
  }
  // The life of every accepted swap, from the kernel's side: validated (the client submitted it), offered to the GPU copy (or started on the CPU),
  // and retired. Times are microseconds since boot; the last 64 are kept.
 -struct SwapEvent {uint64_t submitted,offered,done;uint32_t number;};
-+struct SwapEvent {uint64_t submitted,offered,done;uint32_t number;uint64_t fenceBegin,ready,mapped;};
++struct SwapEvent {uint64_t submitted,offered,done;uint32_t number;uint64_t fenceBegin,ready,mapped;const void *request;};
  static SwapEvent swapEvents[64];static uint32_t swapEventCount;
- extern "C" void native_legacy_swap_stage(unsigned stage) {
+-extern "C" void native_legacy_swap_stage(unsigned stage) {
++static IOLock *swapLock;
++extern "C" unsigned native_legacy_swap_stage(unsigned stage,const void *request) {
++    IOLockLock(swapLock);
      const uint64_t now=probeNowUs();
      uint32_t total=swapEventCount;
      if(stage==0) {
 -        SwapEvent &e=swapEvents[total%64];e={now,0,0,total+1};swapEventCount=total+1;return;
-+        SwapEvent &e=swapEvents[total%64];e={now,0,0,total+1,0,0,0};swapEventCount=total+1;return;
++        SwapEvent &e=swapEvents[total%64];e={now,0,0,total+1,0,0,0,request};
++        swapEventCount=total+1;
++        IOLockUnlock(swapLock);
++        return total+1;
      }
      uint32_t first=total>64?total-64:0;
      for(uint32_t i=first;i<total;++i) {
          SwapEvent &e=swapEvents[i%64];
 -        if(stage==1 && !e.offered && !e.done){e.offered=now;return;}
 -        if(stage==2 && !e.done){e.done=now;if(!e.offered)e.offered=now;return;}
-+        if(!e.done && !e.offered) {
++        if(e.request!=request || e.done)continue;
++        if(!e.offered) {
 +            if(stage==3 && !e.fenceBegin)e.fenceBegin=now;
 +            if(stage==4)e.ready=now;
 +            if(stage==5)e.mapped=now;
 +            if(stage==1)e.offered=now;
-+            if(stage!=2)return;
++            if(stage!=2) {
++                const unsigned number=e.number;
++                IOLockUnlock(swapLock);
++                return number;
++            }
 +        }
-+        if(stage==2 && !e.done) {
++        if(stage==2) {
 +            e.done=now;
 +            if(!e.offered)e.offered=now;
++            const SwapEvent snapshot=e;
++            IOLockUnlock(swapLock);
 +            char timing[192];
 +            snprintf(timing,sizeof timing,"[c3-swap-us] n=%u submit=%llu offer=%llu done=%llu begin=%llu ready=%llu mapped=%llu",
-+                e.number,(unsigned long long)e.submitted,(unsigned long long)e.offered,(unsigned long long)e.done,
-+                (unsigned long long)e.fenceBegin,(unsigned long long)e.ready,(unsigned long long)e.mapped);
++                snapshot.number,(unsigned long long)snapshot.submitted,(unsigned long long)snapshot.offered,(unsigned long long)snapshot.done,
++                (unsigned long long)snapshot.fenceBegin,(unsigned long long)snapshot.ready,(unsigned long long)snapshot.mapped);
 +            elish_ramoops_log(timing);
-+            return;
++            return snapshot.number;
 +        }
      }
++    IOLockUnlock(swapLock);
++    elish_ramoops_log("[c3-swap-unmatched]");
++    return 0;
  }
  extern "C" unsigned native_legacy_swap_timeline(char *out,unsigned cap) {
-@@ -248,20 +264,25 @@ extern "C" volatile uint32_t native_legacy_formats[10] __attribute__((weak_impor
++    if(!cap || !swapLock)return 0;
++    IOLockLock(swapLock);
+     unsigned at=0;out[0]=0;
+     uint32_t total=swapEventCount,first=total>40?total-40:0;
+     for(uint32_t i=first;i<total && at+90<cap;++i) {
+@@ -225,6 +259,7 @@ extern "C" unsigned native_legacy_swap_timeline(char *out,unsigned cap) {
+             (unsigned long long)((e.submitted/1000)%1000),(unsigned long long)((e.submitted-previous)/1000),
+             e.offered?(long long)((e.offered-e.submitted)/1000):-1LL,e.done?(long long)((e.done-e.submitted)/1000):-1LL);
+     }
++    IOLockUnlock(swapLock);
+     return at;
+ }
+ // The display refresh tick (NativeLegacyDisplay, vsync): vsync messages sent, arms, idle stops, late ticks, starts, refresh
+@@ -248,20 +283,25 @@ extern "C" volatile uint32_t native_legacy_formats[10] __attribute__((weak_impor
  // paces itself with its own display timer at the published refresh interval), then the formats: swaps accepted as BGRA/compressed BGRA/half
  // float, refused for their format with the last such format, and the frames' paths: fetched by the display pipes, copied by the GPU client
  // (8-bit/half float), converted by the CPU (8-bit/half float).
@@ -936,12 +1021,21 @@ index 9363fe3df134de236f001263ffffdb1b68054af6..0fa6a27cd4194809295349864caab731
 -    if(accepted)native_legacy_swap_accepted_count=native_legacy_swap_accepted_count+1;
 +    if (accepted) {
 +        native_legacy_metrics_boot_mark(2, probeNowUs());
-+        native_legacy_swap_stage(0);
++        native_legacy_swap_stage(0,request);
 +    }
      else {native_legacy_swap_rejected_count=native_legacy_swap_rejected_count+1;recordRejectedSwap(reason,request,surface);}
      native_legacy_swap_validation_calls=native_legacy_swap_validation_calls+1;
      native_legacy_swap_validation_result=accepted;native_legacy_swap_validation_reason=reason;
-@@ -317,12 +338,10 @@ __attribute__((noinline)) void native_legacy_retirement_observed(IOService *disp
+@@ -281,7 +321,7 @@ void native_legacy_copy_timing_observed(uint64_t ticks,uint64_t bytes) {
+ }
+ __attribute__((noinline)) void native_legacy_transfer_observed(IOReturn status,const void *request,uint64_t bytes) {
+     native_legacy_transfer_calls=native_legacy_transfer_calls+1;
+-    if(status==kIOReturnSuccess)native_legacy_swap_stage(2);
++    if(status==kIOReturnSuccess)native_legacy_swap_stage(2,request);
+     native_legacy_transfer_status=status;native_legacy_transfer_request=(uintptr_t)request;native_legacy_transfer_bytes=bytes;
+     if(status!=kIOReturnSuccess && boot_progress_stage) {
+         char message[120];snprintf(message,sizeof(message),"DISPLAY COPY FAILED status=%08x prepare=%u tries=%u",
+@@ -317,12 +357,10 @@ __attribute__((noinline)) void native_legacy_retirement_observed(IOService *disp
      const uint64_t now=probeNowUs();
      if(paceLastUs && now>paceLastUs) {
          const uint64_t dt_us=now-paceLastUs;
@@ -958,7 +1052,7 @@ index 9363fe3df134de236f001263ffffdb1b68054af6..0fa6a27cd4194809295349864caab731
          if(dt_us>=25000ull) {
              if(burstFrames>=30 && burstFrames!=burstLastLoggedFrames) {
                  logBurstPace(burstFrames,burstTotalUs,burstOnTime,burstMissed,burstMaxUs);
-@@ -380,6 +399,7 @@ void native_legacy_registration_observed(IOService *display) {
+@@ -380,6 +418,7 @@ void native_legacy_registration_observed(IOService *display) {
  }
  void native_legacy_client_enter(task_t task,uint32_t type) {
      native_legacy_client_calls=native_legacy_client_calls+1;native_legacy_client_task=(uintptr_t)task;
@@ -966,3 +1060,12 @@ index 9363fe3df134de236f001263ffffdb1b68054af6..0fa6a27cd4194809295349864caab731
      native_legacy_client_type=type;native_legacy_client_pid=task?proc_pid((proc_t)get_bsdtask_info(task)):0;
      char name[32]={};
      proc_name(native_legacy_client_pid,name,sizeof name);
+@@ -561,6 +600,8 @@ void native_legacy_display_probe(void) {
+     if(PE_current_console(&video) || !video.v_baseAddr || !video.v_width || !video.v_height || video.v_depth!=32
+         || video.v_rotate || video.v_width>16384 || video.v_height>16384 || video.v_rowBytes<video.v_width*4
+         || video.v_rowBytes>UINT64_MAX/video.v_height){native_legacy_display_checkpoint();return;}
++    swapLock=IOLockAlloc();
++    if(!swapLock){native_legacy_display_checkpoint();return;}
+     IOService *display=native_legacy_display_allocate();native_legacy_object=(uintptr_t)display;
+     if(!display){native_legacy_display_checkpoint();return;}
+     native_legacy_object_size=display->getMetaClass()->getClassSize();

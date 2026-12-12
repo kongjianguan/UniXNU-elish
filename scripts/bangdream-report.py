@@ -1,5 +1,6 @@
 import argparse
 import ast
+from bisect import bisect_left
 from collections import Counter
 import hashlib
 import json
@@ -26,7 +27,7 @@ if (not image.endswith('-debug-hil.img') or hashlib.sha256(Path(image).read_byte
         or not re.search(r'551038f4\s+fastboot\s+recovered \d\d:\d\d:\d\d', boot_text)):
     raise ValueError('Missing boot or recovery evidence')
 serial = (source / 'console.log').read_bytes()
-markers = re.compile(rb'^\[c3-(?:window|gui|retire|retire-gap|swap-us|gpu-fault2?|audio-stream|display)\]')
+markers = re.compile(rb'^\[c3-(?:boot|window|gui|retire|retire-gap|swap-us|gpu-fault2?|audio-stream|display)\]')
 rows = [row for row in serial.splitlines() if markers.match(row) or b':BanGDream,' in row]
 trace = b'\n'.join(rows) + b'\n'
 if b'watchdog start duration=420' not in trace or b'armed=1' not in trace:
@@ -70,6 +71,8 @@ if errors:
 swaps = [tuple(map(int, match.groups())) for match in re.finditer(
     rb'^\[c3-swap-us\] n=(\d+) submit=(\d+) offer=(\d+) done=(\d+) begin=(\d+) ready=(\d+) mapped=(\d+)$',
     trace, re.MULTILINE)]
+if b'[c3-swap-unmatched]' in serial:
+    raise ValueError('Unmatched display request')
 if len(swaps) != trace.count(b'[c3-swap-us]'):
     raise ValueError('Incomplete swap timing record')
 summary = []
@@ -172,12 +175,25 @@ def diagnose():
     fences = []
     scans = []
     imports = {}
+    targets = {}
+    owners = {}
     for raw in diag:
         event, *fields = raw.decode().split()
         row = dict(f.split('=', 1) for f in fields)
         if event == '[bd-capture]':
             captures.append(row)
             continue
+        if event == '[bd-fence]':
+            seq = int(row['n'])
+            if not seq or seq in targets:
+                raise ValueError(f'Invalid fence sequence {seq}')
+            targets[seq] = int(row['target'])
+            continue
+        if event == '[bd-job]' and row['method'] == '5' and not int(row['status'], 16):
+            fence = int(row['fence'])
+            if fence in owners:
+                raise ValueError(f'Duplicate GPU submission {fence}')
+            owners[fence] = row
         if not w['start_us'] <= int(row['us']) < w['end_us']:
             continue
         if event == '[bd-job]':
@@ -202,7 +218,39 @@ def diagnose():
                 capture['size'] != f"{frame['width']}x{frame['height']}" or
                 (int(capture['rgb']) == 0) != (frame['max_rgb'] == 0)):
             raise ValueError(f"Capture mismatch: {frame['file']}")
+    starts = sorted(int(owners[f]['us']) for f in fences if int(owners[f]['pid']) == pids[0])
+    long_waits = entered = 0
+    by_owner = Counter()
+    for n, submit, offer, done, begin, ready, mapped in swaps:
+        if not w['start_us'] <= done < w['end_us'] or not 0 < submit <= begin <= ready <= mapped <= offer <= done:
+            continue
+        if ready - begin > 50_000:
+            long_waits += 1
+            index = bisect_left(starts, begin)
+            entered += index < len(starts) and starts[index] < ready
+        if targets:
+            if n not in targets or (targets[n] and targets[n] not in owners):
+                raise ValueError(f'Missing GPU task for display request {n}')
+            if targets[n]:
+                by_owner[owners[targets[n]]['name']] += 1
+            else:
+                by_owner['idle'] += 1
+    layouts = {}
+    for pid, rows in imports.items():
+        for row in rows:
+            if 'layout' not in row:
+                continue
+            last = int(row['last'])
+            if (int(row['done']) < last or last not in owners or owners[last]['pid'] != pid
+                    or row['samples'] != '128'):
+                raise ValueError(f'Unverified import sample for {pid}')
+            layouts.setdefault(pid, set()).add(row['layout'])
+    server = {r['pid'] for r in owners.values() if r['name'] == 'backboardd'}
+    shared = set().union(*(layouts.get(pid, set()) for pid in server)) & layouts.get(str(pids[0]), set())
     return dict(display_scope='global_retires', game_content_fps=None,
+                waits_over_50ms=long_waits, game_submit_entered_during_long_wait=entered,
+                target_submission_owner=dict(by_owner) if targets else None,
+                matching_idle_layout_hashes=len(shared) if layouts else None,
                 game_submits=jobs[str(pids[0])], submits_by_pid=dict(jobs), failed_submits_by_pid=dict(failures),
                 first_fence=min(fences), last_fence=max(fences),
                 captures=len(captures), direct_captures=sum(int(c['pitch']) > 0 for c in captures),

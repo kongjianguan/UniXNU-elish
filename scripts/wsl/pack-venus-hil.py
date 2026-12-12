@@ -26,7 +26,7 @@ source, tag = options.source, options.tag
 if not all(re.fullmatch(r'[a-zA-Z0-9._-]{1,64}', item) for item in (source, tag)) or tag == source:
     sys.exit('invalid build tags')
 stage = Path(__file__).resolve().parent
-out = root / 'out'
+out = root / 'build/hil-pack'
 device = root / 'wifi-ajfix/wt'
 core = device / 'build/uniXNU-core/scripts'
 sys.path.insert(0, str(core))
@@ -37,7 +37,7 @@ find_chosen = runpy.run_path(str(device / 'build/offline/adt-chosen.py'))['find_
 daily = runpy.run_path(str(device / 'scripts/pack-b2-daily-addon.py'))
 venus_entries = daily['venus_entries']
 loader_guid = '1b64af87-8415-4b57-9b16-680d70913b9f'
-base = out / 'p2-v3-debug-hil.img'
+base = root / 'out/p2-v3-debug-hil.img'
 image = out / f'{tag}-debug-hil.img'
 kpath = 'EFI/UniXNU/Payloads/kernel.macho'
 config = 'EFI/UniXNU/unixnu.toml'
