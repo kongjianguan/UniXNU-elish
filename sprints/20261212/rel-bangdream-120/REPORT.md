@@ -109,6 +109,27 @@
 
 [bd14 的 XNU 输入](bd14/recovery/bd14.xnu.json)核对了镜像、打包内核、编译输出、XNU 提交、构建记录和全部 79 个 XNU 补丁。与清单共有的 77 个补丁顺序一致，其中两份 launchd 补丁哈希不同。其余两项为早期看门狗及内存补丁。发布清单另有 5 个组件补丁在 XNU 列表以外。该记录只覆盖 XNU，完整镜像的构建凭据仍缺失。
 
+## bd15 和 bd16 的构建复核
+
+12 月 12 日 22:48，`bd16` 完成构建和读回。启动参数为 1,000 字节，保留 420 秒看门狗、120 Hz 配置及 111 个 UEFI 模块。显示请求在确认可以释放时记录完成时间，取消事件单独记录。两份候选均未启动，新增记录尚无真机样本。
+
+[bd16 的源码清单](bd16/bd16.source.sha256)来自 `c581af2`、该工作树中三个构建输入、P1、Venus、显示和看门狗补丁。独立目录重建了 326 个文件，与实际设备源码逐字节一致。编译前后清单相同。[编译记录](bd16/bd16.xnu.json)核对 79 个 XNU 补丁、显示编译报告中的 19 个源码输入、5 个目标文件和一个静态库。显示编译器读取的参考内核为 bd15，最终内核由 bd16 构建产生。
+
+[bd15 检查](bd16/bd15-inputs.json)与 [bd16 检查](bd16/inputs.json)均保留 Stage 1 的 50 项阻断，涉及 15 项启动参数、21 项覆盖文件及 Jetsam、9 项二进制与存储检查、5 项补丁与构建来源检查。[仓库检查](bd16/bd16-invariants.json)核实 89/91 个清单补丁。受控的源码重建记录只证明列出的输入与产物，缺少覆盖所有组件的构建凭据。设备和工作树的[状态检查](bd16/status.log)通过。
+
+两次检查均从 EDB25 历史构建记录核对了 P2 基线的设备树、GPU 附加包、信任缓存及数据镜像。P2 基线中的 81 个附加文件内容和权限保留，新增 13 份 Venus 固件。原有信任模块保持不变，增加一个 MediaProbe 签名摘要。原始报告在 Mac `.local/images/{bd15,bd16}/report.json` 和 WSL `build/hil-pack/{bd15,bd16}-audit/report.json`，双端哈希一致。
+
+## 游戏网络记录
+
+[历史网络任务](bd16/network.json)按进程 UUID、系统缓存 UUID、线程、时间和程序计数器核对 148 组 CFNetwork 摘要。同一秒内有多条摘要时按组核对数量和归属。PID 262、270、406、495 分别有 45、47、67、49 条记录，全部包含 `task success`。该标记只表示网络任务成功结束，无法从这些摘要确认 HTTP 业务结果、主数据文件名称或内容。原始档案的 `log raw-dump` 退出码为 1。核对范围限于索引中这 208 条记录，未覆盖 bd12-direct 和 bd13-direct。
+
+```sh
+python3 -B scripts/bangdream-network.py .local/p2-work/bd12/diagnostics/pid.jsonl .local/p2-work/bd12/boot.logarchive .local/elish-display/venus-hwdec/apple-evidence/dsc-21H461/dyld_shared_cache_arm64
+python3 -B scripts/bangdream-inputs.py .local/images/bd16
+```
+
+第二条命令在 Stage 1 存在阻断时退出 1。
+
 ## 原始输入与复查
 
 原始串口路径为 `.local/p2-work/p2-v11/console.log`、`.local/p2-work/bd11-01/console.log`、`.local/p2-work/bd11-02/console.log`。原始截图分别位于 `.local/p2-work/bd11-01/game-175733/`、`.local/p2-work/bd11-01/gameplay/` 和 `.local/p2-work/bd11-02/game-180413/`。入库的 `telemetry.log` 保留看门狗、显示、故障、游戏进程和逐帧记录。两轮的完整串口文件哈希见各自的 `results.json`。
