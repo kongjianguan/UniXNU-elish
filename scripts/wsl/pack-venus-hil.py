@@ -19,6 +19,7 @@ parser.add_argument('source')
 parser.add_argument('tag')
 parser.add_argument('--self-test', action='store_true')
 parser.add_argument('--media-probe', action='store_true')
+parser.add_argument('--bangdream', action='store_true')
 options = parser.parse_args()
 root = options.root.resolve()
 source, tag = options.source, options.tag
@@ -137,6 +138,8 @@ def arguments(path, kernel_sha):
     require(remove.issubset(old.split()) and text.count(old) == 1, 'baseline arguments')
     args = [a for a in old.split() if a not in remove]
     args += ['elish-hil=normal', 'elish-hil-run=' + kernel_sha[:16], 'elish-d5500=1']
+    if options.bangdream:
+        args.append('bd-trace=1')
     if options.self_test:
         args.append('elish-venus-probe=3')
     require(len({a.partition('=')[0] for a in args}) == len(args), 'duplicate kernel argument')
@@ -184,7 +187,7 @@ def build(work):
     boot_args = arguments(files / config, manifest['kernel_sha256'])
     loader = replace_firmware(work / 'kernel')
     changed = [kpath, kpath + '.adt', kpath + '.gpuaddon', config]
-    if options.media_probe:
+    if options.media_probe or options.bangdream:
         trust = kpath + '.trustcache'
         manifest['media_probe'] = sign_probe(files / trust, work)
         changed.append(trust)

@@ -1,5 +1,6 @@
 import argparse
 import ast
+from collections import Counter
 import hashlib
 import json
 from pathlib import Path
@@ -129,5 +130,65 @@ result = dict(source=str(source / 'console.log'), console_sha256=hashlib.sha256(
               boot='PASS', fastboot_return='PASS', process=process,
               image=image, image_sha256=digest, launch=launch, recovery=boot_text.split()[-1],
               windows=summary, clips=clips)
+def diagnose():
+    if len(summary) != 1 or len(pids) != 1 or len(clips) != 1:
+        raise ValueError('Diagnostic runs require one PID, window and clip')
+    w = summary[0]
+    diag = [line for line in serial.splitlines() if line.startswith(b'[bd-')]
+    (out / 'graphics.log').write_bytes(b'\n'.join(diag) + b'\n')
+    captures = []
+    jobs = Counter()
+    failures = Counter()
+    fences = []
+    scans = []
+    imports = {}
+    for raw in diag:
+        event, *fields = raw.decode().split()
+        row = dict(f.split('=', 1) for f in fields)
+        if event == '[bd-capture]':
+            captures.append(row)
+            continue
+        if not w['start_us'] <= int(row['us']) < w['end_us']:
+            continue
+        if event == '[bd-job]':
+            if row['method'] != '5':
+                continue
+            if int(row['status'], 16):
+                failures[row['pid']] += 1
+                continue
+            jobs[row['pid']] += 1
+            fences.append(int(row['fence']))
+        elif event == '[bd-scan]':
+            scans.append(row)
+        elif event == '[bd-import]':
+            imports.setdefault(row['pid'], []).append(row)
+        else:
+            raise ValueError(event)
+    if not scans or not fences or max(fences) - min(fences) + 1 != len(set(fences)) or len(set(fences)) != len(fences):
+        raise ValueError('Incomplete display samples or GPU submission sequence')
+    images = [json.loads(line) for line in (out / 'launch.jsonl').read_text().splitlines()]
+    for capture, frame in zip(captures, images, strict=True):
+        if (int(capture['error']) or int(capture['scale']) != frame['scale'] or
+                capture['size'] != f"{frame['width']}x{frame['height']}" or
+                (int(capture['rgb']) == 0) != (frame['max_rgb'] == 0)):
+            raise ValueError(f"Capture mismatch: {frame['file']}")
+    return dict(display_scope='global_retires', game_content_fps=None,
+                game_submits=jobs[str(pids[0])], submits_by_pid=dict(jobs), failed_submits_by_pid=dict(failures),
+                first_fence=min(fences), last_fence=max(fences),
+                captures=len(captures), direct_captures=sum(int(c['pitch']) > 0 for c in captures),
+                capture_zero_rgb=sum(int(c['rgb']) == 0 for c in captures),
+                scan_samples=len(scans), scan_zero_rgb=sum(int(s['rgb']) == 0 for s in scans),
+                scan_invalid=sum(s['match'] != '1' or s['flush'] != '0' or s['samples'] != '160' for s in scans),
+                scan_all_opaque=sum(s['opaque'] == '160' for s in scans),
+                imports_by_pid={pid: dict(samples=len(rows), short_reads=sum(r['samples'] != '128' for r in rows),
+                                          zero_rgb=sum(int(r['rgb']) == 0 for r in rows),
+                                          zero_alpha=sum(int(r['alpha']) == 0 for r in rows),
+                                          all_opaque=sum(r['opaque'] == '128' for r in rows),
+                                          distinct_hashes=len({r['hash'] for r in rows}))
+                                for pid, rows in imports.items()})
+
+
+if b'[bd-job]' in serial:
+    result['graphics'] = diagnose()
 (out / 'results.json').write_text(json.dumps(result, indent=2) + '\n')
 print(json.dumps(summary))
