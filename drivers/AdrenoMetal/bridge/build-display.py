@@ -1,0 +1,167 @@
+import argparse
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import runpy
+import subprocess
+import sys
+import tempfile
+import tomllib
+
+import tomli_w
+
+from metal_bundle import build, original, root
+
+here = Path(__file__).resolve().parent
+tools = root / 'tools/adrenoprobed'
+sys.path.insert(0, str(tools))
+from hil_payload import addon, config, core, daily, digest, kernel, require, run, seal, unpack
+
+images = root / '.local/images'
+base = images / 'ax-08'
+baseline = base / 'ax-08-debug-hil.img'
+reference = 'e739eebac6627336176a4dec95f8a5d056b329eacd68702672ab20c8546e1f17'
+limit_mib = 896
+invariants = runpy.run_path(str(root / 'scripts/verify-release-invariants.py'))
+checks = []
+
+
+def check(rule, condition):
+    require(condition, rule)
+    checks.append(dict(rule=rule, verdict='PASS'))
+
+
+def packed(stage, work, receipt):
+    tag = stage.name
+    image = stage / f'{tag}-debug-hil.img'
+    identity = json.loads((base / 'ax-08.manifest.json').read_text())
+    check('AX baseline', baseline.name == identity['image'] and digest(baseline) == identity['image_sha256'] == reference)
+    args, before = unpack(baseline, work)
+    check('AX payload', before == identity['payload'])
+    boot = tomllib.loads((work / Path(config).name).read_text())
+    flags = boot['entry'][0]['args']
+    check('boot configuration', boot == identity['boot_configuration'] and len(flags.encode('ascii')) <= 1000 and
+          flags.split() == identity['args'] and {'elish-debug=1', 'elish-usb-log=1', 'elish-gui-probe-seconds=420',
+          'vsync=120', 'dpu-scanout=2'}.issubset(flags.split()))
+    bundle = work / 'kernel.macho.gpuaddon'
+    trust = work / 'kernel.macho.trustcache'
+    previous = addon['read'](bundle)
+    content = {key: data for key, _, data in previous}
+    check('unique addon files', len(previous) == len(content))
+    check('AX service', content['bin/adrenoprobed'] == (base / 'service/adrenoprobed').read_bytes())
+    prefix = daily['METAL_BUNDLE']
+    files = {key.removeprefix(prefix) for key in content if key.startswith(prefix)}
+    check('bundle inventory', files == receipt['files'].keys() == {'NativeAdrenoMetal', *daily['METAL_RESOURCES']})
+    library = stage / 'readback' / original.name
+    subprocess.run(['codesign', '--verify', '--strict', library], check=True)
+    changes = {}
+    for key in sorted(files):
+        check('baseline ' + key, (original / key).read_bytes() == content[prefix + key])
+        check('signed ' + key, digest(library / key) == receipt['files'][key])
+        binary = (library / key).read_bytes()
+        if binary != content[prefix + key]:
+            changes[prefix + key] = binary
+    check('Metal changes', changes.keys() == {prefix + name for name in
+          ('NativeAdrenoMetal', 'gpu-build.json', '_CodeSignature/CodeResources')})
+    updated = [(key, mode, changes.get(key, data)) for key, mode, data in previous]
+    check('frame capture', b'elish-display.trace' in changes[daily['METAL_ADDON_PATH']] and
+          b'elish-game.trace' in changes[daily['METAL_ADDON_PATH']] and not receipt['capture'])
+    cdhash = daily['verify_metal_bundle'](content | changes, expect_frontend_publish=False)
+    signature = subprocess.check_output(['codesign', '-dvvv', library], text=True, stderr=subprocess.STDOUT)
+    check('Metal CDHash', 'CDHash=' + cdhash in signature.splitlines())
+    modules, hashes = daily['trust_hashes'](trust)
+    check('AX trust', identity['cdhash'] in hashes and cdhash not in hashes)
+    addon['write'](bundle, updated)
+    signed = work / 'trust.bundle'
+    run(sys.executable, core / 'trust-append-module.py', trust, signed, cdhash)
+    signed.replace(trust)
+    pending, readback, after = seal(work, image, args, before, updated)
+    new_modules, new_hashes = daily['trust_hashes'](readback / trust.name)
+    check('trust readback', new_modules[:-1] == modules and new_hashes == hashes | {cdhash} and
+          daily['trust_module_hashes'](new_modules[-1]) == {cdhash})
+    check('Metal readback', daily['verify_metal_bundle'](
+          {key: data for key, _, data in addon['read'](readback / bundle.name)}, expect_frontend_publish=False) == cdhash)
+    check('kernel', after[kernel] == before[kernel] == '343d5bcafc26ce0d873f5461ea09b49928598e9c9166640db380130584f447a8')
+    check('image size', 0 < pending.stat().st_size <= invariants['MAX_IMAGE_BYTES'])
+    pending.replace(image)
+    inputs = receipt['inputs'].copy()
+    for path in [Path(__file__).resolve(), tools/'hil_payload.py', tools/'build.py',
+                 *(core / name for name in ('unpack_bootimg.py','mkbootimg.py','addon-add-dir.py',
+                                             'pack-b2-daily-addon.py','trust-append-module.py'))]:
+        inputs[str(path.relative_to(root))] = digest(path)
+    return dict(tag=tag, image=image.name, image_sha256=digest(image), image_bytes=image.stat().st_size,
+                baseline=baseline.name, baseline_sha256=reference, boot_configuration=boot, args=flags.split(),
+                watchdog_image_suffix=True, kernel_sha256=after[kernel], before=before, payload=after, inputs=inputs,
+                metal=receipt, cdhash=cdhash, addon_files=len(updated), changed_addon_files=sorted(changes))
+
+
+def verify(stage, manifest):
+    image = stage / manifest['image']
+    before, after = manifest['before'], manifest['payload']
+    recipe = tomllib.loads((base / 'release-recipe.toml').read_text())
+    check('payload inventory', set(after) == set(before) == set(recipe['payload']['files']))
+    check('seed', after['EFI/UniXNU/Payloads/scratch-data.img'] == recipe['payload']['seed_sha256'])
+    changes = sorted(k for k in before if before[k] != after[k])
+    check('payload changes', changes == [kernel + '.gpuaddon', kernel + '.trustcache'])
+    boot = manifest['boot_configuration']
+    binary = image.read_bytes()
+    markers = {key: key.encode() in binary for key in ('[elish-boot] wdt early arm', 'elish-gui-probe-seconds=420',
+                                                       'elish-debug=1', 'elish-usb-log=1')}
+    check('watchdog readback', all(markers.values()) and boot['entry'][0]['args'].encode() in binary and
+          set(recipe['boot_args']['variant']['-debug-hil.img'].values()).issubset(manifest['args']))
+    entries = manifest['inputs']
+    for name, sha in entries.items():
+        check(name, digest(root / name) == sha)
+    inputs = {name: dict(path=name, sha256=sha) for name, sha in entries.items()}
+    inputs['baseline'] = dict(path=str(baseline.relative_to(root)), sha256=reference)
+    patches = sorted(name for name in entries if name.endswith('.patch'))
+    recipe['input'] = inputs
+    recipe['patches'] = dict(closed_inventory=patches)
+    recipe['component'] = {
+        changes[0]: dict(path=changes[0], scripts=sorted(inputs.keys() - set(patches)), patches=patches),
+        changes[1]: dict(path=changes[1], scripts=['baseline', str(Path(__file__).resolve().relative_to(root))])}
+    recipe_file = stage / 'release-recipe.toml'
+    recipe_file.write_bytes(tomli_w.dumps(recipe).encode())
+    report = dict(target=dict(image=image.name, image_sha256=digest(image), boot_configuration=boot, artifacts=after,
+                              binary_markers=markers, image_bytes=len(binary)),
+                  baseline=dict(image=baseline.name, image_sha256=reference, artifacts=before), changes=changes,
+                  checks=checks, recipe_sha256=digest(recipe_file), touch_surface='userspace_metal',
+                  verdict='PASS', blocks=0, summary='PASS (0 blocks)')
+    path = stage / 'report.json'
+    path.write_text(json.dumps(report, indent=2) + '\n')
+    result = invariants['verify_release_invariants'](recipe_file, candidate_path=image, baseline_path=baseline,
+                                                     patch_roots=[root], stage1_report_path=path)
+    (stage / 'invariants-receipt.json').write_text(json.dumps(result, indent=2) + '\n')
+    require(not result['blocks'], result['block_details'])
+    print(image.name, manifest['image_sha256'], len(checks), 'checks', result['summary'])
+
+
+def main():
+    parser = argparse.ArgumentParser(allow_abbrev=False)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--dry-run', action='store_true')
+    mode.add_argument('--tag')
+    args = parser.parse_args()
+    disk = root / 'scripts/elish_disk.py'
+    with disk.open() as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        subprocess.run([sys.executable, '-B', disk, '--dry-run', '--peak-mib', str(limit_mib)], check=True)
+        if args.dry_run:
+            return
+        require(re.fullmatch(r'gfx-[a-z0-9-]{1,41}', args.tag), 'image tag')
+        stage = images / args.tag
+        stage.mkdir()
+        os.environ['TMPDIR'] = str(stage)
+        os.environ['PYTHONDONTWRITEBYTECODE'] = '1'
+        receipt = build(stage, drawable_store=True, extra_patches=[here / 'frame-profile.patch'])
+        os.environ['TMPDIR'] = str(stage)
+        with tempfile.TemporaryDirectory(dir=stage) as folder:
+            manifest = packed(stage, Path(folder), receipt)
+        (stage / (args.tag + '.manifest.json')).write_text(json.dumps(manifest, indent=2, sort_keys=True) + '\n')
+        verify(stage, manifest)
+
+
+if __name__ == '__main__':
+    main()

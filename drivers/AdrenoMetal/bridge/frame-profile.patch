@@ -1,0 +1,165 @@
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -194,5 +194,5 @@
+ static Timed gTimeResourceWait;
+ static std::atomic<uint64_t> gResourceChecks,gResourceSkipped;
+-struct EncodedWork {uint32_t passes,draws,dispatches,blits;uint64_t pixels;};
++struct EncodedWork {uint32_t passes,draws,dispatches,blits;uint64_t pixels;uint32_t surface,width,height,rotation,drawable;};
+ struct CommitRecord {uint64_t committedUs=0,callbackUs=0,ageUs=0;int64_t scheduledUs=-1;uint32_t index=0;EncodedWork work={};};
+ static CommitRecord gCommitRing[32];
+@@ -216,5 +216,8 @@
+ static_assert(sizeof(TraceRec)==72,"trace record");
+ static TraceRec gTrace[16384];
+-static std::atomic<uint32_t> gTraceHead{0};
++static uint32_t gTraceHead;
++static std::mutex gTraceLock;
++static std::string gTraceFile;
++static std::atomic<bool> gCaptureFrames{false};
+ static std::atomic<bool> gTraceStarted{false};
+ // What this process's queues asked for with setGPUPriority:/setBackgroundGPUPriority: and how many of those reached the driver.
+@@ -232,10 +235,10 @@
+ }
+ static uint32_t threadIdLow() {uint64_t id=0;pthread_threadid_np(NULL,&id);return (uint32_t)id;}
+-static bool traceWanted() {static const bool on=diagOn() && nativeIsRenderServer();return on;}
++static bool traceWanted() {return gCaptureFrames.load(std::memory_order_acquire);}
+ static void tracePush(const TraceRec &rec) {
+  if(!traceWanted())return;
+- if(rec.type==12 && (rec.a>=40 || !native_gpu_latency_stage(rec.a)))return;
+- if(rec.type==9 || rec.type==10 || rec.type==11)return;
+- const uint32_t at=gTraceHead.fetch_add(1);
++ if(rec.type!=0 && rec.type!=1 && rec.type!=7 && rec.type!=8 && rec.type!=13 && rec.type!=23)return;
++ std::lock_guard<std::mutex> lock(gTraceLock);
++ const uint32_t at=gTraceHead++;
+  gTrace[at%16384]=rec;
+  gTrace[at%16384].idx=rec.type==1?rec.idx:at;
+@@ -350,19 +353,12 @@
+ }
+ static void traceStartWriter() {
+- // The file is the render server's: SpringBoard, which runs as the same user, opened the same path with O_TRUNC and the two processes'
+- // records overwrote each other's at their own offsets (untagged-3f2bd680: SpringBoard's header, two interleaved stage sequences).
+- // Only the render server writes the file; no other process reads its Turnip rings.
+- static const bool render=nativeIsRenderServer();
+- if(!diagOn() || !render)return;
++ if(!traceWanted())return;
+  bool expected=false;
+  if(!gTraceStarted.compare_exchange_strong(expected,true))return;
+  std::thread([]{
+   pthread_setname_np("frame-trace");
+-  int fd=-1;
+-  // The render server's trace file: backboardd's cache on iPadOS; on macOS a directory of its own under /private/var/tmp, which
+-  // WindowServer may write (its shader cache lies beside it).
+-  static const char *const paths[]={"/private/var/mobile/Library/Caches/com.apple.backboardd/m2v/frames.trace","/private/var/root/Library/Caches/com.apple.backboardd/m2v/frames.trace",
+-   "/private/var/tmp/NativeAdrenoMetal.trace/frames.trace"};
+-  mkdir("/private/var/tmp/NativeAdrenoMetal.trace",0755);
++  const int fd=open(gTraceFile.c_str(),O_WRONLY|O_CREAT|O_TRUNC|O_CLOEXEC|O_NOFOLLOW,0600);
++  if(fd<0)return;
++  std::vector<TraceRec> batch;
+   uint32_t written=0;
+   struct PassRec {uint64_t ns;uint32_t seq;uint16_t width,height;uint8_t mode,colors,flags,swap;uint16_t draws,format;uint32_t kpx;uint64_t gpuBegin,gpuEnd;uint16_t fsInstrs,fsTex,fsSy,fsSs;int8_t fsWaves,fsRegs;uint8_t samples,ds;uint32_t bandwidth,verts,fsHash;};
+@@ -378,6 +374,4 @@
+   for(;;) {
+    usleep(250000);
+-   if(render && fd<0)for(const char *path:paths){fd=open(path,O_WRONLY|O_CREAT|O_TRUNC,0644);if(fd>=0)break;}
+-   if(render && fd<0)continue;
+    if(!turnip && !gLoaderPath.empty()) {   // the runtime loads Turnip after this thread may have started
+     turnip=dlopen(gLoaderPath.c_str(),RTLD_NOW|RTLD_NOLOAD);
+@@ -388,5 +382,5 @@
+     }
+    }
+-   if(render && !header) {
++   if(!header) {
+     header=true;
+     struct timeval wall;gettimeofday(&wall,nullptr);
+@@ -406,5 +400,5 @@
+       rec.b=p.mode|(uint32_t)p.colors<<8|(uint32_t)p.flags<<16|(uint32_t)p.swap<<24;rec.c=p.draws|(uint32_t)p.format<<16;rec.d=p.kpx;
+       rec.t2=p.gpuBegin/1000;rec.t3=p.gpuEnd/1000;
+-      if(render) {
++      {
+        tracePush(rec);
+        // type 13, the pass's shader and geometry figures (read with type 7 by seq): a = instructions | texture fetches << 16, b = (sy) | (ss) stalls << 16,
+@@ -422,5 +416,4 @@
+     }
+    }
+-   if(!render)continue;   // the submissions, stages and file are the render server's
+    if(subRead) {
+     SubRec recs[64];uint32_t newest=0;
+@@ -461,19 +454,22 @@
+     }
+    }
+-   uint32_t head=gTraceHead.load();
+-   if(head<written+4)continue;
+-   head-=4;                                   // records still being filled stay for the next round
+-   if(head-written>16000)written=head-16000;   // the ring lapped the writer: the oldest are gone
+-   // The file stops growing at kFramesTraceCap (64 MiB): it stays within half of the diagnostic export region, and Data never
+-   // holds more than that of it. Later records are dropped.
++   {
++    std::lock_guard<std::mutex> lock(gTraceLock);
++    const uint32_t head=gTraceHead;
++    if(head-written>16384)break;
++    batch.clear();
++    batch.reserve(head-written);
++    while(written<head)batch.push_back(gTrace[written++%16384]);
++   }
+    static constexpr uint64_t kFramesTraceCap=64ull<<20;
+    static uint64_t fileBytes=0;
+-   while(written<head){
+-    uint32_t n=head-written;const uint32_t room=16384-written%16384;if(n>room)n=room;
+-    const uint64_t left=(kFramesTraceCap-fileBytes)/sizeof(TraceRec);
+-    if(!left){written=head;break;}
+-    if(n>left)n=(uint32_t)left;
+-    if(write(fd,&gTrace[written%16384],n*sizeof(TraceRec))<0)break;
+-    written+=n;fileBytes+=n*sizeof(TraceRec);
++   size_t count=batch.size()*sizeof(TraceRec);
++   if(fileBytes+count>kFramesTraceCap)break;
++   const char *bytes=reinterpret_cast<const char *>(batch.data());
++   while(count) {
++    const ssize_t n=write(fd,bytes,count);
++    if(n<0 && errno==EINTR)continue;
++    if(n<=0){close(fd);return;}
++    bytes+=n;count-=n;fileBytes+=n;
+    }
+    // A test boot ends in a reset, not a shutdown: what was written reaches the disk every two seconds at the latest.
+@@ -481,4 +477,5 @@
+    if(++turns%8==0 && syncedBytes!=fileBytes){fsync(fd);syncedBytes=fileBytes;}
+   }
++  close(fd);
+  }).detach();
+ }
+@@ -3628,4 +3625,10 @@
+    }
+   }
++  if(attachmentIndex<8 && texture.surface && traceWanted() &&
++     texture.width*texture.height >= (uint64_t)encodedWork.width*encodedWork.height) {
++   encodedWork.surface=IOSurfaceGetID(texture.surface);
++   encodedWork.width=(uint32_t)texture.width;encodedWork.height=(uint32_t)texture.height;
++   encodedWork.rotation=(uint32_t)texture.rotation;encodedWork.drawable=texture.isDrawable;
++  }
+   if(diagOn()) {
+    TraceRec rec{};rec.type=16;rec.t0=nowUs();rec.t1=traceNumber;rec.t2=(uintptr_t)out.texture;rec.t3=(uintptr_t)out.resolve_texture;
+@@ -3970,4 +3973,11 @@
+     rec.tid=commandBuffer->createTid;rec.cpu0=commandBuffer->createCpu;rec.cpu1=commandBuffer->commitCpu;rec.tid2=commandBuffer->commitTid;
+     tracePush(rec);
++    if(r.work.surface) {
++     TraceRec out{};out.type=23;out.t0=rec.t0;out.t1=rec.t1;out.t2=rec.t2;out.t3=rec.t3;
++     out.a=r.index;out.b=r.work.surface;out.c=r.work.width;out.d=r.work.height;
++     out.tid=r.work.rotation;out.cpu0=r.work.drawable;out.cpu1=(uint32_t)nmb_command_buffer_status(commandBuffer.handle);
++     out.tid2=r.work.draws;
++     tracePush(out);
++    }
+    }
+    if(r.work.passes>0 && r.work.pixels>0) {
+@@ -5511,7 +5521,14 @@
+  }
+  const uint32_t hostPolicy=nativeIsRenderServer()?1u:2u;
++ const bool game=[NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.bilibili.star"];
++ const bool capture=(nativeIsRenderServer() || game) && !gCacheRoot.empty();
++ if(capture)setenv("SHENG_DIAG","1",1);
+  gDevice=nmb_device_open_with_policy(loader,cache,hostPolicy);
+  if(!gDevice){NBLOG(@"native-metal: device refused: %s",nmb_last_error());return nil;}
+  gLoaderPath=loader;
++ if(capture) {
++  gTraceFile=gCacheRoot+(game?"/elish-game.trace":"/elish-display.trace");
++  gCaptureFrames.store(true,std::memory_order_release);
++ }
+  // Keep a handle to the exact image loaded for this device for the device's lifetime.
+  if(diagOn() && gpuTraceOn()) {
