@@ -1,0 +1,161 @@
+{
+  "source": ".local/p2-work/bd19-direct/console.log",
+  "console_sha256": "ee6b039af7f656b0cea0bb6178c65e446685e79b2983a476867e4bf30e95e03e",
+  "boot": "PASS",
+  "fastboot_return": "PASS",
+  "process": {
+    "pids": [
+      266
+    ],
+    "samples": 163,
+    "last_elapsed_s": 300.17,
+    "continuous_300s": "PASS"
+  },
+  "image": ".local/images/bd19/bd19-debug-hil.img",
+  "image_sha256": "fec7a1e6c410f2426bc7057b5f457e9fc51d43b6c60d0dce9dc25f852289092a",
+  "launch": "00:20:51",
+  "recovery": "00:28:44",
+  "windows": [
+    {
+      "name": "bangdream",
+      "start_us": 114582860,
+      "end_us": 414914124,
+      "duration_us": 300331264,
+      "frames": 4489,
+      "intervals": 4488,
+      "display_fps": 14.9468,
+      "mean_us": 66684,
+      "swap_p99_us": 99556,
+      "retire_p99_us": 99559,
+      "over_50ms": 4470,
+      "max_us": 6498375,
+      "hz": 120,
+      "audio_stream": {
+        "records": 300,
+        "first_sent": 5,
+        "last_sent": 29857,
+        "first_returned": 1,
+        "last_returned": 29853,
+        "non_advancing": 0,
+        "max_out_late": 0,
+        "peak": [
+          24474,
+          24474
+        ]
+      },
+      "duration_pass": true,
+      "fps_pass": false,
+      "mean_pass": false,
+      "p99_pass": false,
+      "display_gate": "FAIL"
+    }
+  ],
+  "clips": [
+    {
+      "source": ".local/p2-work/bd19-direct/game-002221/frames.jsonl",
+      "file": "launch.mp4",
+      "frames": 163,
+      "black": 159
+    }
+  ],
+  "graphics": {
+    "display_scope": "global_retires",
+    "game_content_fps": null,
+    "waits_over_50ms": 4401,
+    "game_submit_entered_during_long_wait": 2736,
+    "queue_snapshots": {
+      "samples": 100,
+      "states": {
+        "idle": 6,
+        "pending": 94
+      },
+      "first_pending_owner": {
+        "BanGDream": 11,
+        "backboardd": 83
+      },
+      "max_depth": 1
+    },
+    "target_submission_owner": {
+      "backboardd": 4488
+    },
+    "long_wait_target_owner": {
+      "backboardd": 4401
+    },
+    "long_backboardd_waits_followed_by_game": 4051,
+    "next_game_call_overlap_ge_50ms": 3888,
+    "submit_call_us": {
+      "backboardd": {
+        "count": 4494,
+        "mean": 13615.44,
+        "p50": 8213,
+        "p99": 49865,
+        "over_50ms": 44
+      },
+      "WidgetRenderer_Defa": {
+        "count": 17,
+        "mean": 6345.65,
+        "p50": 3015,
+        "p99": 54994,
+        "over_50ms": 1
+      },
+      "BanGDream": {
+        "count": 4478,
+        "mean": 53017.84,
+        "p50": 51991,
+        "p99": 88780,
+        "over_50ms": 4163
+      },
+      "SpringBoard": {
+        "count": 3,
+        "mean": 3017.0,
+        "p50": 1184,
+        "p99": 6812,
+        "over_50ms": 0
+      },
+      "com.apple.MapKit.Sn": {
+        "count": 621,
+        "mean": 40680.92,
+        "p50": 53864,
+        "p99": 123963,
+        "over_50ms": 380
+      }
+    },
+    "matching_idle_layout_hashes": 3,
+    "game_submits": 4478,
+    "submits_by_pid": {
+      "59": 4494,
+      "255": 17,
+      "266": 4478,
+      "27": 3,
+      "352": 621
+    },
+    "failed_submits_by_pid": {},
+    "first_fence": 15,
+    "last_fence": 9627,
+    "captures": 163,
+    "direct_captures": 163,
+    "capture_zero_rgb": 159,
+    "scan_samples": 542,
+    "scan_zero_rgb": 541,
+    "scan_invalid": 0,
+    "scan_all_opaque": 542,
+    "imports_by_pid": {
+      "266": {
+        "samples": 97,
+        "short_reads": 0,
+        "zero_rgb": 97,
+        "zero_alpha": 97,
+        "all_opaque": 0,
+        "distinct_hashes": 1
+      },
+      "59": {
+        "samples": 196,
+        "short_reads": 0,
+        "zero_rgb": 196,
+        "zero_alpha": 196,
+        "all_opaque": 0,
+        "distinct_hashes": 1
+      }
+    }
+  }
+}

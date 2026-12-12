@@ -1,6 +1,6 @@
 # REL-BANGDREAM-120 真机验收
 
-2026-12-12，时间采用测试主机的 UTC+08:00。设备为 Xiaomi Pad 5 Pro `elish`，序列号 `551038f4`，系统为 iPadOS 17.7.11（21H461）。`p2-v11`、`bd12` 和 `bd13` 均使用带看门狗的 `-debug-hil.img` 临时启动，保留原启动分区。节点状态为 **BLOCKED**。
+2026-12-12 至 2026-12-13，时间采用测试主机的 UTC+08:00。设备为 Xiaomi Pad 5 Pro `elish`，序列号 `551038f4`，系统为 iPadOS 17.7.11（21H461）。`p2-v11`、`bd12` 和 `bd13` 均使用带看门狗的 `-debug-hil.img` 临时启动，保留原启动分区。节点状态为 **BLOCKED**。
 
 ## 300 秒游戏测试
 
@@ -129,7 +129,44 @@
 
 [通过播放验证的 P1 串口](../p1-v7-probe/console.log)记录了 810 次送出、806 次返回、out_late=0 和 peak=4244/4244。对应镜像中音频插件要求的最小长度为 262,144 字节。Mac 使用相同的 [HAL 源码补丁](../../../scripts/wsl/patches/elish-audio-hal.patch)和内核头文件重新编译后，输出与 P1 镜像中的插件逐字节相同。构建入口验证镜像、插件、权限和签名，核对其余 80 个附加文件以及原有的所有信任模块。
 
-[构建清单](bd17/bd17.manifest.json)与[源码清单](bd17/bd17.source.sha256)覆盖 328 个受控文件。镜像 SHA-256 为 5121db89519986f84f7cb89f1dac3985a7e2a0b8d7a4373c5d997482e4e80d52。实际 Stage 1 报告位于 `.local/images/bd17/report.json`，与 WSL 的 `build/hil-pack/bd17-audit/report.json` 相同。[整镜像检查](bd17/inputs.json)仍有 50 项阻断，[补丁检查](bd17/bd17-invariants.json)通过 89/91。未启动 bd17，游戏音频、登录画面和帧率均待真机验证。
+[构建清单](bd17/bd17.manifest.json)与[源码清单](bd17/bd17.source.sha256)覆盖 328 个受控文件。镜像 SHA-256 为 5121db89519986f84f7cb89f1dac3985a7e2a0b8d7a4373c5d997482e4e80d52。实际 Stage 1 报告位于 `.local/images/bd17/report.json`，与 WSL 的 `build/hil-pack/bd17-audit/report.json` 相同。[整镜像检查](bd17/inputs.json)仍有 50 项阻断，[补丁检查](bd17/bd17-invariants.json)通过 89/91。
+
+## 12 月 13 日临时启动
+
+[bd17 首次启动](bd17-direct/boot.log)和[复测](bd17-repeat/boot.log)分别在 00:08:48、00:10:23 回到 fastboot。两次串口均确认看门狗已启用。第一次最后记录到 [GPU 服务注册](bd17-direct/telemetry.log)，第二次记录到[内核自检提交 6](bd17-repeat/telemetry.log)。两次都没有捕获崩溃位置，也没有进入游戏。原始串口保存在 `.local/p2-work/bd17-direct/console.log` 和 `.local/p2-work/bd17-repeat/console.log`。
+
+[bd18 清单](bd18-direct/bd18.manifest.json)复用 bd17 内核，启动参数仅移除 `bd=1`。除启动配置外，所有载荷摘要、加载器和音频插件均相同。[Stage 1 检查](bd18-direct/inputs.json)仍有 49 项阻断。GPU 自检通过 36 项，两个回读结果均为 4。00:20:33 [恢复 fastboot](bd18-direct/boot.log)，核对产品 elish、序列号 551038f4 和 USB 18d1:d00d。
+
+[bd18 实测](bd18-direct/results.json)中 PID 259 连续运行 300.167223 秒。全局显示完成 4,588 次，速率 15.2848 FPS，平均间隔 65,412 微秒，完成间隔 p99 为 75,170 微秒。[逐帧记录](bd18-direct/timing.json)中等待阶段平均 54,157.19 微秒，4,565 次超过 50 毫秒。[GPU 记录](bd18-direct/gpu.json)未见故障、重启、SMMU 故障或 VM 失败。[录像](bd18-direct/launch.mp4)的 165 个样本中，前 5 张为启动过渡，后 160 张全黑。未见登录界面，无法计算游戏内容帧率。
+
+[原始音频计数](bd18-direct/telemetry.log)在窗口内出现 300 次，送出从 5 增长到 29,910，返回从 1 增长到 29,906，每次均有增长，out_late 始终为 0，峰值为 21,548/21,548。计数来自系统音频输出，不能确认实际播放曲目及听感。
+
+[系统日志](bd18-direct/timeline.json)覆盖 PID 259 的 00:14:10.090521 至 00:16:29.394239，匹配 60 条 Unity 消息、44 条 HTTP 200 摘要和 23 条 SQLite 事件。没有匹配到 StartIO 或 IOThread 错误。Metal 和 GameStart 均有记录，未出现 Null Device 或着色器错误。主数据加载错误仍有四次。[采集记录](bd18-direct/capture.jsonl)保留读取前后的字节数。Persist 的 01d7 文件在读取时仍在增长，归档仅包含开始读取时的 7,953,832 字节。原始串口和截图位于 `.local/p2-work/bd18-direct/console.log`、`.local/p2-work/bd18-direct/game-001409/`，系统日志在 `.local/p2-work/bd18-late/diagnostics/`。
+
+## bd19 游戏提交和显示等待
+
+[受控源码](bd19-direct/bd19.source.sha256)与 bd17 比较，328 个文件中仅 NativeAdrenoPublish.cpp 的摘要变化。提交 `e8efda1` 只在用户进程开启提交采样，内核自检仍执行两次。[镜像清单](bd19-direct/bd19.manifest.json)保留 `bd=1`。[Stage 1](bd19-direct/inputs.json)与 bd17 的 50 项阻断相同。[启动记录](bd19-direct/boot.log)确认 00:28:44 回到 fastboot，产品 elish、序列号 551038f4、USB 18d1:d00d 均已核对。
+
+[实测](bd19-direct/results.json)中 PID 266 连续运行 300.331264 秒。全局显示完成 4,489 次，14.9468 FPS，平均间隔 66,684 微秒，完成间隔 p99 为 99,559 微秒。[录像](bd19-direct/launch.mp4)有 163 张截图，最后 159 张全黑。542 次扫描采样中 541 次 RGB 全零，各次均读到 160 个不透明像素。未见账号登录界面。原始文件在 `.local/p2-work/bd19-direct/console.log` 和 `.local/p2-work/bd19-direct/game-002221/`。
+
+[显示日志](bd19-direct/telemetry.log)显示第 9 次请求在相邻的两条记录之间主动清屏，路径由 direct 切换到 blank，随后恢复 direct。驱动清屏时直接填充黑色，未经过 GPU 等待和映射阶段。全局帧统计保留这次完成。[其余 4,488 次等待](bd19-direct/timing.json)平均为 54,192.42 微秒。每个请求的目标编号都对应 backboardd 提交。其中 4,401 次超过 50 毫秒，4,051 次紧接着的下一笔提交来自游戏，3,888 次与该游戏提交调用重叠至少 50 毫秒。游戏提交调用耗时中位数 51,991 微秒。调用耗时和显示等待有重叠，不能相加或直接换算为 GPU 执行时间。
+
+[提交与采样日志](bd19-direct/graphics.log)中，游戏和 backboardd 在驱动报告全部提交完成后分别读到 97 和 196 组样本，三种内存布局摘要相同，每组 128 个位置 RGB 与 alpha 均为零。当前读数无法确认渲染目标、像素布局和缓存可见性。[完整串口检查](bd19-direct/gpu.json)退出 2，420 秒时 USB 断开，最后一条显示记录不完整。此前的 GPU、SMMU、重启和 VM 故障计数均为零。300 秒窗口的结束标记在截断前已完整记录。
+
+窗口内 300 条音频记录显示送出从 5 增长至 29,857，返回从 1 增长至 29,853，out_late 始终为 0，峰值为 24,474/24,474。[系统日志](bd19-direct/timeline.json)覆盖 00:22:22.476607 至 00:24:54.048957，PID 266 的 127 条目标事件均匹配。Metal 初始化成功，44 条网络摘要均为 HTTP 200，记录到四次主数据错误，未发现两种已识别的 CoreAudio 错误。[原始文件清单](bd19-direct/capture.jsonl)对应 `.local/p2-work/bd19-direct/diagnostics/`。
+
+离线复算使用以下命令。系统日志采集程序 `scripts/bangdream-diagnostics.py` 需在游戏进程运行期间使用，保存文件前后均读取源文件大小。
+
+~~~sh
+for name in bd18-late bd19-direct; do
+    d=.local/p2-work/$name
+    python3 -B scripts/bangdream-archive.py "$d"
+    python3 -B scripts/bangdream-network.py "$d/pid.jsonl" "$d/boot.logarchive" .local/elish-display/venus-hwdec/apple-evidence/dsc-21H461/dyld_shared_cache_arm64 --decoder .local/p2-work/logdecode/target/debug/bangdream-trace
+done
+for name in bd18-direct bd19-direct; do
+    python3 -B scripts/bangdream-report.py .local/p2-work/$name .local/p2-work/replayed
+done
+~~~
 
 ## 内核与构建来源
 

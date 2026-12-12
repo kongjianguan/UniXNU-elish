@@ -32,7 +32,7 @@ rows = [row for row in serial.splitlines() if markers.match(row) or b':BanGDream
 trace = b'\n'.join(rows) + b'\n'
 if b'watchdog start duration=420' not in trace or b'armed=1' not in trace:
     raise ValueError('Missing watchdog evidence')
-(out / 'telemetry.log').write_bytes(trace)
+(out / 'telemetry.log').write_bytes(b'\n'.join(row.rstrip() for row in rows) + b'\n')
 shutil.copyfile(boot, out / 'boot.log')
 shutil.copyfile(source / 'game.log', out / 'game.log')
 game = (out / 'game.log').read_text()
@@ -82,6 +82,29 @@ summary = []
 sequence_errors = []
 stage_errors = []
 timing = []
+
+
+def audio_stream(name):
+    active = False
+    samples = []
+    for _, line in lines:
+        if start := metrics['WINDOW_START'].fullmatch(line):
+            active = start['name'] == name
+        elif metrics['WINDOW_END'].fullmatch(line):
+            active = False
+        elif active and line.startswith('[c3-audio-stream]'):
+            match = re.fullmatch(r'\[c3-audio-stream\] stream\[3\]=(\d+) stream\[4\]=(\d+) out_late=(\d+) peak=(\d+)/(\d+)', line)
+            if not match:
+                raise ValueError(line)
+            samples.append(tuple(map(int, match.groups())))
+    if not samples:
+        return None
+    return dict(records=len(samples), first_sent=samples[0][0], last_sent=samples[-1][0],
+                first_returned=samples[0][1], last_returned=samples[-1][1],
+                non_advancing=sum(b[0] <= a[0] or b[1] <= a[1] for a, b in zip(samples, samples[1:])),
+                max_out_late=max(s[2] for s in samples), peak=[max(s[i] for s in samples) for i in (3, 4)])
+
+
 for w in windows:
     name = w['name']
     canceled_ids = [int(n) for n, stamp in canceled if w['start_us'] <= int(stamp) < w['end_us']]
@@ -92,17 +115,29 @@ for w in windows:
     frames = []
     waits = []
     invalid = []
-    for n, submit, offer, done, begin, ready, mapped in swaps:
+    blank = []
+    boundaries = [gap for _, line in lines if (gap := metrics['GAP'].fullmatch(line)) and gap['window'] == name]
+    blank_transitions = [(int(a['start']), int(a['end']), int(b['end']))
+                         for a, b in zip(boundaries, boundaries[1:])
+                         if a['target'] == b['source'] == 'blank' and a['end'] == b['start']]
+    for index, (n, submit, offer, done, begin, ready, mapped) in enumerate(swaps):
         if not w['start_us'] <= done < w['end_us']:
             continue
         frames.append((n, done))
+        if begin == ready == mapped == 0 and 0 < submit < offer == done and 0 < index < len(swaps) - 1:
+            previous, following = swaps[index - 1], swaps[index + 1]
+            if previous[0] == n - 1 and following[0] == n + 1 and any(
+                    previous[3] <= start < submit < done <= end < following[1] <= following[3] <= next_end
+                    for start, end, next_end in blank_transitions):
+                blank.append(n)
+                continue
         if not 0 < submit <= begin <= ready <= mapped <= offer <= done:
             invalid.append(n)
             continue
         waits.append(ready - begin)
     if invalid:
         stage_errors.append(dict(name=name, invalid_stages=invalid))
-    timing.append(dict(name=name, records=len(frames), invalid_stages=invalid, valid_waits=len(waits),
+    timing.append(dict(name=name, records=len(frames), blank_swaps=blank, invalid_stages=invalid, valid_waits=len(waits),
                        fence_mean_us=round(sum(waits) / len(waits), 2) if waits else None,
                        fence_over_50ms=sum(wait > 50_000 for wait in waits)))
     deltas = [b - a for (_, a), (_, b) in zip(frames, frames[1:])]
@@ -114,8 +149,7 @@ for w in windows:
         sequence_errors.append(dict(name=name, nonconsecutive_pairs=discontinuities))
     rank = (w['intervals'] * 99 + 99) // 100
     p99 = sorted(deltas)[rank-1] if deltas and not discontinuities and not canceled_ids else None
-    gaps = sorted(int(g['end']) - int(g['start']) for _, line in lines
-                  if (g := metrics['GAP'].fullmatch(line)) and g['window'] == name)
+    gaps = sorted(int(g['end']) - int(g['start']) for g in boundaries)
     if len(gaps) != w['gaps_over_50ms']:
         raise ValueError(f'{name}: incomplete retirement gaps')
     offset = rank - 1 - (len(deltas) - len(gaps))
@@ -124,7 +158,7 @@ for w in windows:
     summary.append(dict(name=name, start_us=w['start_us'], end_us=w['end_us'], duration_us=duration,
                         frames=len(frames), intervals=len(deltas), display_fps=round(fps, 4),
                         mean_us=w['mean_us'], swap_p99_us=p99, retire_p99_us=retire_p99,
-                        over_50ms=len(gaps), max_us=w['longest_us'], hz=w['hz'],
+                        over_50ms=len(gaps), max_us=w['longest_us'], hz=w['hz'], audio_stream=audio_stream(name),
                         duration_pass=duration >= 300_000_000, fps_pass=fps >= 116,
                         mean_pass=bool(deltas) and w['mean_us'] <= 8600,
                         p99_pass=measured is not None and measured <= 12000))
@@ -270,6 +304,13 @@ def diagnose():
     starts = sorted(int(owners[f]['us']) for f in fences if int(owners[f]['pid']) == pids[0])
     long_waits = entered = 0
     by_owner = Counter()
+    long_by_owner = Counter()
+    next_game_calls = overlapping_calls = 0
+    durations = {}
+    for f in fences:
+        job = owners[f]
+        if 'elapsed' in job:
+            durations.setdefault(job['name'], []).append(int(job['elapsed']))
     for n, submit, offer, done, begin, ready, mapped in swaps:
         if not w['start_us'] <= done < w['end_us'] or not 0 < submit <= begin <= ready <= mapped <= offer <= done:
             continue
@@ -280,10 +321,16 @@ def diagnose():
         if targets:
             if n not in targets or (targets[n] and targets[n] not in owners):
                 raise ValueError(f'Missing GPU task for display request {n}')
-            if targets[n]:
-                by_owner[owners[targets[n]]['name']] += 1
-            else:
-                by_owner['idle'] += 1
+            owner = owners[targets[n]]['name'] if targets[n] else 'idle'
+            by_owner[owner] += 1
+            if ready - begin > 50_000:
+                long_by_owner[owner] += 1
+                following = owners.get(targets[n] + 1)
+                if owner == 'backboardd' and following and int(following['pid']) == pids[0]:
+                    next_game_calls += 1
+                    start = int(following['us'])
+                    end = start + int(following['elapsed'])
+                    overlapping_calls += min(end, ready) - max(start, begin) >= 50_000
     layouts = {}
     for pid, rows in imports.items():
         for row in rows:
@@ -300,6 +347,14 @@ def diagnose():
                 waits_over_50ms=long_waits, game_submit_entered_during_long_wait=entered,
                 queue_snapshots=queue_snapshots(w, owners),
                 target_submission_owner=dict(by_owner) if targets else None,
+                long_wait_target_owner=dict(long_by_owner) if targets else None,
+                long_backboardd_waits_followed_by_game=next_game_calls if targets else None,
+                next_game_call_overlap_ge_50ms=overlapping_calls if targets else None,
+                submit_call_us={name: dict(count=len(times), mean=round(sum(times) / len(times), 2),
+                                           p50=sorted(times)[(len(times) - 1) // 2],
+                                           p99=sorted(times)[(len(times) * 99 - 1) // 100],
+                                           over_50ms=sum(t > 50_000 for t in times))
+                                for name, times in durations.items()} or None,
                 matching_idle_layout_hashes=len(shared) if layouts else None,
                 game_submits=jobs[str(pids[0])], submits_by_pid=dict(jobs), failed_submits_by_pid=dict(failures),
                 first_fence=min(fences), last_fence=max(fences),

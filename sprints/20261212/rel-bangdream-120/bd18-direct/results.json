@@ -1,0 +1,61 @@
+{
+  "source": ".local/p2-work/bd18-direct/console.log",
+  "console_sha256": "cf194eef5e2134362eda5a2af603a6bff55dd46538c2da8b424dbaf9ce669845",
+  "boot": "PASS",
+  "fastboot_return": "PASS",
+  "process": {
+    "pids": [
+      259
+    ],
+    "samples": 165,
+    "last_elapsed_s": 300.088,
+    "continuous_300s": "PASS"
+  },
+  "image": ".local/images/bd18/bd18-debug-hil.img",
+  "image_sha256": "b835ffca3faa7f3def78bbc2de035f841a1f724365f8d7f895aace65906e6466",
+  "launch": "00:12:41",
+  "recovery": "00:20:33",
+  "windows": [
+    {
+      "name": "bangdream",
+      "start_us": 231743549,
+      "end_us": 531910772,
+      "duration_us": 300167223,
+      "frames": 4588,
+      "intervals": 4587,
+      "display_fps": 15.2848,
+      "mean_us": 65412,
+      "swap_p99_us": 75163,
+      "retire_p99_us": 75170,
+      "over_50ms": 4583,
+      "max_us": 7357874,
+      "hz": 120,
+      "audio_stream": {
+        "records": 300,
+        "first_sent": 5,
+        "last_sent": 29910,
+        "first_returned": 1,
+        "last_returned": 29906,
+        "non_advancing": 0,
+        "max_out_late": 0,
+        "peak": [
+          21548,
+          21548
+        ]
+      },
+      "duration_pass": true,
+      "fps_pass": false,
+      "mean_pass": false,
+      "p99_pass": false,
+      "display_gate": "FAIL"
+    }
+  ],
+  "clips": [
+    {
+      "source": ".local/p2-work/bd18-direct/game-001409/frames.jsonl",
+      "file": "launch.mp4",
+      "frames": 165,
+      "black": 160
+    }
+  ]
+}

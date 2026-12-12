@@ -346,7 +346,7 @@
       "id": "REL-BANGDREAM-120",
       "title": "最终整机合流与邦多利 120FPS 满血验收",
       "status": "blocked",
-      "blocker": "三次 300 秒实测全局显示完成速率分别为 14.49、15.42、15.36 FPS，均未出现登录界面。bd13 逐帧记录异常。bd15 和 bd16 均未启动，Stage 1 各有 50 项阻断，清单补丁通过 89/91，缺少完整镜像构建凭据。前置节点、三款音游和连续 30 分钟混合负载尚未完成",
+      "blocker": "bd18 和 bd19 均完成 300 秒测量，系统音频输出计数持续增长，游戏仍然黑屏，未见账号登录界面。全局显示完成速率约 15 FPS，游戏内容帧率无法确认。bd19 的 Stage 1 有 50 项阻断，缺少完整镜像构建凭据。前置节点、三款音游和连续 30 分钟混合负载尚未完成",
       "deps": [
         "P1-SLEEP-ALS",
         "P2-ZEROCOPY-SCANOUT",
@@ -402,7 +402,17 @@
         "sprints/20261212/rel-bangdream-120/bd17/bd17-invariants.json",
         "sprints/20261212/rel-bangdream-120/bd17/timeline-audio.json",
         "sprints/20261212/rel-bangdream-120/bd17/hal-mapping.log",
-        "sprints/20261212/rel-bangdream-120/bd17/comparison.json"
+        "sprints/20261212/rel-bangdream-120/bd17/comparison.json",
+        "sprints/20261212/rel-bangdream-120/bd17-direct/telemetry.log",
+        "sprints/20261212/rel-bangdream-120/bd17-repeat/telemetry.log",
+        "sprints/20261212/rel-bangdream-120/bd18-direct/inputs.json",
+        "sprints/20261212/rel-bangdream-120/bd18-direct/timeline.json",
+        "sprints/20261212/rel-bangdream-120/bd18-direct/results.json",
+        "sprints/20261212/rel-bangdream-120/bd18-direct/launch.mp4",
+        "sprints/20261212/rel-bangdream-120/bd19-direct/inputs.json",
+        "sprints/20261212/rel-bangdream-120/bd19-direct/timeline.json",
+        "sprints/20261212/rel-bangdream-120/bd19-direct/results.json",
+        "sprints/20261212/rel-bangdream-120/bd19-direct/launch.mp4"
       ]
     }
   ]
