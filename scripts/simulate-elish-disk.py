@@ -6,9 +6,9 @@ from elish_disk import DAY, GIB, MIB, ROOT, budget, select
 
 def simulate():
     timelines = {}
-    for key, gb in [('mac', 50), ('wsl_build', 15), ('vhdx', 220)]:
+    for key, gb in [('mac', 52), ('wsl_build', 15), ('vhdx', 220)]:
         limit = gb * GIB
-        high, low = limit * 9 // 10, limit * 8 // 10
+        high, low = (limit * 9 + 9) // 10, limit * 8 // 10
         active = False
         steps = []
         for usage in (high - 1, high, low + 1, low, high - 1, limit, limit + 1):
@@ -20,7 +20,7 @@ def simulate():
             raise ValueError((key, steps))
         timelines[key] = dict(trigger=high, stop=low, hard=limit, steps=len(steps))
     reserve = [budget('mac', used, peak, free) for used, peak, free in (
-        (49 * GIB, GIB, GIB), (49 * GIB, GIB + 1, 2 * GIB), (41 * GIB, GIB, GIB - 1))]
+        (51 * GIB, GIB, GIB), (51 * GIB, GIB + 1, 2 * GIB), (41 * GIB, GIB, GIB - 1))]
     if [r['deficit'] for r in reserve] != [0, 1, 1] or budget('wsl_build', 0, 0, GIB)['allowed']:
         raise ValueError(reserve)
 
@@ -45,12 +45,12 @@ def simulate():
         raise ValueError('24 hour boundary')
     if not select([dict(image, birth=start + DAY + 1)], 1, deleted, now)[0]:
         raise ValueError('unexpected protection for a later independent copy')
-    shortage = budget('mac', 50 * GIB + 1, 512 * MIB, GIB)
+    shortage = budget('mac', 52 * GIB + 1, 512 * MIB, GIB)
     available, _ = select([log], shortage['target_bytes'], {}, start)
     if shortage['allowed'] or available != [log] or shortage['deficit'] <= log['bytes']:
         raise ValueError('insufficient candidates')
 
-    for usage, code in ((50 * GIB, 0), (50 * GIB + 1, 1)):
+    for usage, code in ((52 * GIB, 0), (52 * GIB + 1, 1)):
         snapshot = dict(ssh=dict(win=False, wsl=False), quota_bytes=dict(mac=usage))
         gate = subprocess.run([ROOT / 'scripts/elish-status.sh', '--gate', '--allow-offline',
                                '--from-json', '/dev/stdin'], input=json.dumps(snapshot), capture_output=True, text=True)
