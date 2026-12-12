@@ -1,0 +1,455 @@
+{
+  "scope": "xnu_and_display",
+  "image_sha256": "470d26af9cc06a45b520efcc6f537e780a6619897405c036334f27acd90ca98b",
+  "kernel_sha256": "0af6ca10d2ff1f33385df018b8496a11b54f30f5666fd5fb5054d3750cacdc78",
+  "display": {
+    "sources": {
+      "drivers/GopFramebuffer/NativeLegacyDisplay.cpp": "329e9c37d5355b29cee65a37322855548e606b51ab24d8bc0c154d9d070b5880",
+      "drivers/GopFramebuffer/NativeLegacyRequest.h": "81e89e1f40f2f1d0919567f53bc0564c650488843082693d00b9ea256cafae21",
+      "drivers/GopFramebuffer/NativeGOPPresenter.cpp": "6260912583decf8c4374085c5021cffa2f59898fd5c2873d75871196839dab66",
+      "drivers/GopFramebuffer/NativeGOPWire.h": "6e28d74dbf9c4a3df7fcf497e308830b45a7e7fa5d316be13e8af35324d3d3ec",
+      "drivers/GopFramebuffer/OriginalMobileFramebufferABI.h": "676e9c956683a91bf8224901cf4c94db5f0e36826b3de5c870bd54b9bab179f9",
+      "kits/elish/LegacyDisplayProbe.cpp": "7111d4f82145de2ae0e475689d9e7419869e32620e7337502960e49105e91f4d",
+      "kits/elish/HidInputProbe.cpp": "62fa60fd09a76421cee9fa960421ae4bb6d1224a5177630365198f0ec975fefd",
+      "kits/elish/KeyStoreProbe.cpp": "5bb066c0c35dbc637dbacd306e29920b1799f58d2e64e97d45fe20b427e4a152",
+      "build/native-legacy-display/OriginalLegacyFramebufferABI.h": "44352df2fbeb6764ed7cb080294a82c52047be87b1ba69185e5c0f7e3da88d14",
+      "kits/elish/ElishSlpiDma.h": "cc371622cd4070b4e111d5f039def5d007edc41e08f35507d4260ca3f1fceab6",
+      "kits/elish/ElishSlpiFiles.h": "8451e866328f6889365eb5f0e3d05ecefacf5a95b6201f6870f9eef8ee9f8992",
+      "kits/elish/ElishSlpiPaths.h": "583b688e5f0c6308485de5e453d9750d612ce62557e613b52bc87fbec40297b7",
+      "kits/elish/T970FastRpc.h": "3f710d9231feb3dcbc234d7185b70d3d28b32dc12e6d9d71752670f30c900b87",
+      "kits/elish/ElishHaptics.cpp": "f13f5692df876b1a967fc2c863e27c59b058e880327edf9311d5d4a2659b6a41",
+      "kits/elish/ElishSlpiDma.cpp": "da7e59eee006f825cb21f02a5801adc6e6c574a8c0a4dbe2bb873faf9f4e1dd7",
+      "kits/elish/ElishSlpiFiles.cpp": "e73cae035af1762d95348e23b3d0268863e6a18b759b9d66516efd3fb40a0a96",
+      "kits/elish/T970FastRpc.cpp": "94040b63c46f62b6fb7332e7ce1284e8bc6071aa4191fd824170f07cba63e88d",
+      "kits/elish/T970Sensors.cpp": "ce1d8fb4409ce17611b594a00d1f4f34b688a620921e8363a70921c3082fd8b5",
+      "kits/elish/T970Ssc.c": "079ebd126cb274c25c2e077216b4377b3120f1a20ac512c6d01e281da7f59ebb"
+    },
+    "outputs": {
+      "NativeLegacyDisplay.o": "ed80d6b2b38124a4d3d9625b9fe3714490f64e6e934bd355f9157921b8192b02",
+      "NativeLegacyDisplay.late.o": "614b1f07641380af99e0817c1c197eb333b67efc8e4e1750bf0a79ff807370eb",
+      "LegacyDisplayProbe.o": "8b8a21a782e3a43038786849b97cb23ae0f89d38204023074553c2785c6f66b4",
+      "CpuFreqProbe.o": "0fc87b1dd238af9e1f488d2fbbe6c647a5fc9a113747cbfbbfc9a3186db9144f",
+      "NativeGOPPresenter.late.o": "2090a3da92402951da4e4ecac8f8449c34b2ca3c4ed6bcf677b83ab701cfdf37",
+      "libNativeLegacyDisplay.late.a": "81a35f3d2a0abf2d6d4f209e4036f3f71f36b0638025bae7e3dab5d8c988f929"
+    },
+    "reference_kernel": "fd8835c2e14113430aed7fa7ef00006e75316dd0942765fac5425b79f8e8837c",
+    "report_sha256": "18a34d01619257877e39fad0a25a4499057d4b91ba9ac64382531b3878a0a6c7"
+  },
+  "debug_header_sha256": "a2f3a62eaaf229cb4a60ac30666366eb861b403968fa3506825bcd0a85306b4f",
+  "xnu_commit": "d8b80295118ef25ac3a784134bcf95cd8e88109f",
+  "stamp_sha256": "7bc087ccedb63e153e66614cc73e9786895a4e489c964c6bbe9374d9c1720e3a",
+  "patches": [
+    {
+      "id": "apple-only-cpu-tunables",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/apple-only-cpu-tunables.patch",
+      "sha256": "91e431249a4d756bfca8b1800b4b283340c86d1899ec8196a2fe873e8d3c251e"
+    },
+    {
+      "id": "architectural-timer-entry",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/architectural-timer-entry.patch",
+      "sha256": "809b0c951545d889a2a37c730189283e7e890340894bab6d937c914dbd20b8e5"
+    },
+    {
+      "id": "armvirt-platform-personality",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/armvirt-platform-personality.patch",
+      "sha256": "00e7054c9ff2ae82b66f27bfbefd7620e9000503ea5b38b80aa90aab1e4b7225"
+    },
+    {
+      "id": "cxx-flag-dependencies",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/cxx-flag-dependencies.patch",
+      "sha256": "a435e8797ed24a8338db53d0eaac49c163f90170c1fb7946d0c5cdee9d7d4b52"
+    },
+    {
+      "id": "disabled-deferred-reclaim",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/disabled-deferred-reclaim.patch",
+      "sha256": "817a0b017aebb21f773aafe2b92a81be076abc66e29275d57220635339a407e1"
+    },
+    {
+      "id": "external-archive-dependencies",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/external-archive-dependencies.patch",
+      "sha256": "0a571de8361845266d7d419b0b3d5ebadbef986840c7e06eb981c0960d7fe374"
+    },
+    {
+      "id": "kernel-sdk-root",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/kernel-sdk-root.patch",
+      "sha256": "2bcf10f4bf171afbc358cb64e9bc742563dd21f5eadf0e7a17936e87fa8ba43d"
+    },
+    {
+      "id": "local-availability",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/local-availability.patch",
+      "sha256": "a051857d524f8836068fd2f1182ebe9e9d9ccf28b9560fb27ad634b0cb93270e"
+    },
+    {
+      "id": "mockfs-intermediate-lookup",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/mockfs-intermediate-lookup.patch",
+      "sha256": "51a5b76873c2a39b777bd4f1f5e78730ce72e93d548de6fbe4655f107731fa00"
+    },
+    {
+      "id": "mockfs-memory-device-width",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/mockfs-memory-device-width.patch",
+      "sha256": "506f4ba36e30a700f0d27370d07abbde6e2c689d13fbad3400a6b940569ae30a"
+    },
+    {
+      "id": "mockfs-statfs",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/mockfs-statfs.patch",
+      "sha256": "58c9a51909b12dca9cd1ac2fdb94be748b43be1c979383b9504a0304fb16a809"
+    },
+    {
+      "id": "mockfs-test-file",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/mockfs-test-file.patch",
+      "sha256": "4a1ef86e0bdca7b633f59885961be1939574f8ba9814d1d75ebbfd0a7a8bd919"
+    },
+    {
+      "id": "mockfs-typed-allocation",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/mockfs-typed-allocation.patch",
+      "sha256": "44dfe8ea590336fae48a4d5f7b8fd478a435d591a34ba77fe1d0a961c630ad57"
+    },
+    {
+      "id": "native-4k-bootstrap-capacity",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/native-4k-bootstrap-capacity.patch",
+      "sha256": "4ac39b497d88b28432bc7844c7137c8d2acc1992bef53f68c3512523a80b13a3"
+    },
+    {
+      "id": "native-4k-signature-hash-cache",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/native-4k-signature-hash-cache.patch",
+      "sha256": "a12be973c4eb525cb4309c759d5bae970b158f2928f284615ba6d6969f445eb4"
+    },
+    {
+      "id": "native-4k-user-abi",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/native-4k-user-abi.patch",
+      "sha256": "981ac483ae898426486aab475e22b2286bc1d820ad047c566182c3fbf435f6d4"
+    },
+    {
+      "id": "native-aes-personality",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/native-aes-personality.patch",
+      "sha256": "02fe52c87a6bd801e602d03b54ce51de1362a2f2c6f75f5fc08122d3901aefff"
+    },
+    {
+      "id": "native-arm-pan",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/native-arm-pan.patch",
+      "sha256": "7948f0ca8ad0ac5313a32bc8d9377290f88a7d64c880bbfac8e2b4c092e916f6"
+    },
+    {
+      "id": "native-dt-panic-region",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/native-dt-panic-region.patch",
+      "sha256": "b60c2a9a72ea23832f1e64348a5c5d1152cf05db6c156283dd8a93c804cd89cb"
+    },
+    {
+      "id": "native-lookup-trace",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/native-lookup-trace.patch",
+      "sha256": "a9636d507e1d03fa87e79ec28d6f2007bb5f2563052e863a0de5b75cef21717f"
+    },
+    {
+      "id": "native-priv-work-interval",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/native-priv-work-interval.patch",
+      "sha256": "6250b487e67dd35e97da59cc79040aa5d73f11106fbe5bc07e81047c4c33e2ed"
+    },
+    {
+      "id": "native-quiet-managed-page-report",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/native-quiet-managed-page-report.patch",
+      "sha256": "3044601dad4bcb731a46285e65e82129bbc3a6d5e85138e29543b06f18d13a3c"
+    },
+    {
+      "id": "native-text-fixup",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/native-text-fixup.patch",
+      "sha256": "c4dabb43d79fe23970ef24498f9cccaf15d1a9f6af23b7f2952bd75b3f248d9b"
+    },
+    {
+      "id": "native-trust-cache-runtime",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/native-trust-cache-runtime.patch",
+      "sha256": "19e000ca6f70a8ddfefa503d2936894dd8315fae3ca2fb3e50d666d65252de79"
+    },
+    {
+      "id": "native-union-getattrlistbulk",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/native-union-getattrlistbulk.patch",
+      "sha256": "f5d665fd7250717cfacced8408a0b94f282eb2764e514f61a378f7d085c7a03b"
+    },
+    {
+      "id": "native-union-lower-directory",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/native-union-lower-directory.patch",
+      "sha256": "b39e077b190134caae1842d07758795bf15b408eb637701a41b603825e5d563b"
+    },
+    {
+      "id": "native-work-interval-soft-fail",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/native-work-interval-soft-fail.patch",
+      "sha256": "b163b85e0340abf2da104527a3b5c3c4e72abe6cacabb3bacb6001e84a67f3fe"
+    },
+    {
+      "id": "native-work-interval-trace",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/native-work-interval-trace.patch",
+      "sha256": "f2c11511c172929572c3b075b0b0f3b8ae2c63d6f229c489c0339acc4f39815c"
+    },
+    {
+      "id": "native-work-interval-instance",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/native-work-interval-instance.patch",
+      "sha256": "807df62245701f999fb5c7033a9f03a4fab195e619a0c0607fd6481d19d4c1c8"
+    },
+    {
+      "id": "non-apple-cache-monitor",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/non-apple-cache-monitor.patch",
+      "sha256": "116ee4e61fb68e4a403049e349ceb23334e2eff0bec0eb11dc3bd5f3259fabdf"
+    },
+    {
+      "id": "non-apple-iommu-bootstrap",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/non-apple-iommu-bootstrap.patch",
+      "sha256": "a53aaf1073976aed1561cb609763c7a4214e245a50fb534cc77b643808df9e70"
+    },
+    {
+      "id": "non-apple-pmap-field",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/non-apple-pmap-field.patch",
+      "sha256": "82fe0a5021d59ddb766884f802f960ad67d61be63596f0bde136bf3875ff3ff8"
+    },
+    {
+      "id": "null-root-media",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/null-root-media.patch",
+      "sha256": "a67ce9afd5af8178e83089ace6ce5d21f5e820b69e4c70dfc2cdae1be274678a"
+    },
+    {
+      "id": "offline-component-load-probes",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/offline-component-load-probes.patch",
+      "sha256": "288ee8544fef056ebaf5da0d4740d0170788d3c14b6b3b78de140e7d966b8ecb"
+    },
+    {
+      "id": "offline-legacy-start",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/offline-legacy-start.patch",
+      "sha256": "a6ed6012f215e2c13c09f1b89fe986616af0a0674b0f6e4afd2194d4b8de4c0c"
+    },
+    {
+      "id": "offline-native-gpu-broker",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/offline-native-gpu-broker.patch",
+      "sha256": "dc7590c3298ead78a843f098d3f47df57350e15b30746890b162a24b6eb182f5"
+    },
+    {
+      "id": "offline-owner-boot-manifest",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/offline-owner-boot-manifest.patch",
+      "sha256": "840a73448459b0ddad1ad7d8525ffb3bd0826d58a7e732f8283a4222c2df175e"
+    },
+    {
+      "id": "offline-owner-cache-carrier",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/offline-owner-cache-carrier.patch",
+      "sha256": "11b292274599c7161d5eaef627d11934166b136c5e8c31098bcabb2569da3d0e"
+    },
+    {
+      "id": "offline-owner-root-binding-audit",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/offline-owner-root-binding-audit.patch",
+      "sha256": "f77d07af625d8cf2404185717e58738841ff453735f260fd7dc3c4e8526a4e69"
+    },
+    {
+      "id": "offline-owner-root-crypto-probe",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/offline-owner-root-crypto-probe.patch",
+      "sha256": "35415f0a13a2770d835f0e837ecc47e6fa51934a6faa1edfc6900e5f5d479e4d"
+    },
+    {
+      "id": "offline-owner-systemos-mount",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/offline-owner-systemos-mount.patch",
+      "sha256": "42d5642e103d25955db2864ef4cb63a2c14ae94a43b71ac2418b1e587f8de46c"
+    },
+    {
+      "id": "offline-owner-z-air-init",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/offline-owner-z-air-init.patch",
+      "sha256": "5b1b1252a0614eee6926fb05def89c49008a6d891dc8760e7d126d1a444ac6d9"
+    },
+    {
+      "id": "offline-pgz-alignment-probe",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/offline-pgz-alignment-probe.patch",
+      "sha256": "632daaab2392352c69226670750285ead5bbf5aa90ea93198a7c79525a23ea0f"
+    },
+    {
+      "id": "pgz-aligned-validation",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/pgz-aligned-validation.patch",
+      "sha256": "b1c0e2a78de033f9c9b234820e9be93756dcd6765af8a1ecb76b209476058f25"
+    },
+    {
+      "id": "public-entitlements-header",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/public-entitlements-header.patch",
+      "sha256": "c6922bcfde308a02b39570f5f9af8d24e4cf4d88254a80e80218b6d410a784b8"
+    },
+    {
+      "id": "published-freezer-condition",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/published-freezer-condition.patch",
+      "sha256": "644646451d10ea720414c8ed7b31a5aa63846018a3bb686b966565169fbc9688"
+    },
+    {
+      "id": "source-corecrypto14-bootstrap",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/source-corecrypto14-bootstrap.patch",
+      "sha256": "76866e70f23362857d3b1d790b5fdc1f6076fcd21a7a305d805d3401e968d3c9"
+    },
+    {
+      "id": "source-machine-layer",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/source-machine-layer.patch",
+      "sha256": "1538783d2e5956f8ba65baeca4e9490711c43b8825123860847778b256291573"
+    },
+    {
+      "id": "source-pthread-bootstrap",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/source-pthread-bootstrap.patch",
+      "sha256": "1bbf00cc2b4e8f227dddf2807818d10e07325beea8e6c2c0b12106228d31d643"
+    },
+    {
+      "id": "zzw-native-adreno-sandbox-grant",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/zzw-native-adreno-sandbox-grant.patch",
+      "sha256": "07992b1f83014191fcf422d6924fa53b3008560d9eb73a4d2cf340941e564c56"
+    },
+    {
+      "id": "zzwb-native-sandbox-grant-set-properties",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/zzwb-native-sandbox-grant-set-properties.patch",
+      "sha256": "20ceb08c197d4da0f30e59a42db6a0ab8a2a3109218c3204e67ee2956423381b"
+    },
+    {
+      "id": "zzx-pmap-sync-64bit-pa",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/zzx-pmap-sync-64bit-pa.patch",
+      "sha256": "b8419e7779f49c9c5360a8ae8e9b52a78968511a9e24e43b9edb799793e04496"
+    },
+    {
+      "id": "zzy-native-gpu-addon-mount",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/zzy-native-gpu-addon-mount.patch",
+      "sha256": "16cac9052e1bd78728649697cf6c8a248d784dba0355f6d8e16f462b81bef161"
+    },
+    {
+      "id": "zzy-staged-system-apps",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/zzy-staged-system-apps.patch",
+      "sha256": "66ebb3560de7be02e391a5a93c7d84edcf08e508e2c1b005445538c11d09f373"
+    },
+    {
+      "id": "zzyb-native-cryptex-os-view",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/zzyb-native-cryptex-os-view.patch",
+      "sha256": "299b2c9b2e25168512e95340864b7ae728103164b942f18bb700285267e4836a"
+    },
+    {
+      "id": "zzyc-owner-skip-launch-constraints",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/zzyc-owner-skip-launch-constraints.patch",
+      "sha256": "860ee4868bdf227e3311ae1e8d647e55f04aa530c9a5a1ab4a892fe03bf117c4"
+    },
+    {
+      "id": "native-smp-secondary",
+      "path": "refs/UniXNU-sm8250-common/patches/xnu/native-smp-secondary.patch",
+      "sha256": "cc16c2d53cbcc50eb2547e2c6f5b61f325348d07495378d9cdf187246b4d315c"
+    },
+    {
+      "id": "native-smp-type-clusters",
+      "path": "refs/UniXNU-sm8250-common/patches/xnu/native-smp-type-clusters.patch",
+      "sha256": "52b04ec067c74afbe35be49a540b75ebbc5b9d0449ce237df1e82848541e57e4"
+    },
+    {
+      "id": "sheng-platform-power",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/sheng-platform-power.patch",
+      "sha256": "6e68dbcdac670624f2a9806a61fef42110bfe6586029b3f1a0acb068c3a23ec2"
+    },
+    {
+      "id": "zzz-boot-progress",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/patches/xnu/zzz-boot-progress.patch",
+      "sha256": "6e04d6ebe9035bb897920eceb3f6fddef1f5c6d0afa771a1f39dce741ee9b2be"
+    },
+    {
+      "id": "xnu-security-init",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/kits/XnuPrelink/patches/xnu-10063.141.1-security-init.patch",
+      "sha256": "f9ea76df15b01c8073c0fe8e38a1c05ac9db9202c393811756f6b616275b4675"
+    },
+    {
+      "id": "xnu-sparse-index",
+      "path": "wifi-ajfix/wt/build/uniXNU-core/kits/XnuPrelink/patches/xnu-10063.141.1-sparse-index.patch",
+      "sha256": "d0a2da8ca1a0b4021629b0ecaadad20c0e6cf7b3205f8d780242a60034f44d91"
+    },
+    {
+      "id": "elish-no-dit",
+      "path": "wifi-ajfix/wt/patches/xnu/elish-no-dit.patch",
+      "sha256": "305fc8eda6e7c3cc65213f0276ccfd432d7bd1d925a24f646d75740c599c9387"
+    },
+    {
+      "id": "elish-prng-random",
+      "path": "wifi-ajfix/wt/patches/xnu/elish-prng-random.patch",
+      "sha256": "8c31d248afe4204330818bec1bdf3360b9473b380ad88932aab705a762a1e8d0"
+    },
+    {
+      "id": "elish-ramoops-kprintf",
+      "path": "wifi-ajfix/wt/patches/xnu/elish-ramoops-kprintf.patch",
+      "sha256": "94f7eebdd9591dc77ec27b7570043721f2a82c96ed8728c3d200c8813a2340e9"
+    },
+    {
+      "id": "elish-bsd-init",
+      "path": "wifi-ajfix/wt/patches/xnu/elish-bsd-init.patch",
+      "sha256": "79cf2db5571fe0c11d4f0ecd5260bbc387e236c66183755e0d24aa06cdbefc0d"
+    },
+    {
+      "id": "elish-adt-interrupt-parent",
+      "path": "wifi-ajfix/wt/patches/xnu/elish-adt-interrupt-parent.patch",
+      "sha256": "d565667742aaacd8e5da8c775c1a9e065528b3b18c7b699b05c3a60f877760cc"
+    },
+    {
+      "id": "t970-three-clusters",
+      "path": "wifi-ajfix/wt/patches/xnu/t970-three-clusters.patch",
+      "sha256": "65e66de0e2da1e0c24cb05893da9722a7a5ffeaa9aeb1fc461d88ae349671f8b"
+    },
+    {
+      "id": "elish-launchd-policy",
+      "path": "wifi-ajfix/wt/patches/xnu/elish-launchd-policy.patch",
+      "sha256": "8ddd44b56c873def55ba37c472ebabc54933003db24769659882dd6a41f400df"
+    },
+    {
+      "id": "t970-sandbox-grant-entitlement",
+      "path": "wifi-ajfix/wt/patches/xnu/t970-sandbox-grant-entitlement.patch",
+      "sha256": "91f81425ea10ffdc0511363e7606f5a26b6f8aad76e24e9a67700269e4257ae3"
+    },
+    {
+      "id": "t970-memory-outside",
+      "path": "wifi-ajfix/wt/patches/xnu/t970-memory-outside.patch",
+      "sha256": "2b3387f1b2b1585b5baacf870ea163a6ec37a81d72017436552f7bfb43e4c164"
+    },
+    {
+      "id": "t970-memory-outside-pages",
+      "path": "wifi-ajfix/wt/patches/xnu/t970-memory-outside-pages.patch",
+      "sha256": "034ca8b24f03e0b468e85bb607918e445bc9b1a5134c9ff663262f0cda930bb4"
+    },
+    {
+      "id": "t970-shutdown-failsafe",
+      "path": "wifi-ajfix/wt/patches/xnu/t970-shutdown-failsafe.patch",
+      "sha256": "adfdc553da09979bdc269b43b342e20dce19d54b5216ba30b82ae6a501fe0d1b"
+    },
+    {
+      "id": "t970-union-statfs-fsid",
+      "path": "wifi-ajfix/wt/patches/xnu/t970-union-statfs-fsid.patch",
+      "sha256": "b937aeadafdff9da74a39d5bd6c9977a7ae579f86920a5da741dd416808df617"
+    },
+    {
+      "id": "t970-union-ro-create",
+      "path": "wifi-ajfix/wt/patches/xnu/t970-union-ro-create.patch",
+      "sha256": "4211c568e0adde4c3dcb277608687ee54b5cfc053adc147282cbfea8a77913f4"
+    },
+    {
+      "id": "t970-wifi-service-mount",
+      "path": "wifi-ajfix/wt/patches/xnu/t970-wifi-service-mount.patch",
+      "sha256": "8325fdc955672dbd0e8d7a63993e2afcef9dfbc97de664f50657c5a4645a0cc9"
+    },
+    {
+      "id": "t970-audio-addon-mount",
+      "path": "wifi-ajfix/wt/patches/xnu/t970-audio-addon-mount.patch",
+      "sha256": "a6981bec12dbaf2711cfdef3612c15c43c12c8eb648fd0c4b5ddf70ac1c883f5"
+    },
+    {
+      "id": "elish-bluetooth-launchd",
+      "path": "wifi-ajfix/wt/patches/xnu/elish-bluetooth-launchd.patch",
+      "sha256": "7b877e0ae6959e8946fc7db8dce8148395c9fcc63da8cdce27ef02b537e002ce"
+    },
+    {
+      "id": "early-watchdog",
+      "path": "wifi-ajfix/wt/patches/xnu/early-watchdog.patch",
+      "sha256": "9b06262d4e1852483bd35bc168311769b6d072ff1c2dd08e6a4002355d283ebc"
+    }
+  ],
+  "recipe_sha256": "dcf3588adcf161aa3f127f1c4268c768fd57b5bf957c8931cc562e91eb0dd320",
+  "common_order_matches": true,
+  "additional": [
+    "t970-memory-outside-pages",
+    "early-watchdog"
+  ],
+  "changed": [
+    "elish-launchd-policy",
+    "elish-bluetooth-launchd"
+  ],
+  "outside_xnu_list": [
+    "elish-venus-armcpu-spi",
+    "dpu-gop-guard",
+    "dpu-cache-clean",
+    "elish-sleep-gop",
+    "elish-sleep-uart-sk"
+  ]
+}

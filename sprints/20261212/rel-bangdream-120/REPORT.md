@@ -2,6 +2,20 @@
 
 2026-12-12 至 2026-12-13，时间采用测试主机的 UTC+08:00。设备为 Xiaomi Pad 5 Pro `elish`，序列号 `551038f4`，系统为 iPadOS 17.7.11（21H461）。`p2-v11`、`bd12` 和 `bd13` 均使用带看门狗的 `-debug-hil.img` 临时启动，保留原启动分区。节点状态为 **BLOCKED**。
 
+## bd24 关闭逐次读回后的显示验证
+
+[首次启动](bd24-direct/telemetry.log)在 GPU 服务注册后中断，未记录到崩溃位置，[01:11:23](bd24-direct/boot.log) 回到 fastboot。bd21、bd24 在有无 `bd=1` 的情况下均曾提前中断。原始串口分别位于 `.local/p2-work/bd24-direct/console.log` 和 `.local/p2-work/bd24-repeat/console.log`。
+
+[复测镜像](bd24-repeat/inputs.json)使用与 bd23 相同的内核、启动参数、音频 HAL 和 Vulkan 库。前端从 Run 45 记录对应的源码构建，只应用[可显示颜色纹理的保存修正](../../../scripts/wsl/patches/elish-metal-drawable-store.patch)。修正限定于 BanGDream 的 drawable，要求原始保存方式为 Unknown、没有 resolve 纹理且存储模式允许保留内容。未改变深度和模板附件。该处理只覆盖当前应用的显示路径，完整的延迟指定保存方式接口仍需实现。
+
+[角色动画](bd24-repeat/intro-land.png)、[标题画面](bd24-repeat/title-land.png)和[点击开始](bd24-repeat/tap.log)后的[更新维护公告](bd24-repeat/maintenance-land.png)均可见。原始截图在 `.local/p2-work/bd24-repeat/game-011314/` 和 `bd24-repeat/`，横屏截图仅旋转方向。标题与按钮文字仍有色块。账号登录和游玩未通过。
+
+[统一日志](bd24-repeat/timeline.json)对 157 条目标事件逐条匹配，包含 1 条设备打开成功记录、88 条 Unity 日志、45 条 HTTP 摘要和 23 条 SQLite 事件。没有命令缓冲区读回事件。第 47.666 秒出现 HTTP 426，响应 721 字节，耗时 186 毫秒。之前有四次主数据报错，之后约 23 至 90 毫秒内另有六次。未发现已识别的 CoreAudio 错误。[采集清单](bd24-repeat/capture.jsonl)记录读取期间各文件大小未变化，覆盖游戏运行中采集的日志，不覆盖整个 300 秒窗口。原始文件在 `.local/p2-work/bd24-repeat/diagnostics/`。
+
+[测量结果](bd24-repeat/results.json)中 PID 261 持续 300.396988 秒。全局显示完成 4,341 次，14.4509 FPS，平均间隔 68,973 微秒，完成间隔 p99 为 125,377 微秒。第 30 至 40 秒的标题画面期间，[bd24](bd24-repeat/segments.json) 记录 126 次显示完成，125 次等待超过 50 毫秒，平均等待 54,404 微秒。[bd23 同期](bd23-direct/segments.json)有 155 次完成，平均等待 54,228 微秒。[录像](bd24-repeat/launch.mp4)包含 159 张截图，其中 21 张全黑，后段还出现屏幕旋转和游戏菜单。[触控记录](bd24-repeat/touch.log)中 IRQ 计数增长至 380。测试场景有差异，两次速率差不能直接归因于读回开销。窗口内 297 条输出计数均增长，迟到计数为零，峰值为 24,306/24,306。[音频输入自检](bd24-repeat/audio.log)通过。
+
+[串口](bd24-repeat/telemetry.log)的第 10、2,679 次请求为清屏。第 2,679 次的上一间隔约 37 毫秒，未触发超过 50 毫秒才记录的长间隔日志。随后记录从 blank 到 direct，开始时间 307,208,225 微秒，对应清屏完成后 25 微秒。第 2,657 至 2,688 次累计完成之间，direct 增加 30 次，blank 增加 1 次，仅该请求三个阶段均为零。[4,339 次有效等待](bd24-repeat/timing.json)中有 4,261 次超过 50 毫秒。第 420 秒最后一条显示记录截断，[完整检查](bd24-repeat/gpu.json)在第 13,391 行报告错误，退出 2。此前记录的 GPU 故障、重启、SMMU 故障和 VM 失败均为零。窗口结束标记完整。[启动记录](bd24-repeat/boot.log)确认 01:19:38 返回 fastboot，已核实产品 elish、序列号 551038f4 和 USB 18d1:d00d。
+
 ## bd23 标题画面与版本检查
 
 [启动动画](bd23-direct/intro.png)之后出现[标题画面](bd23-direct/title-land.png)。01:04:47 [点击 TAP TO START](bd23-direct/tap.log)，随后出现[更新维护公告](bd23-direct/maintenance-land.png)。公告要求到应用商店更新。公告正文可读，标题、按钮和标题画面上部分文字显示为色块。未进入账号登录界面。原始截图见 `.local/p2-work/bd23-direct/game-010405/`、`bd23-direct/title.png` 和 `bd23-direct/maintenance.png`，横屏图仅旋转方向。
@@ -190,12 +204,12 @@
 离线复算使用以下命令。系统日志采集程序 `scripts/bangdream-diagnostics.py` 需在游戏进程运行期间使用，保存文件前后均读取源文件大小。
 
 ~~~sh
-for name in bd18-late bd19-direct; do
+for name in bd18-late bd19-direct bd22-direct bd23-direct bd24-repeat; do
     d=.local/p2-work/$name
     python3 -B scripts/bangdream-archive.py "$d"
     python3 -B scripts/bangdream-network.py "$d/pid.jsonl" "$d/boot.logarchive" .local/elish-display/venus-hwdec/apple-evidence/dsc-21H461/dyld_shared_cache_arm64 --decoder .local/p2-work/logdecode/target/debug/bangdream-trace
 done
-for name in bd18-direct bd19-direct; do
+for name in bd18-direct bd19-direct bd22-direct bd23-direct bd24-repeat; do
     python3 -B scripts/bangdream-report.py .local/p2-work/$name .local/p2-work/replayed
 done
 ~~~

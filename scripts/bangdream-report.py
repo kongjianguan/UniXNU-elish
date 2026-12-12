@@ -85,6 +85,25 @@ summary = []
 sequence_errors = []
 stage_errors = []
 timing = []
+segments = []
+
+
+def confirmed_short_blank(index, boundaries):
+    done = swaps[index][3]
+    following = swaps[index + 1]
+    if not any(gap['source'] == 'blank' and gap['target'] == 'direct'
+               and done <= int(gap['start']) < following[1] <= following[3] <= int(gap['end'])
+               and int(gap['start']) - swaps[index - 1][3] <= metrics['GAP_TRACE_THRESHOLD_US']
+               for gap in boundaries):
+        return False
+    samples = [match for _, line in lines if (match := metrics['RETIRE'].fullmatch(line))]
+    for left, right in zip(samples, samples[1:]):
+        start, end = int(left['retired']), int(right['retired'])
+        if start <= index < end <= len(swaps):
+            counts = [int(right[k]) - int(left[k]) for k in metrics['RETIRE_PATHS']]
+            candidates = [i for i in range(start, end) if swaps[i][4:] == (0, 0, 0)]
+            return counts == [end - start - 1, 1, 0, 0] and candidates == [index]
+    return False
 
 
 def audio_stream(name):
@@ -129,9 +148,10 @@ for w in windows:
         frames.append((n, done))
         if begin == ready == mapped == 0 and 0 < submit < offer == done and 0 < index < len(swaps) - 1:
             previous, following = swaps[index - 1], swaps[index + 1]
-            if previous[0] == n - 1 and following[0] == n + 1 and any(
-                    previous[3] <= start < submit < done <= end < following[1] <= following[3] <= next_end
-                    for start, end, next_end in blank_transitions):
+            paired = any(previous[3] <= start < submit < done <= end < following[1] <= following[3] <= next_end
+                         for start, end, next_end in blank_transitions)
+            if (previous[0] == n - 1 and following[0] == n + 1 and previous[3] < submit
+                    and (paired or confirmed_short_blank(index, boundaries))):
                 blank.append(n)
                 continue
         if not 0 < submit <= begin <= ready <= mapped <= offer <= done:
@@ -143,6 +163,15 @@ for w in windows:
     timing.append(dict(name=name, records=len(frames), blank_swaps=blank, invalid_stages=invalid, valid_waits=len(waits),
                        fence_mean_us=round(sum(waits) / len(waits), 2) if waits else None,
                        fence_over_50ms=sum(wait > 50_000 for wait in waits)))
+    for start_s in range(0, duration // 10_000_000 * 10, 10):
+        start = w['start_us'] + start_s * 1_000_000
+        batch = [row for row in swaps if start <= row[3] < start + 10_000_000]
+        delays = [ready - begin for n, submit, offer, done, begin, ready, mapped in batch
+                  if 0 < submit <= begin <= ready <= mapped <= offer <= done]
+        segments.append(dict(window=name, start_s=start_s, duration_s=10,
+                             display_completions=len(batch), display_fps=len(batch) / 10,
+                             valid_waits=len(delays), fence_over_50ms=sum(d > 50_000 for d in delays),
+                             fence_mean_us=round(sum(delays) / len(delays), 2) if delays else None))
     deltas = [b - a for (_, a), (_, b) in zip(frames, frames[1:])]
     if (len(frames) != w['retires'] or len(deltas) != w['intervals'] or any(d <= 0 for d in deltas)
             or (frames and sorted(n for n, _ in frames) != list(range(min(frames)[0], min(frames)[0] + len(frames))))):
@@ -380,6 +409,7 @@ if sequence_errors:
     result['swap_sequence_errors'] = sequence_errors
 if stage_errors:
     result['swap_stage_errors'] = stage_errors
+(out / 'segments.json').write_text(json.dumps(segments, indent=2) + '\n')
 (out / 'timing.json').write_text(json.dumps(timing, indent=2) + '\n')
 (out / 'results.json').write_text(json.dumps(result, indent=2) + '\n')
 print(json.dumps(summary))
