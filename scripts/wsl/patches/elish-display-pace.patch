@@ -1,0 +1,686 @@
+diff --git a/build/elish_debug_device.inc b/build/elish_debug_device.inc
+index 765d866fb06433fd8b8d1e13780ca6051536c765..58a6d7973f4df655fb9ef2c36b953e21c0e5ebe0 100644
+--- a/build/elish_debug_device.inc
++++ b/build/elish_debug_device.inc
+@@ -1,14 +1,13 @@
+ #include <kern/locks.h>
+ #include <miscfs/devfs/devfs.h>
+ #include <sys/conf.h>
+-#include <sys/errno.h>
+ #include <sys/ioccom.h>
+ #include <sys/kauth.h>
+ 
+ /* elish has no T970 MUIC controller; the DWC3 SuperSpeed path expects this array. */
+ __attribute__((weak)) volatile int32_t t970_muic[8];
+ 
+-#define ELISH_DEBUG_RX_BYTES 4096U
++#define ELISH_DEBUG_RX_BYTES 65536U
+ #define ELISH_DEBUG_TX_RING_BYTES (512U * 1024U)
+ #define ELISH_DEBUG_WRITE_MAX (256U * 1024U)
+ 
+@@ -49,6 +48,7 @@ int elish_debug_device_start(void);
+ void elish_debug_device_receive(const uint8_t *, size_t, uint32_t);
+ size_t elish_debug_device_peek(uint8_t *, size_t, uint32_t, uint32_t *);
+ void elish_debug_device_sent(uint32_t, size_t);
++void elish_debug_device_probe_paths(void);
+ extern int elish_debug_capture_screen(struct elish_debug_screenshot_req *);
+ extern int elish_debug_inject_touch(uint32_t, uint32_t, uint32_t, uint32_t);
+ extern int elish_debug_inject_key(uint32_t);
+@@ -64,29 +64,22 @@ __attribute__((weak)) int
+ elish_debug_inject_touch(uint32_t down, uint32_t x, uint32_t y, uint32_t lifetime)
+ {
+ 	(void)down; (void)x; (void)y; (void)lifetime;
+-	return ENODEV;
++	return -1;
+ }
+ 
+ __attribute__((weak)) int
+ elish_debug_inject_key(uint32_t usage)
+ {
+ 	(void)usage;
+-	return ENODEV;
++	return -1;
+ }
+ extern int native_legacy_metrics_window(uint32_t, const char *);
+-extern void elish_ramoops_enqueue(const char *text);
++extern void elish_ramoops_log(const char *text);
+ 
+-__attribute__((weak)) void
++static void
+ elish_ramoops_enqueue(const char *text)
+ {
+-	(void)text;
+-}
+-
+-__attribute__((weak)) int
+-native_legacy_metrics_window(uint32_t start, const char *name)
+-{
+-	(void)start; (void)name;
+-	return -1;
++	elish_ramoops_log(text);
+ }
+ 
+ LCK_GRP_DECLARE(elish_debug_device_group, "ElishDebugDevice");
+@@ -172,7 +165,7 @@ elish_debug_read(dev_t dev, struct uio *uio, int flags)
+ 	if (!elish_debug_device_root()) {
+ 		return EPERM;
+ 	}
+-	uint8_t bytes[512];
++	uint8_t bytes[4096];
+ 	const size_t requested = MIN((size_t)uio_resid(uio), sizeof(bytes));
+ 	size_t count = 0;
+ 	lck_mtx_lock(&elish_debug_device_lock);
+@@ -296,12 +289,12 @@ static const struct cdevsw elish_debug_cdevsw = {
+ 	.d_reserved_2 = eno_putc,
+ };
+ 
+-static void
+-elish_debug_probe_paths(void)
++__attribute__((used)) void
++elish_debug_device_probe_paths(void)
+ {
+ 	static const char *const paths[] = {
+ 		"/private/var/ngpu/bin/adrenoprobed",
+-		"/private/var/ngpu/LaunchDaemons/org.blu-sharky.adrenoprobed.plist",
++		"/private/var/ngpu/daemons/org.blu-sharky.adrenoprobed.plist",
+ 	};
+ 	for (unsigned i = 0; i < sizeof(paths) / sizeof(paths[0]); ++i) {
+ 		vnode_t vp = NULLVP;
+@@ -366,8 +359,8 @@ elish_debug_device_start(void)
+ 	}
+ 	lck_mtx_lock(&elish_debug_device_lock);
+ 	elish_debug_device.started = true;
+-	elish_debug_probe_paths();
+ 	lck_mtx_unlock(&elish_debug_device_lock);
++	elish_debug_device_probe_paths();
+ 	elish_ramoops_enqueue("[elish-debug] devfs /dev/elish_dbg ready");
+ 	return 0;
+ }
+diff --git a/build/gop/b14/GopFramebuffer/LegacyFramePacing.h b/build/gop/b14/GopFramebuffer/LegacyFramePacing.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..f91f632c570fef562a591f2f2b9073210fe64b6f
+--- /dev/null
++++ b/build/gop/b14/GopFramebuffer/LegacyFramePacing.h
+@@ -0,0 +1,23 @@
++#pragma once
++
++#include <stdint.h>
++
++static inline void legacyNoteRetired(volatile uint64_t (&pace)[10], uint64_t &lastUs, uint64_t us, unsigned hz) {
++    const uint64_t previousUs = lastUs;
++    lastUs = us;
++    pace[0] = pace[0] + 1;
++    if (pace[0] == 1) return;
++
++    const uint64_t delta = us - previousUs;
++    pace[1] = pace[1] + 1;
++    if (delta > pace[8]) pace[8] = delta;
++    if (delta >= 250000) pace[6] = pace[6] + 1;
++    pace[7] = pace[7] + delta;
++
++    const uint64_t period = 1000000ull / hz;
++    const uint64_t periods = (delta + period / 2) / period;
++    const uint64_t missed = periods > 1 ? periods - 1 : 0;
++    pace[9] = pace[9] + missed;
++    const unsigned bucket = missed == 0 ? 2 : missed == 1 ? 3 : missed <= 5 ? 4 : 5;
++    pace[bucket] = pace[bucket] + 1;
++}
+diff --git a/build/gop/b14/GopFramebuffer/NativeLegacyDisplay.cpp b/build/gop/b14/GopFramebuffer/NativeLegacyDisplay.cpp
+index df38cfdbaeadcd52099d20203bc6b0537ba4c096..a4bbdc45a7e4738554e5207f4b26cc67110672f3 100644
+--- a/build/gop/b14/GopFramebuffer/NativeLegacyDisplay.cpp
++++ b/build/gop/b14/GopFramebuffer/NativeLegacyDisplay.cpp
+@@ -1,6 +1,7 @@
+ #define NATIVE_GPU_TRACE_OPTIONAL
+ #include "NativeGpuTrace.h"
+ #include "NativeLegacyRequest.h"
++#include "LegacyFramePacing.h"
+ // SPDX-License-Identifier: BSD-2-Clause-Patent
+ // Reuse the unchanged original generic framebuffer implementation. Unknown
+ // backend leaves stop; this class is not yet a published system display.
+@@ -10,6 +11,8 @@
+ #include "NativeGOPWire.h"
+ #include "NativeHalfCodes.h"
+ #include <IOKit/IOLib.h>
++#include <IOKit/IOLocks.h>
++#include <string.h>
+ #include <IOKit/IOMemoryDescriptor.h>
+ #include <IOKit/IOWorkLoop.h>
+ #include <IOKit/IOUserClient.h>
+@@ -22,6 +25,7 @@
+ #include <libkern/c++/OSDictionary.h>
+ #include <libkern/c++/OSNumber.h>
+ #include <pexpert/pexpert.h>
++#include <sys/errno.h>
+ #if defined(NATIVE_LEGACY_MACOS) && NATIVE_LEGACY_MACOS
+ #include <IOKit/IODeviceTreeSupport.h>
+ #include <libkern/OSKextLib.h>
+@@ -74,6 +78,22 @@ extern "C" bool native_adreno_fences_detail(uint32_t *,uint32_t *,uint32_t *) __
+ // validated and not yet retired.
+ extern "C" {volatile uint64_t native_legacy_center_half[2];}
+ extern "C" {volatile uint64_t (*native_legacy_ring)[2]=nullptr;volatile uint32_t native_legacy_ring_cap=0;volatile uint32_t native_legacy_ring_count;volatile uint64_t native_legacy_snap[64][2];volatile uint32_t native_legacy_snap_count;volatile uint32_t native_legacy_swapstat[16];}
++extern "C" {volatile uint64_t native_legacy_boot_ms[4];volatile uint64_t native_legacy_pace[10];}
++extern "C" volatile uint32_t native_legacy_swap_accepted_count;
++extern "C" volatile uint32_t native_legacy_retirement_calls;
++static IOLock *legacyMetricsLock;
++static uint64_t legacyPaceLastUs;
++enum class RetirePath : unsigned { Direct, Blank, CPU, GPU, Count };
++static constexpr const char *retirePathNames[] = {"direct", "blank", "cpu", "gpu"};
++static uint64_t retirePaths[static_cast<unsigned>(RetirePath::Count)];
++static RetirePath lastRetirePath;
++static bool winActive;
++static char winName[49];
++static uint64_t winStartUs;
++static uint64_t winMarkerUs;
++static uint64_t winLastUs;
++static uint64_t winPace[10];
++static uint64_t winGapsOver50ms;
+ // What the compositor presents and where each frame goes: swaps accepted with [0] plain 'BGRA', [1] one-plane compressed '&BGA', [2] half-float
+ // 'RGhA'; [3] swaps refused for the surface's format and [4] that format (the last one); frames [5] the display pipes fetch themselves (8-bit
+ // only), handed to the GPU client as [6] 8-bit and [7] half float, converted by the CPU as [8] 8-bit and [9] half float. A render server
+@@ -86,6 +106,136 @@ extern "C" bool native_ufs_dpu_clean_scanout(unsigned slot,size_t bytes);
+ extern "C" volatile uint32_t native_ufs_dpu_state __attribute__((weak_import));
+ extern "C" void elish_ramoops_log(const char *text);
+ extern "C" bool elish_backlight_set_blank(bool blank);
++extern "C" unsigned native_legacy_refresh_hz(void);
++
++static unsigned legacyRefreshHz() {
++    static unsigned hz;
++    if (!hz) {
++        const unsigned rate = native_legacy_refresh_hz();
++        hz = rate && rate <= 1000000 ? rate : 60;
++    }
++    return hz;
++}
++
++static uint64_t nowUs() {
++    uint64_t ns = 0;
++    absolutetime_to_nanoseconds(mach_absolute_time(), &ns);
++    return ns / 1000;
++}
++
++static void legacyBootMark(unsigned stage, uint64_t us) {
++    const uint64_t ms = us / 1000;
++    if (!native_legacy_boot_ms[stage] || ms < native_legacy_boot_ms[stage]) {
++        native_legacy_boot_ms[stage] = ms;
++    }
++}
++
++extern "C" void native_legacy_metrics_boot_mark(unsigned stage, uint64_t us) {
++    IOLock *lock = __atomic_load_n(&legacyMetricsLock, __ATOMIC_ACQUIRE);
++    if (!lock) return;
++    IOLockLock(lock);
++    legacyBootMark(stage, us);
++    if (stage == 2) native_legacy_swap_accepted_count = native_legacy_swap_accepted_count + 1;
++    IOLockUnlock(lock);
++}
++
++extern "C" unsigned native_legacy_metrics_snapshot(uint64_t *boot, uint64_t *pace,
++                                                   uint32_t *accepted, uint32_t *retired, uint32_t *direct) {
++    IOLock *lock = __atomic_load_n(&legacyMetricsLock, __ATOMIC_ACQUIRE);
++    if (!lock) return 0;
++    IOLockLock(lock);
++    for (unsigned i = 0; i < 4; ++i) boot[i] = native_legacy_boot_ms[i];
++    for (unsigned i = 0; i < 10; ++i) pace[i] = native_legacy_pace[i];
++    *accepted = native_legacy_swap_accepted_count;
++    *retired = native_legacy_retirement_calls;
++    *direct = native_legacy_formats[5];
++    uint64_t paths[static_cast<unsigned>(RetirePath::Count)];
++    memcpy(paths, retirePaths, sizeof(paths));
++    const unsigned hz = legacyRefreshHz();
++    IOLockUnlock(lock);
++    char line[256];
++    snprintf(line, sizeof(line), "[c3-retire] retired=%u direct=%llu blank=%llu cpu=%llu gpu=%llu",
++             *retired, static_cast<unsigned long long>(paths[0]), static_cast<unsigned long long>(paths[1]),
++             static_cast<unsigned long long>(paths[2]), static_cast<unsigned long long>(paths[3]));
++    elish_ramoops_log(line);
++    return hz;
++}
++
++static void legacyNoteRetired(uint64_t us, RetirePath path) {
++    legacyBootMark(3, us);
++    const unsigned hz = legacyRefreshHz();
++    const uint64_t precedingUs = legacyPaceLastUs;
++    const RetirePath precedingPath = lastRetirePath;
++    const bool withinWindow = winActive && winLastUs && winLastUs == precedingUs;
++    ++retirePaths[static_cast<unsigned>(path)];
++    legacyNoteRetired(native_legacy_pace, legacyPaceLastUs, us, hz);
++    if (winActive) legacyNoteRetired(winPace, winLastUs, us, hz);
++    lastRetirePath = path;
++    if (precedingUs && us > precedingUs && us - precedingUs > 50000) {
++        if (withinWindow) ++winGapsOver50ms;
++        char line[192];
++        snprintf(line, sizeof(line), "[c3-retire-gap] start_us=%llu end_us=%llu from=%s to=%s window=%s",
++                 static_cast<unsigned long long>(precedingUs), static_cast<unsigned long long>(us),
++                 retirePathNames[static_cast<unsigned>(precedingPath)], retirePathNames[static_cast<unsigned>(path)],
++                 withinWindow ? winName : "-");
++        elish_ramoops_log(line);
++    }
++}
++
++extern "C" int native_legacy_metrics_window(uint32_t start, const char *name) {
++    const size_t length = strnlen(name, sizeof(winName));
++    if (start > 1 || !length || length == sizeof(winName)) return EINVAL;
++    for (size_t i = 0; i < length; ++i) {
++        const char ch = name[i];
++        const bool alnum = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9');
++        if (!alnum && !(i && (ch == '-' || ch == '_' || ch == '.'))) return EINVAL;
++    }
++
++    IOLock *lock = __atomic_load_n(&legacyMetricsLock, __ATOMIC_ACQUIRE);
++    if (!lock) return ENXIO;
++    IOLockLock(lock);
++    if (start == winActive || (!start && strcmp(name, winName))) {
++        IOLockUnlock(lock);
++        return start ? EBUSY : EINVAL;
++    }
++    const uint64_t us = nowUs();
++    if (us <= winMarkerUs) {
++        IOLockUnlock(lock);
++        return EAGAIN;
++    }
++    winMarkerUs = us;
++    const auto retires = static_cast<unsigned long long>(native_legacy_pace[0]);
++    char line[512];
++    int written;
++    if (start) {
++        memcpy(winName, name, length + 1);
++        winStartUs = us;
++        winLastUs = 0;
++        bzero(winPace, sizeof(winPace));
++        winGapsOver50ms = 0;
++        winActive = true;
++        written = snprintf(line, sizeof(line), "[c3-window] event=start name=%s us=%llu global_retires=%llu",
++                           winName, static_cast<unsigned long long>(us), retires);
++    } else {
++        winActive = false;
++        const uint64_t mean = winPace[1] ? winPace[7] / winPace[1] : 0;
++        written = snprintf(line, sizeof(line),
++                           "[c3-window] event=end name=%s us=%llu start_us=%llu retires=%llu intervals=%llu "
++                           "on=%llu one=%llu multi=%llu stall=%llu long=%llu missed=%llu max_us=%llu mean_us=%llu "
++                           "hz=%u global_retires=%llu gaps_over_50ms=%llu",
++                           winName, static_cast<unsigned long long>(us), static_cast<unsigned long long>(winStartUs),
++                           static_cast<unsigned long long>(winPace[0]), static_cast<unsigned long long>(winPace[1]),
++                           static_cast<unsigned long long>(winPace[2]), static_cast<unsigned long long>(winPace[3]),
++                           static_cast<unsigned long long>(winPace[4]), static_cast<unsigned long long>(winPace[5]),
++                           static_cast<unsigned long long>(winPace[6]), static_cast<unsigned long long>(winPace[9]),
++                           static_cast<unsigned long long>(winPace[8]), static_cast<unsigned long long>(mean),
++                           legacyRefreshHz(), retires, static_cast<unsigned long long>(winGapsOver50ms));
++    }
++    const bool truncated = written < 0 || static_cast<size_t>(written) >= sizeof(line);
++    elish_ramoops_log(truncated ? "[c3-window-truncated]" : line);
++    IOLockUnlock(lock);
++    return truncated ? EOVERFLOW : 0;
++}
+ static void noteSurface(OSObject *surface,IOMemoryDescriptor *memory)
+ {
+     static OSObject *seen[4];
+@@ -214,7 +364,6 @@ class NativeLegacyDisplay : public IOMobileFramebufferLegacy {
+     uint64_t traceNextRequest=0;
+     uint64_t traceId(const OriginalLegacySwapRequest *r) {for(unsigned i=0;i<8;++i)if(validated[i]==r){if(!traceRequestIds[i])traceRequestIds[i]=++traceNextRequest;return traceRequestIds[i];}return 0;}
+     uint64_t validatedAt[8];   // no initializer: IOKit objects are allocated zeroed, and a member memset would push the constructor's call to the original C2 out of the binding check's window
+-    static uint64_t nowUs() {uint64_t ns=0;absolutetime_to_nanoseconds(mach_absolute_time(),&ns);return ns/1000;}
+     unsigned validatedCount() const {unsigned n=0;for(auto entry: validated)if(entry)++n;return n;}
+     void stat(unsigned index) {native_legacy_swapstat[index]=native_legacy_swapstat[index]+1;}
+     void note(unsigned event,int slot,const OriginalLegacySwapRequest *request) {
+@@ -542,7 +691,8 @@ class NativeLegacyDisplay : public IOMobileFramebufferLegacy {
+         shownSlot=pendingSlot;pendingSlot=-1;
+         stat(10);note(5,shownSlot,latchRequest);
+         const OriginalLegacySwapRequest *request=latchRequest;latchRequest=nullptr;
+-        finishTransfer(request,true);
++        native_legacy_swap_stage(2);
++        finishTransfer(request, RetirePath::Direct, true);
+         blankAfterTransfer();
+     }
+     // Back to the boot loader's memory (the blank frame and the copy are drawn there).
+@@ -665,6 +815,16 @@ public:
+         OSSafeReleaseNULL(count);OSSafeReleaseNULL(layers);
+     }
+     bool startDisplay(IOService *provider) {
++        if (!__atomic_load_n(&legacyMetricsLock, __ATOMIC_ACQUIRE)) {
++            IOLock *lock = IOLockAlloc();
++            if (!lock) return false;
++            IOLock *expected = nullptr;
++            if (!__atomic_compare_exchange_n(&legacyMetricsLock, &expected, lock, false,
++                                             __ATOMIC_RELEASE, __ATOMIC_RELAXED)) {
++                IOLockFree(lock);
++            }
++        }
++        native_legacy_metrics_boot_mark(0, nowUs());
+         if(!IOMobileFramebufferLegacy::start(provider))return false;
+         if(!native_legacy_ring) {
+             const uint32_t cap=65536;
+@@ -794,7 +954,7 @@ public:
+             stat(8);note(8,-1,request);
+             {const uint32_t colors[4]={0xff000000U,0,0,0};const uint64_t counts[4]={(uint64_t)bw*bh,0,0,0};native_legacy_frame_colors_observed(colors,counts,0);}
+             native_legacy_transfer_observed(kIOReturnSuccess,request,blankLength);
+-            finishTransfer(request);
++            finishTransfer(request, RetirePath::Blank);
+             return;
+         }
+         if(!surface->metaCast("IOSurface"))return;
+@@ -836,13 +996,20 @@ public:
+         }
+         if(directOn && !half && !gpuBypass && latchRequest)stat(5);
+         if(directOn && !half && !gpuBypass && !latchRequest) {
++            native_legacy_swap_stage(3);
+             if(!gpuWrote(request)) {transferred=true;return;}
++            native_legacy_swap_stage(4);
+             const int slot=directSlot(surface,memory);
++            native_legacy_swap_stage(5);
+             const uint64_t scanoutBytes=sourceStride*(height-1)+uint64_t(width)*4;
+             if(slot>=0 && native_ufs_dpu_clean_scanout(unsigned(slot),scanoutBytes)) {
+                 native_legacy_swap_stage(1);
+                 flip(directSlots[slot].iova,uint32_t(sourceStride));directBoot=false;
+-                native_legacy_direct[0]=native_legacy_direct[0]+1;countFormat(5);
++                native_legacy_direct[0]=native_legacy_direct[0]+1;
++                IOLock *lock = __atomic_load_n(&legacyMetricsLock, __ATOMIC_ACQUIRE);
++                IOLockLock(lock);
++                countFormat(5);
++                IOLockUnlock(lock);
+                 stat(9);note(4,slot,request);noteFlipDelay(request);
+                 shadowValid=false;pendingSlot=slot;latchRequest=request;transferred=true;
+                 latchStart=mach_absolute_time();latchTimer->setTimeoutUS(500);
+@@ -861,7 +1028,7 @@ public:
+             // frame's memory, the previous frame's copy has finished (transferred held this one back), and the next swap still waits for
+             // the copy because transferred stays set until finishGpuSwap.
+             unsigned early=1;PE_parse_boot_argn("early-retire",&early,sizeof(early));
+-            if(early==1 && retireSwap(request,true)) {
++            if(early==1 && retireSwap(request, RetirePath::GPU, true)) {
+                 gpuRetired=true;native_legacy_early_retires=native_legacy_early_retires+1;
+             }
+             return;
+@@ -884,7 +1051,7 @@ public:
+             {uint64_t copyEnd;__asm__ volatile("isb\n\tmrs %0, cntpct_el0":"=r"(copyEnd));native_legacy_copy_timing_observed(copyEnd-copyStart,length);}
+             shadowValid=false;OSSafeReleaseNULL(source);transferred=true;countFormat(9);
+             native_legacy_transfer_observed(kIOReturnSuccess,request,length);
+-            finishTransfer(request);
++            finishTransfer(request, RetirePath::CPU);
+             return;
+         }
+         if(!native_legacy_copy_layout(reinterpret_cast<volatile void *>(bootMapping->getVirtualAddress()),
+@@ -925,7 +1092,7 @@ public:
+         {uint64_t copyEnd;__asm__ volatile("isb\n\tmrs %0, cntpct_el0":"=r"(copyEnd));native_legacy_copy_timing_observed(copyEnd-copyStart,stored);}
+         OSSafeReleaseNULL(source);transferred=true;countFormat(8);
+         native_legacy_transfer_observed(kIOReturnSuccess,request,length);
+-        finishTransfer(request);
++        finishTransfer(request, RetirePath::CPU);
+     }
+     // The GPU client reported its copy (status 0) or lost it. Success retires the swap like a finished copy; anything else uses the CPU copy.
+     void finishGpuSwap(int status) {
+@@ -942,13 +1109,13 @@ public:
+         }
+         if(status==0) {
+             native_legacy_transfer_observed(kIOReturnSuccess,request,gpuLength);
+-            finishTransfer(request,true);blankAfterTransfer();return;
++            finishTransfer(request, RetirePath::GPU, true);blankAfterTransfer();return;
+         }
+         native_legacy_gpu_fallback_observed(status);
+         transferred=false;gpuBypass=true;kickSwapQueue();
+     }
+     // Hands the pending head to the unchanged family's completion. Leaves transferred alone: the callers decide when the next frame may go.
+-    bool retireSwap(const OriginalLegacySwapRequest *request,bool force) {
++    bool retireSwap(const OriginalLegacySwapRequest *request, RetirePath path, bool force) {
+         unsigned retire=0,cpuPresent=0;
+         PE_parse_boot_argn("offline-legacy-retire",&retire,sizeof(retire));
+         PE_parse_boot_argn("offline-legacy-cpu-present",&cpuPresent,sizeof(cpuPresent));
+@@ -957,14 +1124,18 @@ public:
+         stat(11);note(6,-1,request);
+         removeValidated(request);
+         IOMobileFramebufferLegacy::completeCurrentSwap();
++        IOLock *lock = __atomic_load_n(&legacyMetricsLock, __ATOMIC_ACQUIRE);
++        IOLockLock(lock);
++        legacyNoteRetired(nowUs(), path);
+         native_legacy_retirement_observed(this);
++        IOLockUnlock(lock);
+         return true;
+     }
+     // Separately gated retirement after a real scanout store, shared by copied and blank frames.
+-    void finishTransfer(const OriginalLegacySwapRequest *request,bool force=false) {
++    void finishTransfer(const OriginalLegacySwapRequest *request, RetirePath path, bool force=false) {
+         // Only after the real copy and store barrier: select the actual pending head and let the unchanged family release it and wake
+         // waiters. This reports memory scanout completion, not a panel vblank or hardware fence.
+-        if(!retireSwap(request,force))return;
++        if(!retireSwap(request,path,force))return;
+         // The unchanged family has retired this generation and released its current reference. Permit the next independently validated
+         // single pending frame. Keep the latch set while completion can reenter this method, and whenever retirement remains disabled.
+         transferred=false;
+diff --git a/build/prepare-kernel-offline.py b/build/prepare-kernel-offline.py
+index b52de85c5a8f8103dac5977f29b18a42756bc809..664c65df01e9a49aad6fa29f570f34609c385e6a 100644
+--- a/build/prepare-kernel-offline.py
++++ b/build/prepare-kernel-offline.py
+@@ -46,7 +46,7 @@ def prepare_with_edb(ctx, modules, env=None):
+     import shutil
+     tree = Path(ctx.tree)
+     stage = tree / '.cache/xnu-work'
+-    inc_source = Path("/home/misaka/workspace/unixnu-elish-build/wt-b2-persist/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree/.cache/xnu-work/bsd/kern/elish_debug_device.inc")
++    inc_source = output / 'elish_debug_device.inc'
+     inc_target = stage / 'bsd/kern/elish_debug_device.inc'
+     shutil.copyfile(inc_source, inc_target)
+     kern = stage / 'bsd/kern/kern_exec.c'
+diff --git a/drivers/Adreno650/NativeAdrenoPublish.cpp b/drivers/Adreno650/NativeAdrenoPublish.cpp
+index ce621676e0836b9d1bc7dc36dd744833c698f1c3..e1b6a83283457c3f6b345a72704af5e107d9682c 100644
+--- a/drivers/Adreno650/NativeAdrenoPublish.cpp
++++ b/drivers/Adreno650/NativeAdrenoPublish.cpp
+@@ -1217,25 +1217,7 @@ extern "C" bool native_adreno_preempt_irq()
+     IOLockUnlock(g.lock);
+     return done;
+ }
+-/* For the display's direct scanout (NativeLegacyDisplay): the newest fence handed out and the newest one the CP has written. The compositor
+- * submits a frame's swap when its command buffer is scheduled, not when the GPU finished it; a display that reads the surface itself waits
+- * for the fences handed out before the swap arrived.
+- *
+- * The answer has three states, and only one of them is "I don't know" -- that is the whole point of this function:
+- *
+- *   NeverPublished        the GPU never published: the reader must keep its CPU path. `false`.
+- *   PublishedNotSubmitted  published, no fence ever handed out (low word 0): the surface is the CPU's, so (0,0) is a *known* pair and
+- *                         the frame is complete -- the reader must be allowed to flip at once. This is the cold-boot first frame, and
+- *                         answering "unknown" here is exactly what parked the boot page for ever in the image rolled back at 19:55:
+- *                         D:gpuWrote only judges completion when it is given a known answer, and re-arms a 200 us poll otherwise,
+- *                         so the boot page's swap never retired and the kernel looked dead.
+- *   Submitted             a fence was handed out: the pair is the target to wait for.
+- *
+- * Why a 0 low word cannot be a stale read of a submitted frame: the word is written only under the device lock, only forward, and is
+- * never cleared (see the contract at its definition), and fence numbers start at 1. The one way it could lie is a store that never
+- * landed, so the reader counts that case ([2]) instead of trusting it silently.
+- * `detail`: [0] the state served (0/1/2), [1] 0 (no per-ring values from this path), [2] 2 known / 3 unknown / 4 no interface (the
+- * caller's own value). */
++/* 任务回收可能晚于硬件完成。只有 GPU 仍有待确认的任务时才检查各队列的完成值。 */
+ enum : uint32_t {FenceNeverPublished=0,FencePublishedNotSubmitted=1,FenceSubmitted=2};
+ extern "C" bool native_adreno_fences_detail(uint32_t *submitted,uint32_t *retired,uint32_t *detail)
+ {
+@@ -1256,6 +1238,15 @@ extern "C" bool native_adreno_fences_detail(uint32_t *submitted,uint32_t *retire
+         if(detail){detail[0]=FencePublishedNotSubmitted;detail[2]=2;}
+         return true;
+     }
++    if(*submitted!=*retired && g.submit && IOLockTryLock(g.lock)) {
++        uint32_t issued=0,done=0;
++        const bool valid=g.submit->fenceProgress(&issued,&done);
++        IOLockUnlock(g.lock);
++        if(valid && issued==*submitted && int32_t(done-*retired)>0 && int32_t(issued-done)>=0) {
++            *retired=done;
++            if(detail)detail[1]=1;
++        }
++    }
+     if(detail){detail[0]=FenceSubmitted;detail[2]=2;}
+     return true;
+ }
+diff --git a/drivers/ElishUfs/ElishUfs.cpp b/drivers/ElishUfs/ElishUfs.cpp
+index c76979622f98958d596ca77aaa7b1a9705a660f5..f4bf5d817c5c111579f9e04872d062c168be4341 100644
+--- a/drivers/ElishUfs/ElishUfs.cpp
++++ b/drivers/ElishUfs/ElishUfs.cpp
+@@ -1235,6 +1235,8 @@ struct ElishNativeAdrenoMetalDiag {
+ };
+ extern "C" ElishNativeAdrenoMetalDiag native_adreno_metal_diag;
+ extern "C" volatile uint32_t native_legacy_direct[14];
++extern "C" unsigned native_legacy_metrics_snapshot(uint64_t *, uint64_t *, uint32_t *, uint32_t *, uint32_t *);
++extern "C" unsigned native_legacy_prepare_report_with_direct(char *, unsigned, uint32_t);
+ extern "C" volatile uint64_t native_gop_gpu_offers;
+ extern "C" volatile uint64_t native_gop_gpu_completions;
+ extern "C" volatile uint64_t native_gop_gpu_failures;
+@@ -1438,6 +1440,9 @@ static void elishGuiProbeWorker(void *, wait_result_t)
+   if (PE_parse_boot_argn("memory-outside", &outsideMemory, sizeof(outsideMemory)) && outsideMemory == 1)
+     elish_memory_outside_report();
+   const uint64_t started = mach_absolute_time();
++  uint64_t startedNs = 0;
++  absolutetime_to_nanoseconds(started, &startedNs);
++  const uint64_t startedMs = startedNs / 1000000ull;
+   if (gTouchDiag == 1) {
+     thread_t traceThread = nullptr;
+     if (kernel_thread_start(elishGuiTraceWorker, nullptr, &traceThread) == KERN_SUCCESS) {
+@@ -1465,21 +1470,47 @@ static void elishGuiProbeWorker(void *, wait_result_t)
+     const uint32_t curClients = native_legacy_client_calls;
+     const uint32_t curPmCallbacks = native_legacy_pm_callbacks;
+     const uint32_t curPmStage = native_legacy_pm_stage;
++    uint64_t boot[4] = {}, pace[10] = {};
++    uint32_t accepted = 0, retired = 0, direct = 0;
++    const unsigned hz = native_legacy_metrics_snapshot(boot, pace, &accepted, &retired, &direct);
+     snprintf(message, sizeof(message),
+              "[c3-gui] t=%u clients=%u client_status=%#x client_pid=%u client_type=%u scale=%u validation=%u accepted=%u rejected=%u reason=%u transfer=%u copied=%llu retired=%u",
+              seconds, curClients, static_cast<unsigned>(native_legacy_client_status),
+              native_legacy_client_pid, native_legacy_client_type, native_legacy_chosen_scale,
+-             native_legacy_swap_validation_calls, native_legacy_swap_accepted_count,
++             native_legacy_swap_validation_calls, accepted,
+              native_legacy_swap_rejected_count, native_legacy_rej_reason, native_legacy_transfer_calls,
+              static_cast<unsigned long long>(native_legacy_copy_n),
+-             native_legacy_retirement_calls);
++             retired);
+     ramoopsWriteLine(message);
+     char display[384];
+     constexpr char prefix[] = "[c3-display] ";
+     memcpy(display, prefix, sizeof(prefix) - 1);
+-    native_legacy_prepare_report(display + sizeof(prefix) - 1, sizeof(display) - sizeof(prefix) + 1);
++    native_legacy_prepare_report_with_direct(display + sizeof(prefix) - 1, sizeof(display) - sizeof(prefix) + 1, direct);
+     ramoopsWriteLine(display);
+ 
++    {
++      char bootLine[512];
++      const int n = snprintf(bootLine, sizeof(bootLine),
++               "[c3-boot] probe=%llums start=%llums open=%llums swap=%llums frame=%llums "
++               "retires=%llu on=%llu one=%llu multi=%llu stall=%llu long=%llu missed=%llu max_us=%llu mean_us=%llu hz=%u",
++               static_cast<unsigned long long>(startedMs),
++               static_cast<unsigned long long>(boot[0]),
++               static_cast<unsigned long long>(boot[1]),
++               static_cast<unsigned long long>(boot[2]),
++               static_cast<unsigned long long>(boot[3]),
++               static_cast<unsigned long long>(pace[0]),
++               static_cast<unsigned long long>(pace[2]),
++               static_cast<unsigned long long>(pace[3]),
++               static_cast<unsigned long long>(pace[4]),
++               static_cast<unsigned long long>(pace[5]),
++               static_cast<unsigned long long>(pace[6]),
++               static_cast<unsigned long long>(pace[9]),
++               static_cast<unsigned long long>(pace[8]),
++               static_cast<unsigned long long>(pace[1] ? pace[7] / pace[1] : 0),
++               hz);
++      ramoopsWriteLine(n < 0 || static_cast<size_t>(n) >= sizeof(bootLine) ? "[c3-boot-truncated]" : bootLine);
++    }
++
+     {
+       char gpuLine[320];
+       const int curAddon[11] = {
+diff --git a/package/LegacyDisplayProbe.cpp b/package/LegacyDisplayProbe.cpp
+index 9363fe3df134de236f001263ffffdb1b68054af6..0fa6a27cd4194809295349864caab731a467a71c 100644
+--- a/package/LegacyDisplayProbe.cpp
++++ b/package/LegacyDisplayProbe.cpp
+@@ -82,6 +82,7 @@ volatile uint32_t native_legacy_client_calls,native_legacy_client_type;
+ volatile int native_legacy_client_pid,native_legacy_client_status=-1;
+ volatile uint64_t native_legacy_client_task,native_legacy_client_object;
+ char native_legacy_client_class[64];
++extern "C" void native_legacy_metrics_boot_mark(unsigned, uint64_t);
+ extern kern_return_t OSKextLoadKextWithIdentifier(const char *);
+ extern int boot_progress_prepare_scanout(void) __attribute__((weak_import));
+ extern void boot_progress_cancel_scanout(void) __attribute__((weak_import));
+@@ -200,19 +201,34 @@ void native_legacy_frame_colors_observed(const uint32_t *colors,const uint64_t *
+ }
+ // The life of every accepted swap, from the kernel's side: validated (the client submitted it), offered to the GPU copy (or started on the CPU),
+ // and retired. Times are microseconds since boot; the last 64 are kept.
+-struct SwapEvent {uint64_t submitted,offered,done;uint32_t number;};
++struct SwapEvent {uint64_t submitted,offered,done;uint32_t number;uint64_t fenceBegin,ready,mapped;};
+ static SwapEvent swapEvents[64];static uint32_t swapEventCount;
+ extern "C" void native_legacy_swap_stage(unsigned stage) {
+     const uint64_t now=probeNowUs();
+     uint32_t total=swapEventCount;
+     if(stage==0) {
+-        SwapEvent &e=swapEvents[total%64];e={now,0,0,total+1};swapEventCount=total+1;return;
++        SwapEvent &e=swapEvents[total%64];e={now,0,0,total+1,0,0,0};swapEventCount=total+1;return;
+     }
+     uint32_t first=total>64?total-64:0;
+     for(uint32_t i=first;i<total;++i) {
+         SwapEvent &e=swapEvents[i%64];
+-        if(stage==1 && !e.offered && !e.done){e.offered=now;return;}
+-        if(stage==2 && !e.done){e.done=now;if(!e.offered)e.offered=now;return;}
++        if(!e.done && !e.offered) {
++            if(stage==3 && !e.fenceBegin)e.fenceBegin=now;
++            if(stage==4)e.ready=now;
++            if(stage==5)e.mapped=now;
++            if(stage==1)e.offered=now;
++            if(stage!=2)return;
++        }
++        if(stage==2 && !e.done) {
++            e.done=now;
++            if(!e.offered)e.offered=now;
++            char timing[192];
++            snprintf(timing,sizeof timing,"[c3-swap-us] n=%u submit=%llu offer=%llu done=%llu begin=%llu ready=%llu mapped=%llu",
++                e.number,(unsigned long long)e.submitted,(unsigned long long)e.offered,(unsigned long long)e.done,
++                (unsigned long long)e.fenceBegin,(unsigned long long)e.ready,(unsigned long long)e.mapped);
++            elish_ramoops_log(timing);
++            return;
++        }
+     }
+ }
+ extern "C" unsigned native_legacy_swap_timeline(char *out,unsigned cap) {
+@@ -248,20 +264,25 @@ extern "C" volatile uint32_t native_legacy_formats[10] __attribute__((weak_impor
+ // paces itself with its own display timer at the published refresh interval), then the formats: swaps accepted as BGRA/compressed BGRA/half
+ // float, refused for their format with the last such format, and the frames' paths: fetched by the display pipes, copied by the GPU client
+ // (8-bit/half float), converted by the CPU (8-bit/half float).
+-extern "C" unsigned native_legacy_prepare_report(char *out,unsigned cap) {
++extern "C" unsigned native_legacy_prepare_report_with_direct(char *out,unsigned cap,uint32_t direct) {
+     unsigned at=(unsigned)snprintf(out,cap,"prepare calls=%u failures=%u retried=%u max_attempts=%u waited_ms=%llu vsync hz=%u sent=%llu arms=%llu idle=%llu late=%llu start=%llu refresh=%llu",
+         native_legacy_prepare_calls,native_legacy_prepare_failures,native_legacy_prepare_retried,native_legacy_prepare_max_attempts,
+         (unsigned long long)(native_legacy_prepare_wait_us/1000),vsyncHz,(unsigned long long)vsyncEvents[1],(unsigned long long)vsyncEvents[0],
+         (unsigned long long)vsyncEvents[2],(unsigned long long)vsyncEvents[3],(unsigned long long)vsyncEvents[4],(unsigned long long)vsyncEvents[5]);
+     if(&native_legacy_formats && at<cap) {
+         const volatile uint32_t *f=native_legacy_formats;
+-        at+=(unsigned)snprintf(out+at,cap-at," fmt %u/%u/%u no %u:%08x direct %u gpu %u/%u cpu %u/%u",f[0],f[1],f[2],f[3],f[4],f[5],f[6],f[7],f[8],f[9]);
++        at+=(unsigned)snprintf(out+at,cap-at," fmt %u/%u/%u no %u:%08x direct %u gpu %u/%u cpu %u/%u",f[0],f[1],f[2],f[3],f[4],direct,f[6],f[7],f[8],f[9]);
+     }
+     return at;
+ }
++extern "C" unsigned native_legacy_prepare_report(char *out,unsigned cap) {
++    return native_legacy_prepare_report_with_direct(out, cap, &native_legacy_formats ? native_legacy_formats[5] : 0);
++}
+ void native_legacy_swap_validation_observed(bool accepted,unsigned reason,const void *request,const void *surface) {
+-    if(accepted)native_legacy_swap_stage(0);
+-    if(accepted)native_legacy_swap_accepted_count=native_legacy_swap_accepted_count+1;
++    if (accepted) {
++        native_legacy_metrics_boot_mark(2, probeNowUs());
++        native_legacy_swap_stage(0);
++    }
+     else {native_legacy_swap_rejected_count=native_legacy_swap_rejected_count+1;recordRejectedSwap(reason,request,surface);}
+     native_legacy_swap_validation_calls=native_legacy_swap_validation_calls+1;
+     native_legacy_swap_validation_result=accepted;native_legacy_swap_validation_reason=reason;
+@@ -317,12 +338,10 @@ __attribute__((noinline)) void native_legacy_retirement_observed(IOService *disp
+     const uint64_t now=probeNowUs();
+     if(paceLastUs && now>paceLastUs) {
+         const uint64_t dt_us=now-paceLastUs;
+-        if(dt_us<50000ull) {
+-            paceIntervals++;
+-            paceTotalUs+=dt_us;
+-            if(dt_us<=10000ull)paceOnTime++;
+-            else if(dt_us>12500ull)paceMissed++;
+-        }
++        paceIntervals++;
++        paceTotalUs+=dt_us;
++        if(dt_us<=10000ull)paceOnTime++;
++        else if(dt_us>12500ull)paceMissed++;
+         if(dt_us>=25000ull) {
+             if(burstFrames>=30 && burstFrames!=burstLastLoggedFrames) {
+                 logBurstPace(burstFrames,burstTotalUs,burstOnTime,burstMissed,burstMaxUs);
+@@ -380,6 +399,7 @@ void native_legacy_registration_observed(IOService *display) {
+ }
+ void native_legacy_client_enter(task_t task,uint32_t type) {
+     native_legacy_client_calls=native_legacy_client_calls+1;native_legacy_client_task=(uintptr_t)task;
++    native_legacy_metrics_boot_mark(1, probeNowUs());
+     native_legacy_client_type=type;native_legacy_client_pid=task?proc_pid((proc_t)get_bsdtask_info(task)):0;
+     char name[32]={};
+     proc_name(native_legacy_client_pid,name,sizeof name);

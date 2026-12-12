@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+scripts=$(cd -- "$(dirname -- "$0")" && pwd -P)
+root=${UNIXNU_BUILD_ROOT:-/home/misaka/workspace/unixnu-elish-build}
+tag=${1:?usage: build-venus-hil.sh TAG [--self-test|--media-probe]}
+mode=${2:-}
+[[ $# -le 2 && ( -z $mode || $mode == --self-test || $mode == --media-probe ) ]] || exit 2
+jobs=${UNIXNU_JOBS:-12}
+[[ $tag =~ ^[A-Za-z0-9._-]{1,57}$ && $jobs =~ ^[1-9][0-9]?$ ]] || exit 2
+stage=$root/wsl-patches/venus-hil
+remote=$scripts/elish-ssh.sh
+local_dir=$scripts/../.local/images/$tag
+mkdir -p "$local_dir"
+if [[ $mode == --media-probe ]]; then
+    probe=$scripts/../.local/elish-media-probe/ElishMediaProbe.app
+    codesign --verify --strict "$probe"
+    "$remote" wsl-push "$probe/ElishMediaProbe" "$stage"
+fi
+for item in "$scripts"/wsl/patches/elish-{venus,display-pace}.patch "$scripts"/wsl/venus-tests/venus.*-test \
+            "$scripts/wsl/venus-loader" "$scripts/wsl/pack-venus-hil.py"; do
+    "$remote" wsl-push "$item" "$stage"
+done
+"$remote" wsl-run "set -eu
+    cd '$root/wifi-ajfix/wt'
+    for patch in '$stage/elish-venus.patch' '$stage/elish-display-pace.patch'; do
+        if ! git apply --reverse --check \"\$patch\" 2>/dev/null; then
+            git apply --check \"\$patch\"
+            git apply \"\$patch\"
+        fi
+        git apply --reverse --check \"\$patch\"
+    done
+    bash '$stage/venus-loader/build.sh' '$root' '$root/wifi-ajfix/wt' '$stage/mu' '$jobs' 2>&1"
+"$scripts/build-debug-hil.sh" --tag "$tag-kernel" --jobs "$jobs" --no-pull
+"$remote" wsl-run "PYTHONDONTWRITEBYTECODE=1 '$root/.venv312/bin/python' '$stage/pack-venus-hil.py' '$root' '$tag-kernel' '$tag' $mode 2>&1"
+for item in "$tag.manifest.json" "$tag-kernel.build.log" "$tag-debug-hil.img"; do
+    "$remote" wsl-pull "$root/out/$item" "$local_dir"
+done
+cd "$local_dir"
+python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); print(m["image_sha256"], "", m["tag"]+"-debug-hil.img")' \
+    "$tag.manifest.json" | shasum -a 256 -c -

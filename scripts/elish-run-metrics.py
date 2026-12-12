@@ -30,8 +30,9 @@ METAL = re.compile(
     r"ext=\S+ inf=(\d+) r1=(.*?) r2=(.*)$",
     re.MULTILINE,
 )
-FAULT = re.compile(r"\[c3-gpu-fault\][^\n]*?\bf=(\d+)\b")
-FAULT2 = re.compile(r"\[c3-gpu-fault2\][^\n]*?\bflt=(\d+)\b")
+STALL = re.compile(r"\[c3-gpu-fault\] t=\d+ f=(\d+) st=\d+ .*? fsr=([0-9a-fA-F]+) far=\w+ fsyn=\w+")
+FAULT = re.compile(r"\[c3-gpu-fault2\] vm=(\d+)\(.*? rs=\d+/(\d+) flt=(\d+)")
+SMMU_FSR_FAULT = 0xc00001fe
 WINDOW_NAME = r"[A-Za-z0-9][A-Za-z0-9_.-]{0,47}"
 RETIRE_PATHS = ("direct", "blank", "cpu", "gpu")
 RETIRE = re.compile(
@@ -267,12 +268,27 @@ def measure(log, text):
         if hz is not None and window["hz"] != hz:
             errors.append(f"window {window['name']}: hz disagrees with [c3-display] vsync hz")
 
-    gpu = {}
-    for key, marker, pattern in (("faults", "[c3-gpu-fault]", FAULT), ("fault2", "[c3-gpu-fault2]", FAULT2)):
-        values = [int(value) for value in pattern.findall(text)]
-        gpu[key] = max(values, default=None)
-        if not values:
-            errors.append(f"missing required {marker} sample")
+    stalls = []
+    faults = []
+    for number, line in lines:
+        for marker, pattern, rows in (("[c3-gpu-fault]", STALL, stalls), ("[c3-gpu-fault2]", FAULT, faults)):
+            if line.startswith(marker):
+                sample = pattern.fullmatch(line)
+                if not sample:
+                    errors.append(f"line {number}: invalid {marker} sample")
+                else:
+                    rows.append(sample.groups())
+    if not stalls or not faults:
+        errors.append("missing required GPU stall or fault samples")
+    fsr = [int(value, 16) for _, value in stalls]
+    gpu = {
+        "stall_fence_max": max((int(f) for f, _ in stalls), default=None),
+        "fsr_values": sorted(set(fsr)),
+        "smmu_fault_samples": sum(bool(value & SMMU_FSR_FAULT) for value in fsr) if fsr else None,
+        "vm_failures": max((int(vm) for vm, _, _ in faults), default=None),
+        "restarts": max((int(rs) for _, rs, _ in faults), default=None),
+        "faults": max((int(count) for _, _, count in faults), default=None),
+    }
 
     frame = boot_ms["first_frame"]
     derived = {
@@ -302,7 +318,7 @@ def measure(log, text):
 
 def check_budgets(report, budgets):
     violations = []
-    gpu_faults = report["gpu"].values()
+    gpu_faults = [report["gpu"][key] for key in ("faults", "smmu_fault_samples", "restarts", "vm_failures")]
     global_values = {"first_frame_ms": report["derived_ms"]["display_start_to_first_frame"],
                      "gpu_faults": None if None in gpu_faults else max(gpu_faults)}
     for budget in budgets:

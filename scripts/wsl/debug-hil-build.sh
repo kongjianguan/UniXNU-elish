@@ -80,17 +80,9 @@ else
 fi
 
 say "apply the early watchdog patch"
-XNU_WORK=$DEV/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree/.cache/xnu-work
-if [ -d "$XNU_WORK" ]; then
-    if grep -qs elish_arm_early_watchdog "$XNU_WORK/osfmk/arm64/machine_routines.c"; then
-        printf '  already applied (elish_arm_early_watchdog present)\n'
-    else
-        patch -d "$XNU_WORK" -p1 --forward --batch < "$EARLY_WDT_PATCH" || die "early watchdog patch did not apply"
-        grep -qs elish_arm_early_watchdog "$XNU_WORK/osfmk/arm64/machine_routines.c" || die "early watchdog patch applied but symbol is absent"
-        printf '  applied\n'
-    fi
-else
-    printf '  xnu-work absent (%s); skipping\n' "$XNU_WORK"
+cp "$EARLY_WDT_PATCH" "$DEV/patches/xnu/early-watchdog.patch"
+if ! grep -Fxq early-watchdog.patch "$DEV/patches/xnu/series"; then
+    printf '%s\n' early-watchdog.patch >> "$DEV/patches/xnu/series"
 fi
 
 say "source-tree bookkeeping"

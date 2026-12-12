@@ -78,6 +78,8 @@ if [ "$PULL" -eq 1 ]; then
     IMG=$dest/$TAG-debug-hil.img
 else
     IMG=$WSL_ROOT/out/$TAG-debug-hil.img
+    printf 'IMAGE %s\n' "$IMG"
+    exit 0
 fi
 
 say "5/5 verify the artifact"
