@@ -95,7 +95,9 @@ def main():
         ax('missing', 'press', '--label', 'ElishAbsentControl', error='AX expected one match, got 0')
         picked = find('match', '--identifier', item['identifier'], '--type', 'Button', '--label', item['label'],
                       '--selected', 'false', '--enabled', 'true', '--visible', 'true')
-        require(picked['ref'] == item['ref'], 'identifier changed')
+        require(item['identifier'] and all(picked[k] == item[k] for k in
+                ('identifier', 'type', 'label', 'selected', 'enabled', 'visible')), 'button changed')
+        metrics['button_path_changed'] = picked['ref'] != item['ref']
         ax('activate', 'press', '--ref', picked['ref'])
         screenshot('display')
         shown = ax('selected', 'tree')

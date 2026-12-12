@@ -23,7 +23,7 @@ END = 0x1F
 MAGIC = b"EDBG "
 TCP_MAGIC = b"EDB2"
 MAX_REQUEST = 4096
-MAX_RESPONSE = 20480
+MAX_RESPONSE = 96 * 1024
 VID = 0x1209
 PID = 0x0001
 
@@ -255,10 +255,78 @@ def command_timeout(arguments):
     return 40.0
 
 
+def ax_command(arguments):
+    parser = argparse.ArgumentParser(prog="ax", allow_abbrev=False,
+        description="Query the foreground accessibility tree. All selectors require exact matches.",
+        epilog="Use ax close after the last action. Input replaces the current text.")
+    parser.add_argument("operation", choices=("status", "tree", "find", "press", "input", "scroll", "close"))
+    parser.add_argument("argument", nargs="?", help="input text or scroll direction (up, down, left, right)")
+    for name in ("bundle", "ref", "identifier", "label", "value", "type"):
+        parser.add_argument("--" + name)
+    for name in ("selected", "enabled", "editing", "visible"):
+        parser.add_argument("--" + name, choices=("true", "false"))
+    parser.add_argument("-o", "--output", type=Path, help="save the JSON response")
+    options = vars(parser.parse_intermixed_args(arguments))
+    operation = options.pop("operation")
+    argument = options.pop("argument")
+    output = options.pop("output")
+    selector = {key: value for key, value in options.items() if value is not None}
+    for key in ("selected", "enabled", "editing", "visible"):
+        if key in selector:
+            selector[key] = selector[key] == "true"
+    if operation in ("status", "close") and selector:
+        raise ValueError("ax status and close take no selectors")
+    if operation == "tree" and selector.keys() - {"bundle"}:
+        raise ValueError("Use ax find to filter controls")
+    if operation in ("find", "press", "scroll", "input") and not selector.keys() - {"bundle"}:
+        raise ValueError("Provide an AX selector such as --identifier, --label or --ref")
+    if (operation in ("scroll", "input")) != (argument is not None):
+        raise ValueError("ax scroll requires a direction, ax input requires text")
+    if operation == "scroll" and argument not in ("up", "down", "left", "right"):
+        raise ValueError("Expected up, down, left or right")
+    wire = ["ax", operation]
+    if selector:
+        wire.append(json.dumps(selector, ensure_ascii=False, separators=(",", ":")))
+    if argument is not None:
+        wire.append(argument)
+    return wire, output
+
+
+def ax_response(responses, operation):
+    raw = bytearray()
+    for status, data in responses:
+        if status == b"ERR":
+            yield status, data
+            return
+        raw.extend(data)
+        if len(raw) > 2 * 1024 * 1024:
+            raise ValueError("AX response exceeds 2 MiB")
+        if status == b"OK":
+            result = json.loads(raw)
+            if not isinstance(result, dict):
+                raise ValueError("Invalid AX response")
+            if operation in ("tree", "find"):
+                nodes = result.get("nodes")
+                if not isinstance(nodes, list) or result.get("count") != len(nodes):
+                    raise ValueError("Incomplete AX nodes")
+                for index, node in enumerate(nodes):
+                    if not isinstance(node, dict) or not node.get("ref"):
+                        raise ValueError("Invalid AX node")
+                    if operation == "tree" and (node.get("index") != index or
+                            not isinstance(node.get("parent"), int) or
+                            not (-1 if index == 0 else 0) <= node["parent"] < index):
+                        raise ValueError("Invalid AX hierarchy")
+            yield status, bytes(raw)
+            return
+    raise OSError("Incomplete AX response")
+
+
 def rewrite_cli_command(arguments):
     if not arguments:
         return arguments, None
     cmd = arguments[0]
+    if cmd == "ax":
+        return ax_command(arguments[1:])
     if cmd == "key":
         if len(arguments) not in (2, 3) or arguments[1] not in ("home", "power", "volup", "voldown"):
             raise ValueError("key requires <home|power|volup|voldown> [hold_ms]")
@@ -604,11 +672,17 @@ class SerialClient:
                 return
 
 
-def run_commands(arguments, send):
+def run_commands(request, send):
     sequences = itertools.count(1)
-    if arguments:
-        wire_args, output_path = rewrite_cli_command(arguments)
-        return display(send(next(sequences), wire_args), output_path, raw_file=wire_args[0] == "cat")
+
+    def run(wire_args, output_path):
+        responses = send(next(sequences), wire_args)
+        if wire_args[0] == "ax":
+            responses = ax_response(responses, wire_args[1])
+        return display(responses, output_path, raw_file=wire_args[0] in ("cat", "ax"))
+
+    if request:
+        return run(*request)
     while True:
         try:
             command = shlex.split(input("elish> "))
@@ -621,8 +695,9 @@ def run_commands(arguments, send):
             return 0
         if command:
             try:
-                wire_args, output_path = rewrite_cli_command(command)
-                display(send(next(sequences), wire_args), output_path, raw_file=wire_args[0] == "cat")
+                run(*rewrite_cli_command(command))
+            except SystemExit:
+                continue
             except (OSError, ValueError) as error:
                 print(error, file=sys.stderr)
 
@@ -734,7 +809,7 @@ def main():
         return self_test()
     parser = argparse.ArgumentParser(
         description="Run 27 Elish diagnostics",
-        epilog="cat <path> [offset [limit]] [-o <file>]",
+        epilog="cat <path> [offset [limit]] [-o <file>] | ax --help",
     )
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--usb", action="store_true", help="Discover CDC on this Mac or Windows host")
@@ -746,12 +821,13 @@ def main():
     args = parser.parse_args()
     root = repository()
     try:
+        request = rewrite_cli_command(args.command) if args.command else None
         if args.tcp:
             token = args.token_file or (root / ".local/elish-display/debug-token.txt" if root else None)
             if token is None:
                 parser.error("TCP requires --token-file outside the repository")
             with EncryptedTcpClient(args.tcp, token) as client:
-                return run_commands(args.command, client.responses)
+                return run_commands(request, client.responses)
 
         import serial
         from serial.tools import list_ports
@@ -765,7 +841,7 @@ def main():
         log.parent.mkdir(parents=True, exist_ok=True)
         log.touch()
         with SerialClient(serial, list_ports, log, args.port) as client:
-            return run_commands(args.command, client.responses)
+            return run_commands(request, client.responses)
     except (OSError, ValueError) as error:
         print(error, file=sys.stderr)
         return 1

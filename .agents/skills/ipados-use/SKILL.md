@@ -1,6 +1,6 @@
 ---
 name: ipados-use
-description: 操作 UniXNU Elish 的 iPadOS 17.7.11 (21H461) 调试平板。用于临时启动、USB CDC 或 EDB2 诊断、截图和触控、GPU 与 WidgetKit 采样，以及离线读取统一日志。
+description: 操作 UniXNU Elish 的 iPadOS 17.7.11 (21H461) 调试平板。用于临时启动、USB CDC 和 EDB2 诊断、读取前台无障碍控件树、定位与操作控件、截图和触控、GPU 与 WidgetKit 采样，以及离线读取统一日志。
 ---
 
 # 操作 Elish 调试平板
@@ -32,6 +32,36 @@ python3 "$dbg" --tcp "$tablet_ip:4822" --token-file "$token" ping
 ```
 
 TCP 交互会话在连接中断后，由下一条命令重新握手。IP 变化时重新查询 `en0` 并启动新的客户端。统计延迟时标明是否包含连接和握手。
+
+## 无障碍控件
+
+在 Mac 执行 `bash tools/adrenoprobed/build-ax.sh --dry-run` 检查本机预留，再以未使用的标签执行 `bash tools/adrenoprobed/build-ax.sh ax-<标签>`。构建使用 P1-v7、21H461 调试服务源码、签名工具、现有的 FAT 和 Android 镜像工具，产物在 `.local/images/ax-<标签>/`。完成前置检查后临时启动该目录中的 `-debug-hil.img`。只有包含 AX 服务的镜像提供以下命令。
+
+用 `ax status` 检查服务。系统启动完成且屏幕已解锁时，先用 `ax tree` 查看前台应用和控件。以下示例中的 USB 参数也可以换成上文的 TCP 参数。
+
+```sh
+python3 -B "$dbg" --usb --log "$out/console.log" ax status
+python3 -B "$dbg" --usb --log "$out/console.log" open-app com.apple.Preferences
+python3 -B "$dbg" --usb --log "$out/console.log" ax tree --bundle com.apple.Preferences -o "$out/settings.json"
+python3 -B "$dbg" --usb --log "$out/console.log" ax find --bundle com.apple.Preferences --type Button --label 显示与亮度 --visible true -o "$out/match.json"
+ref=$(jq -er 'select(.count == 1) | .nodes[0].ref' "$out/match.json")
+python3 -B "$dbg" --usb --log "$out/console.log" ax press --bundle com.apple.Preferences --ref "$ref"
+python3 -B "$dbg" --usb --log "$out/console.log" ax find --bundle com.apple.Preferences --type Button --label 显示与亮度 --selected true
+python3 -B "$dbg" --usb --log "$out/console.log" ax close
+```
+
+- `nodes` 按深度优先排列。`index` 是完整控件树中的序号，`parent` 是父节点序号，根节点的 `parent` 为 `-1`。`find` 只返回命中项，保留原序号。`frame` 按逻辑点给出左上角横坐标、纵坐标、宽度和高度。竖屏的逻辑尺寸为 800 × 1280。
+- `--bundle` 限定前台应用。`--identifier`、`--label`、`--value`、`--type`、`--ref` 精确匹配。`--enabled`、`--selected`、`--visible`、`--editing` 取 `true` 或 `false`。所有条件同时生效。遇到同名控件，查看类型、可见性和父节点后再选择。引用只在本次会话有效，界面改变后重新查询。
+- `ax press` 激活控件。`ax scroll down --ref "$ref"` 从选定控件请求向下翻页，方向可取 `down`、`up`、`left`、`right`。操作要求唯一匹配，收到 `dispatched` 后重新读取状态或位置确认结果。
+- 在「设置」侧栏向下拖动露出搜索框，用 `ax press --type SearchField --visible true` 激活。随即用 `ax input 蓝牙 --type SearchField --editing true` 替换内容，`ax input '' --type SearchField --editing true` 清空。输入后核对返回的 `verified` 和搜索结果，空搜索框可以显示占位文字。
+- 锁屏时拒绝读取和操作。密码控件隐藏标识符、名称、内容及后代，禁止操作。普通控件树和截图仍可能包含个人信息，原件保存在仓库忽略的本地目录。
+- `ax status` 中的 `owned` 表示本服务临时开启了自动化。最后执行 `ax close`，并用 `ax status` 核对开关。45 秒没有新的查询或操作时会释放引用并恢复服务接管的开关。
+
+从已完成启动的中文竖屏系统复验，确保「设置」首次打开位于「通用」，无线网络已连接。关闭其他 TCP 会话，指定一个新的取证目录。脚本执行真实的控件操作、读取前后状态，检查空白密码框的脱敏与操作限制，最后返回「通用」。`evidence.json` 记录请求、耗时、文件名和 SHA-256。
+
+```sh
+python3 -B tools/adrenoprobed/verify-settings.py --tcp "$tablet_ip:4822" --out "$out/settings-$(date +%Y%m%d-%H%M%S)"
+```
 
 ## 截图、触控与运行状态
 
