@@ -1,4 +1,5 @@
 import argparse
+import ast
 import hashlib
 import json
 from pathlib import Path
@@ -32,6 +33,34 @@ if b'watchdog start duration=420' not in trace or b'armed=1' not in trace:
 (out / 'telemetry.log').write_bytes(trace)
 shutil.copyfile(boot, out / 'boot.log')
 shutil.copyfile(source / 'game.log', out / 'game.log')
+game = (out / 'game.log').read_text()
+if 'opened via FBSSystemService(unlock): com.bilibili.star' not in game:
+    raise ValueError('Missing BanGDream launch acknowledgement')
+observations = []
+for row in game.splitlines():
+    fields = row.split(maxsplit=2)
+    if len(fields) < 3 or fields[1] not in ('initial-pid', 'pid', 'final-pid'):
+        continue
+    _, event, payload = fields
+    stamp = None
+    if event == 'pid':
+        seconds, payload = payload.split(maxsplit=1)
+        stamp = float(seconds)
+    processes = ast.literal_eval(payload)
+    pid = None
+    if len(processes) == 1 and processes[0].endswith('/BanGDream.app/BanGDream'):
+        pid = int(processes[0].split()[0])
+    observations.append((event, stamp, pid))
+if not observations:
+    raise ValueError('No process observations')
+pids = sorted({pid for _, _, pid in observations if pid is not None})
+stamps = [t for _, t, _ in observations if t is not None]
+complete = (observations[0][0] == 'initial-pid' and observations[-1][0] == 'final-pid'
+            and len(pids) == 1 and all(pid == pids[0] for _, _, pid in observations)
+            and bool(stamps) and stamps[-1] >= 300
+            and all(y > x for x, y in zip(stamps, stamps[1:])))
+process = dict(pids=pids, samples=len(stamps), last_elapsed_s=stamps[-1] if stamps else None,
+               continuous_300s='PASS' if complete else 'BLOCKED')
 lines = list(enumerate(trace.decode().splitlines(), 1))
 errors = []
 windows, _ = metrics['parse_windows'](lines, errors)
@@ -85,7 +114,19 @@ for capture in sorted(source.glob('*/frames.jsonl')):
     clips.append(dict(source=str(capture), file=movie.name, frames=len(frames), black=maxima.count('0')))
     for i in sorted({0, len(frames)//2, len(frames)-1}):
         shutil.copyfile(directory / frames[i]['file'], out / f'{movie.stem}-{i:05}.png')
+if not clips:
+    raise ValueError('No recording evidence')
+if complete and (len(clips) != 1 or clips[0]['frames'] != len(stamps)):
+    raise ValueError('Process and screenshot sample counts disagree')
+for w in summary:
+    if not w['duration_pass'] or not complete:
+        w['display_gate'] = 'BLOCKED'
+    elif not (w['fps_pass'] and w['mean_pass'] and w['p99_pass']):
+        w['display_gate'] = 'FAIL'
+    else:
+        w['display_gate'] = 'PASS'
 result = dict(source=str(source / 'console.log'), console_sha256=hashlib.sha256(serial).hexdigest(),
+              boot='PASS', fastboot_return='PASS', process=process,
               image=image, image_sha256=digest, launch=launch, recovery=boot_text.split()[-1],
               windows=summary, clips=clips)
 (out / 'results.json').write_text(json.dumps(result, indent=2) + '\n')

@@ -28,10 +28,13 @@ with tempfile.NamedTemporaryFile('w', dir=args.capture, suffix='.ffconcat') as m
     manifest.flush()
     subprocess.run(['ffmpeg', '-nostdin', '-loglevel', 'error', '-y', '-f', 'concat', '-safe', '0',
                     '-i', manifest.name, '-fps_mode', 'vfr', '-pix_fmt', 'yuv420p', '-c:v', 'libx264',
-                    '-crf', '15', '-movflags', '+faststart', args.output], check=True)
+                    '-bf', '0', '-crf', '15', '-movflags', '+faststart', args.output], check=True)
 result = subprocess.check_output(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_frames',
-                                  '-show_entries', 'frame=pts_time', '-of', 'json', args.output])
-rendered = json.loads(result)['frames']
+                                  '-show_entries', 'frame=pts_time:format=duration', '-of', 'json', args.output])
+probe = json.loads(result)
+rendered = probe['frames']
+if float(probe['format']['duration']) < float(rendered[-1]['pts_time']):
+    raise ValueError('Container duration excludes the final frame')
 for actual, frame in zip(rendered, frames, strict=True):
     if abs(float(actual['pts_time']) - (frame['start_ns'] - frames[0]['start_ns']) / 1e9) > 0.001:
         raise ValueError('Encoded timestamp drift')
