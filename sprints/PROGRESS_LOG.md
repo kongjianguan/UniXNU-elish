@@ -86,3 +86,19 @@
 - **Evidence SHA-256**:
   - `sprints/20261212/p1-v7-probe/console.log`: `e50b10d89570928afb289d8074a7cc5f5998664207f6c652fcd4cf167403bce7`
   - `sprints/20261212/p1-v7-probe/klog_audio.txt`: `43347fecc50766c8332e3c5a263cedc0d66dbebe9138f74a2b53ee249c415ceb`
+
+## [2026-12-12T13:32:00+09:00] P2-DISPLAY-120HZ / P2-ZEROCOPY-SCANOUT / P2-VIDEO-HWDEC Prep (p2-v3-fling & Venus FW)
+- **Status**: `P2-DISPLAY-120HZ` `pending` (display pacing blocker); `P2-ZEROCOPY-SCANOUT` HIL checks passed (blocked in DAG only by `P2-DISPLAY-120HZ` dependency); `P2-VIDEO-HWDEC` `pending` (13 `venus.*` firmware files extracted on WSL2)
+- **Image & Patch Artifacts**:
+  - `.local/images/p2-v3/p2-v3-debug-hil.img` (199,307,264 B, SHA-256 `87e1d4f7b34c5af747363723289608ae4d8407eea28904f5ce0c5220d40905f6`)
+  - `wifi-ajfix-p2-v1.patch` on WSL2 (477,052 B, SHA-256 `ba2551109ff12c4eb0cb08fe16cf72273b8b46c915a36b6f7a7b247b421f1fbf`)
+- **`p2-v3-probe` & `p2-v3-fling` HIL Readings**:
+  - Hardware 120 Hz confirmed via `[c3-dpu-timing]`: `hsync=0x3b20014 vper=0x27cfac tot=0xac503b1` (`vtot=2758`, `vsync hz=120`)
+  - Zero-copy scanout (`p2-v3-fling`): `direct` `3 -> 139`, `copied=0`, `failures=0`, 0 GPU/SMMU faults (`[c3-gpu-fault] f=0`), `prefs_scroll.png` `58.84%` non-black
+  - Pacing (`p2-v3-fling`, 25 rapid swipes `dur_ms=100`): `[c3-display-pace] frames=135 mean_us=41131 on_time=1/18 (5.56%) missed=17 (94.44%)`, no `[c3-display-pace-burst]` emitted; `latch_max=8890 latch_sum=655708` (~4.86 ms avg)
+- **Venus Firmware (`LAPTOP-MISAKA` WSL2)**:
+  - Extracted 13 `venus.*` files (942,764 B) from `OS1.0.2.0.TKYCNXM` into `/home/misaka/workspace/unixnu-elish-build/.cache/venus-fw/extracted/` (`venus.mdt` 8,220 B, SHA-256 `2071cea28950b6b5621154fd43756b989b57ba38cffb3951f7dbd2c02413b130`)
+- **Evidence SHA-256**:
+  - `sprints/20261212/p2-v3-fling/c3_metrics.txt`: `af93dac16e4ddfb3a25da055e50b689fb697823f191ce079fac73bd2105556a5`
+  - `sprints/20261212/p2-v3-fling/prefs_scroll.png`: `a49079b9c1574ad6bb7aad3df2ed1011b1d8dbefb9051eb93da8a2a4d24a847a`
+  - `sprints/20261212/p2-v3-probe/c3_metrics.txt`: `fb0c2f4b5831c7a8999e09859b676cfb9e0458dc6ffe5e23dd23ee9e5ad9952d`
