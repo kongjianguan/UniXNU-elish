@@ -139,7 +139,7 @@ def arguments(path, kernel_sha):
     args = [a for a in old.split() if a not in remove]
     args += ['elish-hil=normal', 'elish-hil-run=' + kernel_sha[:16], 'elish-d5500=1']
     if options.bangdream:
-        args.append('bd-trace=1')
+        args.append('bd=1')
     if options.self_test:
         args.append('elish-venus-probe=3')
     require(len({a.partition('=')[0] for a in args}) == len(args), 'duplicate kernel argument')
@@ -147,6 +147,9 @@ def arguments(path, kernel_sha):
              'dpu-scanout=2', 'elish-gui-probe-seconds=420'}.issubset(args), 'HIL inputs')
     new = ' '.join(args)
     require(len(new.encode('ascii')) <= 1023, 'DarwinBoot argument limit')
+    if options.bangdream:
+        limit = tomllib.loads((device / 'release-recipe.toml').read_text())['safety']['boot_args_max']
+        require(len(new) <= limit, 'Bang Dream boot argument limit')
     path.write_text(text.replace(old, new))
     before['entry'][0]['args'] = new
     require(tomllib.loads(path.read_text()) == before, 'boot configuration readback')

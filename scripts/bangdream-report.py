@@ -27,7 +27,7 @@ if (not image.endswith('-debug-hil.img') or hashlib.sha256(Path(image).read_byte
         or not re.search(r'551038f4\s+fastboot\s+recovered \d\d:\d\d:\d\d', boot_text)):
     raise ValueError('Missing boot or recovery evidence')
 serial = (source / 'console.log').read_bytes()
-markers = re.compile(rb'^\[c3-(?:boot|window|gui|retire|retire-gap|swap-us|gpu-fault2?|audio-stream|display)\]')
+markers = re.compile(rb'^\[c3-(?:boot|window|gui|retire|retire-gap|swap-us|swap-cancel|gpu-fault2?|audio-stream|display)\]')
 rows = [row for row in serial.splitlines() if markers.match(row) or b':BanGDream,' in row]
 trace = b'\n'.join(rows) + b'\n'
 if b'watchdog start duration=420' not in trace or b'armed=1' not in trace:
@@ -75,12 +75,18 @@ if b'[c3-swap-unmatched]' in serial:
     raise ValueError('Unmatched display request')
 if len(swaps) != trace.count(b'[c3-swap-us]'):
     raise ValueError('Incomplete swap timing record')
+canceled = re.findall(rb'^[c3-swap-cancel] n=(d+) us=(d+)$', trace, re.MULTILINE)
+if len(canceled) != serial.count(b'[c3-swap-cancel]'):
+    raise ValueError('Incomplete cancellation record')
 summary = []
 sequence_errors = []
 stage_errors = []
 timing = []
 for w in windows:
     name = w['name']
+    canceled_ids = [int(n) for n, stamp in canceled if w['start_us'] <= int(stamp) < w['end_us']]
+    if canceled_ids:
+        sequence_errors.append(dict(name=name, canceled=canceled_ids))
     duration = w['end_us'] - w['start_us']
     fps = w['retires'] * 1_000_000 / duration
     frames = []
@@ -107,7 +113,7 @@ for w in windows:
     if discontinuities:
         sequence_errors.append(dict(name=name, nonconsecutive_pairs=discontinuities))
     rank = (w['intervals'] * 99 + 99) // 100
-    p99 = sorted(deltas)[rank-1] if deltas and not discontinuities else None
+    p99 = sorted(deltas)[rank-1] if deltas and not discontinuities and not canceled_ids else None
     gaps = sorted(int(g['end']) - int(g['start']) for _, line in lines
                   if (g := metrics['GAP'].fullmatch(line)) and g['window'] == name)
     if len(gaps) != w['gaps_over_50ms']:
