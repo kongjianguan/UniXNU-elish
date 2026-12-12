@@ -289,30 +289,33 @@ Result executeRequest(NSArray<NSString *> *args, const Connection &connection) {
         ~Session() { runtime().scheduleRestore(); }
     } session;
     if (!api.enabled()) return failure(EIO, "AX application accessibility inactive");
-    id system = message<id>(api.element, "systemApplication");
-    if (!system || message<int>(system, "pid") <= 0) return failure(EAGAIN, "AX system not ready");
-    if (message<bool>(system, "isScreenLocked")) return failure(EACCES, "AX screen locked");
-    id app = nil;
+    id system = nil, app = nil;
+    NSString *bundle = nil;
     for (int attempt = 0; attempt < 20; ++attempt) {
         if (!connection.alive()) return failure(ECONNRESET, "AX client");
-        app = message<id>(api.element, "primaryApp");
-        if (app && message<int>(app, "pid") > 0) break;
+        system = message<id>(api.element, "systemApplication");
+        if (message<int>(system, "pid") > 0) {
+            if (message<bool>(system, "isScreenLocked")) return failure(EACCES, "AX screen locked");
+            app = message<id>(api.element, "primaryApp");
+            bundle = stringValue(message<id>(app, "bundleId"));
+            if (message<int>(app, "pid") > 0 && bundle.length) break;
+        }
         usleep(150000);
     }
     int pid = message<int>(app, "pid");
-    if (pid <= 0) {
+    if (pid <= 0 || !bundle.length || message<int>(system, "pid") <= 0) {
         id current = message<id>(message<id>(api.element, "systemWideElement"), "currentApplication");
         return {ENXIO, "AX primaryApp unavailable, system pid=" + std::to_string(message<int>(system, "pid")) +
                       " current pid=" + std::to_string(message<int>(current, "pid"))};
     }
-    NSString *bundle = stringValue(message<id>(app, "bundleId"));
-    if (query[@"bundle"] && ![bundle isEqual:query[@"bundle"]]) return failure(ESTALE, "AX bundle");
+    if (query[@"bundle"] && ![bundle isEqual:query[@"bundle"]]) return {ESTALE, "AX bundle mismatch"};
     Snapshot snapshot{connection, pid, query, tree};
     int error = snapshot.read(app);
+    if (error == ESTALE) return {ESTALE, "AX stale reference, query controls again"};
     if (error) return failure(error, "AX traversal");
     id current = message<id>(api.element, "primaryApp");
     if (message<int>(current, "pid") != pid || ![bundle isEqual:message<id>(current, "bundleId")] ||
-        message<bool>(system, "isScreenLocked")) return failure(ESTALE, "AX foreground");
+        message<bool>(system, "isScreenLocked")) return {ESTALE, "AX foreground changed"};
     if (tree || find) {
         NSArray *nodes = snapshot.nodes;
         return json(@{@"bundle": bundle, @"pid": @(pid), @"count": @(nodes.count), @"nodes": nodes});
@@ -324,11 +327,11 @@ Result executeRequest(NSArray<NSString *> *args, const Connection &connection) {
     NSDictionary *node = snapshot.nodes.firstObject;
     if (![node[@"enabled"] boolValue] || [node[@"secure"] boolValue] || [node[@"parent"] integerValue] < 0)
         return failure(EPERM, "AX protected target");
-    if (!connection.alive() || !message<bool>(target, "isValid")) return failure(ESTALE, "AX target");
+    if (!connection.alive() || !message<bool>(target, "isValid")) return {ESTALE, "AX target unavailable"};
     NSDictionary *live = describe(target, pid, snapshot.targetPath, [node[@"parent"] integerValue],
                                   [node[@"index"] integerValue]);
     if (![node[@"ref"] isEqual:live[@"ref"]] || !matches(live, query) || ![live[@"enabled"] boolValue] ||
-        [live[@"secure"] boolValue] || !connection.alive()) return failure(ESTALE, "AX target changed");
+        [live[@"secure"] boolValue] || !connection.alive()) return {ESTALE, "AX target changed"};
     if (press && !message<bool>(target, "performAction:", 2010)) return failure(ENOTSUP, "AX activate");
     if (scroll && !message<bool>(target, "performAction:", [directions[args[3]] intValue]))
         return failure(ENOTSUP, "AX scroll");
@@ -342,13 +345,13 @@ Result executeRequest(NSArray<NSString *> *args, const Connection &connection) {
             usleep(150000);
             id front = message<id>(api.element, "primaryApp");
             if (!connection.alive() || message<int>(front, "pid") != pid ||
-                message<bool>(system, "isScreenLocked")) return failure(ESTALE, "AX input foreground");
+                message<bool>(system, "isScreenLocked")) return {ESTALE, "AX input foreground changed"};
             id field = resolve(front, snapshot.targetPath);
-            if (!field) return failure(ESTALE, "AX input path");
+            if (!field) return {ESTALE, "AX input path changed"};
             NSDictionary *updated = describe(field, pid, snapshot.targetPath, [node[@"parent"] integerValue],
                                              [node[@"index"] integerValue]);
             if (![updated[@"ref"] isEqual:node[@"ref"]] || [updated[@"secure"] boolValue])
-                return failure(ESTALE, "AX input field");
+                return {ESTALE, "AX input field changed"};
             bool placeholder = !args[3].length && has(bits, @"SearchField") &&
                                [updated[@"value"] isEqual:updated[@"label"]] &&
                                NSEqualRanges(message<NSRange>(field, "selectedTextRange"), NSMakeRange(0, 0));
