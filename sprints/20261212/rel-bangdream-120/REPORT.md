@@ -76,7 +76,7 @@
 | 发布清单 | FAIL | [原始校验结果](prior/p2-v11-invariants.json)有 5 项阻断。启动参数缺少调试镜像定义，常规镜像缺少 USB 日志设置。两份启动服务补丁哈希不匹配，完整清单仅通过 89/91 |
 | `tier_2` 发布预检 | FAIL | [原工作区](prior/tier2.json)有未提交内容。[干净提交 5c1fef5](prior/tier2-main.json)缺少对应的 Stage 1 报告和构建来源证明 |
 | 诊断镜像发布预检 | FAIL | 在干净提交 `9ccd306` 检查 [bd12](prior/tier2-bd12.json) 和 [bd13](prior/tier2-bd13.json)，均缺 Stage 1 报告及构建来源证明。[仓库门禁复查](prior/bd13-gates.log)仍有一项错误 |
-| 设备测试前置检查 | BLOCKED | [工作区限额检查](prior/status.log)显示 Mac 仓库占用 44,586,786,816 字节，超过 32,212,254,720 字节上限 |
+| 设备测试前置检查 | BLOCKED | [磁盘预留](bd14/disk.json)满足要求。[状态检查](bd14/status.log)发现 `wt-b2-persist` 四处修改 |
 | 计划文件一致性 | PASS | `scripts/validate-dag.py` 校验 12 个节点及对应 Markdown，当前节点状态为 `blocked` |
 | 仓库门禁测试 | FAIL | [41 项记录](prior/test-gates.log)中 40 项通过。`scripts/test-gates.py` 第 808 行仍引用旧计划的 `R45-METRICS-BASELINE`，在[起始提交 b65bb6d](prior/initial-gate.log)独立复现 |
 | 发布 | BLOCKED | `REL-BANGDREAM-120` 的交付物为录像、统计和压测报告。未发布镜像，未写入设备启动分区 |
@@ -86,6 +86,20 @@
 `3b9d5b6`、`9ccd306` 和 `a6bd963` 记录显示采样、进程提交、日志核对及逐帧校验。两次直接启动属于诊断采集，`tier_2` 预检未通过，未取得发布放行。原始串口的 GPU 检查使用 `scripts/elish-run-metrics.py --budget gpu_faults=0`，三个 300 秒样本的退出码均为 0。
 
 `39d285a` 记录测试镜像构建输入，`5c1fef5` 记录真机启动、游戏采集和统计脚本，`21a0008` 记录进程连续性和录像时间校验。这三个提交都在本地 `main`。复核时 `git ls-remote origin refs/heads/main` 返回 `511dae2bff08e256410c3b0c651d9e74314a5e00`。本次没有推送远端。
+
+## bd14 构建与离线复核
+
+12 月 12 日 22:00，提交 `20cdbbe` 对应的 [bd14 镜像](bd14/bd14.manifest.json)在 Mac 和 WSL 两端的 SHA-256 均为 `a2da11b433def82ba48a7fd0ad7223563e7426c65265f2ecac29f2991dabec56`。打包读回保留 111 个固件模块和 420 秒看门狗。该镜像未启动，设备仍为 `551038f4 fastboot`。
+
+显示计时按请求匹配阶段，在锁内取得完整记录。显示驱动记录等待目标，GPU 驱动在所有已提交任务均已完成时采样导入缓冲区并计算内存布局摘要。摘要相同只能作为共享关系的线索。此前日志不含这些字段，无法确认实际等待对象或游戏内容帧率。
+
+对 [bd12](bd12-direct/results.json) 和 [bd13](bd13-direct/results.json) 复算，超过 50 毫秒的等待分别有 4,603 次、4,579 次，其中 3,024 次、3,284 次在等待期间至少出现一次游戏提交入口调用。入口时间早于实际提交完成时间，不能据此计算 GPU 执行时长。三轮 300 秒的 `telemetry.log` 均保留原始 `[c3-boot]` 行。使用 `scripts/elish-run-metrics.py` 指定起止毫秒并设置 `--budget gpu_faults=0` 返回 0，分别将结束时间提前 1 微秒均返回 2。bd13 的逐帧检查仍返回 1。
+
+[Stage 1](bd14/stage1-summary.json) 对照 WSL 构建树配方报告 51 项阻断。补丁和构建凭据 5 项、镜像与存储 9 项、启动参数 16 项、系统覆盖文件和 Jetsam 21 项。使用 21H461 原始缓存核对 11 处修补，全部通过。原始报告位于 `.local/p2-work/bd14-analysis/report.json` 和 WSL `build/hil-pack/bd14-audit/report.json`，SHA-256 为 `c8b300fb752401b1be7d349da7e10167cc7271566791e5e3959c965e16effe20`。
+
+[与 Run 45 比对](bd14/run45-comparison.json)的 89 项中有 78 项一致，包括 Metal、Vulkan 和 GPU 构建信息。另有 11 项变化及 13 份新增 Venus 固件。WSL 配方要求 Metal 含有 `BoPublish`，[Run 44 配方](../../20261130/hil-run44-os-stability-perf/evidence/release-recipe.toml)明确禁止该标记。历史报告不能用于本次放行。
+
+[全部补丁检查](bd14/bd14-invariants.json)通过 89/91 项。使用 [检查脚本](bd14/check-bd14.py) 读取全部输入和当前 Stage 1 报告。[原工作区](bd14/tier2.json)存在未跟踪文件，[干净提交](bd14/tier2-clean.json)缺少可证明实际补丁顺序的构建凭据。受保护基线的差异保存在 WSL `build/hil-pack/baseline-c581af2.patch`，SHA-256 为 `54dadcf2f8f4600ace7e19ef6c03d7679a6ddcdde1f3c1771b433ca3a34f5383`。构建前后摘要相同。音频源码和蓝牙补丁与实际构建树共用硬链接，任何原地修改都会同时影响两份路径。
 
 ## 原始输入与复查
 

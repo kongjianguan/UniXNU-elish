@@ -341,7 +341,7 @@
       "id": "REL-BANGDREAM-120",
       "title": "最终整机合流与邦多利 120FPS 满血验收",
       "status": "blocked",
-      "blocker": "三次 300 秒实测全局显示完成速率分别为 14.49、15.42、15.36 FPS，均未出现登录界面。bd13 逐帧记录异常。三款音游和连续 30 分钟混合负载缺少实测，前置节点、工作区限额及发布检查未通过",
+      "blocker": "三次 300 秒实测全局显示完成速率分别为 14.49、15.42、15.36 FPS，均未出现登录界面。bd13 逐帧记录异常。bd14 未启动，受保护工作树有四处修改，Stage 1 有 51 项阻断，缺少构建凭据。前置节点、三款音游和连续 30 分钟混合负载尚未完成",
       "deps": [
         "P1-SLEEP-ALS",
         "P2-ZEROCOPY-SCANOUT",
@@ -376,7 +376,11 @@
         "sprints/20261212/rel-bangdream-120/prior/status.log",
         "sprints/20261212/rel-bangdream-120/prior/tier2-bd13.json",
         "sprints/20261212/rel-bangdream-120/prior/tier2-main.json",
-        "sprints/20261212/rel-bangdream-120/prior/p2-v11-invariants.json"
+        "sprints/20261212/rel-bangdream-120/prior/p2-v11-invariants.json",
+        "sprints/20261212/rel-bangdream-120/bd14/status.log",
+        "sprints/20261212/rel-bangdream-120/bd14/stage1-summary.json",
+        "sprints/20261212/rel-bangdream-120/bd14/bd14-invariants.json",
+        "sprints/20261212/rel-bangdream-120/bd14/tier2-clean.json"
       ]
     }
   ]

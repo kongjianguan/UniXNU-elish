@@ -1,0 +1,88 @@
+{
+  "verdict": "BLOCK",
+  "blocks": 51,
+  "recipe_sha256": "dcf3588adcf161aa3f127f1c4268c768fd57b5bf957c8931cc562e91eb0dd320",
+  "image_sha256": "a2da11b433def82ba48a7fd0ad7223563e7426c65265f2ecac29f2991dabec56",
+  "baseline_sha256": "87e1d4f7b34c5af747363723289608ae4d8407eea28904f5ce0c5220d40905f6",
+  "blocked": [
+    {
+      "suite": "Boot argument consumers",
+      "rules": [
+        "boot_args.bytes",
+        "boot_args.forbidden.elish-hil",
+        "boot_args.unknown.amfi_allow_any_signature",
+        "boot_args.unknown.bd-trace",
+        "boot_args.unknown.elish-debug",
+        "boot_args.unknown.elish-haptics",
+        "boot_args.unknown.t970-audio-mic",
+        "boot_args.unknown.t970-sensors",
+        "boot_args.unknown.t970-wifi-msi6",
+        "boot_args.elish-venus-probe",
+        "boot_args.elish-d5500",
+        "boot_args.elish-touch-diag",
+        "boot_args.elish-gui-probe-seconds",
+        "boot_args.elish-hil-run",
+        "boot_args.elish-display-sleep",
+        "boot_args.wallpaper-freeze"
+      ]
+    },
+    {
+      "suite": "Cross-version semantic diff",
+      "rules": []
+    },
+    {
+      "suite": "Overlay and Jetsam policy",
+      "rules": [
+        "launchd_mount_order",
+        "mounts_prepared",
+        "union_readonly",
+        "overlay.paths",
+        "overlay.mode.bin/elish-rtc-sync",
+        "overlay.mode.firmware/venus/venus.b00",
+        "overlay.mode.firmware/venus/venus.b01",
+        "overlay.mode.firmware/venus/venus.b02",
+        "overlay.mode.firmware/venus/venus.b03",
+        "overlay.mode.firmware/venus/venus.b04",
+        "overlay.mode.firmware/venus/venus.b05",
+        "overlay.mode.firmware/venus/venus.b06",
+        "overlay.mode.firmware/venus/venus.b07",
+        "overlay.mode.firmware/venus/venus.b08",
+        "overlay.mode.firmware/venus/venus.b09",
+        "overlay.mode.firmware/venus/venus.b10",
+        "overlay.mode.firmware/venus/venus.b19",
+        "overlay.mode.firmware/venus/venus.mdt",
+        "overlay.mode.wifi-bin/wifi-prefs-summary",
+        "overlay.stock_replacement.daemons/com.apple.iomfb_fdr_loader.plist",
+        "jetsam.stock_policy"
+      ]
+    },
+    {
+      "suite": "Packed binaries and storage safety",
+      "rules": [
+        "NativeAdrenoMetal.required_strings.tu_darwin_note",
+        "NativeAdrenoMetal.required_strings.BoPublish",
+        "metal.bundle_seal",
+        "DarwinBoot.transport",
+        "bo_publish_selector_19",
+        "bo_publish_cache_clean",
+        "ufs_persist_uses_guard",
+        "wifi_op12_tkip_and_wpa1",
+        "wifi_scan_ie_capacity"
+      ]
+    },
+    {
+      "suite": "Patch and build provenance",
+      "rules": [
+        "elish-launchd-policy",
+        "elish-bluetooth-launchd",
+        "build-gop",
+        "patches.closed_inventory",
+        "build.receipt"
+      ]
+    },
+    {
+      "suite": "Text fixup ledger",
+      "rules": []
+    }
+  ]
+}
