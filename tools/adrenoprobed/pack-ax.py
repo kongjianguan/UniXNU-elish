@@ -4,68 +4,22 @@ import json
 import os
 from pathlib import Path
 import re
-import runpy
-import shlex
 import subprocess
 import sys
 import tempfile
 import tomllib
 
-from pyfatfs.PyFatFS import PyFatFS
-
 from build import root
+from hil_payload import addon, config, core, daily, digest, kernel, require, run, seal, unpack
 
 tools = Path(__file__).resolve().parent
 tag = sys.argv[1]
 if not re.fullmatch(r'ax-[a-z0-9-]{1,42}', tag):
     raise ValueError('Invalid image tag')
 stage = root / '.local/images' / tag
-core = root / '.local/dag-bangdream/passlog-pack'
-addon = runpy.run_path(str(core / 'addon-add-dir.py'))
-daily = runpy.run_path(str(core / 'pack-b2-daily-addon.py'))
 baseline = root / '.local/images/p1-all-v7/p1-all-v7-debug-hil.img'
 candidate = stage / f'{tag}-debug-hil.img'
-kernel = 'EFI/UniXNU/Payloads/kernel.macho'
-config = 'EFI/UniXNU/unixnu.toml'
 service = 'bin/adrenoprobed'
-
-
-def require(condition, message):
-    if not condition:
-        raise ValueError(message)
-
-
-def digest(path):
-    with path.open('rb') as stream:
-        return hashlib.file_digest(stream, 'sha256').hexdigest()
-
-
-def run(*args):
-    return subprocess.check_output(args, text=True)
-
-
-def unpack(image, work):
-    args = shlex.split(run(sys.executable, core / 'unpack_bootimg.py', '--boot_img', image,
-                           '--out', work, '--format=mkbootimg'))
-    for name in ('kernel', 'ramdisk'):
-        index = args.index('--' + name) + 1
-        require(Path(args[index]) == work / name, 'unexpected Android payload path')
-        args[index] = name
-    fat = work / 'ramdisk'
-    check = subprocess.check_output(['/sbin/fsck_msdos', '-n', fat], stderr=subprocess.STDOUT)
-    require(b'Fix?' not in check, check.decode())
-    files = {}
-    with PyFatFS(str(fat), read_only=True) as fs:
-        for path in fs.walk.files():
-            key = path.removeprefix('/')
-            require(key not in files, 'duplicate payload')
-            data = fs.readbytes(path)
-            files[key] = hashlib.sha256(data).hexdigest()
-            if key == kernel:
-                require(b'[elish-boot] wdt early arm' in data, 'early watchdog')
-            if key in (config, kernel + '.gpuaddon', kernel + '.trustcache'):
-                (work / Path(key).name).write_bytes(data)
-    return args, files
 
 
 def pack(work):
@@ -96,25 +50,7 @@ def pack(work):
     signed = work / 'trust.bundle'
     run(sys.executable, core / 'trust-append-module.py', trust, signed, cdhash)
     signed.replace(trust)
-    expected = before.copy()
-    with PyFatFS(str(work / 'ramdisk')) as fs:
-        for path in (bundle, trust):
-            name = 'EFI/UniXNU/Payloads/' + path.name
-            fs.create(name, wipe=True)
-            fs.writebytes(name, path.read_bytes())
-            expected[name] = digest(path)
-            path.unlink()
-    subprocess.run(['/sbin/fsck_msdos', '-y', work / 'ramdisk'], check=True)
-    pending = work / candidate.name
-    subprocess.run([sys.executable, core / 'mkbootimg.py', *args, '-o', pending], cwd=work, check=True)
-    require(pending.stat().st_size <= 192 * 1024 ** 2, 'boot image size')
-    fat_digest = digest(work / 'ramdisk')
-    (work / 'ramdisk').unlink()
-    check = work / 'check'
-    verified_args, after = unpack(pending, check)
-    require(verified_args == args and digest(check / 'kernel') == digest(work / 'kernel'), 'firmware and header')
-    require(after == expected and digest(check / 'ramdisk') == fat_digest, 'payload readback')
-    require(addon['read'](check / bundle.name) == updated, 'signed service readback')
+    pending, check, after = seal(work, candidate, args, before, updated)
     new_modules, new_hashes = daily['trust_hashes'](check / trust.name)
     require(new_modules[:-1] == modules and new_hashes == hashes | {cdhash} and
             daily['trust_module_hashes'](new_modules[-1]) == {cdhash}, 'service trust inventory')
@@ -122,7 +58,8 @@ def pack(work):
                     baseline=baseline.name, baseline_sha256=base_sha, boot_configuration=boot,
                     args=flags, watchdog_image_suffix=True, kernel_sha256=after[kernel], before=before, payload=after,
                     service=build, cdhash=cdhash, addon_files=len(updated), packer_sha256=digest(Path(__file__)),
-                    packing_inputs={str((core / name).relative_to(root)): digest(core / name) for name in (
+                    packing_inputs={'tools/adrenoprobed/hil_payload.py': digest(tools / 'hil_payload.py')} |
+                    {str((core / name).relative_to(root)): digest(core / name) for name in (
                         'unpack_bootimg.py', 'mkbootimg.py', 'addon-add-dir.py', 'pack-b2-daily-addon.py',
                         'trust-append-module.py')})
     pending.replace(candidate)
