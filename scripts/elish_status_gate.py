@@ -12,7 +12,15 @@ EXPECTED_TREES = {
     "core_staged": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
 }
 GIB = 1024 ** 3
-LIMITS = {"mac": 30 * GIB, "wsl_build": 15 * GIB, "vhdx": 220 * GIB}
+LIMITS = {"mac": 50 * GIB, "wsl_build": 15 * GIB, "vhdx": 220 * GIB}
+HIGH_WATER = {key: (limit * 9 + 9) // 10 for key, limit in LIMITS.items()}
+LOW_WATER = {key: limit * 8 // 10 for key, limit in LIMITS.items()}
+
+
+def quota_tag(key, used):
+    if used > LIMITS[key]:
+        return "OVER"
+    return "WARN" if used >= HIGH_WATER[key] else "OK"
 
 
 def tree_errors(status):

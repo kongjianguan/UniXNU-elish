@@ -8,6 +8,14 @@
 2. **禁止写入 Windows `D:` 盘**，只读调用 `D:\devv\UniXNU-elish\hil-watchdog\run_win_hil.ps1`；暂存统一放在 `C:\hil-staging\` 与 `C:\hil-runs\`，跑完清理暂存镜像。
 3. **单一源码真值原则**：所有驱动修改（`Adreno650`、`GopFramebuffer`、`ElishPogo`、`NovatekNT36523`、`QcomDwc3`、`T970Audio` 等）必须收拢进受控源码树并及时合入 `main`，禁止只留在分支或零散临时脚本中。
 
+## 磁盘配额、清理与构建预留
+
+1. 以 `scripts/elish_status_gate.py` 的字节值为准，1 GiB = 1,073,741,824 字节。Mac 整个仓库按 `du -sk` 乘以 1024 计量，硬上限 **50 GiB**，45 GiB 触发、40 GiB 停止。WSL 仅按 `du -sb /home/misaka/workspace/unixnu-elish-build/build` 计量，硬上限 **15 GiB**，13.5 GiB 触发、12 GiB 停止。Windows 按已注册发行版中 `GetCompressedFileSizeW` 返回的最大 `ext4.vhdx` 实占字节计量，硬上限 **220 GiB**，198 GiB 触发、176 GiB 停止。严禁移动目录规避计量。缺失读数不得当作空闲空间。
+2. 使用 `python3 -B scripts/elish_disk.py --dry-run` 查看本地计划，增加 `--profile debug`、`--profile no-pull` 或 `--profile venus` 检查完整构建峰值。`scripts/build-debug-hil.sh --dry-run`、`scripts/build-venus-hil.sh --dry-run` 仅执行磁盘预检。使用 `python3 -B scripts/simulate-elish-disk.py` 复验边界和重建保护。达到 90% 时生成清理计划，已启动的清理在降至 80% 时停止，候选不足立即停止。状态钩子、构建预检和 dry-run 均不得删除文件。只有单独明确授权后才能执行本地 `--apply`。WSL 与 Windows 只报告压力和缺口，禁止自动删除远端数据或压缩虚拟磁盘。
+3. 仅允许处理专门登记为可弃的文件。先处理至少 7 天未修改的可弃日志，再处理有独立保留文件且 SHA-256 相同的冗余镜像。`.local/disk-disposable.json` 的键是相对于 `.local/` 的文件路径，仅限顶层或 `images/<标签>/` 的普通 `.log` 和 `.img`，值须含 `sha256`，镜像还须有 `keep` 指向未登记删除的保留文件。每次执行重新核实身份、引用与占用状态。未登记对象、活动工作树、源码、锁、令牌、测试证据、供体、增量编译缓存、SDK、固件及其他高重建成本依赖全部保护。WSL 的 `wt-b2-persist`、`UniXNU` 保持只读。增量构建目录归属不清或依赖异常时立即停止，禁止删除整个目录后重建。
+4. `.local/disk-history.json` 只在执行清理时按批次记录状态变化、相对路径、删除时间与字节数。删除后 24 小时内重建的对象自动保护，禁止反复删除和重建。记录最多 512 项，达到容量时保留保护记录并停止新增删除。不得把预计释放量计入可用空间。
+5. 构建先取得独占预留并核对当前用量、硬上限与实际可用空间，再暂存或写入。Mac 拉取镜像至少预留 512 MiB，覆盖 195 MiB 镜像及同时存在的传输归档和附属文件；仅远端构建预留 16 MiB。WSL 按 4 GiB 构建增量预留，虚拟磁盘和所在卷按 6 GiB 预留，包含解包、打包及读回复核。空间不足时列出缺口和可核实候选，阻止新增大写入。磁盘检查独立于原有发布、保护树和真机安全门禁，不能代替任何放行凭据。
+
 ## 无人值守执行与防缩水铁律
 
 1. **禁止“下一轮再做”或询问是否继续**：目标已明确，自主解决构建、路径与链接问题并推进到底；仅在需要主人物理操作（按键/插拔）或最终 `fastboot flash` 审批时停下。

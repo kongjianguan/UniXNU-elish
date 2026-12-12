@@ -13,6 +13,7 @@
 #                  - State changed: injects 1-line [ELISH_DELTA] (~15-25 tokens)
 #                  - State unchanged: injects {} (0 tokens)
 #   --json       : compact JSON object
+#   --disk-json  : 只计量磁盘，跳过设备探测、HIL、状态缓存和临时文件
 set -u
 
 MODE="text"
@@ -23,7 +24,7 @@ GATE_FLAGS=()
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)" || exit 2
 REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd -P)" || exit 2
 usage() {
-    printf 'Usage: %s [--hook-agy|--hook-codex|--json|--gate [--require-clean-hil [--recover-hil-run run]] [--allow-offline] [--from-json path]]\n' "$0" >&2
+    printf 'Usage: %s [--hook-agy|--hook-codex|--json|--disk-json|--gate [--require-clean-hil [--recover-hil-run run]] [--allow-offline] [--from-json path]]\n' "$0" >&2
     exit 2
 }
 case "${1:-}" in
@@ -31,6 +32,7 @@ case "${1:-}" in
     --hook-agy ) MODE="hook-agy"; HOOK_PAYLOAD="$(cat || true)" ;;
     --hook-codex ) MODE="hook-codex"; HOOK_PAYLOAD="$(cat || true)" ;;
     --json ) MODE="json" ;;
+    --disk-json ) MODE="disk" ;;
     --gate ) MODE="gate" ;;
     * ) usage ;;
 esac
@@ -67,13 +69,14 @@ TABLET_IP="${ELISH_TABLET_IP:-192.168.1.92}"
 STATE_DIR="${ELISH_HOOK_STATE_DIR:-$REPO_ROOT/.local/elish-hook-state}"
 DEBOUNCE_SEC="${ELISH_POST_DEBOUNCE_SEC:-15}"
 QUOTA_TTL_SEC="${ELISH_QUOTA_TTL_SEC:-60}"
-if [ "$MODE" = "gate" ] || [ "$MODE" = "json" ]; then
+if [ "$MODE" = "gate" ] || [ "$MODE" = "json" ] || [ "$MODE" = "disk" ]; then
     QUOTA_TTL_SEC=0
 fi
 
 # Fast-path early exit BEFORE any SSH/disk probe in hook modes, plus quota TTL check
-PRECHECK_OUT=$(python3 - "$MODE" "$HOOK_PAYLOAD" "$STATE_DIR" "$DEBOUNCE_SEC" "$QUOTA_TTL_SEC" <<'PY'
+PRECHECK_OUT=$(PYTHONPATH="$SCRIPT_DIR" python3 -B - "$MODE" "$HOOK_PAYLOAD" "$STATE_DIR" "$DEBOUNCE_SEC" "$QUOTA_TTL_SEC" <<'PY'
 import json, os, re, sys, time
+from elish_status_gate import HIGH_WATER
 
 mode, raw, state_dir, debounce_s, quota_ttl_s = (
     sys.argv[1], sys.argv[2], sys.argv[3], float(sys.argv[4]), float(sys.argv[5])
@@ -126,7 +129,7 @@ if quota_ttl_s > 0:
     except Exception:
         qcache = {}
 
-def need_refresh(key, unit_div, warn_gib):
+def need_refresh(key, scale, quota):
     if quota_ttl_s <= 0:
         return 1
     entry = qcache.get(key)
@@ -140,13 +143,13 @@ def need_refresh(key, unit_div, warn_gib):
     if val <= 0 or (now - ts) >= quota_ttl_s:
         return 1
     # Refresh immediately whenever cached usage is at or above warn threshold
-    if (val / unit_div) >= warn_gib:
+    if val * scale >= HIGH_WATER[quota]:
         return 1
     return 0
 
-need_mac = need_refresh("mac_kb", 1024.0 * 1024.0, 27.0)
-need_wsl = need_refresh("wsl_build_bytes", 1024.0 ** 3, 13.5)
-need_vhdx = need_refresh("vhdx_bytes", 1024.0 ** 3, 205.0)
+need_mac = need_refresh("mac_kb", 1024, "mac")
+need_wsl = need_refresh("wsl_build_bytes", 1, "wsl_build")
+need_vhdx = need_refresh("vhdx_bytes", 1, "vhdx")
 print(f"RUN {need_mac} {need_wsl} {need_vhdx}")
 PY
 )
@@ -163,41 +166,8 @@ NEED_MAC_KB="${NEED_MAC_KB:-1}"
 NEED_WSL_BUILD="${NEED_WSL_BUILD:-1}"
 NEED_VHDX="${NEED_VHDX:-1}"
 
-mkdir -p "$REPO_ROOT/.local" || exit 2
-TMP_DIR="$(mktemp -d "$REPO_ROOT/.local/elish-status.XXXXXXXX")" || exit 2
-trap 'rm -rf "$TMP_DIR"' EXIT
-
-# 1. Parallel local Mac checks (fastboot, USB CDC, optional Mac repo size, LAN probe)
-(
-    if command -v fastboot >/dev/null 2>&1; then
-        fb_out=$(fastboot devices 2>/dev/null || true)
-        if printf '%s\n' "$fb_out" | grep -q "^${DEV_SERIAL}[[:space:]]"; then
-            echo "MAC_FB=fastboot"
-        else
-            echo "MAC_FB=none"
-        fi
-    else
-        echo "MAC_FB=nobin"
-    fi
-    cdc_list=$(ls /dev/cu.usbmodem* 2>/dev/null | paste -sd, - || true)
-    echo "MAC_CDC=${cdc_list:-none}"
-    if [ "$NEED_MAC_KB" = "1" ]; then
-        mac_kb=$(du -sk "$REPO_ROOT" 2>/dev/null | awk '{print $1}')
-        echo "MAC_KB=${mac_kb:-0}"
-    fi
-    if python3 -c 'import socket,sys; s=socket.socket(); s.settimeout(0.5); sys.exit(0 if s.connect_ex((sys.argv[1],4822))==0 else 1)' "$TABLET_IP" 2>/dev/null; then
-        echo "LAN_STATE=${TABLET_IP}:4822"
-    elif ping -t 1 -c 1 -W 300 "$TABLET_IP" >/dev/null 2>&1; then
-        echo "LAN_STATE=${TABLET_IP}:ping"
-    else
-        echo "LAN_STATE=down"
-    fi
-) >"$TMP_DIR/local.env" &
-PID_LOCAL=$!
-
-# 2. Single multiplexed Windows + WSL read-only SSH probe (strict short timeout)
-(
-    PS_ENC=$(python3 - "$NEED_VHDX" "$NEED_WSL_BUILD" <<'PY'
+probe_remote() {
+    PS_ENC=$(python3 - "$NEED_VHDX" "$NEED_WSL_BUILD" "$MODE" <<'PY'
 import base64, sys
 
 probe_vhdx = "$true" if sys.argv[1] == "1" else "$false"
@@ -206,7 +176,9 @@ probe_wsl_build = "1" if sys.argv[2] == "1" else "0"
 ps = f'''
 $ErrorActionPreference = 'SilentlyContinue'
 $probeVhdx = {probe_vhdx}
+$diskOnly = {"$true" if sys.argv[3] == "disk" else "$false"}
 Write-Output 'WIN_SSH=ok'
+if (-not $diskOnly) {{
 $fb = (Get-Command fastboot | Select-Object -ExpandProperty Source)
 if (-not $fb) {{
   foreach ($p in @('D:\\devv\\platform-tools-latest-windows\\platform-tools\\fastboot.exe','C:\\platform-tools\\fastboot.exe','D:\\platform-tools\\fastboot.exe',"$env:LOCALAPPDATA\\Android\\Sdk\\platform-tools\\fastboot.exe")) {{
@@ -225,16 +197,23 @@ if ($sc) {{
   $usbCom = @($sc.PSObject.Properties | Where-Object {{ $_.Name -like '*USBSER*' }} | ForEach-Object {{ $_.Value }})
 }}
 if ($usbCom.Count -gt 0) {{ Write-Output ('WIN_CDC=' + ($usbCom -join ',')) }} else {{ Write-Output 'WIN_CDC=none' }}
+}}
 if ($probeVhdx) {{
   if (-not ('ElishDiskUtil' -as [type])) {{
     Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class ElishDiskUtil {{ [DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)] public static extern uint GetCompressedFileSizeW(string lpFileName, out uint lpFileSizeHigh); }}'
   }}
   $vhdxBytes = 0
+  $hostFree = [int64]::MaxValue
   Get-ChildItem 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Lxss' | ForEach-Object {{
     $p = Get-ItemProperty $_.PSPath
     $bp = ($p.BasePath -replace '^\\\\\\\\\\?\\\\', '')
     $v = Join-Path $bp 'ext4.vhdx'
     if (Test-Path $v) {{
+      if ($diskOnly) {{
+        $volume = [System.IO.Path]::GetPathRoot($v)
+        $free = [System.IO.DriveInfo]::new($volume).AvailableFreeSpace
+        if ($free -lt $hostFree) {{ $hostFree = [int64]$free }}
+      }}
       [uint32]$hi = 0
       $lo = [ElishDiskUtil]::GetCompressedFileSizeW($v, [ref]$hi)
       if ($lo -eq [uint32]::MaxValue -and [Runtime.InteropServices.Marshal]::GetLastWin32Error() -ne 0) {{
@@ -245,7 +224,9 @@ if ($probeVhdx) {{
     }}
   }}
   Write-Output "VHDX_BYTES=$vhdxBytes"
+  if ($diskOnly -and $hostFree -ne [int64]::MaxValue) {{ Write-Output "HOST_FREE_BYTES=$hostFree" }}
 }}
+if (-not $diskOnly) {{
 try {{
   $imgs = @()
   $staging = 'C:\\hil-staging'
@@ -335,11 +316,17 @@ try {{
 }} catch {{
   Write-Output 'HIL_LOCK=unknown'
 }}
+}}
 $wslCmd = @'
 set -euo pipefail
 export GIT_OPTIONAL_LOCKS=0
 P=/home/misaka/workspace/unixnu-elish-build
 PROBE_WSL_BUILD={probe_wsl_build}
+if [ "{sys.argv[3]}" = disk ]; then
+  df -B1 --output=avail "$P" | awk 'NR == 2 {{print "WSL_FREE_BYTES=" $1}}'
+  du -sb "$P/build" | awk '{{print "WSL_BUILD_BYTES=" $1}}'
+  exit 0
+fi
 wt_head=$(DEVELOPER_DIR=/Library/Developer/CommandLineTools git -C "$P/wt-b2-persist" rev-parse HEAD)
 wt_dirty=$(DEVELOPER_DIR=/Library/Developer/CommandLineTools git -C "$P/wt-b2-persist" status --porcelain | wc -l)
 core_diff=$(DEVELOPER_DIR=/Library/Developer/CommandLineTools git -C "$P/UniXNU" diff --binary | sha256sum | awk '{{print $1}}')
@@ -364,7 +351,56 @@ PY
 )
     ssh -o BatchMode=yes -o ConnectTimeout=4 -o ServerAliveInterval=3 -o ServerAliveCountMax=1 \
         "$WIN_HOST" "powershell -NoProfile -NonInteractive -EncodedCommand $PS_ENC" 2>/dev/null | tr -d '\r' || true
-) >"$TMP_DIR/remote.env" &
+}
+
+if [ "$MODE" = disk ]; then
+    set -eo pipefail
+    mac_kb=$(du -sk "$REPO_ROOT" | awk '{print $1}')
+    probe_remote | python3 -B -c '
+import json, sys
+rows = dict(line.strip().split("=", 1) for line in sys.stdin if "=" in line)
+print(json.dumps({"mac": int(sys.argv[1]) * 1024,
+                  "wsl_build": int(rows.get("WSL_BUILD_BYTES", 0)),
+                  "vhdx": int(rows.get("VHDX_BYTES", 0)),
+                  "host_free": int(rows.get("HOST_FREE_BYTES", -1)),
+                  "wsl_free": int(rows.get("WSL_FREE_BYTES", -1))}))' "$mac_kb"
+    exit 0
+fi
+
+mkdir -p "$REPO_ROOT/.local" || exit 2
+TMP_DIR="$(mktemp -d "$REPO_ROOT/.local/elish-status.XXXXXXXX")" || exit 2
+trap 'rm -rf "$TMP_DIR"' EXIT
+
+# 1. Parallel local Mac checks (fastboot, USB CDC, optional Mac repo size, LAN probe)
+(
+    if command -v fastboot >/dev/null 2>&1; then
+        fb_out=$(fastboot devices 2>/dev/null || true)
+        if printf '%s\n' "$fb_out" | grep -q "^${DEV_SERIAL}[[:space:]]"; then
+            echo "MAC_FB=fastboot"
+        else
+            echo "MAC_FB=none"
+        fi
+    else
+        echo "MAC_FB=nobin"
+    fi
+    cdc_list=$(ls /dev/cu.usbmodem* 2>/dev/null | paste -sd, - || true)
+    echo "MAC_CDC=${cdc_list:-none}"
+    if [ "$NEED_MAC_KB" = "1" ]; then
+        mac_kb=$(du -sk "$REPO_ROOT" 2>/dev/null | awk '{print $1}')
+        echo "MAC_KB=${mac_kb:-0}"
+    fi
+    if python3 -c 'import socket,sys; s=socket.socket(); s.settimeout(0.5); sys.exit(0 if s.connect_ex((sys.argv[1],4822))==0 else 1)' "$TABLET_IP" 2>/dev/null; then
+        echo "LAN_STATE=${TABLET_IP}:4822"
+    elif ping -t 1 -c 1 -W 300 "$TABLET_IP" >/dev/null 2>&1; then
+        echo "LAN_STATE=${TABLET_IP}:ping"
+    else
+        echo "LAN_STATE=down"
+    fi
+) >"$TMP_DIR/local.env" &
+PID_LOCAL=$!
+
+# 2. Single multiplexed Windows + WSL read-only SSH probe (strict short timeout)
+probe_remote >"$TMP_DIR/remote.env" &
 PID_REMOTE=$!
 
 wait "$PID_LOCAL" "$PID_REMOTE" 2>/dev/null || true
@@ -374,7 +410,7 @@ PYTHONPATH="$SCRIPT_DIR" python3 - "$TMP_DIR/local.env" "$TMP_DIR/remote.env" "$
     "$HOOK_PAYLOAD" "$STATE_DIR" "$QUOTA_TTL_SEC" "$RECOVER_HIL_RUN" "${GATE_FLAGS[@]+"${GATE_FLAGS[@]}"}" <<'PY'
 import datetime, json, os, re, sys, time
 
-from elish_status_gate import EXPECTED_TREES, GIB, LIMITS, print_result
+from elish_status_gate import EXPECTED_TREES, GIB, LIMITS, print_result, quota_tag
 
 (local_f, remote_f, mode, win_host, serial,
  hook_raw, state_dir, quota_ttl, recover_hil_run, *gate_flags) = sys.argv[1:]
@@ -464,19 +500,12 @@ wsl_build_gib = wsl_build_bytes / (1024.0 ** 3)
 if qcache_dirty:
     atomic_json_write(qpath, qcache)
 
-def quota_tag(val, warn, limit):
-    if val > limit:
-        return "OVER"
-    if val >= warn:
-        return "WARN"
-    return "OK"
-
 mac_limit = LIMITS["mac"] // GIB
 wsl_limit = LIMITS["wsl_build"] // GIB
 vhdx_limit = LIMITS["vhdx"] // GIB
-mac_tag = quota_tag(mac_gib, 27.0, mac_limit)
-wsl_tag = quota_tag(wsl_build_gib, 13.5, wsl_limit) if wsl_ok else "down"
-vhdx_tag = quota_tag(vhdx_gib, 205.0, vhdx_limit) if (win_ok and vhdx_gib > 0) else "unknown"
+mac_tag = quota_tag("mac", mac_kb * 1024)
+wsl_tag = quota_tag("wsl_build", wsl_build_bytes) if wsl_ok else "down"
+vhdx_tag = quota_tag("vhdx", vhdx_bytes) if (win_ok and vhdx_bytes > 0) else "unknown"
 
 mac_q = f"{mac_gib:.1f}G/{mac_limit}G({mac_tag})"
 wsl_q = f"{wsl_build_gib:.1f}G/{wsl_limit}G({wsl_tag})" if wsl_ok else f"down/{wsl_limit}G"
