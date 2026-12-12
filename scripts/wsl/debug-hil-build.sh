@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
 # Build one watchdog-guarded -debug-hil.img from the canonical WSL source tree.
 #
-# Runs *inside* WSL. Driven by scripts/build-debug-hil.sh on the macOS side, but
-# it is a normal shell script so it can also be run by hand:
-#
-#   /home/misaka/workspace/unixnu-elish-build/wsl-patches/wsl-patches/debug-hil-build.sh <tag> [jobs]
+# 由 Mac 的 scripts/build-debug-hil.sh 完成三项配额检查后调用。
 #
 # The recipe is the one the 9dd1256 rebuild used (defconfig + prepare-kernel-offline.py
 # with the pinned GopFramebuffer / UsbCdcAcm / ElishUfs local modules and the
@@ -32,9 +29,30 @@ OUT_DIR=$ROOT/out
 LOG=$OUT_DIR/$TAG.build.log
 IMG=$OUT_DIR/$TAG-debug-hil.img
 MANIFEST=$OUT_DIR/$TAG.manifest.json
-WORK=$OUT_DIR/$TAG.pack
 KERNEL=$DEV/build/elish-v2/ipados-17.7.11-21H461/elish-v2/kernel/kernel.macho
 EXTRA_ARGS=${UNIXNU_EXTRA_ARGS:-}
+
+exec 9<"$ROOT"
+flock -n 9 || die "build reservation busy"
+python3 -B "$(dirname -- "$0")/elish_disk.py" --wsl-check "$ROOT"
+
+TREE=$DEV/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree
+OBJ=$TREE/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837
+if [ -L "$DEV/.cache" ] && [ ! -d "$DEV/.cache" ]; then
+    die "shared cache unavailable; check $DEV/.cache before rebuilding"
+fi
+if [ -d "$TREE/build" ]; then
+    foreign=$({ grep -rhIEo --include='*.d' --include='link.filelist' --include='startup.o.json' \
+        "$ROOT/[A-Za-z0-9._/-]+/build/elish-v2/" "$TREE/build" || [ "$?" -eq 1 ]; } |
+        awk -v own="$DEV/build/elish-v2/" '$0 != own' | sort -u)
+    [ -z "$foreign" ] || die "foreign build references: $foreign; preserved $TREE/build"
+fi
+if [ -f "$OBJ/link.filelist" ]; then
+    awk -v tree="$TREE/" 'index($0, tree) != 1 {exit 1} END {if (!NR) exit 1}' "$OBJ/link.filelist" ||
+        die "unverified link.filelist; preserved $OBJ"
+elif [ -f "$OBJ/osfmk/DEVELOPMENT/startup.o.json" ]; then
+    die "incomplete incremental build; preserved $OBJ"
+fi
 
 mkdir -p "$OUT_DIR"
 exec > >(tee "$LOG") 2>&1
@@ -52,23 +70,6 @@ done
 
 BASE_SHA=$(sha256sum <"$BASE" | awk '{print $1}')
 
-say "shared caches"
-# The device trees share one .cache (Apple firmware headers, the fakeroot Kernel.framework)
-# through a symlink. A tree whose link target was pruned cannot even mkdir its way out
-# ("FileExistsError: .../wt/.cache"), so point it back at the surviving shared copy.
-if [ -L "$DEV/.cache" ] && [ ! -e "$DEV/.cache" ]; then
-    if [ -d "$ROOT/UniXNU-elish-v2/.cache" ]; then
-        ln -sfn "$ROOT/UniXNU-elish-v2/.cache" "$DEV/.cache"
-        printf '  repointed %s -> %s\n' "$DEV/.cache" "$ROOT/UniXNU-elish-v2/.cache"
-    else
-        # Nothing to share: a plain directory is enough, the pipeline refills it.
-        rm -f "$DEV/.cache"
-        printf '  dropped dangling %s\n' "$DEV/.cache"
-    fi
-else
-    printf '  %s resolves\n' "$DEV/.cache"
-fi
-
 say "apply the three-state display fence patch"
 cd "$DEV"
 if grep -rqs publishFenceProgress drivers/Adreno650; then
@@ -83,40 +84,6 @@ say "apply the early watchdog patch"
 cp "$EARLY_WDT_PATCH" "$DEV/patches/xnu/early-watchdog.patch"
 if ! grep -Fxq early-watchdog.patch "$DEV/patches/xnu/series"; then
     printf '%s\n' early-watchdog.patch >> "$DEV/patches/xnu/series"
-fi
-
-say "source-tree bookkeeping"
-# The kernel pipeline answers "which symbols does the kernel define?" from
-# build/xnu/ios-obj/.../link.filelist, written by the last XNU pass *in whichever
-# tree ran it*. A tree that was created by hardlink-copying another one inherits a
-# filelist that names the other tree's absolute paths: every entry then resolves to
-# nothing, kernel_names() comes back empty, and build-libpthread-kernel.py dies with
-# "Missing expected pthread/XNU static symbol isolation". Dropping the filelist and
-# the startup.o.json record makes the pipeline take its bootstrap pass, which
-# recompiles XNU from *this* tree's sources and rewrites both. Cheap when the tree
-# is already its own: nothing happens.
-TREE=$DEV/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree
-OBJ=$TREE/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837
-# Same defect one level up: a hardlink-copied tree also carries dep files, makefile
-# fragments and compile records that name the other tree's absolute paths, which make
-# aborts on ("No rule to make target .../wifi-disp/wt/....c"). Anything under the build
-# root but outside this tree is foreign, so the derived build directory is dropped and
-# the pipeline rebuilds it from this tree's sources.
-# Only another *device tree's* paths are foreign; the shared inputs (UniXNU feeds and
-# kernelcache, the git mirror, the sibling driver worktrees) are referenced on purpose.
-foreign=$( { grep -rhoE "$ROOT/[A-Za-z0-9._-]+/" "$TREE/build" 2>/dev/null || true; } | sort -u |
-    { grep -vxF -e "$DEV/" -e "$ROOT/UniXNU/" -e "$ROOT/UniXNU-elish-v2/" -e "$ROOT/refs/" \
-        -e "$ROOT/wt-usb-install/" -e "$ROOT/wt-usb-dwc3/" -e "$ROOT/wt-b2-periph/" \
-        -e "$ROOT/.venv312/" || true; } | head -3 | tr '\n' ' ' || true)
-if [ -n "$foreign" ]; then
-    printf '  build/ names other trees (%s) -> dropping it\n' "$foreign"
-    rm -rf "$TREE/build"
-fi
-if [ -f "$OBJ/link.filelist" ] && [ -z "$(grep -vF "$TREE/" "$OBJ/link.filelist")" ]; then
-    printf '  link.filelist already names this tree\n'
-else
-    printf '  link.filelist is borrowed or absent -> forcing a fresh XNU pass\n'
-    rm -f "$OBJ/link.filelist" "$OBJ/osfmk/DEVELOPMENT/startup.o.json"
 fi
 
 say "kernel build (jobs=$JOBS)"
@@ -162,7 +129,8 @@ KERNEL_BYTES=$(stat -c %s "$KERNEL")
 printf '  magic=%s sha256=%s bytes=%s\n' "$magic" "$KERNEL_SHA" "$KERNEL_BYTES"
 
 say "pack the boot image"
-rm -rf "$WORK"; mkdir -p "$WORK"
+WORK=$(mktemp -d "$OUT_DIR/$TAG.pack.XXXXXXXX")
+trap 'rm -rf -- "$WORK"' EXIT
 decode=$(python3 "$UNPACK" --boot_img "$BASE" --out "$WORK/base" --format=mkbootimg)
 [ -n "$decode" ] || die "unpack_bootimg printed no mkbootimg argv"
 PAYLOAD=$WORK/payload.fat
@@ -234,9 +202,6 @@ with open(sys.argv[1], "w") as handle:
     handle.write("\n")
 print("  wrote " + sys.argv[1])
 PY
-
-say "clean the unpack/repack work dir"
-rm -rf "$WORK"
 
 say "done"
 printf 'IMAGE %s\nSHA256 %s\nMANIFEST %s\nLOG %s\n' "$IMG" "$IMG_SHA" "$MANIFEST" "$LOG"

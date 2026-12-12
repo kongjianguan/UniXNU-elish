@@ -3,7 +3,11 @@ set -euo pipefail
 
 scripts=$(cd -- "$(dirname -- "$0")" && pwd -P)
 root=${UNIXNU_BUILD_ROOT:-/home/misaka/workspace/unixnu-elish-build}
-tag=${1:?usage: build-venus-hil.sh TAG [--self-test|--media-probe|--bangdream]}
+if [[ ${1:-} == --dry-run && $# == 1 ]]; then
+    exec python3 -B "$scripts/elish_disk.py" --dry-run --profile venus
+fi
+tag=${1:?usage: build-venus-hil.sh --dry-run | TAG [--self-test|--media-probe|--bangdream]}
+[[ $tag != --dry-run ]] || exit 2
 mode=${2:-}
 [[ $# -le 2 && ( -z $mode || $mode == --self-test || $mode == --media-probe || $mode == --bangdream ) ]] || exit 2
 jobs=${UNIXNU_JOBS:-12}
@@ -11,6 +15,8 @@ jobs=${UNIXNU_JOBS:-12}
 stage=$root/wsl-patches/venus-hil
 remote=$scripts/elish-ssh.sh
 local_dir=$scripts/../.local/images/$tag
+exec 9<"$scripts/elish_disk.py"
+python3 -B "$scripts/elish_disk.py" --guard --profile venus
 mkdir -p "$local_dir"
 if [[ $mode == --media-probe || $mode == --bangdream ]]; then
     probe=$scripts/../.local/elish-media-probe/ElishMediaProbe.app

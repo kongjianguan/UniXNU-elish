@@ -25,9 +25,10 @@ STAGE=$WSL_ROOT/wsl-patches/wsl-patches
 JOBS=${UNIXNU_JOBS:-12}
 TAG=""
 PULL=1
+DRY_RUN=0
 
 usage() {
-    printf 'Usage: %s [--tag NAME] [--jobs N] [--no-pull]\n' "$(basename "$0")" >&2
+    printf 'Usage: %s [--tag NAME] [--jobs N] [--no-pull] [--dry-run]\n' "$(basename "$0")" >&2
     exit 2
 }
 
@@ -36,6 +37,7 @@ while [ $# -gt 0 ]; do
         --tag) [ $# -ge 2 ] || usage; TAG=$2; shift 2 ;;
         --jobs) [ $# -ge 2 ] || usage; JOBS=$2; shift 2 ;;
         --no-pull) PULL=0; shift ;;
+        --dry-run) DRY_RUN=1; shift ;;
         *) usage ;;
     esac
 done
@@ -46,6 +48,14 @@ TAG=${TAG:-$(date -u +%Y%m%dT%H%M%SZ)}
 BASE=${UNIXNU_BASE_IMG:-$WSL_ROOT/wifi-ajfix/usb-edb25-188m-boot-watchdog-debug-hil.img}
 
 say() { printf '\n### %s\n' "$*"; }
+
+profile=debug
+if [ "$PULL" -eq 0 ]; then profile=no-pull; fi
+if [ "$DRY_RUN" -eq 1 ]; then
+    exec python3 -B "$SCRIPT_DIR/elish_disk.py" --dry-run --profile "$profile"
+fi
+[[ /dev/fd/9 -ef "$SCRIPT_DIR/elish_disk.py" ]] || exec 9<"$SCRIPT_DIR/elish_disk.py"
+python3 -B "$SCRIPT_DIR/elish_disk.py" --guard --profile "$profile"
 
 say "1/5 windows+wsl reachable"
 "$SSH" check
@@ -61,7 +71,8 @@ trap 'rm -rf -- "$stage"' EXIT
 cp "$REPO_ROOT/sprints/20261211/fence-tri-state/fence-tri-state.patch" "$stage/"
 cp "$REPO_ROOT/sprints/20261212/p0-watchdog-amfi/early-watchdog.patch" "$stage/"
 cp "$SCRIPT_DIR/wsl/debug-hil-build.sh" "$stage/"
-for file in fence-tri-state.patch early-watchdog.patch debug-hil-build.sh; do
+cp "$SCRIPT_DIR/elish_disk.py" "$SCRIPT_DIR/elish_status_gate.py" "$stage/"
+for file in fence-tri-state.patch early-watchdog.patch debug-hil-build.sh elish_disk.py elish_status_gate.py; do
     "$SSH" wsl-push "$stage/$file" "$STAGE" | sed 's/^/  /'
 done
 
