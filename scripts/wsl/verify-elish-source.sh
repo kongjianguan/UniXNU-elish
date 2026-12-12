@@ -9,7 +9,7 @@ export GIT_OPTIONAL_LOCKS=0
 [[ $(git -C "$base" rev-parse HEAD) == c581af28b1be8bb5b2e68ddf3bfb6106c57c1058 ]]
 status=$(git -C "$base" status --porcelain)
 [[ -z $status ]] || { printf 'Baseline modified\n%s\n' "$status" >&2; exit 1; }
-tracked=(board.toml configs/elish-v2_defconfig release-recipe.toml drivers package scripts patches)
+tracked=(board.toml configs/elish-v2_defconfig release-recipe.toml drivers hal package scripts patches)
 extra=(build/elish_debug_device.inc build/prepare-kernel-offline.py build/gop/b14/GopFramebuffer/NativeLegacyDisplay.cpp)
 work=$(mktemp -d "$root/build/hil-pack/source.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
@@ -22,7 +22,7 @@ p1=$inputs/wifi-ajfix-p1-all-v3.patch
 [[ $(sha256sum <"$p1") == '12829720eb29766c56fb0b7e93da4295f1efdd778a50d2a4be0b98d0b66c84a3  -' ]]
 tail -n +6 "$p1" | patch -s -p1 --batch --fuzz=0 --forward
 git apply --whitespace=nowarn "$inputs/elish-venus.patch"
-git apply "$inputs/elish-p1-inputs.patch"
+git apply "$inputs/elish-p1-inputs.patch" "$inputs/elish-audio-hal.patch"
 git apply --reverse --check "$inputs"/{elish-ufs-input,elish-sensor-policy,t970-memory-outside-pages}.patch
 git apply "$inputs/elish-display-pace.patch"
 cp "$inputs/early-watchdog.patch" patches/xnu/early-watchdog.patch

@@ -97,6 +97,39 @@ def reserve(blob):
     return updated
 
 
+def restore_audio(files, work):
+    reference = root / 'out/p1-all-v7-debug-hil.img'
+    identity = digest(reference.read_bytes())
+    require(identity == 'bb398412dd2ad4741927b016b3e8d23cdb6bc087109bed0c2f3adc664dfc3133', 'P1 audio image')
+    for name, expected in {
+        'hal/T970AudioPlugIn.c': '6eb5ba741277dc52d75bbc069730d0e36ccc6c741145d8b9b7f64083a15f485f',
+        'package/T970AudioAbi.h': '6f7e33aab4f740844877b05a21d0252e74348078f3bc80d79c4a844daf587a95',
+    }.items():
+        require(digest((device / name).read_bytes()) == expected, name)
+    folder = work / 'audio'
+    unpack(reference, folder)
+    paths = {'gpuaddon': 'ba0d210147ae06455e88741afaf3aebe81b1eb89316b43d05e4d7f116fa5e652',
+             'trustcache': '05684ceff9a1487b702a96ce804d99410b98ddb9a853ec28326c02524dd82b7f'}
+    for suffix, expected in paths.items():
+        run('mcopy', '-i', folder / 'ramdisk', f'::/{kpath}.{suffix}', folder / suffix)
+        require(digest((folder / suffix).read_bytes()) == expected, suffix)
+    old = addon['read'](files / (kpath + '.gpuaddon'))
+    new = addon['read'](folder / 'gpuaddon')
+    key = 'audio/T970Audio.driver/T970Audio'
+    executable, = [data for name, mode, data in new if name == key and mode == 0o755]
+    require(digest(executable) == '935c0dac685b75978e88bba1bd02e6d8b20e91226c7257ffe95dcbd3b365e50d', 'P1 HAL')
+    expected = [(name, mode, executable if name == key else data) for name, mode, data in old]
+    require(sorted(new) == sorted(expected), 'unexpected P1 addon change')
+    cdhash = daily['executable_cdhash'](executable, expected_shift=12)
+    before, known = daily['trust_hashes'](files / (kpath + '.trustcache'))
+    after, trusted = daily['trust_hashes'](folder / 'trustcache')
+    require(cdhash not in known and after[:-1] == before and trusted == known | {cdhash} and
+            daily['trust_module_hashes'](after[-1]) == {cdhash}, 'P1 audio trust inventory')
+    for suffix in paths:
+        (folder / suffix).replace(files / (kpath + '.' + suffix))
+    return dict(image_sha256=identity, sha256=digest(executable), cdhash=cdhash, components=paths)
+
+
 def add_firmware(path):
     original = addon['read'](path)
     names = {name for name, _, _ in original}
@@ -186,14 +219,14 @@ def build(work):
     (files / kpath).write_bytes(kernel)
     adt = files / (kpath + '.adt')
     adt.write_bytes(reserve(adt.read_bytes()))
+    manifest['audio_hal'] = restore_audio(files, work)
     venus = add_firmware(files / (kpath + '.gpuaddon'))
     boot_args = arguments(files / config, manifest['kernel_sha256'])
     loader = replace_firmware(work / 'kernel')
-    changed = [kpath, kpath + '.adt', kpath + '.gpuaddon', config]
+    trust = kpath + '.trustcache'
+    changed = [kpath, kpath + '.adt', kpath + '.gpuaddon', config, trust]
     if options.media_probe or options.bangdream:
-        trust = kpath + '.trustcache'
         manifest['media_probe'] = sign_probe(files / trust, work)
-        changed.append(trust)
     for item in changed:
         run('mcopy', '-o', '-i', work / 'ramdisk', files / item, '::/' + item)
         expected[item] = digest((files / item).read_bytes())

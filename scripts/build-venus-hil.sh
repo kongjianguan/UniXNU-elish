@@ -26,7 +26,7 @@ fi
 for item in "$scripts"/wsl/verify-elish-source.sh "$scripts"/wsl/verify-xnu-inputs.py \
             "$scripts"/wsl/patches/{elish-c581af2,elish-ufs-input,elish-sensor-policy,t970-memory-outside-pages}.patch \
             "$scripts"/../sprints/20261212/{p1-v3-probe/wifi-ajfix-p1-all-v3,p0-watchdog-amfi/early-watchdog}.patch \
-            "$scripts"/wsl/patches/elish-{venus,display-pace,p1-inputs}.patch "$scripts"/wsl/venus-tests/venus.*-test \
+            "$scripts"/wsl/patches/elish-{venus,display-pace,p1-inputs,audio-hal}.patch "$scripts"/wsl/venus-tests/venus.*-test \
             "$scripts/wsl/venus-loader" "$scripts/wsl/pack-venus-hil.py"; do
     "$remote" wsl-push "$item" "$stage"
 done
