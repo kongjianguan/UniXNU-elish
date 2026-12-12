@@ -631,7 +631,7 @@ index 1da87659544d41298f55e3c96a38d14cff2cddc5..ce1a8d773bd30fdaccf48afaef844609
      bool importedBy(uint64_t task) const {return imported_ && prepared_ && !quarantined_ && imported_task_==task;}
      /* Memory from allocateSystem: the VM owns its pages' attribute, and its client views map the descriptor. */
 diff --git a/drivers/Adreno650/NativeAdrenoPublish.cpp b/drivers/Adreno650/NativeAdrenoPublish.cpp
-index ce621676e0836b9d1bc7dc36dd744833c698f1c3..863168d6a6755c15d1315195c537eb84e0b76044 100644
+index ce621676e0836b9d1bc7dc36dd744833c698f1c3..867cc6087a6fcae98596f37cf11a6a30678fb962 100644
 --- a/drivers/Adreno650/NativeAdrenoPublish.cpp
 +++ b/drivers/Adreno650/NativeAdrenoPublish.cpp
 @@ -288,6 +288,12 @@ class AGXDeviceUserClient : public IOUserClient {
@@ -651,7 +651,7 @@ index ce621676e0836b9d1bc7dc36dd744833c698f1c3..863168d6a6755c15d1315195c537eb84
  bool AGXDeviceUserClient::mount(bool kernel)
  {
      proc_selfname(name_,sizeof name_);
-+    PE_parse_boot_argn("bd",&traceFrames_,sizeof(traceFrames_));
++    if(!kernel)PE_parse_boot_argn("bd",&traceFrames_,sizeof(traceFrames_));
      NativeAdrenoUserClient *core=new NativeAdrenoUserClient;
      if(!core)return false;
      IOLockLock(g.lock);
