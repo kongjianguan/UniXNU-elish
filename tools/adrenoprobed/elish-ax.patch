@@ -1,0 +1,32 @@
+--- a/NativeElishDebug.mm
++++ b/NativeElishDebug.mm
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: MIT
+ #import <Foundation/Foundation.h>
++#import <CoreGraphics/CGGeometry.h>
+ #include <CommonCrypto/CommonCryptor.h>
+ #include <CommonCrypto/CommonDigest.h>
+ #include <CommonCrypto/CommonHMAC.h>
+@@ -1453,8 +1454,11 @@
++#include "ElishAX.inc"
++
+ Result execute(NSArray<NSString *> *args, const Connection &connection, uint32_t sequence)
+ {
+     const std::string command = utf8(args[0]);
+     const NSUInteger count = args.count;
+     const std::string arg1 = count > 1 ? utf8(args[1]) : "";
++    if (command == "ax") return ax::executeRequest(args, connection);
+     if (command == "binmode" && count == 2) {
+         connection.setBinary(arg1 == "1");
+         return {0, "binmode"};
+@@ -1516,6 +1520,9 @@
+     if (command == "pluginkit" && count == 2) return plugins(args[1]);
+     if (command == "ls-rebuild" && count == 1) return fileStat("/private/var/ngpu/ls-store-rebuilt-1");
+     if (command == "ifconfig" && count == 1) return {0, addresses(false)};
+-    if (command == "reboot" && count == 1) return {0, "orderly reboot", true};
++    if (command == "reboot" && count == 1) {
++        ax::closeSession();
++        return {0, "orderly reboot", true};
++    }
+     if ((command == "oslog-query" || command == "oslog-stream") && (count == 2 || count == 3)) {
+         const bool stream = command == "oslog-stream";
