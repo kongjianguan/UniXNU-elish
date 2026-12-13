@@ -1,0 +1,51 @@
+--- a/translator/crates/metal2vulkan/src/ash_interop/query.rs
++++ b/translator/crates/metal2vulkan/src/ash_interop/query.rs
+@@ -1069,6 +1069,10 @@
+         desc.khr_format_feature_flags2 =
+             exposure.extensions.contains("VK_KHR_format_feature_flags2");
+         for format in FormatSupport::queries_for(api, &desc.extensions) {
++            // Adreno 650 上让 A8 的读取、写入和纹理视图统一使用 AlphaInRed。
++            if cfg!(target_os = "ios") && format == vk::Format::A8_UNORM {
++                continue;
++            }
+             let mut p = if desc.has_format_feature_flags2() {
+                 let mut p3 = avk::FormatProperties3::default();
+                 let mut p2 = avk::FormatProperties2::default().push_next(&mut p3);
+--- a/translator/crates/metal2vulkan-runtime/src/memory.rs
++++ b/translator/crates/metal2vulkan-runtime/src/memory.rs
+@@ -228,7 +228,9 @@
+ /// take 2 to 3 MiB. More blocks are made of a small heap than of a large one for the same
+ /// placements, each a `vkAllocateMemory` (docs/FAST-PATHS.md).
+ pub(super) fn pooled_block_bytes(heap: u64, max_allocation: u64) -> u64 {
++    // 每个客户端共享 512 MiB 的分配额度，单个池块限制为一张原生全屏纹理的大小。
+     let share = heap / BLOCK_HEAP_SHARE;
++    let share = if cfg!(target_os = "ios") { share.min(16 << 20) } else { share };
+     let power = match share {
+         0 => 0,
+         share => 1 << share.ilog2(),
+@@ -267,13 +269,14 @@
+         true => sizes.iter().sum(),
+         false => sizes.get(heap).copied().unwrap_or(0),
+     };
+-    (size / KEPT_EMPTY_SHARE).min(KEPT_EMPTY_BYTES)
++    let limit = if cfg!(target_os = "ios") { 32 << 20 } else { KEPT_EMPTY_BYTES };
++    (size / KEPT_EMPTY_SHARE).min(limit)
+ }
+
+ /// How long a kept empty block stays empty before it is freed, but the last pooled one of a pool
+ /// that keeps room ([`Pool::stale`], [`Memory::keeps_room`]): a frame's dip comes back well
+ /// within it, and a guest's next video clip started 1 s after the last one ended.
+-pub(super) const KEPT_EMPTY_FOR: Duration = Duration::from_secs(10);
++pub(super) const KEPT_EMPTY_FOR: Duration = Duration::from_secs(if cfg!(target_os = "ios") { 2 } else { 10 });
+
+ /// How often the device's creation calls look for kept empty blocks past [`KEPT_EMPTY_FOR`] in
+ /// every pool ([`Memory::sweep_stale`]), beside each release's look in its own pool and the
+@@ -1536,7 +1539,7 @@
+                         other != index && block.as_ref().is_some_and(PoolBlock::kept)
+                     })
+                     .count();
+-                kept < KEPT_EMPTY_BLOCKS || bytes <= spare
++                bytes <= spare || (!cfg!(target_os = "ios") && kept < KEPT_EMPTY_BLOCKS)
+             }
+             true => bytes <= spare && reusable(&block.payload),
+         };

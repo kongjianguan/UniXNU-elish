@@ -145,7 +145,26 @@ diff --git a/drivers/Adreno650/NativeAdrenoPublish.cpp b/drivers/Adreno650/Nativ
 
  extern "C" void proc_selfname(char *, int);
  extern "C" volatile uint32_t native_adreno_table_switches[8];
-@@ -880,6 +881,7 @@
+@@ -215,2 +216,5 @@
+ }
++extern "C" volatile uint32_t native_t970_bo_kernel[4];
++extern "C" volatile uint32_t native_t970_bo_budget[6];
++extern "C" volatile uint32_t native_adreno_client_bytes[5][2];
+ /* msm's hangcheck timer: every DRM_MSM_HANGCHECK_DEFAULT_PERIOD (500 ms, msm_gpu.h) the ring is checked for progress; a hang restarts the
+@@ -228,2 +232,12 @@
+         ++sample;
++        if ((sample & 3) == 0) {
++            char memory[196];
++            snprintf(memory, sizeof(memory),
++                "[c3-gpu-memory] t=%u kernel=%u system=%u peak=%u live=%u/%u/%u/%u refused=%u slot=%u request=%u",
++                sample / 2, native_t970_bo_kernel[0], native_adreno_bo_memory[4], native_adreno_bo_memory[5],
++                native_adreno_client_bytes[0][0], native_adreno_client_bytes[1][0],
++                native_adreno_client_bytes[2][0], native_adreno_client_bytes[3][0],
++                native_t970_bo_budget[3], native_t970_bo_budget[4], native_t970_bo_budget[5]);
++            elish_ramoops_log(memory);
++        }
+         const uint32_t reads=native_adreno_fence_state[0],bad=native_adreno_fence_state[2];
+@@ -880,6 +894,7 @@
      }
      return fresh;
  }
@@ -153,7 +172,7 @@ diff --git a/drivers/Adreno650/NativeAdrenoPublish.cpp b/drivers/Adreno650/Nativ
  IOReturn AGXDeviceUserClient::runTimed(uint32_t method,const void *input,size_t input_size,void *output,size_t output_size,uint64_t *lockWait)
  {
      if(method==NativeGpuTraceMethod) {
-@@ -911,6 +913,7 @@
+@@ -911,6 +926,7 @@
          if(!input || input_size!=sizeof(NativeAdrenoAbiNote) || output_size)return kIOReturnBadArgument;
          NativeAdrenoAbiNote note{};
          memcpy(&note,input,sizeof(note));
@@ -161,7 +180,7 @@ diff --git a/drivers/Adreno650/NativeAdrenoPublish.cpp b/drivers/Adreno650/Nativ
          if(note.kind==NativeAdrenoNoteBoPublish) {
              constexpr unsigned wordsPerRange=sizeof(NativeAdrenoAbiBoPublishRange)/sizeof(note.words[0]);
              if(!note.count || note.count>NativeAdrenoNoteWords || note.count%wordsPerRange)
-@@ -989,6 +992,7 @@
+@@ -989,6 +1005,7 @@
  IOReturn AGXDeviceUserClient::externalMethod(uint32_t selector,IOExternalMethodArguments *arguments,
      IOExternalMethodDispatch *,OSObject *target,void *reference)
  {
@@ -169,7 +188,7 @@ diff --git a/drivers/Adreno650/NativeAdrenoPublish.cpp b/drivers/Adreno650/Nativ
      if(selector==NativeGpuTraceMethod && arguments)
          return run(selector,arguments->structureInput,arguments->structureInputSize,
                     arguments->structureOutput,arguments->structureOutputSize);
-@@ -1368,9 +1372,14 @@
+@@ -1368,9 +1385,14 @@
      if(g.published || !vm || !submit || !ring || !clock || !clock->now_us)return kIOReturnBadArgument;
      gpuTraceInit();
      g.lock=IOLockAlloc();

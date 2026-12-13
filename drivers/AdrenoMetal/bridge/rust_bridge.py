@@ -13,7 +13,7 @@ from metal_bundle import bridge, cache, digest, local, root, run, sdk
 here = Path(__file__).resolve().parent
 work = local / 'gfx-work'
 translator = cache / 'run32-bridge-work/translator'
-patch = here / 'translator-turn-plane.patch'
+patches = [here / 'translator-turn-plane.patch', here / 'translator-elish-resources.patch']
 library = 'libadreno_metal_bridge.a'
 target = 'aarch64-apple-ios'
 
@@ -44,7 +44,7 @@ def compile_rust(output, files, identity, manifest):
             shutil.copyfile(path, dest)
             if digest(dest) != manifest['sources'][str(path.relative_to(root))]:
                 raise ValueError(path)
-        subprocess.run(['git', 'apply', '--directory=' + str(src.relative_to(root)), patch], cwd=root, check=True)
+        subprocess.run(['git', 'apply', '--directory=' + str(src.relative_to(root)), *patches], cwd=root, check=True)
         air = src / 'build/adreno-metal-bridge'
         linker = src / 'link-macos'
         linker.write_text('#!/bin/sh\nexec env -u SDKROOT /usr/bin/cc "$@"\n')
@@ -71,7 +71,7 @@ def compile_rust(output, files, identity, manifest):
 def rust_bridge():
     work.mkdir(parents=True, exist_ok=True)
     files = sources()
-    paths = [Path(__file__).resolve(), patch]
+    paths = [Path(__file__).resolve(), *patches]
     manifest = dict(sources={str(p.relative_to(root)): digest(p) for p in files.values()},
                     inputs={str(p.relative_to(root)): digest(p) for p in paths},
                     rustc=subprocess.check_output(['rustc', '+stable', '-Vv'], text=True), target=target)

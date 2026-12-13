@@ -1,0 +1,120 @@
+--- a/src/freedreno/vulkan/tu_pipeline.cc
++++ b/src/freedreno/vulkan/tu_pipeline.cc
+@@ -4596,16 +4596,15 @@
+
+    result = tu_pipeline_allocate_cs(builder->device, *pipeline,
+                                     &builder->layout, builder, NULL);
+-
++   if (result != VK_SUCCESS) {
++      tu_pipeline_finish(*pipeline, builder->device, builder->alloc);
++      vk_object_free(&builder->device->vk, builder->alloc, *pipeline);
++      return result;
++   }
+
+    if (set_combined_state(builder, *pipeline,
+                           VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT |
+                           VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT)) {
+-      if (result != VK_SUCCESS) {
+-         vk_object_free(&builder->device->vk, builder->alloc, *pipeline);
+-         return result;
+-      }
+-
+       tu_emit_program_state<CHIP>(&(*pipeline)->cs, &(*pipeline)->program,
+                                   (*pipeline)->shaders);
+
+@@ -4633,6 +4632,12 @@
+    }
+
+    tu_pipeline_builder_emit_state<CHIP>(builder, *pipeline);
++   result = tu_cs_get_status(&(*pipeline)->cs);
++   if (result != VK_SUCCESS) {
++      tu_pipeline_finish(*pipeline, builder->device, builder->alloc);
++      vk_object_free(&builder->device->vk, builder->alloc, *pipeline);
++      return result;
++   }
+
+    if ((*pipeline)->type == TU_PIPELINE_GRAPHICS_LIB) {
+       struct tu_graphics_lib_pipeline *library =
+@@ -5084,6 +5089,14 @@
+
+    if (CHIP == A6XX) {
+       tu6_emit_load_state(dev, &pipeline->base, layout);
++      result = tu_cs_get_status(&pipeline->base.cs);
++      if (result != VK_SUCCESS) {
++         pipeline->base.shaders[MESA_SHADER_COMPUTE] = shader;
++         tu_pipeline_finish(&pipeline->base, dev, pAllocator);
++         vk_object_free(&dev->vk, pAllocator, pipeline);
++         ralloc_free(pipeline_mem_ctx);
++         return result;
++      }
+    }
+
+    tu_append_executable(&pipeline->base, v, nir_initial_disasm);
+--- a/src/freedreno/vulkan/tu_cs.h
++++ b/src/freedreno/vulkan/tu_cs.h
+@@ -196,7 +196,7 @@
+  * no single tu_cs_reserve call can overflow it.
+  */
+ #define TU_CS_FAIL_SINK_SIZE 16384
+-extern uint32_t tu_cs_fail_sink[TU_CS_FAIL_SINK_SIZE];
++extern thread_local uint32_t tu_cs_fail_sink[TU_CS_FAIL_SINK_SIZE];
+
+ static inline void
+ tu_cs_fail(struct tu_cs *cs, VkResult result)
+@@ -216,8 +216,8 @@
+
+    VkResult result = tu_cs_alloc(sub_cs, size, 1, &memory);
+    if (result != VK_SUCCESS) {
+-      /* Freshly declared, nothing owned yet so safe to zero. */
+-      memset(cs, 0, sizeof(*cs));
++      tu_cs_init_external(cs, sub_cs->device, tu_cs_fail_sink,
++                          tu_cs_fail_sink + TU_CS_FAIL_SINK_SIZE, 0, sub_cs->writeable);
+       tu_cs_fail(cs, result);
+       return (struct tu_draw_state) {};
+    }
+--- a/src/freedreno/vulkan/tu_cs.cc
++++ b/src/freedreno/vulkan/tu_cs.cc
+@@ -9,7 +9,7 @@
+ #include "tu_rmv.h"
+ #include "tu_suballoc.h"
+
+-uint32_t tu_cs_fail_sink[TU_CS_FAIL_SINK_SIZE];
++thread_local uint32_t tu_cs_fail_sink[TU_CS_FAIL_SINK_SIZE];
+
+ /* There is a limit to IB size supported by HW,
+  * which appears to be 0x0fffff.
+@@ -347,7 +347,9 @@
+    assert(size);
+
+    VkResult result;
+-   if (tu_cs_get_space(cs) < count * size) {
++   if (unlikely(cs->status != VK_SUCCESS)) {
++      result = cs->status;
++   } else if (tu_cs_get_space(cs) < count * size) {
+       /* When we have to allocate a new BO, assume that the alignment of the
+        * BO is sufficient.
+        */
+@@ -357,8 +359,8 @@
+       cs->start += (size - tu_cs_get_offset(cs)) % size;
+    }
+    if (result != VK_SUCCESS) {
+-      /* Freshly declared, nothing owned yet so safe to zero. */
+-      memset(sub_cs, 0, sizeof(*sub_cs));
++      tu_cs_init_external(sub_cs, cs->device, tu_cs_fail_sink,
++                          tu_cs_fail_sink + TU_CS_FAIL_SINK_SIZE, 0, cs->writeable);
+       tu_cs_fail(sub_cs, result);
+       return result;
+    }
+--- a/src/freedreno/vulkan/tu_knl_darwin.cc
++++ b/src/freedreno/vulkan/tu_knl_darwin.cc
+@@ -657,6 +657,10 @@
+ static bool
+ darwin_cache_put(struct tu_device *dev, struct darwin_retire_state *retire, const struct darwin_retired_bo *bo)
+ {
++   // 只缓存已完成的小型分配，释放跨应用共用的图形内存。
++   constexpr uint64_t cache_limit = 16ull << 20;
++   if (bo->size > cache_limit - retire->cache_bytes)
++      return false;
+    if (retire->cache_count == retire->cache_capacity) {
+       const unsigned capacity = retire->cache_capacity ? retire->cache_capacity * 2 : 64;
+       struct darwin_cached_bo *cache = (struct darwin_cached_bo *)realloc(retire->cache, capacity * sizeof(*cache));

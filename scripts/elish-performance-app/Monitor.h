@@ -5,6 +5,10 @@
 #define EP_DIRECTORY "/private/var/db/elish-performance"
 
 #if TARGET_OS_IOS
+extern NSString *const EPBundleIdentifier;
+int EPResolveApplication(BOOL create, NSString **path);
+BOOL EPApplicationRegistered(NSString *path);
+
 @interface EPForegroundMonitor : NSObject
 - (pid_t)identify:(NSMutableDictionary *)sample;
 - (NSDictionary *)health;

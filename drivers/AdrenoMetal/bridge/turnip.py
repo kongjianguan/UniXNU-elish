@@ -34,6 +34,7 @@ def inputs():
     patches = [base / 'inputs/mesa' / Path(p).name for p in json.loads(profile.read_text())['patches']]
     patches += [here / 'turnip-cs-oom-backport.patch', here / 'turnip-allocator-failure-log.patch']
     patches += [here / 'turnip-turn-plane.patch', here / 'turnip-memory.patch', here / 'turnip-command-reset.patch']
+    patches.append(here / 'turnip-pipeline-memory.patch')
     hashes = {str(p.relative_to(root)): digest(p) for p in [Path(__file__).resolve(), *pins, *patches]}
     return patches, hashes
 

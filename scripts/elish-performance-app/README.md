@@ -1,34 +1,44 @@
 # 帧率监测
 
+## 日常使用与单文件导出
+
+1. 打开“帧率监测”，确认本机服务已连接。需要跨应用查看指标时，点击“开启悬浮窗”。
+2. 点击“开始录制”，确认样本数增长，再切换到游戏或其他应用。服务每 250 毫秒采集一次，独立于 USB、网络和前台界面。主界面的请求间隔只影响实时预览。
+3. 回到“帧率监测”，点击“停止录制”。进入“录制记录”，在“本机服务”中点选记录。应用分块取回文件、校验内容并打开回放。已取回的文件可以直接从列表打开。
+4. 在回放页点击“存到文件”或右上角的分享按钮，导出一个 `.elishperf` 文件。该文件包含原始样本、各段前台进程、线程和帧时间，可通过“从文件导入”离线查看。另一个按钮“分享分析报告”单独导出汇总 JSON。
+
+## 构建和镜像接入
+
 在仓库根目录使用 Mac 的 Command Line Tools、Python 3.10 以上版本、sips 和 ImageMagick 7。默认选择 `.local/elish-display/mac-gpu-addon/sdks/` 下唯一的 iOS SDK，也可以传入 SDK 目录。
 
 ```sh
-python3 -B scripts/elish-performance-app/build.py --verify-host
+python3 -B scripts/elish-performance-app/build.py --require-bootstrap --verify-host --verify-service
 codesign --verify --strict --verbose=2 .local/scene-app/ElishPerformance.app
+codesign --verify --strict --verbose=2 .local/scene-app/elish-performanced
 tar -tvf .local/scene-app/ElishPerformance.tar
 ```
 
-构建持有 `scripts/elish_disk.py` 文件上的独占 flock，执行 `--dry-run --peak-mib 70`。预检通过后在 `.local/scene-app/` 编译、临时签名并逐项比对 tar 和应用包。归档根目录为 `ElishPerformance.app/`，可执行文件为 `ElishPerformance`，标识符为 `local.elish.Performance`。目标为 arm64 iPadOS 17.7.11，最低部署版本 17.0。镜像集成方负责应用注册、系统信任和本机 XPC 访问许可。
+构建持有 `scripts/elish_disk.py` 文件上的独占 flock，执行 `--dry-run --peak-mib 70`。预检通过后在 `.local/scene-app/` 编译、临时签名并逐项比对 tar 和应用包。归档根目录为 `ElishPerformance.app/`，可执行文件为 `ElishPerformance`，标识符为 `local.elish.Performance`。目标为 arm64 iPadOS 17.7.11，最低部署版本 17.0。
 
 `--verify-host` 使用同一套 Objective-C 文件读写代码和 Mac 进程的实际 task_info 常驻内存，连续采集 1202 条数据。验证未封口文件、正式封口、分页和每条记录定位，随后交给独立 Python 校验程序。输出文件在 `.local/scene-app/work/`，路径随运行打印。省略这个选项可直接构建应用。
 
-## 服务构建和镜像接入
+`--verify-service` 在 Mac 上使用相同的采样和会话代码，读取自身真实进程信息和主机 CPU 计数。录制期间 63 秒不发客户端请求，随后按会话停止，列出记录，分块取回，再由 Objective-C 和 Python 分别校验。iPadOS 的 MCM、LaunchServices、XPC 身份认证、前台识别、IOKit 和跨应用图层需要真机复验。
 
-```sh
-python3 -B scripts/elish-performance-app/build.py --verify-host --verify-service
-python3 -B scripts/elish-performance-app/build.py --require-bootstrap
-```
-
-`--verify-service` 在 Mac 上使用相同的采样和会话代码，读取自身真实进程信息和主机 CPU 计数。录制期间 63 秒不发客户端请求，随后按会话停止，列出记录，分块取回，再由 Objective-C 和 Python 分别校验。仅验证 Mac 本机数据通路，iPadOS 特有的认证、SpringBoardServices、IOKit 和画中画需要真机复验。
-
-启动注册代码放入同目录 `Bootstrap.mm`，提供 `extern "C" int ElishRegisterPerformanceApp(void)`。文件存在时自动编译，使用 C++17 和 ARC。服务在启动后从独立串行队列调用，返回 0 表示成功，非零时每隔 10 秒重试。代码需要能够重复执行。使用 `--require-bootstrap` 要求注册模块存在。自检返回 registration，未编入为 -1，调用中为 -2。安装和 LaunchServices 注册由集成方实现。
-
-`.local/scene-app/` 内包含以下文件。
-
-- `ElishPerformance.tar` 解包到 `/private/var/ngpu/apps/`。注册程序将同一份应用安装到 `/private/var/containers/Bundle/Application/DA9B0422-7531-4F3D-8D44-81A03E709D63/ElishPerformance.app`。两处应用目录和可执行文件均要求 root 所有，模式 0755，不能有组或其他用户写权限。不要重签已构建的应用。
+- `ElishPerformance.tar` 解包到 `/private/var/ngpu/apps/`。服务从此处读取已签名的应用包。源包和安装包的 `.app` 目录及可执行文件均为 root 所有，权限为 `0755`，资源为 `0644`。
 - `ElishPerformanceService.tar` 包含 `private/var/ngpu/bin/elish-performanced` 和 `System/Library/LaunchDaemons/local.elish.performanced.plist`，所有者 root:wheel。将 launchd 作业同步加入镜像使用的 LaunchDaemons 缓存。作业在 SpringBoard 完成启动或收到本机 XPC 请求时以 root 身份启动。内存限额由镜像配置。launchd 注册 `local.elish.performanced`，后台服务通过 XPC 监听同名服务。`/private/var/run/elish-performance.state` 只保留最近的运行阶段、进程号和结果代码。
 - `build.json` 记录应用和服务的 CDHash、文件 SHA-256、注册源码和内核头部摘要。把两个 CDHash 一起加入系统信任配置，确认 CS_VALID 和 CS_PLATFORM_BINARY 均成立，应用使用 mobile 身份运行。两份 `*.entitlements.plist` 为实际签名参数，构建脚本会读回比对。应用签名只申请查找本机性能服务的 Mach 名称。
-- root 在真机执行 `/private/var/ngpu/bin/elish-performanced --self-check`。通过相同的本机连接和样本请求检查进程身份、应用镜像、前台识别、刷新率、内核调用以及序号。输出 JSON 只列健康信息和字段名，不能修改录制状态。非 root 或非固定路径的命令行客户端无法通过认证。
+
+### 注册与自检
+
+`--require-bootstrap` 要求构建包含 `Bootstrap.mm`。服务启动时在独立串行队列调用 `ElishRegisterPerformanceApp()`，失败后每隔 10 秒重试。SpringBoard 完成启动时，已注册的服务会再次核对安装并注册。
+
+`MCMAppContainer` 根据 `local.elish.Performance` 分配或复用 `/private/var/containers/Bundle/Application/<UUID>/`。程序校验容器类别、标识、真实路径、UUID 目录名和 MCM 元数据。系统容器允许 root 或 installd（UID 33）所有，目录权限为 `0755`。注册程序仅在此容器内以 `0700` 创建暂存目录，写入并校验资源后以 `0755` 原子发布 `ElishPerformance.app`。应用的独立数据目录继续由 `MCMAppDataContainer` 管理。LaunchServices 的 `BundleContainer` 指向系统分配的包容器，`Container` 指向数据容器。
+
+在真机上以 root 执行 `/private/var/ngpu/bin/elish-performanced --self-check`，或使用已有的 `monitor-check`。自检只读查询当前容器和 LaunchServices，并通过本机 XPC 请求两次样本。
+
+- `registration` 记录服务最近一次注册结果。`0` 表示成功，`-2` 表示初次注册进行中，`-1` 表示未编入注册模块。
+- `bundle_path` 给出当前 MCM 容器内的应用路径。`container_error` 是容器查询或校验错误码。`registered` 表示 LaunchServices 对应同一路径。`images` 表示安装版和镜像源文件都通过身份及 SHA-256 校验。`installation` 汇合上述检查与注册结果。
+- `capture` 检查采样序号、内核、刷新率、前台应用及连续线程时间。桌面上可能没有前台应用，可单独查看 `installation`。切换到实际应用后复验 `capture`。两项均通过时 `ok=true`，退出码为 0。请求失败返回 3，检查未通过返回 4。
 
 ## 本机协议 2
 
@@ -36,15 +46,16 @@ python3 -B scripts/elish-performance-app/build.py --require-bootstrap
 
 - `{"op":"start"}` 开始录制，重复请求返回当前会话。服务生成 UUID，返回 session、started_us、recording、samples_written、bytes 和健康信息。客户端没有文件路径或目标进程参数。
 - `{"op":"status"}` 读取当前状态。`{"op":"stop","id":"会话 UUID"}` 只结束指定录制。closed 为最近关闭的编号，failure 表示写入或空间异常。
-- `{"op":"sample","after":0}` 获取近期数据。后续携带上次 next 作为 after，并带上 epoch。服务按 250 毫秒采样，应用请求间隔独立可调。服务更换 epoch、next 倒退、丢样时重新分段。实时预览最多保留 240 条且不超过 4 MiB，单次预览样本主体最多 384 KiB，lost 只表示预览跳过的样本。原始文件独立追加。没有录制时，最后一次请求超过 60 秒后停止采样。
+- `{"op":"sample","after":0}` 获取近期数据。后续携带上次 next 作为 after，并带上 epoch。服务更换 epoch、next 倒退、丢样时重新分段。实时预览最多保留 240 条且不超过 4 MiB，单次预览样本主体最多 384 KiB，lost 只表示预览跳过的样本。原始文件独立追加。录制和悬浮窗都关闭时，最后一次采样请求超过 60 秒后停止采样。
+- `{"op":"hud","enabled":true}` 开启悬浮窗，传入 `false` 关闭。服务返回 `hud` 状态。开关独立于录制会话。
 - `{"op":"list"}` 列出已结束的记录，每页最多 64 条，按 UUID 排序，非空 cursor 用作下页 after。`{"op":"read","id":"会话 UUID","offset":0}` 每次取回至多 128 KiB 原始字节，data 为 Base64。所有读操作由服务将规范 UUID 映射到私有目录，拒绝符号链接、非普通文件、非独占文件和未结束的记录。
-- 录制期间允许关闭画中画、切换前台和终止客户端。若 daemon 自身被系统终止，已写入的完整行可恢复，重启后可以从历史取回。daemon 重启后不会自动重新开始录制。文件写入前和录制期间检查可用空间，保留 128 MiB。应用取回后保留服务原件。
+- 录制期间允许关闭悬浮窗、切换前台和终止客户端。若 daemon 自身被系统终止，已写入的完整行可恢复，重启后可以从历史取回。重新录制时需要显式开始新会话。文件写入前和录制期间检查可用空间，保留 128 MiB。应用取回后保留服务原件。
 
 ## 显示与音频
 
 在主界面进入“显示诊断”，横竖屏分别记录 UIScreen、UIWindowScene、window、safe area、图层像素比例和显示方向。应用声明单场景、四个方向、UILaunchScreen 和允许分屏。只有诊断页创建与窗口同大的 CAMetalLayer，直接读取 drawable.texture.width 和 height，并标明它的来源。诊断图层不提交显示帧。不能用这些值替代游戏内部渲染分辨率。
 
-悬浮窗独立启用，使用真实指标绘制 AVSampleBufferDisplayLayer。普通录制不激活音频会话。画中画使用 mixWithOthers，不播放音轨，不启用 duckOthers，系统未保留混音设置时取消画中画。系统画中画区域接收自己的触摸，可移动或靠边隐藏。诊断页可读取当前音频类别、混音、是否降低其他音量和其他音频播放状态。
+服务通过 `CADisplay` 获取主屏，在独立的 `CAContext` 上使用 `CATextLayer` 绘制数据。悬浮窗位于右上角，随主屏布局方向旋转，触摸穿透到下方应用，收到锁屏状态时隐藏。显示路径独立于音频会话。`hud.active`、`context_id`、`display_id` 和 `commit_id` 分别报告上下文状态、编号、显示器和提交进度。连接失败时查看 `hud.error`。跨应用可见性以实际屏幕为准。诊断页可读取当前音频类别、混音和其他音频播放状态。
 
 ## 开放格式 elishperf v1
 
@@ -61,7 +72,7 @@ python3 -B scripts/elish-performance-app/build.py --require-bootstrap
 
 `seq` 和 `t_us` 为定位必需的整数。其他字段在不可用时省略。缺省与实测零值需要区分。样本时间、帧完成时间均为 CLOCK_UPTIME_RAW 微秒。时间差字段单位为微秒。
 
-- `span_us` 表示采样区间长度。`bundle`、`process`、`pid` 描述前台身份。
+- `span_us` 表示采样区间长度。`bundle`、`process`、`pid` 描述前台身份。`foreground_source` 和 `pid_source` 记录前台标识及 PID 来源。`thread_list_errno`、`thread_errno` 和 `task_errno` 记录对应的读取错误。实时详情最多展示负载最高的 8 个线程，单文件保留所有已采集线程。
 - `hz` 为当时的物理刷新率。`fps` 的来源由 `fps_source` 区分，app 表示应用实际完成，screen 表示屏幕呈现，compositor 表示合成完成。缺少来源时单独显示。报告按来源计算有数据区间的 FPS 算术平均值。
 - `jank`、`missed` 为服务区间计数。`frames` 每项为 `[完成时间_us, 间隔_us]`，包括超长间隔。
 - `cpu_pct` 为全机 0 到 100%。`app_cpu_pct` 以单个核心 100% 为基准，可超过 100%。`cycles`、`instructions` 为进程区间增量。`cores` 每项可含 `id, pct, mhz, cycles`。
@@ -81,7 +92,7 @@ python3 -B scripts/elish-performance-app/build.py --require-bootstrap
 
 ## 真机复验
 
-1. 在本机服务可用的镜像上打开“帧率监测”。断开 USB 和网络，确认已连接。开始录制，关闭画中画，切换到游戏至少 90 秒，再切换到静止页面和另一个应用。重新打开应用检查录制仍然进行。另行开启画中画检查游戏音频、窗口外触摸和旋转。
+1. 启动及重启后分别核对 `installation`、`bundle_path` 和 LaunchServices 的路径，打开“帧率监测”。断开 USB 和网络，开启悬浮窗并开始录制，切换到游戏至少 90 秒，再切换到静止页面和另一个应用。观察悬浮窗的前台名称、数值、方向、触摸穿透和锁屏隐藏。重新打开应用检查录制仍然进行。
 2. 回到应用停止录制。打开“录制记录”，核对每段应用、序号、帧率来源、采样覆盖和真实硬件字段。核对无测量值时的“不可用”显示。对于已观测的慢帧，使用原始 frames 和 hz 复算。
 3. 使用“存到文件”保存原始记录。通过“从文件导入”重新打开并比较样本数和校验结果。另一次录制在产生检查点后终止应用，重开后核对 session 一致、样本数持续增长，停止并取回。
 4. 在 Mac 上对导出的完整文件执行以下命令，将文件路径替换为实际路径。

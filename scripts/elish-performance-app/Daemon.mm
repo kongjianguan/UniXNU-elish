@@ -17,7 +17,6 @@ extern "C" int csops(pid_t,unsigned,void *,size_t);
 static constexpr uint32_t validPlatform = 0x04000001;
 static constexpr unsigned statusOp = 0, hashOp = 5;
 
-static constexpr char installed[] = "/private/var/containers/Bundle/Application/DA9B0422-7531-4F3D-8D44-81A03E709D63/ElishPerformance.app/ElishPerformance";
 static constexpr char bundled[] = "/private/var/ngpu/apps/ElishPerformance.app/ElishPerformance";
 static std::atomic<int> registration{-1};
 static void state(const char *phase, int code) {
@@ -64,8 +63,8 @@ struct BinaryIdentity {
 };
 static bool identity(int fd, BinaryIdentity &idn) {
     struct stat st = {};
-    if (fstat(fd,&st) || st.st_uid != 0 || (st.st_mode & 0022) || !S_ISREG(st.st_mode) ||
-        !(st.st_mode & 0111) || st.st_size <= 0 || st.st_size > 32*1024*1024) return false;
+    if (fstat(fd,&st) || st.st_uid != 0 || (st.st_mode & 07777) != 0755 || !S_ISREG(st.st_mode) ||
+        st.st_nlink != 1 || st.st_size <= 0 || st.st_size > 32*1024*1024) return false;
     idn = {st.st_dev,st.st_ino,st.st_size,st.st_mtimespec,st.st_ctimespec};
     return true;
 }
@@ -75,7 +74,7 @@ static int openBinary(const char *path) {
     if (dir < 0) return -1;
     struct stat st = {};
     int fd = -1;
-    if (!fstat(dir,&st) && st.st_uid == 0 && !(st.st_mode & 0022))
+    if (!fstat(dir,&st) && st.st_uid == 0 && (st.st_mode & 07777) == 0755)
         fd = openat(dir,"ElishPerformance",O_RDONLY|O_NOFOLLOW|O_CLOEXEC|O_NONBLOCK);
     close(dir);
     if (fd < 0) return -1;
@@ -100,10 +99,12 @@ static bool matches(int fd, const BinaryIdentity &before) {
     BinaryIdentity after = {};
     return identity(fd,after) && before == after && !memcmp(expected,hash,sizeof(hash));
 }
-static bool images(pid_t pid) {
+static bool images(pid_t pid, NSString *application) {
+    if (!application.length) return false;
     static pid_t last = -1;
     static BinaryIdentity first = {}, second = {};
-    int a = openBinary(installed), b = openBinary(bundled);
+    NSString *installed = [application stringByAppendingPathComponent:@"ElishPerformance"];
+    int a = openBinary(installed.fileSystemRepresentation), b = openBinary(bundled);
     BinaryIdentity ia = {}, ib = {};
     bool ok = a >= 0 && b >= 0 && identity(a,ia) && identity(b,ib);
     if (ok && (last != pid || !(first == ia) || !(second == ib))) {
@@ -133,11 +134,15 @@ static int authorize(xpc_object_t request, bool &cli) {
         uint8_t own[20] = {};
         return !csops(getpid(),hashOp,own,sizeof(own)) && !memcmp(actual,own,sizeof(own)) ? 0 : 6;
     }
-    if (uid != 501 || strcmp(path,installed)) return 7;
+    if (uid != 501) return 7;
     const unsigned char expected[] = {EP_APP_HASH};
     static_assert(sizeof(expected) == sizeof(actual));
     if (memcmp(actual,expected,sizeof(actual))) return 8;
-    return images(pid) ? 0 : 9;
+    NSString *application = nil;
+    if (EPResolveApplication(NO,&application)) return 10;
+    NSString *installed = [application stringByAppendingPathComponent:@"ElishPerformance"];
+    if (strcmp(path,installed.fileSystemRepresentation)) return 7;
+    return images(pid,application) ? 0 : 9;
 }
 
 static void serve(EPSessions *service, xpc_object_t message) {
@@ -179,22 +184,30 @@ static int diagnostic() {
             int statusError = csops(getpid(),statusOp,&flags,sizeof(flags)) ? errno : 0;
             NSString *reason = response ? response[@"error"] : @"未收到完整的 XPC 回复";
             if (![reason isKindOfClass:NSString.class]) reason = @"服务返回了无效的错误信息";
-            fprintf(stderr,"diagnostic sample=%d flags=0x%08x csops_errno=%d images=%d error=%s\n",
-                    i+1,flags,statusError,images(getpid()),reason.UTF8String);
+            NSString *application = nil;
+            int containerError = EPResolveApplication(NO,&application);
+            fprintf(stderr,"diagnostic sample=%d flags=0x%08x csops_errno=%d container_error=%d images=%d error=%s\n",
+                    i+1,flags,statusError,containerError,images(getpid(),application),reason.UTF8String);
             return 3;
         }
         if (!i) { first = [response[@"next"] unsignedLongLongValue]; usleep(850000); continue; }
         NSDictionary *sample = [response[@"samples"] lastObject];
         NSDictionary *health = response[@"health"];
-        BOOL imageOK = images(getpid());
+        NSString *application = nil;
+        int containerError = EPResolveApplication(NO,&application);
+        BOOL imageOK = images(getpid(),application);
         BOOL progress = [response[@"next"] unsignedLongLongValue] > first;
-        BOOL registered = !EP_BOOTSTRAP || [response[@"registration"] intValue] == 0;
+        BOOL registered = EPApplicationRegistered(application);
+        BOOL installation = imageOK && registered && (!EP_BOOTSTRAP || [response[@"registration"] isEqual:@0]);
         BOOL foreground = [health[@"pid"] intValue] > 1 && [sample[@"bundle"] length] &&
                           [sample[@"pid"] isEqual:health[@"pid"]];
         BOOL threads = [health[@"thread_delta_count"] unsignedIntegerValue] && [sample[@"threads"] count];
-        BOOL good = imageOK && progress && registered && [health[@"kernel"] boolValue] && foreground && threads &&
-                    sample[@"hz"] && [response[@"samples"] count] >= 2;
+        BOOL capture = progress && [health[@"kernel"] boolValue] && foreground && threads &&
+                       [sample[@"hz"] unsignedIntegerValue] > 0 && [response[@"samples"] count] >= 2;
+        BOOL good = installation && capture;
         NSDictionary *report = @{@"ok":@(good),@"images":@(imageOK),@"progress":@(progress),@"registration":response[@"registration"],@"health":health,@"recording":response[@"recording"],
+            @"installation":@(installation),@"capture":@(capture),@"registered":@(registered),
+            @"container_error":@(containerError),@"bundle_path":application ?: @"",
             @"foreground":@(foreground),@"thread_deltas":@(threads),@"hud":response[@"hud"],
             @"next":response[@"next"],@"samples":@([response[@"samples"] count]),
             @"fields":[sample.allKeys sortedArrayUsingSelector:@selector(compare:)] ?: @[]};

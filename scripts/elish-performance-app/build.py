@@ -127,7 +127,7 @@ signed_grants = subprocess.check_output(['codesign', '-d', '--entitlements', '-'
 grant_bytes = plistlib.dumps(plistlib.loads(signed_grants), fmt=plistlib.FMT_BINARY)
 subprocess.run([*flags, '-std=c++17', '-DEP_APP_HASH=' + pin, '-DEP_IMAGE_HASH=' + image_pin,
                 '-DEP_SIGNED_GRANTS=' + ','.join(map(str, grant_bytes)),
-                '-DEP_BOOTSTRAP=' + str(len(extra)), *extra, src / 'Collector.mm', src / 'Sessions.mm',
+                '-DEP_BOOTSTRAP=' + str(len(extra)), *extra, src / 'AppContainer.mm', src / 'Collector.mm', src / 'Sessions.mm',
                 src / 'Foreground.mm', src / 'Overlay.mm', '-framework', 'QuartzCore',
                 '-framework', 'CoreGraphics', '-framework', 'CoreText',
                 src / 'Daemon.mm', recorder, '-framework', 'CoreFoundation', '-framework', 'IOKit',
