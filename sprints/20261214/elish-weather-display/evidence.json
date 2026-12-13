@@ -1,0 +1,1336 @@
+{
+  "launch_version": "10.1.3",
+  "login_controls": 34,
+  "recording": {
+    "samples": 800,
+    "checkpoints": 172,
+    "breaks": 0,
+    "lost_total": 0,
+    "bytes": 5596574,
+    "sha256": "a50f4ee9f5e88b22f470f4bd28fa2ff110eda51d8238da548e73fd2e9bfe8324",
+    "duration_us": 199793724,
+    "file": "1F135A30-3C3A-459D-B3FC-3CF8992DF229.elishperf",
+    "file_sha256": "985e8673ceeafcd439feb9881ac7bff93e66c91906d71113fe8c507927f88d44",
+    "game_samples": 640,
+    "sources": {
+      "none": 1,
+      "screen": 639
+    },
+    "thread_peak": 88,
+    "game_cycles": 575,
+    "game_gpu": 640
+  },
+  "windows": {
+    "title": {
+      "completions": 305,
+      "duration_ms": 10064.496,
+      "mean_us": 32997,
+      "p99_us": 40624,
+      "rate": 30.305,
+      "max_us": 49721
+    },
+    "login": {
+      "completions": 2821,
+      "duration_ms": 94032.251,
+      "mean_us": 33333,
+      "p99_us": 41181,
+      "rate": 30.0,
+      "max_us": 47432
+    },
+    "widgets": {
+      "completions": 500,
+      "duration_ms": 19101.405,
+      "mean_us": 38176,
+      "p99_us": 144010,
+      "rate": 26.194,
+      "max_us": 1845534
+    }
+  },
+  "surfaces": {
+    "256x256": {
+      "samples": 1123,
+      "black": 0,
+      "min_alpha": 9181,
+      "max_rgb": 25644
+    },
+    "544x256": {
+      "samples": 417,
+      "black": 0,
+      "min_alpha": 16320,
+      "max_rgb": 23756
+    },
+    "544x544": {
+      "samples": 403,
+      "black": 145,
+      "min_alpha": 16320,
+      "max_rgb": 23876
+    },
+    "544x800": {
+      "samples": 166,
+      "black": 166,
+      "min_alpha": 16320,
+      "max_rgb": 0
+    }
+  },
+  "memory_peak_mib": 814,
+  "refusals": 0,
+  "gpu": {
+    "faults": 0,
+    "fsr_values": [
+      0
+    ],
+    "restarts": 0,
+    "smmu_fault_samples": 0,
+    "stall_fence_max": 0,
+    "vm_failures": 0
+  },
+  "scanout": {
+    "cpu_failures": 0,
+    "cpu_frames": 0,
+    "direct_flips": 7125,
+    "gpu_failures": 0,
+    "gpu_frames": 0,
+    "hz": 120
+  },
+  "runs": {
+    "perf09-game": {
+      "folder": ".local/gfx-hil/perf09-game",
+      "image": "gfx-perf09-debug-hil.img",
+      "sha256": "39e07c6b11f624daf477359b87f9174d6f3db9a67c3748ef4fbf443f7b7106b7",
+      "kernel": "090083b0c6455f4c0b189e1a8c6a7c4262bbce8f9ea97ba162acf9240d2d07ba",
+      "patches": 50,
+      "requests": 65,
+      "returned": 466.9,
+      "files": {
+        "boot.log": "64d1d27fe9f690347c1ffff742008021bfdb553d01fb3cd792428fe5dabf4f77",
+        "console.log": "ee4f84582ad7a50f0d8dde67c24bd816f549ee56d86b91dc9d58e9fbb9a556e3",
+        "requests.jsonl": "4f2758e9a365b9fee0a48ccb735ac5eb1a364401851a95194c2e2e44229554b9",
+        "frames.jsonl": "71069459114fea982df19e54057744d0268a876fcd5bbdcf5c6a99a21e5aa05c",
+        "display.trace": "684302bfe46781ac8f7352ca9c89095d7a2fd3c2be022d7a64f3b6413fea2b49",
+        "install.log": "1625724f962b239c41727cf27c578ac3f8206d2584a7e2b1ec6dc0108abcea52",
+        "ls-install.log": "2e104933603ad06effa21591cb52b7eaeafa7c6a6674b6766997c5da1391bf99"
+      },
+      "gpu_self_test": true
+    },
+    "perf09-persist": {
+      "folder": ".local/gfx-hil/perf09-persist",
+      "image": "gfx-perf09-debug-hil.img",
+      "sha256": "39e07c6b11f624daf477359b87f9174d6f3db9a67c3748ef4fbf443f7b7106b7",
+      "kernel": "090083b0c6455f4c0b189e1a8c6a7c4262bbce8f9ea97ba162acf9240d2d07ba",
+      "patches": 50,
+      "requests": 121,
+      "returned": 466.5,
+      "files": {
+        "boot.log": "7e5a28ad1dcf47f8e89b3e039628bfa603d302184d71e3fb04d0e1f0620d4264",
+        "console.log": "6247b4fa3193b44432a407e235beaca76696ec7527fad7ba88b625ab42efc985",
+        "requests.jsonl": "4664b6ee50433bca9ede2047c069fb405cecd47f5f5973d0c7928e5b095a71d6",
+        "frames.jsonl": "c8589cb26833062678938c1b4595882edb38d809d175739c5a0fc1824d9f1352",
+        "display.trace": "96b58b7ca92f0f6b23815903aba25ddc1f2eb45ce7b8d30630e01351f94fb24f",
+        "metrics.json": "364abd265b24903338ccfc6bbb7182d4dd32a6e2edc5c2ab6c2b9ca58083a2a1",
+        "game-crash.trace": "8ae1a0b1ed168160e685c9fc6fa57771cf2a0ec2d18719ac18b5b7802ce8ed7e"
+      },
+      "gpu_self_test": true
+    },
+    "perf11-native": {
+      "folder": ".local/gfx-hil/perf11-native",
+      "image": "gfx-perf11-debug-hil.img",
+      "sha256": "a636ac83f9c2e0d36bd71af682f0db690c1fdd7431a1b46fb15c9cb1bdbde60d",
+      "kernel": "090083b0c6455f4c0b189e1a8c6a7c4262bbce8f9ea97ba162acf9240d2d07ba",
+      "patches": 51,
+      "requests": 59,
+      "returned": 466.4,
+      "files": {
+        "boot.log": "a4745f3fed03cf5c6e146d510006881ef55b0ea92f0e826c8ad9d033bfd084dc",
+        "console.log": "4fb67f981a8b8b9dec1dd2874fee032859bbd46daa3755e8afa29a4c62aae7c9",
+        "requests.jsonl": "9ac907cdfe61e713a5e4990784fe8c36e1bc6a51864d853c0ba556b27aa204c0",
+        "frames.jsonl": "2289ee54004ae551f4883bf68079c33cdf850c4f947e6231ffd1c38b25c33818",
+        "display.trace": "027d8e2835903c0abd5f613a9f64f0ed2fe48bd7d34dc4c787e2b5808e893701",
+        "metrics.json": "4dc429843dedc22fc2e2486e5985327239fb17ccc84477d1f065eb0c8eb130bd",
+        "install.log": "947c4f8258232581fc7c414f32db8f78e1f86aee0a6d0af04058f23e73a87a47",
+        "ls-install.log": "3963753bfad6b331bfc37e7af94828db244e0926ba0721087d57302eb8708f2e"
+      },
+      "gpu_self_test": true
+    },
+    "perf11-widgetscold": {
+      "folder": ".local/gfx-hil/perf11-widgetscold",
+      "image": "gfx-perf11-debug-hil.img",
+      "sha256": "a636ac83f9c2e0d36bd71af682f0db690c1fdd7431a1b46fb15c9cb1bdbde60d",
+      "kernel": "090083b0c6455f4c0b189e1a8c6a7c4262bbce8f9ea97ba162acf9240d2d07ba",
+      "patches": 51,
+      "requests": 100,
+      "returned": 466.1,
+      "files": {
+        "boot.log": "53172b7d134015c00fb1f2276c4d6680b958606abfddcf69721a964bcc0fed05",
+        "console.log": "b59bbf63b340f084422ceff1169bf72c05f1f7770aabb07a74fc1eb38defbf5a",
+        "requests.jsonl": "eaefaee80ee8102819fc06f1f9fead95d9ae848c8acd96fccf04fe37ef930362",
+        "frames.jsonl": "df3631c5bf05e08cfdc9796d097932c466754292510a412c0aac7e466f25d076",
+        "prior-023432.trace": "b23c980e354bbf90184bc19179f6bc65f6d837e355fe9fc16cc0ad79e650041d",
+        "prior-023430.trace": "c911562e29d91ec5cd8ec78d67e7ebe2f6caea0e97c97a5cd2c916920cb8a2da"
+      },
+      "gpu_self_test": true
+    },
+    "perf12-native": {
+      "folder": ".local/gfx-hil/perf12-native",
+      "image": "gfx-perf12-debug-hil.img",
+      "sha256": "957521d7ef44dfcdac46d3b33d55da658925ea0dd475e69b649677356a3ffbda",
+      "kernel": "a6fa97e2e6c8465048339e1bcaa6cfae1f26a63d90bbae3f3755aebdb0c78c03",
+      "patches": 53,
+      "requests": 102,
+      "returned": 466.9,
+      "files": {
+        "boot.log": "648c561ec5d5463116c69294ce3363d77f046e08fee3e1c51a70147f33367493",
+        "console.log": "de212fe90d88800ed980c085886beceda8309cc4b142923173903869beb44342",
+        "requests.jsonl": "dc67ab7656ded7c9f1c68545d37744863bd86b94a7fa7c7e5ab890dc56660331",
+        "frames.jsonl": "bc7beda101a1b6fc54f06ba5638af7424480c7b4b8896ae2ea129b562f01297a",
+        "display.trace": "2faf7dbbc00c4530ab9990b8f3790797eb4c385acc9003ca28bb38002bee3e9b",
+        "icons.trace": "ce50b6e944ef5a3f24f8251633f40098edae589254e0d4592a7f1d60d0573877",
+        "metrics.json": "cd6a8535712074ed5c7d9e3f34e5bf09ac6443ecfdea24de1684302f131d46f4",
+        "035.png": "48d36ffa0dce3f9148969b7dc51e5f726ae9476b6c4886e19e18ac673a2df115",
+        "050.png": "59612c7ba75dff489d2fe8ea807019480cbd0030ac16a46e3ef652a1de2a3415",
+        "096.png": "01bd29c62b92c8798d4f3a5e530ba24477a0109c9a8da3785a3f9336fa4812e0",
+        "098.png": "d47ccf3caab1f96344b01b9884e4079e5993614403b56380fa4230f25d8b54a1",
+        "100.png": "55baf2bf57c8dde1ebd866ad79e3530c37161ec3271d5f318cd4693c66ad59ab"
+      },
+      "gpu_self_test": true
+    },
+    "perf15-weather-service": {
+      "folder": ".local/gfx-hil/perf15-weather-service",
+      "image": "gfx-perf15-debug-hil.img",
+      "sha256": "a4446873387d13f8bd7db3a6e5c81824fc86ae8abdd3c14936f295ca19ddcb4c",
+      "kernel": "4843d5fcb67a51003df0d162d66c886ab102001575c82408cb379f66ff23a67d",
+      "patches": 53,
+      "requests": 43,
+      "returned": 466.6,
+      "files": {
+        "boot.log": "cce0daa2389e2fcd36c56b0e547704a7d6faabd095f35fffa829069fbde48941",
+        "console.log": "50ac25df2097cadf441a73c423b6e36d2b90b252517528b30ebb60089ca53036",
+        "requests.jsonl": "b331d3d13a2ecdde03e65d374c5b3dec1374faa381235ceb406618e3b9e1aa23",
+        "016.png": "e644d83fa37522d24a69d002ed631ee89b1fe50ed8a2ce8dae5ef5a66d46582c",
+        "040.png": "7343955bf223ffe86d3bafcab82c5c37c46779ccf431d0fbe9198d5374c1c146",
+        "capture.jsonl": "26fa086d94e0f22d1ade8fe74c93b29d292d24c8aed53fea655a718d50cda0a2",
+        "capture-later.jsonl": "98b6c67e14f4caec184b5f6487a199f52d1eaa5352e249cd63d103f918ae2363"
+      },
+      "gpu_self_test": true
+    },
+    "perf15-weather-service-fresh": {
+      "folder": ".local/gfx-hil/perf15-weather-service-fresh",
+      "image": "gfx-perf15-debug-hil.img",
+      "sha256": "a4446873387d13f8bd7db3a6e5c81824fc86ae8abdd3c14936f295ca19ddcb4c",
+      "kernel": "4843d5fcb67a51003df0d162d66c886ab102001575c82408cb379f66ff23a67d",
+      "patches": 53,
+      "requests": 38,
+      "returned": 466.1,
+      "files": {
+        "boot.log": "9469d8c348c970637cb46f7902d02376e57c4d008326cfaf5d3359db0e5f5756",
+        "console.log": "0f7cbe1fce3aca8a42c3e776db23bcbf23edea6e88a6d95184a02a19492cfd8b",
+        "requests.jsonl": "9293ef1280b4d903dec69e636f45e5808f5398732075d5d3b02b9413fbb11fd0",
+        "capture.jsonl": "78f4e50507fc5822229dd1a4db149abbe79c00a9b2b7bba98ba71ba0225fe5f2",
+        "public-errors.jsonl": "01cc2bad7358f3ab7ac8d3542204cb08931c94416cc7b4f44eada843d71646df"
+      },
+      "gpu_self_test": true
+    },
+    "perf15-weather-diagnose": {
+      "folder": ".local/gfx-hil/perf15-weather-diagnose",
+      "image": "gfx-perf15-debug-hil.img",
+      "sha256": "a4446873387d13f8bd7db3a6e5c81824fc86ae8abdd3c14936f295ca19ddcb4c",
+      "kernel": "4843d5fcb67a51003df0d162d66c886ab102001575c82408cb379f66ff23a67d",
+      "patches": 53,
+      "requests": 36,
+      "returned": 466.4,
+      "files": {
+        "boot.log": "5440cdf221a45acc7ebff3c3da98f1cd62e4d24c000cfcb4e99658446c35b189",
+        "console.log": "0dfea05baa78bf49633f7bc26b6e01110127e638651f569a235c73dfa94fbca3",
+        "requests.jsonl": "9502f4b34e63bb3e7b9ed977ea0a5c0bd4a84c3f932c9b3300d873f6a0e5de53",
+        "frames.jsonl": "64984aa57a775790339a7e204505891f9d61597556153e0d9fff11b3a30e8bc9",
+        "Weather-crash0.trace": "a7f47efb7c1335dc5fb7fd5e9889ff2e4259ebe4602bfa03e771f1a829f50a2d",
+        "WeatherWidget-crash1.trace": "bcd551490b7d6bd78e08f8f4ccd1abb10c8b0a3a2ebac53bf85230144e3ce727",
+        "capture.jsonl": "f862b027e74b73230f24049f3af94fdfcc4b1dcdfe2af85c479c7a0e624738e2",
+        "public-errors.jsonl": "81bb61701faf72b148e98120da08107e99af1db6b5d36e5c836b38bb42f64f91"
+      },
+      "gpu_self_test": true
+    },
+    "perf15-weather-location": {
+      "folder": ".local/gfx-hil/perf15-weather-location",
+      "image": "gfx-perf15-debug-hil.img",
+      "sha256": "a4446873387d13f8bd7db3a6e5c81824fc86ae8abdd3c14936f295ca19ddcb4c",
+      "kernel": "4843d5fcb67a51003df0d162d66c886ab102001575c82408cb379f66ff23a67d",
+      "patches": 53,
+      "requests": 52,
+      "returned": 466.8,
+      "files": {
+        "boot.log": "b8e6cf890e323e50088de396db9a6aa19082e83076eb6f07118f4c62a87dba66",
+        "console.log": "18c11748efc57c5eb5d51f05beae8f6a3676d640c1a9b3ad7b470ffee8badb6d",
+        "requests.jsonl": "71f85408c1d054c208f9d1bf79d64c114c24ee8f977fed268e6b96f752531213",
+        "frames.jsonl": "a956ad2de4f573df3c46577db72d5d6e872cddf2424d3864f4770062b7de0c22",
+        "locationd-crash1.trace": "a1c7284023bc924cfaca146bdbf7e791a502e02b4b801a8a8fefe80e697e058c",
+        "launchd.trace": "7eb6963742ae3684dc1560e2788c74cf3de4423256bfb6e3fa6d34d4bf76a829",
+        "capture.jsonl": "538ba71b0e6a735412c9f69439dbd3f46206e5bd9355f8d0cb3bd6e670993068",
+        "public-errors.jsonl": "4d906188d7f6583164d5d0ae973640e1b4e75fc0354eb325b22df12ce4feeb80"
+      },
+      "gpu_self_test": true
+    },
+    "perf16-weather-ready-service": {
+      "folder": ".local/gfx-hil/perf16-weather-ready-service",
+      "image": "gfx-perf16-debug-hil.img",
+      "sha256": "dd45a6e4f857692e6c14b6eb7a8c2a987ff5a41261430963617d2c9d5ce796a8",
+      "kernel": "4843d5fcb67a51003df0d162d66c886ab102001575c82408cb379f66ff23a67d",
+      "patches": 53,
+      "requests": 47,
+      "returned": 471.1,
+      "files": {
+        "boot.log": "443a59393f672d48b19748c539715491751da05b223af29c0c20a231148b58de",
+        "console.log": "60a6fd018bbb25d8d496fe48287b45b224fb0ae0a4fedf49cd8e3b4493eb1060",
+        "requests.jsonl": "5d628f2c7cda90170186661e6eb5dffc4cec17044b6a78af2601713932ae7c10",
+        "frames.jsonl": "b063b2759c70811a4384c0081946e4e15b5cab187be3b198b88f56ada9b7bf88",
+        "launchd.trace": "bf726fd7d4f246a138f51b6da3e3baa071ca381f5f591fb4a948092639f3c502",
+        "capture.jsonl": "4185ec915d021d99044c99896a6aa712e305de4d5a959236828442c99664b374",
+        "weather-events.jsonl": "26ec14fe2187f3c74b247ecb52a05dd7de0c9289226b97acf2a215143772153a",
+        "public-errors.jsonl": "647b3b1db96a74ea57326a8b5001e359ca3355cc3ff2c601b60912017b2b42e3"
+      },
+      "gpu_self_test": true
+    },
+    "perf16-city": {
+      "folder": ".local/gfx-hil/perf16-city",
+      "image": "gfx-perf16-debug-hil.img",
+      "sha256": "dd45a6e4f857692e6c14b6eb7a8c2a987ff5a41261430963617d2c9d5ce796a8",
+      "kernel": "4843d5fcb67a51003df0d162d66c886ab102001575c82408cb379f66ff23a67d",
+      "patches": 53,
+      "requests": 48,
+      "returned": 473.8,
+      "files": {
+        "boot.log": "1597266d2ac6ef2eb8028fcec217648a8b77a709607d13c0e78b1e9878f6ceaf",
+        "console.log": "1d92bd45c0e6f39d7e79e329b517ab347df0eeac33e5190867cd2ae3171e9408",
+        "requests.jsonl": "7095072be8feb91b84bd0c3ad95c6e986bf7014ff5929ba040b535ee828782d7",
+        "023.png": "ddf1f3a3ba65726db40f012e54b29909734cf1577d31994169fbabdcbb922172",
+        "026.png": "46234fe2d7987e26d08214c259821add0dbc254584977e7235fcf702ce4f99d5",
+        "034.png": "bf46aa1dd2f8b4c6d936a3646397ae68b9769e713b74f131c0bbbb3b1f6e310e",
+        "045.png": "2936a73be26737c2074437a61c2ab81356299d09bc1f2c982afba64c2a41be7c",
+        "047.png": "2e278c4c801de59632222c22bbfba37c0fedfc234fd81b61d11992cd105225c2",
+        "capture.jsonl": "9e157277efff7adead042c5b366ef56aed65d4e594c2bbc1bfebb24195bbce44",
+        "weather-events.jsonl": "ee924ee1c274c1e84039da738115ed15e107a8a9d5d90f1689cfc39493cb150e",
+        "public-errors.jsonl": "12a9fbdb57543f1c79e226852d46e7e3ed83a98885c4c6b512b3f617a588a597",
+        "024.json": "b6b636b294421a2bfcbac1cf4631c8b8fb0a88a4ab44b72bedf0c310d1b7d6c7",
+        "025.json": "1a84508915e048e523b1181f7bc754cc257e93ae1db95f5e91ad5ddd69838984",
+        "027.json": "7dd7adc184b34f4d7c36bf6433cf0a54d40c964558d59b641c1d4e0bb31d25fe",
+        "035.json": "47e067c175ebe139ced938bf60f2e3c64a4aaa1efcfbb49e22a8e3b517e4c34f"
+      },
+      "gpu_self_test": true
+    }
+  },
+  "weather": [
+    {
+      "time": "2026-12-14 06:57:48.000006+0800",
+      "format": "302429631",
+      "level": "Error",
+      "category": "general",
+      "service": "WeatherWidget",
+      "fmt": "AMSFairPlayGetHardwareInfo: [%{public}@] Failed to fetch hardware info. Error = %d",
+      "pc": 296041776,
+      "error": -42184
+    },
+    {
+      "time": "2026-12-14 06:57:48.002717+0800",
+      "format": "699609392",
+      "level": "Error",
+      "category": "WeatherDataService",
+      "service": "WeatherWidget",
+      "fmt": "Error while creating local signature. requestIdentifier=%{public}s, error=%{private,mask.hash}s",
+      "pc": 698769148
+    },
+    {
+      "time": "2026-12-14 06:57:48.046327+0800",
+      "format": "302429574",
+      "level": "Error",
+      "category": "general",
+      "service": "WeatherWidget",
+      "fmt": "AMSFairPlayGetDeviceType: Failed to get device type: %ld",
+      "pc": 296170220,
+      "error": -42184
+    },
+    {
+      "time": "2026-12-14 06:58:25.605944+0800",
+      "format": "302429631",
+      "level": "Error",
+      "category": "general",
+      "service": "Weather",
+      "fmt": "AMSFairPlayGetHardwareInfo: [%{public}@] Failed to fetch hardware info. Error = %d",
+      "pc": 296041776,
+      "error": -42184
+    },
+    {
+      "time": "2026-12-14 06:58:25.606351+0800",
+      "format": "699609392",
+      "level": "Error",
+      "category": "WeatherDataService",
+      "service": "Weather",
+      "fmt": "Error while creating local signature. requestIdentifier=%{public}s, error=%{private,mask.hash}s",
+      "pc": 698769148
+    },
+    {
+      "time": "2026-12-14 06:58:25.633566+0800",
+      "format": "302429574",
+      "level": "Error",
+      "category": "general",
+      "service": "Weather",
+      "fmt": "AMSFairPlayGetDeviceType: Failed to get device type: %ld",
+      "pc": 296170220,
+      "error": -42184
+    },
+    {
+      "time": "2026-12-14 06:58:25.647970+0800",
+      "format": "302429631",
+      "level": "Error",
+      "category": "general",
+      "service": "Weather",
+      "fmt": "AMSFairPlayGetHardwareInfo: [%{public}@] Failed to fetch hardware info. Error = %d",
+      "pc": 296041776,
+      "error": -42184
+    },
+    {
+      "time": "2026-12-14 06:58:25.648333+0800",
+      "format": "699609392",
+      "level": "Error",
+      "category": "WeatherDataService",
+      "service": "Weather",
+      "fmt": "Error while creating local signature. requestIdentifier=%{public}s, error=%{private,mask.hash}s",
+      "pc": 698769148
+    },
+    {
+      "time": "2026-12-14 06:58:26.643923+0800",
+      "format": "302429631",
+      "level": "Error",
+      "category": "general",
+      "service": "Weather",
+      "fmt": "AMSFairPlayGetHardwareInfo: [%{public}@] Failed to fetch hardware info. Error = %d",
+      "pc": 296041776,
+      "error": -42184
+    },
+    {
+      "time": "2026-12-14 06:58:26.863137+0800",
+      "format": "302429631",
+      "level": "Error",
+      "category": "general",
+      "service": "Weather",
+      "fmt": "AMSFairPlayGetHardwareInfo: [%{public}@] Failed to fetch hardware info. Error = %d",
+      "pc": 296041776,
+      "error": -42184
+    },
+    {
+      "time": "2026-12-14 06:58:26.863479+0800",
+      "format": "699609392",
+      "level": "Error",
+      "category": "WeatherDataService",
+      "service": "Weather",
+      "fmt": "Error while creating local signature. requestIdentifier=%{public}s, error=%{private,mask.hash}s",
+      "pc": 698769148
+    },
+    {
+      "time": "2026-12-14 06:58:27.097174+0800",
+      "format": "302429631",
+      "level": "Error",
+      "category": "general",
+      "service": "Weather",
+      "fmt": "AMSFairPlayGetHardwareInfo: [%{public}@] Failed to fetch hardware info. Error = %d",
+      "pc": 296041776,
+      "error": -42184
+    },
+    {
+      "time": "2026-12-14 06:58:27.107885+0800",
+      "format": "302429631",
+      "level": "Error",
+      "category": "general",
+      "service": "Weather",
+      "fmt": "AMSFairPlayGetHardwareInfo: [%{public}@] Failed to fetch hardware info. Error = %d",
+      "pc": 296041776,
+      "error": -42184
+    },
+    {
+      "time": "2026-12-14 06:58:27.123939+0800",
+      "format": "302429631",
+      "level": "Error",
+      "category": "general",
+      "service": "Weather",
+      "fmt": "AMSFairPlayGetHardwareInfo: [%{public}@] Failed to fetch hardware info. Error = %d",
+      "pc": 296041776,
+      "error": -42184
+    },
+    {
+      "time": "2026-12-14 06:58:27.141184+0800",
+      "format": "302429631",
+      "level": "Error",
+      "category": "general",
+      "service": "Weather",
+      "fmt": "AMSFairPlayGetHardwareInfo: [%{public}@] Failed to fetch hardware info. Error = %d",
+      "pc": 296041776,
+      "error": -42184
+    },
+    {
+      "time": "2026-12-14 06:58:27.619896+0800",
+      "format": "302429631",
+      "level": "Error",
+      "category": "general",
+      "service": "Weather",
+      "fmt": "AMSFairPlayGetHardwareInfo: [%{public}@] Failed to fetch hardware info. Error = %d",
+      "pc": 296041776,
+      "error": -42184
+    },
+    {
+      "time": "2026-12-14 06:58:27.631068+0800",
+      "format": "302429631",
+      "level": "Error",
+      "category": "general",
+      "service": "Weather",
+      "fmt": "AMSFairPlayGetHardwareInfo: [%{public}@] Failed to fetch hardware info. Error = %d",
+      "pc": 296041776,
+      "error": -42184
+    },
+    {
+      "time": "2026-12-14 06:58:27.658246+0800",
+      "format": "302429631",
+      "level": "Error",
+      "category": "general",
+      "service": "Weather",
+      "fmt": "AMSFairPlayGetHardwareInfo: [%{public}@] Failed to fetch hardware info. Error = %d",
+      "pc": 296041776,
+      "error": -42184
+    },
+    {
+      "time": "2026-12-14 06:58:27.670215+0800",
+      "format": "302429631",
+      "level": "Error",
+      "category": "general",
+      "service": "Weather",
+      "fmt": "AMSFairPlayGetHardwareInfo: [%{public}@] Failed to fetch hardware info. Error = %d",
+      "pc": 296041776,
+      "error": -42184
+    },
+    {
+      "time": "2026-12-14 06:58:27.996384+0800",
+      "format": "302429631",
+      "level": "Error",
+      "category": "general",
+      "service": "Weather",
+      "fmt": "AMSFairPlayGetHardwareInfo: [%{public}@] Failed to fetch hardware info. Error = %d",
+      "pc": 296041776,
+      "error": -42184
+    },
+    {
+      "time": "2026-12-14 06:58:28.005754+0800",
+      "format": "302429631",
+      "level": "Error",
+      "category": "general",
+      "service": "Weather",
+      "fmt": "AMSFairPlayGetHardwareInfo: [%{public}@] Failed to fetch hardware info. Error = %d",
+      "pc": 296041776,
+      "error": -42184
+    },
+    {
+      "time": "2026-12-14 06:58:28.015788+0800",
+      "format": "302429631",
+      "level": "Error",
+      "category": "general",
+      "service": "Weather",
+      "fmt": "AMSFairPlayGetHardwareInfo: [%{public}@] Failed to fetch hardware info. Error = %d",
+      "pc": 296041776,
+      "error": -42184
+    },
+    {
+      "time": "2026-12-14 06:58:28.026979+0800",
+      "format": "302429631",
+      "level": "Error",
+      "category": "general",
+      "service": "Weather",
+      "fmt": "AMSFairPlayGetHardwareInfo: [%{public}@] Failed to fetch hardware info. Error = %d",
+      "pc": 296041776,
+      "error": -42184
+    },
+    {
+      "time": "2026-12-14 06:58:28.262402+0800",
+      "format": "302429631",
+      "level": "Error",
+      "category": "general",
+      "service": "Weather",
+      "fmt": "AMSFairPlayGetHardwareInfo: [%{public}@] Failed to fetch hardware info. Error = %d",
+      "pc": 296041776,
+      "error": -42184
+    },
+    {
+      "time": "2026-12-14 06:58:28.270513+0800",
+      "format": "302429631",
+      "level": "Error",
+      "category": "general",
+      "service": "Weather",
+      "fmt": "AMSFairPlayGetHardwareInfo: [%{public}@] Failed to fetch hardware info. Error = %d",
+      "pc": 296041776,
+      "error": -42184
+    },
+    {
+      "time": "2026-12-14 06:58:28.279019+0800",
+      "format": "302429631",
+      "level": "Error",
+      "category": "general",
+      "service": "Weather",
+      "fmt": "AMSFairPlayGetHardwareInfo: [%{public}@] Failed to fetch hardware info. Error = %d",
+      "pc": 296041776,
+      "error": -42184
+    },
+    {
+      "time": "2026-12-14 06:58:28.297964+0800",
+      "format": "302429631",
+      "level": "Error",
+      "category": "general",
+      "service": "Weather",
+      "fmt": "AMSFairPlayGetHardwareInfo: [%{public}@] Failed to fetch hardware info. Error = %d",
+      "pc": 296041776,
+      "error": -42184
+    },
+    {
+      "time": "2026-12-14 06:58:28.519104+0800",
+      "format": "302429631",
+      "level": "Error",
+      "category": "general",
+      "service": "Weather",
+      "fmt": "AMSFairPlayGetHardwareInfo: [%{public}@] Failed to fetch hardware info. Error = %d",
+      "pc": 296041776,
+      "error": -42184
+    },
+    {
+      "time": "2026-12-14 06:58:28.527311+0800",
+      "format": "302429631",
+      "level": "Error",
+      "category": "general",
+      "service": "Weather",
+      "fmt": "AMSFairPlayGetHardwareInfo: [%{public}@] Failed to fetch hardware info. Error = %d",
+      "pc": 296041776,
+      "error": -42184
+    },
+    {
+      "time": "2026-12-14 06:58:28.535419+0800",
+      "format": "302429631",
+      "level": "Error",
+      "category": "general",
+      "service": "Weather",
+      "fmt": "AMSFairPlayGetHardwareInfo: [%{public}@] Failed to fetch hardware info. Error = %d",
+      "pc": 296041776,
+      "error": -42184
+    },
+    {
+      "time": "2026-12-14 06:58:28.543950+0800",
+      "format": "302429631",
+      "level": "Error",
+      "category": "general",
+      "service": "Weather",
+      "fmt": "AMSFairPlayGetHardwareInfo: [%{public}@] Failed to fetch hardware info. Error = %d",
+      "pc": 296041776,
+      "error": -42184
+    },
+    {
+      "time": "2026-12-14 06:58:28.650438+0800",
+      "format": "302429631",
+      "level": "Error",
+      "category": "general",
+      "service": "Weather",
+      "fmt": "AMSFairPlayGetHardwareInfo: [%{public}@] Failed to fetch hardware info. Error = %d",
+      "pc": 296041776,
+      "error": -42184
+    },
+    {
+      "time": "2026-12-14 06:58:29.536745+0800",
+      "format": "302429631",
+      "level": "Error",
+      "category": "general",
+      "service": "Weather",
+      "fmt": "AMSFairPlayGetHardwareInfo: [%{public}@] Failed to fetch hardware info. Error = %d",
+      "pc": 296041776,
+      "error": -42184
+    },
+    {
+      "time": "2026-12-14 06:58:29.545691+0800",
+      "format": "302429631",
+      "level": "Error",
+      "category": "general",
+      "service": "Weather",
+      "fmt": "AMSFairPlayGetHardwareInfo: [%{public}@] Failed to fetch hardware info. Error = %d",
+      "pc": 296041776,
+      "error": -42184
+    },
+    {
+      "time": "2026-12-14 06:59:19.774283+0800",
+      "format": "302429631",
+      "level": "Error",
+      "category": "general",
+      "service": "Weather",
+      "fmt": "AMSFairPlayGetHardwareInfo: [%{public}@] Failed to fetch hardware info. Error = %d",
+      "pc": 296041776,
+      "error": -42184
+    },
+    {
+      "time": "2026-12-14 06:59:19.774459+0800",
+      "format": "699609392",
+      "level": "Error",
+      "category": "WeatherDataService",
+      "service": "Weather",
+      "fmt": "Error while creating local signature. requestIdentifier=%{public}s, error=%{private,mask.hash}s",
+      "pc": 698769148
+    },
+    {
+      "time": "2026-12-14 06:59:25.652757+0800",
+      "format": "302429631",
+      "level": "Error",
+      "category": "general",
+      "service": "Weather",
+      "fmt": "AMSFairPlayGetHardwareInfo: [%{public}@] Failed to fetch hardware info. Error = %d",
+      "pc": 296041776,
+      "error": -42184
+    },
+    {
+      "time": "2026-12-14 06:59:25.658252+0800",
+      "format": "302429631",
+      "level": "Error",
+      "category": "general",
+      "service": "Weather",
+      "fmt": "AMSFairPlayGetHardwareInfo: [%{public}@] Failed to fetch hardware info. Error = %d",
+      "pc": 296041776,
+      "error": -42184
+    },
+    {
+      "time": "2026-12-14 06:59:25.663132+0800",
+      "format": "302429631",
+      "level": "Error",
+      "category": "general",
+      "service": "Weather",
+      "fmt": "AMSFairPlayGetHardwareInfo: [%{public}@] Failed to fetch hardware info. Error = %d",
+      "pc": 296041776,
+      "error": -42184
+    },
+    {
+      "time": "2026-12-14 06:59:25.668262+0800",
+      "format": "302429631",
+      "level": "Error",
+      "category": "general",
+      "service": "Weather",
+      "fmt": "AMSFairPlayGetHardwareInfo: [%{public}@] Failed to fetch hardware info. Error = %d",
+      "pc": 296041776,
+      "error": -42184
+    },
+    {
+      "time": "2026-12-14 06:59:59.225373+0800",
+      "format": "302429631",
+      "level": "Error",
+      "category": "general",
+      "service": "WeatherWidget",
+      "fmt": "AMSFairPlayGetHardwareInfo: [%{public}@] Failed to fetch hardware info. Error = %d",
+      "pc": 296041776,
+      "error": -42184
+    },
+    {
+      "time": "2026-12-14 06:59:59.225547+0800",
+      "format": "699609392",
+      "level": "Error",
+      "category": "WeatherDataService",
+      "service": "WeatherWidget",
+      "fmt": "Error while creating local signature. requestIdentifier=%{public}s, error=%{private,mask.hash}s",
+      "pc": 698769148
+    }
+  ],
+  "requested_thread_reports": {
+    "Weather": {
+      "path": ".local/gfx-hil/perf15-weather-diagnose/Weather-crash0.trace",
+      "threads": {
+        "com.apple.main-thread": [
+          [
+            "libsystem_kernel.dylib",
+            "mach_msg2_trap",
+            7000
+          ],
+          [
+            "libsystem_kernel.dylib",
+            "mach_msg2_internal",
+            21028
+          ],
+          [
+            "libsystem_kernel.dylib",
+            "mach_msg_overwrite",
+            20912
+          ],
+          [
+            "libsystem_kernel.dylib",
+            "mach_msg",
+            20408
+          ],
+          [
+            "libdispatch.dylib",
+            "_dispatch_mach_send_and_wait_for_reply",
+            218424
+          ],
+          [
+            "libdispatch.dylib",
+            "dispatch_mach_send_with_result_and_wait_for_reply$VARIANT$armv81",
+            219348
+          ],
+          [
+            "libxpc.dylib",
+            "xpc_connection_send_message_with_reply_sync",
+            56816
+          ],
+          [
+            "Foundation",
+            "__NSXPCCONNECTION_IS_WAITING_FOR_A_SYNCHRONOUS_REPLY__",
+            396560
+          ],
+          [
+            "Foundation",
+            "-[NSXPCConnection _sendInvocation:orArguments:count:methodSignature:selector:withProxy:]",
+            382248
+          ],
+          [
+            "Foundation",
+            "-[NSXPCConnection _sendSelector:withProxy:arg1:arg2:arg3:]",
+            838244
+          ],
+          [
+            "Foundation",
+            "_NSXPCDistantObjectSimpleMessageSend3",
+            837436
+          ],
+          [
+            "CoreLocation",
+            null,
+            756252
+          ],
+          [
+            "CoreLocation",
+            null,
+            787600
+          ],
+          [
+            "Weather",
+            null,
+            2834320
+          ],
+          [
+            "Weather",
+            null,
+            1679840
+          ],
+          [
+            "Weather",
+            null,
+            234708
+          ]
+        ]
+      }
+    },
+    "WeatherWidget": {
+      "path": ".local/gfx-hil/perf15-weather-diagnose/WeatherWidget-crash1.trace",
+      "threads": {
+        "com.apple.main-thread": [
+          [
+            "libsystem_kernel.dylib",
+            "mach_msg2_trap",
+            7000
+          ],
+          [
+            "libsystem_kernel.dylib",
+            "mach_msg2_internal",
+            21028
+          ],
+          [
+            "libsystem_kernel.dylib",
+            "mach_msg_overwrite",
+            20912
+          ],
+          [
+            "libsystem_kernel.dylib",
+            "mach_msg",
+            20408
+          ],
+          [
+            "CoreFoundation",
+            "__CFRunLoopServiceMachPort",
+            330348
+          ],
+          [
+            "CoreFoundation",
+            "__CFRunLoopRun",
+            327900
+          ],
+          [
+            "CoreFoundation",
+            "CFRunLoopRunSpecific",
+            325584
+          ],
+          [
+            "Foundation",
+            "-[NSRunLoop(NSRunLoop) runMode:beforeDate:]",
+            766824
+          ],
+          [
+            "Foundation",
+            "-[NSRunLoop(NSRunLoop) run]",
+            766548
+          ],
+          [
+            "libxpc.dylib",
+            "_xpc_objc_main",
+            100340
+          ],
+          [
+            "libxpc.dylib",
+            "_xpc_main",
+            109560
+          ],
+          [
+            "libxpc.dylib",
+            "xpc_bs_main",
+            109500
+          ],
+          [
+            "BoardServices",
+            "+[BSServicesConfiguration activateXPCService]",
+            178896
+          ],
+          [
+            "ExtensionFoundation",
+            "-[_EXRunningExtension resume]",
+            145092
+          ],
+          [
+            "ExtensionFoundation",
+            "-[_EXRunningExtension startWithArguments:count:]",
+            103156
+          ],
+          [
+            "ExtensionFoundation",
+            "EXExtensionMain",
+            41392
+          ]
+        ],
+        "ACAccountStoreReply": [
+          [
+            "libsystem_kernel.dylib",
+            "mach_msg2_trap",
+            7000
+          ],
+          [
+            "libsystem_kernel.dylib",
+            "mach_msg2_internal",
+            21028
+          ],
+          [
+            "libsystem_kernel.dylib",
+            "mach_msg_overwrite",
+            20912
+          ],
+          [
+            "libsystem_kernel.dylib",
+            "mach_msg",
+            20408
+          ],
+          [
+            "AppleMediaServices",
+            null,
+            2665660
+          ],
+          [
+            "AppleMediaServices",
+            null,
+            2694888
+          ],
+          [
+            "AppleMediaServices",
+            null,
+            3013552
+          ],
+          [
+            "AppleMediaServices",
+            null,
+            3227436
+          ],
+          [
+            "AppleMediaServices",
+            "CjHbHx",
+            679240
+          ],
+          [
+            "AppleMediaServices",
+            "AMSFairPlayGetDeviceType",
+            672360
+          ],
+          [
+            "AppleMediaServices",
+            "__50-[AMSUserAgent _sharedComponentFairPlayDeviceType]_block_invoke",
+            672288
+          ],
+          [
+            "libdispatch.dylib",
+            "_dispatch_client_callout",
+            404672
+          ],
+          [
+            "libdispatch.dylib",
+            "_dispatch_once_callout",
+            213220
+          ],
+          [
+            "AppleMediaServices",
+            "-[AMSUserAgent _sharedComponentFairPlayDeviceType]",
+            596840
+          ],
+          [
+            "AppleMediaServices",
+            "-[AMSUserAgent _compiledAMSUserAgentShouldCache:]",
+            595868
+          ],
+          [
+            "AppleMediaServices",
+            "-[AMSUserAgent _compileAndShouldCache:]",
+            594484
+          ]
+        ],
+        "com.apple.AppleMediaServices.AMSMescalSession": [
+          [
+            "libsystem_kernel.dylib",
+            "__psynch_rw_wrlock",
+            39820
+          ],
+          [
+            "libsystem_pthread.dylib",
+            "_pthread_rwlock_lock_wait",
+            20056
+          ],
+          [
+            "libsystem_pthread.dylib",
+            "_pthread_rwlock_lock_slow$VARIANT$armv81",
+            50776
+          ],
+          [
+            "AppleMediaServices",
+            null,
+            2694120
+          ],
+          [
+            "AppleMediaServices",
+            null,
+            3013552
+          ],
+          [
+            "AppleMediaServices",
+            null,
+            3227436
+          ],
+          [
+            "AppleMediaServices",
+            "zxcm2Qme0x",
+            544896
+          ],
+          [
+            "AppleMediaServices",
+            "AMSFairPlayGetHardwareInfo",
+            543860
+          ],
+          [
+            "AppleMediaServices",
+            "-[AMSMescalFairPlay initWithMescalType:error:]",
+            538904
+          ],
+          [
+            "AppleMediaServices",
+            "-[AMSMescalSession _establishContextWithBag:error:]",
+            526892
+          ],
+          [
+            "AppleMediaServices",
+            "__39-[AMSMescalSession signData:bag:error:]_block_invoke",
+            526076
+          ],
+          [
+            "libdispatch.dylib",
+            "_dispatch_client_callout",
+            404672
+          ],
+          [
+            "libdispatch.dylib",
+            "_dispatch_lane_barrier_sync_invoke_and_complete",
+            283724
+          ],
+          [
+            "AppleMediaServices",
+            "-[AMSMescalSession signData:bag:error:]",
+            682280
+          ],
+          [
+            "AppleMediaServices",
+            "+[AMSMescal signatureFromData:type:bag:error:]",
+            681712
+          ],
+          [
+            "WeatherDaemon",
+            null,
+            1034432
+          ]
+        ]
+      }
+    },
+    "locationd": {
+      "path": ".local/gfx-hil/perf15-weather-location/locationd-crash1.trace",
+      "threads": {
+        "com.apple.main-thread": [
+          [
+            "libsystem_kernel.dylib",
+            "kevent_id",
+            6336
+          ],
+          [
+            "libdispatch.dylib",
+            "_dispatch_kq_poll",
+            325160
+          ],
+          [
+            "libdispatch.dylib",
+            "_dispatch_event_loop_wait_for_ownership$VARIANT$armv81",
+            327672
+          ],
+          [
+            "libdispatch.dylib",
+            "__DISPATCH_WAIT_FOR_QUEUE__",
+            284380
+          ],
+          [
+            "libdispatch.dylib",
+            "_dispatch_sync_f_slow",
+            283384
+          ],
+          [
+            "LocationSupport",
+            null,
+            24772
+          ],
+          [
+            "locationd",
+            null,
+            562920
+          ],
+          [
+            "CoreFoundation",
+            "__CFRUNLOOP_IS_CALLING_OUT_TO_A_SOURCE0_PERFORM_FUNCTION__",
+            340252
+          ],
+          [
+            "CoreFoundation",
+            "__CFRunLoopDoSource0",
+            340148
+          ],
+          [
+            "CoreFoundation",
+            "__CFRunLoopDoSources0",
+            331160
+          ],
+          [
+            "CoreFoundation",
+            "__CFRunLoopRun",
+            327476
+          ],
+          [
+            "CoreFoundation",
+            "CFRunLoopRunSpecific",
+            325584
+          ],
+          [
+            "CoreFoundation",
+            "CFRunLoopRun",
+            758600
+          ],
+          [
+            "locationd",
+            null,
+            26380856
+          ],
+          [
+            "locationd",
+            null,
+            26384300
+          ],
+          [
+            "locationd",
+            null,
+            26393428
+          ]
+        ],
+        "CLHarvestControllerSilo": [
+          [
+            "libsystem_kernel.dylib",
+            "mach_msg2_trap",
+            7000
+          ],
+          [
+            "libsystem_kernel.dylib",
+            "mach_msg2_internal",
+            21028
+          ],
+          [
+            "libsystem_kernel.dylib",
+            "mach_msg_overwrite",
+            20912
+          ],
+          [
+            "libsystem_kernel.dylib",
+            "mach_msg",
+            20408
+          ],
+          [
+            "locationd",
+            null,
+            4175804
+          ],
+          [
+            "locationd",
+            null,
+            4411404
+          ],
+          [
+            "locationd",
+            null,
+            4246952
+          ],
+          [
+            "locationd",
+            null,
+            4459836
+          ],
+          [
+            "locationd",
+            null,
+            4300604
+          ],
+          [
+            "locationd",
+            null,
+            5894544
+          ],
+          [
+            "locationd",
+            null,
+            5537692
+          ],
+          [
+            "LocationSupport",
+            null,
+            136056
+          ],
+          [
+            "LocationSupport",
+            null,
+            34084
+          ],
+          [
+            "libdispatch.dylib",
+            "_dispatch_call_block_and_release",
+            400540
+          ],
+          [
+            "libdispatch.dylib",
+            "_dispatch_client_callout",
+            404672
+          ],
+          [
+            "libdispatch.dylib",
+            "_dispatch_lane_serial_drain$VARIANT$armv81",
+            256248
+          ]
+        ]
+      }
+    }
+  },
+  "setup_hud": {
+    "active": true,
+    "bounds": [
+      0,
+      0,
+      1600,
+      2560
+    ],
+    "commit_id": 24,
+    "context_id": 2009447114,
+    "created": true,
+    "display_id": 1,
+    "display_name": "LCD",
+    "displayable_entitlement": true,
+    "elapsed_ms": 11245,
+    "enabled": true,
+    "error": "",
+    "hidden": false,
+    "initial_commit_id": 0,
+    "initial_display_id": 0,
+    "layer_attached": true,
+    "level": 1001,
+    "lock_read": 0,
+    "lock_register": 0,
+    "main_display_id": 1,
+    "options": {
+      "displayable": true,
+      "displayId": 1,
+      "ignoresHitTest": true
+    },
+    "orientation": 1,
+    "pending": false,
+    "point_scale": 2,
+    "post_flush_commit_id": 1,
+    "post_flush_display_id": 1,
+    "ready_ms": 270,
+    "stage": "submitted",
+    "target_display_id": 1,
+    "valid": true
+  },
+  "game_health": {
+    "abi": 1,
+    "app_sequence": 0,
+    "bundle": "com.bilibili.star",
+    "cpu_valid": 255,
+    "foreground_source": "layout",
+    "gpu_valid": 1,
+    "io_return": 0,
+    "kernel": true,
+    "layout": true,
+    "layout_elements": 1,
+    "monitor": true,
+    "pid": 327,
+    "pid_service": true,
+    "pid_source": "frontboard",
+    "pmu_thread_count": 78,
+    "poll_us": 3550,
+    "sbs": false,
+    "screen_sequence": 4873,
+    "task_errno": 0,
+    "thermal_valid": 1,
+    "thread_delta_count": 77,
+    "thread_errno": 0,
+    "thread_info_count": 78,
+    "thread_list_errno": 0,
+    "threads": 78
+  },
+  "authored_capture_file": ".local/gfx-hil/perf12-native/1F135A30-3C3A-459D-B3FC-3CF8992DF229.elishperf",
+  "official_region_message": "Apple News isn’t supported in your current region.",
+  "signatures": {
+    "WeatherWidget": 2,
+    "Weather": 4
+  },
+  "illustrations": {
+    "weather": {
+      "source": ".local/gfx-hil/perf16-city/026.png",
+      "sha256": "5136e866e05a9feaca14822495f1ed5109d5ec95e48235e7354d2834ce3355af"
+    },
+    "home": {
+      "source": ".local/gfx-hil/perf16-city/045.png",
+      "sha256": "815c9556ed508f21a152d933ab3bd74ad6d981ebbfed2005f062a55b83ed5f3f"
+    },
+    "overlay": {
+      "source": ".local/gfx-hil/perf15-weather-service/040.png",
+      "sha256": "db63005a033957274c7ff2c2b44ba4bc5abf97bb747794728e4718db577dfdfb"
+    },
+    "login": {
+      "source": ".local/gfx-hil/perf12-native/035.png",
+      "sha256": "42dbef43c042ce90c4bf096ad155cfae61d9e5727d2c23143b8dc450e3ea4046"
+    }
+  }
+}
