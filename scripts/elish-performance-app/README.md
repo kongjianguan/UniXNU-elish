@@ -8,7 +8,7 @@ codesign --verify --strict --verbose=2 .local/scene-app/ElishPerformance.app
 tar -tvf .local/scene-app/ElishPerformance.tar
 ```
 
-构建持有 `scripts/elish_disk.py` 文件上的独占 flock，执行 `--dry-run --peak-mib 70`。预检通过后在 `.local/scene-app/` 编译、临时签名并逐项比对 tar 和应用包。归档根目录为 `ElishPerformance.app/`，可执行文件为 `ElishPerformance`，标识符为 `local.elish.Performance`。目标为 arm64 iPadOS 17.7.11，最低部署版本 17.0。镜像集成方负责应用注册、系统信任和本机套接字访问许可。
+构建持有 `scripts/elish_disk.py` 文件上的独占 flock，执行 `--dry-run --peak-mib 70`。预检通过后在 `.local/scene-app/` 编译、临时签名并逐项比对 tar 和应用包。归档根目录为 `ElishPerformance.app/`，可执行文件为 `ElishPerformance`，标识符为 `local.elish.Performance`。目标为 arm64 iPadOS 17.7.11，最低部署版本 17.0。镜像集成方负责应用注册、系统信任和本机 XPC 访问许可。
 
 `--verify-host` 使用同一套 Objective-C 文件读写代码和 Mac 进程的实际 task_info 常驻内存，连续采集 1202 条数据。验证未封口文件、正式封口、分页和每条记录定位，随后交给独立 Python 校验程序。输出文件在 `.local/scene-app/work/`，路径随运行打印。省略这个选项可直接构建应用。
 
@@ -26,13 +26,13 @@ python3 -B scripts/elish-performance-app/build.py --require-bootstrap
 `.local/scene-app/` 内包含以下文件。
 
 - `ElishPerformance.tar` 解包到 `/private/var/ngpu/apps/`。注册程序将同一份应用安装到 `/private/var/containers/Bundle/Application/DA9B0422-7531-4F3D-8D44-81A03E709D63/ElishPerformance.app`。两处应用目录和可执行文件均要求 root 所有，模式 0755，不能有组或其他用户写权限。不要重签已构建的应用。
-- `ElishPerformanceService.tar` 包含 `private/var/ngpu/bin/elish-performanced` 和 `System/Library/LaunchDaemons/local.elish.performanced.plist`，所有者 root:wheel。将 launchd 作业同步加入镜像使用的 LaunchDaemons 缓存。作业由 root 启动，配置 `RunAtLoad=true`、`KeepAlive=true`、`POSIXSpawnType=Interactive` 和 `EnablePressuredExit=false`。内存限额由镜像配置。launchd 建立名为 Monitor 的 UNIX 流套接字。服务通过 launch_activate_socket 接收监听描述符。不要直接无参数启动二进制。
-- `build.json` 记录应用和服务的 CDHash、文件 SHA-256、注册源码和内核头部摘要。把两个 CDHash 一起加入系统信任配置，确认 CS_VALID 和 CS_PLATFORM_BINARY 均成立，应用使用 mobile 身份运行。两份 `*.entitlements.plist` 为实际签名参数，构建脚本会读回比对。系统沙盒还需允许该应用连接指定套接字。
+- `ElishPerformanceService.tar` 包含 `private/var/ngpu/bin/elish-performanced` 和 `System/Library/LaunchDaemons/local.elish.performanced.plist`，所有者 root:wheel。将 launchd 作业同步加入镜像使用的 LaunchDaemons 缓存。作业由 root 启动，配置 `RunAtLoad=true`、`KeepAlive=true`、`POSIXSpawnType=Interactive` 和 `EnablePressuredExit=false`。内存限额由镜像配置。launchd 注册 `local.elish.performanced`，后台服务通过 XPC 监听同名服务。`/private/var/run/elish-performance.state` 只保留最近的运行阶段、进程号和结果代码。
+- `build.json` 记录应用和服务的 CDHash、文件 SHA-256、注册源码和内核头部摘要。把两个 CDHash 一起加入系统信任配置，确认 CS_VALID 和 CS_PLATFORM_BINARY 均成立，应用使用 mobile 身份运行。两份 `*.entitlements.plist` 为实际签名参数，构建脚本会读回比对。应用签名只申请查找本机性能服务的 Mach 名称。
 - root 在真机执行 `/private/var/ngpu/bin/elish-performanced --self-check`。通过相同的本机连接和样本请求检查进程身份、应用镜像、前台识别、刷新率、内核调用以及序号。输出 JSON 只列健康信息和字段名，不能修改录制状态。非 root 或非固定路径的命令行客户端无法通过认证。
 
 ## 本机协议 2
 
-每个 AF_UNIX SOCK_STREAM 连接使用 `/private/var/run/elish-performance.sock`，一次请求和一次响应各为一行 UTF-8 JSON 加 LF。请求最多 2048 字节，响应最多 512 KiB。服务以 getpeereid、LOCAL_PEERPID、LOCAL_PEERTOKEN、proc_pidpath、csops_audittoken 验证对端。应用必须为 uid 501 且路径完全匹配，两份可执行文件都必须与构建时写入服务的 SHA-256 相同。按 PID、设备、inode、大小、修改时间、状态变化时间缓存验证结果。命令行自检仅能调用 sample。
+应用通过系统域 XPC 服务 `local.elish.performanced` 访问采样进程。请求和响应各有一份 UTF-8 JSON 数据，请求最多 2048 字节，响应最多 512 KiB。客户端校验回复消息的 root 身份，服务按每条消息的 audit token、进程路径和 `csops_audittoken` 验证对端。应用必须为 uid 501 且路径完全匹配，两份可执行文件都必须与构建时写入服务的 SHA-256 相同。按 PID、设备、inode、大小、修改时间、状态变化时间缓存验证结果。命令行自检仅能调用 sample。
 
 - `{"op":"start"}` 开始录制，重复请求返回当前会话。服务生成 UUID，返回 session、started_us、recording、samples_written、bytes 和健康信息。客户端没有文件路径或目标进程参数。
 - `{"op":"status"}` 读取当前状态。`{"op":"stop","id":"会话 UUID"}` 只结束指定录制。closed 为最近关闭的编号，failure 表示写入或空间异常。

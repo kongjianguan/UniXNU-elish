@@ -1,5 +1,5 @@
 #import "Monitor.h"
-#import <sys/un.h>
+#import "EPTransport.h"
 #import <mach/mach.h>
 #import <sys/stat.h>
 #import <sys/param.h>
@@ -11,7 +11,6 @@
 #import <CommonCrypto/CommonDigest.h>
 #include <atomic>
 
-extern "C" int launch_activate_socket(const char *,int **,size_t *);
 extern "C" int proc_pidpath(int,void *,uint32_t);
 extern "C" int csops_audittoken(pid_t,unsigned,void *,size_t,audit_token_t *);
 extern "C" int csops(pid_t,unsigned,void *,size_t);
@@ -21,6 +20,17 @@ static constexpr unsigned statusOp = 0, hashOp = 5;
 static constexpr char installed[] = "/private/var/containers/Bundle/Application/DA9B0422-7531-4F3D-8D44-81A03E709D63/ElishPerformance.app/ElishPerformance";
 static constexpr char bundled[] = "/private/var/ngpu/apps/ElishPerformance.app/ElishPerformance";
 static std::atomic<int> registration{-1};
+static void state(const char *phase, int code) {
+    const int saved = errno;
+    int fd = open("/private/var/run/elish-performance.state",O_WRONLY|O_CREAT|O_CLOEXEC|O_NOFOLLOW,0600);
+    struct stat st = {};
+    if (fd >= 0 && !fstat(fd,&st) && S_ISREG(st.st_mode) && !st.st_uid && st.st_nlink == 1 &&
+        !(st.st_mode & 0077) && !ftruncate(fd,0)) {
+        dprintf(fd,"pid=%d stage=%s code=%d registration=%d\n",getpid(),phase,code,registration.load());
+    }
+    if (fd >= 0) close(fd);
+    errno = saved;
+}
 #if EP_BOOTSTRAP
 extern "C" int ElishRegisterPerformanceApp(void);
 static void bootstrap(dispatch_queue_t queue) {
@@ -28,6 +38,7 @@ static void bootstrap(dispatch_queue_t queue) {
         @autoreleasepool {
             int rc = ElishRegisterPerformanceApp();
             registration.store(rc);
+            state("registration",rc);
             if (rc) dispatch_after(dispatch_time(DISPATCH_TIME_NOW,10*NSEC_PER_SEC),queue,^{bootstrap(queue);});
         }
     });
@@ -98,90 +109,65 @@ static bool images(pid_t pid) {
     return ok;
 }
 
-static bool authorize(int fd, bool &cli) {
-    uid_t uid = 0;
-    gid_t gid = 0;
-    pid_t pid = 0;
+static int authorize(xpc_object_t request, bool &cli) {
     audit_token_t token = {};
-    socklen_t length = sizeof(pid), tokenSize = sizeof(token);
-    if (getpeereid(fd,&uid,&gid) || (uid != 501 && uid != 0) ||
-        getsockopt(fd,SOL_LOCAL,LOCAL_PEERPID,&pid,&length) || length != sizeof(pid) || pid <= 0 ||
-        getsockopt(fd,SOL_LOCAL,LOCAL_PEERTOKEN,&token,&tokenSize) || tokenSize != sizeof(token) ||
-        token.val[5] != uint32_t(pid) || token.val[1] != uid) return false;
+    xpc_dictionary_get_audit_token(request,&token);
+    const uid_t uid = token.val[1];
+    const pid_t pid = pid_t(token.val[5]);
+    if (pid <= 1 || (uid != 501 && uid != 0)) return 1;
     uint32_t flags = 0;
     uint8_t actual[20] = {};
     char path[4096] = {};
-    if (proc_pidpath(pid,path,sizeof(path)) <= 0 ||
-        csops_audittoken(pid,statusOp,&flags,sizeof(flags),&token) ||
-        (flags & validPlatform) != validPlatform ||
-        csops_audittoken(pid,hashOp,actual,sizeof(actual),&token)) return false;
+    if (proc_pidpath(pid,path,sizeof(path)) <= 0) return 2;
+    if (csops_audittoken(pid,statusOp,&flags,sizeof(flags),&token)) return 3;
+    if ((flags & validPlatform) != validPlatform) return 4;
+    if (csops_audittoken(pid,hashOp,actual,sizeof(actual),&token)) return 5;
     cli = uid == 0 && !strcmp(path,EP_DAEMON);
     if (cli) {
         uint8_t own[20] = {};
-        return !csops(getpid(),hashOp,own,sizeof(own)) && !memcmp(actual,own,sizeof(own));
+        return !csops(getpid(),hashOp,own,sizeof(own)) && !memcmp(actual,own,sizeof(own)) ? 0 : 6;
     }
-    if (uid != 501 || strcmp(path,installed)) return false;
+    if (uid != 501 || strcmp(path,installed)) return 7;
     const unsigned char expected[] = {EP_APP_HASH};
     static_assert(sizeof(expected) == sizeof(actual));
-    return !memcmp(actual,expected,sizeof(actual)) && images(pid);
+    if (memcmp(actual,expected,sizeof(actual))) return 8;
+    return images(pid) ? 0 : 9;
 }
 
-static bool configure(int fd) {
-    int yes = 1;
-    timeval timeout = {2,0};
-    return !setsockopt(fd,SOL_SOCKET,SO_NOSIGPIPE,&yes,sizeof(yes)) &&
-           !setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,&timeout,sizeof(timeout)) &&
-           !setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,&timeout,sizeof(timeout));
-}
-
-static NSDictionary *receiveJSON(int fd, size_t limit) {
-    NSMutableData *data = [NSMutableData data];
-    uint64_t start = EPUptime();
-    while (data.length < limit && EPUptime()-start < 2500000) {
-        char buf[4096];
-        ssize_t n = recv(fd,buf,MIN(sizeof(buf),limit-data.length),0);
-        if (n < 0 && errno == EINTR) continue;
-        if (n <= 0) return nil;
-        [data appendBytes:buf length:n];
-        if (!memchr(buf,'\n',n)) continue;
-        if (buf[n-1]!='\n') return nil;
-        id value = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
-        return [value isKindOfClass:NSDictionary.class] ? value : nil;
+static void serve(EPSessions *service, xpc_object_t message) {
+    if (xpc_get_type(message) != XPC_TYPE_DICTIONARY) return;
+    xpc_connection_t peer = xpc_dictionary_get_remote_connection(message);
+    xpc_object_t reply = xpc_dictionary_create_reply(message);
+    if (!peer || !reply) return;
+    bool cli = false;
+    int code = authorize(message,cli);
+    static int previous = -1;
+    if (code != previous) {
+        state("client",code);
+        previous = code;
     }
-    return nil;
-}
-
-static bool sendJSON(int fd, NSDictionary *value) {
-    NSMutableData *line = [[NSJSONSerialization dataWithJSONObject:value options:0 error:NULL] mutableCopy];
-    if (!line || line.length >= 512*1024) return false;
-    [line appendBytes:"\n" length:1];
-    size_t offset = 0;
-    while (offset < line.length) {
-        ssize_t n = send(fd,static_cast<const char *>(line.bytes)+offset,line.length-offset,0);
-        if (n < 0 && errno == EINTR) continue;
-        if (n <= 0) return false;
-        offset += n;
+    NSDictionary *request = code ? nil : EPDecode(message,2048);
+    NSDictionary *response;
+    if (request && (!cli || [request[@"op"] isEqual:@"sample"])) {
+        response = [service request:request];
+        if (cli) {
+            NSMutableDictionary *result = [response mutableCopy];
+            result[@"registration"] = @(registration.load());
+            response = result;
+        }
+    } else {
+        response = @{@"ok":@NO,@"error":code ? [NSString stringWithFormat:@"无法验证客户端身份（%d）",code] : @"无效请求"};
     }
-    return true;
+    NSData *data = [NSJSONSerialization dataWithJSONObject:response options:0 error:NULL];
+    if (data.length && data.length <= 512*1024) xpc_dictionary_set_data(reply,"payload",data.bytes,data.length);
+    xpc_connection_send_message(peer,reply);
 }
 
 static int diagnostic() {
     int code = 0;
     uint64_t first = 0;
     for (int i=0;i<2;i++) @autoreleasepool {
-        int fd = socket(AF_UNIX,SOCK_STREAM,0);
-        sockaddr_un addr = {};
-        addr.sun_family = AF_UNIX;
-        addr.sun_len = sizeof(addr);
-        strlcpy(addr.sun_path,EP_SOCKET,sizeof(addr.sun_path));
-        uid_t uid;
-        gid_t gid;
-        if (fd < 0 || !configure(fd) || connect(fd,reinterpret_cast<sockaddr *>(&addr),sizeof(addr)) ||
-            getpeereid(fd,&uid,&gid) || uid || !sendJSON(fd,@{@"op":@"sample",@"after":@0})) {
-            perror("diagnostic"); return 2;
-        }
-        NSDictionary *response = receiveJSON(fd,512*1024);
-        close(fd);
+        NSDictionary *response = EPExchange(@{@"op":@"sample",@"after":@0});
         if (![response[@"ok"] isEqual:@YES]) { fprintf(stderr,"diagnostic: service unavailable or access denied\n"); return 3; }
         if (!i) { first = [response[@"next"] unsignedLongLongValue]; usleep(850000); continue; }
         NSDictionary *sample = [response[@"samples"] lastObject];
@@ -208,20 +194,9 @@ int main(int argc,char **argv) {
         if (argc == 2 && !strcmp(argv[1],"--self-check")) return diagnostic();
         if (argc != 1) return 64;
         umask(0077);
-        size_t count = 0;
-        int *fds = nullptr;
-        if (launch_activate_socket("Monitor",&fds,&count) || count != 1) return 71;
-        int listener = fds[0];
-        free(fds);
-        sockaddr_un address = {};
-        socklen_t size = sizeof(address);
-        if (getsockname(listener,reinterpret_cast<sockaddr *>(&address),&size) || address.sun_family != AF_UNIX ||
-            strcmp(address.sun_path,EP_SOCKET) || listen(listener,8)) return 71;
-        struct stat st = {};
-        if (lstat(EP_SOCKET,&st) || !S_ISSOCK(st.st_mode) || st.st_uid != 0 ||
-            chown(EP_SOCKET,0,501) || chmod(EP_SOCKET,0660)) return 77;
+        state("start",0);
         EPSessions *service = [[EPSessions alloc] initAt:[NSURL fileURLWithPath:@EP_DIRECTORY isDirectory:YES]];
-        if (!service) return 73;
+        if (!service) { state("storage",errno); return 73; }
         dispatch_queue_t queue = dispatch_queue_create("local.elish.monitor.samples",DISPATCH_QUEUE_SERIAL);
         __attribute__((objc_precise_lifetime)) dispatch_source_t timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER,0,0,queue);
         dispatch_source_set_timer(timer,DISPATCH_TIME_NOW,250*NSEC_PER_MSEC,10*NSEC_PER_MSEC);
@@ -235,25 +210,23 @@ int main(int argc,char **argv) {
         __attribute__((objc_precise_lifetime)) dispatch_source_t term = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL,SIGTERM,0,queue);
         dispatch_source_set_event_handler(term,^{ [service shutdown]; exit(0); });
         dispatch_resume(term);
-        for (;;) @autoreleasepool {
-            int fd = accept(listener,nullptr,nullptr);
-            if (fd < 0 && errno == EINTR) continue;
-            if (fd < 0) return 71;
-            bool cli = false;
-            if (configure(fd) && authorize(fd,cli)) {
-                NSDictionary *request = receiveJSON(fd,2048);
-                if (request && (!cli || [request[@"op"] isEqual:@"sample"])) {
-                    __block NSDictionary *response;
-                    dispatch_sync(queue,^{ @autoreleasepool { response = [service request:request]; } });
-                    if (cli) {
-                        NSMutableDictionary *result = [response mutableCopy];
-                        result[@"registration"] = @(registration.load());
-                        response = result;
-                    }
-                    sendJSON(fd,response);
-                }
+        static xpc_connection_t listener;
+        listener = xpc_connection_create_mach_service(EP_SERVICE,queue,XPC_CONNECTION_MACH_SERVICE_LISTENER);
+        if (!listener) { state("listener",errno); return 71; }
+        xpc_connection_set_event_handler(listener,^(xpc_object_t event) {
+            if (xpc_get_type(event) != XPC_TYPE_CONNECTION) {
+                state("interrupted",event == XPC_ERROR_CONNECTION_INVALID ? 1 : 2);
+                exit(71);
             }
-            close(fd);
-        }
+            xpc_connection_t peer = (xpc_connection_t)event;
+            xpc_connection_set_target_queue(peer,queue);
+            xpc_connection_set_event_handler(peer,^(xpc_object_t message) {
+                @autoreleasepool { serve(service,message); }
+            });
+            xpc_connection_resume(peer);
+        });
+        state("listening",0);
+        xpc_connection_resume(listener);
+        dispatch_main();
     }
 }

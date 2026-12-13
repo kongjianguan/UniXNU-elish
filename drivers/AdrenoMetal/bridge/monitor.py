@@ -39,8 +39,7 @@ def verify(files, receipt):
     require(jobs[label_key] == job_info and job_info['Label'] == label and
             job_info['RunAtLoad'] and job_info['KeepAlive'] and job_info['UserName'] == 'root' and
             job_info['ProgramArguments'] == ['/private/var/ngpu/' + runner] and
-            job_info['Sockets'] == {'Monitor': dict(SockPathName='/private/var/run/elish-performance.sock',
-                                                   SockPathMode=0o600, SockType='stream')}, 'performance job')
+            job_info['MachServices'] == {label: True}, 'performance job')
     overrides = plistlib.loads(files[jetsam])['Version4']['Daemon']['Override']
     for task in (label, debug):
         policy = overrides[task]

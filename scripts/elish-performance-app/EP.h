@@ -6,7 +6,6 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-extern NSString * const EPRuntimeSocketPath;
 
 @interface EPTheme : NSObject
 + (UIColor *)background;

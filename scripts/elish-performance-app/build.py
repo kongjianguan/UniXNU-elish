@@ -102,12 +102,14 @@ def sign(path, identifier, grants):
     return cdhash
 
 
-socket = '/private/var/run/elish-performance.sock'
+service = 'local.elish.performanced'
+if f'#define EP_SERVICE "{service}"' not in (src / 'EPTransport.h').read_text().splitlines():
+    sys.exit('XPC 服务名称不一致')
 app_hash = sign(app, info['CFBundleIdentifier'], {
     'platform-application': True,
-    'com.apple.security.exception.files.absolute-path.read-write': [socket],
+    'com.apple.security.exception.mach-lookup.global-name': [service],
 })
-label = 'local.elish.performanced'
+label = service
 daemon = out / 'elish-performanced'
 program = '/private/var/ngpu/bin/elish-performanced'
 if f'#define EP_DAEMON "{program}"' not in (src / 'Monitor.h').read_text().splitlines():
@@ -137,7 +139,7 @@ job = out / (label + '.plist')
 job.write_bytes(plistlib.dumps(dict(Label=label, ProgramArguments=[program], UserName='root', GroupName='wheel',
                                     RunAtLoad=True, KeepAlive=True, POSIXSpawnType='Interactive',
                                     EnablePressuredExit=False, ThrottleInterval=5,
-                                    Sockets={'Monitor': dict(SockPathName=socket, SockPathMode=0o600, SockType='stream')})))
+                                    MachServices={service: True})))
 subprocess.run(['plutil', '-lint', job], check=True)
 if (hashlib.sha256(bootstrap.read_bytes()).hexdigest() if bootstrap.is_file() else None) != bootstrap_sha:
     sys.exit('注册模块在构建期间已改变')

@@ -1,83 +1,7 @@
 #import "EP.h"
-#import <sys/socket.h>
-#import <sys/un.h>
-#import <unistd.h>
+#import "EPTransport.h"
 #import <fcntl.h>
-#import <errno.h>
-#import <string.h>
-
-static int EPOpenSocket(NSError **error) {
-    int fd = socket(AF_UNIX, SOCK_STREAM, 0);
-    if (fd < 0) {
-        if (error) *error = [NSError errorWithDomain:@"EPClient" code:errno userInfo:@{NSLocalizedDescriptionKey: @"socket 创建失败"}];
-        return -1;
-    }
-    int yes = 1;
-    if (setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &yes, sizeof(yes))) { close(fd); return -1; }
-    struct timeval tv;
-    tv.tv_sec = 2;
-    tv.tv_usec = 0;
-    if (setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv)) ||
-        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv))) {
-        close(fd);
-        return -1;
-    }
-    struct sockaddr_un addr;
-    memset(&addr, 0, sizeof(addr));
-    addr.sun_family = AF_UNIX;
-    addr.sun_len = (uint8_t)sizeof(addr);
-    const char *path = EPRuntimeSocketPath.UTF8String;
-    if (strlen(path) >= sizeof(addr.sun_path)) {
-        close(fd);
-        if (error) *error = [NSError errorWithDomain:@"EPClient" code:EINVAL userInfo:@{NSLocalizedDescriptionKey: @"服务路径过长"}];
-        return -1;
-    }
-    strlcpy(addr.sun_path, path, sizeof(addr.sun_path));
-    if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
-        int err = errno;
-        close(fd);
-        if (error) *error = [NSError errorWithDomain:@"EPClient" code:err userInfo:@{NSLocalizedDescriptionKey: [NSString stringWithFormat:@"无法连接性能服务 · %s",strerror(err)]}];
-        return -1;
-    }
-    uid_t uid;
-    gid_t gid;
-    if (getpeereid(fd,&uid,&gid) || uid != 0) { close(fd); return -1; }
-    return fd;
-}
-
-static BOOL EPWriteAll(int fd, const void *bytes, size_t length) {
-    const uint8_t *cursor = bytes;
-    size_t remaining = length;
-    while (remaining > 0) {
-        ssize_t wrote = write(fd, cursor, remaining);
-        if (wrote <= 0) {
-            if (errno == EINTR) continue;
-            return NO;
-        }
-        cursor += wrote;
-        remaining -= (size_t)wrote;
-    }
-    return YES;
-}
-
-static NSData *EPReadLine(int fd) {
-    NSMutableData *data = [NSMutableData data];
-    uint8_t buffer[4096];
-    uint64_t start = EPUptime();
-    while (data.length < 512*1024 && EPUptime()-start < 4000000) {
-        ssize_t got = read(fd, buffer, sizeof(buffer));
-        if (got > 0) {
-            [data appendBytes:buffer length:(NSUInteger)got];
-            if (memchr(buffer, '\n', (size_t)got)) return buffer[got-1]=='\n' ? data : nil;
-            continue;
-        }
-        if (got == 0) break;
-        if (errno == EINTR) continue;
-        break;
-    }
-    return nil;
-}
-
+#import <unistd.h>
 
 NSURL *EPDirectory(void) {
     NSURL *docs = [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
@@ -89,16 +13,7 @@ static NSError *issue(NSString *text) {
 }
 
 static NSDictionary *request(NSDictionary *body, NSError **error) {
-    int fd = EPOpenSocket(error);
-    if (fd < 0) {
-        if (!*error) *error = issue(@"无法确认本机服务身份");
-        return nil;
-    }
-    NSMutableData *line = [[NSJSONSerialization dataWithJSONObject:body options:0 error:error] mutableCopy];
-    [line appendBytes:"\n" length:1];
-    NSData *data = line && EPWriteAll(fd,line.bytes,line.length) ? EPReadLine(fd) : nil;
-    close(fd);
-    NSDictionary *r = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:error] : nil;
+    NSDictionary *r = EPExchange(body);
     if (![r isKindOfClass:NSDictionary.class]) { *error = issue(@"未收到本机服务的完整回复"); return nil; }
     if (![r[@"ok"] isEqual:@YES]) {
         *error = issue([r[@"error"] isKindOfClass:NSString.class] ? r[@"error"] : @"本机服务拒绝请求");

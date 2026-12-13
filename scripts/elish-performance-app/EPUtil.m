@@ -1,7 +1,6 @@
 #import "EP.h"
 #import <math.h>
 
-NSString * const EPRuntimeSocketPath = @"/private/var/run/elish-performance.sock";
 @implementation EPTheme
 + (UIColor *)background { return [UIColor colorWithRed:0.031 green:0.035 blue:0.043 alpha:1.0]; }
 + (UIColor *)card { return [UIColor colorWithRed:0.078 green:0.082 blue:0.098 alpha:1.0]; }

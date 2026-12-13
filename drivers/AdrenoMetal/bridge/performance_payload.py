@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 import tomllib
 
@@ -13,7 +14,7 @@ images = root / '.local/images'
 p2 = images / 'p2-v11'
 p2_image = p2 / 'p2-v11-debug-hil.img'
 p2_sha = 'ed1e6dca411beafe5d5252c00b1684cb8c05df3402eb5101801bb39ca89f2d42'
-ax = images / 'ax-08'
+ax = root / 'tools/adrenoprobed'
 
 
 def record(paths):
@@ -79,15 +80,17 @@ def prepare(work, tag, before):
     cfg.write_text(text.replace(arg, value))
     entry['args'] = entry['args'].replace(arg, value)
     require(tomllib.loads(cfg.read_text()) == boot, 'kernel run identity')
-    service = ax / 'service/adrenoprobed'
-    receipt = ax / 'ax-08.manifest.json'
+    subprocess.run([sys.executable, '-B', ax / 'build.py', work.parent], check=True)
+    service = work.parent / 'service/adrenoprobed'
+    receipt = service.with_name('build.json')
     details = json.loads(receipt.read_text())
     subprocess.run(['codesign', '--verify', '--strict', service], check=True)
-    cdhash = daily['executable_cdhash'](service.read_bytes(), expected_shift=12)
-    require(cdhash == details['cdhash'] == 'c93224117493a32ab2908a11a1fff04602dcf877' and
-            digest(service) == details['service']['sha256'], 'AX executable')
+    data = service.read_bytes()
+    cdhash = daily['executable_cdhash'](data, expected_shift=12)
+    require(digest(service) == details['sha256'] and b' worst_us=' in data and
+            b'AXRuntime.framework' in data and b'AX activate' in data, 'AX executable')
     inputs.update(record([proof, receipt, service]))
-    inputs.update(details['service']['inputs'])
+    inputs.update(details['inputs'])
     return binary, boot, inputs, cdhash, service.read_bytes()
 
 

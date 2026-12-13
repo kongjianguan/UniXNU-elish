@@ -190,9 +190,20 @@ struct Snapshot {
 
     int read(id app) {
         if (!query[@"ref"]) {
-            int error = visit(app, @[], -1);
-            if (error) return error;
-            return seen.count < 2 ? ENODATA : 0;
+            const uint64_t readyBy = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) + 5 * NSEC_PER_SEC;
+            for (;;) {
+                int error = visit(app, @[], -1);
+                if (error || seen.count >= 2) return error;
+                if (clock_gettime_nsec_np(CLOCK_UPTIME_RAW) >= readyBy) return ENODATA;
+                for (NSDictionary *node in nodes) [runtime().paths removeObjectForKey:node[@"ref"]];
+                [nodes removeAllObjects];
+                [seen removeAllObjects];
+                target = nil;
+                targetPath = nil;
+                usleep(200000);
+                app = message<id>(runtime().element, "primaryApp");
+                if (message<int>(app, "pid") != pid) return ESTALE;
+            }
         }
         NSArray *entry = [runtime().paths objectForKey:query[@"ref"]];
         if (!entry) return ESTALE;
