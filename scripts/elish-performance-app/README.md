@@ -26,7 +26,7 @@ python3 -B scripts/elish-performance-app/build.py --require-bootstrap
 `.local/scene-app/` 内包含以下文件。
 
 - `ElishPerformance.tar` 解包到 `/private/var/ngpu/apps/`。注册程序将同一份应用安装到 `/private/var/containers/Bundle/Application/DA9B0422-7531-4F3D-8D44-81A03E709D63/ElishPerformance.app`。两处应用目录和可执行文件均要求 root 所有，模式 0755，不能有组或其他用户写权限。不要重签已构建的应用。
-- `ElishPerformanceService.tar` 包含 `private/var/ngpu/bin/elish-performanced` 和 `System/Library/LaunchDaemons/local.elish.performanced.plist`，所有者 root:wheel。将 launchd 作业同步加入镜像使用的 LaunchDaemons 缓存。作业由 root 启动，配置 `RunAtLoad=true`、`KeepAlive=true`、`POSIXSpawnType=Interactive` 和 `EnablePressuredExit=false`。内存限额由镜像配置。launchd 注册 `local.elish.performanced`，后台服务通过 XPC 监听同名服务。`/private/var/run/elish-performance.state` 只保留最近的运行阶段、进程号和结果代码。
+- `ElishPerformanceService.tar` 包含 `private/var/ngpu/bin/elish-performanced` 和 `System/Library/LaunchDaemons/local.elish.performanced.plist`，所有者 root:wheel。将 launchd 作业同步加入镜像使用的 LaunchDaemons 缓存。作业在 SpringBoard 完成启动或收到本机 XPC 请求时以 root 身份启动。内存限额由镜像配置。launchd 注册 `local.elish.performanced`，后台服务通过 XPC 监听同名服务。`/private/var/run/elish-performance.state` 只保留最近的运行阶段、进程号和结果代码。
 - `build.json` 记录应用和服务的 CDHash、文件 SHA-256、注册源码和内核头部摘要。把两个 CDHash 一起加入系统信任配置，确认 CS_VALID 和 CS_PLATFORM_BINARY 均成立，应用使用 mobile 身份运行。两份 `*.entitlements.plist` 为实际签名参数，构建脚本会读回比对。应用签名只申请查找本机性能服务的 Mach 名称。
 - root 在真机执行 `/private/var/ngpu/bin/elish-performanced --self-check`。通过相同的本机连接和样本请求检查进程身份、应用镜像、前台识别、刷新率、内核调用以及序号。输出 JSON 只列健康信息和字段名，不能修改录制状态。非 root 或非固定路径的命令行客户端无法通过认证。
 

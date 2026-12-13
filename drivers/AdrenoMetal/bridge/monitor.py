@@ -36,8 +36,11 @@ def verify(files, receipt):
     jobs = plistlib.loads(files[cache])['LaunchDaemons']
     label_key = daily['JOB_PREFIX'] + job
     job_info = plistlib.loads(files[job_file])
+    startup = 'com.apple.springboard.finishedstartup'
+    events = {'com.apple.notifyd.matching': {startup: {'Notification': startup}}}
     require(jobs[label_key] == job_info and job_info['Label'] == label and
-            job_info['RunAtLoad'] and job_info['KeepAlive'] and job_info['UserName'] == 'root' and
+            job_info['LaunchEvents'] == events and job_info['UserName'] == 'root' and
+            not job_info.get('RunAtLoad') and not job_info.get('KeepAlive') and
             job_info['ProgramArguments'] == ['/private/var/ngpu/' + runner] and
             job_info['MachServices'] == {label: True}, 'performance job')
     overrides = plistlib.loads(files[jetsam])['Version4']['Daemon']['Override']

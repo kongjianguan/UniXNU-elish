@@ -108,6 +108,8 @@ if f'#define EP_SERVICE "{service}"' not in (src / 'EPTransport.h').read_text().
 app_hash = sign(app, info['CFBundleIdentifier'], {
     'platform-application': True,
     'com.apple.security.exception.mach-lookup.global-name': [service],
+    'com.apple.security.ts.opengl-or-metal': True,
+    'com.apple.springboard.disablecompatibilitymode.forever': True,
 })
 label = service
 daemon = out / 'elish-performanced'
@@ -136,10 +138,12 @@ daemon_hash = sign(daemon, label, {
     'com.apple.private.MobileContainerManager.otherIdLookup': True,
 })
 job = out / (label + '.plist')
-job.write_bytes(plistlib.dumps(dict(Label=label, ProgramArguments=[program], UserName='root', GroupName='wheel',
-                                    RunAtLoad=True, KeepAlive=True, POSIXSpawnType='Interactive',
+startup = 'com.apple.springboard.finishedstartup'
+events = {'com.apple.notifyd.matching': {startup: {'Notification': startup}}}
+job.write_bytes(plistlib.dumps(dict(Label=label, ProgramArguments=[program], UserName='root',
                                     EnablePressuredExit=False, ThrottleInterval=5,
-                                    MachServices={service: True})))
+                                    LaunchEvents=events, MachServices={service: True},
+                                    StandardErrorPath='/private/var/run/elish-performance.stderr')))
 subprocess.run(['plutil', '-lint', job], check=True)
 if (hashlib.sha256(bootstrap.read_bytes()).hexdigest() if bootstrap.is_file() else None) != bootstrap_sha:
     sys.exit('注册模块在构建期间已改变')
@@ -174,8 +178,9 @@ with tarfile.open(system, 'w', format=tarfile.USTAR_FORMAT) as bundle:
             bundle.addfile(entry, stream)
 with tarfile.open(system) as bundle:
     packed = plistlib.loads(bundle.extractfile('System/Library/LaunchDaemons/' + job.name).read())
-    if (packed['ProgramArguments'] != [program] or packed['RunAtLoad'] is not True or packed['KeepAlive'] is not True
-            or packed['POSIXSpawnType'] != 'Interactive' or packed['EnablePressuredExit'] is not False
+    if (packed['ProgramArguments'] != [program] or packed['LaunchEvents'] != events or packed.get('RunAtLoad')
+            or packed.get('KeepAlive') or packed['MachServices'] != {service: True}
+            or packed['UserName'] != 'root' or packed['EnablePressuredExit'] is not False
             or 'ProcessType' in packed or bundle.getmember(program[1:]).mode != 0o755):
         sys.exit('服务归档启动配置不一致')
     for member in bundle.getmembers():

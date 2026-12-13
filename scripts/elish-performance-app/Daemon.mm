@@ -204,7 +204,13 @@ int main(int argc,char **argv) {
         dispatch_resume(timer);
 #if EP_BOOTSTRAP
         registration.store(-2);
-        bootstrap(dispatch_queue_create("local.elish.monitor.registration",DISPATCH_QUEUE_SERIAL));
+        dispatch_queue_t installer = dispatch_queue_create("local.elish.monitor.registration",DISPATCH_QUEUE_SERIAL);
+        xpc_set_event_stream_handler("com.apple.notifyd.matching",installer,^(xpc_object_t event) {
+            const char *key = xpc_dictionary_get_string(event,XPC_EVENT_KEY_NAME);
+            if (key && !strcmp(key,"com.apple.springboard.finishedstartup") && registration.load() == 0)
+                bootstrap(installer);
+        });
+        bootstrap(installer);
 #endif
         signal(SIGTERM,SIG_IGN);
         __attribute__((objc_precise_lifetime)) dispatch_source_t term = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL,SIGTERM,0,queue);
