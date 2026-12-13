@@ -21,11 +21,37 @@
  static void tracePush(const TraceRec &rec) {
   if(!traceWanted())return;
 - if(rec.type!=0 && rec.type!=1 && rec.type!=7 && rec.type!=8 && rec.type!=13 && rec.type!=23)return;
-+ if(rec.type!=0 && rec.type!=1 && rec.type!=7 && rec.type!=8 && rec.type!=13 && rec.type!=23 && rec.type!=24)return;
++ if(rec.type!=0 && rec.type!=1 && rec.type!=7 && rec.type!=8 && rec.type!=13 && (rec.type<23 || rec.type>27))return;
   std::lock_guard<std::mutex> lock(gTraceLock);
   const uint32_t at=gTraceHead++;
   gTrace[at%16384]=rec;
-@@ -3981,6 +3990,11 @@
+@@ -686,6 +695,12 @@
+  SurfaceRefusal r={step,surface?IOSurfaceGetPixelFormat(surface):0,surface?(uint32_t)IOSurfaceGetPlaneCount(surface):0,(uint32_t)plane,
+                    d?(uint32_t)d.pixelFormat:0,offset,row,surface?IOSurfaceGetAllocSize(surface):0,d?d.width:0,d?d.height:0,
+                    surface?IOSurfaceGetWidth(surface):0,surface?IOSurfaceGetHeight(surface):0,textureRotation(d),textureFlag(d,"framebufferOnly")};
++ if(traceWanted()) {
++  TraceRec e{};e.type=25;e.t0=nowUs();e.t1=r.offset;e.t2=r.row;e.t3=r.allocation;
++  e.a=r.step;e.b=surface?IOSurfaceGetID(surface):0;e.c=(uint32_t)r.width;e.d=(uint32_t)r.height;
++  e.tid=(uint32_t)r.rotation;e.cpu0=r.framebufferOnly;e.cpu1=r.pixelFormat;e.tid2=r.format;
++  tracePush(e);
++ }
+  std::lock_guard<std::mutex> lock(gProblemLock);gSurfaceLastRefusal=r;
+ }
+ static void noteFormat(uint32_t format,bool made) {
+@@ -3879,6 +3894,12 @@
+   (void)CFBridgingRelease(context);   // refused registration/commit cannot call the registered handlers
+   [self refuse:[@"commit: " stringByAppendingString:lastError()]];
+  }
++ if(traceWanted()) {
++  TraceRec e{};e.type=27;e.t0=createdUs;e.t1=self.committedUs;e.t3=nowUs();
++  e.a=self.commitIndex;e.b=encodedWork.surface;e.c=encodedWork.width;e.d=encodedWork.height;
++  e.tid=encodedWork.rotation;e.cpu0=encodedWork.drawable;e.tid2=encodedWork.draws;
++  tracePush(e);
++ }
+  self.failedLocally=YES;gCommitFailures++;
+  self.submitted=YES;
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT,0),^{[self finish];});
+@@ -3981,6 +4002,11 @@
       out.tid=r.work.rotation;out.cpu0=r.work.drawable;out.cpu1=(uint32_t)nmb_command_buffer_status(commandBuffer.handle);
       out.tid2=r.work.draws;
       tracePush(out);
@@ -37,7 +63,20 @@
      }
     }
     if(r.work.passes>0 && r.work.pixels>0) {
-@@ -5528,6 +5542,9 @@
+@@ -4908,6 +4934,12 @@
+  NBTexture *texture=planes>=2?textureOnSurface(buffer,d,surface,plane,start-(uintptr_t)base,row):textureOnBuffer(buffer,d,start-(uintptr_t)base,row,true);
+  if(!texture){refuseSurface(5,surface,d,plane,start-(uintptr_t)base,row);return nil;}
+  if(gLogTextures)logTexture("iosurface",d,surface,plane,base,start-(uintptr_t)base,row,texture!=nil);
++ if(rotation && traceWanted()) {
++  TraceRec e{};e.type=26;e.t0=nowUs();e.t1=start-(uintptr_t)base;e.t2=row;e.t3=allocation;
++  e.a=(uint32_t)plane;e.b=IOSurfaceGetID(surface);e.c=(uint32_t)d.width;e.d=(uint32_t)d.height;
++  e.tid=(uint32_t)rotation;e.cpu0=textureFlag(d,"framebufferOnly");e.cpu1=(uint32_t)d.pixelFormat;
++  e.tid2=IOSurfaceGetPixelFormat(surface);tracePush(e);
++ }
+  texture.surfacePlane=plane;
+  gSurfaceTextures++;texture.surface=(IOSurfaceRef)CFRetain(surface);return (id<MTLTexture>)texture;
+ }
+@@ -5528,6 +5560,9 @@
   if(capture)setenv("SHENG_DIAG","1",1);
   gDevice=nmb_device_open_with_policy(loader,cache,hostPolicy);
   if(!gDevice){NBLOG(@"native-metal: device refused: %s",nmb_last_error());return nil;}

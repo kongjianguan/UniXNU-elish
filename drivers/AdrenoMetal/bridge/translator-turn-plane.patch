@@ -1,5 +1,59 @@
 --- a/translator/crates/metal2vulkan-runtime/src/buffer_texture.rs
 +++ b/translator/crates/metal2vulkan-runtime/src/buffer_texture.rs
+@@ -1514,7 +1514,7 @@
+     }
+     let rotation = match u8::try_from(descriptor.rotation) {
+         Ok(0) => None,
+-        Ok(rotation) => Some(turned_plane(call, &texture, rotation, &buffer)?),
++        Ok(rotation) => Some(turned_plane(call, &texture, rotation, descriptor.framebuffer_only, &buffer)?),
+         Err(_) => return Err(internal("a rotation past the descriptor's check")),
+     };
+     let shape = |kind| Shape {
+@@ -1556,8 +1556,7 @@
+ /// The plane of a texture of `rotation` made as `texture` (of a rotated descriptor, over an
+ /// IOSurface plane): `rotation` and where the turned texels lie, checked as Metal checks them, as
+ /// a 2D texture of the extent it stores (`rotated::stored_extent`) at the plane's offset and
+-/// rows, with the pitch held to the texture's own row ([`covers_its_row`]), which the stored
+-/// extent's plan does not hold it to. Refused as that texture is, and
++/// rows. 仅供显示的平面按实际存储方向检查行宽。
+ /// (`NotImplemented(RotatedTexture)`) for a plane whose offset or `bytesPerRow` is off 16 bytes,
+ /// or a format of a texel size other than 1, 2, 4, 8 or 16 bytes (a 4:2:2 one among them), whose
+ /// rotation is not measured; and (`NotImplemented(TexelsPastBufferLength)`) for a stored frame
+@@ -1574,6 +1573,7 @@
+     call: &'static str,
+     texture: &BufferTexture,
+     rotation: u8,
++    framebuffer_only: bool,
+     buffer: &BufferFacts,
+ ) -> Result<(u8, Placed), Error> {
+     let measured = texture.offset.is_multiple_of(LINEAR_ALIGNMENT)
+@@ -1583,7 +1583,6 @@
+     if !measured {
+         return Err(Error::NotImplemented(RuntimeGap::RotatedTexture));
+     }
+-    covers_its_row(texture).map_err(|problem| refusal_error(call, problem.into()))?;
+     let [width, height, depth] = texture.layout.extent;
+     let [width, height] = rotated::stored_extent(rotation, [width, height]);
+     let stored = BufferTexture {
+@@ -1593,6 +1592,8 @@
+         },
+         ..*texture
+     };
++    let plane = if framebuffer_only { &stored } else { texture };
++    covers_its_row(plane).map_err(|problem| refusal_error(call, problem.into()))?;
+     let placed =
+         plan_buffer_texture(&stored, buffer).map_err(|refusal| refusal_error(call, refusal))?;
+     // A stored frame past the buffer standing for the surface has no tail: its turned texels
+@@ -1603,8 +1604,7 @@
+     Ok((rotation, placed))
+ }
+
+-/// Whether `texture`'s `bytesPerRow` covers the **texture's** own packed row, which is Metal's
+-/// rule for a texture over an IOSurface plane whatever the plane holds and whatever the rotation.
++/// 检查所选方向的像素行是否完全包含在 IOSurface 的行跨度内。
+ ///
+ /// Measured on the M3 Max under plain Metal with no validation layer: a 4x8 surface at its own
+ /// tight stride of 16 behind an 8x4 texture ends the process,
 @@ -2003,36 +2003,48 @@
          image: vk::Image,
          identity: Identity,
