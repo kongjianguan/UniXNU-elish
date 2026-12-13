@@ -1,3 +1,4 @@
+import argparse
 import hashlib
 import json
 import os
@@ -5,7 +6,6 @@ from pathlib import Path
 import plistlib
 import shutil
 import subprocess
-import sys
 import tempfile
 
 root = Path(__file__).resolve().parents[2]
@@ -28,7 +28,7 @@ def entitlements(path):
     return plistlib.loads(subprocess.check_output(['codesign', '-d', '--entitlements', '-', '--xml', path]))
 
 
-def build(output, patch, markers, *, ax=False):
+def build(output, patch, markers, *, ax=False, monitor=None):
     output.mkdir(parents=True, exist_ok=True)
     os.environ['TMPDIR'] = str(output)
     executable = output / 'adrenoprobed'
@@ -56,10 +56,16 @@ def build(output, patch, markers, *, ax=False):
         if ax:
             grants['com.apple.accessibility.api'] = True
             shutil.copyfile(Path(__file__).with_name('ElishAX.inc'), work / 'ElishAX.inc')
+            shutil.copyfile(Path(__file__).with_name('ElishDiagnostics.inc'), work / 'ElishDiagnostics.inc')
             signing = work / 'entitlements.plist'
             signing.write_bytes(plistlib.dumps(grants))
         flags = ['-target', 'arm64-apple-ios17.0', '-isysroot', sdk, '-O2', '-Wall', '-Wextra', '-Werror',
                  '-Wno-deprecated-declarations', '-fstack-protector-strong']
+        if monitor:
+            subprocess.run(['codesign', '--verify', '--strict', monitor], check=True)
+            expected = digest(monitor)
+            flags.append(f'-DELISH_MONITOR_SHA="{expected}"')
+            markers = (*markers, expected.encode(), b'monitor identity', b'monitor diagnostic')
         obj = work / 'AdrenoPM4.o'
         subprocess.run(['clang', *flags, '-c', pm4 / 'AdrenoPM4.c', '-o', obj], check=True)
         subprocess.run(['clang++', *flags, '-std=c++17', '-fobjc-arc', '-DELISH_DEBUG_HIL=1',
@@ -71,13 +77,20 @@ def build(output, patch, markers, *, ax=False):
                         '--entitlements', signing, '--timestamp=none', executable], check=True)
         subprocess.run(['codesign', '--verify', '--strict', executable], check=True)
         data = executable.read_bytes()
-        if (entitlements(executable) != grants or data.count(auth.read_bytes()) != 1 or
-                any(marker not in data for marker in markers)):
-            raise ValueError('Diagnostic service readback')
+        if entitlements(executable) != grants or data.count(auth.read_bytes()) != 1:
+            raise ValueError('Diagnostic service identity')
+        for marker in markers:
+            if marker not in data:
+                raise ValueError(f'Missing diagnostic marker: {marker!r}')
         inputs = [patch, source / debug.name, source / 'NativeAdrenoProbeDaemon.cpp', permissions,
                   metal / 'NativeOsLogExport.mm', metal / 'NativeAdrenoUserTest.h', pm4 / 'AdrenoPM4.c']
         if ax:
-            inputs.extend([Path(__file__).resolve(), Path(__file__).resolve().with_name('ElishAX.inc')])
+            inputs.extend(Path(__file__).resolve().with_name(name) for name in
+                          ('build.py', 'ElishAX.inc', 'ElishDiagnostics.inc'))
+        if monitor:
+            if digest(monitor) != expected:
+                raise ValueError('Monitor changed during build')
+            inputs.append(monitor)
         receipt = dict(sha256=digest(executable), original=digest(original), patched_source=digest(debug),
                        inputs={str(p.relative_to(root)): digest(p) for p in inputs})
         (output / 'build.json').write_text(json.dumps(receipt, indent=2) + '\n')
@@ -85,7 +98,12 @@ def build(output, patch, markers, *, ax=False):
 
 
 if __name__ == '__main__':
+    parser = argparse.ArgumentParser(allow_abbrev=False)
+    parser.add_argument('output', type=Path)
+    parser.add_argument('--monitor', type=Path)
+    args = parser.parse_args()
     patch = Path(__file__).resolve().with_name('elish-ax.patch')
-    receipt = build(Path(sys.argv[1]).resolve() / 'service', patch,
-                    (b'AXRuntime.framework', b'AX primaryApp', b'AX activate', b'AX scroll'), ax=True)
+    receipt = build(args.output.resolve() / 'service', patch,
+                    (b'AXRuntime.framework', b'AX primaryApp', b'AX activate', b'AX scroll'), ax=True,
+                    monitor=args.monitor.resolve() if args.monitor else None)
     print(receipt['sha256'])

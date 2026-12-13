@@ -47,6 +47,7 @@ info = dict(
     CFBundleExecutable=name, CFBundleShortVersionString='1.0', CFBundleVersion='1',
     CFBundlePackageType='APPL', CFBundleSupportedPlatforms=['iPhoneOS'], CFBundleDevelopmentRegion='zh_CN',
     MinimumOSVersion='17.0', UIDeviceFamily=[2], LSRequiresIPhoneOS=True, UILaunchScreen={},
+    DTPlatformName='iphoneos', DTSDKName=plistlib.loads((sdk / 'SDKSettings.plist').read_bytes())['CanonicalName'],
     UIBackgroundModes=['audio'], UIFileSharingEnabled=True, LSSupportsOpeningDocumentsInPlace=True,
     UISupportsDocumentBrowser=False, UIUserInterfaceStyle='Dark',
     UTExportedTypeDeclarations=[dict(UTTypeIdentifier=uti, UTTypeDescription='帧率监测记录',
@@ -123,13 +124,17 @@ recorder = work / 'EPRecorder.o'
 subprocess.run([*flags, '-Wno-unused-command-line-argument', '-c', src / 'EPRecorder.m', '-o', recorder], check=True)
 pin = ','.join(str(b) for b in bytes.fromhex(app_hash))
 image_pin = ','.join(str(b) for b in hashlib.sha256((app / name).read_bytes()).digest())
+signed_grants = subprocess.check_output(['codesign', '-d', '--entitlements', '-', '--xml', app])
+grant_bytes = plistlib.dumps(plistlib.loads(signed_grants), fmt=plistlib.FMT_BINARY)
 subprocess.run([*flags, '-std=c++17', '-DEP_APP_HASH=' + pin, '-DEP_IMAGE_HASH=' + image_pin,
+                '-DEP_SIGNED_GRANTS=' + ','.join(map(str, grant_bytes)),
                 '-DEP_BOOTSTRAP=' + str(len(extra)), *extra, src / 'Collector.mm', src / 'Sessions.mm',
                 src / 'Daemon.mm', recorder, '-framework', 'CoreFoundation', '-framework', 'IOKit',
                 '-lc++', '-Wl,-dead_strip', '-o', daemon], check=True)
 daemon_hash = sign(daemon, label, {
     'platform-application': True,
     'com.apple.private.security.no-container': True,
+    'com.apple.private.security.storage.AppBundles': True,
     'com.apple.security.iokit-user-client-class': ['AGXDeviceUserClient'],
     'com.apple.springboard.frontmostapplication': True,
     'com.apple.private.coreservices.can-register-install-results': True,

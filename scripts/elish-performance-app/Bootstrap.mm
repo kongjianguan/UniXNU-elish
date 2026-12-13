@@ -114,8 +114,14 @@ extern "C" int ElishRegisterPerformanceApp(void) {
                                                            existed:&existed error:&error];
     NSString *data = storageItem.url.path;
     if (!data.length) return error ? (int)error.code : EAGAIN;
+    static const uint8_t signedGrants[] = {EP_SIGNED_GRANTS};
+    NSData *encoded = [NSData dataWithBytes:signedGrants length:sizeof(signedGrants)];
+    NSDictionary *grants = [NSPropertyListSerialization propertyListWithData:encoded options:NSPropertyListImmutable
+                                                                      format:nil error:&error];
+    if (![grants isKindOfClass:NSDictionary.class]) return EINVAL;
     NSDictionary *info = @{
         @"ApplicationType":@"User", @"CFBundleIdentifier":bundleID, @"CodeInfoIdentifier":bundleID,
+        @"Entitlements":grants, @"IsContainerized":@YES,
         @"CompatibilityState":@0, @"IsDeletable":@NO, @"Path":destination, @"Container":data,
         @"BundleContainer":base, @"SequenceNumber":@0, @"IsDemotedPlaceholder":@NO,
         @"LSInstallType":@1, @"_LSBundlePath":destination

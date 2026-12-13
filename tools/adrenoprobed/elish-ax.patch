@@ -12,7 +12,22 @@
 +#include <mach/mach_time.h>
  #include <mach-o/getsect.h>
  #include <mach-o/ldsyms.h>
-@@ -725,11 +727,24 @@
+@@ -22,4 +24,6 @@
+ #include <shared_mutex>
+ #include <signal.h>
++#include <spawn.h>
++#include <sys/wait.h>
+ #include <stdlib.h>
+ #include <string>
+@@ -42,2 +46,7 @@
++@protocol ElishWorkspace
++- (BOOL)installApplication:(NSURL *)url withOptions:(NSDictionary *)options error:(NSError **)error;
++- (BOOL)unregisterApplication:(NSURL *)url;
++@end
++
+ @interface NSObject (ElishLogStreams)
+ - (instancetype)initWithSource:(id)source;
+@@ -725,11 +734,24 @@
      std::lock_guard<std::mutex> lock(inputLock);
      const uint32_t life = nextTouchLifetime.fetch_add(1);
 -    const uint32_t steps = std::clamp(durMs / 16U, 10U, 25U);
@@ -40,7 +55,7 @@
 +        ++sent;
          const int32_t cx = static_cast<int32_t>(x1) +
              static_cast<int32_t>((static_cast<int64_t>(x2) - static_cast<int64_t>(x1)) * i / steps);
-@@ -744,5 +759,7 @@
+@@ -744,5 +766,7 @@
          }
      }
 -    usleep(16000);
@@ -49,7 +64,7 @@
 +    while (mach_absolute_time() < release) mach_wait_until(release);
      TouchReq lift{0, x2, y2, life};
      error = debugIoctl(kTouch, &lift);
-@@ -750,4 +767,6 @@
+@@ -750,4 +774,6 @@
      return {0, "swipe ok (" + std::to_string(x1) + "," + std::to_string(y1) + ")->(" +
                 std::to_string(x2) + "," + std::to_string(y2) + ") dur_ms=" + std::to_string(durMs) +
 -               " steps=" + std::to_string(steps) + "\n"};
@@ -57,18 +72,49 @@
 +               " start_us=" + std::to_string(startUs) + " end_us=" + std::to_string(endUs) +
 +               " worst_us=" + std::to_string(worst * tb.numer / tb.denom / 1000) + "\n"};
  }
-@@ -1453,2 +1472,4 @@
+@@ -1357,4 +1383,10 @@
+     id ws = getLSWorkspace();
+     if (!ws) return failure(ENOENT, "LSApplicationWorkspace");
++    NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:[appPath stringByAppendingPathComponent:@"Info.plist"]];
++    if (![info[@"CFBundleIdentifier"] isEqual:bundleId]) return failure(EINVAL, "bundle identifier");
++    id proxy = message<id>(NSClassFromString(@"LSApplicationProxy"), "applicationProxyForIdentifier:", bundleId);
++    NSURL *existing = message<NSURL *>(proxy, "dataContainerURL");
++    NSString *container = existing.path;
++    if (!container.length) container = containerPath;
+     NSDictionary *dict = @{
+         @"ApplicationType": appType,
+@@ -1364,5 +1396,5 @@
+         @"IsDeletable": @YES,
+         @"Path": appPath,
+-        @"Container": containerPath,
++        @"Container": container,
+         @"BundleContainer": containerPath,
+         @"SequenceNumber": @0,
+@@ -1382,5 +1414,5 @@
+     NSDictionary *opts = @{@"PackageType": pkgType};
+     NSError *err = nil;
+-    BOOL ok = message<BOOL>(ws, "installApplication:withOptions:error:", url, opts, &err);
++    BOOL ok = [(id<ElishWorkspace>)ws installApplication:url withOptions:opts error:&err];
+     std::string detail = ok ? "installed=1" : ("installed=0 err=" + utf8(err.description ?: @"nil"));
+     return {ok ? 0 : EIO, detail};
+@@ -1453,2 +1485,5 @@
++#include "ElishDiagnostics.inc"
 +#include "ElishAX.inc"
 +
  Result execute(NSArray<NSString *> *args, const Connection &connection, uint32_t sequence)
  {
-@@ -1456,4 +1477,5 @@
+@@ -1456,4 +1491,10 @@
      const NSUInteger count = args.count;
      const std::string arg1 = count > 1 ? utf8(args[1]) : "";
++    if (command == "ls-info" && count == 2) return applicationDetails(args[1]);
++    if (command == "sha256" && count == 2) return fileDigest(arg1.c_str());
++#ifdef ELISH_MONITOR_SHA
++    if (command == "monitor-check" && count == 1) return monitorCheck();
++#endif
 +    if (command == "ax") return ax::executeRequest(args, connection);
      if (command == "binmode" && count == 2) {
          connection.setBinary(arg1 == "1");
-@@ -1517,5 +1539,8 @@
+@@ -1517,5 +1558,8 @@
      if (command == "ls-rebuild" && count == 1) return fileStat("/private/var/ngpu/ls-store-rebuilt-1");
      if (command == "ifconfig" && count == 1) return {0, addresses(false)};
 -    if (command == "reboot" && count == 1) return {0, "orderly reboot", true};
@@ -78,3 +124,17 @@
 +    }
      if ((command == "oslog-query" || command == "oslog-stream") && (count == 2 || count == 3)) {
          const bool stream = command == "oslog-stream";
+@@ -1615,4 +1659,13 @@
+         if (!number(arg1, uid)) return failure(EINVAL, "ls-rebuild-uid");
+         return lsRebuildUid(uid);
++    }
++    if (command == "unregister-app" && count == 3) {
++        id<ElishWorkspace> ws = getLSWorkspace();
++        id proxy = message<id>(NSClassFromString(@"LSApplicationProxy"), "applicationProxyForIdentifier:", args[1]);
++        NSURL *url = message<NSURL *>(proxy, "bundleURL");
++        if (![url.path hasPrefix:@"/private/var/containers/Bundle/Application/"] || ![url.path isEqual:args[2]])
++            return failure(EINVAL, "application path");
++        if (![ws unregisterApplication:url]) return failure(EIO, "unregister");
++        return {0, "unregistered=" + arg1};
+     }
+     if (command == "register-app" && count == 2) return registerApp(args[1]);

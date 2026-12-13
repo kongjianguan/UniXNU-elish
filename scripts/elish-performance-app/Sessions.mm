@@ -1,5 +1,6 @@
 #import "Monitor.h"
 #import <dirent.h>
+#import <errno.h>
 #import <sys/stat.h>
 #import <sys/statvfs.h>
 #import <sys/utsname.h>
@@ -42,7 +43,12 @@ BOOL space(int fd) {
     if (mkdir(directory.fileSystemRepresentation,0700) && errno != EEXIST) return nil;
     _fd = open(directory.fileSystemRepresentation,O_RDONLY|O_DIRECTORY|O_CLOEXEC|O_NOFOLLOW);
     struct stat st = {};
-    if (_fd < 0 || fstat(_fd,&st) || !S_ISDIR(st.st_mode) || st.st_uid != geteuid() || (st.st_mode & 0777) != 0700) return nil;
+    if (_fd < 0 || fstat(_fd,&st)) return nil;
+    if (!S_ISDIR(st.st_mode) || st.st_uid != geteuid() || (st.st_mode & 0777) != 0700) {
+        dprintf(STDERR_FILENO,"stage=storage uid=%u mode=%o\n",st.st_uid,unsigned(st.st_mode));
+        errno = EPERM;
+        return nil;
+    }
     _dir = directory;
     _ring = [NSMutableArray array];
     _epoch = NSUUID.UUID.UUIDString;

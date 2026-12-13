@@ -23,6 +23,7 @@ from hil_payload import addon, config, core, daily, digest, kernel, require, run
 
 import performance_payload as perf
 import monitor
+import game_package
 
 images = root / '.local/images'
 base = images / 'ax-08'
@@ -38,7 +39,7 @@ def check(rule, condition):
     checks.append(dict(rule=rule, verdict='PASS'))
 
 
-def packed(stage, work, receipt, kernel_tag):
+def packed(stage, work, receipt, kernel_tag, game):
     baseline, reference = (perf.p2_image, perf.p2_sha) if kernel_tag else (ax_image, ax_sha)
     binary = None
     extras = {}
@@ -112,9 +113,15 @@ def packed(stage, work, receipt, kernel_tag):
         check('AX trust', ax_cdhash in hashes)
     check('unique trust changes', len(added) == 3 and added.isdisjoint(hashes))
     monitoring = None
+    game_identity = None
     if kernel_tag:
         updated, monitoring, signatures, resources = monitor.install(updated, hashes)
         check('monitor trust module', len(signatures | added) == 6)
+        added.update(signatures)
+        extras.update(resources)
+    if game:
+        game_identity, signatures, resources = game
+        check('game code identities', signatures.isdisjoint(hashes | added) and len(signatures) == 2)
         added.update(signatures)
         extras.update(resources)
     addon['write'](bundle, updated)
@@ -148,7 +155,7 @@ def packed(stage, work, receipt, kernel_tag):
                 baseline=baseline.name, baseline_sha256=reference, boot_configuration=boot, args=flags.split(),
                 watchdog_image_suffix=True, kernel_sha256=after[kernel], before=before, payload=after, inputs=inputs,
                 metal=receipt, cdhash=cdhash, turnip_cdhash=driver_hash, media_probe=control,
-                monitor=monitoring, addon_files=len(updated),
+                monitor=monitoring, game=game_identity, addon_files=len(updated),
                 changed_addon_files=sorted(k for k, data in actual.items() if content.get(k) != data))
 
 
@@ -181,6 +188,9 @@ def verify(stage, manifest):
     recipe['patches'] = dict(closed_inventory=patches)
     packer = str(Path(__file__).resolve().relative_to(root))
     components = {kernel + '.trustcache': dict(path=kernel + '.trustcache', scripts=['baseline', packer])}
+    if manifest['game']:
+        components[kernel + '.trustcache']['scripts'].extend(
+            sorted(name for name in entries if name.startswith('.local/elish-ipa/') or name.endswith('/game_package.py')))
     components[kernel + '.gpuaddon'] = dict(path=kernel + '.gpuaddon',
         scripts=sorted(set(manifest['metal']['inputs']).union(entries) - set(patches)), patches=patches)
     if full:
@@ -223,7 +233,10 @@ def main():
     mode.add_argument('--dry-run', action='store_true')
     mode.add_argument('--tag')
     parser.add_argument('--kernel-tag')
+    parser.add_argument('--game-ipa', type=Path)
     args = parser.parse_args()
+    if args.game_ipa and not args.kernel_tag:
+        parser.error('--game-ipa requires --kernel-tag')
     disk = root / 'scripts/elish_disk.py'
     with disk.open() as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -235,13 +248,14 @@ def main():
         stage.mkdir()
         os.environ['TMPDIR'] = str(stage)
         os.environ['PYTHONDONTWRITEBYTECODE'] = '1'
+        game = game_package.prepare(args.game_ipa, stage) if args.game_ipa else None
         receipt = build(stage, drawable_store=True, vulkan=turnip.turnip(), rust=rust_bridge(),
                         extra_patches=[here / 'frame-profile.patch', here / 'metal-turn-plane.patch',
                                        here / 'metal-game-metrics.patch'] +
                                       ([here / 'metal-app-frames.patch'] if args.kernel_tag else []))
         os.environ['TMPDIR'] = str(stage)
         with tempfile.TemporaryDirectory(dir=stage) as folder:
-            manifest = packed(stage, Path(folder), receipt, args.kernel_tag)
+            manifest = packed(stage, Path(folder), receipt, args.kernel_tag, game)
         (stage / (args.tag + '.manifest.json')).write_text(json.dumps(manifest, indent=2, sort_keys=True) + '\n')
         verify(stage, manifest)
 

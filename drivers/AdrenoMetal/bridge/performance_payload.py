@@ -80,7 +80,8 @@ def prepare(work, tag, before):
     cfg.write_text(text.replace(arg, value))
     entry['args'] = entry['args'].replace(arg, value)
     require(tomllib.loads(cfg.read_text()) == boot, 'kernel run identity')
-    subprocess.run([sys.executable, '-B', ax / 'build.py', work.parent], check=True)
+    monitor = root / '.local/scene-app/elish-performanced'
+    subprocess.run([sys.executable, '-B', ax / 'build.py', work.parent, '--monitor', monitor], check=True)
     service = work.parent / 'service/adrenoprobed'
     receipt = service.with_name('build.json')
     details = json.loads(receipt.read_text())

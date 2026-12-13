@@ -22,13 +22,19 @@ static constexpr char bundled[] = "/private/var/ngpu/apps/ElishPerformance.app/E
 static std::atomic<int> registration{-1};
 static void state(const char *phase, int code) {
     const int saved = errno;
-    int fd = open("/private/var/run/elish-performance.state",O_WRONLY|O_CREAT|O_CLOEXEC|O_NOFOLLOW,0600);
+    int fd = open("/private/var/run/elish-performance.state",O_WRONLY|O_CREAT|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK,0600);
+    int failure = 0;
     struct stat st = {};
-    if (fd >= 0 && !fstat(fd,&st) && S_ISREG(st.st_mode) && !st.st_uid && st.st_nlink == 1 &&
-        !(st.st_mode & 0077) && !ftruncate(fd,0)) {
-        dprintf(fd,"pid=%d stage=%s code=%d registration=%d\n",getpid(),phase,code,registration.load());
+    if (fd < 0 || fstat(fd,&st)) {
+        failure = errno;
+    } else if (!S_ISREG(st.st_mode) || st.st_uid || st.st_nlink != 1 || (st.st_mode & 0077)) {
+        failure = EPERM;
+    } else if (ftruncate(fd,0) || dprintf(fd,"pid=%d stage=%s code=%d registration=%d\n",
+                                        getpid(),phase,code,registration.load()) < 0) {
+        failure = errno;
     }
-    if (fd >= 0) close(fd);
+    if (fd >= 0 && close(fd) && !failure) failure = errno;
+    if (failure) dprintf(STDERR_FILENO,"pid=%d stage=%s code=%d state_errno=%d\n",getpid(),phase,code,failure);
     errno = saved;
 }
 #if EP_BOOTSTRAP
@@ -168,7 +174,15 @@ static int diagnostic() {
     uint64_t first = 0;
     for (int i=0;i<2;i++) @autoreleasepool {
         NSDictionary *response = EPExchange(@{@"op":@"sample",@"after":@0});
-        if (![response[@"ok"] isEqual:@YES]) { fprintf(stderr,"diagnostic: service unavailable or access denied\n"); return 3; }
+        if (![response[@"ok"] isEqual:@YES]) {
+            uint32_t flags = 0;
+            int statusError = csops(getpid(),statusOp,&flags,sizeof(flags)) ? errno : 0;
+            NSString *reason = response ? response[@"error"] : @"未收到完整的 XPC 回复";
+            if (![reason isKindOfClass:NSString.class]) reason = @"服务返回了无效的错误信息";
+            fprintf(stderr,"diagnostic sample=%d flags=0x%08x csops_errno=%d images=%d error=%s\n",
+                    i+1,flags,statusError,images(getpid()),reason.UTF8String);
+            return 3;
+        }
         if (!i) { first = [response[@"next"] unsignedLongLongValue]; usleep(850000); continue; }
         NSDictionary *sample = [response[@"samples"] lastObject];
         NSDictionary *health = response[@"health"];
@@ -189,10 +203,13 @@ static int diagnostic() {
 }
 
 int main(int argc,char **argv) {
+    const bool selfCheck = argc == 2 && !strcmp(argv[1],"--self-check");
+    const uid_t uid = geteuid();
+    if (!selfCheck || uid) dprintf(STDERR_FILENO,"pid=%d stage=main euid=%u argc=%d\n",getpid(),uid,argc);
+    if (uid) return 77;
+    if (!selfCheck && argc != 1) return 64;
     @autoreleasepool {
-        if (geteuid()) return 77;
-        if (argc == 2 && !strcmp(argv[1],"--self-check")) return diagnostic();
-        if (argc != 1) return 64;
+        if (selfCheck) return diagnostic();
         umask(0077);
         state("start",0);
         EPSessions *service = [[EPSessions alloc] initAt:[NSURL fileURLWithPath:@EP_DIRECTORY isDirectory:YES]];
