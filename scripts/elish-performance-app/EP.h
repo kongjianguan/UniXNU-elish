@@ -1,0 +1,92 @@
+#import <UIKit/UIKit.h>
+#import <QuartzCore/QuartzCore.h>
+#import <Foundation/Foundation.h>
+
+#import "EPStore.h"
+
+NS_ASSUME_NONNULL_BEGIN
+
+extern NSString * const EPRuntimeSocketPath;
+
+@interface EPTheme : NSObject
++ (UIColor *)background;
++ (UIColor *)card;
++ (UIColor *)cardAlt;
++ (UIColor *)accent;
++ (UIColor *)orange;
++ (UIColor *)text;
++ (UIColor *)subtext;
++ (UIColor *)faint;
++ (UIColor *)good;
++ (UIColor *)warn;
++ (UIColor *)bad;
++ (UIColor *)divider;
++ (UIFont *)font:(CGFloat)size weight:(UIFontWeight)weight;
++ (UIFont *)mono:(CGFloat)size weight:(UIFontWeight)weight;
+@end
+
+BOOL EPHas(NSDictionary *dict, NSString *key);
+double EPNumber(NSDictionary *dict, NSString *key, double fallback);
+NSString *EPMetric(NSDictionary *dict, NSString *key, int decimals, NSString *unit);
+NSString *EPMetricInt(NSDictionary *dict, NSString *key, NSString *unit);
+NSString *EPDuration(double seconds);
+NSString *EPBytes(unsigned long long bytes);
+NSURL *EPDirectory(void);
+NSString *EPDetails(NSDictionary *sample);
+NSString *EPForeground(NSDictionary *sample);
+@interface EPClient : NSObject
+@property (nonatomic, copy) void (^update)(NSDictionary *state);
+- (void)setInterval:(double)interval;
+- (void)setEnabled:(BOOL)enabled;
+- (void)record:(BOOL)record;
++ (nullable NSArray *)catalog:(NSError **)error;
++ (NSURL * _Nullable)retrieve:(NSDictionary *)item error:(NSError **)error;
+@end
+
+@interface EPRingGauge : UIView
+@property (nonatomic, assign) double value;
+@property (nonatomic, copy) NSString *centerText;
+@property (nonatomic, copy) NSString *caption;
+@property (nonatomic, strong) UIColor *tint;
+@end
+
+@interface EPLineChart : UIView
+@property (nonatomic, strong) NSArray<NSDictionary *> *points;
+@property (nonatomic, strong) UIColor *tint;
+@property (nonatomic, copy) NSString *unit;
+@property (nonatomic, copy) NSString *emptyText;
+@property (nonatomic, copy) NSString *metric;
+@property (nonatomic) NSInteger cursor;
+@property (nonatomic, copy, nullable) void (^inspect)(NSUInteger index);
+@end
+
+@interface EPCard : UIView
+@property (nonatomic, strong, readonly) UILabel *titleLabel;
+@property (nonatomic, strong, readonly) UIView *contentView;
+- (instancetype)initWithTitle:(nullable NSString *)title;
+@end
+
+@interface EPStatTile : UIView
+@property (nonatomic, strong, readonly) UILabel *valueLabel;
+@property (nonatomic, strong, readonly) UILabel *captionLabel;
+@property (nonatomic, strong, readonly) UILabel *detailLabel;
+- (instancetype)initWithCaption:(NSString *)caption;
+- (void)setValue:(NSString *)value detail:(nullable NSString *)detail tint:(UIColor *)tint;
+@end
+
+@interface EPCoreGrid : UIView
+- (void)setCores:(NSArray<NSDictionary *> *)cores;
+@end
+
+@interface EPHUDController : NSObject
+@property (nonatomic, readonly) BOOL active;
+@property (nonatomic, copy) void (^changed)(NSString *status);
+- (UIView *)previewView;
+- (void)updateState:(NSDictionary *)state;
+- (void)toggle;
+@end
+
+@interface EPDiagnostics : UIViewController
+@end
+
+NS_ASSUME_NONNULL_END

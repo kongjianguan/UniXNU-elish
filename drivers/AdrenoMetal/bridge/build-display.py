@@ -22,6 +22,7 @@ sys.path.insert(0, str(tools))
 from hil_payload import addon, config, core, daily, digest, kernel, require, run, seal, unpack
 
 import performance_payload as perf
+import monitor
 
 images = root / '.local/images'
 base = images / 'ax-08'
@@ -110,6 +111,12 @@ def packed(stage, work, receipt, kernel_tag):
     else:
         check('AX trust', ax_cdhash in hashes)
     check('unique trust changes', len(added) == 3 and added.isdisjoint(hashes))
+    monitoring = None
+    if kernel_tag:
+        updated, monitoring, signatures, resources = monitor.install(updated, hashes)
+        check('monitor trust module', len(signatures | added) == 6)
+        added.update(signatures)
+        extras.update(resources)
     addon['write'](bundle, updated)
     signed = work / 'trust.bundle'
     run(sys.executable, core / 'trust-append-module.py', trust, signed, *sorted(added))
@@ -126,6 +133,7 @@ def packed(stage, work, receipt, kernel_tag):
         check('performance kernel', after[kernel] == digest(binary) and after[kernel] != before[kernel])
         check('performance boot', tomllib.loads((readback / Path(config).name).read_text()) == boot)
         perf.check_addon(actual, identity)
+        monitor.verify(actual, monitoring)
     else:
         check('kernel', after[kernel] == before[kernel] == '343d5bcafc26ce0d873f5461ea09b49928598e9c9166640db380130584f447a8')
     check('image size', 0 < pending.stat().st_size <= invariants['MAX_IMAGE_BYTES'])
@@ -140,7 +148,8 @@ def packed(stage, work, receipt, kernel_tag):
                 baseline=baseline.name, baseline_sha256=reference, boot_configuration=boot, args=flags.split(),
                 watchdog_image_suffix=True, kernel_sha256=after[kernel], before=before, payload=after, inputs=inputs,
                 metal=receipt, cdhash=cdhash, turnip_cdhash=driver_hash, media_probe=control,
-                addon_files=len(updated), changed_addon_files=sorted(changes))
+                monitor=monitoring, addon_files=len(updated),
+                changed_addon_files=sorted(k for k, data in actual.items() if content.get(k) != data))
 
 
 def verify(stage, manifest):

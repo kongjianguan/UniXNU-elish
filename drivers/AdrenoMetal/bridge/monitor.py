@@ -1,0 +1,106 @@
+import json
+from pathlib import Path
+import plistlib
+import subprocess
+import tarfile
+
+from hil_payload import daily, digest, require
+from metal_bundle import root
+from performance_payload import record
+
+source = root / 'scripts/elish-performance-app'
+output = root / '.local/scene-app'
+label = 'local.elish.performanced'
+job = label + '.plist'
+daemon = 'elish-performanced'
+app = 'ElishPerformance'
+executable = app + '.app/' + app
+bundle = 'apps/' + app + '.app/'
+runner = 'bin/' + daemon
+job_file = 'daemons/' + job
+cache = 'xpc/launchd.plist'
+signature = cache + '.sig'
+jetsam = daily['JETSAM_ADDON_PATH']
+debug = 'org.blu-sharky.adrenoprobed'
+
+
+def encoded(mapping):
+    return plistlib.dumps(mapping, fmt=plistlib.FMT_BINARY, sort_keys=False)
+
+
+def cache_hash(files):
+    return daily['cdhash'](daily['signed_slots'](files[signature])[0], files[cache])
+
+
+def verify(files, receipt):
+    jobs = plistlib.loads(files[cache])['LaunchDaemons']
+    label_key = daily['JOB_PREFIX'] + job
+    job_info = plistlib.loads(files[job_file])
+    require(jobs[label_key] == job_info and job_info['Label'] == label and
+            job_info['RunAtLoad'] and job_info['KeepAlive'] and job_info['UserName'] == 'root' and
+            job_info['ProgramArguments'] == ['/private/var/ngpu/' + runner] and
+            job_info['Sockets'] == {'Monitor': dict(SockPathName='/private/var/run/elish-performance.sock',
+                                                   SockPathMode=0o600, SockType='stream')}, 'performance job')
+    overrides = plistlib.loads(files[jetsam])['Version4']['Daemon']['Override']
+    for task in (label, debug):
+        policy = overrides[task]
+        require(policy['InactiveHardMemoryLimit'] == policy['ActiveSoftMemoryLimit'] == 64 and
+                policy['EnablePressuredExit'] is False and sum(j.get('Label') == task for j in jobs.values()) == 1,
+                'memory policy ' + task)
+    daily['verify_jetsam_jobs'](files[cache], [label, debug])
+    require(daily['sign_cache'](files[cache], files[signature]) == files[signature], 'launchd cache signature')
+    require(daily['executable_cdhash'](files[runner], expected_shift=12) == receipt['daemon_cdhash'] and
+            daily['executable_cdhash'](files[bundle + app], expected_shift=12) == receipt['app_cdhash'] and
+            cache_hash(files) == receipt['cache_cdhash'], 'performance trust')
+    require(plistlib.loads(files[bundle + 'Info.plist'])['CFBundleIdentifier'] == 'local.elish.Performance',
+            'monitor identity')
+
+
+def install(previous, hashes):
+    files = {key: data for key, _, data in previous}
+    require(cache_hash(files) in hashes and daily['sign_cache'](files[cache], files[signature]) == files[signature],
+            'baseline launchd cache signature')
+    receipt = json.loads((output / 'build.json').read_text())
+    require(receipt['bootstrap_sha256'] == digest(source / 'Bootstrap.mm') and
+            receipt['abi_sha256'] == digest(root / 'scripts/wsl/performance/ElishPerformance.h'), 'monitor build')
+    for path, sha in receipt['sha256'].items():
+        require(digest(output / path) == sha, 'monitor file ' + path)
+    for path in (output / daemon, output / (app + '.app')):
+        subprocess.run(['codesign', '--verify', '--strict', path], check=True)
+    new = [(runner, 0o755, (output / daemon).read_bytes()), (job_file, 0o644, (output / job).read_bytes())]
+    signed = output / (app + '.app')
+    members = {str(p.relative_to(output)) for p in signed.rglob('*') if p.is_file()}
+    with tarfile.open(output / (app + '.tar')) as archive:
+        for item in archive:
+            if item.isdir():
+                continue
+            require(item.isfile() and item.name in members and not (output / item.name).is_symlink(), 'app payload')
+            members.remove(item.name)
+            data = archive.extractfile(item).read()
+            require(data == (output / item.name).read_bytes(), 'app archive ' + item.name)
+            new.append(('apps/' + item.name, 0o755 if item.name == executable else 0o644, data))
+    require(not members and all(key not in files for key, _, _ in new), 'unique monitor files')
+    old = plistlib.loads(files[cache])
+    jobs = old['LaunchDaemons']
+    key = daily['JOB_PREFIX'] + job
+    require(key not in jobs and old['VersionNumber'] == 7, 'launchd cache inventory')
+    jobs[key] = plistlib.loads((output / job).read_bytes())
+    policy = plistlib.loads(files[jetsam])
+    overrides = policy['Version4']['Daemon']['Override']
+    for task in (label, debug):
+        require(task not in overrides, 'unexpected daemon override ' + task)
+        overrides[task] = dict(ActiveSoftMemoryLimit=64, InactiveHardMemoryLimit=64, EnablePressuredExit=False)
+    updates = {jetsam: encoded(policy), cache: encoded(old)}
+    updates[signature] = daily['sign_cache'](updates[cache], files[signature])
+    result = [(name, mode, updates.get(name, data)) for name, mode, data in previous] + new
+    actual = {k: d for k, _, d in result}
+    receipt['cache_cdhash'] = cache_hash(actual)
+    receipt['added'] = [key for key, _, _ in new]
+    receipt['changed'] = sorted(updates)
+    verify(actual, receipt)
+    additions = {receipt[key + '_cdhash'] for key in ('app', 'daemon', 'cache')}
+    require(len(additions) == 3 and additions.isdisjoint(hashes), 'monitor code directory hashes')
+    paths = [p for p in source.iterdir() if p.suffix in ('.m', '.mm', '.py', '.svg', '.h')]
+    paths.extend(output / name for name in receipt['sha256'])
+    paths += [output / 'build.json', Path(__file__).resolve()]
+    return result, receipt, additions, record(paths)

@@ -1,0 +1,352 @@
+#import "Monitor.h"
+#import <TargetConditionals.h>
+#import "../wsl/performance/ElishPerformance.h"
+#import <IOKit/IOKitLib.h>
+#import <mach/mach.h>
+#import <dlfcn.h>
+#import <unistd.h>
+#import <sys/resource.h>
+#include <algorithm>
+#include <cmath>
+
+extern "C" int proc_pidinfo(int,int,uint64_t,void *,int);
+extern "C" int proc_name(int,void *,uint32_t);
+
+namespace {
+struct TaskInfo {
+    uint64_t virt, resident, user, system, liveUser, liveSystem;
+    int32_t policy, faults, pageins, cow, sent, received, machCalls, unixCalls, switches, threads, running, priority;
+};
+struct ThreadInfo {
+    uint64_t user, system;
+    int32_t usage, policy, state, flags, sleep, current, priority, maxPriority;
+    char name[64];
+};
+static_assert(sizeof(TaskInfo)==96 && sizeof(ThreadInfo)==112);
+constexpr int taskFlavor = 4, tidFlavor = 28, threadFlavor = 15;
+constexpr unsigned limit = 512;
+struct PreviousThread {
+    uint64_t tid, ns, cycles;
+    bool info, pmu;
+};
+struct Tick {
+    uint32_t busy, idle;
+};
+struct FrameStream {
+    uint64_t sequence, time;
+};
+struct Account {
+    uint64_t user, system, seen;
+};
+using Front = CFStringRef (*)(void);
+using Resolve = Boolean (*)(CFStringRef,pid_t *);
+
+static NSString *text(const char *p, size_t size) {
+    return [[NSString alloc] initWithBytes:p length:strnlen(p,size) encoding:NSUTF8StringEncoding];
+}
+static uint64_t usec(timeval t) {
+    return uint64_t(t.tv_sec)*1000000 + t.tv_usec;
+}
+static void frames(NSMutableDictionary *s, const ElishPerformanceSnapshot &raw, bool app,
+                   FrameStream &stream, bool reset, bool primary) {
+    const uint64_t seq = app ? raw.appSequence : raw.screenSequence;
+    NSString *prefix = app ? @"app" : @"screen";
+    s[[prefix stringByAppendingString:@"_sequence"]] = @(seq);
+    if (reset || seq < stream.sequence) {
+        stream = {seq,seq ? (app ? raw.frames[(seq-1)%64].timeUs : raw.screenUs[(seq-1)%64]) : 0};
+        if (primary) s[@"frame_break"] = @1;
+        return;
+    }
+    uint64_t n = seq-stream.sequence;
+    if (n > ElishFrameSlots) {
+        s[[prefix stringByAppendingString:@"_overrun"]] = @(n-ElishFrameSlots);
+        stream.time = 0;
+        n = ElishFrameSlots;
+        if (primary) s[@"frame_break"] = @1;
+    }
+    NSMutableArray *pairs = [NSMutableArray arrayWithCapacity:n];
+    NSMutableArray *timings = [NSMutableArray array];
+    uint64_t queue = 0, gpu = 0, draws = 0, total = 0, missed = 0;
+    unsigned qn = 0, gn = 0, dn = 0, jank = 0;
+    for (uint64_t i = seq-n; i < seq; ++i) {
+        unsigned slot = i%ElishFrameSlots;
+        const auto &f = raw.frames[slot];
+        uint64_t now = app ? f.timeUs : raw.screenUs[slot];
+        if (!now || now > raw.timestampUs || now <= stream.time) {
+            stream.time = 0;
+            if (primary) s[@"frame_break"] = @1;
+            continue;
+        }
+        if (app) {
+            NSMutableDictionary *item = [@{@"t_us":@(now),@"flags":@(f.flags)} mutableCopy];
+            if (f.flags&1) { item[@"queue_us"] = @(f.queueUs); queue += f.queueUs; qn++; }
+            if (f.flags&2) { item[@"gpu_us"] = @(f.gpuUs); gpu += f.gpuUs; gn++; }
+            if (f.flags&4) { item[@"draws"] = @(f.draws); draws += f.draws; dn++; }
+            [timings addObject:item];
+        }
+        if (stream.time) {
+            const uint64_t dt = now-stream.time;
+            [pairs addObject:@[@(now),@(dt)]];
+            total += dt;
+            double periods = dt*double(raw.hz)/1e6;
+            if (periods > 1.5) { ++jank; missed += llround(periods)-1; }
+        }
+        stream.time = now;
+    }
+    stream.sequence = seq;
+    s[[prefix stringByAppendingString:@"_frames"]] = pairs;
+    if (app) {
+        s[@"present"] = timings;
+        if (qn) s[@"queue_us"] = @(double(queue)/qn);
+        if (gn) s[@"gpu_us"] = @(double(gpu)/gn);
+        if (dn) s[@"draws"] = @(draws);
+    }
+    if (!primary) return;
+    s[@"frames"] = pairs;
+    s[@"fps_source"] = prefix;
+    if (total && !s[@"frame_break"]) {
+        s[@"fps"] = @(pairs.count*1e6/total);
+        if (raw.hz) { s[@"jank"] = @(jank); s[@"missed"] = @(missed); }
+    }
+}
+}
+
+@implementation EPCollector {
+    Front _front;
+    Resolve _resolve;
+    io_connect_t _port;
+    kern_return_t _kr;
+    ElishPerformanceSnapshot _raw;
+    FrameStream _app, _screen;
+    Tick _ticks[8];
+    unsigned _cores;
+    PreviousThread _previous[limit];
+    unsigned _count;
+    uint64_t _last, _selfCPU;
+    pid_t _pid;
+    NSString *_bundle;
+    Account _task;
+    BOOL _hadIO, _lastApp;
+    uint64_t _pollCost;
+}
+- (instancetype)init {
+    if (!(self = [super init])) return nil;
+#if TARGET_OS_IOS
+    void *lib = dlopen("/System/Library/PrivateFrameworks/SpringBoardServices.framework/SpringBoardServices",RTLD_LOCAL|RTLD_LAZY);
+    if (lib) {
+        _front = reinterpret_cast<Front>(dlsym(lib,"SBSCopyFrontmostApplicationDisplayIdentifier"));
+        _resolve = reinterpret_cast<Resolve>(dlsym(lib,"SBSProcessIDForDisplayIdentifier"));
+    }
+#endif
+    return self;
+}
+- (void)dealloc { if (_port) IOServiceClose(_port); }
+- (NSDictionary *)health {
+    return @{@"kernel":@(_hadIO),@"io_return":@(uint32_t(_kr)),@"sbs":@(_front && _resolve),
+             @"pid":@(_pid),@"abi":@(ElishPerformanceVersion),@"poll_us":@(_pollCost),
+             @"threads":@(_count),@"cpu_valid":@(_raw.cpuValid),@"gpu_valid":@(_raw.gpuValid),
+             @"thermal_valid":@(_raw.thermalValid),@"screen_sequence":@(_raw.screenSequence),
+             @"app_sequence":@(_raw.appSequence)};
+}
+- (BOOL)read:(ElishPerformanceRequest &)q into:(void *)out length:(size_t)expected {
+    if (!_port) {
+        io_service_t service = IOServiceGetMatchingService(MACH_PORT_NULL,IOServiceMatching("IOAcceleratorES"));
+        if (!service) { _kr = kIOReturnNotFound; return NO; }
+        _kr = IOServiceOpen(service,mach_task_self(),0x4147,&_port);
+        IOObjectRelease(service);
+        if (_kr != KERN_SUCCESS) { _port = 0; return NO; }
+    }
+    size_t size = expected;
+    _kr = IOConnectCallStructMethod(_port,ElishPerformanceMethod,&q,sizeof(q),out,&size);
+    if (_kr == KERN_SUCCESS && size == expected) return YES;
+    if (!_kr) _kr = kIOReturnBadArgument;
+    IOServiceClose(_port);
+    _port = 0;
+    return NO;
+}
+- (void)cores:(NSMutableDictionary *)s snapshot:(const ElishPerformanceSnapshot &)r
+       valid:(BOOL)valid contiguous:(BOOL)contiguous {
+    natural_t cpuCount = 0;
+    processor_info_array_t list = nullptr;
+    mach_msg_type_number_t words = 0;
+    mach_port_t host = mach_host_self();
+    kern_return_t kr = host_processor_info(host,PROCESSOR_CPU_LOAD_INFO,&cpuCount,&list,&words);
+    mach_port_deallocate(mach_task_self(),host);
+    unsigned count = !kr && list && words >= cpuCount*CPU_STATE_MAX ? std::min(8u,cpuCount) : 0;
+    NSMutableArray *cores = [NSMutableArray array];
+    uint64_t busy = 0, all = 0;
+    for (unsigned c=0;c<(valid ? 8u : count);c++) {
+        NSMutableDictionary *item = [@{@"id":@(c)} mutableCopy];
+        if (c < count) {
+            auto p = reinterpret_cast<processor_cpu_load_info_t>(list)[c].cpu_ticks;
+            Tick now = {uint32_t(p[CPU_STATE_USER]+p[CPU_STATE_SYSTEM]+p[CPU_STATE_NICE]),p[CPU_STATE_IDLE]};
+            if (contiguous && count == _cores) {
+                uint32_t diff = now.busy-_ticks[c].busy;
+                uint64_t ticks = uint64_t(diff)+uint32_t(now.idle-_ticks[c].idle);
+                if (ticks) {
+                    item[@"pct"] = @(100.*diff/ticks);
+                    busy += diff;
+                    all += ticks;
+                }
+            }
+            _ticks[c] = now;
+        }
+        uint32_t freq = r.cpuMHz[c < 4 ? 0 : c < 7 ? 1 : 2];
+        if (valid && freq) item[@"mhz"] = @(freq);
+        if (valid && contiguous && _hadIO && (r.cpuValid & _raw.cpuValid & (1u<<c)) && r.cycles[c] >= _raw.cycles[c])
+            item[@"cycles"] = @(r.cycles[c]-_raw.cycles[c]);
+        [cores addObject:item];
+    }
+    _cores = count;
+    if (list) vm_deallocate(mach_task_self(),reinterpret_cast<vm_address_t>(list),words*sizeof(integer_t));
+    if (cores.count) s[@"cores"] = cores;
+    if (all) s[@"cpu_pct"] = @(100.*busy/all);
+}
+- (void)process:(NSMutableDictionary *)s pid:(pid_t)pid span:(uint64_t)span valid:(BOOL)valid {
+    TaskInfo task = {};
+    const BOOL taskOK = proc_pidinfo(pid,taskFlavor,0,&task,sizeof(task)) == sizeof(task);
+    if (taskOK) {
+        s[@"rss_mb"] = @(task.resident/1048576.);
+        if (span && _task.seen && task.user >= _task.user && task.system >= _task.system)
+            s[@"app_cpu_pct"] = @((task.user-_task.user+task.system-_task.system)/double(span*10));
+        _task = {task.user,task.system,1};
+    } else _task = {};
+    uint64_t ids[limit+1] = {};
+    int bytes = proc_pidinfo(pid,tidFlavor,0,ids,sizeof(ids));
+    if (bytes <= 0 || bytes%8 || bytes > int(sizeof(ids))) { _count = 0; return; }
+    unsigned count = std::min(unsigned(bytes/8),limit);
+    std::sort(ids,ids+count);
+    PreviousThread current[limit] = {};
+    NSMutableArray *threads = [NSMutableArray arrayWithCapacity:count];
+    uint64_t sum = 0;
+    unsigned matched = 0;
+    BOOL complete = span && count == _count && count < limit && taskOK && task.threads == int32_t(count);
+    BOOL canRead = valid;
+    for (unsigned i=0;i<count;i+=ElishThreadSlots) {
+        ElishPerformanceRequest q = {};
+        q.version = ElishPerformanceVersion;
+        q.kind = ElishReadThreads;
+        q.pid = pid;
+        q.count = std::min(unsigned(ElishThreadSlots),count-i);
+        memcpy(q.tid,ids+i,q.count*sizeof(uint64_t));
+        ElishThreadSnapshot pmu = {};
+        canRead = canRead && [self read:q into:&pmu length:sizeof(pmu)];
+        for (unsigned j=0;j<q.count;j++) {
+            unsigned k = i+j;
+            uint64_t tid = ids[k];
+            if (!tid || (k && ids[k-1] == tid)) { complete = NO; continue; }
+            ThreadInfo info = {};
+            BOOL ok = proc_pidinfo(pid,threadFlavor,tid,&info,sizeof(info)) == sizeof(info);
+            auto &cur = current[k];
+            cur = {tid,info.user+info.system,pmu.cycles[j],bool(ok),bool(canRead && (pmu.mask & (1ull<<j)))};
+            auto prior = std::lower_bound(_previous,_previous+_count,tid,[](const PreviousThread &a,uint64_t b){return a.tid<b;});
+            BOOL same = span && prior != _previous+_count && prior->tid == tid;
+            NSMutableDictionary *row = [@{@"tid":@(tid)} mutableCopy];
+            if (ok) {
+                NSString *name = text(info.name,sizeof(info.name));
+                if (name.length) row[@"name"] = name;
+                row[@"state"] = @(info.state);
+                if (same && prior->info && cur.ns >= prior->ns) {
+                    const uint64_t delta = cur.ns-prior->ns;
+                    row[@"cpu_us"] = @(delta/1000.);
+                    row[@"pct"] = @(delta/double(span*10));
+                }
+            }
+            if (same && cur.pmu && prior->pmu && cur.cycles >= prior->cycles) {
+                row[@"cycles"] = @(cur.cycles-prior->cycles);
+                sum += cur.cycles-prior->cycles;
+                matched++;
+            }
+            [threads addObject:row];
+        }
+    }
+    if (complete && matched == count) s[@"cycles"] = @(sum);
+    if (bytes/8 > int(limit)) s[@"threads_truncated"] = @1;
+    s[@"threads"] = threads;
+    s[@"pmu_thread_count"] = @(matched);
+    memcpy(_previous,current,count*sizeof(PreviousThread));
+    _count = count;
+}
+- (NSDictionary *)sample {
+    const uint64_t begin = EPUptime();
+    NSMutableDictionary *s = [NSMutableDictionary dictionary];
+#if TARGET_OS_OSX
+    NSString *bundle = NSBundle.mainBundle.bundleIdentifier;
+    pid_t pid = getpid();
+#else
+    NSString *bundle = _front ? CFBridgingRelease(_front()) : nil;
+    pid_t pid = 0;
+    if (bundle.length) {
+        s[@"bundle"] = bundle;
+        if (!_resolve || !_resolve((__bridge CFStringRef)bundle,&pid) || pid <= 0) pid = 0;
+    }
+#endif
+    ElishPerformanceRequest q = {};
+    q.version = ElishPerformanceVersion;
+    q.kind = ElishReadPerformance;
+    q.pid = pid;
+    ElishPerformanceSnapshot r = {};
+    BOOL valid = TARGET_OS_IOS && [self read:q into:&r length:sizeof(r)] && r.version == ElishPerformanceVersion &&
+        r.pid == q.pid && r.timestampUs && r.timestampUs <= EPUptime() && r.timestampUs > _last;
+    const uint64_t now = valid ? r.timestampUs : EPUptime();
+    const uint64_t span = _last && now > _last ? now-_last : 0;
+    BOOL contiguous = span && span < 1000000;
+    BOOL same = contiguous && pid == _pid && (bundle == _bundle || [bundle isEqual:_bundle]);
+    if (!same) { _count = 0; _task = {}; }
+    s[@"t_us"] = @(now);
+    if (span) s[@"span_us"] = @(span);
+    if (valid) {
+        if (r.hz) s[@"hz"] = @(r.hz);
+        if (r.thermalValid) {
+            s[@"thermal_c"] = @[@(r.temperature[0]/10.),@(r.temperature[1]/10.)];
+            s[@"temp_c"] = @(std::max(r.temperature[0],r.temperature[1])/10.);
+        }
+        if (r.gpuValid) {
+            if (r.gpuMHz) s[@"gpu_mhz"] = @(r.gpuMHz);
+            s[@"busy_ticks"] = @(r.busyTicks);
+            s[@"submit_count"] = @(r.submitCount);
+            NSMutableArray *phases = [NSMutableArray array];
+            for (auto value : r.submitPhases) [phases addObject:@(value)];
+            s[@"submit_phases_ns"] = phases;
+            if (contiguous && _hadIO && _raw.gpuValid && r.busyTicks >= _raw.busyTicks) {
+                double pct = 100.*(r.busyTicks-_raw.busyTicks)/(span*19.2);
+                if (pct <= 100) s[@"gpu_pct"] = @(pct);
+            }
+        }
+        BOOL app = pid && r.appSequence;
+        BOOL reset = !same || !_hadIO || r.hz != _raw.hz;
+        frames(s,r,false,_screen,reset || (_lastApp && !app),!app);
+        if (pid) frames(s,r,true,_app,reset,app);
+        if (app && !_lastApp) s[@"frame_break"] = @1;
+        _lastApp = app;
+    } else {
+        s[@"io_return"] = @(uint32_t(_kr));
+        s[@"frame_break"] = @1;
+    }
+    [self cores:s snapshot:r valid:valid contiguous:contiguous];
+    if (pid) {
+        s[@"pid"] = @(pid);
+        char name[128] = {};
+        if (proc_name(pid,name,sizeof(name)) > 0) {
+            NSString *process = text(name,sizeof(name));
+            if (process.length) s[@"process"] = process;
+        }
+        [self process:s pid:pid span:same ? span : 0 valid:valid];
+    }
+    _pid = pid;
+    _bundle = bundle;
+    _last = now;
+    _hadIO = valid;
+    _raw = r;
+    rusage usage = {};
+    if (!getrusage(RUSAGE_SELF,&usage)) {
+        uint64_t total = usec(usage.ru_utime)+usec(usage.ru_stime);
+        if (contiguous && _selfCPU && total >= _selfCPU) s[@"collector_cpu_pct"] = @(100.*(total-_selfCPU)/span);
+        _selfCPU = total;
+        s[@"collector_peak_bytes"] = @(usage.ru_maxrss);
+    }
+    _pollCost = EPUptime()-begin;
+    s[@"collector_us"] = @(_pollCost);
+    return s;
+}
+@end
