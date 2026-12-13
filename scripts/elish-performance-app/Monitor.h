@@ -15,7 +15,7 @@ BOOL EPApplicationRegistered(NSString *path);
 @end
 
 @interface EPOverlay : NSObject
-@property (nonatomic, readonly) BOOL active;
+@property (nonatomic, readonly) BOOL enabled;
 - (NSDictionary *)status;
 - (void)open;
 - (void)update:(NSDictionary *)sample recordingSince:(uint64_t)start;

@@ -573,7 +573,7 @@ static NSArray *metrics(void) {
 }
 - (void)toggleHUD {
     _floating.enabled = NO;
-    [_client setOverlayEnabled:![_state[@"hud"][@"active"] boolValue]];
+    [_client setOverlayEnabled:![_state[@"hud"][@"enabled"] boolValue]];
 }
 - (void)toggleRecord {
     _pending = YES;
@@ -598,27 +598,29 @@ static NSArray *metrics(void) {
     if (!_foreground || self.navigationController.topViewController != self) return;
     BOOL recordChanged = ![state[@"recording"] isEqual:_state[@"recording"]];
     NSDictionary *hud = state[@"hud"];
-    BOOL active = [hud[@"active"] boolValue];
-    BOOL hudChanged = ![hud[@"active"] isEqual:_state[@"hud"][@"active"]];
+    BOOL enabled = [hud[@"enabled"] boolValue];
+    BOOL hudChanged = enabled != [_state[@"hud"][@"enabled"] boolValue];
     BOOL targetChanged = [state[@"sample"][@"pid"] intValue] != [_state[@"sample"][@"pid"] intValue];
     _state = state;
     if (rec == _desired || [state[@"error"] length]) _pending = NO;
     _record.enabled = !_pending && (rec || online);
-    _floating.enabled = (online || active) && hud[@"active"] != nil;
+    _floating.enabled = (online || enabled) && hud[@"enabled"] != nil;
     if (hudChanged) {
         UIButtonConfiguration *config = _floating.configuration;
-        config.title = active ? @"关闭悬浮窗" : @"开启悬浮窗";
-        config.image = [UIImage systemImageNamed:active ? @"pip.exit" : @"pip.enter"];
+        config.title = enabled ? @"关闭悬浮窗" : @"开启悬浮窗";
+        config.image = [UIImage systemImageNamed:enabled ? @"pip.exit" : @"pip.enter"];
         _floating.configuration = config;
     }
     NSString *hudError = [state[@"hud_error"] length] ? state[@"hud_error"] : hud[@"error"];
     _overlayStatus.textColor = hudError.length ? EPTheme.orange : EPTheme.subtext;
     if (hudError.length) _overlayStatus.text = hudError;
     else if (!online) _overlayStatus.text = @"等待本机服务确认悬浮窗状态";
-    else if (!hud[@"active"]) _overlayStatus.text = @"本机服务未提供悬浮窗接口";
-    else if (!active) _overlayStatus.text = @"悬浮窗由本机服务显示，关闭后仍可录制。";
+    else if (!hud[@"enabled"]) _overlayStatus.text = @"本机服务未提供悬浮窗接口";
+    else if (!enabled) _overlayStatus.text = @"悬浮窗由本机服务显示，关闭后仍可录制。";
+    else if ([hud[@"pending"] boolValue]) _overlayStatus.text = [hud[@"stage"] isEqual:@"wait_commit"] ? @"等待系统提交悬浮图层" :
+        [NSString stringWithFormat:@"等待主屏绑定，目标 %@，当前 %@",hud[@"target_display_id"],hud[@"display_id"]];
     else if ([hud[@"hidden"] boolValue]) _overlayStatus.text = @"悬浮窗暂时隐藏";
-    else _overlayStatus.text = [hud[@"commit_id"] unsignedIntValue] ? @"悬浮图层已提交，可切换应用" : @"等待系统提交悬浮图层";
+    else _overlayStatus.text = [NSString stringWithFormat:@"悬浮图层已提交，主屏 %@，上下文 %@",hud[@"display_id"],hud[@"context_id"]];
     if (recordChanged) {
         UIButtonConfiguration *config = _record.configuration;
         config.title = rec ? @"停止录制" : @"开始录制";

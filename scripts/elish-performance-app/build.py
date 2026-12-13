@@ -129,7 +129,7 @@ subprocess.run([*flags, '-std=c++17', '-DEP_APP_HASH=' + pin, '-DEP_IMAGE_HASH='
                 '-DEP_SIGNED_GRANTS=' + ','.join(map(str, grant_bytes)),
                 '-DEP_BOOTSTRAP=' + str(len(extra)), *extra, src / 'AppContainer.mm', src / 'Collector.mm', src / 'Sessions.mm',
                 src / 'Foreground.mm', src / 'Overlay.mm', '-framework', 'QuartzCore',
-                '-framework', 'CoreGraphics', '-framework', 'CoreText',
+                '-framework', 'CoreGraphics', '-framework', 'CoreText', '-framework', 'Security',
                 src / 'Daemon.mm', recorder, '-framework', 'CoreFoundation', '-framework', 'IOKit',
                 '-lc++', '-Wl,-dead_strip', '-o', daemon], check=True)
 daemon_hash = sign(daemon, label, {

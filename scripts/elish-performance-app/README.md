@@ -55,7 +55,13 @@ tar -tvf .local/scene-app/ElishPerformance.tar
 
 在主界面进入“显示诊断”，横竖屏分别记录 UIScreen、UIWindowScene、window、safe area、图层像素比例和显示方向。应用声明单场景、四个方向、UILaunchScreen 和允许分屏。只有诊断页创建与窗口同大的 CAMetalLayer，直接读取 drawable.texture.width 和 height，并标明它的来源。诊断图层不提交显示帧。不能用这些值替代游戏内部渲染分辨率。
 
-服务通过 `CADisplay` 获取主屏，在独立的 `CAContext` 上使用 `CATextLayer` 绘制数据。悬浮窗位于右上角，随主屏布局方向旋转，触摸穿透到下方应用，收到锁屏状态时隐藏。显示路径独立于音频会话。`hud.active`、`context_id`、`display_id` 和 `commit_id` 分别报告上下文状态、编号、显示器和提交进度。连接失败时查看 `hud.error`。跨应用可见性以实际屏幕为准。诊断页可读取当前音频类别、混音和其他音频播放状态。
+服务通过 `CADisplay` 获取主屏，在独立的 `CAContext` 上使用 `CATextLayer` 绘制数据。悬浮窗位于右上角，随主屏布局方向旋转，触摸穿透到下方应用，锁屏时隐藏。显示路径独立于音频会话。诊断页可读取当前音频类别、混音和其他音频播放状态。
+
+点击“开启悬浮窗”后查看 `monitor-check` 的 `hud` 字段。`enabled` 表示开关状态，`pending` 表示正在等待主屏绑定或图层提交，此时仍可关闭。服务先提交隐藏图层，再随采样检查系统异步回传的显示器编号和 `commit_id` 变化，等待上限为 2 秒。`active=true` 和 `stage=submitted` 表示图层已提交。跨应用可见性以实际屏幕为准。
+
+- `target_display_id`、`main_display_id` 和 `display_id` 分别是创建时的目标、最近读取的主屏编号和上下文回传编号。主屏编号为零时使用 `displayName` 选屏。`options`、`bounds`、`point_scale`、`displayable_entitlement` 记录真实创建选项、尺寸、缩放和服务运行时显示授权。
+- `initial_display_id`、`post_flush_display_id` 分别记录创建后和首次提交后的读数。对照 `initial_commit_id`、`post_flush_commit_id`、`commit_id` 和 `ready_ms` 可核对提交进度及首次就绪耗时。
+- 失败时 `stage` 和 `error` 保留失败步骤与原因。`create` 表示创建返回空值，`context` 表示有效性或编号异常，`layer` 表示图层连接失效，`display_binding` 表示主屏编号未匹配，`commit` 表示提交编号未增长。`lock_register` 和 `lock_read` 记录锁屏通知接口返回码。关闭或重新开启前可反复读取失败现场。
 
 ## 开放格式 elishperf v1
 

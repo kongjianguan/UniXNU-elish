@@ -80,7 +80,7 @@ BOOL space(int fd) {
     uint64_t now = EPUptime();
     BOOL active = _writer != nil;
 #if TARGET_OS_IOS
-    active = active || _overlay.active;
+    active = active || _overlay.enabled;
 #endif
     if (!active && (!_lastPoll || now-_lastPoll > 60000000)) {
         _collector = nil;
