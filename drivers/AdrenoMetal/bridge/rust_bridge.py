@@ -1,0 +1,97 @@
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+from metal_bundle import bridge, cache, digest, local, root, run, sdk
+
+here = Path(__file__).resolve().parent
+work = local / 'gfx-work'
+translator = cache / 'run32-bridge-work/translator'
+patch = here / 'translator-turn-plane.patch'
+library = 'libadreno_metal_bridge.a'
+target = 'aarch64-apple-ios'
+
+
+def sources():
+    result = {}
+    for directory in [translator / 'crates', bridge / 'drivers/AdrenoMetal/bridge', bridge / 'build/adreno-metal-bridge']:
+        for path in sorted(directory.rglob('*')):
+            if path.is_file():
+                parent = bridge if path.is_relative_to(bridge) else translator.parent
+                result[path.relative_to(parent)] = path
+    for name in ('Cargo.toml', 'Cargo.lock'):
+        result[Path('translator') / name] = bridge / 'translator' / name
+        result[Path('probe') / name] = bridge / 'probe' / name
+    runtime, = (bridge / 'translator/crates').glob('*-runtime/src')
+    for name in ('creation.rs', 'lib.rs', 'elish_assert.rs'):
+        path = runtime / name
+        result[path.relative_to(bridge)] = path
+    return result
+
+
+def compile_rust(output, files, identity, manifest):
+    with tempfile.TemporaryDirectory(dir=work) as folder:
+        src = Path(folder)
+        for relative, path in files.items():
+            dest = src / relative
+            dest.parent.mkdir(exist_ok=True, parents=True)
+            shutil.copyfile(path, dest)
+            if digest(dest) != manifest['sources'][str(path.relative_to(root))]:
+                raise ValueError(path)
+        subprocess.run(['git', 'apply', '--directory=' + str(src.relative_to(root)), patch], cwd=root, check=True)
+        air = src / 'build/adreno-metal-bridge'
+        linker = src / 'link-macos'
+        linker.write_text('#!/bin/sh\nexec env -u SDKROOT /usr/bin/cc "$@"\n')
+        linker.chmod(0o700)
+        env = os.environ | dict(TMPDIR=str(src), CARGO_TARGET_DIR=str(src / 'target'), SDKROOT=str(sdk),
+                                CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER=str(linker),
+                                CARGO_PROFILE_RELEASE_CODEGEN_UNITS='8', CARGO_PROFILE_RELEASE_LTO='thin',
+                                CARGO_PROFILE_RELEASE_DEBUG='0', IPHONEOS_DEPLOYMENT_TARGET='17.0',
+                                NMB_COMPONENT_ID=identity[:40], NMB_RUNTIME_ID=identity[:32],
+                                NMB_FIXTURE_AIR=str(air / 'runtime_examples.air'),
+                                NMB_SCANOUT_AIR=str(air / 'scanout_convert.air'),
+                                NMB_FC_AIR=str(air / 'function_constant.air'))
+        subprocess.run(['cargo', '+stable', 'build', '--release', '--frozen', '--target', target],
+                       env=env, cwd=src / 'probe', check=True)
+        dest = src / 'result'
+        dest.mkdir()
+        archive = dest / library
+        shutil.move(src / 'target' / target / 'release' / library, archive)
+        (dest / 'sources.json').write_text(json.dumps(manifest, indent=2, sort_keys=True) + '\n')
+        (dest / 'sha256').write_text(digest(archive) + '\n')
+        dest.rename(output)
+
+
+def rust_bridge():
+    work.mkdir(parents=True, exist_ok=True)
+    files = sources()
+    paths = [Path(__file__).resolve(), patch]
+    manifest = dict(sources={str(p.relative_to(root)): digest(p) for p in files.values()},
+                    inputs={str(p.relative_to(root)): digest(p) for p in paths},
+                    rustc=subprocess.check_output(['rustc', '+stable', '-Vv'], text=True), target=target)
+    key = hashlib.sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
+    dest = work / ('rust-' + key[:16])
+    if not dest.exists():
+        compile_rust(dest, files, key, manifest)
+    receipt = dest / 'sources.json'
+    archive = dest / library
+    if json.loads(receipt.read_text()) != manifest or digest(archive) != (dest / 'sha256').read_text().strip():
+        raise ValueError('Rust bridge build verification')
+    symbols = subprocess.check_output(['/opt/homebrew/opt/llvm/bin/llvm-nm', '-u', archive], text=True)
+    if '_nmb_turn_plane' not in symbols:
+        raise ValueError('Missing rotation command')
+    return archive, key, [*paths, receipt]
+
+
+if __name__ == '__main__':
+    disk = root / 'scripts/elish_disk.py'
+    with disk.open() as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        run(sys.executable, '-B', disk, '--dry-run', '--peak-mib', '1792')
+        print(rust_bridge()[0])

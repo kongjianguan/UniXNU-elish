@@ -33,8 +33,8 @@ def run(*args):
     subprocess.run(args, check=True)
 
 
-def build(output, *, drawable_store=False, surface_store=False, extra_patches=(), vulkan=None):
-    archive = original_archive
+def build(output, *, drawable_store=False, surface_store=False, extra_patches=(), vulkan=None, rust=None):
+    archive = original_archive if rust is None else rust[0]
     patch = drawable_patch if drawable_store else readback_patch
     out = output.resolve() / 'readback'
     out.mkdir(parents=True, exist_ok=True)
@@ -42,7 +42,7 @@ def build(output, *, drawable_store=False, surface_store=False, extra_patches=()
     for path, sha in [(frontend, 'a444fe76c57a1cbbdb97d94cf4494226a71a23e34157829563e36b505c0eb8b4'),
                       (plugin, '79481253f8be73a0cd6f1441fd2fee5027de1fe0eae72d0bb3866000cc622624'),
                       (cache_patch, '5168c0918839fcfc788eb2046fca56437887a4e8c188b6cae3836c3f39d2c7f9'),
-                      (archive, 'ee8d4e3a73ff5cb231b182debeb80540a618b111f4aeb0cd5fd095703f861b91'),
+                      (original_archive, 'ee8d4e3a73ff5cb231b182debeb80540a618b111f4aeb0cd5fd095703f861b91'),
                       (header, '93e6c6ff329edb2084cd1943955fdfbe9a3045d9b7b30933db5d7e448e927e83'),
                       (original / 'gpu-build.json', '0919b8d8b6dd4a27852ab29f03a239923cbbee99fb1da54e763ad1f3859a0baa')]:
         if digest(path) != sha:
@@ -68,12 +68,17 @@ def build(output, *, drawable_store=False, surface_store=False, extra_patches=()
         if surface_store:
             inputs.append(store_patch)
         inputs.extend(extra_patches)
+        if rust is not None:
+            inputs.extend(rust[2])
         inputs.extend((original / 'Info.plist', original / 'gpu-build.json', driver))
         for directory in includes[1:]:
             inputs.extend(sorted(directory.glob('*.h')))
         hashes = {str(p.relative_to(root)): digest(p) for p in inputs}
         sources = {p.name: digest(p) for p in work.glob('*.mm')}
         metadata = json.loads((original / 'gpu-build.json').read_text())
+        if rust is not None:
+            metadata.update(runtime=rust[1][:32], component=rust[1][:40], bridge_component=rust[1][:40],
+                            rust_bridge_sha256=digest(archive))
         if vulkan is not None:
             info = vulkan[1]
             if digest(bundle / driver.name) != info['binary']['sha256']:
@@ -96,6 +101,9 @@ def build(output, *, drawable_store=False, surface_store=False, extra_patches=()
             work / plugin.name, work / frontend.name, obj, archive, '-framework', 'Foundation', '-framework', 'Metal',
             '-framework', 'IOSurface', '-Wl,-dead_strip', '-o', executable)
         run('strip', '-x', executable)
+        if rust is not None and (b'tu_darwin_turn_plane' not in executable.read_bytes() or
+                                 metadata['runtime'].encode() not in executable.read_bytes()):
+            raise ValueError('Missing hardware rotation or Rust runtime identity')
         run('codesign', '--force', '-s', '-', '--identifier', 'org.blu-sharky.NativeAdrenoMetal', '--pagesize', '4096', bundle)
         run('codesign', '--verify', '--strict', bundle)
         data = executable.read_bytes()

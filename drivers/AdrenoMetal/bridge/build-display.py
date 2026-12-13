@@ -14,6 +14,7 @@ import tomli_w
 
 from metal_bundle import build, original, root
 import turnip
+from rust_bridge import rust_bridge
 
 here = Path(__file__).resolve().parent
 tools = root / 'tools/adrenoprobed'
@@ -24,7 +25,7 @@ images = root / '.local/images'
 base = images / 'ax-08'
 baseline = base / 'ax-08-debug-hil.img'
 reference = 'e739eebac6627336176a4dec95f8a5d056b329eacd68702672ab20c8546e1f17'
-limit_mib = 1152
+limit_mib = 1792
 invariants = runpy.run_path(str(root / 'scripts/verify-release-invariants.py'))
 checks = []
 
@@ -79,9 +80,14 @@ def packed(stage, work, receipt):
     driver_hash = daily['executable_cdhash'](changes[prefix + turnip.name], expected_shift=12)
     signature = subprocess.check_output(['codesign', '-dvvv', driver], text=True, stderr=subprocess.STDOUT)
     check('Turnip CDHash', 'CDHash=' + driver_hash in signature.splitlines())
-    added = {cdhash, driver_hash}
+    probe = root / '.local/elish-media-probe/ElishMediaProbe.app/ElishMediaProbe'
+    subprocess.run(['codesign', '--verify', '--strict', probe.parent], check=True)
+    control = dict(cdhash=daily['executable_cdhash'](probe.read_bytes(), expected_shift=12), sha256=digest(probe))
+    check('MediaProbe identity', control == dict(cdhash='f07bfe3be274e2951945f431c5b0e6b171a785a2',
+          sha256='a7a9da810b78cdd27f7e58eae76d2b91de251c44ac7b9b1d6761a065da2283cd'))
+    added = {cdhash, driver_hash, control['cdhash']}
     modules, hashes = daily['trust_hashes'](trust)
-    check('AX trust', identity['cdhash'] in hashes and len(added) == 2 and added.isdisjoint(hashes))
+    check('AX trust', identity['cdhash'] in hashes and len(added) == 3 and added.isdisjoint(hashes))
     addon['write'](bundle, updated)
     signed = work / 'trust.bundle'
     run(sys.executable, core / 'trust-append-module.py', trust, signed, *sorted(added))
@@ -97,14 +103,15 @@ def packed(stage, work, receipt):
     check('image size', 0 < pending.stat().st_size <= invariants['MAX_IMAGE_BYTES'])
     pending.replace(image)
     inputs = receipt['inputs'].copy()
-    for path in [Path(__file__).resolve(), tools/'hil_payload.py', tools/'build.py',
+    for path in [Path(__file__).resolve(), probe, tools/'hil_payload.py', tools/'build.py',
                  *(core / name for name in ('unpack_bootimg.py','mkbootimg.py','addon-add-dir.py',
                                              'pack-b2-daily-addon.py','trust-append-module.py'))]:
         inputs[str(path.relative_to(root))] = digest(path)
     return dict(tag=tag, image=image.name, image_sha256=digest(image), image_bytes=image.stat().st_size,
                 baseline=baseline.name, baseline_sha256=reference, boot_configuration=boot, args=flags.split(),
                 watchdog_image_suffix=True, kernel_sha256=after[kernel], before=before, payload=after, inputs=inputs,
-                metal=receipt, cdhash=cdhash, turnip_cdhash=driver_hash, addon_files=len(updated), changed_addon_files=sorted(changes))
+                metal=receipt, cdhash=cdhash, turnip_cdhash=driver_hash, media_probe=control,
+                addon_files=len(updated), changed_addon_files=sorted(changes))
 
 
 def verify(stage, manifest):
@@ -165,7 +172,9 @@ def main():
         stage.mkdir()
         os.environ['TMPDIR'] = str(stage)
         os.environ['PYTHONDONTWRITEBYTECODE'] = '1'
-        receipt = build(stage, drawable_store=True, extra_patches=[here / 'frame-profile.patch'], vulkan=turnip.turnip())
+        receipt = build(stage, drawable_store=True, vulkan=turnip.turnip(), rust=rust_bridge(),
+                        extra_patches=[here / 'frame-profile.patch', here / 'metal-turn-plane.patch',
+                                       here / 'metal-game-metrics.patch'])
         os.environ['TMPDIR'] = str(stage)
         with tempfile.TemporaryDirectory(dir=stage) as folder:
             manifest = packed(stage, Path(folder), receipt)

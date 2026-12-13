@@ -1,0 +1,49 @@
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -62,6 +62,15 @@
+
+ static NmbDevice *gDevice;
+ static std::string gLoaderPath;   // the Turnip library the runtime loaded (its own handle is local to it)
++using PlaneCommand = void (*)(uint64_t, uint64_t, uint64_t, uint64_t, uint32_t, uint32_t);
++static PlaneCommand gTurnPlane;
++static std::atomic<uint32_t> gPlaneLoads{0}, gPlaneStores{0};
++extern "C" void nmb_turn_plane(uint64_t command, uint64_t image, uint64_t buffer, uint64_t offset,
++                               uint32_t rotation, uint32_t store) {
++ gTurnPlane(command, image, buffer, offset, rotation, store);
++ (store ? gPlaneStores : gPlaneLoads).fetch_add(1, std::memory_order_relaxed);
++}
++
+ static id gDeviceObject;
+ static bool (*gFrameTransport)(uint32_t,const void *,uint32_t);
+ static std::atomic<uint64_t> gFrameNumber{0};
+@@ -237,7 +246,7 @@
+ static bool traceWanted() {return gCaptureFrames.load(std::memory_order_acquire);}
+ static void tracePush(const TraceRec &rec) {
+  if(!traceWanted())return;
+- if(rec.type!=0 && rec.type!=1 && rec.type!=7 && rec.type!=8 && rec.type!=13 && rec.type!=23)return;
++ if(rec.type!=0 && rec.type!=1 && rec.type!=7 && rec.type!=8 && rec.type!=13 && rec.type!=23 && rec.type!=24)return;
+  std::lock_guard<std::mutex> lock(gTraceLock);
+  const uint32_t at=gTraceHead++;
+  gTrace[at%16384]=rec;
+@@ -3981,6 +3990,11 @@
+      out.tid=r.work.rotation;out.cpu0=r.work.drawable;out.cpu1=(uint32_t)nmb_command_buffer_status(commandBuffer.handle);
+      out.tid2=r.work.draws;
+      tracePush(out);
++     if(out.tid==1 || out.tid==3) {
++      TraceRec plane{};plane.type=24;plane.t0=out.t3;plane.t1=out.a;
++      plane.a=gPlaneLoads.load(std::memory_order_relaxed);
++      plane.b=gPlaneStores.load(std::memory_order_relaxed);tracePush(plane);
++     }
+     }
+    }
+    if(r.work.passes>0 && r.work.pixels>0) {
+@@ -5528,6 +5542,9 @@
+  if(capture)setenv("SHENG_DIAG","1",1);
+  gDevice=nmb_device_open_with_policy(loader,cache,hostPolicy);
+  if(!gDevice){NBLOG(@"native-metal: device refused: %s",nmb_last_error());return nil;}
++ void *driver=dlopen(loader,RTLD_NOW|RTLD_NOLOAD|RTLD_FIRST);
++ gTurnPlane=driver ? reinterpret_cast<PlaneCommand>(dlsym(driver,"tu_darwin_turn_plane")) : nullptr;
++ if(!gTurnPlane)abort();
+  gLoaderPath=loader;
+  if(capture) {
+   gTraceFile=gCacheRoot+(game?"/elish-game.trace":"/elish-display.trace");

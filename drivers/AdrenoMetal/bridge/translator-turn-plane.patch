@@ -1,0 +1,157 @@
+--- a/translator/crates/metal2vulkan-runtime/src/buffer_texture.rs
++++ b/translator/crates/metal2vulkan-runtime/src/buffer_texture.rs
+@@ -2003,36 +2003,48 @@
+         image: vk::Image,
+         identity: Identity,
+         rotation: u8,
++        format: PixelFormat,
+         extent: [u32; 2],
+     ) -> Result<ShadowCopies, Error> {
+         let layout = &self.layout;
+         let (buffer, at) = self.buffer.at_for(layout.offset, ReadApart::Texture);
+-        let staging = self.staging(layout, at)?;
+-        let frame = Frame {
+-            rotation,
+-            extent,
+-            texel_bytes: self.texel_bytes,
+-            row_pitch: layout.row_pitch,
+-            span: layout.end() - layout.offset,
++        let [width, height] = extent;
++        let direct = matches!(format, PixelFormat::BGRA8Unorm | PixelFormat::BGRA8UnormSRGB
++            | PixelFormat::RGBA8Unorm | PixelFormat::RGBA8UnormSRGB)
++            && matches!(rotation, 1 | 3)
++            && self.texel_bytes == 4
++            && self.tail.is_none()
++            && at % 64 == 0
++            && height % 16 == 0
++            && layout.row_pitch == u64::from(height) * 4
++            && layout.end() - layout.offset == layout.row_pitch * u64::from(width);
++        let target = if direct {
++            ShadowTarget::TurnPlane { image, at, rotation }
++        } else {
++            let staging = self.staging(layout, at)?;
++            let frame = Frame {
++                rotation,
++                extent,
++                texel_bytes: self.texel_bytes,
++                row_pitch: layout.row_pitch,
++                span: layout.end() - layout.offset,
++            };
++            let hazard = self.options.hazard_tracking_mode()?;
++            let turn = Box::new(RotatedCopies::new(
++                self.buffer.generation(),
++                &staging,
++                frame,
++                hazard,
++            )?);
++            ShadowTarget::Rotated { image, staging, turn }
+         };
+-        let hazard = self.options.hazard_tracking_mode()?;
+-        let turn = Box::new(RotatedCopies::new(
+-            self.buffer.generation(),
+-            &staging,
+-            frame,
+-            hazard,
+-        )?);
+         let (bytes, tracked) = self.buffer.tracked(layout.offset..layout.end());
+         Ok(ShadowCopies {
+             source: ShadowSource::Bytes {
+                 buffer: ShadowBuffer::of(&self.buffer, buffer),
+                 key: bytes.key,
+                 bytes: tracked,
+-                target: ShadowTarget::Rotated {
+-                    image,
+-                    staging,
+-                    turn,
+-                },
++                target,
+                 alias: self.buffer.alias().map(|alias| alias.key),
+             },
+             shadow_key: identity.key,
+--- a/translator/crates/metal2vulkan-runtime/src/texture/rotation.rs
++++ b/translator/crates/metal2vulkan-runtime/src/texture/rotation.rs
+@@ -283,7 +283,7 @@
+         let image = self.copied_image(call, layout, descriptor, turned.options())?;
+         let [width, height, _] = layout.extent;
+         let copies =
+-            turned.rotated_copies(image.raw.get(), image.identity, rotation, [width, height])?;
++            turned.rotated_copies(image.raw.get(), image.identity, rotation, layout.pixel_format, [width, height])?;
+         let reason = || {
+             let [stored_width, stored_height] = rotated::stored_extent(rotation, [width, height]);
+             format!(
+--- a/translator/crates/metal2vulkan-runtime/src/shadow.rs
++++ b/translator/crates/metal2vulkan-runtime/src/shadow.rs
+@@ -826,6 +826,11 @@
+     },
+     /// A texture buffer's staging buffer, which its bindings view.
+     Buffer(ShadowStaging),
++    TurnPlane {
++        image: vk::Image,
++        at: u64,
++        rotation: u8,
++    },
+     /// A rotated texture's image of its pass's frame: `staging` holds the bytes as laid out, and
+     /// `turn` moves them to and from the image, turned (`rotated.rs`).
+     Rotated {
+@@ -1314,7 +1319,7 @@
+         match &self.source {
+             ShadowSource::Image { .. } => Some(Error::Unsupported(reinterpretation_refused())),
+             ShadowSource::Bytes {
+-                target: ShadowTarget::Rotated { .. },
++                target: ShadowTarget::Rotated { .. } | ShadowTarget::TurnPlane { .. },
+                 ..
+             } => Some(Error::NotImplemented(RuntimeGap::RotatedTexture)),
+             // Its texels lie in two planes of its bytes, which no merge reaches.
+@@ -1444,6 +1449,7 @@
+     /// Where the texture's first byte lies in its buffer; `None` for an image's shadow.
+     pub(super) fn first_byte(&self) -> Option<u64> {
+         match self.target()? {
++            ShadowTarget::TurnPlane { at, .. } => Some(*at),
+             ShadowTarget::Image {
+                 staging: Some(staging),
+                 ..
+@@ -1594,7 +1600,7 @@
+             return;
+         };
+         match target {
+-            ShadowTarget::Rotated { .. } | ShadowTarget::Planes { .. } => {}
++            ShadowTarget::Rotated { .. } | ShadowTarget::TurnPlane { .. } | ShadowTarget::Planes { .. } => {}
+             ShadowTarget::Tiled {
+                 image,
+                 staging,
+@@ -2123,6 +2129,7 @@
+             },
+             ShadowTarget::Image { texel: None, .. }
+             | ShadowTarget::Rotated { .. }
++            | ShadowTarget::TurnPlane { .. }
+             | ShadowTarget::Planes { .. }
+             | ShadowTarget::Tiled { .. } => return None,
+         };
+@@ -2334,7 +2341,7 @@
+             | ShadowTarget::Rotated { staging, .. }
+             | ShadowTarget::Planes { staging, .. }
+             | ShadowTarget::Tiled { staging, .. } => staging,
+-            ShadowTarget::Image { staging: None, .. } => return None,
++            ShadowTarget::Image { staging: None, .. } | ShadowTarget::TurnPlane { .. } => return None,
+         };
+         let back = staging.back.clone();
+         Some(RowCopies::new(device, staging.raw(), buffer.raw(), back))
+@@ -2809,6 +2816,18 @@
+             }
+         };
+         let (image, regions, staging) = match target {
++            ShadowTarget::TurnPlane { image, at, rotation } => {
++                use ash::vk::Handle;
++                unsafe extern "C" {
++                    fn nmb_turn_plane(cmd: u64, image: u64, buffer: u64, at: u64,
++                                      rotation: u32, store: u32);
++                }
++                unsafe {
++                    nmb_turn_plane(command_buffer.as_raw(), image.as_raw(), buffer.as_raw(),
++                                   *at, u32::from(*rotation), u32::from(!into_shadow));
++                }
++                return true;
++            }
+             ShadowTarget::Image {
+                 image,
+                 staging,

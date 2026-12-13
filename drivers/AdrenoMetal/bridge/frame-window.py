@@ -1,0 +1,81 @@
+import argparse
+import hashlib
+import json
+from pathlib import Path
+
+import numpy as np
+
+fields = 'type idx t0 t1 t2 t3 a b c d tid cpu0 cpu1 tid2'.split()
+record = np.dtype([(name, '<u8' if name in ('t0', 't1', 't2', 't3') else '<u4') for name in fields])
+
+
+def describe(samples):
+    if not len(samples):
+        return None
+    values = np.asarray(samples, dtype=np.float64)
+    median, p90, p99 = np.percentile(values, [50, 90, 99])
+    return dict(count=len(values), mean=round(float(values.mean()), 2), p50=float(median),
+                p90=round(float(p90), 2), p99=round(float(p99), 2), max=int(values.max()))
+
+
+def sample(rows, spec):
+    start, end = spec['begin_ms'] * 1000, spec['end_ms'] * 1000
+    if not 0 < start < end:
+        raise ValueError(spec)
+    width, height = spec['width'], spec['height']
+    targets = rows[(rows.type == 23) & (rows.c == width) & (rows.d == height) & (rows.tid == spec['rotation'])]
+    targets = targets[(targets.t3 >= start) & (targets.t3 < end)]
+    frames = targets[targets.cpu1 == 4]
+    frames = frames[np.argsort(frames.t3, kind='stable')]
+    if len(frames) < 2 or len(np.unique(frames.a)) != len(frames):
+        raise ValueError(f'Insufficient or duplicate completions in {spec}')
+    if np.any((frames.t0 > frames.t1) | (frames.t1 > frames.t3)):
+        raise ValueError('Invalid completion timestamps')
+    scheduled = frames[(frames.t2 >= frames.t1) & (frames.t2 <= frames.t3)]
+    delta = np.diff(frames.t3)
+    timed = rows[(rows.t0 >= start) & (rows.t0 < end)]
+    submits = timed[timed.type == 8]
+    counters = timed[(timed.type == 24) & np.isin(timed.t1, frames.a)]
+    copies = None
+    if len(counters) >= 2:
+        copies = dict(samples=len(counters), loads=int(counters.a[-1]) - int(counters.a[0]),
+                      stores=int(counters.b[-1]) - int(counters.b[0]))
+    passes = timed[(timed.type == 7) & (timed.a == (width | (height << 16)))]
+    measured = passes[(passes.t2 > 0) & (passes.t3 >= passes.t2)]
+    return dict(window=spec, completions=len(frames), unsuccessful=len(targets) - len(frames), hardware_rotation=copies,
+                distinct_surfaces=len(np.unique(frames.b)), drawable=int(np.count_nonzero(frames.cpu0)),
+                completions_per_second=round(len(frames) * 1e6 / (end - start), 3),
+                completed_span_us=int(frames.t3[-1] - frames.t3[0]), completion_interval_us=describe(delta),
+                create_to_commit_us=describe(frames.t1 - frames.t0), commit_to_complete_us=describe(frames.t3 - frames.t1),
+                commit_to_schedule_us=describe(scheduled.t2 - scheduled.t1),
+                schedule_to_complete_us=describe(scheduled.t3 - scheduled.t2),
+                submission_sync_wait_us=describe(submits.b), submission_call_us=describe(submits.c),
+                submission_space_wait_us=describe(submits.d), matching_passes=len(passes),
+                matching_pass_gpu_us=describe(measured.t3 - measured.t2), draws=describe(frames.tid2))
+
+
+def main():
+    parser = argparse.ArgumentParser(allow_abbrev=False)
+    parser.add_argument('trace', type=Path)
+    parser.add_argument('windows', type=Path)
+    parser.add_argument('-o', '--output', type=Path, required=True)
+    args = parser.parse_args()
+    data = args.trace.read_bytes()
+    rows = np.frombuffer(data, dtype=record).view(np.recarray)
+    header = rows[rows.type == 0]
+    if len(header) != 1 or header.d[0] != 2 or record.itemsize != 72:
+        raise ValueError('Expected one v2 TraceRec header')
+    indices = np.arange(len(rows), dtype=np.uint32)
+    if np.any((rows.type != 1) & (rows.idx != indices)):
+        raise ValueError('Trace records missing or out of order')
+    windows = json.loads(args.windows.read_text())
+    if not windows:
+        raise ValueError('No windows')
+    report = dict(source=args.trace.name, sha256=hashlib.sha256(data).hexdigest(), records=len(rows),
+                  pid=int(header.b[0]), start_us=int(header.t0[0]), metric='Metal command buffer completions',
+                  windows=[sample(rows, spec) for spec in windows])
+    args.output.write_text(json.dumps(report, indent=2, ensure_ascii=False, allow_nan=False) + '\n')
+
+
+if __name__ == '__main__':
+    main()
