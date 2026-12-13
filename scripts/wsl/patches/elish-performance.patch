@@ -185,3 +185,30 @@ diff --git a/drivers/Adreno650/NativeAdrenoPublish.cpp b/drivers/Adreno650/Nativ
          return kIOReturnNoMemory;
      }
      g.vm=vm;g.submit=submit;g.ring=ring;g.clock=*clock;g.timer=timer;g.info=info;g.input_bits=input_bits;g.output_bits=output_bits;
+diff --git a/build/prepare-kernel-offline.py b/build/prepare-kernel-offline.py
+--- a/build/prepare-kernel-offline.py
++++ b/build/prepare-kernel-offline.py
+@@ -61,13 +61,19 @@ def prepare_with_edb(ctx, modules, env=None):
+         mac_anchor
+         + '\tuint32_t dbg = 0;\n'
+         + '\tif (PE_parse_boot_argn("elish-debug", &dbg, sizeof(dbg)) && dbg == 1 &&\n'
+         + '\t    strcmp(path, "/private/var/ngpu/bin/adrenoprobed") == 0) {\n'
+         + '\t\treturn 1;\n'
+         + '\t}\n'
+     )
+-    if '/private/var/ngpu/bin/adrenoprobed' not in mac_body:
+-        assert mac_anchor in mac_body, 'mac_vfs.c anchor missing'
+-        mac_vfs.write_text(mac_body.replace(mac_anchor, mac_inject, 1))
+-        print('Whitelisted /private/var/ngpu/bin/adrenoprobed in security/mac_vfs.c', flush=True)
++    assert mac_body.count(mac_anchor) == 1 and 'int t970_service_exec_exempt' in mac_body
++    assert 'csproc_get_platform_binary(caller)' in mac_body and 'proc_pid(caller) != 1' in mac_body
++    if '/private/var/ngpu/bin/adrenoprobed' not in mac_body:
++        mac_body = mac_body.replace(mac_anchor, mac_inject, 1)
++    monitor = ('\tif (dbg == 1 && strcmp(path, "/private/var/ngpu/bin/elish-performanced") == 0) {\n'
++               '\t\treturn 1;\n\t}\n')
++    if monitor not in mac_body:
++        assert mac_body.count(mac_inject) == 1
++        mac_vfs.write_text(mac_body.replace(mac_inject, mac_inject + monitor, 1))
++    assert mac_vfs.read_text().count(mac_inject + monitor) == 1
+     build_script = Path(ctx.tree) / 'scripts/build-xnu-4k-baseline.sh'
+     if build_script.is_file():

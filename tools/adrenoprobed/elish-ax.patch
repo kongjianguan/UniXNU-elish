@@ -19,7 +19,12 @@
 +#include <sys/wait.h>
  #include <stdlib.h>
  #include <string>
-@@ -42,2 +46,7 @@
+@@ -42,2 +46,12 @@
++@protocol ElishContainer
+++ (id)containerWithIdentifier:(NSString *)identifier createIfNecessary:(BOOL)create existed:(BOOL *)existed error:(NSError **)error;
++- (NSURL *)url;
++@end
++
 +@protocol ElishWorkspace
 +- (BOOL)installApplication:(NSURL *)url withOptions:(NSDictionary *)options error:(NSError **)error;
 +- (BOOL)unregisterApplication:(NSURL *)url;
@@ -103,12 +108,13 @@
 +
  Result execute(NSArray<NSString *> *args, const Connection &connection, uint32_t sequence)
  {
-@@ -1456,4 +1491,10 @@
+@@ -1456,4 +1491,11 @@
      const NSUInteger count = args.count;
      const std::string arg1 = count > 1 ? utf8(args[1]) : "";
 +    if (command == "ls-info" && count == 2) return applicationDetails(args[1]);
 +    if (command == "sha256" && count == 2) return fileDigest(arg1.c_str());
 +#ifdef ELISH_MONITOR_SHA
++    if (command == "exchange-game" && count == 3) return exchangeGame(args[1], args[2]);
 +    if (command == "monitor-check" && count == 1) return monitorCheck();
 +#endif
 +    if (command == "ax") return ax::executeRequest(args, connection);

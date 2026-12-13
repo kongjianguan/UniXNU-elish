@@ -14,6 +14,7 @@ from metal_bundle import root
 
 package = 'com.bilibili.star'
 source_sha = '99edc111ba184c372a488b566618f8a3d2cf82d54e5dbc5807cbbe17b48ed333'
+signed_sha = '4622fe259719fdc21440f9544eef297a8fbb9b7c4206af3a6e2a8bd4c1cd4c20'
 app_sha = 'b1a500ab634df65de92bd8d624ba373df5e3d2e6f06ac45df875bcf3e1290760'
 unity_sha = '220f4c5a61eb58f9676856a90eb9dfecf1ffdfc93a4b91d6c548d74b2c3fd62f'
 output = root / '.local/elish-ipa' / source_sha
@@ -99,7 +100,7 @@ def prepare(ipa, stage):
             create(ipa, Path(folder))
     identity = json.loads(manifest.read_text())
     require(identity['source_sha256'] == source_sha and identity['identifier'] == package and
-            identity['archive_sha256'] == digest(archive), 'game archive identity')
+            identity['archive_sha256'] == signed_sha == digest(archive), 'game archive identity')
     seen = set()
     with tarfile.open(archive, 'r|gz') as tar:
         for item in tar:

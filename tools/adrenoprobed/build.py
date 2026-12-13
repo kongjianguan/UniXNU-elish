@@ -55,6 +55,8 @@ def build(output, patch, markers, *, ax=False, monitor=None):
         signing = permissions
         if ax:
             grants['com.apple.accessibility.api'] = True
+            if monitor:
+                grants['com.apple.private.mobileinstall.allowedSPI'].append('InstallForLaunchServices')
             shutil.copyfile(Path(__file__).with_name('ElishAX.inc'), work / 'ElishAX.inc')
             shutil.copyfile(Path(__file__).with_name('ElishDiagnostics.inc'), work / 'ElishDiagnostics.inc')
             signing = work / 'entitlements.plist'

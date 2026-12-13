@@ -1,0 +1,217 @@
+import argparse
+import base64
+import fcntl
+import hashlib
+import itertools
+import json
+from pathlib import Path, PurePosixPath
+import plistlib
+import re
+import sys
+import time
+from zipfile import ZipFile
+
+root = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(root / 'sprints/20261130/hil-run27-hotdebug-gfx'))
+import elish_dbg as edb
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def check(ok, reason):
+    if not ok:
+        raise ValueError(reason)
+
+
+def report(event, **info):
+    print(json.dumps(dict(time=time.time(), event=event, **info), ensure_ascii=False), flush=True)
+
+
+class Device:
+    def __init__(self, client):
+        self.ids = itertools.count(1)
+        self.client = client
+
+    def call(self, *args):
+        data = bytearray()
+        for status, part in self.client.responses(next(self.ids), list(args), time.monotonic() + 75):
+            data.extend(part)
+            if status == b'ERR':
+                raise RuntimeError(args[0], data.decode(errors='replace'))
+            if status == b'OK':
+                return data.decode()
+        raise OSError('Missing EDB2 response')
+
+    def size(self, name):
+        try:
+            info = self.call('stat', name)
+        except RuntimeError as error:
+            if 'No such file or directory' in str(error):
+                return None
+            raise
+        check(info.startswith('mode=0100') and ' uid=0 ' in info, 'staging file identity')
+        return int(re.search(r'\bsize=(\d+)', info)[1])
+
+    def upload(self, file, data):
+        sha = digest(data)
+        size = self.size(file)
+        start = size or 0
+        check(start <= len(data), 'staging length')
+        if size is not None:
+            check(self.call('sha256', file) == digest(data[:start]), 'staging prefix')
+        report('transfer', offset=start, size=len(data), sha256=sha)
+        block = 2700
+        window = block * 24
+        for offset in range(start, len(data), window):
+            sent = []
+            deadline = time.monotonic() + 30
+            for pos in range(offset, min(offset + window, len(data)), block):
+                part = data[pos:pos + block]
+                seq = next(self.ids)
+                args = ['put-chunk', file, str(pos), base64.b64encode(part).decode()]
+                self.client.send_record(edb.request_bytes(seq, args), deadline)
+                sent.append((seq, f'wrote={len(part)} offset={pos}'.encode()))
+            for expected, result in sent:
+                actual = edb.decode_response(self.client.recv_record(deadline))
+                check(actual == (expected, b'OK', result), f'upload confirmation at {offset}')
+            if (offset - start) % (window * 128) == 0:
+                report('progress', bytes=min(offset + window, len(data)))
+        check(self.size(file) == len(data) and self.call('sha256', file) == sha, 'device archive digest')
+        report('verified', sha256=sha)
+
+    def info(self, identifier):
+        result = json.loads(self.call('ls-info', identifier))
+        check(result['identifier'] == identifier, 'application identifier')
+        report('application', **result)
+        return result
+
+    def launch(self, info):
+        report('launch', result=self.call('open-app', info['identifier']))
+        exe = info['path'] + '/' + info['executable']
+        time.sleep(4)
+        matching = [line for line in self.call('ps').splitlines() if line.endswith(' ' + exe)]
+        check(len(matching) == 1, 'application process')
+        report('running', process=matching[0])
+
+
+def system_install(device, ipa, info, launch):
+    data = ipa.read_bytes()
+    remote = '/private/var/ngpu/install-' + digest(data) + '.ipa'
+    device.upload(remote, data)
+    try:
+        report('installed', result=device.call('ls-install', remote, 'Developer'))
+    finally:
+        if device.size(remote) is not None and device.call('sha256', remote) == digest(data):
+            device.call('rm-rf', remote)
+    current = device.info(info['CFBundleIdentifier'])
+    check(current['build'] == info['CFBundleVersion'], 'installed build')
+    if launch:
+        device.launch(current)
+
+
+def game_install(device, image, source):
+    manifest = json.loads(image.read_text())
+    game = manifest['game']
+    check(game['identifier'] == 'com.bilibili.star' and game['source_sha256'] == source and
+          game['version'] == '10.1.3' and game['build'] == '32', 'game input')
+    folder = root / '.local/elish-ipa' / source
+    check(game == json.loads((folder / 'package.json').read_text()), 'game receipt')
+    service = device.call('sha256', '/private/var/ngpu/bin/adrenoprobed')
+    check(service == manifest['inputs'][str((image.parent / 'service/adrenoprobed').relative_to(root))],
+          'device service and image')
+    live = '/private/var/containers/Bundle/Application/FE2A8098-4129-57FD-A19C-7096C2991C8F'
+    app = live + '/' + game['app']
+    executable = app + '/' + game['executable']
+    identifier = game['identifier']
+    installed = device.call('sha256', executable)
+    new_sha = game['code'][game['app'] + '/' + game['executable']]['sha256']
+    old_sha = 'd1017c4f7a88dbf64a7f0915d27536141c9f3d9fb6fc232e8efde59bb65d6b0b'
+    check(installed in (old_sha, new_sha), 'unexpected installed executable')
+    known = [line.split('\t', 1)[1] for line in device.call('ls-apps').splitlines()
+             if line.startswith(identifier + '\t')]
+    check(len(known) <= 1, 'duplicate application registration')
+    if known and known[0] != app:
+        stale = PurePosixPath(known[0])
+        check(stale.name == game['app'] and str(stale.parent.parent) == str(PurePosixPath(live).parent),
+              'unexpected game path')
+        check(device.size(str(stale / game['executable'])) is None, 'another game installation exists')
+    if known != [app]:
+        report('reconcile', result=device.call('register-dict', identifier, app, live, 'User'))
+    previous = device.info(identifier)
+    if installed == new_sha:
+        verify_game(device, live, game)
+        check(previous['version'] == game['version'] and previous['build'] == game['build'], 'installed version')
+        device.launch(previous)
+        return
+    check(previous['version'] == '9.4.3' and previous['path'] == app, 'expected installed version')
+    data = (folder / 'bundle.tar.gz').read_bytes()
+    sha = digest(data)
+    check(sha == game['archive_sha256'], 'signed archive')
+    remote = '/private/var/ngpu/game-' + sha + '.tar.gz'
+    dest = '/private/var/ngpu/updates/' + identifier
+    device.upload(remote, data)
+    report('staging', destination=dest)
+    result = device.call('untar-gz', remote, dest, '33', '33')
+    check(result == f"files={game['files']} dirs=0 bytes={game['bytes']}", result)
+    verify_game(device, dest, game)
+    device.call('rm-rf', remote)
+    check(device.info(identifier) == previous, 'application changed during transfer')
+    for line in device.call('ps').splitlines():
+        if line.endswith(' ' + executable):
+            report('stop_previous', result=device.call('kill', line.split()[0], '15'))
+            time.sleep(1)
+    check(not any(line.endswith(' ' + executable) for line in device.call('ps').splitlines()), 'game is running')
+    report('exchange', result=device.call('exchange-game', game['app'], previous['version']))
+    try:
+        verify_game(device, live, game)
+        report('register', result=device.call('register-dict', identifier, app, live, 'User'))
+        time.sleep(1)
+        current = device.info(identifier)
+        check(current['path'] == app and current['build'] == game['build'] and current['version'] == game['version'],
+              'registered package')
+        if previous['container']:
+            check(current['container'] == previous['container'], 'data container changed')
+        device.launch(current)
+    except (ValueError, RuntimeError):
+        report('exchange_back', result=device.call('exchange-game', game['app'], game['version']))
+        report('restore', result=device.call('register-dict', identifier, app, live, 'User'))
+        check(device.info(identifier) == previous, 'previous registration')
+        raise
+
+
+def verify_game(device, base, game):
+    files = {key: details['sha256'] for key, details in game['code'].items()}
+    files[game['app'] + '/Info.plist'] = game['plist_sha256']
+    for name, sha in files.items():
+        check(device.call('sha256', base + '/' + name) == sha, name)
+        report('file', name=name, sha256=sha)
+
+
+def main():
+    parser = argparse.ArgumentParser(allow_abbrev=False)
+    parser.add_argument('ipa', type=Path)
+    parser.add_argument('--tcp', required=True)
+    parser.add_argument('--token', type=Path, default=root / '.local/elish-display/debug-token.txt')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--launch', action='store_true')
+    mode.add_argument('--game-image-manifest', type=Path)
+    args = parser.parse_args()
+    with ZipFile(args.ipa) as archive:
+        member, = [n for n in archive.namelist() if re.fullmatch(r'Payload/[^/]+\.app/Info.plist', n)]
+        info = plistlib.loads(archive.read(member))
+        check(info['CFBundlePackageType'] == 'APPL' and archive.testzip() is None, 'IPA integrity')
+    with (root / '.local/elish-install.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with edb.EncryptedTcpClient(args.tcp, args.token) as client:
+            device = Device(client)
+            report('ready', reply=device.call('ping'))
+            if args.game_image_manifest:
+                game_install(device, args.game_image_manifest.resolve(), digest(args.ipa.read_bytes()))
+            else:
+                system_install(device, args.ipa, info, args.launch)
+
+
+if __name__ == '__main__':
+    main()

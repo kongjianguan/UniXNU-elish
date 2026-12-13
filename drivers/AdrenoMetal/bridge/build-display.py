@@ -1,5 +1,6 @@
 import argparse
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -14,7 +15,7 @@ import tomli_w
 
 from metal_bundle import build, original, root
 import turnip
-from rust_bridge import rust_bridge
+import rust_bridge as rust
 
 here = Path(__file__).resolve().parent
 tools = root / 'tools/adrenoprobed'
@@ -29,9 +30,23 @@ images = root / '.local/images'
 base = images / 'ax-08'
 ax_image = base / 'ax-08-debug-hil.img'
 ax_sha = 'e739eebac6627336176a4dec95f8a5d056b329eacd68702672ab20c8546e1f17'
-limit_mib = 1792
 invariants = runpy.run_path(str(root / 'scripts/verify-release-invariants.py'))
 checks = []
+
+
+def peak_mib():
+    def cached(prefix, inputs, filename):
+        key = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
+        return (rust.work / (prefix + key[:16]) / filename).is_file()
+
+    code = dict(sources=perf.record(rust.sources().values()), inputs=perf.record([Path(rust.__file__), rust.patch]),
+                rustc=run('rustc', '+stable', '-Vv'), target=rust.target)
+    if not cached('rust-', code, rust.library):
+        return 1792
+    if not cached('turnip-', turnip.inputs()[1], turnip.name):
+        return 1152
+    # 已编译的库只读复用。独立解包签名、固件重打包与读回的实测最高占用为 694 MiB。
+    return 896
 
 
 def check(rule, condition):
@@ -240,7 +255,7 @@ def main():
     disk = root / 'scripts/elish_disk.py'
     with disk.open() as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        subprocess.run([sys.executable, '-B', disk, '--dry-run', '--peak-mib', str(limit_mib)], check=True)
+        subprocess.run([sys.executable, '-B', disk, '--dry-run', '--peak-mib', str(peak_mib())], check=True)
         if args.dry_run:
             return
         require(re.fullmatch(r'gfx-[a-z0-9-]{1,41}', args.tag), 'image tag')
@@ -249,10 +264,11 @@ def main():
         os.environ['TMPDIR'] = str(stage)
         os.environ['PYTHONDONTWRITEBYTECODE'] = '1'
         game = game_package.prepare(args.game_ipa, stage) if args.game_ipa else None
-        receipt = build(stage, drawable_store=True, vulkan=turnip.turnip(), rust=rust_bridge(),
+        receipt = build(stage, drawable_store=True, vulkan=turnip.turnip(), rust=rust.rust_bridge(),
                         extra_patches=[here / 'frame-profile.patch', here / 'metal-turn-plane.patch',
                                        here / 'metal-game-metrics.patch'] +
-                                      ([here / 'metal-app-frames.patch'] if args.kernel_tag else []))
+                                      ([here / 'metal-app-frames.patch', here / 'metal-layer-light.patch']
+                                       if args.kernel_tag else []))
         os.environ['TMPDIR'] = str(stage)
         with tempfile.TemporaryDirectory(dir=stage) as folder:
             manifest = packed(stage, Path(folder), receipt, args.kernel_tag, game)

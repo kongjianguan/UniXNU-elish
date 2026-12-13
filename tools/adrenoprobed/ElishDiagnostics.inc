@@ -6,6 +6,16 @@ Result applicationDetails(NSString *identifier)
     NSURL *url = message<NSURL *>(app, "bundleURL");
     if (!url.path.length) return failure(ENOENT, "application");
     NSURL *data = message<NSURL *>(app, "dataContainerURL");
+    if (!data && [identifier isEqual:@"com.bilibili.star"]) {
+        static void *mcm = dlopen("/System/Library/PrivateFrameworks/MobileContainerManager.framework/MobileContainerManager",RTLD_LAZY);
+        Class storage = mcm ? NSClassFromString(@"MCMAppDataContainer") : Nil;
+        if ([storage respondsToSelector:@selector(containerWithIdentifier:createIfNecessary:existed:error:)]) {
+            BOOL existed = NO;
+            id<ElishContainer> item = [(Class<ElishContainer>)storage containerWithIdentifier:identifier
+                createIfNecessary:NO existed:&existed error:nil];
+            data = item.url;
+        }
+    }
     NSDictionary *plist = [NSDictionary dictionaryWithContentsOfURL:[url URLByAppendingPathComponent:@"Info.plist"]];
     if (![plist[@"CFBundleIdentifier"] isEqual:identifier]) return failure(EINVAL, "bundle identifier");
     NSString *classic = @"com.apple.springboard.disablecompatibilitymode.forever";
@@ -51,6 +61,45 @@ Result fileDigest(const char *path)
 }
 
 #ifdef ELISH_MONITOR_SHA
+Result exchangeGame(NSString *name, NSString *expectedVersion)
+{
+    if (![name isEqual:name.lastPathComponent] || ![name.pathExtension isEqual:@"app"] ||
+        (![expectedVersion isEqual:@"9.4.3"] && ![expectedVersion isEqual:@"10.1.3"]))
+        return failure(EINVAL, "game build");
+    NSString *live = @"/private/var/containers/Bundle/Application/FE2A8098-4129-57FD-A19C-7096C2991C8F";
+    NSString *stage = @"/private/var/ngpu/updates/com.bilibili.star";
+    NSString *metadata = [live stringByAppendingPathComponent:@".com.apple.mobile_container_manager.metadata.plist"];
+    NSDictionary *container = [NSDictionary dictionaryWithContentsOfFile:metadata];
+    if (![container[@"MCMMetadataIdentifier"] isEqual:@"com.bilibili.star"] ||
+        ![container[@"MCMMetadataContentClass"] isEqual:@1]) return failure(EINVAL, "game container");
+    NSString *original = [live stringByAppendingPathComponent:name];
+    NSString *replacement = [stage stringByAppendingPathComponent:name];
+    for (NSString *folder in @[live, stage, original, replacement]) {
+        struct stat st = {};
+        if (lstat(folder.fileSystemRepresentation, &st) || !S_ISDIR(st.st_mode) ||
+            (st.st_uid != 33 && st.st_uid != 0) || (st.st_mode & 0002)) return failure(EPERM, "game directory");
+    }
+    for (NSString *folder in @[original, replacement]) {
+        NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:[folder stringByAppendingPathComponent:@"Info.plist"]];
+        NSString *executable = name.stringByDeletingPathExtension;
+        if (![info[@"CFBundleExecutable"] isEqual:executable] || ![info[@"CFBundleIdentifier"] isEqual:@"com.bilibili.star"])
+            return failure(EINVAL, "game identifier");
+        bool old = [folder isEqual:original] == [expectedVersion isEqual:@"9.4.3"];
+        NSString *file = [folder stringByAppendingPathComponent:executable];
+        const char *sha = old ? "d1017c4f7a88dbf64a7f0915d27536141c9f3d9fb6fc232e8efde59bb65d6b0b"
+                              : "08380d4b44b72698fd9a5b1be6f634128ec0296ce0b6e58377cf6a74f7fa531d";
+        if (fileDigest(file.fileSystemRepresentation).body != sha) return failure(EAUTH, "game executable");
+        if (!old) {
+            NSString *unity = [folder stringByAppendingPathComponent:@"Frameworks/UnityFramework.framework/UnityFramework"];
+            if (fileDigest(unity.fileSystemRepresentation).body != "5a0968798f48037e497db9a7cd5e4ddde7524ef8059f130fb563ef8374106af3")
+                return failure(EAUTH, "UnityFramework");
+        }
+    }
+    if (renamex_np(original.fileSystemRepresentation, replacement.fileSystemRepresentation, RENAME_SWAP))
+        return failure(errno, "game exchange");
+    return {0, "exchanged"};
+}
+
 [[gnu::used]] constexpr char kMonitorDigest[] = ELISH_MONITOR_SHA;
 
 Result monitorCheck()
