@@ -39,9 +39,10 @@ static BOOL integer(id n) {
 
 BOOL EPValidSample(id row) {
     if (![row isKindOfClass:NSDictionary.class] || !integer(row[@"seq"]) || !integer(row[@"t_us"])) return NO;
-    for (NSString *key in @[@"bundle",@"process",@"fps_source"])
+    for (NSString *key in @[@"bundle",@"process",@"fps_source",@"foreground_source",@"pid_source"])
         if (row[key] && ![row[key] isKindOfClass:NSString.class]) return NO;
     for (NSString *key in @[@"span_us",@"pid",@"hz",@"fps",@"jank",@"missed",@"cpu_pct",@"app_cpu_pct",
+                            @"orientation",@"task_errno",@"thread_list_errno",@"thread_errno",@"threads_truncated",@"thread_info_count",
                             @"cycles",@"instructions",@"gpu_pct",@"gpu_mhz",@"gpu_us",@"queue_us",@"draws",
                             @"temp_c",@"battery_pct",@"power_mw",@"rss_mb",@"collector_cpu_pct",@"collector_peak_bytes",@"collector_us"])
         if (row[key] && !numeric(row[key])) return NO;

@@ -33,7 +33,7 @@ def inputs():
             raise ValueError(path)
     patches = [base / 'inputs/mesa' / Path(p).name for p in json.loads(profile.read_text())['patches']]
     patches += [here / 'turnip-cs-oom-backport.patch', here / 'turnip-allocator-failure-log.patch']
-    patches += [here / 'turnip-turn-plane.patch', here / 'turnip-memory.patch']
+    patches += [here / 'turnip-turn-plane.patch', here / 'turnip-memory.patch', here / 'turnip-command-reset.patch']
     hashes = {str(p.relative_to(root)): digest(p) for p in [Path(__file__).resolve(), *pins, *patches]}
     return patches, hashes
 
@@ -98,7 +98,7 @@ if __name__ == '__main__':
     disk = root / 'scripts/elish_disk.py'
     with disk.open() as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        run(sys.executable, '-B', disk, '--dry-run', '--peak-mib', '1152')
+        run(sys.executable, '-B', disk, '--dry-run', '--peak-mib', '896')
         work.mkdir(parents=True, exist_ok=True)
         os.environ['TMPDIR'] = str(work)
         print(turnip()[0])

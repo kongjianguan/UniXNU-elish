@@ -1,13 +1,16 @@
 import argparse
 import base64
 import fcntl
+import gzip
 import hashlib
+import io
 import itertools
 import json
 from pathlib import Path, PurePosixPath
 import plistlib
 import re
 import sys
+import tarfile
 import time
 from zipfile import ZipFile
 
@@ -101,7 +104,7 @@ def system_install(device, ipa, info, launch):
     remote = '/private/var/ngpu/install-' + digest(data) + '.ipa'
     device.upload(remote, data)
     try:
-        report('installed', result=device.call('ls-install', remote, 'Developer'))
+        report('installed', result=device.call('ls-install', remote, 'Developer', info['CFBundleIdentifier']))
     finally:
         if device.size(remote) is not None and device.call('sha256', remote) == digest(data):
             device.call('rm-rf', remote)
@@ -111,13 +114,45 @@ def system_install(device, ipa, info, launch):
         device.launch(current)
 
 
+def update_display(device, folder, game, live, previous):
+    native = (folder / 'native-executable').read_bytes()
+    check(digest(native) == game['native']['sha256'], 'native display executable')
+    entry = tarfile.TarInfo('native-display')
+    entry.size = len(native)
+    entry.mode = 0o755
+    stream = io.BytesIO()
+    with tarfile.open(fileobj=stream, mode='w', format=tarfile.USTAR_FORMAT) as tar:
+        tar.addfile(entry, io.BytesIO(native))
+    payload = gzip.compress(stream.getvalue(), mtime=0)
+    archive = '/private/var/ngpu/' + digest(payload) + '.tar.gz'
+    device.upload(archive, payload)
+    device.call('untar-gz', archive, '/private/var/ngpu/updates', '33', '33')
+    device.call('rm-rf', archive)
+    check(device.call('sha256', '/private/var/ngpu/updates/native-display') == game['native']['sha256'], 'display readback')
+    executable = previous['path'] + '/' + previous['executable']
+    stop_game(device, executable)
+    report('display', result=device.call('game-display', game['app']))
+    current = device.info(game['identifier'])
+    check(current['container'] == previous['container'] and current['disablesClassicMode'] is True, 'display registration')
+    verify_game(device, live, game, native=True)
+    device.launch(current)
+
+
+def stop_game(device, executable):
+    for line in device.call('ps').splitlines():
+        if line.endswith(' ' + executable):
+            report('stop_previous', result=device.call('kill', PurePosixPath(executable).name, '15'))
+            time.sleep(1)
+    check(not any(line.endswith(' ' + executable) for line in device.call('ps').splitlines()), 'game is running')
+
+
 def game_install(device, image, source):
     manifest = json.loads(image.read_text())
     game = manifest['game']
     check(game['identifier'] == 'com.bilibili.star' and game['source_sha256'] == source and
           game['version'] == '10.1.3' and game['build'] == '32', 'game input')
     folder = root / '.local/elish-ipa' / source
-    check(game == json.loads((folder / 'package.json').read_text()), 'game receipt')
+    check({k: v for k, v in game.items() if k != 'native'} == json.loads((folder / 'package.json').read_text()), 'game receipt')
     service = device.call('sha256', '/private/var/ngpu/bin/adrenoprobed')
     check(service == manifest['inputs'][str((image.parent / 'service/adrenoprobed').relative_to(root))],
           'device service and image')
@@ -128,7 +163,8 @@ def game_install(device, image, source):
     installed = device.call('sha256', executable)
     new_sha = game['code'][game['app'] + '/' + game['executable']]['sha256']
     old_sha = 'd1017c4f7a88dbf64a7f0915d27536141c9f3d9fb6fc232e8efde59bb65d6b0b'
-    check(installed in (old_sha, new_sha), 'unexpected installed executable')
+    native_sha = game['native']['sha256']
+    check(installed in (old_sha, new_sha, native_sha), 'unexpected installed executable')
     known = [line.split('\t', 1)[1] for line in device.call('ls-apps').splitlines()
              if line.startswith(identifier + '\t')]
     check(len(known) <= 1, 'duplicate application registration')
@@ -140,10 +176,13 @@ def game_install(device, image, source):
     if known != [app]:
         report('reconcile', result=device.call('register-dict', identifier, app, live, 'User'))
     previous = device.info(identifier)
-    if installed == new_sha:
-        verify_game(device, live, game)
+    if installed in (new_sha, native_sha):
+        verify_game(device, live, game, native=installed == native_sha)
         check(previous['version'] == game['version'] and previous['build'] == game['build'], 'installed version')
-        device.launch(previous)
+        if installed == native_sha and previous['disablesClassicMode'] is True:
+            device.launch(previous)
+        else:
+            update_display(device, folder, game, live, previous)
         return
     check(previous['version'] == '9.4.3' and previous['path'] == app, 'expected installed version')
     data = (folder / 'bundle.tar.gz').read_bytes()
@@ -158,11 +197,7 @@ def game_install(device, image, source):
     verify_game(device, dest, game)
     device.call('rm-rf', remote)
     check(device.info(identifier) == previous, 'application changed during transfer')
-    for line in device.call('ps').splitlines():
-        if line.endswith(' ' + executable):
-            report('stop_previous', result=device.call('kill', line.split()[0], '15'))
-            time.sleep(1)
-    check(not any(line.endswith(' ' + executable) for line in device.call('ps').splitlines()), 'game is running')
+    stop_game(device, executable)
     report('exchange', result=device.call('exchange-game', game['app'], previous['version']))
     try:
         verify_game(device, live, game)
@@ -173,17 +208,19 @@ def game_install(device, image, source):
               'registered package')
         if previous['container']:
             check(current['container'] == previous['container'], 'data container changed')
-        device.launch(current)
     except (ValueError, RuntimeError):
         report('exchange_back', result=device.call('exchange-game', game['app'], game['version']))
         report('restore', result=device.call('register-dict', identifier, app, live, 'User'))
         check(device.info(identifier) == previous, 'previous registration')
         raise
+    update_display(device, folder, game, live, current)
 
 
-def verify_game(device, base, game):
+def verify_game(device, base, game, native=False):
     files = {key: details['sha256'] for key, details in game['code'].items()}
     files[game['app'] + '/Info.plist'] = game['plist_sha256']
+    if native:
+        files[game['app'] + '/' + game['executable']] = game['native']['sha256']
     for name, sha in files.items():
         check(device.call('sha256', base + '/' + name) == sha, name)
         report('file', name=name, sha256=sha)

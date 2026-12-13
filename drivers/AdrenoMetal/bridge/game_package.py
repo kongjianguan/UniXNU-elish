@@ -20,6 +20,7 @@ unity_sha = '220f4c5a61eb58f9676856a90eb9dfecf1ffdfc93a4b91d6c548d74b2c3fd62f'
 output = root / '.local/elish-ipa' / source_sha
 archive = output / 'bundle.tar.gz'
 manifest = output / 'package.json'
+native_executable = output / 'native-executable'
 
 
 def binary(folder):
@@ -92,6 +93,34 @@ def create(ipa, work):
     marker.replace(manifest)
 
 
+def sign_native_display(identity, stage):
+    require(digest(archive) == signed_sha, 'game package readback')
+    with tempfile.TemporaryDirectory(dir=stage) as folder:
+        work = Path(folder)
+        with tarfile.open(archive, 'r:gz') as tar:
+            tar.extractall(work, filter='data')
+        app = work / identity['app']
+        info, exe = binary(app)
+        require(info['CFBundleIdentifier'] == package and exe.name == identity['executable'] and
+                digest(app / 'Info.plist') == identity['plist_sha256'], 'native display source')
+        subprocess.run(['codesign', '--verify', '--deep', '--strict', app], check=True)
+        resources = app / '_CodeSignature/CodeResources'
+        original = digest(resources)
+        grants = plistlib.loads(subprocess.check_output(['codesign', '-d', '--entitlements', '-', '--xml', app]))
+        require(grants == {'application-identifier': package, 'com.apple.security.ts.opengl-or-metal': True},
+                'game access')
+        grants['com.apple.springboard.disablecompatibilitymode.forever'] = True
+        config = work / 'display.plist'
+        config.write_bytes(plistlib.dumps(grants))
+        native = sign(app, exe, config)
+        subprocess.run(['codesign', '--verify', '--deep', '--strict', app], check=True)
+        require(digest(resources) == original, 'resource signatures changed')
+        if not native_executable.exists():
+            exe.replace(native_executable)
+        require(digest(native_executable) == native['sha256'], 'native display identity')
+        return native
+
+
 def prepare(ipa, stage):
     require(digest(ipa) == source_sha, 'expected supplied 10.1.3 build 32')
     output.mkdir(parents=True, exist_ok=True)
@@ -112,4 +141,7 @@ def prepare(ipa, stage):
                         'signed executable readback')
                 seen.add(value)
     require(len(seen) == len(identity['code']) == 2, 'game code inventory')
-    return identity, seen, {str(p.relative_to(root)): digest(p) for p in (Path(__file__).resolve(), manifest, archive)}
+    identity['native'] = sign_native_display(identity, stage)
+    seen.add(identity['native']['cdhash'])
+    inputs = (Path(__file__).resolve(), manifest, archive, native_executable)
+    return identity, seen, {str(p.relative_to(root)): digest(p) for p in inputs}

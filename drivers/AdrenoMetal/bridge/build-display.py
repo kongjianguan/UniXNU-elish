@@ -136,7 +136,7 @@ def packed(stage, work, receipt, kernel_tag, game):
         extras.update(resources)
     if game:
         game_identity, signatures, resources = game
-        check('game code identities', signatures.isdisjoint(hashes | added) and len(signatures) == 2)
+        check('game code identities', signatures.isdisjoint(hashes | added) and len(signatures) == 3)
         added.update(signatures)
         extras.update(resources)
     addon['write'](bundle, updated)

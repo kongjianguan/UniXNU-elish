@@ -113,6 +113,7 @@ static NSArray *metrics(void) {
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
     BOOL wide = self.view.bounds.size.width >= 880;
+    if ((_columns.axis == UILayoutConstraintAxisHorizontal) == wide) return;
     _columns.axis = wide ? UILayoutConstraintAxisHorizontal : UILayoutConstraintAxisVertical;
     _columns.distribution = wide ? UIStackViewDistributionFillEqually : UIStackViewDistributionFill;
     _columns.alignment = wide ? UIStackViewAlignmentTop : UIStackViewAlignmentFill;
@@ -477,15 +478,14 @@ static NSArray *metrics(void) {
 }
 @end
 
-@interface EPDashboard : EPPage
+@interface EPDashboard : EPPage <UIScrollViewDelegate>
 @property(nonatomic,strong) EPClient *client;
-@property(nonatomic,strong) EPHUDController *hud;
 @property(nonatomic) BOOL foreground;
 - (void)openURL:(NSURL *)url;
 @end
 
 @implementation EPDashboard {
-    UILabel *_target,*_status,*_progress,*_pipStatus,*_detail,*_caption;
+    UILabel *_target,*_status,*_progress,*_overlayStatus,*_detail,*_caption;
     EPStatTile *_fps,*_slow,*_cycles,*_freq;
     EPRingGauge *_cpu,*_gpu;
     EPCoreGrid *_cores;
@@ -493,23 +493,24 @@ static NSArray *metrics(void) {
     UISegmentedControl *_interval;
     NSDictionary *_state;
     BOOL _pending, _desired;
+    uint64_t _detailsUpdated;
     __weak EPLibrary *_library;
 }
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title = @"帧率监测";
+    self.scroll.delegate = self;
     self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"显示诊断" style:UIBarButtonItemStylePlain
                                                                            target:self action:@selector(diagnostics)];
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"录制记录" style:UIBarButtonItemStylePlain
                                                                             target:self action:@selector(history)];
     _client = [EPClient new];
-    _hud = [EPHUDController new];
     _target = label(@"等待前台样本",22,EPTheme.text);
     _status = label(@"正在连接本机服务",14,EPTheme.subtext);
     _caption = label(@"",13,EPTheme.subtext);
     _progress = label(@"尚未开始录制",14,EPTheme.subtext);
     _detail = label(@"采样数据不可用",15,EPTheme.text);
-    _pipStatus = label(@"录制由本机服务独立完成。画中画仅显示实时数据，关闭后仍可录制。",13,EPTheme.subtext);
+    _overlayStatus = label(@"",13,EPTheme.subtext);
     _record = button(@"开始录制",@"record.circle",self,@selector(toggleRecord),YES);
     _floating = button(@"开启悬浮窗",@"pip.enter",self,@selector(toggleHUD),NO);
     _record.enabled = _floating.enabled = NO;
@@ -523,8 +524,6 @@ static NSArray *metrics(void) {
     _cores = [EPCoreGrid new];
     UIStackView *rings = group(@[_cpu,_gpu],YES);
     [rings.heightAnchor constraintEqualToConstant:134].active = YES;
-    UIView *preview = [_hud previewView];
-    [preview.heightAnchor constraintEqualToConstant:128].active = YES;
     _interval = [[UISegmentedControl alloc] initWithItems:@[@"0.25 秒",@"0.5 秒",@"1 秒",@"2 秒"]];
     NSInteger selection = [NSUserDefaults.standardUserDefaults objectForKey:@"poll"] ?
         [NSUserDefaults.standardUserDefaults integerForKey:@"poll"] : 1;
@@ -536,47 +535,45 @@ static NSArray *metrics(void) {
     self.columns = group(@[group(@[
         group(@[_fps,_slow],YES),group(@[_cycles,_freq],YES),
         card(@"最近一分钟",@[self.metric,self.chart,_caption,tip]),
-        card(@"悬浮窗预览",@[preview,_pipStatus]),
         card(@"本机服务请求间隔",@[_interval,label(EPRule,13,EPTheme.subtext)])],NO),
         group(@[card(@"处理器负载",@[rings,_cores]),card(@"当前采样   /   进程与线程",@[_detail])],NO)],NO);
-    [self.body addArrangedSubview:card(nil,@[_target,_status,controls,_progress])];
+    [self.body addArrangedSubview:card(nil,@[_target,_status,controls,_overlayStatus,_progress])];
     [self.body addArrangedSubview:self.columns];
     __weak EPDashboard *weak = self;
-    _hud.changed = ^(NSString *message){ [weak hudStatus:message]; };
     _client.update = ^(NSDictionary *state){ [weak refresh:state]; };
 }
-- (void)viewDidLayoutSubviews {
-    [super viewDidLayoutSubviews];
-    if (_state && !CGSizeEqualToSize(_hud.previewView.bounds.size,_hud.previewView.layer.sublayers.firstObject.bounds.size))
-        [_hud updateState:_state];
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    [_client setEnabled:_foreground];
+}
+- (void)scrollViewDidScroll:(UIScrollView *)scrollView {
+    if (!_state || !_foreground || ![self detailsVisible]) return;
+    if (EPUptime()-_detailsUpdated < 1000000) return;
+    _detailsUpdated = EPUptime();
+    _detail.text = EPLiveDetails(_state[@"sample"]);
+}
+- (BOOL)detailsVisible {
+    CGRect rect = [_detail convertRect:_detail.bounds toView:self.scroll];
+    return CGRectIntersectsRect(self.scroll.bounds,rect);
+}
+- (void)viewDidDisappear:(BOOL)animated {
+    [super viewDidDisappear:animated];
+    [_client setEnabled:NO];
 }
 - (void)setForeground:(BOOL)foreground {
     _foreground = foreground;
-    if (foreground && _state) [self refresh:_state];
-    [_client setEnabled:foreground || _hud.active];
+    [_client setEnabled:foreground && self.navigationController.topViewController == self];
 }
 - (void)interval {
     [NSUserDefaults.standardUserDefaults setInteger:_interval.selectedSegmentIndex forKey:@"poll"];
     [_client setInterval:[@[@.25,@.5,@1,@2][_interval.selectedSegmentIndex] doubleValue]];
 }
-- (void)hudStatus:(NSString *)message {
-    _pipStatus.text = message;
-    UIButtonConfiguration *config = _floating.configuration;
-    config.title = _hud.active ? @"关闭悬浮窗" : @"开启悬浮窗";
-    config.image = [UIImage systemImageNamed:_hud.active ? @"pip.exit" : @"pip.enter"];
-    _floating.configuration = config;
-    [_client setEnabled:_foreground || _hud.active];
-    if (!_hud.active && _foreground) [self.scroll scrollRectToVisible:[_pipStatus convertRect:_pipStatus.bounds toView:self.scroll] animated:YES];
-}
 - (void)diagnostics {
     [self.navigationController pushViewController:[EPDiagnostics new] animated:YES];
 }
 - (void)toggleHUD {
-    if (!_hud.active) {
-        [self.view layoutIfNeeded];
-        [self.scroll scrollRectToVisible:[_hud.previewView convertRect:_hud.previewView.bounds toView:self.scroll] animated:NO];
-    }
-    [_hud toggle];
+    _floating.enabled = NO;
+    [_client setOverlayEnabled:![_state[@"hud"][@"active"] boolValue]];
 }
 - (void)toggleRecord {
     _pending = YES;
@@ -596,21 +593,39 @@ static NSArray *metrics(void) {
 - (void)refresh:(NSDictionary *)state {
     BOOL rec = [state[@"recording"] boolValue], online = [state[@"online"] boolValue];
     BOOL saved = [state[@"saved"] length] && ![state[@"saved"] isEqual:_state[@"saved"]];
-    _state = state;
-    if (!_foreground && !saved) {
-        if (_hud.active) [_hud updateState:state];
-        return;
-    }
     _library.active = state[@"file"];
     if (saved && _library.viewIfLoaded.window) [_library reload];
+    if (!_foreground || self.navigationController.topViewController != self) return;
+    BOOL recordChanged = ![state[@"recording"] isEqual:_state[@"recording"]];
+    NSDictionary *hud = state[@"hud"];
+    BOOL active = [hud[@"active"] boolValue];
+    BOOL hudChanged = ![hud[@"active"] isEqual:_state[@"hud"][@"active"]];
+    BOOL targetChanged = [state[@"sample"][@"pid"] intValue] != [_state[@"sample"][@"pid"] intValue];
+    _state = state;
     if (rec == _desired || [state[@"error"] length]) _pending = NO;
     _record.enabled = !_pending && (rec || online);
-    _floating.enabled = online || _hud.active;
-    UIButtonConfiguration *config = _record.configuration;
-    config.title = rec ? @"停止录制" : @"开始录制";
-    config.image = [UIImage systemImageNamed:rec ? @"stop.circle" : @"record.circle"];
-    config.baseBackgroundColor = rec ? EPTheme.bad : EPTheme.accent;
-    _record.configuration = config;
+    _floating.enabled = (online || active) && hud[@"active"] != nil;
+    if (hudChanged) {
+        UIButtonConfiguration *config = _floating.configuration;
+        config.title = active ? @"关闭悬浮窗" : @"开启悬浮窗";
+        config.image = [UIImage systemImageNamed:active ? @"pip.exit" : @"pip.enter"];
+        _floating.configuration = config;
+    }
+    NSString *hudError = [state[@"hud_error"] length] ? state[@"hud_error"] : hud[@"error"];
+    _overlayStatus.textColor = hudError.length ? EPTheme.orange : EPTheme.subtext;
+    if (hudError.length) _overlayStatus.text = hudError;
+    else if (!online) _overlayStatus.text = @"等待本机服务确认悬浮窗状态";
+    else if (!hud[@"active"]) _overlayStatus.text = @"本机服务未提供悬浮窗接口";
+    else if (!active) _overlayStatus.text = @"悬浮窗由本机服务显示，关闭后仍可录制。";
+    else if ([hud[@"hidden"] boolValue]) _overlayStatus.text = @"悬浮窗暂时隐藏";
+    else _overlayStatus.text = [hud[@"commit_id"] unsignedIntValue] ? @"悬浮图层已提交，可切换应用" : @"等待系统提交悬浮图层";
+    if (recordChanged) {
+        UIButtonConfiguration *config = _record.configuration;
+        config.title = rec ? @"停止录制" : @"开始录制";
+        config.image = [UIImage systemImageNamed:rec ? @"stop.circle" : @"record.circle"];
+        config.baseBackgroundColor = rec ? EPTheme.bad : EPTheme.accent;
+        _record.configuration = config;
+    }
     NSDictionary *s = state[@"sample"], *p = [state[@"series"] lastObject];
     BOOL idle = online && [p[@"idle"] boolValue];
     _target.text = online ? EPForeground(s) : @"等待前台样本";
@@ -631,10 +646,13 @@ static NSArray *metrics(void) {
     _cpu.value = EPNumber(s,@"cpu_pct",NAN)/100;
     _gpu.value = EPNumber(s,@"gpu_pct",NAN)/100;
     [_cores setCores:s[@"cores"] ?: @[]];
-    _detail.text = EPDetails(s);
+    uint64_t now = EPUptime();
+    if ((targetChanged || now-_detailsUpdated >= 1000000) && [self detailsVisible]) {
+        _detailsUpdated = now;
+        _detail.text = EPLiveDetails(s);
+    }
     self.chart.points = online ? state[@"series"] : @[];
     _caption.text = idle ? @"未检测到持续刷新" : EPSource(s);
-    [_hud updateState:state];
 }
 @end
 

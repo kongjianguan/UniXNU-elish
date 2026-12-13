@@ -95,8 +95,16 @@
 +        @"Container": container,
          @"BundleContainer": containerPath,
          @"SequenceNumber": @0,
-@@ -1382,5 +1414,5 @@
-     NSDictionary *opts = @{@"PackageType": pkgType};
+@@ -1377,10 +1409,11 @@
+-Result lsInstall(NSString *path, NSString *pkgType)
++Result lsInstall(NSString *path, NSString *pkgType, NSString *identifier)
+ {
+     id ws = getLSWorkspace();
+     if (!ws) return failure(ENOENT, "LSApplicationWorkspace");
+     NSURL *url = [NSURL fileURLWithPath:path];
+-    NSDictionary *opts = @{@"PackageType": pkgType};
++    NSMutableDictionary *opts = [@{@"PackageType": pkgType} mutableCopy];
++    if (identifier.length) opts[@"CFBundleIdentifier"] = identifier;
      NSError *err = nil;
 -    BOOL ok = message<BOOL>(ws, "installApplication:withOptions:error:", url, opts, &err);
 +    BOOL ok = [(id<ElishWorkspace>)ws installApplication:url withOptions:opts error:&err];
@@ -108,12 +116,13 @@
 +
  Result execute(NSArray<NSString *> *args, const Connection &connection, uint32_t sequence)
  {
-@@ -1456,4 +1491,11 @@
+@@ -1456,4 +1491,12 @@
      const NSUInteger count = args.count;
      const std::string arg1 = count > 1 ? utf8(args[1]) : "";
 +    if (command == "ls-info" && count == 2) return applicationDetails(args[1]);
 +    if (command == "sha256" && count == 2) return fileDigest(arg1.c_str());
 +#ifdef ELISH_MONITOR_SHA
++    if (command == "game-display" && count == 2) return nativeGameDisplay(args[1]);
 +    if (command == "exchange-game" && count == 3) return exchangeGame(args[1], args[2]);
 +    if (command == "monitor-check" && count == 1) return monitorCheck();
 +#endif
@@ -144,3 +153,12 @@
 +        return {0, "unregistered=" + arg1};
      }
      if (command == "register-app" && count == 2) return registerApp(args[1]);
+@@ -1620,6 +1675,6 @@
+         return registerDict(args[1], args[2], args[3], count == 5 ? args[4] : @"User");
+     }
+-    if (command == "ls-install" && (count == 2 || count == 3)) {
+-        return lsInstall(args[1], count == 3 ? args[2] : @"Developer");
++    if (command == "ls-install" && count >= 2 && count <= 4) {
++        return lsInstall(args[1], count >= 3 ? args[2] : @"Developer", count == 4 ? args[3] : nil);
+     }
+     if (command == "open-app" && count == 2) return openApp(args[1]);

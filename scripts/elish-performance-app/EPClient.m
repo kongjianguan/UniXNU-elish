@@ -34,6 +34,7 @@ static BOOL validID(id key) {
     uint64_t _next, _boundary;
     NSUInteger _segment;
     BOOL _online, _enabled;
+    NSString *_overlayError;
     double _interval;
 }
 + (NSArray *)catalog:(NSError **)error {
@@ -151,8 +152,18 @@ static BOOL validID(id key) {
         [self poll];
     });
 }
+- (void)setOverlayEnabled:(BOOL)enabled {
+    dispatch_async(_queue, ^{
+        NSError *error = nil;
+        NSDictionary *reply = request(@{@"op":@"hud",@"enabled":@(enabled)},&error);
+        if (reply) [self apply:reply];
+        else self->_overlayError = error.localizedDescription;
+        [self publish];
+    });
+}
 - (void)apply:(NSDictionary *)r {
     _status = r;
+    _overlayError = nil;
     _session = r[@"session"];
     _saved = r[@"closed"];
     _failure = [r[@"failure"] length] ? [NSString stringWithFormat:@"录制异常结束 · %@",r[@"failure"]] : nil;
@@ -162,6 +173,7 @@ static BOOL validID(id key) {
     NSDictionary *state = @{@"recording":@(_session.length > 0),@"file":_session ?: @"",
        @"saved":_saved ?: @"",@"error":_failure ?: @"",@"message":_message ?: @"正在连接",
        @"online":@(_online),@"sample":_online && _last ? _last : @{},@"series":_history.copy,
+       @"hud":_status[@"hud"] ?: @{},@"hud_error":_overlayError ?: @"",
        @"elapsed":@(start && now >= start ? (now-start)/1e6 : 0),
        @"count":_status[@"samples_written"] ?: @0,@"bytes":_status[@"bytes"] ?: @0,
        @"lost":_status[@"lost_total"] ?: @0,@"health":_status[@"health"] ?: @{}};
@@ -210,7 +222,8 @@ static BOOL validID(id key) {
     _epoch = r[@"epoch"];
     _online = _last && EPUptime()-[_last[@"t_us"] unsignedLongLongValue] < 3000000;
     _message = !_online ? @"等待新样本" : ![r[@"health"][@"kernel"] boolValue] ? @"内核采集不可用" :
-        ![r[@"health"][@"pid"] intValue] ? @"前台进程不可用" : @"本机服务已连接";
+        ![r[@"health"][@"pid"] intValue] ? @"前台进程不可用" :
+        ![r[@"health"][@"thread_info_count"] unsignedIntegerValue] ? @"线程详情不可用" : @"本机服务已连接";
     [self publish];
 }
 @end

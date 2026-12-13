@@ -69,7 +69,7 @@ NSString *EPBytes(unsigned long long bytes) {
 
 NSString *EPForeground(NSDictionary *s) { return s[@"process"] ?: s[@"bundle"] ?: @"前台不可用"; }
 
-NSString *EPDetails(NSDictionary *s) {
+static NSString *details(NSDictionary *s, BOOL live) {
     if (!s.count) return @"采样数据不可用";
     NSMutableString *out = [NSMutableString stringWithFormat:@"%@    PID %@\n%@\n\n",
                             EPForeground(s),EPMetricInt(s,@"pid",@""),s[@"bundle"] ?: @"应用标识不可用"];
@@ -93,10 +93,22 @@ NSString *EPDetails(NSDictionary *s) {
     if (![s[@"cores"] count]) [out appendString:@"不可用\n"];
     for (NSDictionary *c in s[@"cores"]) [out appendFormat:@"%@    %@  /  %@  /  %@\n",
         c[@"id"] ?: @"不可用",EPMetric(c,@"pct",1,@"%"),EPMetric(c,@"mhz",0,@" MHz"),c[@"cycles"] ?: @"不可用"];
-    [out appendString:@"\n线程    负载  /  CPU 用时  /  cycles\n"];
-    if (![s[@"threads"] count]) [out appendString:@"不可用"];
-    for (NSDictionary *t in s[@"threads"]) [out appendFormat:@"%@   TID %@   %@\n%@  /  %@  /  %@\n\n",
+    NSArray *threads = s[@"threads"];
+    [out appendFormat:@"\n线程 %lu    负载  /  CPU 用时  /  cycles\n",(unsigned long)threads.count];
+    if (s[@"thread_list_errno"]) [out appendFormat:@"读取线程列表失败，错误代码 %@\n",s[@"thread_list_errno"]];
+    else if (!threads.count) [out appendString:@"不可用"];
+    if (s[@"thread_errno"]) [out appendFormat:@"部分线程详情不可用，错误代码 %@\n",s[@"thread_errno"]];
+    if ([s[@"threads_truncated"] boolValue]) [out appendString:@"线程数量超出采集上限\n"];
+    if (live && threads.count > 8) {
+        [out appendString:@"实时显示负载最高的 8 个线程，录制文件保留全部已采集线程。\n"];
+        NSSortDescriptor *cpu = [NSSortDescriptor sortDescriptorWithKey:@"pct" ascending:NO];
+        threads = [[threads sortedArrayUsingDescriptors:@[cpu]] subarrayWithRange:NSMakeRange(0,8)];
+    }
+    for (NSDictionary *t in threads) [out appendFormat:@"%@   TID %@   %@\n%@  /  %@  /  %@\n\n",
         t[@"name"] ?: @"名称不可用",t[@"tid"] ?: @"不可用",t[@"state"] ?: @"状态不可用",
         EPMetric(t,@"pct",1,@"%"),EPMetricInt(t,@"cpu_us",@" µs"),t[@"cycles"] ?: @"不可用"];
     return out;
 }
+
+NSString *EPDetails(NSDictionary *s) { return details(s,NO); }
+NSString *EPLiveDetails(NSDictionary *s) { return details(s,YES); }

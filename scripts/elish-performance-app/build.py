@@ -48,7 +48,7 @@ info = dict(
     CFBundlePackageType='APPL', CFBundleSupportedPlatforms=['iPhoneOS'], CFBundleDevelopmentRegion='zh_CN',
     MinimumOSVersion='17.0', UIDeviceFamily=[2], LSRequiresIPhoneOS=True, UILaunchScreen={},
     DTPlatformName='iphoneos', DTSDKName=plistlib.loads((sdk / 'SDKSettings.plist').read_bytes())['CanonicalName'],
-    UIBackgroundModes=['audio'], UIFileSharingEnabled=True, LSSupportsOpeningDocumentsInPlace=True,
+    UIFileSharingEnabled=True, LSSupportsOpeningDocumentsInPlace=True,
     UISupportsDocumentBrowser=False, UIUserInterfaceStyle='Dark',
     UTExportedTypeDeclarations=[dict(UTTypeIdentifier=uti, UTTypeDescription='帧率监测记录',
                                      UTTypeConformsTo=['public.data', 'public.content'],
@@ -81,8 +81,7 @@ for icon, width in zip(icons, [152, 167], strict=True):
     w, h, colors = map(int, actual.split())
     if (w, h) != (width, width) or colors < 16:
         sys.exit(f'图标尺寸或颜色异常 {actual}')
-frameworks = ['UIKit', 'QuartzCore', 'AVFoundation', 'AVKit', 'CoreMedia', 'CoreVideo',
-              'CoreGraphics', 'Metal', 'UniformTypeIdentifiers', 'AVFAudio']
+frameworks = ['UIKit', 'QuartzCore', 'CoreGraphics', 'Metal', 'UniformTypeIdentifiers', 'AVFAudio']
 subprocess.run([*clang, '-target', 'arm64-apple-ios17.0', '-isysroot', sdk.resolve(),
                 *[arg for fw in frameworks for arg in ['-framework', fw]],
                 *sorted(src.glob('EP*.m')), src / 'main.m', '-o', app / name], check=True)
@@ -129,6 +128,8 @@ grant_bytes = plistlib.dumps(plistlib.loads(signed_grants), fmt=plistlib.FMT_BIN
 subprocess.run([*flags, '-std=c++17', '-DEP_APP_HASH=' + pin, '-DEP_IMAGE_HASH=' + image_pin,
                 '-DEP_SIGNED_GRANTS=' + ','.join(map(str, grant_bytes)),
                 '-DEP_BOOTSTRAP=' + str(len(extra)), *extra, src / 'Collector.mm', src / 'Sessions.mm',
+                src / 'Foreground.mm', src / 'Overlay.mm', '-framework', 'QuartzCore',
+                '-framework', 'CoreGraphics', '-framework', 'CoreText',
                 src / 'Daemon.mm', recorder, '-framework', 'CoreFoundation', '-framework', 'IOKit',
                 '-lc++', '-Wl,-dead_strip', '-o', daemon], check=True)
 daemon_hash = sign(daemon, label, {
@@ -137,6 +138,9 @@ daemon_hash = sign(daemon, label, {
     'com.apple.private.security.storage.AppBundles': True,
     'com.apple.security.iokit-user-client-class': ['AGXDeviceUserClient'],
     'com.apple.springboard.frontmostapplication': True,
+    'com.apple.frontboardservices.display-layout-monitor': True,
+    'com.apple.runningboard.process-state': True,
+    'com.apple.QuartzCore.displayable-context': True,
     'com.apple.private.coreservices.can-register-install-results': True,
     'com.apple.private.coreservices.canmaplsdatabase': True,
     'com.apple.private.MobileContainerManager.allowed': True,

@@ -1,0 +1,48 @@
+diff --git a/src/freedreno/vulkan/tu_cs.cc b/src/freedreno/vulkan/tu_cs.cc
+--- a/src/freedreno/vulkan/tu_cs.cc
++++ b/src/freedreno/vulkan/tu_cs.cc
+@@ -262,13 +262,22 @@ tu_cs_add_entries(struct tu_cs *cs, struct tu_cs *target)
+    assert(cs->mode == TU_CS_MODE_GROW);
+    assert(target->mode == TU_CS_MODE_GROW);
+
++   if (unlikely(cs->status != VK_SUCCESS))
++      return cs->status;
++   if (unlikely(target->status != VK_SUCCESS)) {
++      tu_cs_fail(cs, target->status);
++      return cs->status;
++   }
++
+    if (!tu_cs_is_empty(cs))
+       tu_cs_add_entry(cs);
+
+    for (unsigned i = 0; i < target->entry_count; i++) {
+       result = tu_cs_reserve_entry(cs);
+-      if (result != VK_SUCCESS)
++      if (result != VK_SUCCESS) {
++         tu_cs_fail(cs, result);
+          return result;
++      }
+       cs->entries[cs->entry_count++] = target->entries[i];
+    }
+
+@@ -554,7 +563,11 @@ tu_cs_reset(struct tu_cs *cs)
+       tu_bo_finish(cs->device, cs->read_write.bos[i]);
+    }
+
+-   assert(!cs->writeable);
++   /* 分配失败可能让 cur 指向错误缓冲区，且尚未分配第一个 BO。 */
++   cs->writeable = false;
++   cs->cond_stack_depth = 0;
++   cs->start = cs->cur = cs->reserved_end = cs->end = NULL;
++   cs->read_only.start = cs->read_write.start = NULL;
+
+    if (cs->read_only.bo_count) {
+       cs->read_only.bos[0] = cs->read_only.bos[cs->read_only.bo_count - 1];
+@@ -568,6 +581,7 @@ tu_cs_reset(struct tu_cs *cs)
+    if (cs->read_write.bo_count) {
+       cs->read_write.bos[0] = cs->read_write.bos[cs->read_write.bo_count - 1];
+       cs->read_write.bo_count = 1;
++      cs->read_write.start = (uint32_t *) cs->read_write.bos[0]->map;
+    }
+
+    cs->entry_count = 0;

@@ -32,12 +32,14 @@ NSString *EPDuration(double seconds);
 NSString *EPBytes(unsigned long long bytes);
 NSURL *EPDirectory(void);
 NSString *EPDetails(NSDictionary *sample);
+NSString *EPLiveDetails(NSDictionary *sample);
 NSString *EPForeground(NSDictionary *sample);
 @interface EPClient : NSObject
 @property (nonatomic, copy) void (^update)(NSDictionary *state);
 - (void)setInterval:(double)interval;
 - (void)setEnabled:(BOOL)enabled;
 - (void)record:(BOOL)record;
+- (void)setOverlayEnabled:(BOOL)enabled;
 + (nullable NSArray *)catalog:(NSError **)error;
 + (NSURL * _Nullable)retrieve:(NSDictionary *)item error:(NSError **)error;
 @end
@@ -75,14 +77,6 @@ NSString *EPForeground(NSDictionary *sample);
 
 @interface EPCoreGrid : UIView
 - (void)setCores:(NSArray<NSDictionary *> *)cores;
-@end
-
-@interface EPHUDController : NSObject
-@property (nonatomic, readonly) BOOL active;
-@property (nonatomic, copy) void (^changed)(NSString *status);
-- (UIView *)previewView;
-- (void)updateState:(NSDictionary *)state;
-- (void)toggle;
 @end
 
 @interface EPDiagnostics : UIViewController

@@ -1,19 +1,37 @@
 --- a/NativeBridgeMetalFrontend.mm
 +++ b/NativeBridgeMetalFrontend.mm
-@@ -270,5 +270,5 @@
+@@ -232,4 +232,6 @@
+ extern "C" void native_bridge_frame_report(const char *);
+ static std::atomic<bool> gRhythm{false}, gBufferError{false};
++static std::atomic<uint32_t> gAlphaSources{0},gRedSources{0},gAlphaWrites{0},gRedWrites{0};
++static std::atomic<uint32_t> gAlphaMask{0},gRedMask{0};
+ static void bufferProblem(const char *stage, uint64_t bytes, uint64_t options) {
+  if(!gRhythm.load(std::memory_order_relaxed) || gBufferError.exchange(true))return;
+@@ -270,5 +272,5 @@
  static void tracePush(const TraceRec &rec) {
   if(!traceWanted())return;
 - if(rec.type!=0 && rec.type!=1 && rec.type!=7 && rec.type!=8 && rec.type!=13 && (rec.type<23 || rec.type>27))return;
 + if(rec.type!=0 && rec.type!=1 && rec.type!=7 && rec.type!=8 && rec.type!=13 && (rec.type<23 || rec.type>30))return;
   std::lock_guard<std::mutex> lock(gTraceLock);
   const uint32_t at=gTraceHead++;
-@@ -1586,5 +1586,12 @@
+@@ -510,4 +512,8 @@
+      snprintf(line,sizeof line,"game %d %ux%u n%u f%u ms%u us%u d%u",getpid(),width,height,completed,failed,
+               (uint32_t)((now-begin)/1000),completed?(uint32_t)(us/completed):0,draws);
++     static uint32_t slot=0;
++     const uint32_t phase=slot++%3;
++     if(phase==1)snprintf(line,sizeof line,"a8 %u %u %08x",gAlphaSources.load(),gAlphaWrites.load(),gAlphaMask.load());
++     if(phase==2)snprintf(line,sizeof line,"r8 %u %u %08x",gRedSources.load(),gRedWrites.load(),gRedMask.load());
+      native_bridge_frame_report(line);
+      begin=now;us=0;draws=completed=failed=0;
+@@ -1586,5 +1592,14 @@
    return;
   }
 - if(!nmb_texture_replace(_handle,region,level,slice,bytes,row,image,length))NBLOG(@"native-metal: replaceRegion refused: %@",lastError());
 + bool replaced=nmb_texture_replace(_handle,region,level,slice,bytes,row,image,length);
 + if(!replaced)NBLOG(@"native-metal: replaceRegion refused: %@",lastError());
 + if(gRhythm.load() && traceWanted() && !level) {
++  if(replaced && self.pixelFormat==MTLPixelFormatA8Unorm)++gAlphaWrites;
++  if(replaced && self.pixelFormat==MTLPixelFormatR8Unorm)++gRedWrites;
 +  TraceRec upload{};upload.type=28;upload.t0=nowUs();upload.t1=(uintptr_t)_handle;
 +  upload.a=(uint32_t)self.pixelFormat;upload.b=replaced;upload.c=(uint32_t)self.width;upload.d=(uint32_t)self.height;
 +  upload.tid=(uint32_t)r.size.width;upload.tid2=(uint32_t)r.size.height;upload.cpu0=(uint32_t)row;
@@ -21,12 +39,13 @@
 + }
  }
  - (void)replacePvrtcRegion:(MTLRegion)r mipmapLevel:(NSUInteger)level slice:(NSUInteger)slice withBytes:(const void *)bytes length:(size_t)length {
-@@ -2229,4 +2236,23 @@
+@@ -2229,4 +2244,24 @@
   if(manifest)fclose(manifest);
  }
 +static void planeLight(NBTexture *texture,uint32_t phase,uint64_t command) {
 + IOSurfaceRef surface=texture.surface;
-+ if(!surface || texture.width*texture.height<2000000)return;
++ if(!surface || texture.width*texture.height<48000)return;
++ if(texture.width*texture.height<2000000 && (texture.width>880 || texture.height>880))return;
 + const NSUInteger format=texture.pixelFormat;
 + if(format!=MTLPixelFormatBGRA8Unorm && format!=MTLPixelFormatBGRA8Unorm_sRGB &&
 +    format!=MTLPixelFormatRGBA8Unorm && format!=MTLPixelFormatRGBA8Unorm_sRGB)return;
@@ -45,26 +64,44 @@
 +
  @interface NBCommandBuffer : NBObject {
  @private
-@@ -2251,4 +2277,5 @@
+@@ -2251,4 +2286,5 @@
  @property(nonatomic) uint64_t committedUs;
  @property(nonatomic) uint32_t commitIndex;
 +@property(nonatomic,strong) NBTexture *measuredTarget;
  @property(nonatomic,strong) NSMutableArray *scheduledHandlers,*completedHandlers;
  @property(nonatomic,strong) NSMutableSet *surfaces;
-@@ -2730,4 +2757,6 @@
+@@ -2730,4 +2766,13 @@
   if(texture && [(NBTexture *)texture surface])[_commandBuffer.surfaces addObject:texture];
   if(texture && gWatchSources)[_commandBuffer watchTexture:(NBTexture *)texture];
++ if(stage==2 && texture && gRhythm.load(std::memory_order_relaxed)) {
++  if(texture.pixelFormat==MTLPixelFormatA8Unorm) {
++   ++gAlphaSources;gAlphaMask=(uint32_t)[(NBTexture *)texture descriptor].swizzle;
++  } else if(texture.pixelFormat==MTLPixelFormatR8Unorm) {
++   ++gRedSources;gRedMask=(uint32_t)[(NBTexture *)texture descriptor].swizzle;
++  }
++ }
 + if(stage==2 && texture && traceWanted() && nativeIsRenderServer())
 +  planeLight((NBTexture *)texture,1,_commandBuffer->createdUs);
   ENCODE([self check:nmb_encoder_set_texture(self->_handle,stage,texture?[(NBTexture *)texture handle]:nullptr,(uint32_t)index) what:"setTexture"]);
  }
-@@ -3690,4 +3719,5 @@
+@@ -3659,6 +3704,8 @@
+   const size_t copiesBefore=resolveCopies.size();
+   out.texture=texture.handle;out.level=a.level;out.slice=a.slice;out.depth_plane=a.depthPlane;out.load=a.loadAction;out.store=a.storeAction;
+-  if(attachmentIndex<8 && out.store==MTLStoreActionUnknown && texture.isDrawable && !a.resolveTexture &&
+-     texture.storageMode!=MTLStorageModeMemoryless && !strcmp(getprogname(),"BanGDream"))
++  if(attachmentIndex<8 && out.store==MTLStoreActionUnknown && !a.resolveTexture &&
++     texture.storageMode!=MTLStorageModeMemoryless &&
++     ((texture.isDrawable && !strcmp(getprogname(),"BanGDream")) ||
++      ((texture.isDrawable || texture.surface) && !strcmp(getprogname(),"WidgetRenderer_Default"))))
+    out.store=MTLStoreActionStore;
+   if(a.resolveTexture) {
+@@ -3690,4 +3737,5 @@
    if(attachmentIndex<8 && texture.surface && traceWanted() &&
       texture.width*texture.height >= (uint64_t)encodedWork.width*encodedWork.height) {
 +   if(texture.width*texture.height>=2000000)self.measuredTarget=texture;
     encodedWork.surface=IOSurfaceGetID(texture.surface);
     encodedWork.width=(uint32_t)texture.width;encodedWork.height=(uint32_t)texture.height;
-@@ -3780,4 +3810,9 @@
+@@ -3780,4 +3828,9 @@
    return function;
   }();
 + if(gRhythm.load()) {
@@ -74,7 +111,7 @@
 + }
   if(!note)return;
   uint32_t words[4]={0,0,encodedWork.draws,4};
-@@ -4080,4 +4115,5 @@
+@@ -4080,4 +4133,5 @@
       out.a=r.index;out.b=r.work.surface;out.c=r.work.width;out.d=r.work.height;
       out.tid=r.work.rotation;out.cpu0=r.work.drawable;out.cpu1=(uint32_t)nmb_command_buffer_status(commandBuffer.handle);
 +     if(commandBuffer.measuredTarget)planeLight(commandBuffer.measuredTarget,2,commandBuffer->createdUs);

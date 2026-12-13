@@ -3,7 +3,8 @@
 #import "../wsl/performance/ElishPerformance.h"
 #import <IOKit/IOKitLib.h>
 #import <mach/mach.h>
-#import <dlfcn.h>
+#import <mach/mach_time.h>
+#import <errno.h>
 #import <unistd.h>
 #import <sys/resource.h>
 #include <algorithm>
@@ -38,8 +39,14 @@ struct FrameStream {
 struct Account {
     uint64_t user, system, seen;
 };
-using Front = CFStringRef (*)(void);
-using Resolve = Boolean (*)(CFStringRef,pid_t *);
+static int processInfo(pid_t pid, int flavor, uint64_t tid, void *buffer, int size) {
+    int result;
+    do {
+        errno = 0;
+        result = proc_pidinfo(pid,flavor,tid,buffer,size);
+    } while (result <= 0 && errno == EINTR);
+    return result;
+}
 
 static NSString *text(const char *p, size_t size) {
     return [[NSString alloc] initWithBytes:p length:strnlen(p,size) encoding:NSUTF8StringEncoding];
@@ -112,8 +119,9 @@ static void frames(NSMutableDictionary *s, const ElishPerformanceSnapshot &raw, 
 }
 
 @implementation EPCollector {
-    Front _front;
-    Resolve _resolve;
+#if TARGET_OS_IOS
+    EPForegroundMonitor *_foreground;
+#endif
     io_connect_t _port;
     kern_return_t _kr;
     ElishPerformanceSnapshot _raw;
@@ -122,31 +130,38 @@ static void frames(NSMutableDictionary *s, const ElishPerformanceSnapshot &raw, 
     unsigned _cores;
     PreviousThread _previous[limit];
     unsigned _count;
+    unsigned _threadInfoCount, _deltaCount, _pmuCount;
+    int _taskError, _listError, _threadError;
     uint64_t _last, _selfCPU;
     pid_t _pid;
     NSString *_bundle;
     Account _task;
+    mach_timebase_info_data_t _timebase;
     BOOL _hadIO, _lastApp;
     uint64_t _pollCost;
 }
 - (instancetype)init {
     if (!(self = [super init])) return nil;
+    mach_timebase_info(&_timebase);
 #if TARGET_OS_IOS
-    void *lib = dlopen("/System/Library/PrivateFrameworks/SpringBoardServices.framework/SpringBoardServices",RTLD_LOCAL|RTLD_LAZY);
-    if (lib) {
-        _front = reinterpret_cast<Front>(dlsym(lib,"SBSCopyFrontmostApplicationDisplayIdentifier"));
-        _resolve = reinterpret_cast<Resolve>(dlsym(lib,"SBSProcessIDForDisplayIdentifier"));
-    }
+    _foreground = [EPForegroundMonitor new];
 #endif
     return self;
 }
 - (void)dealloc { if (_port) IOServiceClose(_port); }
 - (NSDictionary *)health {
-    return @{@"kernel":@(_hadIO),@"io_return":@(uint32_t(_kr)),@"sbs":@(_front && _resolve),
+    NSMutableDictionary *health = [@{@"kernel":@(_hadIO),@"io_return":@(uint32_t(_kr)),
              @"pid":@(_pid),@"abi":@(ElishPerformanceVersion),@"poll_us":@(_pollCost),
+             @"bundle":_bundle ?: @"",@"task_errno":@(_taskError),@"thread_list_errno":@(_listError),
+             @"thread_errno":@(_threadError),@"thread_info_count":@(_threadInfoCount),
+             @"thread_delta_count":@(_deltaCount),@"pmu_thread_count":@(_pmuCount),
              @"threads":@(_count),@"cpu_valid":@(_raw.cpuValid),@"gpu_valid":@(_raw.gpuValid),
              @"thermal_valid":@(_raw.thermalValid),@"screen_sequence":@(_raw.screenSequence),
-             @"app_sequence":@(_raw.appSequence)};
+             @"app_sequence":@(_raw.appSequence)} mutableCopy];
+#if TARGET_OS_IOS
+    [health addEntriesFromDictionary:_foreground.health];
+#endif
+    return health;
 }
 - (BOOL)read:(ElishPerformanceRequest &)q into:(void *)out length:(size_t)expected {
     if (!_port) {
@@ -204,16 +219,29 @@ static void frames(NSMutableDictionary *s, const ElishPerformanceSnapshot &raw, 
 }
 - (void)process:(NSMutableDictionary *)s pid:(pid_t)pid span:(uint64_t)span valid:(BOOL)valid {
     TaskInfo task = {};
-    const BOOL taskOK = proc_pidinfo(pid,taskFlavor,0,&task,sizeof(task)) == sizeof(task);
+    const BOOL taskOK = processInfo(pid,taskFlavor,0,&task,sizeof(task)) == sizeof(task);
     if (taskOK) {
         s[@"rss_mb"] = @(task.resident/1048576.);
-        if (span && _task.seen && task.user >= _task.user && task.system >= _task.system)
-            s[@"app_cpu_pct"] = @((task.user-_task.user+task.system-_task.system)/double(span*10));
+        if (span && _task.seen && _timebase.denom && task.user >= _task.user && task.system >= _task.system) {
+            // 21H461 的进程时间使用 Mach 时钟计数，线程时间已转换为纳秒。
+            uint64_t ticks = (task.user-_task.user) + (task.system-_task.system);
+            double nanoseconds = double(ticks)*_timebase.numer/_timebase.denom;
+            s[@"app_cpu_pct"] = @(nanoseconds/(span*10));
+        }
         _task = {task.user,task.system,1};
-    } else _task = {};
+    } else {
+        _taskError = errno ? errno : EIO;
+        s[@"task_errno"] = @(_taskError);
+        _task = {};
+    }
     uint64_t ids[limit+1] = {};
-    int bytes = proc_pidinfo(pid,tidFlavor,0,ids,sizeof(ids));
-    if (bytes <= 0 || bytes%8 || bytes > int(sizeof(ids))) { _count = 0; return; }
+    int bytes = processInfo(pid,tidFlavor,0,ids,sizeof(ids));
+    if (bytes <= 0 || bytes%8 || bytes > int(sizeof(ids))) {
+        _listError = errno ? errno : EIO;
+        s[@"thread_list_errno"] = @(_listError);
+        _count = 0;
+        return;
+    }
     unsigned count = std::min(unsigned(bytes/8),limit);
     std::sort(ids,ids+count);
     PreviousThread current[limit] = {};
@@ -236,17 +264,20 @@ static void frames(NSMutableDictionary *s, const ElishPerformanceSnapshot &raw, 
             uint64_t tid = ids[k];
             if (!tid || (k && ids[k-1] == tid)) { complete = NO; continue; }
             ThreadInfo info = {};
-            BOOL ok = proc_pidinfo(pid,threadFlavor,tid,&info,sizeof(info)) == sizeof(info);
+            BOOL ok = processInfo(pid,threadFlavor,tid,&info,sizeof(info)) == sizeof(info);
+            if (!ok && !_threadError) _threadError = errno ? errno : EIO;
             auto &cur = current[k];
             cur = {tid,info.user+info.system,pmu.cycles[j],bool(ok),bool(canRead && (pmu.mask & (1ull<<j)))};
             auto prior = std::lower_bound(_previous,_previous+_count,tid,[](const PreviousThread &a,uint64_t b){return a.tid<b;});
             BOOL same = span && prior != _previous+_count && prior->tid == tid;
             NSMutableDictionary *row = [@{@"tid":@(tid)} mutableCopy];
             if (ok) {
+                ++_threadInfoCount;
                 NSString *name = text(info.name,sizeof(info.name));
                 if (name.length) row[@"name"] = name;
                 row[@"state"] = @(info.state);
                 if (same && prior->info && cur.ns >= prior->ns) {
+                    ++_deltaCount;
                     const uint64_t delta = cur.ns-prior->ns;
                     row[@"cpu_us"] = @(delta/1000.);
                     row[@"pct"] = @(delta/double(span*10));
@@ -261,7 +292,10 @@ static void frames(NSMutableDictionary *s, const ElishPerformanceSnapshot &raw, 
         }
     }
     if (complete && matched == count) s[@"cycles"] = @(sum);
-    if (bytes/8 > int(limit)) s[@"threads_truncated"] = @1;
+    if (bytes/8 > int(limit) || (taskOK && task.threads > int(limit))) s[@"threads_truncated"] = @1;
+    if (_threadError) s[@"thread_errno"] = @(_threadError);
+    _pmuCount = matched;
+    s[@"thread_info_count"] = @(_threadInfoCount);
     s[@"threads"] = threads;
     s[@"pmu_thread_count"] = @(matched);
     memcpy(_previous,current,count*sizeof(PreviousThread));
@@ -274,12 +308,8 @@ static void frames(NSMutableDictionary *s, const ElishPerformanceSnapshot &raw, 
     NSString *bundle = NSBundle.mainBundle.bundleIdentifier;
     pid_t pid = getpid();
 #else
-    NSString *bundle = _front ? CFBridgingRelease(_front()) : nil;
-    pid_t pid = 0;
-    if (bundle.length) {
-        s[@"bundle"] = bundle;
-        if (!_resolve || !_resolve((__bridge CFStringRef)bundle,&pid) || pid <= 0) pid = 0;
-    }
+    pid_t pid = [_foreground identify:s];
+    NSString *bundle = s[@"bundle"];
 #endif
     ElishPerformanceRequest q = {};
     q.version = ElishPerformanceVersion;
@@ -324,6 +354,8 @@ static void frames(NSMutableDictionary *s, const ElishPerformanceSnapshot &raw, 
         s[@"frame_break"] = @1;
     }
     [self cores:s snapshot:r valid:valid contiguous:contiguous];
+    _threadInfoCount = _deltaCount = _pmuCount = 0;
+    _taskError = _listError = _threadError = 0;
     if (pid) {
         s[@"pid"] = @(pid);
         char name[128] = {};

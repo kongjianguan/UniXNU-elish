@@ -1,7 +1,23 @@
 #import "EPStore.h"
+#import <TargetConditionals.h>
 
 #define EP_DAEMON "/private/var/ngpu/bin/elish-performanced"
 #define EP_DIRECTORY "/private/var/db/elish-performance"
+
+#if TARGET_OS_IOS
+@interface EPForegroundMonitor : NSObject
+- (pid_t)identify:(NSMutableDictionary *)sample;
+- (NSDictionary *)health;
+@end
+
+@interface EPOverlay : NSObject
+@property (nonatomic, readonly) BOOL active;
+- (NSDictionary *)status;
+- (void)open;
+- (void)update:(NSDictionary *)sample recordingSince:(uint64_t)start;
+- (void)close;
+@end
+#endif
 
 @interface EPCollector : NSObject
 - (NSDictionary *)sample;

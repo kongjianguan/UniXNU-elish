@@ -189,9 +189,13 @@ static int diagnostic() {
         BOOL imageOK = images(getpid());
         BOOL progress = [response[@"next"] unsignedLongLongValue] > first;
         BOOL registered = !EP_BOOTSTRAP || [response[@"registration"] intValue] == 0;
-        BOOL good = imageOK && progress && registered && [health[@"kernel"] boolValue] && [health[@"sbs"] boolValue] &&
-                    [health[@"pid"] intValue] > 0 && sample[@"hz"] && [response[@"samples"] count] >= 2;
+        BOOL foreground = [health[@"pid"] intValue] > 1 && [sample[@"bundle"] length] &&
+                          [sample[@"pid"] isEqual:health[@"pid"]];
+        BOOL threads = [health[@"thread_delta_count"] unsignedIntegerValue] && [sample[@"threads"] count];
+        BOOL good = imageOK && progress && registered && [health[@"kernel"] boolValue] && foreground && threads &&
+                    sample[@"hz"] && [response[@"samples"] count] >= 2;
         NSDictionary *report = @{@"ok":@(good),@"images":@(imageOK),@"progress":@(progress),@"registration":response[@"registration"],@"health":health,@"recording":response[@"recording"],
+            @"foreground":@(foreground),@"thread_deltas":@(threads),@"hud":response[@"hud"],
             @"next":response[@"next"],@"samples":@([response[@"samples"] count]),
             @"fields":[sample.allKeys sortedArrayUsingSelector:@selector(compare:)] ?: @[]};
         NSData *json = [NSJSONSerialization dataWithJSONObject:report options:NSJSONWritingSortedKeys error:NULL];

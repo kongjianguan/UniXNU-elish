@@ -225,9 +225,9 @@
     return self;
 }
 - (void)setValue:(NSString *)value detail:(NSString *)detail tint:(UIColor *)tint {
-    self.valueLabel.text = value;
-    self.valueLabel.textColor = tint ?: EPTheme.text;
-    self.detailLabel.text = detail ?: @"";
+    if (![self.valueLabel.text isEqual:value]) self.valueLabel.text = value;
+    if (![self.valueLabel.textColor isEqual:tint]) self.valueLabel.textColor = tint ?: EPTheme.text;
+    if (![self.detailLabel.text isEqual:detail]) self.detailLabel.text = detail ?: @"";
 }
 @end
 
@@ -236,10 +236,13 @@
     NSArray *_cores;
 }
 - (void)setCores:(NSArray *)cores {
+    if (!_cores) {
+        self.contentMode = UIViewContentModeRedraw;
+        self.backgroundColor = UIColor.clearColor;
+    }
+    BOOL sizeChanged = _cores.count != cores.count;
     _cores = cores;
-    self.contentMode = UIViewContentModeRedraw;
-    self.backgroundColor = UIColor.clearColor;
-    [self invalidateIntrinsicContentSize];
+    if (sizeChanged) [self invalidateIntrinsicContentSize];
     [self setNeedsDisplay];
 }
 - (CGSize)intrinsicContentSize {

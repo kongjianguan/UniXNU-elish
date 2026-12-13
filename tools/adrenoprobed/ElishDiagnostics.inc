@@ -61,6 +61,47 @@ Result fileDigest(const char *path)
 }
 
 #ifdef ELISH_MONITOR_SHA
+Result nativeGameDisplay(NSString *name)
+{
+    if (![name isEqual:name.lastPathComponent] || ![name.pathExtension isEqual:@"app"])
+        return failure(EINVAL, "game name");
+    NSString *container = @"/private/var/containers/Bundle/Application/FE2A8098-4129-57FD-A19C-7096C2991C8F";
+    NSString *path = [container stringByAppendingPathComponent:name];
+    NSString *identifier = @"com.bilibili.star";
+    NSString *exe = name.stringByDeletingPathExtension;
+    NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:[path stringByAppendingPathComponent:@"Info.plist"]];
+    if (![info[@"CFBundleIdentifier"] isEqual:identifier] || ![info[@"CFBundleExecutable"] isEqual:exe] ||
+        ![info[@"CFBundleVersion"] isEqual:@"32"] || ![info[@"CFBundleShortVersionString"] isEqual:@"10.1.3"])
+        return failure(EINVAL, "game release");
+    if (!getLSWorkspace()) return failure(ENOENT, "LSApplicationWorkspace");
+    NSString *live = [path stringByAppendingPathComponent:exe];
+    const char *staged = "/private/var/ngpu/updates/native-display";
+    const char *native = "15ae80b30d445102e019b3c42d1601fcbc0ee13c8a7934984291889743df4e2c";
+    auto current = fileDigest(live.fileSystemRepresentation);
+    bool changed = current.body != native;
+    if (changed && (current.body != "08380d4b44b72698fd9a5b1be6f634128ec0296ce0b6e58377cf6a74f7fa531d" ||
+                    fileDigest(staged).body != native)) return failure(EAUTH, "game display signature");
+    static void *mcm = dlopen("/System/Library/PrivateFrameworks/MobileContainerManager.framework/MobileContainerManager", RTLD_LAZY);
+    Class<ElishContainer> storage = mcm ? NSClassFromString(@"MCMAppDataContainer") : Nil;
+    BOOL existed = NO;
+    id<ElishContainer> data = [storage containerWithIdentifier:identifier createIfNecessary:NO existed:&existed error:nil];
+    if (!data.url.path.length) return failure(ENOENT, "game data");
+    if (changed && renamex_np(live.fileSystemRepresentation, staged, RENAME_SWAP)) return failure(errno, "display update");
+    NSDictionary *grants = @{@"application-identifier":identifier, @"com.apple.security.ts.opengl-or-metal":@YES,
+                             @"com.apple.springboard.disablecompatibilitymode.forever":@YES};
+    NSDictionary *registration = @{@"ApplicationType":@"User", @"CFBundleIdentifier":identifier,
+        @"CodeInfoIdentifier":identifier, @"CompatibilityState":@0, @"IsDeletable":@YES, @"Path":path,
+        @"Container":data.url.path, @"BundleContainer":container, @"Entitlements":grants, @"IsContainerized":@YES,
+        @"SequenceNumber":@0, @"IsDemotedPlaceholder":@NO, @"LSInstallType":@1, @"_LSBundlePath":path};
+    if (fileDigest(live.fileSystemRepresentation).body != native ||
+        !message<BOOL>(getLSWorkspace(), "registerApplicationDictionary:", registration)) {
+        if (changed && renamex_np(live.fileSystemRepresentation, staged, RENAME_SWAP))
+            return failure(errno, "restore game executable");
+        return failure(EIO, "register native display");
+    }
+    return {0, "registered native display"};
+}
+
 Result exchangeGame(NSString *name, NSString *expectedVersion)
 {
     if (![name isEqual:name.lastPathComponent] || ![name.pathExtension isEqual:@"app"] ||

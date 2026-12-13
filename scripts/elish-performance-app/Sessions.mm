@@ -33,6 +33,9 @@ BOOL space(int fd) {
     int _fd;
     EPRecorder *_writer;
     EPCollector *_collector;
+#if TARGET_OS_IOS
+    EPOverlay *_overlay;
+#endif
     NSString *_session, *_closed, *_error, *_epoch;
     NSMutableArray<NSData *> *_ring;
     uint64_t _next, _lastPoll, _lastTick, _ringBytes, _spaceCheck;
@@ -50,6 +53,9 @@ BOOL space(int fd) {
         return nil;
     }
     _dir = directory;
+#if TARGET_OS_IOS
+    _overlay = [EPOverlay new];
+#endif
     _ring = [NSMutableArray array];
     _epoch = NSUUID.UUID.UUIDString;
     return self;
@@ -64,10 +70,19 @@ BOOL space(int fd) {
     _session = nil;
     _writer = nil;
 }
-- (void)shutdown { [self closeRecording:@"daemon_shutdown"]; }
+- (void)shutdown {
+#if TARGET_OS_IOS
+    [_overlay close];
+#endif
+    [self closeRecording:@"daemon_shutdown"];
+}
 - (void)tick {
     uint64_t now = EPUptime();
-    if (!_writer && (!_lastPoll || now-_lastPoll > 60000000)) {
+    BOOL active = _writer != nil;
+#if TARGET_OS_IOS
+    active = active || _overlay.active;
+#endif
+    if (!active && (!_lastPoll || now-_lastPoll > 60000000)) {
         _collector = nil;
         [_ring removeAllObjects];
         _ringBytes = _lastTick = 0;
@@ -89,6 +104,9 @@ BOOL space(int fd) {
     if (!EPValidSample(sample)) { [self closeRecording:@"invalid_sample"]; return; }
     [_writer append:sample];
     if (_writer.failure) [self closeRecording:nil];
+#if TARGET_OS_IOS
+    [_overlay update:sample recordingSince:_writer.started];
+#endif
     NSData *data = [NSJSONSerialization dataWithJSONObject:sample options:0 error:NULL];
     if (!data || data.length > 256*1024) {
         [_ring removeAllObjects];
@@ -103,11 +121,15 @@ BOOL space(int fd) {
     }
 }
 - (NSMutableDictionary *)status {
-    return [@{@"ok":@YES,@"protocol":@2,@"epoch":_epoch,@"recording":@(_writer != nil),
+    NSMutableDictionary *status = [@{@"ok":@YES,@"protocol":@2,@"epoch":_epoch,@"recording":@(_writer != nil),
               @"session":_session ?: @"",@"closed":_closed ?: @"",@"failure":_error ?: @"",
               @"started_us":@(_writer.started),@"samples_written":@(_writer.count),
               @"bytes":@(_writer.bytes),@"lost_total":@(_writer.lost),@"next":@(_next),
               @"health":_collector ? [_collector health] : @{}} mutableCopy];
+#if TARGET_OS_IOS
+    status[@"hud"] = [_overlay status];
+#endif
+    return status;
 }
 - (NSDictionary *)catalog:(NSString *)after {
     if (after && !identifier(after)) return error(@"无效的列表位置");
@@ -159,6 +181,16 @@ BOOL space(int fd) {
 }
 - (NSDictionary *)request:(NSDictionary *)r {
     id op = r[@"op"];
+#if TARGET_OS_IOS
+    if ([op isEqual:@"hud"]) {
+        id enabled = r[@"enabled"];
+        if (![enabled isKindOfClass:NSNumber.class] || CFGetTypeID((__bridge CFTypeRef)enabled) != CFBooleanGetTypeID())
+            return error(@"无效的悬浮窗开关");
+        if ([enabled boolValue]) [_overlay open];
+        else [_overlay close];
+        return [self status];
+    }
+#endif
     if ([op isEqual:@"status"]) return [self status];
     if ([op isEqual:@"list"]) return [self catalog:r[@"after"]];
     if ([op isEqual:@"read"]) return [self read:r[@"id"] offset:r[@"offset"]];
