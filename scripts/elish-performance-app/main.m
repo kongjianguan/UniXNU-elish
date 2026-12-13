@@ -57,6 +57,25 @@ static NSString *when(NSDictionary *p) {
     double t = [p[@"x"] doubleValue];
     return [NSString stringWithFormat:@"%@.%03ld",EPDuration(floor(t)),(long)floor(fmod(t,1)*1000)];
 }
+static NSString *localDate(NSDate *date) {
+    if (!date) return @"时间不可用";
+    return [NSDateFormatter localizedStringFromDate:date dateStyle:NSDateFormatterMediumStyle timeStyle:NSDateFormatterMediumStyle];
+}
+static NSString *recordingTime(NSString *stamp) {
+    NSISO8601DateFormatter *parser = [NSISO8601DateFormatter new];
+    if ([stamp containsString:@"."]) parser.formatOptions |= NSISO8601DateFormatWithFractionalSeconds;
+    return localDate([parser dateFromString:stamp]);
+}
+static NSDate *downloadedRecordingStart(NSString *name) {
+    static NSDateFormatter *parser;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{
+        parser = [NSDateFormatter new];
+        parser.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+        parser.dateFormat = @"'Performance-'yyyy-MM-dd'T'HH-mm-ss.SSSXXXXX";
+    });
+    return [parser dateFromString:name];
+}
 static NSArray *metrics(void) {
     return @[@[@"帧率",@"fps",@"FPS"],@[@"最长帧间隔",@"frame_ms",@"ms"],@[@"全机 CPU",@"cpu_pct",@"%"],
              @[@"进程 CPU",@"app_cpu_pct",@"%"],@[@"CPU cycles",@"cycles",@"cycles"],
@@ -124,9 +143,14 @@ static NSArray *metrics(void) {
 @property(nonatomic,strong) EPRecording *recording;
 @end
 
+static const NSUInteger eventsPerPage = 32;
+
 @implementation EPReplay {
     UILabel *_summary,*_readout,*_detail,*_range,*_slow;
     UIButton *_back,*_next;
+    UIButton *_previousEvents,*_nextEvents,*_eventPageButton;
+    UIStackView *_eventPager,*_eventBody;
+    NSRange _eventRange;
     UITableView *_table;
     NSUInteger _requested;
 }
@@ -144,6 +168,13 @@ static NSArray *metrics(void) {
     _slow = label(@"",14,EPTheme.subtext);
     _back = button(@"上一段",@"chevron.left",self,@selector(change:),NO);
     _next = button(@"下一段",@"chevron.right",self,@selector(change:),NO);
+    _previousEvents = button(@"上一页",@"chevron.left",self,@selector(changeEvents:),NO);
+    _nextEvents = button(@"下一页",@"chevron.right",self,@selector(changeEvents:),NO);
+    _eventPageButton = button(@"",@"number",self,@selector(jumpToEvents),NO);
+    _previousEvents.accessibilityLabel = @"卡顿帧上一页";
+    _nextEvents.accessibilityLabel = @"卡顿帧下一页";
+    _eventPageButton.accessibilityLabel = @"跳转到卡顿帧页码";
+    _eventPager = group(@[_previousEvents,_eventPageButton,_nextEvents],YES);
     _table = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
     _table.delegate = self;
     _table.dataSource = self;
@@ -156,9 +187,10 @@ static NSArray *metrics(void) {
     __weak EPReplay *weak = self;
     self.chart.inspect = ^(NSUInteger i){ [weak inspect:i]; };
     [_table registerClass:UITableViewCell.class forCellReuseIdentifier:@"event"];
+    _eventBody = group(@[_slow,_table,label(EPRule,13,EPTheme.subtext)],NO);
     self.columns = group(@[group(@[
         card(@"时间轴   /   拖动曲线查看样本",@[self.metric,self.chart,_readout,group(@[_back,_range,_next],YES)]),
-        card(@"卡顿帧   /   点击定位",@[_slow,_table,label(EPRule,13,EPTheme.subtext)])],NO),
+        card(@"卡顿帧   /   点击定位",@[_eventBody])],NO),
         card(@"所选样本   /   核心与线程",@[_detail])],NO);
     UIButton *report = button(@"分享分析报告",@"doc.text",self,@selector(report:),NO);
     [self.body addArrangedSubview:card(@"录制报告",@[_summary,report])];
@@ -170,8 +202,10 @@ static NSArray *metrics(void) {
     NSMutableArray *averages = [NSMutableArray array];
     for (NSString *source in s[@"mean_fps"]) [averages addObject:[NSString stringWithFormat:@"%@  %.1f FPS",source,
         [s[@"mean_fps"][source] doubleValue]]];
-    _summary.text = [NSString stringWithFormat:@"%@    %@    %@\n%@ 个样本    %@ 个分段    丢失 %@    慢帧 %@    有效区间 %@\n%@",
-        _recording.header[@"session"][@"started_utc"],EPDuration([s[@"duration_us"] doubleValue]/1e6),
+    NSString *start = recordingTime(_recording.header[@"session"][@"started_utc"]);
+    NSString *end = _recording.footer ? [@"    结束 " stringByAppendingString:recordingTime(_recording.footer[@"ended_utc"])] : @"";
+    _summary.text = [NSString stringWithFormat:@"开始 %@%@    时长 %@    %@\n%@ 个样本    %@ 个分段    丢失 %@    慢帧 %@    有效区间 %@\n%@",
+        start,end,EPDuration([s[@"duration_us"] doubleValue]/1e6),
         _recording.footer ? @"SHA-256 校验通过" : @"录制中断 · 仅显示完整行",
         s[@"samples"],s[@"segments"],s[@"lost"],EPMetricInt(s,@"slow",@""),s[@"measured"],
         averages.count ? [@"平均帧率    " stringByAppendingString:[averages componentsJoinedByString:@"    "]] : @"平均帧率不可用"];
@@ -181,22 +215,86 @@ static NSArray *metrics(void) {
     _back.enabled = _recording.page > 0;
     _next.enabled = _recording.page+1 < _recording.pages;
     self.chart.points = _recording.points;
-    _slow.text = _recording.events.count ? @"橙线标记慢帧区间，时间从录制开始计算" : @"本段没有可定位的慢帧";
-    _table.hidden = !_recording.events.count;
-    [_table reloadData];
-    if (_recording.events.count) [_table setContentOffset:CGPointZero animated:NO];
+    [self showEventPage:0];
     if (_recording.points.count) [self inspect:0];
     else _detail.text = @"没有完整样本";
+}
+- (NSUInteger)eventPageCount {
+    return (_recording.events.count + eventsPerPage - 1) / eventsPerPage;
+}
+- (void)showEventPage:(NSUInteger)page {
+    NSUInteger count = _recording.events.count;
+    NSUInteger pages = self.eventPageCount;
+    if (page && page >= pages) return;
+    NSUInteger first = page * eventsPerPage;
+    _eventRange = NSMakeRange(first,MIN(eventsPerPage,count-first));
+    _table.hidden = count == 0;
+    _previousEvents.enabled = page > 0;
+    _nextEvents.enabled = page+1 < pages;
+    _slow.text = count ? [NSString stringWithFormat:@"本段第 %lu–%lu 条，共 %lu 条。时间从录制开始计算。",
+                          (unsigned long)first+1,(unsigned long)NSMaxRange(_eventRange),(unsigned long)count] :
+                          @"本段没有可定位的慢帧";
+    if (pages > 1) {
+        if (!_eventPager.superview) [_eventBody insertArrangedSubview:_eventPager atIndex:1];
+        UIButtonConfiguration *config = _eventPageButton.configuration;
+        config.title = [NSString stringWithFormat:@"%lu / %lu",(unsigned long)page+1,(unsigned long)pages];
+        _eventPageButton.configuration = config;
+        _eventPageButton.accessibilityValue = [NSString stringWithFormat:@"第 %lu 页，共 %lu 页",
+                                               (unsigned long)page+1,(unsigned long)pages];
+    } else [_eventPager removeFromSuperview];
+    [_table reloadData];
+    if (count) [_table setContentOffset:CGPointZero animated:NO];
+}
+- (void)changeEvents:(UIButton *)sender {
+    if (!sender.enabled) return;
+    NSUInteger page = _eventRange.location / eventsPerPage;
+    [self showEventPage:sender == _nextEvents ? page+1 : page-1];
+    UIAccessibilityPostNotification(UIAccessibilityPageScrolledNotification,_eventPageButton.accessibilityValue);
+}
+- (void)jumpToEvents {
+    NSUInteger pages = self.eventPageCount;
+    NSString *range = [NSString stringWithFormat:@"输入 1 至 %lu 之间的页码",(unsigned long)pages];
+    UIAlertController *picker = [UIAlertController alertControllerWithTitle:@"跳转到卡顿帧" message:range
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [picker addTextFieldWithConfigurationHandler:^(UITextField *field) {
+        field.keyboardType = UIKeyboardTypeNumberPad;
+        field.accessibilityLabel = @"卡顿帧页码";
+        field.placeholder = self->_eventPageButton.accessibilityValue;
+    }];
+    __block NSUInteger selectedPage = 0;
+    UIAlertAction *jump = [UIAlertAction actionWithTitle:@"跳转" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        (void)action;
+        [self showEventPage:selectedPage-1];
+        UIAccessibilityPostNotification(UIAccessibilityLayoutChangedNotification,self->_eventPageButton);
+    }];
+    jump.enabled = NO;
+    [picker.textFields.firstObject addAction:[UIAction actionWithHandler:^(UIAction *action) {
+        UITextField *field = action.sender;
+        NSString *text = field.text;
+        NSInteger page = text.integerValue;
+        jump.enabled = page > 0 && (NSUInteger)page <= pages &&
+            [text rangeOfCharacterFromSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet].location == NSNotFound;
+        if (jump.enabled) selectedPage = (NSUInteger)page;
+    }] forControlEvents:UIControlEventEditingChanged];
+    [picker addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    [picker addAction:jump];
+    [self presentViewController:picker animated:YES completion:nil];
 }
 - (void)change:(UIButton *)sender {
     NSUInteger page = sender == _next ? _recording.page+1 : _recording.page-1;
     EPRecording *before = _recording;
-    _back.enabled = _next.enabled = NO;
+    _back.enabled = _next.enabled = _eventPageButton.enabled = NO;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
         EPRecording *r = [before readPage:page];
         dispatch_async(dispatch_get_main_queue(),^{
-            if (r.failure) alert(self,r.failure);
-            else self.recording = r;
+            self->_eventPageButton.enabled = YES;
+            if (r.failure) {
+                self->_back.enabled = before.page > 0;
+                self->_next.enabled = before.page+1 < before.pages;
+                alert(self,r.failure);
+                return;
+            }
+            self.recording = r;
             [self refresh];
         });
     });
@@ -233,11 +331,12 @@ static NSArray *metrics(void) {
 }
 - (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section {
     (void)table; (void)section;
-    return _recording.events.count;
+    return _eventRange.length;
 }
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)path {
     UITableViewCell *cell = [table dequeueReusableCellWithIdentifier:@"event" forIndexPath:path];
-    NSDictionary *event = _recording.events[path.row], *p = event[@"point"], *f = event[@"frame"];
+    NSUInteger index = _eventRange.location + path.row;
+    NSDictionary *event = _recording.events[index], *p = event[@"point"], *f = event[@"frame"];
     UIListContentConfiguration *c = [UIListContentConfiguration subtitleCellConfiguration];
     c.text = f ? [NSString stringWithFormat:@"%@    %.2f ms    错过 %@ 次",when(f),[f[@"dt"] doubleValue]/1000,f[@"missed"]] :
                  [NSString stringWithFormat:@"%@    服务报告 %@ 个慢帧",when(p),p[@"reported"]];
@@ -246,15 +345,21 @@ static NSArray *metrics(void) {
     c.secondaryTextProperties.color = EPTheme.subtext;
     cell.contentConfiguration = c;
     cell.backgroundColor = UIColor.clearColor;
+    cell.isAccessibilityElement = YES;
+    cell.contentView.accessibilityElementsHidden = YES;
+    cell.accessibilityTraits |= UIAccessibilityTraitButton;
+    cell.accessibilityLabel = [NSString stringWithFormat:@"卡顿记录 %lu，%@，%@",(unsigned long)index+1,c.text,c.secondaryText];
+    cell.accessibilityHint = [NSString stringWithFormat:@"定位到样本 %@",p[@"seq"]];
     return cell;
 }
 - (void)tableView:(UITableView *)table didSelectRowAtIndexPath:(NSIndexPath *)path {
     [table deselectRowAtIndexPath:path animated:YES];
-    NSDictionary *event = _recording.events[path.row], *f = event[@"frame"];
+    NSDictionary *event = _recording.events[_eventRange.location + path.row], *f = event[@"frame"];
     [self inspect:[event[@"point"][@"index"] unsignedIntegerValue]];
     if (f) _readout.text = [NSString stringWithFormat:@"%@\n慢帧 %@  ·  %@ µs  ·  错过 %@ 次",_readout.text,when(f),f[@"dt"],f[@"missed"]];
     [self.view layoutIfNeeded];
     [self.scroll scrollRectToVisible:[self.chart convertRect:self.chart.bounds toView:self.scroll] animated:YES];
+    UIAccessibilityPostNotification(UIAccessibilityLayoutChangedNotification,_readout);
 }
 - (void)report:(UIButton *)sender {
     NSDictionary *report = @{@"format":@"elish.performance.report",@"format_version":@1,
@@ -373,30 +478,52 @@ static NSArray *metrics(void) {
 }
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)path {
     UITableViewCell *cell = [table dequeueReusableCellWithIdentifier:@"file" forIndexPath:path];
-    if (path.section == 0) {
-        NSDictionary *item = _remote[path.row];
-        UIListContentConfiguration *remote = [UIListContentConfiguration subtitleCellConfiguration];
-        remote.image = [UIImage systemImageNamed:@"internaldrive"];
-        NSDate *date = [NSDate dateWithTimeIntervalSince1970:[item[@"date"] doubleValue]];
-        remote.text = [NSDateFormatter localizedStringFromDate:date dateStyle:NSDateFormatterMediumStyle timeStyle:NSDateFormatterMediumStyle];
-        remote.secondaryText = [NSString stringWithFormat:@"%@    %@",EPBytes([item[@"size"] unsignedLongLongValue]),item[@"id"]];
-        remote.secondaryTextProperties.color = EPTheme.subtext;
-        cell.contentConfiguration = remote;
-        cell.backgroundColor = EPTheme.card;
-        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
-        return cell;
-    }
-    NSURL *url = _files[path.row];
     UIListContentConfiguration *c = [UIListContentConfiguration subtitleCellConfiguration];
-    c.image = [UIImage systemImageNamed:@"waveform.path.ecg.rectangle"];
-    c.text = url.URLByDeletingPathExtension.lastPathComponent;
+    BOOL remote = path.section == 0;
+    NSString *source, *identifier;
     NSNumber *bytes = nil;
-    [url getResourceValue:&bytes forKey:NSURLFileSizeKey error:NULL];
-    c.secondaryText = bytes ? EPBytes(bytes.unsignedLongLongValue) : @"大小不可用";
+    if (remote) {
+        NSDictionary *item = _remote[path.row];
+        source = @"本机服务";
+        identifier = item[@"id"];
+        bytes = item[@"size"];
+        c.image = [UIImage systemImageNamed:@"internaldrive"];
+        NSDate *date = [NSDate dateWithTimeIntervalSince1970:[item[@"date"] doubleValue]];
+        c.text = [@"更新于 " stringByAppendingString:localDate(date)];
+    } else {
+        NSURL *url = _files[path.row];
+        NSString *name = url.URLByDeletingPathExtension.lastPathComponent;
+        NSString *suffix = name.length > 37 ? [name substringFromIndex:name.length-36] : nil;
+        BOOL generated = ([name hasPrefix:@"Performance-"] || [name hasPrefix:@"导入-"]) &&
+            suffix && [name characterAtIndex:name.length-37] == '-' && [[NSUUID alloc] initWithUUIDString:suffix];
+        identifier = generated ? suffix : name;
+        BOOL retrieved = generated && [name hasPrefix:@"Performance-"];
+        source = retrieved ? @"已取回的录制" : @"本地录制";
+        c.image = [UIImage systemImageNamed:@"waveform.path.ecg.rectangle"];
+        [url getResourceValue:&bytes forKey:NSURLFileSizeKey error:NULL];
+        NSDate *start = retrieved ? downloadedRecordingStart([name substringToIndex:name.length-37]) : nil;
+        if (start) {
+            c.text = [@"开始于 " stringByAppendingString:localDate(start)];
+        } else {
+            NSDate *modified = nil;
+            [url getResourceValue:&modified forKey:NSURLContentModificationDateKey error:NULL];
+            c.text = [@"文件更新于 " stringByAppendingString:localDate(modified)];
+        }
+    }
+    NSString *size = bytes ? EPBytes(bytes.unsignedLongLongValue) : @"大小不可用";
+    NSString *caption = [[NSUUID alloc] initWithUUIDString:identifier] ? [identifier substringToIndex:8] : identifier;
+    c.secondaryText = [NSString stringWithFormat:@"%@    %@",size,caption];
     c.secondaryTextProperties.color = EPTheme.subtext;
     cell.contentConfiguration = c;
     cell.backgroundColor = EPTheme.card;
     cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+    cell.isAccessibilityElement = YES;
+    cell.contentView.accessibilityElementsHidden = YES;
+    cell.accessibilityTraits |= UIAccessibilityTraitButton;
+    cell.accessibilityIdentifier = [NSString stringWithFormat:@"recording.%@.%@",remote ? @"service" : @"local",identifier];
+    cell.accessibilityLabel = [NSString stringWithFormat:@"%@，%@，%@",source,c.text,size];
+    cell.accessibilityValue = identifier;
+    cell.accessibilityHint = remote ? @"取回并校验后打开回看" : @"打开录制回看";
     return cell;
 }
 - (void)tableView:(UITableView *)table didSelectRowAtIndexPath:(NSIndexPath *)path {

@@ -4,14 +4,49 @@
 +#include "ElishPerformance.h"
  // SPDX-License-Identifier: MIT
  // Native Metal API frontend over the bridge (bridge/NativeMetalObjects.h): the metal2vulkan runtime on Turnip, on the Adreno 740 through
-@@ -3769,12 +3770,46 @@
- // A command buffer that was refused before submission runs its completed handlers as well, so the status is checked here: presenting it
- // would hand the compositor the surface's old bytes or its allocation-time zeros (a blank WidgetRenderer frame).
-+- (void)recordPresentation {
+@@ -2238,4 +2239,5 @@
+  EncodedWork encodedWork;   // the command buffer's single encoder thread, not global counter deltas
+  uint64_t createdUs;
++ bool writesDrawable;
+  uint64_t traceNumber;
+  uint32_t createCpu,createTid,commitCpu,commitTid;
+@@ -3142,4 +3144,5 @@
+               toTexture:(id<MTLTexture>)d destinationSlice:(NSUInteger)ds destinationLevel:(NSUInteger)dl destinationOrigin:(MTLOrigin)dO {
+  if(![self textures:NB_OBJECTS(s,d) count:2])return;
++ if(z.width && z.height && z.depth && [(NBTexture *)d isDrawable])self.commandBuffer->writesDrawable=true;
+  const std::array<uint64_t,3> a={so.x,so.y,so.z},size={z.width,z.height,z.depth},b={dO.x,dO.y,dO.z};
+  ENCODE([self check:nmb_blit_copy_texture(self.handle,[(NBTexture *)s handle],ss,sl,a.data(),size.data(),[(NBTexture *)d handle],ds,dl,b.data())
+@@ -3172,4 +3175,5 @@
+      destinationOrigin:(MTLOrigin)dO {
+  if(![self buffers:NB_OBJECTS(s) count:1] || ![self textures:NB_OBJECTS(d) count:1])return;
++ if(z.width && z.height && z.depth && [(NBTexture *)d isDrawable])self.commandBuffer->writesDrawable=true;
+  if(gLogTextures && textureLogTurn()) {
+   const NmbTextureDescriptor t=[(NBTexture *)d descriptor];
+@@ -3657,4 +3661,6 @@
+   [self own:texture];
+   const size_t copiesBefore=resolveCopies.size();
++  if(attachmentIndex<8 && texture.isDrawable && a.storeAction!=MTLStoreActionDontCare &&
++     a.storeAction!=MTLStoreActionMultisampleResolve)writesDrawable=true;
+   out.texture=texture.handle;out.level=a.level;out.slice=a.slice;out.depth_plane=a.depthPlane;out.load=a.loadAction;out.store=a.storeAction;
+   if(attachmentIndex<8 && out.store==MTLStoreActionUnknown && texture.isDrawable && !a.resolveTexture &&
+@@ -3665,4 +3671,6 @@
+    NBTexture *resolve=(NBTexture *)a.resolveTexture;
+    [self own:resolve];
++   if(attachmentIndex<8 && resolve.isDrawable && (a.storeAction==MTLStoreActionMultisampleResolve ||
++      a.storeAction==MTLStoreActionStoreAndMultisampleResolve))writesDrawable=true;
+    if(resolve.surface)[_surfaces addObject:resolve];
+    const bool resolves=a.storeAction==MTLStoreActionMultisampleResolve || a.storeAction==MTLStoreActionStoreAndMultisampleResolve;
+@@ -3765,4 +3773,35 @@
+ - (void)addCompletedHandler:(MTLCommandBufferHandler)block {
+  [self addCompletedHandler:block forPresentation:false];
++}
++- (void)recordApplicationFrame {
++ if(!writesDrawable && !_needsCompletedPresentation)return;
++ if(nmb_command_buffer_status(_handle)!=MTLCommandBufferStatusCompleted)return;
 + using Recorder=bool (*)(uint32_t,const uint32_t *,uint32_t);
 + static Recorder note=[]()->Recorder {
 +  if(gLoaderPath.empty())return nullptr;
-+  void *driver=dlopen(gLoaderPath.c_str(),RTLD_NOW|RTLD_NOLOAD);
++  void *driver=dlopen(gLoaderPath.c_str(),RTLD_NOW|RTLD_NOLOAD|RTLD_FIRST);
 +  if(!driver)return nullptr;
 +  Recorder function=(Recorder)dlsym(driver,"tu_darwin_note");
 +  dlclose(driver);
@@ -27,29 +62,19 @@
 +   words[3]|=1;
 +  }
 + }
-+ const double start=self.GPUStartTime,end=self.GPUEndTime;
++ const double start=nmb_command_buffer_gpu_time(_handle,false);
++ const double end=nmb_command_buffer_gpu_time(_handle,true);
 + const double duration=(end-start)*1e6;
 + if(start>0 && duration>0 && duration<UINT32_MAX) {
 +  words[1]=(uint32_t)(duration+0.5);
 +  words[3]|=2;
 + }
 + note(ElishFrameNote,words,4);
-+}
- - (void)presentDrawable:(id<MTLDrawable>)drawable {
-  [self addCompletedHandler:^(id<MTLCommandBuffer> buffer){
--  if(buffer.status==MTLCommandBufferStatusCompleted)[drawable present];
-+  if(buffer.status==MTLCommandBufferStatusCompleted){
-+   [drawable present];
-+   [(NBCommandBuffer *)buffer recordPresentation];
-+  }
-  } forPresentation:true];
  }
- - (void)presentDrawable:(id<MTLDrawable>)drawable atTime:(CFTimeInterval)time {
-  [self addCompletedHandler:^(id<MTLCommandBuffer> buffer){
--  if(buffer.status==MTLCommandBufferStatusCompleted)[drawable presentAtTime:time];
-+  if(buffer.status==MTLCommandBufferStatusCompleted){
-+   [drawable presentAtTime:time];
-+   [(NBCommandBuffer *)buffer recordPresentation];
-+  }
-  } forPresentation:true];
+ // A drawable (RenderBox's CAMetalLayer path) is presented once the GPU has written it: this runtime's scheduling comes before completion.
+@@ -4067,4 +4106,5 @@
+   }
+  }
++ [commandBuffer recordApplicationFrame];
+  [commandBuffer finish];
  }
