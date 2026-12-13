@@ -24,7 +24,7 @@
          gTuDebugSource = getenv("TU_DEBUG") ? "env" : "none";
 --- a/NativeBridgeMetalFrontend.mm
 +++ b/NativeBridgeMetalFrontend.mm
-@@ -229,4 +229,15 @@
+@@ -229,4 +229,26 @@
  static std::string gTraceFile;
  static std::atomic<bool> gCaptureFrames{false};
 +extern "C" void native_bridge_frame_report(const char *);
@@ -32,15 +32,26 @@
 +static void bufferProblem(const char *stage, uint64_t bytes, uint64_t options) {
 + if(!gRhythm.load(std::memory_order_relaxed) || gBufferError.exchange(true))return;
 + const char *error=nmb_last_error();
++ void *driver=gLoaderPath.empty()?nullptr:dlopen(gLoaderPath.c_str(),RTLD_NOW|RTLD_NOLOAD);
++ if(driver) {
++  auto query=(const char *(*)())dlsym(driver,"tu_darwin_allocation_error");
++  const char *detail=query?query():nullptr;
++  if(detail && *detail) {
++   native_bridge_frame_report(detail);
++   dlclose(driver);
++   return;
++  }
++  dlclose(driver);
++ }
 + char line[64];
-+ snprintf(line,sizeof line,"buf %s %llu %llx %.31s",stage,(unsigned long long)bytes,
-+          (unsigned long long)options,error?error:"");
++ snprintf(line,sizeof line,"%.22s %s %lluK %llx",error?error:"",stage,(unsigned long long)(bytes/1024),
++          (unsigned long long)options);
 + native_bridge_frame_report(line);
 +}
 +
  static std::atomic<bool> gTraceStarted{false};
  // What this process's queues asked for with setGPUPriority:/setBackgroundGPUPriority: and how many of those reached the driver.
-@@ -473,4 +484,22 @@
+@@ -473,4 +495,22 @@
     static constexpr uint64_t kFramesTraceCap=64ull<<20;
     static uint64_t fileBytes=0;
 +   if(gRhythm.load() && !gBufferError.load()) {
@@ -63,7 +74,7 @@
 +   }
     size_t count=batch.size()*sizeof(TraceRec);
     if(fileBytes+count>kFramesTraceCap)break;
-@@ -1163,5 +1192,9 @@
+@@ -1163,5 +1203,9 @@
  - (BOOL)purgeHold:(BOOL)hold {if(hold)return nmb_buffer_hold(_handle);nmb_buffer_unhold(_handle);return NO;}
  - (NSUInteger)length {return nmb_buffer_length(_handle);}
 -- (void *)contents {return nmb_buffer_contents(_handle);}
@@ -74,27 +85,27 @@
 +}
  - (uint64_t)gpuAddress {return nmb_buffer_gpu_address(_handle);}
  - (MTLResourceOptions)resourceOptions {return _options;}
-@@ -4881,5 +4914,5 @@
+@@ -4881,5 +4925,5 @@
  - (id<MTLBuffer>)newBufferWithLength:(NSUInteger)length options:(MTLResourceOptions)options {
   NmbBuffer *handle=nmb_buffer_new(gDevice,length,options,nullptr);
 - if(!handle){NBLOG(@"native-metal: buffer refused: %@",lastError());return nil;}
 + if(!handle){bufferProblem("new",length,options);NBLOG(@"native-metal: buffer refused: %@",lastError());return nil;}
   NBBuffer *buffer=[NBBuffer new];buffer.handle=handle;buffer.options=options;return (id<MTLBuffer>)buffer;
  }
-@@ -4887,5 +4920,5 @@
+@@ -4887,5 +4931,5 @@
   if(!bytes)return nil;
   NmbBuffer *handle=nmb_buffer_new(gDevice,length,options,bytes);
 - if(!handle){NBLOG(@"native-metal: buffer refused: %@",lastError());return nil;}
 + if(!handle){bufferProblem("new",length,options);NBLOG(@"native-metal: buffer refused: %@",lastError());return nil;}
   NBBuffer *buffer=[NBBuffer new];buffer.handle=handle;buffer.options=options;return (id<MTLBuffer>)buffer;
  }
-@@ -4895,4 +4928,5 @@
+@@ -4895,4 +4939,5 @@
   if(!handle) {
    if(context)(void)(__bridge_transfer id)context;
 +  bufferProblem("host",length,options);
    NBLOG(@"native-metal: no-copy buffer refused: %@",lastError());return nil;
   }
-@@ -5557,4 +5591,5 @@
+@@ -5557,4 +5602,5 @@
   const uint32_t hostPolicy=nativeIsRenderServer()?1u:2u;
   const bool game=[NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.bilibili.star"];
 + gRhythm.store(game);

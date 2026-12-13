@@ -33,7 +33,7 @@ def inputs():
             raise ValueError(path)
     patches = [base / 'inputs/mesa' / Path(p).name for p in json.loads(profile.read_text())['patches']]
     patches += [here / 'turnip-cs-oom-backport.patch', here / 'turnip-allocator-failure-log.patch']
-    patches.append(here / 'turnip-turn-plane.patch')
+    patches += [here / 'turnip-turn-plane.patch', here / 'turnip-memory.patch']
     hashes = {str(p.relative_to(root)): digest(p) for p in [Path(__file__).resolve(), *pins, *patches]}
     return patches, hashes
 
@@ -63,8 +63,9 @@ def compile_turnip(dest, patches, hashes):
         subprocess.run(['bash', scratch / builder.name], env=env, check=True)
         dev = scratch / 'ios-build/src/freedreno/vulkan' / name
         exports = subprocess.check_output(['nm', '-gU', dev], text=True)
-        if ' T _tu_darwin_turn_plane\n' not in exports:
-            raise ValueError('Missing Turnip plane rotation')
+        for symbol in ('turn_plane', 'allocation_error', 'note'):
+            if f' T _tu_darwin_{symbol}\n' not in exports:
+                raise ValueError(f'Missing Turnip export {symbol}')
         result_dir = dest
         dest = scratch / 'signed'
         dest.mkdir()

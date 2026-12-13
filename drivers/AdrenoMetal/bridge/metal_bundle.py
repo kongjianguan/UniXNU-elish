@@ -68,6 +68,8 @@ def build(output, *, drawable_store=False, surface_store=False, extra_patches=()
         if surface_store:
             inputs.append(store_patch)
         inputs.extend(extra_patches)
+        if any(p.name == 'metal-app-frames.patch' for p in extra_patches):
+            includes.append(root / 'scripts/wsl/performance')
         if rust is not None:
             inputs.extend(rust[2])
         inputs.extend((original / 'Info.plist', original / 'gpu-build.json', driver))

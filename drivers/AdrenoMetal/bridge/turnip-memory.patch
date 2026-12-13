@@ -1,0 +1,126 @@
+--- a/src/freedreno/vulkan/tu_knl_darwin.cc
++++ b/src/freedreno/vulkan/tu_knl_darwin.cc
+@@ -282,6 +282,25 @@
+ /* A note for the kernel's log (NativeAdrenoMethodNote), from the host frontend: kind 1 a render pass, 2 a pipeline made or refused. The
+  * kernel adds the caller's pid. False before the device is open or when the driver refuses it.
+  */
++void tu_allocation_error(const char *op, uint64_t size, uint32_t status);
++static thread_local char tu_alloc_diagnostic[32];
++
++void tu_allocation_error(const char *op, uint64_t size, uint32_t status)
++{
++   if (!op) {
++      tu_alloc_diagnostic[0] = 0;
++      return;
++   }
++   snprintf(tu_alloc_diagnostic, sizeof(tu_alloc_diagnostic), "%s %lluK %x",
++            op, (unsigned long long)(size / 1024), (unsigned)status);
++}
++
++extern "C" __attribute__((visibility("default"))) const char *tu_darwin_allocation_error(void);
++extern "C" __attribute__((visibility("default"))) const char *tu_darwin_allocation_error(void)
++{
++   return tu_alloc_diagnostic;
++}
++
+ extern "C" __attribute__((visibility("default"))) bool tu_darwin_note(uint32_t kind, const uint32_t *words, uint32_t count);
+ extern "C" __attribute__((visibility("default"))) bool
+ tu_darwin_note(uint32_t kind, const uint32_t *words, uint32_t count)
+@@ -916,6 +935,7 @@
+             continue;
+       }
+       if (result != VK_SUCCESS) {
++         tu_allocation_error("IOVA", alloc_size, (uint32_t)result);
+          os_log_error(OS_LOG_DEFAULT, "ElishTurnip IOVA allocation size=%{public}llu status=%{public}d",
+                       (unsigned long long)alloc_size, result);
+          return result;
+@@ -935,6 +955,7 @@
+             if (any)
+                continue;
+          }
++         tu_allocation_error("BoAlloc", alloc_size, (uint32_t)kr);
+          os_log_error(OS_LOG_DEFAULT, "ElishTurnip BoAlloc size=%{public}llu status=0x%{public}x",
+                       (unsigned long long)alloc_size, (unsigned)kr);
+          return vk_errorf(dev, VK_ERROR_OUT_OF_DEVICE_MEMORY, "BoAlloc failed: 0x%x", kr);
+@@ -950,6 +971,7 @@
+       NativeAdrenoAbiBoMapReply mapped = {};
+       kr = dw_call(NativeAdrenoMethodBoMap, &map, sizeof(map), &mapped, sizeof(mapped));
+       if (kr != KERN_SUCCESS) {
++         tu_allocation_error("BoMap", alloc_size, (uint32_t)kr);
+          os_log_error(OS_LOG_DEFAULT, "ElishTurnip BoMap size=%{public}llu status=0x%{public}x",
+                       (unsigned long long)alloc_size, (unsigned)kr);
+          return darwin_map_failure(dev, reply.handle, iova, alloc_size, kr, !lazy_vma);
+@@ -1068,8 +1090,10 @@
+    NativeAdrenoAbiBoCpuMap req = {.handle = bo->darwin_handle};
+    NativeAdrenoAbiBoCpuMapReply reply = {};
+    kern_return_t kr = dw_call(NativeAdrenoMethodBoCpuMap, &req, sizeof(req), &reply, sizeof(reply));
+-   if (kr != KERN_SUCCESS)
++   if (kr != KERN_SUCCESS) {
++      tu_allocation_error("CpuMap", bo->size, (uint32_t)kr);
+       return vk_errorf(dev, VK_ERROR_MEMORY_MAP_FAILED, "BoCpuMap failed: 0x%x", kr);
++   }
+
+    mach_vm_address_t address = (mach_vm_address_t)(uintptr_t)placed_addr;
+    mach_vm_size_t length = 0;
+@@ -1082,6 +1106,7 @@
+                       ((dw.params.flags & NativeAdrenoParamsOwnedCoherent) ? kIOMapCopybackCache : kIOMapWriteCombineCache);
+    kr = IOConnectMapMemory64(dw.conn, reply.token, mach_task_self(), &address, &length, options);
+    if (kr != KERN_SUCCESS || !address || length < bo->size) {
++      tu_allocation_error("Map64", bo->size, (uint32_t)kr);
+       NativeAdrenoAbiBoCpuUnmap undo = {.handle = bo->darwin_handle, .token = reply.token};
+       dw_call(NativeAdrenoMethodBoCpuUnmap, &undo, sizeof(undo), NULL, 0);
+       return vk_errorf(dev, VK_ERROR_MEMORY_MAP_FAILED, "IOConnectMapMemory64 failed: 0x%x", kr);
+--- a/src/freedreno/vulkan/tu_device.cc
++++ b/src/freedreno/vulkan/tu_device.cc
+@@ -8,6 +8,7 @@
+  */
+
+ #include "tu_device.h"
++void tu_allocation_error(const char *op, uint64_t size, uint32_t status);
+
+ #include "drm-uapi/drm_fourcc.h"
+ #include "git_sha1.h"
+@@ -3521,6 +3522,7 @@
+    struct tu_memory_heap *mem_heap = &dev->physical_device->heap;
+    uint64_t mem_heap_used = p_atomic_add_return(&mem_heap->used, bo->size);
+    if (mem_heap_used > mem_heap->size) {
++      tu_allocation_error("Heap", mem_heap_used, (uint32_t)(mem_heap->size / 1024));
+       p_atomic_add(&mem_heap->used, -bo->size);
+       tu_bo_finish(dev, bo);
+       return vk_errorf(dev, VK_ERROR_OUT_OF_DEVICE_MEMORY,
+@@ -3589,7 +3591,8 @@
+
+    if (!mem->lazy) {
+       result = tu_add_to_heap(device, mem->bo);
+-      mem->iova = mem->bo->iova;
++      if (result == VK_SUCCESS)
++         mem->iova = mem->bo->iova;
+
+       if (result != VK_SUCCESS) {
+          vk_object_free(&device->vk, NULL, mem);
+@@ -3680,11 +3683,14 @@
+    VkResult result;
+
+    assert(pAllocateInfo->sType == VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO);
++   tu_allocation_error(nullptr, 0, 0);
+
+    struct tu_memory_heap *mem_heap = &device->physical_device->heap;
+    uint64_t mem_heap_used = p_atomic_read(&mem_heap->used);
+-   if (mem_heap_used > mem_heap->size)
++   if (mem_heap_used > mem_heap->size) {
++      tu_allocation_error("Limit", mem_heap_used, (uint32_t)(mem_heap->size / 1024));
+       return vk_error(device, VK_ERROR_OUT_OF_DEVICE_MEMORY);
++   }
+
+    mem = (struct tu_device_memory *) vk_device_memory_create(
+       &device->vk, pAllocateInfo, pAllocator, sizeof(*mem));
+@@ -3790,7 +3796,8 @@
+
+    if (result == VK_SUCCESS && !mem->lazy) {
+       result = tu_add_to_heap(device, mem->bo);
+-      mem->iova = mem->bo->iova;
++      if (result == VK_SUCCESS)
++         mem->iova = mem->bo->iova;
+    }
+
+    if (result != VK_SUCCESS) {

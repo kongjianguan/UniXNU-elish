@@ -54,17 +54,21 @@ def unpack(image, work):
     return args, files
 
 
-def seal(work, candidate, args, before, updated):
+def seal(work, candidate, args, before, updated, *, kernel_file=None):
     bundle = work / 'kernel.macho.gpuaddon'
     trust = work / 'kernel.macho.trustcache'
     expected = before.copy()
     with PyFatFS(str(work / 'ramdisk')) as fs:
-        for path in (bundle, trust):
-            name = 'EFI/UniXNU/Payloads/' + path.name
+        changed = {kernel + '.gpuaddon': bundle, kernel + '.trustcache': trust}
+        if kernel_file:
+            changed[kernel] = kernel_file
+            changed[config] = work / Path(config).name
+        for name, path in changed.items():
             fs.create(name, wipe=True)
             fs.writebytes(name, path.read_bytes())
             expected[name] = digest(path)
-            path.unlink()
+            if path.parent == work:
+                path.unlink()
     subprocess.run(['/sbin/fsck_msdos', '-y', work / 'ramdisk'], check=True)
     pending = work / candidate.name
     subprocess.run([sys.executable, core / 'mkbootimg.py', *args, '-o', pending], cwd=work, check=True)
