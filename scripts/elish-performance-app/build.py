@@ -141,7 +141,7 @@ job = out / (label + '.plist')
 startup = 'com.apple.springboard.finishedstartup'
 events = {'com.apple.notifyd.matching': {startup: {'Notification': startup}}}
 job.write_bytes(plistlib.dumps(dict(Label=label, ProgramArguments=[program], UserName='root',
-                                    EnablePressuredExit=False, ThrottleInterval=5,
+                                    EnablePressuredExit=False, POSIXSpawnType='Interactive', ThrottleInterval=5,
                                     LaunchEvents=events, MachServices={service: True},
                                     StandardErrorPath='/private/var/run/elish-performance.stderr')))
 subprocess.run(['plutil', '-lint', job], check=True)
@@ -180,7 +180,7 @@ with tarfile.open(system) as bundle:
     packed = plistlib.loads(bundle.extractfile('System/Library/LaunchDaemons/' + job.name).read())
     if (packed['ProgramArguments'] != [program] or packed['LaunchEvents'] != events or packed.get('RunAtLoad')
             or packed.get('KeepAlive') or packed['MachServices'] != {service: True}
-            or packed['UserName'] != 'root' or packed['EnablePressuredExit'] is not False
+            or packed['POSIXSpawnType'] != 'Interactive' or packed['UserName'] != 'root' or packed['EnablePressuredExit'] is not False
             or 'ProcessType' in packed or bundle.getmember(program[1:]).mode != 0o755):
         sys.exit('服务归档启动配置不一致')
     for member in bundle.getmembers():
