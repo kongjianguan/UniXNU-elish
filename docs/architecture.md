@@ -4,6 +4,10 @@
 
 早期 RAMDisk 实验路径依次经过 UEFI `uefi-elish` 与 DarwinBoot、`boot_args`、XNU Mach-O 的 `arm_init`、`md0` 的 APFS RAMDisk，以及位于 `/sbin/launchd` 的 EL0 PID 1。该次实验缺少 RAMDisk 根挂载、信任接受和程序执行的真机证据。历史外部任务产物: `unixnu_hw_probe_execve_launchd/RAMDISK_HARDWARE_BOOT_REPORT.md`。
 
+## 应用安装
+
+目标设备为 Wi-Fi 版 `elish`。2026 年 12 月 14 日的调研报告收录了各机型的公开资料、应用签名与安装流程、更新和重启验证方法。报告中的 `sheng` 案例使用 iPadOS 27.0.1，本机使用 17.7.11。[小米平板 5 Pro 的 IPA 安装调研](research/UniXNU_iPadOS_IPA_Research_Pad5Pro.md)
+
 ## 补丁清单
 
 | 产物或更改 | 已记录的证据及边界 |
