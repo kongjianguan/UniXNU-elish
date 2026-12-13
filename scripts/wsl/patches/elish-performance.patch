@@ -58,7 +58,23 @@ diff --git a/package/GpuProbe.cpp b/package/GpuProbe.cpp
  // Firmware-style device mapping (KMA_IO). Declared at file scope: inside the anonymous
  // namespace they would get internal linkage and never link.
  extern "C" vm_offset_t ml_io_map_unmappable(vm_offset_t, vm_size_t, uint32_t);
-@@ -1784,6 +1785,7 @@
+@@ -1742,4 +1743,5 @@
+ void gpuThread(void *, wait_result_t) {
+-    IOSleep(5000);
++    elish_ramoops_log("[gpu] worker waiting for early services");
++    IOSleep(8000);
+     char runId[17] = {};
+     PE_parse_boot_argn("elish-hil-run", runId, sizeof runId);
+@@ -1780,10 +1782,14 @@
+     const bool irq = gMode >= 10 && cp && leaveSecure() && gpuInterrupt();
+-    if (gMode >= 10 && cp) regDump(irq ? "init" : "stopped");
++    if (gMode >= 10 && cp && !irq) regDump("stopped");
+ #if PIPA_GPU_ACCELERATOR
+-    if (gMode >= 11 && irq && publish() && selfTest() && gMode == 12) metal();
++    if (gMode >= 11 && irq && publish() && selfTest() && gMode == 12) {
++        elish_ramoops_log("[gpu] registering accelerator");
++        if (!metal()) regDump("metal-failed");
++    }
  #endif
      native_gpu_step = 99;
  }
