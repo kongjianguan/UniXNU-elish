@@ -1,0 +1,258 @@
+--- a/drivers/Adreno650/NativeAdrenoPublish.cpp
++++ b/drivers/Adreno650/NativeAdrenoPublish.cpp
+@@ -29,7 +29,8 @@
+ extern "C" volatile uint32_t native_t970_bo_wired;
+ /* Fence progress as the display reads it (NativeAdrenoSubmit::publishFenceProgress owns the word and its contract) and what that
+  * word last held, which tells "published and nothing submitted yet" apart from "the word was never written". */
+-extern "C" {extern volatile uint64_t native_adreno_fence_snapshot;}
++extern "C" {extern volatile uint64_t native_adreno_fence_snapshot;
++alignas(4) volatile uint32_t native_adreno_server_fence=0;}
+ extern "C" {extern volatile uint32_t native_adreno_fence_publish[4];}
+ /* The one boot-log line that decides the on-device experiment: [0] reads, [1] PublishedNotSubmitted served, [2] of those served
+  * while a submission was already visible (must stay 0), [3] NeverPublished (unknown) served. */
+@@ -284,6 +285,7 @@
+     bool live_=false;
+     bool handoffOnly_=false;
+     bool kernel_=false;
++    bool server_=false;
+     NativeAdrenoUserClient *core_=nullptr;   /* own core; deleted in free(), so a call that raced the close sees live_ false, never freed memory */
+     NativeAdrenoProcessVm *space_=nullptr;   /* a user connection's own address space */
+     unsigned row_=4;
+@@ -400,7 +402,7 @@
+             for(unsigned i=1;!server && row==4 && i<4;++i)if(!g.rows[i])row=i;
+             if(row<4)g.rows[row]=true;
+             core->setStatsSlot(row);
+-            core_=core;core=nullptr;space_=space;space=nullptr;row_=row;kernel_=kernel;live_=true;ok=true;
++            core_=core;core=nullptr;space_=space;space=nullptr;row_=row;kernel_=kernel;server_=server;live_=true;ok=true;
+             if(kernel)g.kernel_client=true;
+             ++g.opened;
+             /* gts7xlwifi gpufault1: which process an ASID is, for the board's GPU fault row (the faulting table's ASID is TTBR0's top). */
+@@ -646,7 +648,14 @@
+     if(!fence || fence>UINT32_MAX || !g.published)return false;
+     const uint64_t pair=__atomic_load_n(&native_adreno_fence_snapshot,__ATOMIC_ACQUIRE);
+     if(!pair)return false;
+-    return fence<=static_cast<uint32_t>(pair) && static_cast<uint32_t>(pair>>32)<fence;
++    const uint32_t submitted=static_cast<uint32_t>(pair),retired=static_cast<uint32_t>(pair>>32);
++    if(!(fence<=submitted && retired<fence))return false;
++    if(g.ring && (!g.submit || !g.submit->preemption())) {
++        uint32_t hwDone=0;
++        if(g.ring->fenceValue(&hwDone)==kIOReturnSuccess && int32_t(hwDone-static_cast<uint32_t>(fence))>=0)
++            return false;
++    }
++    return true;
+ }
+ void AGXDeviceUserClient::sampleImports()
+ {
+@@ -784,9 +793,12 @@
+         if(connection->live_)connection->core_->offerSystemPages(pages.descriptor?&pages:nullptr);
+         if(connection->live_ && freeing)connection->core_->collectFreedPages(&freed);
+         status=connection->live_?connection->core_->dispatch(method,input,input_size,output,output_size,&g.clock):kIOReturnNotReady;
+-        if(!status && method==NativeAdrenoMethodSubmit && connection->traceFrames_==1 &&
+-           output && output_size==sizeof(NativeAdrenoAbiSubmitReply))
+-            connection->lastSubmit_=uint32_t(static_cast<const NativeAdrenoAbiSubmitReply *>(output)->fence);
++        if(!status && method==NativeAdrenoMethodSubmit &&
++           output && output_size==sizeof(NativeAdrenoAbiSubmitReply)) {
++            const uint32_t f=uint32_t(static_cast<const NativeAdrenoAbiSubmitReply *>(output)->fence);
++            if(connection->traceFrames_==1)connection->lastSubmit_=f;
++            if(connection->server_ && f)__atomic_store_n(&native_adreno_server_fence,f,__ATOMIC_RELEASE);
++        }
+         if(connection->live_)connection->core_->offerSystemPages(nullptr);
+         if(connection->live_ && freeing)connection->core_->collectFreedPages(nullptr);
+         if(method==NativeAdrenoMethodBoMap && !status && connection->live_ && !connection->kernel_)
+@@ -1309,13 +1321,27 @@
+         if(detail){detail[0]=FencePublishedNotSubmitted;detail[2]=2;}
+         return true;
+     }
+-    if(*submitted!=*retired && g.submit && IOLockTryLock(g.lock)) {
+-        uint32_t issued=0,done=0;
+-        const bool valid=g.submit->fenceProgress(&issued,&done);
+-        IOLockUnlock(g.lock);
+-        if(valid && issued==*submitted && int32_t(done-*retired)>0 && int32_t(issued-done)>=0) {
+-            *retired=done;
+-            if(detail)detail[1]=1;
++    if(*submitted!=*retired) {
++        bool gotLocked=false;
++        if(g.submit && IOLockTryLock(g.lock)) {
++            uint32_t issued=0,done=0;
++            const bool valid=g.submit->fenceProgress(&issued,&done);
++            IOLockUnlock(g.lock);
++            gotLocked=true;
++            if(valid && issued==*submitted && int32_t(done-*retired)>0 && int32_t(issued-done)>=0) {
++                *retired=done;
++                if(detail)detail[1]=1;
++            }
++        }
++        if(!gotLocked && g.ring && (!g.submit || !g.submit->preemption())) {
++            uint32_t hwDone=0;
++            if(g.ring->fenceValue(&hwDone)==kIOReturnSuccess) {
++                if(int32_t(hwDone-*submitted)>0 && uint32_t(hwDone-*submitted)<0x10000000u)hwDone=*submitted;
++                if(int32_t(hwDone-*retired)>0 && int32_t(*submitted-hwDone)>=0) {
++                    *retired=hwDone;
++                    if(detail)detail[1]=2;
++                }
++            }
+         }
+     }
+     if(detail){detail[0]=FenceSubmitted;detail[2]=2;}
+@@ -1325,6 +1351,14 @@
+ {
+     return native_adreno_fences_detail(submitted,retired,nullptr);
+ }
++extern "C" bool native_adreno_server_fence_get(uint32_t *fence)
++{
++    if(!fence || !g.published)return false;
++    const uint32_t f=__atomic_load_n(&native_adreno_server_fence,__ATOMIC_ACQUIRE);
++    if(!f)return false;
++    *fence=f;
++    return true;
++}
+ /* Publishes the service once. Everything passed in must outlive the system (the board probe keeps them in statics) and
+  * the VM, submit object and ring must already be attached to the live GPU context. The core must not be open. */
+ extern "C" IOReturn native_adreno_publish(NativeAdrenoVm *vm,NativeAdrenoSubmit *submit,NativeAdrenoRing *ring,
+--- a/drivers/ElishVenus/ElishD5500UserClient.cpp
++++ b/drivers/ElishVenus/ElishD5500UserClient.cpp
+@@ -98,13 +98,22 @@
+     uint8_t *parameters = nullptr;
+     if (extraBytes) {
+         parameters = static_cast<uint8_t *>(IOMallocData(extraBytes));
+-        status = parameters ? memory.performOperation(kIOMemoryIncoherentIOFlush, 0, extraBytes)
++        const uint64_t flushLen = ((uint64_t(extraBytes) + 63ull) & ~63ull) <= memory.getLength()
++            ? ((uint64_t(extraBytes) + 63ull) & ~63ull) : extraBytes;
++        status = parameters ? memory.performOperation(kIOMemoryIncoherentIOFlush, 0, flushLen)
+                             : kIOReturnNoMemory;
+         if (status == kIOReturnSuccess) {
+             memcpy(parameters, reinterpret_cast<const void *>(mapping->getVirtualAddress()), extraBytes);
+             const int detected = stream::detectCodec(parameters, extraBytes, nalLengthBytes);
+-            if (input.codecType == 2 && detected != stream::kVdecH264) status = kIOReturnBadArgument;
+-            if (input.codecType == 3 && detected != stream::kVdecHevc) status = kIOReturnBadArgument;
++            if ((input.codecType == 2 && detected != stream::kVdecH264) ||
++                (input.codecType == 3 && detected != stream::kVdecHevc)) {
++                elish::venus::log("D5500 detectCodec mismatch want=%u got=%d bytes=%02x %02x %02x %02x %02x %02x",
++                    unsigned(input.codecType), detected,
++                    extraBytes > 0 ? parameters[0] : 0, extraBytes > 1 ? parameters[1] : 0,
++                    extraBytes > 2 ? parameters[2] : 0, extraBytes > 3 ? parameters[3] : 0,
++                    extraBytes > 4 ? parameters[4] : 0, extraBytes > 5 ? parameters[5] : 0);
++                status = kIOReturnBadArgument;
++            }
+         }
+     }
+     void *session = nullptr;
+--- a/build/gop/b14/GopFramebuffer/NativeLegacyDisplay.cpp
++++ b/build/gop/b14/GopFramebuffer/NativeLegacyDisplay.cpp
+@@ -67,6 +67,7 @@
+ // and [11] longest wait (us), [12] waits that reached 250 ms, [13] waits of 8 ms or more (longer than a refresh at 120 Hz: the frame missed a flip).
+ extern "C" {volatile uint32_t native_legacy_direct[14];}
+ extern "C" bool native_adreno_fences(uint32_t *submitted,uint32_t *retired) __attribute__((weak_import));
++extern "C" bool native_adreno_server_fence_get(uint32_t *fence) __attribute__((weak_import));
+ extern "C" bool native_adreno_fences_detail(uint32_t *,uint32_t *,uint32_t *) __attribute__((weak_import));
+ // The swap lifecycle: native_legacy_ring holds the newest native_legacy_ring_cap events (allocated at start: a static array of this size no longer fits the kernel's data segment), {[0] microseconds since boot (64 bit), [1] event << 56 | slot + 1 << 48 |
+ // swaps validated and not retired << 40 | GPU fences outstanding << 24 | the request's tag (24 bits)}. Events: 1 swap validated, 2 fence wait
+@@ -430,6 +431,7 @@
+     // swap releases the frame shown before it, whose copy has finished (transferred held this one back); the offered frame itself stays
+     // in use until the next swap retires, so the compositor never writes a frame the GPU is still reading.
+     bool gpuRetired=false;
++    bool directRetired=false;
+     // How a half-float surface is encoded (boot-arg fb-half=2: values already sRGB-encoded), as the GPU client converts it.
+     static uint32_t halfOfferFormat() {
+         unsigned mode=1;PE_parse_boot_argn("fb-half",&mode,sizeof(mode));
+@@ -439,6 +441,7 @@
+     // client queue (kLegacyVsyncClients) never changes while the sender walks it.
+     IOTimerEventSource *vsyncTimer=nullptr;
+     uint64_t vsyncInterval=0,vsyncNext=0;
++    int64_t vsyncPhaseStep=0;
+     unsigned vsyncHz=0;
+     bool vsyncArmed=false;
+     bool sleepEnabled=false;
+@@ -685,7 +688,14 @@
+         const bool known=&native_adreno_fences_detail?native_adreno_fences_detail(&submitted,&retired,detail):
+             (&native_adreno_fences && native_adreno_fences(&submitted,&retired));
+         if(known && !fenceCaptured) {
+-            fenceTarget=submitted;fenceCaptured=true;
++            uint32_t serverFence=0;
++            if(&native_adreno_server_fence_get && native_adreno_server_fence_get(&serverFence) &&
++               int32_t(submitted-serverFence)>=0) {
++                fenceTarget=serverFence;
++            } else {
++                fenceTarget=submitted;
++            }
++            fenceCaptured=true;
+         }
+         if(known && int32_t(retired-fenceTarget)>=0) {
+             traceGpuComplete=true;
+@@ -708,7 +718,7 @@
+             fenceSlow=true;
+         }
+         gpuTraceEvent(GpuTraceDisplayFence,0,traceId(request),known?3:4,fenceTarget,submitted,retired,ns,detail[0],detail[1],detail[2]);
+-        fenceTimer->setTimeoutUS(200);
++        fenceTimer->setTimeoutUS(50);
+         return false;
+     }
+     static void fenceFired(OSObject *owner,IOTimerEventSource *) {static_cast<NativeLegacyDisplay *>(owner)->fenceTick();}
+@@ -716,9 +726,10 @@
+     static void latchFired(OSObject *owner,IOTimerEventSource *) {static_cast<NativeLegacyDisplay *>(owner)->latchTick();}
+     void latchTick() {
+         if(!latchRequest)return;
+-        uint64_t ns=0;absolutetime_to_nanoseconds(mach_absolute_time()-latchStart,&ns);
++        const uint64_t now=mach_absolute_time();
++        uint64_t ns=0;absolutetime_to_nanoseconds(now-latchStart,&ns);
+         gpuTraceEvent(GpuTraceDisplayLatch,0,traceId(latchRequest),mdp[kCtlFlush/4],ns,shownSlot,pendingSlot);
+-        if((mdp[kCtlFlush/4]&0x3) && ns<50000000ull){latchTimer->setTimeoutUS(500);return;}
++        if((mdp[kCtlFlush/4]&0x3) && ns<50000000ull){latchTimer->setTimeoutUS(100);return;}
+         if(ns>=50000000ull)native_legacy_direct[3]=native_legacy_direct[3]+1;
+         const uint32_t us=uint32_t(ns/1000);
+         if(us>native_legacy_direct[4])native_legacy_direct[4]=us;
+@@ -727,6 +738,13 @@
+         if(traceFrames==1)sampleLatched();
+         stat(10);note(5,shownSlot,latchRequest);
+         const OriginalLegacySwapRequest *request=latchRequest;latchRequest=nullptr;
++        if(directRetired) {
++            directRetired=false;
++            transferred=false;
++            kickSwapQueue();
++            blankAfterTransfer();
++            return;
++        }
+         finishTransfer(request, RetirePath::Direct, true);
+         blankAfterTransfer();
+     }
+@@ -761,7 +779,8 @@
+         const uint64_t now=mach_absolute_time();
+         native_legacy_vsync_notify(this,now,mach_continuous_time(),vsyncInterval);
+         native_legacy_vsync_observed(1,vsyncHz);
+-        vsyncNext+=vsyncInterval;
++        const int64_t phase=vsyncPhaseStep;vsyncPhaseStep=0;
++        vsyncNext=uint64_t(int64_t(vsyncNext)+int64_t(vsyncInterval)+phase);
+         if(vsyncNext<=now){vsyncNext=now+vsyncInterval;native_legacy_vsync_observed(3,vsyncHz);}
+         if(!sleepRequested){vsyncArmed=true;vsyncTimer->wakeAtTime(vsyncNext);}
+     }
+@@ -819,7 +838,7 @@
+     void free() override {stopVsync();if(logicalPM){PMstop();logicalPM=false;}primary=false;OSSafeReleaseNULL(bootMapping);IOMobileFramebufferLegacy::free();}
+     void stop(IOService *provider) override {
+         stopVsync();
+-        transferred=false;cancelValidated();gpuRequest=nullptr;gpuRetired=false;
++        transferred=false;cancelValidated();gpuRequest=nullptr;gpuRetired=false;directRetired=false;vsyncPhaseStep=0;
+         directToBoot();latchRequest=nullptr;pendingSlot=-1;
+         if(fenceTimer){fenceTimer->cancelTimeout();if(IOWorkLoop *loop=getWorkLoop())loop->removeEventSource(fenceTimer);OSSafeReleaseNULL(fenceTimer);}
+         if(latchTimer){latchTimer->cancelTimeout();if(IOWorkLoop *loop=getWorkLoop())loop->removeEventSource(latchTimer);OSSafeReleaseNULL(latchTimer);}
+@@ -1052,7 +1071,11 @@
+                 IOLockUnlock(lock);
+                 stat(9);note(4,slot,request);noteFlipDelay(request);
+                 shadowValid=false;pendingSlot=slot;latchRequest=request;transferred=true;
+-                latchStart=mach_absolute_time();latchTimer->setTimeoutUS(500);
++                latchStart=mach_absolute_time();latchTimer->setTimeoutUS(100);
++                unsigned early=1;PE_parse_boot_argn("early-retire",&early,sizeof(early));
++                if(early==1 && slot!=shownSlot && retireSwap(request, RetirePath::Direct, true)) {
++                    directRetired=true;native_legacy_early_retires=native_legacy_early_retires+1;
++                }
+                 return;
+             }
+             native_legacy_direct[7]=native_legacy_direct[7]+1;
+@@ -1192,7 +1215,7 @@
+         if(fenceTimer)fenceTimer->cancelTimeout();
+         fenceFor=nullptr;fenceTarget=0;fenceSince=0;fenceCaptured=false;fenceSlow=false;traceGpuComplete=false;
+         cancelValidated();
+-        gpuRequest=nullptr;gpuRetired=false;transferred=false;
++        gpuRequest=nullptr;gpuRetired=false;directRetired=false;vsyncPhaseStep=0;transferred=false;
+ #if defined(NATIVE_LEGACY_MACOS) && NATIVE_LEGACY_MACOS
+         // macOS names this slot are_timings_enabled: disp_has_no_clients_gated reprograms the display with a dummy swap when it is
+         // true. The virtual-machine display answers false, as a display with no timing generator does.

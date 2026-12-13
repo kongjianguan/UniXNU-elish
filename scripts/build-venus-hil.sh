@@ -26,20 +26,14 @@ fi
 for item in "$scripts"/wsl/verify-elish-source.sh "$scripts"/wsl/verify-xnu-inputs.py \
             "$scripts"/wsl/patches/{elish-c581af2,elish-ufs-input,elish-sensor-policy,t970-memory-outside-pages}.patch \
             "$scripts"/../sprints/20261212/{p1-v3-probe/wifi-ajfix-p1-all-v3,p0-watchdog-amfi/early-watchdog}.patch \
-            "$scripts"/wsl/patches/elish-{venus,display-pace,p1-inputs,audio-hal}.patch "$scripts"/wsl/venus-tests/venus.*-test \
+            "$scripts"/wsl/patches/elish-{venus,display-pace,display-sync,performance,p1-inputs,audio-hal}.patch "$scripts"/wsl/venus-tests/venus.*-test \
+            "$scripts"/{elish_disk.py,elish_status_gate.py,wsl/performance} \
             "$scripts/wsl/venus-loader" "$scripts/wsl/pack-venus-hil.py"; do
     "$remote" wsl-push "$item" "$stage"
 done
 "$remote" wsl-run "set -eu
     cd '$root/wifi-ajfix/wt'
-    for patch in '$stage/elish-venus.patch' '$stage/elish-display-pace.patch'; do
-        if ! git apply --reverse --check \"\$patch\" 2>/dev/null; then
-            git apply --check \"\$patch\"
-            git apply \"\$patch\"
-        fi
-        git apply --reverse --check \"\$patch\"
-    done
-    bash '$stage/verify-elish-source.sh' '$root' >'$root/build/hil-pack/$tag.source.sha256'
+    bash '$stage/verify-elish-source.sh' '$root' --install >'$root/build/hil-pack/$tag.source.sha256'
     bash '$stage/venus-loader/build.sh' '$root' '$root/wifi-ajfix/wt' '$stage/mu' '$jobs' 2>&1"
 "$scripts/build-debug-hil.sh" --tag "$tag-kernel" --jobs "$jobs" --no-pull
 "$remote" wsl-run "PYTHONDONTWRITEBYTECODE=1 '$root/.venv312/bin/python' '$stage/pack-venus-hil.py' '$root' '$tag-kernel' '$tag' $mode 2>&1"

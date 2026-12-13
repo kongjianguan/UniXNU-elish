@@ -1,0 +1,187 @@
+diff --git a/package/CpuFreqProbe.cpp b/package/CpuFreqProbe.cpp
+--- a/package/CpuFreqProbe.cpp
++++ b/package/CpuFreqProbe.cpp
+@@ -7,6 +7,7 @@
+ #include <kern/thread.h>
+ #include <kern/clock.h>
+ #include <kern/cpu_number.h>
++#include "ElishPerformance.h"
+ #include <mach/processor_info.h>
+ #include <machine/machine_routines.h>
+
+@@ -108,8 +109,11 @@
+     notePeak(cpu, percent);
+ }
+ // Scheduler callbacks: atomics only, never the worker's lock.
+-void perfSwitch(perfcontrol_event, uint32_t cpu, uint64_t, uint32_t, struct perfcontrol_thread_data *, struct perfcontrol_thread_data *on,
++static inline void countSwitch(uint32_t, uint64_t, const struct perfcontrol_thread_data *,
++                               const struct perfcontrol_thread_data *);
++void perfSwitch(perfcontrol_event, uint32_t cpu, uint64_t now, uint32_t, struct perfcontrol_thread_data *off, struct perfcontrol_thread_data *on,
+                 struct perfcontrol_cpu_counters *, void *) {
++    countSwitch(cpu, now, off, on);
+     if (cpu < 8 && on) __atomic_store_n(&gDemand[cpu].thread, on->thread_id, __ATOMIC_RELAXED);
+     noteThread(cpu, on);
+ }
+@@ -130,6 +134,7 @@
+     bool ready;
+ };
+ Dvfs gDvfs[3];
++#include "PerformanceCPU.inc"
+ uint32_t gPrevBusy[8], gPrevIdle[8];
+ bool gHaveLoad[8];
+
+@@ -238,6 +243,8 @@
+     thread_set_thread_name(current_thread(), "elish-cpu-dvfs");
+     nanoseconds_to_absolutetime(1000000, &gOneMs);
+     nanoseconds_to_absolutetime(5000000, &gFiveMs);
++    nanoseconds_to_absolutetime(1000000000, &gSampleInterval);
++    gPerfThreads = static_cast<ElishThreadCount *>(IOMallocZero(kPerfEntries * sizeof(ElishThreadCount)));
+     struct sched_perfcontrol_callbacks callbacks = {};
+     callbacks.version = SCHED_PERFCONTROL_CALLBACKS_VERSION_6;
+     callbacks.oncore = perfOncore;
+@@ -256,6 +263,7 @@
+             if (!gDvfs[d].ready && sample && (rd32(gDomain[d].va, kRegEnable) & 1)) gDvfs[d].ready = readTable(d);
+             updateDomain(d, sample);
+         }
++        if (!(ticks % 10)) updatePerformanceSensors();
+         if (ticks++ % logInterval == 0) logState();
+         IOSleep(10);
+     }
+diff --git a/package/GpuProbe.cpp b/package/GpuProbe.cpp
+--- a/package/GpuProbe.cpp
++++ b/package/GpuProbe.cpp
+@@ -46,6 +46,7 @@
+ #include <mach/kmod.h>
+ #include <kern/thread.h>
+ #include <kern/clock.h>
++#include "ElishPerformance.h"
+ // Firmware-style device mapping (KMA_IO). Declared at file scope: inside the anonymous
+ // namespace they would get internal linkage and never link.
+ extern "C" vm_offset_t ml_io_map_unmappable(vm_offset_t, vm_size_t, uint32_t);
+@@ -1784,6 +1785,7 @@
+ #endif
+     native_gpu_step = 99;
+ }
++#include "PerformanceGPU.inc"
+ }  // namespace
+
+ extern "C" void native_gpu_probe(void) {
+diff --git a/build/gop/b14/GopFramebuffer/NativeLegacyDisplay.cpp b/build/gop/b14/GopFramebuffer/NativeLegacyDisplay.cpp
+--- a/build/gop/b14/GopFramebuffer/NativeLegacyDisplay.cpp
++++ b/build/gop/b14/GopFramebuffer/NativeLegacyDisplay.cpp
+@@ -2,6 +2,7 @@
+ #include "NativeGpuTrace.h"
+ #include "NativeLegacyRequest.h"
+ #include "LegacyFramePacing.h"
++#include "ElishPerformance.h"
+ // SPDX-License-Identifier: BSD-2-Clause-Patent
+ // Reuse the unchanged original generic framebuffer implementation. Unknown
+ // backend leaves stop; this class is not yet a published system display.
+@@ -162,6 +163,7 @@
+     return hz;
+ }
+
++#include "PerformanceDisplay.inc"
+ static void legacyNoteRetired(uint64_t us, RetirePath path) {
+     legacyBootMark(3, us);
+     const unsigned hz = legacyRefreshHz();
+@@ -441,7 +443,6 @@
+     // client queue (kLegacyVsyncClients) never changes while the sender walks it.
+     IOTimerEventSource *vsyncTimer=nullptr;
+     uint64_t vsyncInterval=0,vsyncNext=0;
+-    int64_t vsyncPhaseStep=0;
+     unsigned vsyncHz=0;
+     bool vsyncArmed=false;
+     bool sleepEnabled=false;
+@@ -731,6 +732,12 @@
+         gpuTraceEvent(GpuTraceDisplayLatch,0,traceId(latchRequest),mdp[kCtlFlush/4],ns,shownSlot,pendingSlot);
+         if((mdp[kCtlFlush/4]&0x3) && ns<50000000ull){latchTimer->setTimeoutUS(100);return;}
+         if(ns>=50000000ull)native_legacy_direct[3]=native_legacy_direct[3]+1;
++        else if (pendingSlot >= 0 && !(mdp[kCtlFlush/4] & 0x3)) {
++            IOLock *lock = __atomic_load_n(&legacyMetricsLock, __ATOMIC_ACQUIRE);
++            IOLockLock(lock);
++            elishScreenHistory[elishScreenSequence++ % ElishFrameSlots] = nowUs();
++            IOLockUnlock(lock);
++        }
+         const uint32_t us=uint32_t(ns/1000);
+         if(us>native_legacy_direct[4])native_legacy_direct[4]=us;
+         native_legacy_direct[5]=native_legacy_direct[5]+us;
+@@ -779,8 +786,7 @@
+         const uint64_t now=mach_absolute_time();
+         native_legacy_vsync_notify(this,now,mach_continuous_time(),vsyncInterval);
+         native_legacy_vsync_observed(1,vsyncHz);
+-        const int64_t phase=vsyncPhaseStep;vsyncPhaseStep=0;
+-        vsyncNext=uint64_t(int64_t(vsyncNext)+int64_t(vsyncInterval)+phase);
++        vsyncNext+=vsyncInterval;
+         if(vsyncNext<=now){vsyncNext=now+vsyncInterval;native_legacy_vsync_observed(3,vsyncHz);}
+         if(!sleepRequested){vsyncArmed=true;vsyncTimer->wakeAtTime(vsyncNext);}
+     }
+@@ -838,7 +844,7 @@
+     void free() override {stopVsync();if(logicalPM){PMstop();logicalPM=false;}primary=false;OSSafeReleaseNULL(bootMapping);IOMobileFramebufferLegacy::free();}
+     void stop(IOService *provider) override {
+         stopVsync();
+-        transferred=false;cancelValidated();gpuRequest=nullptr;gpuRetired=false;directRetired=false;vsyncPhaseStep=0;
++        transferred=false;cancelValidated();gpuRequest=nullptr;gpuRetired=false;directRetired=false;
+         directToBoot();latchRequest=nullptr;pendingSlot=-1;
+         if(fenceTimer){fenceTimer->cancelTimeout();if(IOWorkLoop *loop=getWorkLoop())loop->removeEventSource(fenceTimer);OSSafeReleaseNULL(fenceTimer);}
+         if(latchTimer){latchTimer->cancelTimeout();if(IOWorkLoop *loop=getWorkLoop())loop->removeEventSource(latchTimer);OSSafeReleaseNULL(latchTimer);}
+@@ -1215,7 +1221,7 @@
+         if(fenceTimer)fenceTimer->cancelTimeout();
+         fenceFor=nullptr;fenceTarget=0;fenceSince=0;fenceCaptured=false;fenceSlow=false;traceGpuComplete=false;
+         cancelValidated();
+-        gpuRequest=nullptr;gpuRetired=false;directRetired=false;vsyncPhaseStep=0;transferred=false;
++        gpuRequest=nullptr;gpuRetired=false;directRetired=false;transferred=false;
+ #if defined(NATIVE_LEGACY_MACOS) && NATIVE_LEGACY_MACOS
+         // macOS names this slot are_timings_enabled: disp_has_no_clients_gated reprograms the display with a dummy swap when it is
+         // true. The virtual-machine display answers false, as a display with no timing generator does.
+diff --git a/drivers/Adreno650/NativeAdrenoPublish.cpp b/drivers/Adreno650/NativeAdrenoPublish.cpp
+--- a/drivers/Adreno650/NativeAdrenoPublish.cpp
++++ b/drivers/Adreno650/NativeAdrenoPublish.cpp
+@@ -23,6 +23,7 @@
+ #include "NativeAdrenoUserClient.h"
+ #include "NativeAdrenoGpuContext.h"
+ #include "NativeGpuTrace.inc"
++#include "ElishPerformance.h"
+
+ extern "C" void proc_selfname(char *, int);
+ extern "C" volatile uint32_t native_adreno_table_switches[8];
+@@ -880,6 +881,7 @@
+     }
+     return fresh;
+ }
++#include "PerformanceDriver.inc"
+ IOReturn AGXDeviceUserClient::runTimed(uint32_t method,const void *input,size_t input_size,void *output,size_t output_size,uint64_t *lockWait)
+ {
+     if(method==NativeGpuTraceMethod) {
+@@ -911,6 +913,7 @@
+         if(!input || input_size!=sizeof(NativeAdrenoAbiNote) || output_size)return kIOReturnBadArgument;
+         NativeAdrenoAbiNote note{};
+         memcpy(&note,input,sizeof(note));
++        if (note.kind == ElishFrameNote) return elishRecordFrame(note);
+         if(note.kind==NativeAdrenoNoteBoPublish) {
+             constexpr unsigned wordsPerRange=sizeof(NativeAdrenoAbiBoPublishRange)/sizeof(note.words[0]);
+             if(!note.count || note.count>NativeAdrenoNoteWords || note.count%wordsPerRange)
+@@ -989,6 +992,7 @@
+ IOReturn AGXDeviceUserClient::externalMethod(uint32_t selector,IOExternalMethodArguments *arguments,
+     IOExternalMethodDispatch *,OSObject *target,void *reference)
+ {
++    if (selector == ElishPerformanceMethod) return elishReadPerformance(arguments);
+     if(selector==NativeGpuTraceMethod && arguments)
+         return run(selector,arguments->structureInput,arguments->structureInputSize,
+                    arguments->structureOutput,arguments->structureOutputSize);
+@@ -1368,9 +1372,14 @@
+     if(g.published || !vm || !submit || !ring || !clock || !clock->now_us)return kIOReturnBadArgument;
+     gpuTraceInit();
+     g.lock=IOLockAlloc();
++    elishSampleLock=IOLockAlloc();
+     NativeAdrenoGpuPublished *service=new NativeAdrenoGpuPublished;
+-    if(!g.lock || !service || !service->init() || !service->attach(IOService::getPlatform())) {
++    if(!elishSampleLock || !g.lock || !service || !service->init() || !service->attach(IOService::getPlatform())) {
+         if(service)service->release();
++        if(g.lock) IOLockFree(g.lock);
++        if(elishSampleLock) IOLockFree(elishSampleLock);
++        elishSampleLock=nullptr;
++        g.lock=nullptr;
+         return kIOReturnNoMemory;
+     }
+     g.vm=vm;g.submit=submit;g.ring=ring;g.clock=*clock;g.timer=timer;g.info=info;g.input_bits=input_bits;g.output_bits=output_bits;

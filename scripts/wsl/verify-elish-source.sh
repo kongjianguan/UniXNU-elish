@@ -3,6 +3,10 @@ set -euo pipefail
 
 root=$(realpath "${1:?WSL root}")
 inputs=$(cd -- "$(dirname -- "$0")" && pwd -P)
+exec 9<"$root"
+flock -n 9
+python3 -B "$inputs/elish_disk.py" --wsl-check "$root" >&2
+export TMPDIR="$root/build/hil-pack"
 base=$root/wt-b2-persist
 dev=$root/wifi-ajfix/wt
 export GIT_OPTIONAL_LOCKS=0
@@ -25,15 +29,60 @@ git apply --whitespace=nowarn "$inputs/elish-venus.patch"
 git apply "$inputs/elish-p1-inputs.patch" "$inputs/elish-audio-hal.patch"
 git apply --reverse --check "$inputs"/{elish-ufs-input,elish-sensor-policy,t970-memory-outside-pages}.patch
 git apply "$inputs/elish-display-pace.patch"
+git apply "$inputs/elish-display-sync.patch"
 cp "$inputs/early-watchdog.patch" patches/xnu/early-watchdog.patch
 printf '%s\n' early-watchdog.patch >>patches/xnu/series
+gop=build/gop/b14/GopFramebuffer
+extra+=("$gop/LegacyFramePacing.h")
+verify_tree() {
 for file in "${tracked[@]}"; do
     diff -qr --no-dereference --exclude='._*' --exclude='*.orig' --exclude=__pycache__ --exclude=probe-test "$file" "$dev/$file"
 done
-for file in "${extra[@]}" build/gop/b14/GopFramebuffer/LegacyFramePacing.h; do
+for file in "${extra[@]}"; do
     [[ ! -L "$dev/$file" ]]
     cmp "$file" "$dev/$file"
 done
+}
+mode=${2:---verify}
+[[ $mode == --verify || $mode == --install ]]
+replaced=(package/{CpuFreqProbe,GpuProbe}.cpp drivers/Adreno650/NativeAdrenoPublish.cpp "$gop/NativeLegacyDisplay.cpp")
+added=(package/{ElishPerformance.h,PerformanceCPU.inc,PerformanceGPU.inc}
+       drivers/Adreno650/{ElishPerformance.h,PerformanceDriver.inc}
+       "$gop"/{ElishPerformance.h,PerformanceDisplay.inc})
+stamp="$root/build/hil-pack/performance-inputs.sha256"
+if [[ $mode == --install ]]; then
+    if [[ -f "$stamp" ]]; then
+        (cd "$dev" && sha256sum --quiet -c "$stamp")
+    else
+        verify_tree
+        for file in "${added[@]}"; do
+            [[ ! -e "$dev/$file" && ! -L "$dev/$file" ]]
+        done
+    fi
+fi
+git apply --check "$inputs/elish-performance.patch"
+git apply "$inputs/elish-performance.patch"
+for file in "${added[@]}"; do
+    install -m 0644 "$inputs/performance/${file##*/}" "$file"
+done
+extra+=("$gop"/{ElishPerformance.h,PerformanceDisplay.inc})
+if [[ $mode == --install ]]; then
+    for file in "${replaced[@]}" "${added[@]}"; do
+        dest="$dev/$file"
+        [[ ! -L "$dest" && $(realpath -m "$dest") == "$dest" ]]
+        if cmp -s "$file" "$dest"; then continue; fi
+        fresh=$(mktemp "$dest.XXXXXXXX")
+        install -m 0644 "$file" "$fresh"
+        mv -T "$fresh" "$dest"
+    done
+    sha256sum "${replaced[@]}" "${added[@]}" >"$work/verified"
+    mv "$work/verified" "$stamp"
+fi
+verify_tree
+for file in "${replaced[@]}" "${added[@]}"; do
+    [[ -f "$dev/$file" && ! -L "$dev/$file" && ! "$dev/$file" -ef "$base/$file" ]]
+done
+[[ ! $(git -C "$base" status --porcelain) ]]
 for file in drivers/ElishUfs/ElishUfs.cpp package/T970Adsp.cpp patches/xnu/{elish-launchd-policy.patch,elish-bluetooth-launchd.patch,series}; do
     [[ ! -L "$dev/$file" && ! "$dev/$file" -ef "$base/$file" ]]
 done
