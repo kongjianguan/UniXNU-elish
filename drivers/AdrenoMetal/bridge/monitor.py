@@ -22,6 +22,8 @@ cache = 'xpc/launchd.plist'
 signature = cache + '.sig'
 jetsam = daily['JETSAM_ADDON_PATH']
 debug = 'org.blu-sharky.adrenoprobed'
+media_job = daily['JOB_PREFIX'] + 'com.apple.fairplayd.A2.plist'
+media_mach = ('com.apple.fairplayd', 'com.apple.fairplayd.versioned')
 
 
 def encoded(mapping):
@@ -34,6 +36,10 @@ def cache_hash(files):
 
 def verify(files, receipt):
     jobs = plistlib.loads(files[cache])['LaunchDaemons']
+    services = jobs[media_job]['MachServices']
+    require(all(services[key] == {'HideUntilCheckIn': True} for key in media_mach) and
+            services['com.apple.fairplayd.xpc'] is True and services['com.apple.unfreed'] == {'HostSpecialPort': 17},
+            'synchronous media service readiness')
     label_key = daily['JOB_PREFIX'] + job
     job_info = plistlib.loads(files[job_file])
     startup = 'com.apple.springboard.finishedstartup'
@@ -86,6 +92,12 @@ def install(previous, hashes):
     jobs = old['LaunchDaemons']
     key = daily['JOB_PREFIX'] + job
     require(key not in jobs and old['VersionNumber'] == 7, 'launchd cache inventory')
+    media = jobs[media_job]
+    require(media['KeepAlive'] is True and media['Program'] == '/usr/sbin/fairplayd.A2' and
+            all(media['MachServices'][name] is True for name in media_mach), 'media daemon identity')
+    # 进程退出后，未接收的同步 Mach 请求可能一直阻塞定位和天气。服务签到后再公布端口。
+    for name in media_mach:
+        media['MachServices'][name] = {'HideUntilCheckIn': True}
     jobs[key] = plistlib.loads((output / job).read_bytes())
     policy = plistlib.loads(files[jetsam])
     overrides = policy['Version4']['Daemon']['Override']
