@@ -145,6 +145,9 @@ static NSString *details(NSDictionary *s, NSDictionary *point, BOOL live) {
         }
         [out appendString:@"\n"];
     }
+    if (s[@"foreground_source"] || s[@"pid_source"]) {
+        [out appendFormat:@"\n前台识别    %@\n进程识别    %@\n",s[@"foreground_source"] ?: @"—",s[@"pid_source"] ?: @"—"];
+    }
     [out appendFormat:@"\n采集服务 CPU    %@\n采集耗时    %@\n采集峰值内存    %@\n",
          EPMetric(s,@"collector_cpu_pct",2,@"%"),EPMetricInt(s,@"collector_us",@" µs"),
          [s[@"collector_peak_bytes"] isKindOfClass:NSNumber.class] ? EPBytes([s[@"collector_peak_bytes"] unsignedLongLongValue]) : @"不可用"];

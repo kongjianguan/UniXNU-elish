@@ -29,10 +29,12 @@ static UIStackView *section(NSArray<UIView *> *views) {
 @implementation EPHUDSettings {
     EPClient *_client;
     NSDictionary *_state, *_options, *_pending;
-    UISegmentedControl *_mode, *_position, *_interval;
+    UISegmentedControl *_mode, *_position, *_interval, *_scale, *_spacing;
+    UISwitch *_enabled;
     UISlider *_opacity;
     UILabel *_amount, *_status;
-    UIStackView *_controls, *_metrics;
+    UIStackView *_controls, *_charts, *_readings, *_sensors;
+    NSLayoutConstraint *_previewTop, *_canvasHeight, *_scrollBottom;
     NSMutableArray<UIButton *> *_buttons;
     UIView *_canvas;
     CAGradientLayer *_backdrop;
@@ -57,31 +59,33 @@ static UIStackView *section(NSArray<UIView *> *views) {
     [control addTarget:self action:@selector(changeChoice:) forControlEvents:UIControlEventValueChanged];
     return control;
 }
-- (UIStackView *)metricControls {
-    _buttons = [NSMutableArray array];
-    NSArray *titles = @[@"帧间隔",@"CPU 负载",@"GPU 负载",@"芯片温度",@"慢帧",@"放电功率",@"内存"];
-    UIStackView *card = section(@[caption(@"显示指标")]);
+- (UIStackView *)metricGroup:(NSString *)title keys:(NSArray<NSString *> *)keys {
+    NSDictionary *titles = @{@"timing":@"帧间隔",@"cpu":@"CPU 负载",@"gpu":@"GPU 负载",@"slow":@"慢帧",
+                             @"power":@"放电功率",@"memory":@"内存",@"temperature":@"芯片温度",
+                             @"battery":@"电池电量",@"battery_temp":@"电池温度"};
+    UIStackView *card = section(@[caption(title)]);
     UIStackView *row = nil;
-    for (NSUInteger i=0; i<titles.count; ++i) {
-        if (i%2 == 0) {
+    for (NSUInteger i=0; i<keys.count; ++i) {
+        if (i%3 == 0) {
             row = group(@[],UILayoutConstraintAxisHorizontal,8);
             row.distribution = UIStackViewDistributionFillEqually;
             [card addArrangedSubview:row];
         }
         UIButtonConfiguration *config = [UIButtonConfiguration tintedButtonConfiguration];
-        config.title = titles[i];
+        config.title = titles[keys[i]];
         config.imagePadding = 7;
         config.contentInsets = NSDirectionalEdgeInsetsMake(6,10,6,8);
         config.preferredSymbolConfigurationForImage = [UIImageSymbolConfiguration configurationWithPointSize:15];
         UIButton *button = [UIButton buttonWithConfiguration:config primaryAction:nil];
         button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeading;
-        button.tag = (NSInteger)i;
+        button.accessibilityIdentifier = keys[i];
+        button.titleLabel.adjustsFontSizeToFitWidth = YES;
+        button.titleLabel.minimumScaleFactor = .75;
         [button.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
         [button addTarget:self action:@selector(toggleMetric:) forControlEvents:UIControlEventTouchUpInside];
         [row addArrangedSubview:button];
         [_buttons addObject:button];
     }
-    if (titles.count%2) [row addArrangedSubview:[UIView new]];
     return card;
 }
 - (void)viewDidLoad {
@@ -96,7 +100,12 @@ static UIStackView *section(NSArray<UIView *> *views) {
     _status.numberOfLines = 2;
     UILabel *previewTitle = caption(@"实时预览");
     [previewTitle setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-    UIStackView *heading = group(@[previewTitle,_status],UILayoutConstraintAxisHorizontal,12);
+    _enabled = [UISwitch new];
+    _enabled.accessibilityLabel = @"跨应用悬浮窗";
+    _enabled.onTintColor = EPTheme.accent;
+    [_enabled addTarget:self action:@selector(toggleOverlay) forControlEvents:UIControlEventValueChanged];
+    UIStackView *heading = group(@[previewTitle,_status,_enabled],UILayoutConstraintAxisHorizontal,12);
+    heading.alignment = UIStackViewAlignmentCenter;
     _canvas = [UIView new];
     _canvas.clipsToBounds = YES;
     _canvas.layer.cornerCurve = kCACornerCurveContinuous;
@@ -114,9 +123,11 @@ static UIStackView *section(NSArray<UIView *> *views) {
     preview.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:preview];
 
-    _mode = [self choices:@[@"精简帧率",@"完整仪表"] title:@"监视器"];
+    _mode = [self choices:@[@"精简帧率",@"完整仪表",@"前台线程"] title:@"监视器"];
     _position = [self choices:@[@"左上",@"右上",@"左下",@"右下"] title:@"位置"];
     _interval = [self choices:@[@"0.25 秒",@"0.5 秒",@"1 秒",@"2 秒"] title:@"刷新间隔"];
+    _scale = [self choices:@[@"80%",@"100%",@"120%",@"140%"] title:@"缩放"];
+    _spacing = [self choices:@[@"0 pt",@"2 pt",@"4 pt",@"6 pt"] title:@"附加行距"];
     _opacity = [UISlider new];
     _opacity.minimumValue = 40;
     _opacity.maximumValue = 100;
@@ -130,9 +141,14 @@ static UIStackView *section(NSArray<UIView *> *views) {
     _amount.textAlignment = NSTextAlignmentRight;
     _amount.font = [EPTheme mono:15 weight:UIFontWeightMedium];
     UIStackView *opacityRow = group(@[caption(@"不透明度"),_amount],UILayoutConstraintAxisHorizontal,8);
-    _metrics = [self metricControls];
+    _buttons = [NSMutableArray array];
+    _charts = [self metricGroup:@"图表" keys:@[@"timing",@"cpu",@"gpu"]];
+    _readings = [self metricGroup:@"文字读数" keys:@[@"slow",@"power",@"memory"]];
+    _sensors = [self metricGroup:@"温度与电池" keys:@[@"temperature",@"battery",@"battery_temp"]];
     _controls = group(@[section(@[caption(@"监视器"),_mode,caption(@"位置"),_position]),
-                        section(@[caption(@"刷新间隔"),_interval,opacityRow,_opacity]),_metrics],UILayoutConstraintAxisVertical,12);
+                        section(@[caption(@"缩放"),_scale,caption(@"附加行距"),_spacing]),
+                        section(@[caption(@"刷新间隔"),_interval,opacityRow,_opacity]),
+                        _charts,_readings,_sensors],UILayoutConstraintAxisVertical,12);
     UIScrollView *scroll = [UIScrollView new];
     scroll.translatesAutoresizingMaskIntoConstraints = NO;
     scroll.delaysContentTouches = NO;
@@ -143,16 +159,17 @@ static UIStackView *section(NSArray<UIView *> *views) {
     UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
     NSLayoutConstraint *width = [preview.widthAnchor constraintEqualToAnchor:safe.widthAnchor constant:-32];
     width.priority = UILayoutPriorityDefaultHigh;
+    _previewTop = [preview.topAnchor constraintEqualToAnchor:safe.topAnchor constant:8];
+    _canvasHeight = [_canvas.heightAnchor constraintEqualToConstant:132];
+    _scrollBottom = [scroll.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor];
     [NSLayoutConstraint activateConstraints:@[
-        [preview.topAnchor constraintEqualToAnchor:safe.topAnchor constant:8],
+        _previewTop,_canvasHeight,_scrollBottom,
         [preview.centerXAnchor constraintEqualToAnchor:safe.centerXAnchor],width,
         [preview.widthAnchor constraintLessThanOrEqualToConstant:680],
         [preview.widthAnchor constraintLessThanOrEqualToAnchor:safe.widthAnchor constant:-32],
-        [_canvas.heightAnchor constraintEqualToConstant:132],
         [scroll.topAnchor constraintEqualToAnchor:preview.bottomAnchor constant:14],
         [scroll.leadingAnchor constraintEqualToAnchor:preview.leadingAnchor],
         [scroll.trailingAnchor constraintEqualToAnchor:preview.trailingAnchor],
-        [scroll.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],
         [_controls.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor],
         [_controls.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor],
         [_controls.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor],
@@ -161,6 +178,10 @@ static UIStackView *section(NSArray<UIView *> *views) {
     ]];
     [self syncControls];
     [self updateState:_state];
+}
+- (void)toggleOverlay {
+    _enabled.enabled = NO;
+    [_client setOverlayEnabled:_enabled.on];
 }
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
@@ -183,7 +204,7 @@ static UIStackView *section(NSArray<UIView *> *views) {
     _backdrop.frame = bounds;
     CGSize size = _panel.root.bounds.size;
     if (size.width <= 0) return;
-    CGFloat scale = MIN(1,MAX(0,(bounds.size.width-24)/size.width));
+    CGFloat scale = EPHUDFit(size,CGSizeMake(bounds.size.width-24,bounds.size.height-24),_options);
     NSString *position = _options[@"position"];
     CGFloat x = 12 + size.width*scale/2, y = 12 + size.height*scale/2;
     if ([position hasSuffix:@"_right"]) x = bounds.size.width-x;
@@ -191,8 +212,28 @@ static UIStackView *section(NSArray<UIView *> *views) {
     _panel.root.affineTransform = CGAffineTransformMakeScale(scale,scale);
     _panel.root.position = CGPointMake(x,y);
 }
+- (void)reserveOverlaySpace {
+    NSDictionary *hud = _state[@"hud"];
+    UIEdgeInsets safe = self.view.safeAreaInsets;
+    CGFloat top = 0, bottom = 0;
+    CGFloat panelHeight = ceil(_panel.root.bounds.size.height*EPHUDScale(_options));
+    if ([hud[@"enabled"] boolValue]) {
+        // 服务确认设置与下一次图层提交之间，两个位置都需要留出空间。
+        top = [hud[@"top_inset_pt"] doubleValue];
+        bottom = [hud[@"bottom_inset_pt"] doubleValue];
+        if ([_options[@"position"] hasPrefix:@"bottom_"]) bottom = MAX(bottom,40+panelHeight);
+        else {
+            BOOL landscape = UIInterfaceOrientationIsLandscape(self.view.window.windowScene.interfaceOrientation);
+            top = MAX(top,(landscape ? 24 : 72)+panelHeight);
+        }
+    }
+    _previewTop.constant = 8+MAX(0,top-safe.top);
+    _scrollBottom.constant = bottom ? -MAX(0,bottom+8-safe.bottom) : 0;
+    _canvasHeight.constant = MAX(132,panelHeight+52);
+}
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
+    [self reserveOverlaySpace];
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     [self positionPreview];
@@ -200,16 +241,24 @@ static UIStackView *section(NSArray<UIView *> *views) {
 }
 - (void)syncControls {
     BOOL compact = [_options[@"mode"] isEqual:@"fps"];
-    _mode.selectedSegmentIndex = compact ? 0 : 1;
+    BOOL dashboard = [_options[@"mode"] isEqual:@"dashboard"];
+    _mode.selectedSegmentIndex = [EPHUDModes() indexOfObject:_options[@"mode"]];
     _position.selectedSegmentIndex = [EPHUDPositions() indexOfObject:_options[@"position"]];
     _interval.selectedSegmentIndex = [EPHUDIntervals() indexOfObject:_options[@"interval_ms"]];
+    _scale.selectedSegmentIndex = [EPHUDScales() indexOfObject:_options[@"scale_pct"] ?: @100];
+    _spacing.selectedSegmentIndex = [EPHUDSpacings() indexOfObject:_options[@"line_spacing"] ?: @0];
     _opacity.value = [_options[@"opacity"] floatValue];
     _amount.text = [NSString stringWithFormat:@"%@%%",_options[@"opacity"]];
-    if (compact) [_metrics removeFromSuperview];
-    else if (!_metrics.superview) [_controls addArrangedSubview:_metrics];
-    NSArray *keys = EPHUDMetrics();
+    NSArray *sections = dashboard ? @[_charts,_readings,_sensors] : compact ? @[] : @[_sensors];
+    for (UIStackView *card in @[_charts,_readings,_sensors]) {
+        if (![sections containsObject:card]) [card removeFromSuperview];
+    }
+    for (NSUInteger i=0; i<sections.count; ++i) {
+        UIStackView *card = sections[i];
+        if (!card.superview) [_controls insertArrangedSubview:card atIndex:3+i];
+    }
     for (UIButton *button in _buttons) {
-        BOOL selected = [_options[@"metrics"] containsObject:keys[button.tag]];
+        BOOL selected = [_options[@"metrics"] containsObject:button.accessibilityIdentifier];
         button.accessibilityTraits = UIAccessibilityTraitButton | (selected ? UIAccessibilityTraitSelected : 0);
         UIButtonConfiguration *config = button.configuration;
         config.image = [UIImage systemImageNamed:selected ? @"checkmark.circle.fill" : @"circle"];
@@ -233,14 +282,16 @@ static UIStackView *section(NSArray<UIView *> *views) {
     NSInteger index = control.selectedSegmentIndex;
     if (index == UISegmentedControlNoSegment) return;
     NSMutableDictionary *next = _options.mutableCopy;
-    if (control == _mode) next[@"mode"] = index == 0 ? @"fps" : @"dashboard";
+    if (control == _mode) next[@"mode"] = EPHUDModes()[index];
+    if (control == _scale) next[@"scale_pct"] = EPHUDScales()[index];
+    if (control == _spacing) next[@"line_spacing"] = EPHUDSpacings()[index];
     if (control == _position) next[@"position"] = EPHUDPositions()[index];
     if (control == _interval) next[@"interval_ms"] = EPHUDIntervals()[index];
     [self applyOptions:next];
 }
 - (void)toggleMetric:(UIButton *)button {
     NSArray *keys = EPHUDMetrics();
-    NSString *key = keys[button.tag];
+    NSString *key = button.accessibilityIdentifier;
     NSArray *current = _options[@"metrics"];
     NSMutableArray *selected = [NSMutableArray array];
     for (NSString *metric in keys) {
@@ -286,6 +337,7 @@ static UIStackView *section(NSArray<UIView *> *views) {
     [CATransaction setDisableActions:YES];
     if (layout) {
         EPHUDLayout(&_panel,_options,recording);
+        [self reserveOverlaySpace];
         if (_opacity.tracking) _panel.root.opacity = _opacity.value/100.f;
         [self positionPreview];
     }
@@ -293,7 +345,8 @@ static UIStackView *section(NSArray<UIView *> *views) {
     if (refresh) {
         EPHUDWindow window = {0};
         double periods[EPHUDHistoryCount] = {0};
-        for (NSUInteger i=0; now && i<series.count && i<EPHUDHistoryCount; ++i) {
+        BOOL frames = now && ![_options[@"mode"] isEqual:@"threads"];
+        for (NSUInteger i=0; frames && i<series.count && i<EPHUDHistoryCount; ++i) {
             NSDictionary *point = series[series.count-1-i];
             if (![point[@"segment"] isEqual:segment]) break;
             uint64_t time = llround([point[@"x"] doubleValue]*1e6);
@@ -325,6 +378,9 @@ static UIStackView *section(NSArray<UIView *> *views) {
         _options = saved.copy;
         [self syncControls];
     } else [self renderPreview:NO];
+    _enabled.enabled = available && ([state[@"online"] boolValue] || [hud[@"enabled"] boolValue]);
+    _enabled.on = [hud[@"enabled"] boolValue];
+    [self reserveOverlaySpace];
     _controls.userInteractionEnabled = available;
     _controls.alpha = available ? 1 : .55;
     self.navigationItem.rightBarButtonItem.enabled = available;

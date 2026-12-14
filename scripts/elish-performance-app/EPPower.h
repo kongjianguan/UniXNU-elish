@@ -2,7 +2,10 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+@class EPRecording;
+
 @interface EPPowerController : UIViewController
+- (instancetype)initWithRecording:(EPRecording *)recording;
 - (void)updateSample:(NSDictionary *)sample;
 @end
 

@@ -91,6 +91,7 @@ static NSURL *settingsURL() {
     NSData *data = [NSPropertyListSerialization dataWithPropertyList:settings format:NSPropertyListBinaryFormat_v1_0
                                                             options:0 error:NULL];
     if (![data writeToURL:settingsURL() options:NSDataWritingAtomic error:NULL]) return NO;
+    if (![_options[@"mode"] isEqual:settings[@"mode"]]) _previous = nil;
     _options = settings;
     _needsLayout = YES;
     return YES;
@@ -241,14 +242,23 @@ static NSURL *settingsURL() {
 }
 - (void)position:(NSInteger)orientation {
     CGSize screen = _screen;
-    CGFloat scale = _scale;
     BOOL landscape = orientation == 3 || orientation == 4;
     NSString *position = _options[@"position"];
     BOOL bottom = [position hasPrefix:@"bottom_"];
-    CGFloat dx = (_panel.root.bounds.size.width/2 + (landscape ? 112 : 12)) * scale;
-    CGFloat dy = (_panel.root.bounds.size.height/2 + (bottom ? 40 : landscape ? 24 : 72)) * scale;
-    if ([position hasSuffix:@"_left"]) dx = (landscape ? screen.height : screen.width)-dx;
-    if (bottom) dy = (landscape ? screen.width : screen.height)-dy;
+    CGFloat width = (landscape ? screen.height : screen.width)/_scale;
+    CGFloat height = (landscape ? screen.width : screen.height)/_scale;
+    CGFloat marginX = MIN(landscape ? 112. : 12.,width/4);
+    CGFloat marginY = MIN(bottom ? 40. : landscape ? 24. : 72.,height/4);
+    CGSize size = _panel.root.bounds.size;
+    CGFloat zoom = EPHUDFit(size,CGSizeMake(width-2*marginX,height-2*marginY),_options);
+    CGFloat dx = marginX+size.width*zoom/2;
+    CGFloat dy = marginY+size.height*zoom/2;
+    if ([position hasSuffix:@"_left"]) dx = width-dx;
+    if (bottom) dy = height-dy;
+    _diagnostics[@"top_inset_pt"] = @(bottom ? 0 : ceil(marginY+size.height*zoom));
+    _diagnostics[@"bottom_inset_pt"] = @(bottom ? ceil(marginY+size.height*zoom) : 0);
+    dx *= _scale;
+    dy *= _scale;
     CGPoint center = CGPointMake(screen.width-dx,dy);
     CGFloat angle = 0;
     switch (orientation) {
@@ -257,6 +267,7 @@ static NSURL *settingsURL() {
         case 4: angle = -M_PI_2; center = CGPointMake(dy,dx); break;
     }
     _panel.root.position = center;
+    CGFloat scale = _scale*zoom;
     _panel.root.affineTransform = CGAffineTransformScale(CGAffineTransformMakeRotation(angle),scale,scale);
     _orientation = orientation;
 }
@@ -291,6 +302,7 @@ static NSURL *settingsURL() {
         memset(_periods,0,sizeof(_periods));
     }
     _previous = sample;
+    if ([_options[@"mode"] isEqual:@"threads"]) return reset;
     double hz = [sample[@"hz"] doubleValue];
     uint64_t peak = 0;
     for (NSArray *pair in EPFramePairs(sample,sample[@"fps_source"])) {

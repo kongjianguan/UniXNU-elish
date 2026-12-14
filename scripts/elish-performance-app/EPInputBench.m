@@ -2,6 +2,7 @@
 #import "EP.h"
 #import <CommonCrypto/CommonDigest.h>
 #import <Metal/Metal.h>
+#import <mach/mach_time.h>
 #import <math.h>
 #import <stdatomic.h>
 #import <stdbool.h>
@@ -12,6 +13,7 @@ enum {
     EPPeriodUS = 20000,
     EPCopyBytes = 4 * 1024 * 1024,
     EPBatchesPerSecond = 60,
+    EPInFlightLimit = 2,
     EPInputLimit = 65536,
     EPGapUS = 25000,
     EPTrailLength = 160
@@ -30,6 +32,8 @@ enum {
 @implementation EPBenchLoad {
     atomic_bool _stop;
     atomic_uint_fast64_t _blocks, _submitted, _completed, _skipped;
+    atomic_uint_fast64_t _lateWakeups, _saturated, _completionUS, _commitUS;
+    atomic_uint_fast64_t _measuredBatches, _executionNS;
     uint64_t _stopped;
     NSString *_reason;
 }
@@ -45,6 +49,12 @@ enum {
         atomic_init(&_submitted, 0);
         atomic_init(&_completed, 0);
         atomic_init(&_skipped, 0);
+        atomic_init(&_lateWakeups, 0);
+        atomic_init(&_saturated, 0);
+        atomic_init(&_completionUS, 0);
+        atomic_init(&_commitUS, 0);
+        atomic_init(&_measuredBatches, 0);
+        atomic_init(&_executionNS, 0);
     }
     return self;
 }
@@ -86,27 +96,48 @@ enum {
 - (void)gpuWork:(dispatch_group_t)group {
     if (![self canContinue]) return;
     id<MTLDevice> device = MTLCreateSystemDefaultDevice();
-    id<MTLCommandQueue> queue = [device newCommandQueueWithMaxCommandBufferCount:1];
-    id<MTLBuffer> first = [device newBufferWithLength:EPCopyBytes options:MTLResourceStorageModePrivate];
-    id<MTLBuffer> second = [device newBufferWithLength:EPCopyBytes options:MTLResourceStorageModePrivate];
-    if (!queue || !first || !second) {
-        [self stop:@"Metal 队列或缓冲区不可用"];
+    id<MTLCommandQueue> queue = [device newCommandQueueWithMaxCommandBufferCount:EPInFlightLimit];
+    id<MTLBuffer> sources[EPInFlightLimit], destinations[EPInFlightLimit];
+    dispatch_semaphore_t permits[EPInFlightLimit];
+    for (NSUInteger i=0; i<EPInFlightLimit; ++i) {
+        sources[i] = [device newBufferWithLength:EPCopyBytes options:MTLResourceStorageModePrivate];
+        destinations[i] = [device newBufferWithLength:EPCopyBytes options:MTLResourceStorageModePrivate];
+        if (!queue || !sources[i] || !destinations[i]) {
+            [self stop:@"Metal 队列或缓冲区不可用"];
+            return;
+        }
+        permits[i] = dispatch_semaphore_create(1);
+    }
+    mach_timebase_info_data_t timebase;
+    if (mach_timebase_info(&timebase) != KERN_SUCCESS || !timebase.numer) {
+        [self stop:@"GPU 负载时钟不可用"];
         return;
     }
-    dispatch_semaphore_t slot = dispatch_semaphore_create(1);
-    uint64_t next = EPUptime();
-    const uint64_t period = (1000000 + EPBatchesPerSecond/2) / EPBatchesPerSecond;
+    uint64_t index = 0;
     while ([self canContinue]) {
         uint64_t now = EPUptime();
+        uint64_t next = _started + index*1000000/EPBatchesPerSecond;
         if (now < next) {
-            usleep((useconds_t)(next-now));
+            uint64_t ticks = (next-now)*1000*timebase.denom/timebase.numer;
+            mach_wait_until(mach_absolute_time()+ticks);
             continue;
         }
-        uint64_t missed = (now-next)/period;
-        next += (missed+1)*period;
+        if (now >= _deadline) {
+            [self stop:@"已到设定时长"];
+            break;
+        }
+        uint64_t missed = (now-next)*EPBatchesPerSecond/1000000;
+        index += missed+1;
         atomic_fetch_add(&_skipped, missed);
-        if (dispatch_semaphore_wait(slot, DISPATCH_TIME_NOW)) {
+        atomic_fetch_add(&_lateWakeups, missed);
+        uint64_t limit = MIN(_deadline, _started+index*1000000/EPBatchesPerSecond);
+        int64_t waitNS = (int64_t)(limit-MIN(limit,now))*1000;
+        uint64_t batch = atomic_load(&_submitted);
+        NSUInteger position = batch%EPInFlightLimit;
+        dispatch_semaphore_t slot = permits[position];
+        if (dispatch_semaphore_wait(slot, dispatch_time(DISPATCH_TIME_NOW,waitNS))) {
             atomic_fetch_add(&_skipped, 1);
+            atomic_fetch_add(&_saturated, 1);
             continue;
         }
         @autoreleasepool {
@@ -117,7 +148,8 @@ enum {
                 [self stop:@"Metal 无法创建复制命令"];
                 return;
             }
-            if (!atomic_load(&_submitted)) [blit fillBuffer:first range:NSMakeRange(0, EPCopyBytes) value:0x5a];
+            id<MTLBuffer> first = sources[position], second = destinations[position];
+            if (batch < EPInFlightLimit) [blit fillBuffer:first range:NSMakeRange(0, EPCopyBytes) value:0x5a];
             for (NSUInteger i = 0; i < _copies; i++) {
                 [blit copyFromBuffer:i%2 ? second : first sourceOffset:0
                             toBuffer:i%2 ? first : second destinationOffset:0 size:EPCopyBytes];
@@ -127,16 +159,24 @@ enum {
                 dispatch_semaphore_signal(slot);
                 return;
             }
-            // 每次只允许一批复制在途，记录完成后才释放名额。
             dispatch_group_enter(group);
+            uint64_t submitted = EPUptime();
             [command addCompletedHandler:^(id<MTLCommandBuffer> completed) {
-                if (completed.status == MTLCommandBufferStatusCompleted) atomic_fetch_add(&self->_completed, 1);
-                else [self stop:@"Metal 复制失败"];
+                atomic_fetch_add(&self->_completionUS,EPUptime()-submitted);
+                if (completed.status == MTLCommandBufferStatusCompleted) {
+                    atomic_fetch_add(&self->_completed, 1);
+                    double start = completed.GPUStartTime, end = completed.GPUEndTime;
+                    if (start > 0 && end > start && isfinite(end)) {
+                        atomic_fetch_add(&self->_executionNS,(uint64_t)llround((end-start)*1e9));
+                        atomic_fetch_add(&self->_measuredBatches,1);
+                    }
+                } else [self stop:@"Metal 复制失败"];
                 dispatch_semaphore_signal(slot);
                 dispatch_group_leave(group);
             }];
             atomic_fetch_add(&_submitted, 1);
             [command commit];
+            atomic_fetch_add(&_commitUS,EPUptime()-submitted);
         }
     }
 }
@@ -144,7 +184,10 @@ enum {
 - (NSDictionary *)counters {
     return @{@"uptime_us":@(EPUptime()), @"cpu_blocks":@(atomic_load(&_blocks)),
              @"gpu_submitted":@(atomic_load(&_submitted)), @"gpu_completed":@(atomic_load(&_completed)),
-             @"gpu_skipped":@(atomic_load(&_skipped))};
+             @"gpu_skipped":@(atomic_load(&_skipped)), @"gpu_late_periods":@(atomic_load(&_lateWakeups)),
+             @"gpu_queue_timeouts":@(atomic_load(&_saturated)), @"gpu_commit_total_us":@(atomic_load(&_commitUS)),
+             @"gpu_measured_batches":@(atomic_load(&_measuredBatches)),@"gpu_execution_total_ns":@(atomic_load(&_executionNS)),
+             @"gpu_callback_total_us":@(atomic_load(&_completionUS))};
 }
 
 - (void)start:(void (^)(NSDictionary *result))completion {
@@ -152,7 +195,9 @@ enum {
     _deadline = _started + _seconds * 1000000;
     dispatch_group_t group = dispatch_group_create();
     dispatch_queue_t work = dispatch_get_global_queue(QOS_CLASS_UTILITY, 0);
-    if (_copies) dispatch_group_async(group, work, ^{ @autoreleasepool { [self gpuWork:group]; } });
+    if (_copies) dispatch_group_async(group,dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{
+        @autoreleasepool { [self gpuWork:group]; }
+    });
     for (NSUInteger i = 0; i < _workers; i++) {
         dispatch_group_async(group, work, ^{ @autoreleasepool { [self cpuWork]; } });
     }
@@ -281,6 +326,7 @@ static NSString *maxText(EPInputStats stats) {
 - (void)interrupt;
 - (void)clear;
 - (NSDictionary *)summary;
+- (NSDictionary *)measureBetween:(uint64_t)start and:(uint64_t)end;
 - (void)updateTiles:(NSArray<EPStatTile *> *)tiles;
 @end
 
@@ -455,6 +501,32 @@ static NSString *maxText(EPInputStats stats) {
              @"move_dispatch_delay":statValues(_delay)};
 }
 
+- (NSDictionary *)measureBetween:(uint64_t)start and:(uint64_t)end {
+    const EPInputSample *rows = _rows.bytes;
+    NSMutableArray<NSNumber *> *delays = [NSMutableArray array];
+    EPInputStats latency = {}, gaps = {};
+    NSUInteger contacts = 0, samples = 0;
+    for (NSUInteger i=0; i<self.count; i++) {
+        const EPInputSample *row = rows+i;
+        if (row->uptimeUS < start || row->uptimeUS >= end) continue;
+        samples++;
+        if (row->phase == UITouchPhaseBegan) contacts++;
+        if (row->delayUS < 0) continue;
+        [delays addObject:@(row->delayUS)];
+        recordValue(&latency,row->delayUS);
+        if (row->eventIntervalUS >= 0 && (uint64_t)row->eventIntervalUS <= row->uptimeUS-start)
+            recordValue(&gaps,row->eventIntervalUS);
+    }
+    NSMutableDictionary *summary = [@{@"samples":@(samples),@"contacts":@(contacts),
+        @"dispatch":statValues(latency),@"interval":statValues(gaps)} mutableCopy];
+    if (delays.count) {
+        [delays sortUsingSelector:@selector(compare:)];
+        summary[@"p95_us"] = delays[(delays.count*95-1)/100];
+        summary[@"p99_us"] = delays[(delays.count*99-1)/100];
+    }
+    return summary;
+}
+
 - (void)updateTiles:(NSArray<EPStatTile *> *)tiles {
     [tiles[0] setValue:[NSString stringWithFormat:@"%lu 指", (unsigned long)_contacts.count]
                 detail:[NSString stringWithFormat:@"峰值 %lu 指 · %lu 个样本", (unsigned long)_peak, (unsigned long)self.count]
@@ -532,6 +604,100 @@ static UILabel *benchNote(UIColor *color) {
     return label;
 }
 
+static NSDictionary *powerWindow(NSArray *values, uint64_t start, uint64_t end) {
+    uint64_t last = 0, timestamp = 0, covered = 0, updates = 0;
+    double energy = 0, previous = 0;
+    for (NSDictionary *sample in values) {
+        uint64_t time = [sample[@"t_us"] unsignedLongLongValue];
+        if (time < start || time > end) continue;
+        uint64_t stamp = [sample[@"battery_update_s"] unsignedLongLongValue];
+        if (!sample[@"power_mw"] || [sample[@"battery_external"] boolValue] || !stamp) {
+            last = timestamp = 0;
+            continue;
+        }
+        if (last && time > last && time-last <= 1000000 && stamp >= timestamp) {
+            energy += previous*(time-last);
+            covered += time-last;
+        }
+        if (stamp != timestamp) updates++;
+        timestamp = stamp;
+        previous = [sample[@"power_mw"] doubleValue];
+        last = time;
+    }
+    NSMutableDictionary *result = [@{@"updates":@(updates),@"coverage_us":@(covered)} mutableCopy];
+    if (updates >= 2 && covered) result[@"mean_mw"] = @(energy/covered);
+    return result;
+}
+
+static NSString *intervalText(NSDictionary *window) {
+    NSDictionary *stats = window[@"dispatch"];
+    NSString *heading = [NSString stringWithFormat:@"%@ 次按下    %@ 个触点样本",window[@"contacts"],window[@"samples"]];
+    if (![stats[@"count"] unsignedIntegerValue]) return heading;
+    return [heading stringByAppendingFormat:@"\n派发延时    平均 %.2f ms    P95 %.2f ms    P99 %.2f ms    最长 %.2f ms\n事件间隔达到 25 ms    %@ 次",
+         [stats[@"mean_us"] doubleValue]/1000.,[window[@"p95_us"] doubleValue]/1000.,[window[@"p99_us"] doubleValue]/1000.,
+         [stats[@"max_us"] doubleValue]/1000.,window[@"interval"][@"at_least_threshold"] ?: @0];
+}
+
+@interface EPBenchHistory : UITableViewController
+@property(nonatomic,copy) NSArray<NSDictionary *> *records;
+@end
+
+@implementation EPBenchHistory
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.tableView.backgroundColor = EPTheme.background;
+    self.title = @"负载记录";
+}
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
+    (void)tableView;
+    return _records.count;
+}
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    (void)tableView; (void)section;
+    return 4;
+}
+- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
+    (void)tableView;
+    NSDictionary *run = _records[section];
+    NSDate *date = [NSDate dateWithTimeIntervalSince1970:[run[@"date"] doubleValue]];
+    return [NSString stringWithFormat:@"%@    ·    %@",[NSDateFormatter localizedStringFromDate:date dateStyle:NSDateFormatterShortStyle timeStyle:NSDateFormatterMediumStyle],run[@"stop_reason"]];
+}
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)path {
+    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"result"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"result"];
+    NSDictionary *run = _records[path.section], *final = run[@"final"];
+    UIListContentConfiguration *content = UIListContentConfiguration.subtitleCellConfiguration;
+    content.text = @[@"实际负载",@"负载前 30 秒",@"负载期间",@"整机放电功率"][path.row];
+    content.secondaryTextProperties.color = EPTheme.subtext;
+    content.secondaryTextProperties.numberOfLines = 0;
+    if (path.row == 0) {
+        double seconds = ([run[@"stop_requested_us"] doubleValue]-[run[@"start_us"] doubleValue])/1e6;
+        NSMutableString *text = [NSMutableString stringWithFormat:@"持续 %.2f 秒    CPU %@ 线程 × %@%%    SHA-256 %@ 次",seconds,run[@"cpu_workers"],run[@"cpu_duty_pct"],final[@"cpu_blocks"]];
+        if ([run[@"gpu_copies_per_batch"] intValue]) {
+            double count = [final[@"gpu_completed"] doubleValue];
+            [text appendFormat:@"\nGPU 每批 %d MiB    完成 %@ 批    跳过 %@ 批",[run[@"gpu_copies_per_batch"] intValue]*4,final[@"gpu_completed"],final[@"gpu_skipped"]];
+            [text appendFormat:@"\n调度迟到 %@ 批    队列等待超时 %@ 批",final[@"gpu_late_periods"],final[@"gpu_queue_timeouts"]];
+            if (count && seconds > 0) [text appendFormat:@"\n平均 %.1f 批/秒    提交 %.2f ms    提交至回调 %.2f ms",count/seconds,
+                [final[@"gpu_commit_total_us"] doubleValue]/count/1000.,[final[@"gpu_callback_total_us"] doubleValue]/count/1000.];
+            double measured = [final[@"gpu_measured_batches"] doubleValue];
+            if (measured) [text appendFormat:@"\nGPU 平均执行 %.3f ms    有效 %.0f 批",[final[@"gpu_execution_total_ns"] doubleValue]/measured/1e6,measured];
+        }
+        content.secondaryText = text;
+    } else if (path.row < 3) {
+        content.secondaryText = intervalText(run[path.row==1 ? @"before_touch" : @"load_touch"]);
+    } else {
+        NSDictionary *before = run[@"before_power"], *during = run[@"load_power"];
+        NSMutableString *text = [NSMutableString stringWithFormat:@"负载前 %@    负载期间 %@",EPMetric(before,@"mean_mw",0,@" mW"),EPMetric(during,@"mean_mw",0,@" mW")];
+        if (before[@"mean_mw"] && during[@"mean_mw"]) [text appendFormat:@"\n变化 %+.0f mW",[during[@"mean_mw"] doubleValue]-[before[@"mean_mw"] doubleValue]];
+        [text appendFormat:@"\n放电覆盖 %.1f 秒 / %.1f 秒    各需两次电池更新",[before[@"coverage_us"] doubleValue]/1e6,[during[@"coverage_us"] doubleValue]/1e6];
+        content.secondaryText = text;
+    }
+    cell.contentConfiguration = content;
+    cell.selectionStyle = UITableViewCellSelectionStyleNone;
+    cell.backgroundColor = EPTheme.card;
+    return cell;
+}
+@end
+
 @interface EPInputBench () <UIDocumentPickerDelegate>
 @end
 
@@ -540,13 +706,14 @@ static UILabel *benchNote(UIColor *color) {
     NSArray<EPStatTile *> *_tiles;
     UIStackView *_metrics, *_options, *_bottom;
     UIButton *_cpu, *_duty, *_gpu, *_duration, *_toggle;
-    UIBarButtonItem *_reset, *_export;
+    UIBarButtonItem *_reset, *_export, *_history;
     UILabel *_progress, *_sensors, *_units, *_explanation;
     NSTimer *_timer;
     EPClient *_client;
     EPBenchLoad *_load;
-    NSMutableArray *_runs, *_observations;
-    NSDictionary *_reading;
+    NSMutableArray *_runs, *_observations, *_baseline;
+    NSDictionary *_reading, *_beforePower, *_beforeTouch;
+    uint64_t _idleStart;
     NSURL *_exportURL;
     BOOL _visible, _exporting;
 }
@@ -591,9 +758,11 @@ static UILabel *benchNote(UIColor *color) {
     self.title = @"触控测试";
     self.view.backgroundColor = EPTheme.background;
     _runs = [NSMutableArray array];
+    _baseline = [NSMutableArray array];
     _reset = [[UIBarButtonItem alloc] initWithTitle:@"清空" style:UIBarButtonItemStylePlain target:self action:@selector(clear)];
     _export = [[UIBarButtonItem alloc] initWithTitle:@"导出" style:UIBarButtonItemStylePlain target:self action:@selector(exportInput)];
-    self.navigationItem.rightBarButtonItems = @[_export, _reset];
+    _history = [[UIBarButtonItem alloc] initWithTitle:@"负载记录" style:UIBarButtonItemStylePlain target:self action:@selector(history)];
+    self.navigationItem.rightBarButtonItems = @[_export, _reset, _history];
     _tiles = @[[[EPStatTile alloc] initWithCaption:@"当前触点"], [[EPStatTile alloc] initWithCaption:@"平均事件间隔"],
                [[EPStatTile alloc] initWithCaption:@"平均派发延时"], [[EPStatTile alloc] initWithCaption:@"长空档 ≥ 25 ms"]];
     _metrics = benchRow(@[benchRow(@[_tiles[0], _tiles[1]]), benchRow(@[_tiles[2], _tiles[3]])]);
@@ -614,7 +783,7 @@ static UILabel *benchNote(UIColor *color) {
     _options = benchRow(@[benchRow(@[_cpu, _duty]), benchRow(@[_gpu, _duration])]);
     _units = benchNote(EPTheme.subtext);
     _units.numberOfLines = 0;
-    _units.text = @"CPU 每 20 ms 按占空比计算 SHA-256，每次 64 KiB。GPU 使用 Metal 复制，每秒目标 60 批，最多一批在途。";
+    _units.text = @"CPU 每 20 ms 按占空比计算 SHA-256，每次 64 KiB。GPU 使用 Metal 复制，每秒目标 60 批，最多两批在途。";
     _progress = benchNote(EPTheme.text);
     _progress.text = @"选择 CPU 或 GPU 负载，可同时开启";
     _sensors = benchNote(EPTheme.subtext);
@@ -676,6 +845,8 @@ static UILabel *benchNote(UIColor *color) {
 - (void)activate:(NSNotification *)note {
     (void)note;
     if (!_visible || _timer || self.view.window.windowScene.activationState != UISceneActivationStateForegroundActive) return;
+    _idleStart = EPUptime();
+    [_baseline removeAllObjects];
     [_client setEnabled:YES];
     __weak EPInputBench *weak = self;
     _timer = [NSTimer timerWithTimeInterval:.2 repeats:YES block:^(NSTimer *timer) {
@@ -728,13 +899,17 @@ static UILabel *benchNote(UIColor *color) {
     _sensors.text = [NSString stringWithFormat:@"全机 CPU %@    GPU %@    芯片 %@",
                      EPMetric(sample,@"cpu_pct",1,@"%"), EPMetric(sample,@"gpu_pct",1,@"%"),
                      EPMetric(sample,@"temp_c",1,@" °C")];
-    if (!_load || _load.stopping) return;
-    NSMutableDictionary *reading = [_load.counters mutableCopy];
+    if (_load.stopping || !sample[@"t_us"]) return;
+    NSMutableDictionary *reading = _load ? [_load.counters mutableCopy] : [NSMutableDictionary dictionary];
     reading[@"thermal_state"] = @(NSProcessInfo.processInfo.thermalState);
-    for (NSString *key in @[@"t_us", @"cpu_pct", @"gpu_pct", @"gpu_mhz", @"temp_c", @"battery_temp_c"]) {
+    for (NSString *key in @[@"t_us", @"cpu_pct", @"gpu_pct", @"gpu_mhz", @"temp_c", @"battery_temp_c",@"power_mw",@"battery_external",@"battery_update_s"]) {
         if (EPHas(sample,key)) reading[key] = sample[key];
     }
-    [_observations addObject:reading];
+    if (_load) [_observations addObject:reading];
+    else {
+        [_baseline addObject:reading];
+        if (_baseline.count > 120) [_baseline removeObjectAtIndex:0];
+    }
 }
 
 - (void)refreshControls {
@@ -749,6 +924,7 @@ static UILabel *benchNote(UIColor *color) {
     config.baseForegroundColor = UIColor.whiteColor;
     _toggle.configuration = config;
     _export.enabled = _reset.enabled = idle && (_surface.count || _runs.count);
+    _history.enabled = idle && [NSUserDefaults.standardUserDefaults arrayForKey:@"bench.history"].count;
 }
 
 - (void)refresh {
@@ -784,6 +960,9 @@ static UILabel *benchNote(UIColor *color) {
         return;
     }
     _observations = [NSMutableArray array];
+    uint64_t now = EPUptime(), start = MAX(_idleStart,now-MIN(now,30000000ULL));
+    _beforePower = powerWindow(_baseline,start,now);
+    _beforeTouch = [_surface measureBetween:start and:now];
     _load = [[EPBenchLoad alloc] initWithWorkers:_cpu.tag duty:_duty.tag copies:_gpu.tag seconds:_duration.tag];
     __weak EPInputBench *weak = self;
     [_load start:^(NSDictionary *result) { [weak finished:result]; }];
@@ -793,6 +972,19 @@ static UILabel *benchNote(UIColor *color) {
 
 - (void)finished:(NSDictionary *)result {
     NSMutableDictionary *run = [result mutableCopy];
+    uint64_t begin = [run[@"start_us"] unsignedLongLongValue], end = [run[@"stop_requested_us"] unsignedLongLongValue];
+    run[@"date"] = @(NSDate.date.timeIntervalSince1970);
+    run[@"before_touch"] = _beforeTouch;
+    run[@"before_power"] = _beforePower;
+    run[@"load_touch"] = [_surface measureBetween:begin and:end];
+    run[@"load_power"] = powerWindow(_observations,begin,end);
+    _idleStart = EPUptime();
+    [_baseline removeAllObjects];
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    NSMutableArray *history = [[defaults arrayForKey:@"bench.history"] mutableCopy] ?: [NSMutableArray array];
+    [history insertObject:run.copy atIndex:0];
+    if (history.count > 30) [history removeLastObject];
+    [defaults setObject:history forKey:@"bench.history"];
     run[@"observations"] = _observations;
     [_runs addObject:run];
     _observations = nil;
@@ -804,10 +996,18 @@ static UILabel *benchNote(UIColor *color) {
     [self refresh];
 }
 
+- (void)history {
+    EPBenchHistory *controller = [[EPBenchHistory alloc] initWithStyle:UITableViewStyleInsetGrouped];
+    controller.records = [NSUserDefaults.standardUserDefaults arrayForKey:@"bench.history"];
+    [self.navigationController pushViewController:controller animated:YES];
+}
+
 - (void)clear {
     if (_load || _exporting) return;
     [_surface clear];
     [_runs removeAllObjects];
+    [_baseline removeAllObjects];
+    _idleStart = EPUptime();
     _progress.text = @"触控与负载记录已清空";
     [self refreshControls];
     [self refresh];

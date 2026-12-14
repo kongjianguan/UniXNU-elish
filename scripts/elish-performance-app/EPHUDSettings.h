@@ -15,7 +15,29 @@
 #endif
 
 NS_INLINE NSArray<NSString *> *EPHUDMetrics(void) {
-    return @[@"timing",@"cpu",@"gpu",@"temperature",@"slow",@"power",@"memory"];
+    return @[@"timing",@"cpu",@"gpu",@"temperature",@"slow",@"power",@"battery",@"battery_temp",@"memory"];
+}
+
+NS_INLINE NSArray<NSString *> *EPHUDModes(void) {
+    return @[@"fps",@"dashboard",@"threads"];
+}
+
+NS_INLINE NSArray<NSNumber *> *EPHUDScales(void) {
+    return @[@80,@100,@120,@140];
+}
+
+NS_INLINE NSArray<NSNumber *> *EPHUDSpacings(void) {
+    return @[@0,@2,@4,@6];
+}
+
+NS_INLINE CGFloat EPHUDScale(NSDictionary *options) {
+    NSNumber *percent = options[@"scale_pct"] ?: @100;
+    return percent.doubleValue/100.;
+}
+
+NS_INLINE CGFloat EPHUDFit(CGSize size, CGSize available, NSDictionary *options) {
+    CGFloat limit = MIN(available.width/size.width,available.height/size.height);
+    return MIN(EPHUDScale(options),MAX(0,limit));
 }
 
 NS_INLINE NSArray<NSString *> *EPHUDPositions(void) {
@@ -28,7 +50,8 @@ NS_INLINE NSArray<NSNumber *> *EPHUDIntervals(void) {
 
 NS_INLINE NSDictionary *EPHUDDefaults(void) {
     return @{@"mode":@"dashboard",@"position":@"top_right",@"opacity":@100,
-             @"interval_ms":@500,@"metrics":EPHUDMetrics()};
+             @"interval_ms":@500,@"scale_pct":@100,@"line_spacing":@0,
+             @"metrics":@[@"timing",@"cpu",@"gpu",@"temperature",@"slow",@"power",@"memory"]};
 }
 
 NS_INLINE BOOL EPHUDInteger(id value) {
@@ -37,11 +60,16 @@ NS_INLINE BOOL EPHUDInteger(id value) {
 }
 
 NS_INLINE BOOL EPHUDValid(NSDictionary *options) {
-    if (![options isKindOfClass:NSDictionary.class] || options.count != 5) return NO;
+    if (![options isKindOfClass:NSDictionary.class]) return NO;
+    NSNumber *scale = options[@"scale_pct"], *spacing = options[@"line_spacing"];
+    NSUInteger expected = 5 + (scale != nil) + (spacing != nil);
+    if (options.count != expected) return NO;
+    if (scale && (!EPHUDInteger(scale) || ![EPHUDScales() containsObject:scale])) return NO;
+    if (spacing && (!EPHUDInteger(spacing) || ![EPHUDSpacings() containsObject:spacing])) return NO;
     NSString *mode = options[@"mode"], *position = options[@"position"];
     NSNumber *opacity = options[@"opacity"], *interval = options[@"interval_ms"];
     NSArray *metrics = options[@"metrics"];
-    if (![mode isKindOfClass:NSString.class] || (![mode isEqual:@"fps"] && ![mode isEqual:@"dashboard"])) return NO;
+    if (![mode isKindOfClass:NSString.class] || ![EPHUDModes() containsObject:mode]) return NO;
     if (![position isKindOfClass:NSString.class] || ![EPHUDPositions() containsObject:position]) return NO;
     if (!EPHUDInteger(opacity) || opacity.integerValue < 40 || opacity.integerValue > 100) return NO;
     if (!EPHUDInteger(interval) || ![EPHUDIntervals() containsObject:interval]) return NO;
@@ -52,7 +80,7 @@ NS_INLINE BOOL EPHUDValid(NSDictionary *options) {
     return [NSSet setWithArray:metrics].count == metrics.count;
 }
 
-enum { EPHUDHistoryCount = 16 };
+enum { EPHUDHistoryCount = 16, EPHUDThreadCount = 3 };
 typedef struct {
     uint64_t count, duration, peak, slow;
 } EPHUDWindow;
@@ -64,6 +92,8 @@ typedef struct {
     CALayer *divider, *cpuBar, *gpuBar;
     CAShapeLayer *normalBars, *slowBars;
     NSDictionary<NSString *,CATextLayer *> *fields;
+    CALayer *threadTable;
+    CATextLayer *names[EPHUDThreadCount], *loads[EPHUDThreadCount], *cycles[EPHUDThreadCount];
 } EPHUDPanel;
 
 NS_INLINE CATextLayer *EPHUDLabel(CALayer *parent, CGFloat size, CGColorRef color) {
@@ -137,7 +167,7 @@ NS_INLINE void EPHUDCreate(EPHUDPanel *p, CGFloat scale) {
     NSMutableDictionary *fields = [NSMutableDictionary dictionary];
     for (NSString *key in EPHUDMetrics()) {
         if ([key isEqual:@"timing"]) continue;
-        CGFloat size = [key isEqual:@"power"] || [key isEqual:@"memory"] ? 10.5 : 11;
+        CGFloat size = [key isEqual:@"power"] || [key isEqual:@"memory"] || [key hasPrefix:@"battery"] ? 10.5 : 11;
         fields[key] = EPHUDLabel(root,size,text);
     }
     p->fields = fields;
@@ -151,18 +181,55 @@ NS_INLINE void EPHUDCreate(EPHUDPanel *p, CGFloat scale) {
     CGColorRelease(amber);
 }
 
+NS_INLINE void EPHUDThreadLayout(EPHUDPanel *p, CGFloat spacing) {
+    if (!p->threadTable) {
+        p->threadTable = [CALayer layer];
+        p->threadTable.contentsScale = p->root.contentsScale;
+        [p->root addSublayer:p->threadTable];
+        NSArray *headings = @[@"前台线程",@"CPU",@"区间周期"];
+        const CGRect columns[] = {CGRectMake(0,0,146,14),CGRectMake(150,0,52,14),CGRectMake(206,0,78,14)};
+        for (NSUInteger i=0; i<headings.count; ++i) {
+            CATextLayer *heading = EPHUDLabel(p->threadTable,10.5,p->source.foregroundColor);
+            heading.string = headings[i];
+            heading.alignmentMode = i ? kCAAlignmentRight : kCAAlignmentLeft;
+            heading.frame = columns[i];
+        }
+        for (unsigned i=0; i<EPHUDThreadCount; ++i) {
+            p->names[i] = EPHUDLabel(p->threadTable,11.5,p->title.foregroundColor);
+            p->names[i].truncationMode = kCATruncationMiddle;
+            p->loads[i] = EPHUDLabel(p->threadTable,11.5,p->fps.foregroundColor);
+            p->cycles[i] = EPHUDLabel(p->threadTable,11,p->title.foregroundColor);
+            p->loads[i].alignmentMode = p->cycles[i].alignmentMode = kCAAlignmentRight;
+        }
+    }
+    p->threadTable.hidden = NO;
+    p->threadTable.frame = CGRectMake(10,23+spacing,284,16+EPHUDThreadCount*(18+spacing));
+    for (unsigned i=0; i<EPHUDThreadCount; ++i) {
+        CGFloat y = 16+spacing+i*(18+spacing);
+        p->names[i].frame = CGRectMake(0,y,146,16);
+        p->loads[i].frame = CGRectMake(150,y,52,16);
+        p->cycles[i].frame = CGRectMake(206,y,78,16);
+    }
+}
+
 NS_INLINE void EPHUDLayout(EPHUDPanel *p, NSDictionary *options, BOOL recording) {
     BOOL compact = [options[@"mode"] isEqual:@"fps"];
+    BOOL threads = [options[@"mode"] isEqual:@"threads"];
+    CGFloat spacing = [options[@"line_spacing"] doubleValue];
     NSArray *metrics = compact ? @[] : options[@"metrics"];
-    BOOL timing = [metrics containsObject:@"timing"];
+    BOOL timing = !threads && [metrics containsObject:@"timing"];
     NSMutableArray<NSString *> *shown = [NSMutableArray array];
     for (NSString *key in EPHUDMetrics()) {
         CATextLayer *label = p->fields[key];
         if (!label) continue;
-        label.hidden = ![metrics containsObject:key];
+        BOOL sensor = [key isEqual:@"temperature"] || [key hasPrefix:@"battery"];
+        label.hidden = ![metrics containsObject:key] || (threads && !sensor);
         if (!label.hidden) [shown addObject:key];
     }
-    CGFloat height = timing || shown.count > 3 || (compact && recording) ? 56 : 42;
+    NSUInteger rows = (shown.count+2)/3;
+    BOOL tall = timing || rows > 1 || (compact && recording);
+    CGFloat height = tall ? 56+2*spacing : 42+spacing;
+    if (rows > 2) height += 19+spacing;
     CGFloat width = compact ? (recording ? 84 : 70) : 304;
     p->root.bounds = CGRectMake(0,0,width,height);
     p->root.opacity = [options[@"opacity"] floatValue]/100.f;
@@ -170,23 +237,44 @@ NS_INLINE void EPHUDLayout(EPHUDPanel *p, NSDictionary *options, BOOL recording)
     p->detail.hidden = !recording && !timing;
     p->divider.frame = CGRectMake(70,8,1/p->root.contentsScale,height-16);
     p->normalBars.hidden = p->slowBars.hidden = !timing;
-    CGFloat offset = (height-42)/2;
+    p->source.hidden = p->fps.hidden = threads;
+    p->threadTable.hidden = !threads;
+    p->cpuBar.superlayer.hidden = p->fields[@"cpu"].hidden;
+    p->gpuBar.superlayer.hidden = p->fields[@"gpu"].hidden;
+    if (threads) {
+        EPHUDThreadLayout(p,spacing);
+        CGFloat y = CGRectGetMaxY(p->threadTable.frame)+spacing;
+        p->root.bounds = CGRectMake(0,0,width,y+(shown.count ? 22 : 5));
+        p->divider.hidden = p->rate.hidden = YES;
+        p->title.frame = CGRectMake(10,5,recording ? 202 : 284,16);
+        p->detail.frame = CGRectMake(216,5,78,16);
+        p->detail.alignmentMode = kCAAlignmentRight;
+        for (NSUInteger i=0; i<shown.count; ++i) {
+            CATextLayer *field = p->fields[shown[i]];
+            CGFloat step = 284./shown.count;
+            field.frame = CGRectMake(10+i*step,y+2,step,15);
+            field.alignmentMode = i == 0 ? kCAAlignmentLeft : i+1 == shown.count ? kCAAlignmentRight : kCAAlignmentCenter;
+        }
+        return;
+    }
+    CGFloat offset = (height-42-spacing)/2;
     CGFloat header = shown.count ? 4 : (height-15)/2;
     p->title.frame = CGRectMake(79,header,p->detail.hidden ? 170 : 98,15);
-    p->detail.frame = compact ? CGRectMake(4,39,76,14) : CGRectMake(181,header,72,15);
+    p->detail.frame = compact ? CGRectMake(4,39+2*spacing,76,14) : CGRectMake(181,header,72,15);
     p->detail.alignmentMode = compact ? kCAAlignmentCenter : kCAAlignmentLeft;
     p->rate.frame = CGRectMake(254,header,41,15);
-    CGFloat top = timing || compact ? 0 : offset;
+    CGFloat top = timing ? (height-56-2*spacing)/2 : compact ? 0 : offset;
     CGFloat left = compact ? (width-62)/2 : 4;
     p->source.frame = CGRectMake(left,2+top,62,13);
-    p->fps.frame = CGRectMake(left,15+top,62,24);
+    p->fps.frame = CGRectMake(left,15+top+spacing,62,24);
+    p->normalBars.frame = p->slowBars.frame = CGRectMake(8,39+top+2*spacing,55,12);
     // 内存读数最长，三列时为末列留出 80 pt。
     for (NSUInteger i=0; i<shown.count; ++i) {
         NSUInteger row = i/3, column = i%3;
         NSUInteger count = MIN((NSUInteger)3,shown.count-row*3);
         CGFloat step = count == 3 ? 68 : 108;
         CGFloat x = 79+column*step;
-        CGFloat y = shown.count <= 3 ? 20+offset : 19+row*19;
+        CGFloat y = shown.count <= 3 ? 20+offset+spacing : 19+spacing+row*(19+spacing);
         CATextLayer *field = p->fields[shown[i]];
         BOOL right = column+1 == count && column != 0;
         field.frame = CGRectMake(x,y,right ? 295-x : step-3,15);
@@ -268,8 +356,55 @@ NS_INLINE void EPHUDClock(EPHUDPanel *p, uint64_t now, uint64_t stop, uint64_t e
     p->detail.foregroundColor = p->gpuBar.backgroundColor;
 }
 
+NS_INLINE void EPHUDThreads(EPHUDPanel *p, NSArray<NSDictionary *> *threads) {
+    NSDictionary *top[EPHUDThreadCount] = {nil};
+    double loads[EPHUDThreadCount] = {0};
+    BOOL measured = NO;
+    for (NSDictionary *thread in threads) {
+        if (!thread[@"pct"]) continue;
+        measured = YES;
+        double load = [thread[@"pct"] doubleValue];
+        if (load <= loads[EPHUDThreadCount-1]) continue;
+        unsigned index = EPHUDThreadCount-1;
+        while (index && load > loads[index-1]) {
+            top[index] = top[index-1];
+            loads[index] = loads[index-1];
+            --index;
+        }
+        top[index] = thread;
+        loads[index] = load;
+    }
+    for (unsigned i=0; i<EPHUDThreadCount; ++i) {
+        NSDictionary *thread = top[i];
+        NSString *name = thread[@"name"];
+        if (!thread) {
+            NSString *message = measured ? @"暂无活跃线程" : @"等待线程采样";
+            name = i == 0 ? message : @"";
+        } else if (!name.length) name = [NSString stringWithFormat:@"TID %@",thread[@"tid"]];
+        NSString *cpu = @"";
+        if (thread) cpu = loads[i] < .1 ? @"<0.1%" : [NSString stringWithFormat:@"%.1f%%",loads[i]];
+        EPHUDSetText(p->names[i],name);
+        EPHUDSetText(p->loads[i],cpu);
+        NSString *cycles = [thread[@"cycles"] stringValue] ?: @"—";
+        EPHUDSetText(p->cycles[i],thread ? cycles : @"");
+    }
+}
+
 NS_INLINE void EPHUDRender(EPHUDPanel *p, NSDictionary *sample, EPHUDWindow window,
                            const double *history, BOOL recording, uint64_t elapsed, uint64_t stop) {
+    if (recording) EPHUDClock(p,[sample[@"t_us"] unsignedLongLongValue],stop,elapsed);
+    NSDictionary<NSString *,CATextLayer *> *fields = p->fields;
+    if (!p->title.hidden) EPHUDSetText(p->title,sample[@"process"] ?: sample[@"bundle"] ?: @"前台不可用");
+    if (!fields[@"temperature"].hidden)
+        EPHUDSetText(fields[@"temperature"],EPHUDMetric(@"芯片",sample[@"temp_c"],@"°C"));
+    if (!fields[@"battery"].hidden)
+        EPHUDSetText(fields[@"battery"],EPHUDMetric(@"电量",sample[@"battery_pct"],@"%"));
+    if (!fields[@"battery_temp"].hidden)
+        EPHUDSetText(fields[@"battery_temp"],EPHUDMetric(@"电池",sample[@"battery_temp_c"],@"°C"));
+    if (p->threadTable && !p->threadTable.hidden) {
+        EPHUDThreads(p,sample[@"threads"]);
+        return;
+    }
     NSString *source = sample[@"fps_source"];
     NSString *caption = @"来源未知";
     if ([source isEqual:@"app"]) caption = @"应用 FPS";
@@ -284,17 +419,14 @@ NS_INLINE void EPHUDRender(EPHUDPanel *p, NSDictionary *sample, EPHUDWindow wind
         else fps = [NSString stringWithFormat:@"%.1f",rate];
     }
     EPHUDSetText(p->fps,fps);
-    if (recording) EPHUDClock(p,[sample[@"t_us"] unsignedLongLongValue],stop,elapsed);
     if (p->title.hidden) return;
     if (!p->normalBars.hidden) EPHUDDrawTiming(p,history);
-    EPHUDSetText(p->title,sample[@"process"] ?: sample[@"bundle"] ?: @"前台不可用");
     if (!recording && !p->detail.hidden) {
         EPHUDSetText(p->detail,EPHUDPeak(window.peak));
         p->detail.foregroundColor = p->rate.foregroundColor;
     }
     NSNumber *hz = sample[@"hz"];
     EPHUDSetText(p->rate,hz ? [NSString stringWithFormat:@"%@ Hz",hz] : @"— Hz");
-    NSDictionary<NSString *,CATextLayer *> *fields = p->fields;
     if (!fields[@"cpu"].hidden) {
         EPHUDSetText(fields[@"cpu"],EPHUDMetric(@"CPU",sample[@"cpu_pct"],@"%"));
         EPHUDSetLoad(p->cpuBar,sample[@"cpu_pct"]);
@@ -303,8 +435,6 @@ NS_INLINE void EPHUDRender(EPHUDPanel *p, NSDictionary *sample, EPHUDWindow wind
         EPHUDSetText(fields[@"gpu"],EPHUDMetric(@"GPU",sample[@"gpu_pct"],@"%"));
         EPHUDSetLoad(p->gpuBar,sample[@"gpu_pct"]);
     }
-    if (!fields[@"temperature"].hidden)
-        EPHUDSetText(fields[@"temperature"],EPHUDMetric(@"芯片",sample[@"temp_c"],@"°C"));
     if (!fields[@"slow"].hidden) {
         NSNumber *slow = window.count && hz.doubleValue > 0 ? @(window.slow) : nil;
         EPHUDSetText(fields[@"slow"],EPHUDMetric(@"慢帧",slow,@""));

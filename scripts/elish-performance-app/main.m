@@ -3,6 +3,7 @@
 #import "EPHUDSettings.h"
 #import "EPPower.h"
 #import "EPResources.h"
+#import "EPInputBench.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 static UILabel *label(NSString *text, CGFloat size, UIColor *color) {
@@ -171,13 +172,13 @@ static void setButtonTitle(UIButton *button, NSString *title) {
     EPLineChart *_comparison;
     EPGlass *_glass;
     UIButton *_minimum,*_maximum;
-    UIButton *_begin,*_end,*_all,*_data,*_compare;
+    UIButton *_begin,*_end,*_all,*_data,*_compare,*_powerHistory;
     NSNumber *_startMark;
     UILabel *_legend;
     NSString *_metricName, *_comparisonName;
     UIButton *_back,*_next,*_scope,*_source,*_targetRate,*_report;
     UIButton *_previousEvents,*_nextEvents,*_eventPageButton;
-    UIStackView *_eventPager,*_eventBody,*_filters;
+    UIStackView *_eventPager,*_eventBody,*_filters,*_exports;
     UISegmentedControl *_eventMode;
     NSRange _eventRange;
     UITableView *_table;
@@ -277,6 +278,7 @@ static void setButtonTitle(UIButton *button, NSString *title) {
         card(@"卡顿分布   /   点击定位",@[_eventBody])],NO);
     _report = button(@"导出分析报告",@"doc.text",self,@selector(exportReport),NO);
     _compare = button(@"线程与对比",@"square.split.2x1",self,@selector(compareRecordings),NO);
+    _powerHistory = button(@"电池统计",@"battery.75percent",self,@selector(powerHistory),NO);
     _data = button(@"导出数据",@"square.and.arrow.up",nil,NULL,NO);
     _data.showsMenuAsPrimaryAction = YES;
     _data.menu = [UIMenu menuWithChildren:@[
@@ -290,7 +292,8 @@ static void setButtonTitle(UIButton *button, NSString *title) {
         }]]];
     [self.body addArrangedSubview:card(@"录制报告",@[_filters,_summary,_stats])];
     [self.body addArrangedSubview:self.columns];
-    [self.body addArrangedSubview:group(@[_compare,_report,_data],YES)];
+    _exports = group(@[group(@[_compare,_powerHistory],YES),group(@[_report,_data],YES)],YES);
+    [self.body addArrangedSubview:_exports];
     [self.body addArrangedSubview:card(@"所选样本   /   核心与线程",@[_detail])];
     [self refresh];
 }
@@ -307,6 +310,7 @@ static void setButtonTitle(UIButton *button, NSString *title) {
     [super viewDidLayoutSubviews];
     UILayoutConstraintAxis axis = self.view.bounds.size.width < 600 ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
     if (_filters.axis != axis) _filters.axis = axis;
+    _exports.axis = self.view.bounds.size.width < 670 ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
 }
 - (UIAction *)choice:(NSString *)title selection:(NSDictionary *)selection {
     NSDictionary *options = selection.copy;
@@ -449,7 +453,7 @@ static void setButtonTitle(UIButton *button, NSString *title) {
     _range.text = _recording.pages ? [NSString stringWithFormat:@"%lu / %lu",(unsigned long)_recording.page+1,(unsigned long)_recording.pages] : @"无样本";
     _back.enabled = _recording.page > 0;
     _next.enabled = _recording.page+1 < _recording.pages;
-    _data.enabled = _compare.enabled = _begin.enabled = _recording.points.count > 0;
+    _data.enabled = _compare.enabled = _powerHistory.enabled = _begin.enabled = _recording.points.count > 0;
     _end.enabled = _startMark && _begin.enabled;
     _all.enabled = _recording.selection[@"from_us"] || _startMark;
     self.chart.points = _recording.points;
@@ -569,7 +573,7 @@ static void setButtonTitle(UIButton *button, NSString *title) {
     if (_loading || (!changed && page == _recording.page)) return;
     EPRecording *before = _recording;
     _loading = YES;
-    _data.enabled = _compare.enabled = _begin.enabled = _end.enabled = _all.enabled = NO;
+    _data.enabled = _compare.enabled = _powerHistory.enabled = _begin.enabled = _end.enabled = _all.enabled = NO;
     _back.enabled = _next.enabled = _eventPageButton.enabled = _report.enabled = NO;
     _scope.enabled = _source.enabled = _targetRate.enabled = NO;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
@@ -786,6 +790,10 @@ static void setButtonTitle(UIButton *button, NSString *title) {
 - (void)compareRecordings {
     EPComparison *view = [[EPComparison alloc] initWithRecording:_recording];
     [self.navigationController pushViewController:view animated:YES];
+}
+- (void)powerHistory {
+    EPPowerController *power = [[EPPowerController alloc] initWithRecording:_recording];
+    [self.navigationController pushViewController:power animated:YES];
 }
 - (void)exportSamples {
     EPRecording *recording = _recording;
@@ -1387,10 +1395,17 @@ static const unsigned long long libraryBatchBytes = 128ULL*1024*1024;
 }
 @end
 
+static NSDictionary *homeActions(void) {
+    return @{@"processes":@[@"进程",@"list.bullet.rectangle"],@"records":@[@"录制记录",@"clock.arrow.circlepath"],
+             @"touch":@[@"触控测试",@"hand.tap"],@"hud":@[@"悬浮窗设置",@"pip"],@"power":@[@"电池统计",@"battery.75percent"],
+             @"hardware":@[@"硬件监测",@"cpu"],@"trends":@[@"实时趋势",@"chart.xyaxis.line"]};
+}
+
 @interface EPDashboard : EPPage <UIScrollViewDelegate,UIGestureRecognizerDelegate>
 @property(nonatomic,strong) EPClient *client;
 @property(nonatomic) BOOL foreground;
 - (void)openURL:(NSURL *)url;
+- (BOOL)openAction:(NSString *)key;
 @end
 
 @implementation EPDashboard {
@@ -1410,6 +1425,7 @@ static const unsigned long long libraryBatchBytes = 128ULL*1024*1024;
     NSDictionary *_state,*_deferred;
     BOOL _pending, _desired, _scrolling;
     NSInteger _interval, _minutes;
+    NSArray<NSString *> *_shortcuts;
     __weak EPLibrary *_library;
 }
 - (void)viewDidLoad {
@@ -1550,6 +1566,8 @@ static const unsigned long long libraryBatchBytes = 128ULL*1024*1024;
     NSInteger selection = [NSUserDefaults.standardUserDefaults objectForKey:@"poll"] ?
         [NSUserDefaults.standardUserDefaults integerForKey:@"poll"] : 1;
     _interval = MIN(3,MAX(0,selection));
+    _shortcuts = [NSUserDefaults.standardUserDefaults stringArrayForKey:@"shortcuts"] ?: @[@"processes",@"records",@"touch",@"hud"];
+    [self publishShortcuts];
     [self interval];
     _client.update = ^(NSDictionary *state){ [weak receive:state]; };
 }
@@ -1667,6 +1685,77 @@ static const unsigned long long libraryBatchBytes = 128ULL*1024*1024;
     _foreground = foreground;
     [_client setEnabled:foreground && [self liveViewVisible]];
 }
+- (void)publishShortcuts {
+    NSMutableArray *actions = [NSMutableArray array];
+    NSDictionary *available = homeActions();
+    for (NSString *key in _shortcuts) {
+        NSArray *entry = available[key];
+        if (!entry) continue;
+        UIApplicationShortcutIcon *icon = [UIApplicationShortcutIcon iconWithSystemImageName:entry[1]];
+        [actions addObject:[[UIApplicationShortcutItem alloc] initWithType:key localizedTitle:entry[0]
+            localizedSubtitle:nil icon:icon userInfo:nil]];
+    }
+    UIApplication.sharedApplication.shortcutItems = actions;
+}
+- (BOOL)openAction:(NSString *)key {
+    if (!homeActions()[key] || self.navigationController.presentedViewController) return NO;
+    [self.navigationController popToRootViewControllerAnimated:NO];
+    if ([key isEqual:@"processes"]) [self showPage:2];
+    if ([key isEqual:@"trends"]) [self showPage:1];
+    if ([key isEqual:@"records"]) [self history];
+    if ([key isEqual:@"hud"]) [self showHUDSettings];
+    if ([key isEqual:@"hardware"]) [self showResources:@"cpu_pct"];
+    if ([key isEqual:@"power"]) [self showPower];
+    if ([key isEqual:@"touch"]) [self.navigationController pushViewController:[EPInputBench new] animated:NO];
+    return YES;
+}
+- (UIMenu *)shortcutMenu {
+    NSMutableArray *items = [NSMutableArray array];
+    NSDictionary *available = homeActions();
+    __weak EPDashboard *weak = self;
+    for (NSString *key in [available.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
+        NSArray *entry = available[key];
+        BOOL selected = [_shortcuts containsObject:key];
+        UIAction *item = [UIAction actionWithTitle:entry[0] image:[UIImage systemImageNamed:entry[1]] identifier:nil handler:^(UIAction *action) {
+            (void)action;
+            EPDashboard *owner = weak;
+            if (!owner) return;
+            NSMutableArray *chosen = owner->_shortcuts.mutableCopy;
+            if (selected) [chosen removeObject:key];
+            else if (chosen.count < 4) [chosen addObject:key];
+            owner->_shortcuts = chosen.copy;
+            [NSUserDefaults.standardUserDefaults setObject:chosen forKey:@"shortcuts"];
+            [owner publishShortcuts];
+            [owner interval];
+        }];
+        if (selected) item.state = UIMenuElementStateOn;
+        else if (_shortcuts.count >= 4) item.attributes = UIMenuElementAttributesDisabled;
+        [items addObject:item];
+    }
+    return [UIMenu menuWithTitle:[NSString stringWithFormat:@"桌面快捷操作  %lu/4",(unsigned long)_shortcuts.count]
+        image:[UIImage systemImageNamed:@"square.grid.2x2"] identifier:nil options:0 children:items];
+}
+- (void)updateHUDMenu:(UIAction *)settings {
+    NSMutableArray *items = [NSMutableArray array];
+    NSDictionary *options = _state[@"hud"][@"options"];
+    __weak EPDashboard *weak = self;
+    for (NSArray *mode in @[@[@"fps",@"精简帧率",@"speedometer"],@[@"dashboard",@"完整仪表",@"gauge.with.dots.needle.50percent"],
+                            @[@"threads",@"前台线程",@"list.bullet.rectangle"]]) {
+        UIAction *item = [UIAction actionWithTitle:mode[1] image:[UIImage systemImageNamed:mode[2]] identifier:nil handler:^(UIAction *action) {
+            (void)action;
+            EPDashboard *owner = weak;
+            if (!owner) return;
+            NSMutableDictionary *next = [owner->_state[@"hud"][@"options"] mutableCopy];
+            if (!next) return;
+            next[@"mode"] = mode[0];
+            [owner.client configureHUD:next];
+        }];
+        if ([options[@"mode"] isEqual:mode[0]]) item.state = UIMenuElementStateOn;
+        [items addObject:item];
+    }
+    [items addObject:settings];
+    _floating.menu = [UIMenu menuWithChildren:items];
+}
 - (void)interval {
     NSArray *intervals = @[@.25,@.5,@1,@2];
     [_client setInterval:[intervals[_interval] doubleValue]];
@@ -1705,7 +1794,7 @@ static const unsigned long long libraryBatchBytes = 128ULL*1024*1024;
         (void)action;
         [weak showHUDSettings];
     }];
-    _floating.menu = [UIMenu menuWithChildren:@[hud]];
+    [self updateHUDMenu:hud];
     NSMutableArray *timers = [NSMutableArray array];
     for (NSNumber *minutes in @[@0,@1,@5,@10,@15,@30]) {
         NSString *title = minutes.integerValue ? [NSString stringWithFormat:@"%@ 分钟",minutes] : @"手动停止";
@@ -1723,7 +1812,7 @@ static const unsigned long long libraryBatchBytes = 128ULL*1024*1024;
     UIMenu *duration = [UIMenu menuWithTitle:@"录制时长" image:[UIImage systemImageNamed:@"timer"] identifier:nil options:0 children:timers];
     _record.menu = [_state[@"recording"] boolValue] ? nil : [UIMenu menuWithChildren:timers];
     UIMenu *menu = [UIMenu menuWithTitle:@"界面刷新间隔" image:[UIImage systemImageNamed:@"clock"] identifier:nil options:0 children:options];
-    self.navigationItem.leftBarButtonItem.menu = [UIMenu menuWithChildren:@[hud,duration,menu,resources,power,display,details]];
+    self.navigationItem.leftBarButtonItem.menu = [UIMenu menuWithChildren:@[hud,duration,menu,resources,power,display,details,[self shortcutMenu]]];
 }
 - (void)sampleDetails {
     UIViewController *details = [UIViewController new];
@@ -1771,6 +1860,7 @@ static const unsigned long long libraryBatchBytes = 128ULL*1024*1024;
     NSDictionary *hud = state[@"hud"];
     BOOL enabled = [hud[@"enabled"] boolValue];
     BOOL hudChanged = enabled != [_state[@"hud"][@"enabled"] boolValue];
+    BOOL modeChanged = hud[@"options"] && ![hud[@"options"] isEqual:_state[@"hud"][@"options"]];
     if (_scrolling && !recordChanged && !hudChanged && !_pending && ![state[@"error"] length] && ![state[@"hud_error"] length]) {
         _deferred = state;
         return;
@@ -1789,8 +1879,8 @@ static const unsigned long long libraryBatchBytes = 128ULL*1024*1024;
     NSString *hudError = [state[@"hud_error"] length] ? state[@"hud_error"] : hud[@"error"];
     _floating.accessibilityValue = hudError.length ? hudError : [hud[@"pending"] boolValue] ? @"等待显示" :
         [hud[@"hidden"] boolValue] ? @"暂时隐藏" : enabled ? @"已开启" : @"已关闭";
+    if (recordChanged || modeChanged) [self interval];
     if (recordChanged) {
-        [self interval];
         UIButtonConfiguration *config = _record.configuration;
         config.title = rec ? @"停止录制" : @"开始录制";
         config.image = [UIImage systemImageNamed:rec ? @"stop.circle" : @"record.circle"];
@@ -1879,6 +1969,12 @@ static const unsigned long long libraryBatchBytes = 128ULL*1024*1024;
     [_window makeKeyAndVisible];
     [_dashboard loadViewIfNeeded];
     if (options.URLContexts.count) [_dashboard openURL:options.URLContexts.anyObject.URL];
+    else if (options.shortcutItem) [_dashboard openAction:options.shortcutItem.type];
+}
+- (void)windowScene:(UIWindowScene *)scene performActionForShortcutItem:(UIApplicationShortcutItem *)shortcutItem
+    completionHandler:(void (^)(BOOL))completionHandler {
+    (void)scene;
+    completionHandler([_dashboard openAction:shortcutItem.type]);
 }
 - (void)scene:(UIScene *)scene openURLContexts:(NSSet<UIOpenURLContext *> *)contexts {
     (void)scene;

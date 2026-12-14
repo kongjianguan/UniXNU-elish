@@ -7,6 +7,10 @@ static NSString *relativeTime(uint64_t us) {
     return [NSString stringWithFormat:@"%@.%06u",EPDuration(us/1000000),(unsigned)(us%1000000)];
 }
 
+static id jsonValue(id value) {
+    return value ?: NSNull.null;
+}
+
 static NSString *scopeText(NSDictionary *selection) {
     NSString *source = selection[@"source"];
     NSString *app = selection[@"bundle"] ?: @"全部前台";
@@ -36,10 +40,16 @@ static NSString *scopeText(NSDictionary *selection) {
     if (timed) { self.cpu += cpu; self.times++; }
     if (counted) { self.cycles += cycles; self.counters++; }
 }
+- (NSString *)timeText {
+    return _times ? [NSString stringWithFormat:@"%.3f ms",_cpu/1000] : @"—";
+}
 - (NSString *)details {
-    NSString *time = _times ? [NSString stringWithFormat:@"%.3f ms",_cpu/1000] : @"—";
-    NSString *cycles = _counters ? @(_cycles).stringValue : @"—";
-    return [NSString stringWithFormat:@"用时 %@（%@/%@）    周期 %@（%@/%@）",time,@(_times),@(_samples),cycles,@(_counters),@(_samples)];
+    return [NSString stringWithFormat:@"用时有效样本 %@ / %@    CPU 周期 %@    周期有效样本 %@ / %@",
+        @(_times),@(_samples),_counters ? @(_cycles).stringValue : @"—",@(_counters),@(_samples)];
+}
+- (NSDictionary *)exportValues {
+    return @{@"samples":@(_samples), @"valid_samples":@(_valid), @"cpu_samples":@(_times), @"cycle_samples":@(_counters),
+             @"cpu_us":jsonValue(_times ? @(_cpu) : nil), @"cycles":jsonValue(_counters ? @(_cycles) : nil)};
 }
 @end
 
@@ -47,7 +57,7 @@ static NSString *scopeText(NSDictionary *selection) {
 @property(nonatomic,strong) NSMutableDictionary<NSArray *,EPUsage *> *processes;
 @property(nonatomic,strong) EPUsage *total;
 @property(nonatomic,copy) NSDictionary *summary;
-@property(nonatomic,copy) NSString *date, *failure;
+@property(nonatomic,copy) NSString *date, *failure, *digest;
 @property(nonatomic) uint64_t first, last;
 @property(nonatomic) NSUInteger threadCount;
 @end
@@ -114,6 +124,7 @@ static NSString *scopeText(NSDictionary *selection) {
 - (void)scan:(EPRecording *)recording task:(NSOperation *)task {
     _summary = recording.summary;
     _date = recording.header[@"session"][@"started_utc"];
+    _digest = recording.footer[@"sha256"];
     uint64_t origin = [recording.header[@"session"][@"started_us"] unsignedLongLongValue];
     for (NSUInteger i = 0; i < recording.pages; i++) @autoreleasepool {
         if (task.cancelled) return;
@@ -130,10 +141,10 @@ static NSString *scopeText(NSDictionary *selection) {
     if (_total.samples != [_summary[@"selected_samples"] unsignedIntegerValue]) self.failure = @"样本覆盖不完整，请重新打开录制";
 }
 - (NSString *)coverage {
-    if (!_total.samples) return [NSString stringWithFormat:@"%@\n当前条件下没有样本，整次录制 %@ 个样本",_date,_summary[@"samples"]];
-    return [NSString stringWithFormat:@"%@\n实际 %@ 至 %@ · %@ 段\n样本 %@/%@ · 线程数据有效 %@ · %@ 个进程 · %@ 个线程\n%@",
-        _date,relativeTime(_first),relativeTime(_last),_summary[@"segments"],@(_total.samples),_summary[@"samples"],@(_total.valid),
-        @(_processes.count),@(_threadCount),_total.details];
+    if (!_total.samples) return [NSString stringWithFormat:@"当前条件下没有样本，整次录制 %@ 个样本",_summary[@"samples"]];
+    return [NSString stringWithFormat:@"实际 %@ 至 %@ · %@ 段\n已选 %@ / %@ 个样本 · 有效 %@ · %@ 个进程 · %@ 个线程",
+        relativeTime(_first),relativeTime(_last),_summary[@"segments"],@(_total.samples),_summary[@"samples"],@(_total.valid),
+        @(_processes.count),@(_threadCount)];
 }
 - (NSArray *)groupsSortedBy:(NSInteger)mode {
     NSComparator compare = ^NSComparisonResult(id left, id right) {
@@ -159,6 +170,22 @@ static NSString *scopeText(NSDictionary *selection) {
     }
     return groups;
 }
+- (NSDictionary *)exportReportSortedBy:(NSInteger)mode {
+    NSMutableArray *processes = [NSMutableArray arrayWithCapacity:_processes.count];
+    for (NSArray<EPUsage *> *group in [self groupsSortedBy:mode]) @autoreleasepool {
+        EPUsage *process = group.firstObject;
+        NSMutableArray *threads = [NSMutableArray arrayWithCapacity:process.threads.count];
+        for (NSUInteger i = 1; i < group.count; i++) @autoreleasepool {
+            EPUsage *thread = group[i];
+            [threads addObject:@{@"tid":thread.identifier, @"name":jsonValue(thread.name), @"usage":thread.exportValues}];
+        }
+        [processes addObject:@{@"pid":process.identifier, @"bundle":process.bundle, @"process":process.name,
+                               @"usage":process.exportValues, @"threads":threads}];
+    }
+    return @{@"started_utc":_date, @"sha256":jsonValue(_digest), @"summary":_summary,
+             @"first_sample_us":jsonValue(_total.samples ? @(_first) : nil), @"last_sample_us":jsonValue(_total.samples ? @(_last) : nil),
+             @"thread_count":@(_threadCount), @"usage":_total.exportValues, @"processes":processes};
+}
 @end
 
 static NSString *number(NSNumber *value, int precision) {
@@ -166,15 +193,18 @@ static NSString *number(NSNumber *value, int precision) {
     return precision ? [NSString stringWithFormat:@"%.*f",precision,value.doubleValue] : value.stringValue;
 }
 
-static NSArray *comparisonRow(NSString *name, NSNumber *a, NSNumber *b, int precision) {
-    NSString *delta = @"—";
+static NSDictionary *comparisonRow(NSString *name, NSNumber *a, NSNumber *b, int precision) {
+    NSNumber *delta = nil;
     if (a && b) {
-        if (precision) delta = [NSString stringWithFormat:@"%+.*f",precision,b.doubleValue-a.doubleValue];
-        else if (b.unsignedLongLongValue >= a.unsignedLongLongValue)
-            delta = [@"+" stringByAppendingString:@(b.unsignedLongLongValue-a.unsignedLongLongValue).stringValue];
-        else delta = [@"−" stringByAppendingString:@(a.unsignedLongLongValue-b.unsignedLongLongValue).stringValue];
+        if (precision) delta = @(b.doubleValue-a.doubleValue);
+        else {
+            NSDecimalNumber *left = [NSDecimalNumber decimalNumberWithDecimal:a.decimalValue];
+            NSDecimalNumber *right = [NSDecimalNumber decimalNumberWithDecimal:b.decimalValue];
+            delta = [right decimalNumberBySubtracting:left];
+        }
     }
-    return @[name,[NSString stringWithFormat:@"当前 %@    对照 %@    差值 %@",number(a,precision),number(b,precision),delta]];
+    return @{@"metric":name, @"current":jsonValue(a), @"other":jsonValue(b),
+             @"delta":jsonValue(delta), @"precision":@(precision)};
 }
 
 static NSNumber *slowPercent(NSDictionary *frame) {
@@ -184,7 +214,7 @@ static NSNumber *slowPercent(NSDictionary *frame) {
 
 static NSArray *comparisonGroups(EPComparisonReport *current, EPComparisonReport *other) {
     EPUsage *a = current.total, *b = other.total;
-    NSMutableArray *groups = [NSMutableArray arrayWithObject:@[@"已采集线程 · 对照减当前",
+    NSMutableArray *groups = [NSMutableArray arrayWithObject:@[@"已采集线程",
         comparisonRow(@"用时有效样本",@(a.times),@(b.times),0),
         comparisonRow(@"累计用时（ms）",a.times ? @(a.cpu/1000) : nil,b.times ? @(b.cpu/1000) : nil,3),
         comparisonRow(@"周期有效样本",@(a.counters),@(b.counters),0),
@@ -192,7 +222,9 @@ static NSArray *comparisonGroups(EPComparisonReport *current, EPComparisonReport
     for (NSString *source in @[@"app",@"screen",@"compositor"]) {
         NSDictionary *x = current.summary[@"frames"][source], *y = other.summary[@"frames"][source];
         if (!x && !y) continue;
-        NSMutableArray *rows = [NSMutableArray arrayWithArray:@[EPSource(@{@"fps_source":source}),
+        NSString *title = EPSource(@{@"fps_source":source});
+        if (!x || !y) title = [title stringByAppendingString:x ? @" · 仅当前录制有数据" : @" · 仅对照录制有数据"];
+        NSMutableArray *rows = [NSMutableArray arrayWithArray:@[title,
             comparisonRow(@"平均帧率（FPS）",x[@"fps"],y[@"fps"],3),
             comparisonRow(@"有效帧间隔",x[@"intervals"],y[@"intervals"],0),
             comparisonRow(@"间隔总时长（秒）",x ? @([x[@"duration_us"] doubleValue]/1e6) : nil,
@@ -213,8 +245,118 @@ static NSArray *comparisonGroups(EPComparisonReport *current, EPComparisonReport
     return groups;
 }
 
+static NSString *columnText(NSDictionary *row, NSString *key) {
+    if (!EPHas(row,key)) return @"—";
+    NSNumber *value = row[key];
+    NSString *text = number(value,[row[@"precision"] intValue]);
+    if ([key isEqual:@"delta"] && value.doubleValue > 0) return [@"+" stringByAppendingString:text];
+    return text;
+}
+
+@interface EPComparisonCell : UITableViewCell
+- (void)configure:(NSArray<NSString *> *)columns detail:(NSString *)detail tint:(UIColor *)tint
+           header:(BOOL)header toggle:(BOOL)toggle expanded:(BOOL)expanded;
+@end
+
+@implementation EPComparisonCell {
+    UILabel *_title, *_detail, *_values[3];
+    UIStackView *_line, *_numbers;
+    UIImageView *_arrow;
+    NSLayoutConstraint *_wideWidth;
+}
+- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)identifier {
+    if ((self = [super initWithStyle:style reuseIdentifier:identifier])) {
+        _title = [UILabel new];
+        _title.numberOfLines = 0;
+        _detail = [UILabel new];
+        _detail.numberOfLines = 0;
+        _detail.font = [EPTheme mono:14 weight:UIFontWeightMedium];
+        _detail.textColor = EPTheme.subtext;
+        _numbers = [UIStackView new];
+        _numbers.distribution = UIStackViewDistributionFillEqually;
+        _numbers.spacing = 8;
+        for (NSUInteger i = 0; i < 3; i++) {
+            UILabel *label = [UILabel new];
+            label.textAlignment = NSTextAlignmentRight;
+            label.adjustsFontSizeToFitWidth = YES;
+            label.minimumScaleFactor = .8;
+            label.numberOfLines = 0;
+            [_numbers addArrangedSubview:label];
+            _values[i] = label;
+        }
+        _arrow = [UIImageView new];
+        _arrow.contentMode = UIViewContentModeScaleAspectFit;
+        _arrow.tintColor = EPTheme.subtext;
+        [_arrow.widthAnchor constraintEqualToConstant:13].active = YES;
+        UIStackView *name = [[UIStackView alloc] initWithArrangedSubviews:@[_arrow,_title]];
+        name.spacing = 6;
+        name.alignment = UIStackViewAlignmentCenter;
+        _line = [[UIStackView alloc] initWithArrangedSubviews:@[name,_numbers]];
+        _line.spacing = 8;
+        _wideWidth = [_numbers.widthAnchor constraintEqualToAnchor:_line.widthAnchor multiplier:.63];
+        UIStackView *body = [[UIStackView alloc] initWithArrangedSubviews:@[_line,_detail]];
+        body.axis = UILayoutConstraintAxisVertical;
+        body.spacing = 8;
+        body.translatesAutoresizingMaskIntoConstraints = NO;
+        [self.contentView addSubview:body];
+        [NSLayoutConstraint activateConstraints:@[
+            [body.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:14],
+            [body.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-14],
+            [body.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:12],
+            [body.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-12]]];
+        self.isAccessibilityElement = YES;
+    }
+    return self;
+}
+- (void)adaptToWidth:(CGFloat)width {
+    BOOL wide = width >= 590;
+    if (_wideWidth.active == wide && (_line.axis == UILayoutConstraintAxisHorizontal) == wide) return;
+    if (!wide) _wideWidth.active = NO;
+    _line.axis = wide ? UILayoutConstraintAxisHorizontal : UILayoutConstraintAxisVertical;
+    _line.alignment = wide ? UIStackViewAlignmentCenter : UIStackViewAlignmentFill;
+    if (wide) _wideWidth.active = YES;
+}
+- (CGSize)systemLayoutSizeFittingSize:(CGSize)size withHorizontalFittingPriority:(UILayoutPriority)horizontal
+                verticalFittingPriority:(UILayoutPriority)vertical {
+    [self adaptToWidth:size.width];
+    return [super systemLayoutSizeFittingSize:size withHorizontalFittingPriority:horizontal verticalFittingPriority:vertical];
+}
+- (void)layoutSubviews {
+    [self adaptToWidth:self.bounds.size.width];
+    [super layoutSubviews];
+}
+- (void)configure:(NSArray<NSString *> *)columns detail:(NSString *)detail tint:(UIColor *)tint
+           header:(BOOL)header toggle:(BOOL)toggle expanded:(BOOL)expanded {
+    BOOL comparing = columns.count == 4;
+    self.backgroundColor = header ? EPTheme.cardAlt : EPTheme.card;
+    _title.textColor = tint;
+    _title.font = [EPTheme font:15 weight:header ? UIFontWeightSemibold : UIFontWeightMedium];
+    _title.text = columns.firstObject;
+    _arrow.image = toggle ? [UIImage systemImageNamed:expanded ? @"chevron.down" : @"chevron.right"] : nil;
+    _detail.hidden = !detail.length;
+    _detail.text = detail;
+    NSMutableArray *spoken = [NSMutableArray arrayWithObject:columns.firstObject];
+    NSArray *labels = comparing ? @[@"当前",@"对照",@"差值"] : @[@"CPU 用时",@"有效样本"];
+    for (NSUInteger i = 0; i < 3; i++) {
+        UILabel *value = _values[i];
+        value.hidden = i+1 >= columns.count;
+        if (value.hidden) continue;
+        value.text = columns[i+1];
+        value.font = [EPTheme mono:header ? 14 : 15 weight:UIFontWeightMedium];
+        value.textColor = comparing && i < 2 ? (i ? EPTheme.good : EPTheme.accent) : EPTheme.text;
+        [spoken addObject:comparing && header ? value.text : [NSString stringWithFormat:@"%@ %@",labels[i],value.text]];
+    }
+    if (detail.length) [spoken addObject:detail];
+    self.accessibilityLabel = [spoken componentsJoinedByString:@"，"];
+    self.accessibilityTraits = toggle ? UIAccessibilityTraitButton : UIAccessibilityTraitStaticText;
+    self.accessibilityHint = toggle ? (expanded ? @"收起详情" : @"展开详情") : nil;
+    self.selectionStyle = toggle ? UITableViewCellSelectionStyleDefault : UITableViewCellSelectionStyleNone;
+}
+@end
+
 @interface EPComparisonPicker : UITableViewController
 @property(nonatomic,copy) NSArray<EPLibraryFile *> *files;
+@property(nonatomic,copy) NSDictionary *selection;
 @property(nonatomic,copy) void (^choose)(EPLibraryFile *file);
 @end
 
@@ -228,6 +370,10 @@ static NSArray *comparisonGroups(EPComparisonReport *current, EPComparisonReport
     [self.tableView registerClass:UITableViewCell.class forCellReuseIdentifier:@"file"];
 }
 - (void)close { [self dismissViewControllerAnimated:YES completion:nil]; }
+- (NSString *)tableView:(UITableView *)table titleForHeaderInSection:(NSInteger)section {
+    (void)table; (void)section;
+    return scopeText(_selection);
+}
 - (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section {
     (void)table; (void)section;
     return _files.count;
@@ -242,9 +388,10 @@ static NSArray *comparisonGroups(EPComparisonReport *current, EPComparisonReport
     content.text = [NSString stringWithFormat:@"%@    %@",date,summary.duration ?: EPBytes(file.bytes)];
     content.textProperties.color = EPTheme.text;
     content.secondaryText = file.url.lastPathComponent;
-    if (summary.apps.count) {
-        NSString *apps = [[summary.apps.allValues sortedArrayUsingSelector:@selector(compare:)] componentsJoinedByString:@" · "];
-        content.secondaryText = [NSString stringWithFormat:@"%@\n%@",apps,file.url.lastPathComponent];
+    if (summary.appTitle.length) {
+        NSString *app = summary.appTitle;
+        if (summary.apps.count > 1) app = [NSString stringWithFormat:@"%@ 等 %@ 个应用",app,@(summary.apps.count)];
+        content.secondaryText = [NSString stringWithFormat:@"%@\n%@",app,file.url.lastPathComponent];
     }
     content.secondaryTextProperties.numberOfLines = 3;
     content.secondaryTextProperties.color = EPTheme.subtext;
@@ -280,6 +427,10 @@ static EPComparisonReport *analyze(EPRecording *base, EPLibraryFile *other, NSOp
                 report.failure = @"请选择另一条录制";
                 return;
             }
+            if (![recording.summary[@"selection"] isEqual:base.selection] || ![recording.summary[@"selected_samples"] unsignedIntegerValue]) {
+                report.failure = @"对照录制在相同筛选条件下没有匹配样本，请选择其他录制";
+                return;
+            }
         } else if (![recording.header isEqual:base.header] || ![recording.summary isEqual:base.summary] ||
                    (recording.footer != base.footer && ![recording.footer isEqual:base.footer])) {
             report.failure = @"当前录制已变化，请重新打开";
@@ -293,7 +444,7 @@ static EPComparisonReport *analyze(EPRecording *base, EPLibraryFile *other, NSOp
     return report;
 }
 
-@interface EPComparison () <UITableViewDataSource,UITableViewDelegate>
+@interface EPComparison () <UITableViewDataSource,UITableViewDelegate,UIDocumentPickerDelegate>
 @end
 
 @implementation EPComparison {
@@ -302,7 +453,11 @@ static EPComparisonReport *analyze(EPRecording *base, EPLibraryFile *other, NSOp
     NSOperationQueue *_queue;
     UITableView *_table;
     UISegmentedControl *_mode, *_sort;
-    UIBarButtonItem *_choose;
+    UIBarButtonItem *_choose, *_export;
+    NSURL *_exportURL;
+    NSMutableSet<EPUsage *> *_expanded;
+    NSMutableIndexSet *_expandedMetrics;
+    BOOL _scopeExpanded;
     UILabel *_status;
     NSArray<NSArray *> *_groups, *_comparison;
     NSUInteger _generation;
@@ -311,6 +466,8 @@ static EPComparisonReport *analyze(EPRecording *base, EPLibraryFile *other, NSOp
 - (instancetype)initWithRecording:(EPRecording *)recording {
     if ((self = [super initWithNibName:nil bundle:nil])) {
         _base = recording;
+        _expanded = [NSMutableSet set];
+        _expandedMetrics = [NSMutableIndexSet indexSet];
         _queue = [NSOperationQueue new];
         _queue.maxConcurrentOperationCount = 1;
         _queue.qualityOfService = NSQualityOfServiceUserInitiated;
@@ -325,14 +482,24 @@ static EPComparisonReport *analyze(EPRecording *base, EPLibraryFile *other, NSOp
     self.view.backgroundColor = EPTheme.background;
     _choose = [[UIBarButtonItem alloc] initWithTitle:@"选择对照录制" style:UIBarButtonItemStylePlain target:self action:@selector(pick)];
     _choose.accessibilityIdentifier = @"comparison.choose";
-    self.navigationItem.rightBarButtonItem = _choose;
+    __weak EPComparison *weak = self;
+    UIAction *image = [UIAction actionWithTitle:@"当前可见区域（PNG）" image:[UIImage systemImageNamed:@"photo"]
+        identifier:nil handler:^(UIAction *action) { (void)action; [weak exportImage:YES]; }];
+    UIAction *data = [UIAction actionWithTitle:@"全部汇总数据（JSON）" image:[UIImage systemImageNamed:@"doc.text"]
+        identifier:nil handler:^(UIAction *action) { (void)action; [weak exportImage:NO]; }];
+    _export = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"square.and.arrow.up"]
+        menu:[UIMenu menuWithTitle:@"导出统计" children:@[image,data]]];
+    _export.accessibilityIdentifier = @"comparison.export";
+    _export.accessibilityLabel = @"导出统计";
+    self.navigationItem.rightBarButtonItems = @[_export,_choose];
     _mode = [[UISegmentedControl alloc] initWithItems:@[@"当前线程",@"录制对比",@"对照线程"]];
     _mode.selectedSegmentIndex = 0;
     _mode.hidden = YES;
     _mode.accessibilityIdentifier = @"comparison.mode";
     [_mode addTarget:self action:@selector(changeMode) forControlEvents:UIControlEventValueChanged];
-    _sort = [[UISegmentedControl alloc] initWithItems:@[@"CPU 用时",@"周期",@"有效样本",@"编号"]];
+    _sort = [[UISegmentedControl alloc] initWithItems:@[@"CPU 用时 ↓",@"CPU 周期 ↓",@"有效样本 ↓",@"PID / TID ↑"]];
     _sort.selectedSegmentIndex = 0;
+    _sort.accessibilityLabel = @"进程与线程排序";
     _sort.accessibilityIdentifier = @"comparison.sort";
     [_sort addTarget:self action:@selector(sortRows) forControlEvents:UIControlEventValueChanged];
     for (UISegmentedControl *control in @[_sort,_mode]) control.selectedSegmentTintColor = [EPTheme.accent colorWithAlphaComponent:.35];
@@ -345,11 +512,11 @@ static EPComparisonReport *analyze(EPRecording *base, EPLibraryFile *other, NSOp
     _table.backgroundColor = UIColor.clearColor;
     _table.dataSource = self;
     _table.delegate = self;
-    _table.allowsSelection = NO;
     _table.rowHeight = UITableViewAutomaticDimension;
     _table.estimatedRowHeight = 72;
     _table.accessibilityIdentifier = @"comparison.results";
     [_table registerClass:UITableViewCell.class forCellReuseIdentifier:@"row"];
+    [_table registerClass:EPComparisonCell.class forCellReuseIdentifier:@"values"];
     UIStackView *controls = [[UIStackView alloc] initWithArrangedSubviews:@[_mode,_sort,_status]];
     controls.axis = UILayoutConstraintAxisVertical;
     controls.spacing = 8;
@@ -370,11 +537,114 @@ static EPComparisonReport *analyze(EPRecording *base, EPLibraryFile *other, NSOp
 
 - (void)busy:(NSString *)message {
     BOOL idle = !message;
-    _choose.enabled = idle && _current && _base.footer;
+    _choose.enabled = idle && _current.total.samples && _base.footer;
+    _export.enabled = idle && _current;
     _mode.enabled = _sort.enabled = idle;
     _status.hidden = idle;
     _status.text = message;
     _status.textColor = EPTheme.subtext;
+}
+
+- (UIImage *)visibleImage {
+    [self.view layoutIfNeeded];
+    CGRect visible = CGRectIntersection(self.view.bounds,self.view.safeAreaLayoutGuide.layoutFrame);
+    if (CGRectIsEmpty(visible) || CGRectIsNull(visible)) return nil;
+    UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
+    format.opaque = YES;
+    format.preferredRange = UIGraphicsImageRendererFormatRangeStandard;
+    CGFloat longest = MAX(visible.size.width,visible.size.height);
+    format.scale = MIN(MAX(1.,self.view.traitCollection.displayScale),MIN(2.,2048./longest));
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:visible.size format:format];
+    return [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
+        CGContextTranslateCTM(context.CGContext,-visible.origin.x,-visible.origin.y);
+        [self.view.layer renderInContext:context.CGContext];
+    }];
+}
+
+- (void)exportImage:(BOOL)image {
+    if (!_export.enabled || self.presentedViewController) return;
+    UIImage *snapshot = image ? [self visibleImage] : nil;
+    if (image && !snapshot) {
+        _status.hidden = NO;
+        _status.text = @"当前区域无法生成图片";
+        return;
+    }
+    [self busy:image ? @"正在生成图片…" : @"正在导出全部汇总数据…"];
+    EPComparisonReport *current = _current, *other = _other;
+    NSArray *comparison = _comparison;
+    NSInteger mode = _sort.selectedSegmentIndex;
+    NSString *kind = image ? [_mode titleForSegmentAtIndex:_mode.selectedSegmentIndex] : @"线程统计";
+    NSString *name = [NSString stringWithFormat:@"%@-%@.%@",kind,[NSUUID.UUID.UUIDString substringToIndex:8],image ? @"png" : @"json"];
+    __weak EPComparison *weak = self;
+    [_queue addOperationWithBlock:^{ @autoreleasepool {
+        NSError *error = nil;
+        NSFileManager *manager = NSFileManager.defaultManager;
+        NSURL *cache = [manager URLForDirectory:NSCachesDirectory inDomain:NSUserDomainMask appropriateForURL:nil create:YES error:&error];
+        NSURL *url = [cache URLByAppendingPathComponent:name];
+        BOOL written = NO;
+        if (url && image) {
+            written = [UIImagePNGRepresentation(snapshot) writeToURL:url options:NSDataWritingAtomic error:&error];
+        } else if (url) {
+            NSMutableDictionary *payload = [@{@"format":@"elish.performance.thread_stats", @"format_version":@1,
+                @"selection":current.summary[@"selection"], @"sort":@[@"cpu_us",@"cycles",@"valid_samples",@"id"][mode],
+                @"current":[current exportReportSortedBy:mode]} mutableCopy];
+            if (other) {
+                payload[@"other"] = [other exportReportSortedBy:mode];
+                NSMutableArray *sections = [NSMutableArray array];
+                for (NSArray *group in comparison) {
+                    [sections addObject:@{@"title":group.firstObject,@"rows":[group subarrayWithRange:NSMakeRange(1,group.count-1)]}];
+                }
+                payload[@"other_minus_current"] = sections;
+            }
+            NSOutputStream *stream = [NSOutputStream outputStreamWithURL:url append:NO];
+            if (stream) {
+                [stream open];
+                if (stream.streamStatus == NSStreamStatusOpen) {
+                    NSInteger bytes = [NSJSONSerialization writeJSONObject:payload toStream:stream options:0 error:&error];
+                    written = bytes > 0 && !error;
+                }
+                error = error ?: stream.streamError;
+                [stream close];
+                if (error || stream.streamError) written = NO;
+            }
+        }
+        dispatch_async(dispatch_get_main_queue(),^{
+            EPComparison *owner = weak;
+            BOOL present = written && owner.viewIfLoaded.window && !owner.presentedViewController;
+            if (!present && url) dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0),^{
+                [manager removeItemAtURL:url error:NULL];
+            });
+            if (!owner) return;
+            [owner busy:nil];
+            if (!written) {
+                owner->_status.hidden = NO;
+                owner->_status.textColor = EPTheme.orange;
+                owner->_status.text = error.localizedDescription ?: @"统计导出失败";
+                return;
+            }
+            if (!present) return;
+            owner->_exportURL = url;
+            UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc] initForExportingURLs:@[url] asCopy:YES];
+            picker.delegate = owner;
+            [owner presentViewController:picker animated:YES completion:nil];
+        });
+    }}];
+}
+
+- (void)finishExport {
+    NSURL *url = _exportURL;
+    _exportURL = nil;
+    if (url) dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0),^{
+        [NSFileManager.defaultManager removeItemAtURL:url error:NULL];
+    });
+}
+- (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)controller {
+    (void)controller;
+    [self finishExport];
+}
+- (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    (void)controller; (void)urls;
+    [self finishExport];
 }
 
 - (void)loadFile:(EPLibraryFile *)file {
@@ -404,8 +674,14 @@ static EPComparisonReport *analyze(EPRecording *base, EPLibraryFile *other, NSOp
                 return;
             }
             if (file) {
+                [owner->_expanded removeAllObjects];
+                [owner->_expandedMetrics removeAllIndexes];
                 owner->_other = report;
                 owner->_comparison = comparison;
+                for (NSUInteger i = 1; i < comparison.count; i++) {
+                    NSDictionary *fps = comparison[i][1];
+                    if (EPHas(fps,@"current") && EPHas(fps,@"other")) [owner->_expandedMetrics addIndex:i];
+                }
                 owner->_mode.hidden = NO;
                 owner->_mode.selectedSegmentIndex = 1;
                 owner->_choose.title = @"更换对照录制";
@@ -425,6 +701,8 @@ static EPComparisonReport *analyze(EPRecording *base, EPLibraryFile *other, NSOp
     [self busy:@"正在读取本地录制…"];
     NSString *name = _base.url.lastPathComponent;
     NSString *noteKey = [@"recording.note." stringByAppendingString:_base.footer[@"sha256"]];
+    NSString *bundle = _base.selection[@"bundle"];
+    NSString *appKey = bundle.length ? [@"bundle:" stringByAppendingString:bundle] : nil;
     __weak EPComparison *weak = self;
     [_queue addOperationWithBlock:^{
         NSError *error = nil;
@@ -433,6 +711,7 @@ static EPComparisonReport *analyze(EPRecording *base, EPLibraryFile *other, NSOp
         for (EPLibraryFile *file in files) {
             if (file.summary && (file.summary.failure || [file.summary.noteKey isEqual:noteKey] ||
                 ![file.summary.noteKey hasPrefix:@"recording.note."])) continue;
+            if (appKey && file.summary && !file.summary.apps[appKey]) continue;
             [choices addObject:file];
         }
         dispatch_async(dispatch_get_main_queue(),^{
@@ -441,12 +720,13 @@ static EPComparisonReport *analyze(EPRecording *base, EPLibraryFile *other, NSOp
             [owner busy:nil];
             if (!choices.count) {
                 owner->_status.hidden = NO;
-                owner->_status.text = error.localizedDescription ?: @"没有其他本地录制，请先从录制记录取回或导入";
+                owner->_status.text = error.localizedDescription ?: @"没有符合筛选条件的其他本地录制";
                 return;
             }
             if (!owner.view.window) return;
             EPComparisonPicker *picker = [[EPComparisonPicker alloc] initWithStyle:UITableViewStyleInsetGrouped];
             picker.files = choices;
+            picker.selection = owner->_base.selection;
             picker.choose = ^(EPLibraryFile *file) { [weak loadFile:file]; };
             UINavigationController *navigation = [[UINavigationController alloc] initWithRootViewController:picker];
             navigation.modalPresentationStyle = UIModalPresentationFormSheet;
@@ -489,16 +769,77 @@ static EPComparisonReport *analyze(EPRecording *base, EPLibraryFile *other, NSOp
     (void)table;
     BOOL comparing = _mode.selectedSegmentIndex == 1;
     if (!section) return comparing ? 3 : 2;
-    return comparing ? [_comparison[section-1] count]-1 : _groups[section-1].count;
+    if (!comparing) return _groups[section-1].count;
+    if ([_expandedMetrics containsIndex:section-1]) return _comparison[section-1].count;
+    return section == 1 ? 3 : 2;
 }
 - (NSString *)tableView:(UITableView *)table titleForHeaderInSection:(NSInteger)section {
     (void)table;
     if (!section) return @"筛选与覆盖";
-    if (_mode.selectedSegmentIndex == 1) return _comparison[section-1][0];
+    if (_mode.selectedSegmentIndex == 1) return nil;
     EPUsage *process = _groups[section-1][0];
     return [NSString stringWithFormat:@"%@ · PID %@ · %@ 个线程",process.name,process.identifier,@(process.threads.count)];
 }
+- (EPComparisonReport *)reportForRow:(NSInteger)row {
+    return _mode.selectedSegmentIndex == 2 || row == 2 ? _other : _current;
+}
+- (void)tableView:(UITableView *)table didSelectRowAtIndexPath:(NSIndexPath *)path {
+    [table deselectRowAtIndexPath:path animated:NO];
+    if (!path.section && !path.row) {
+        _scopeExpanded = !_scopeExpanded;
+    } else if (path.section && _mode.selectedSegmentIndex == 1) {
+        if (path.row) return;
+        NSUInteger index = path.section-1;
+        if ([_expandedMetrics containsIndex:index]) [_expandedMetrics removeIndex:index];
+        else [_expandedMetrics addIndex:index];
+        [table reloadSections:[NSIndexSet indexSetWithIndex:path.section] withRowAnimation:UITableViewRowAnimationNone];
+        return;
+    } else {
+        EPUsage *usage = path.section ? _groups[path.section-1][path.row] : [self reportForRow:path.row].total;
+        if ([_expanded containsObject:usage]) [_expanded removeObject:usage];
+        else [_expanded addObject:usage];
+    }
+    [table reloadRowsAtIndexPaths:@[path] withRowAnimation:UITableViewRowAnimationNone];
+}
+
+- (UITableViewCell *)dataCellInTable:(UITableView *)table path:(NSIndexPath *)path {
+    EPComparisonCell *cell = [table dequeueReusableCellWithIdentifier:@"values" forIndexPath:path];
+    cell.accessibilityIdentifier = nil;
+    if (_mode.selectedSegmentIndex == 1) {
+        NSArray *group = _comparison[path.section-1];
+        if (!path.row) {
+            BOOL expanded = [_expandedMetrics containsIndex:path.section-1];
+            NSString *title = path.section == 1 ? @"线程统计详情" : group.firstObject;
+            [cell configure:@[title,@"当前",@"对照",@"差值"] detail:nil tint:EPTheme.text header:YES toggle:YES expanded:expanded];
+            cell.accessibilityIdentifier = [NSString stringWithFormat:@"comparison.section.%@",@(path.section)];
+        } else {
+            NSDictionary *row = group[path.row];
+            [cell configure:@[row[@"metric"],columnText(row,@"current"),columnText(row,@"other"),columnText(row,@"delta")]
+                    detail:nil tint:EPTheme.subtext header:NO toggle:NO expanded:NO];
+        }
+        return cell;
+    }
+    NSArray<EPUsage *> *group = _groups[path.section-1];
+    EPUsage *usage = group[path.row];
+    BOOL expanded = [_expanded containsObject:usage];
+    NSString *title = usage.bundle.length ? usage.bundle : usage.name;
+    if (path.row) {
+        title = usage.name.length ? [NSString stringWithFormat:@"%@ · TID %@",usage.name,usage.identifier] :
+            [NSString stringWithFormat:@"TID %@",usage.identifier];
+        cell.accessibilityIdentifier = [NSString stringWithFormat:@"comparison.thread.%@.%@",group.firstObject.identifier,usage.identifier];
+    } else {
+        title = [NSString stringWithFormat:@"%@ · 合计",title];
+        cell.accessibilityIdentifier = [NSString stringWithFormat:@"comparison.process.%@",usage.identifier];
+    }
+    NSString *valid = [NSString stringWithFormat:@"%@ / %@",@(usage.valid),@(usage.samples)];
+    [cell configure:@[title,usage.timeText,[@"有效 " stringByAppendingString:valid]]
+            detail:expanded ? usage.details : nil tint:path.row ? EPTheme.text : EPTheme.accent
+            header:!path.row toggle:YES expanded:expanded];
+    return cell;
+}
+
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)path {
+    if (path.section) return [self dataCellInTable:table path:path];
     UITableViewCell *cell = [table dequeueReusableCellWithIdentifier:@"row" forIndexPath:path];
     UIListContentConfiguration *content = [UIListContentConfiguration subtitleCellConfiguration];
     content.textProperties.color = EPTheme.text;
@@ -508,35 +849,32 @@ static EPComparisonReport *analyze(EPRecording *base, EPLibraryFile *other, NSOp
     content.secondaryTextProperties.font = [EPTheme mono:14 weight:UIFontWeightMedium];
     content.textToSecondaryTextVerticalPadding = 5;
     cell.backgroundColor = EPTheme.card;
-    cell.accessibilityIdentifier = nil;
-    if (!path.section && !path.row) {
+    BOOL expanded;
+    if (!path.row) {
+        expanded = _scopeExpanded;
         content.text = scopeText(_base.selection);
-        content.secondaryText = _base.footer ? @"SHA-256 校验通过 · 括号内为有效样本数 / 出现次数" : @"录制中断 · 仅统计完整样本";
+        NSString *status = _base.footer ? @"SHA-256 校验通过" : @"录制中断 · 仅统计完整样本";
+        if (_mode.selectedSegmentIndex == 1) status = [status stringByAppendingString:@" · 差值为对照减当前，占比差值以百分点表示"];
+        if (expanded) status = [status stringByAppendingString:@"\n有效样本包含有用时或周期读数的样本。时间相对于各自录制起点，分段之间可能存在中断。"];
+        content.secondaryText = status;
         cell.accessibilityIdentifier = @"comparison.scope";
-    } else if (!path.section) {
-        BOOL other = _mode.selectedSegmentIndex == 2 || path.row == 2;
-        EPComparisonReport *report = other ? _other : _current;
-        content.text = other ? @"对照录制" : @"当前录制";
-        content.textProperties.color = other ? EPTheme.good : EPTheme.accent;
-        content.secondaryText = report.coverage;
-        cell.accessibilityIdentifier = other ? @"comparison.other" : @"comparison.current";
-    } else if (_mode.selectedSegmentIndex == 1) {
-        NSArray *row = _comparison[path.section-1][path.row+1];
-        content.text = row[0];
-        content.secondaryText = row[1];
     } else {
-        NSArray<EPUsage *> *group = _groups[path.section-1];
-        EPUsage *usage = group[path.row];
-        if (!path.row) {
-            content.text = [NSString stringWithFormat:@"%@ · 已采集线程合计",usage.bundle.length ? usage.bundle : usage.name];
-            content.textProperties.color = EPTheme.accent;
-            cell.backgroundColor = EPTheme.cardAlt;
-        } else {
-            content.text = [NSString stringWithFormat:@"%@ · TID %@",usage.name ?: @"未命名线程",usage.identifier];
-            cell.accessibilityIdentifier = [NSString stringWithFormat:@"comparison.thread.%@.%@",group.firstObject.identifier,usage.identifier];
-        }
-        content.secondaryText = [NSString stringWithFormat:@"%@\n有效样本 %@ / %@",usage.details,@(usage.valid),@(usage.samples)];
+        EPComparisonReport *report = [self reportForRow:path.row];
+        BOOL other = report == _other;
+        expanded = [_expanded containsObject:report.total];
+        content.text = [NSString stringWithFormat:@"%@    %@",other ? @"对照录制" : @"当前录制",report.date];
+        content.textProperties.color = other ? EPTheme.good : EPTheme.accent;
+        NSMutableString *text = report.coverage.mutableCopy;
+        if (report.total.samples) [text appendFormat:@" · CPU 用时 %@",report.total.timeText];
+        if (expanded) [text appendFormat:@"\n%@",report.total.details];
+        content.secondaryText = text;
+        cell.accessibilityIdentifier = other ? @"comparison.other" : @"comparison.current";
     }
+    content.image = [UIImage systemImageNamed:expanded ? @"chevron.down" : @"chevron.right"];
+    content.imageProperties.tintColor = EPTheme.subtext;
+    content.imageProperties.reservedLayoutSize = CGSizeMake(14,16);
+    cell.accessibilityTraits |= UIAccessibilityTraitButton;
+    cell.accessibilityHint = expanded ? @"收起详情" : @"展开详情";
     cell.contentConfiguration = content;
     return cell;
 }

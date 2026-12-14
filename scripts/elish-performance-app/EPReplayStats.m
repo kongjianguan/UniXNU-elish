@@ -125,7 +125,10 @@ static void fill(UIView *child, UIView *parent) {
     [self tile:0 value:duration ? intervals*1e6/duration : NAN unit:@"FPS" detail:@"按间隔总时长计算" point:nil color:EPTheme.accent];
     [self tile:1 value:EPNumber(maximum,@"fps",NAN) unit:@"FPS" detail:@"" point:maximum color:EPTheme.good];
     [self tile:2 value:EPNumber(rates.firstObject,@"fps",NAN) unit:@"FPS" detail:@"" point:rates.firstObject color:EPTheme.orange];
-    [self tile:3 value:rates.count > 1 ? sqrt(varianceSum/rates.count) : NAN unit:@"FPS" detail:@"样本帧率标准差" point:nil color:EPTheme.text];
+    double deviation = rates.count > 1 ? sqrt(varianceSum/rates.count) : NAN;
+    NSString *variation = isfinite(deviation) && mean > 0 ?
+        [NSString stringWithFormat:@"标准差 · 变异系数 %.1f%%",100*deviation/mean] : @"样本帧率标准差";
+    [self tile:3 value:deviation unit:@"FPS" detail:variation point:nil color:EPTheme.text];
     [self tile:4 value:lowCount ? lowSum/lowCount : NAN unit:@"FPS" detail:[NSString stringWithFormat:@"最低的 %lu 个样本",(unsigned long)lowCount]
           point:nil color:EPTheme.warn];
     [self tile:5 value:EPNumber(peak,@"frame_ms",NAN) unit:@"ms" detail:@"" point:peak color:EPTheme.orange];
