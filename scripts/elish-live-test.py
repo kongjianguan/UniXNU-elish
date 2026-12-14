@@ -170,6 +170,9 @@ def inspect_image(root, value, attended):
     require(len(probes) == 1 and re.fullmatch(r"elish-gui-probe-seconds=[0-9]+", probes[0]),
             "启动参数缺少唯一的看门狗时长")
     seconds = int(probes[0].split("=")[1])
+    if attended:
+        require([arg for arg in flags.split() if arg.startswith("elish-usb-log=")] == ["elish-usb-log=0"],
+                "真人长测镜像的 USB 日志配置与配方不一致")
     markers = {key for _, key, value in invariants._iter_marker_entries(target["binary_markers"]) if value is True}
     require((seconds == 0) == attended and probes[0] in markers,
             "看门狗时长与二进制标记不一致")
@@ -283,8 +286,7 @@ def preflight(plan, suite, args):
         else:
             instruction = shlex.join(["scripts/elish-ssh.sh", "win-hil", "--run", "RUN_ID",
                                       "--img", image["path"], "--max-seconds", str(seconds)])
-        phase = "pre_boot" if args.attended_no_watchdog else "pre_review"
-        next_step = f"建档后通过 {tier} {phase} 机器门禁并独占设备。仅在放行后由操作者执行 {instruction}"
+        next_step = f"建档后通过 {tier} pre_review 全部机器检查并独占设备。仅在放行后由操作者执行 {instruction}"
     return {"suite_id": suite["id"], "go": not missing, "missing": missing, "ready": ready,
             "window_limits": excluded, "missing_deps": suite["missing_deps"], "prereq_summary": suite["prereq_summary"],
             "status": status, "image": image, "attended_no_watchdog": args.attended_no_watchdog,
@@ -540,8 +542,12 @@ def check_gate(node, session, gate):
     if gate["phase"] == "pre_boot":
         require(gate.get("ready_for_hil") is True, "pre_boot 未放行本次真机测试")
     else:
-        require(not session["attended_no_watchdog"] and gate["phase"] == "pre_review"
-                and "ready_for_hil" not in gate, "免看门狗必须通过 tier_2 pre_boot")
+        require(gate["phase"] == "pre_review" and "ready_for_hil" not in gate,
+                "临时验证需要完整的机器检查回执")
+        if session["attended_no_watchdog"]:
+            require(session["image"]["watchdog_seconds"] == 0 and session["image"]["path"].endswith("-nodog.img")
+                    and gate["review_mode"] == "full_stage2" and gate["receipt_paths"]["provenance"],
+                    "当次真人临时启动需要免看门狗镜像、完整构建来源及 tier_2 机器检查")
     required = {"status_age", "status_gate", "verify_invariants", "stage3", "check_docs", "validate_dag", "test_gates"}
     require(required <= {item["step"] for item in gate["checks"]}
             and all(item["status"] == "PASS" and type(item["returncode"]) is int

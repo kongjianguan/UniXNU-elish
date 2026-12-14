@@ -15,8 +15,9 @@ p2 = images / 'p2-v11'
 p2_image = p2 / 'p2-v11-debug-hil.img'
 p2_sha = 'ed1e6dca411beafe5d5252c00b1684cb8c05df3402eb5101801bb39ca89f2d42'
 ax = root / 'tools/adrenoprobed'
-probe = 'elish-gui-probe-seconds=420'
-game_probe = 'elish-gui-probe-seconds=480'
+debug_args = {'elish-gui-probe-seconds': 'elish-gui-probe-seconds=420', 'elish-usb-log': 'elish-usb-log=1'}
+game_args = {**debug_args, 'elish-gui-probe-seconds': 'elish-gui-probe-seconds=480'}
+nodog_args = {'elish-gui-probe-seconds': 'elish-gui-probe-seconds=0', 'elish-usb-log': 'elish-usb-log=0'}
 
 
 def record(paths):
@@ -37,7 +38,7 @@ def kernel_inputs(tag, work):
     require(identity['tag'] == tag and identity['kernel_sha256'] == proof['kernel_sha256'] == sha and
             identity['image_sha256'] == proof['image_sha256'] and identity['watchdog_image_suffix'] and
             identity['kernel_bytes'] == binary.stat().st_size and
-            probe in identity['args'], 'kernel receipt')
+            set(debug_args.values()).issubset(identity['args']), 'kernel receipt')
     symbols = subprocess.check_output(['nm', binary], text=True)
     for suffix in ('cpu', 'threads', 'gpu', 'display'):
         require(' _elish_performance_' + suffix + '\n' in symbols, 'kernel sampling symbol ' + suffix)
@@ -64,7 +65,8 @@ def kernel_inputs(tag, work):
     return binary, record(files)
 
 
-def prepare(work, tag, before, watchdog):
+def prepare(work, tag, before, variant):
+    require(variant in (debug_args, game_args, nodog_args), 'P2 boot variant')
     proof = p2 / 'p2-v11.manifest.json'
     identity = json.loads(proof.read_text())
     require(identity['image_sha256'] == p2_sha and identity['payload'] == before and
@@ -78,10 +80,15 @@ def prepare(work, tag, before, watchdog):
     arg = 'elish-hil-run=' + before[kernel][:16]
     require(entry['args'].split() == identity['args'] and text.count(arg) == 1 and
             {'vsync-fixed=1', 'elish-d5500=1', 'elish-hil=normal', arg}.issubset(identity['args']), 'P2 arguments')
-    value = 'elish-hil-run=' + digest(binary)[:16]
-    require(watchdog in (probe, game_probe) and text.count(probe) == 1, 'P2 watchdog')
-    cfg.write_text(text.replace(arg, value).replace(probe, watchdog))
-    entry['args'] = entry['args'].replace(arg, value).replace(probe, watchdog)
+    replacements = {arg: 'elish-hil-run=' + digest(binary)[:16]}
+    for name, original in debug_args.items():
+        require([flag for flag in identity['args'] if flag.startswith(name + '=')] == [original]
+                and text.count(original) == 1, 'P2 ' + name)
+        replacements[original] = variant[name]
+    original_args = entry['args']
+    require(text.count(original_args) == 1, 'P2 boot argument block')
+    entry['args'] = ' '.join(replacements.get(flag, flag) for flag in identity['args'])
+    cfg.write_text(text.replace(original_args, entry['args']))
     require(tomllib.loads(cfg.read_text()) == boot, 'kernel run identity')
     monitor = root / '.local/scene-app/elish-performanced'
     subprocess.run([sys.executable, '-B', ax / 'build.py', work.parent, '--monitor', monitor], check=True)

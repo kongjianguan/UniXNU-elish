@@ -28,6 +28,9 @@ import game_package
 
 images = root / '.local/images'
 base = images / 'ax-08'
+recipe_template = base / 'release-recipe.toml'
+debug_suffix = '-debug-hil.img'
+nodog_suffix = '-nodog.img'
 ax_image = base / 'ax-08-debug-hil.img'
 ax_sha = 'e739eebac6627336176a4dec95f8a5d056b329eacd68702672ab20c8546e1f17'
 invariants = runpy.run_path(str(root / 'scripts/verify-release-invariants.py'))
@@ -74,19 +77,22 @@ def build_forecast(stage):
     return ('addons/' + library.name, 0o755, data), cdhash, inputs
 
 
-def packed(stage, work, receipt, kernel_tag, game):
+def packed(stage, work, receipt, kernel_tag, game, attended_no_watchdog):
     baseline, reference = (perf.p2_image, perf.p2_sha) if kernel_tag else (ax_image, ax_sha)
     binary = None
     extras = {}
     changes = {}
     tag = stage.name
-    image = stage / f'{tag}-debug-hil.img'
+    suffix = nodog_suffix if attended_no_watchdog else debug_suffix
+    image = stage / (tag + suffix)
     check('baseline digest', digest(baseline) == reference)
     args, before = unpack(baseline, work)
-    watchdog = perf.game_probe if game else perf.probe
+    variant = perf.game_args if game else perf.debug_args
+    if attended_no_watchdog:
+        variant = perf.nodog_args
     if kernel_tag:
         identity = json.loads((perf.p2 / 'p2-v11.manifest.json').read_text())
-        binary, boot, extras, ax_cdhash, service = perf.prepare(work, kernel_tag, before, watchdog)
+        binary, boot, extras, ax_cdhash, service = perf.prepare(work, kernel_tag, before, variant)
         changes['bin/adrenoprobed'] = service
     else:
         identity = json.loads((base / 'ax-08.manifest.json').read_text())
@@ -97,10 +103,11 @@ def packed(stage, work, receipt, kernel_tag, game):
               boot['entry'][0]['args'].split() == identity['args'])
         ax_cdhash = identity['cdhash']
     flags = boot['entry'][0]['args']
+    tokens = flags.split()
     check('boot configuration', len(flags.encode('ascii')) <= 1000 and
-          [arg for arg in flags.split() if arg.startswith('elish-gui-probe-seconds=')] == [watchdog] and
-          {'elish-debug=1', 'elish-usb-log=1', watchdog,
-          'vsync=120', 'dpu-scanout=2'}.issubset(flags.split()))
+          {'elish-debug=1', 'vsync=120', 'dpu-scanout=2'}.issubset(tokens))
+    for name, expected in variant.items():
+        check('boot ' + name, [arg for arg in tokens if arg.startswith(name + '=')] == [expected])
     bundle = work / 'kernel.macho.gpuaddon'
     trust = work / 'kernel.macho.trustcache'
     previous = addon['read'](bundle)
@@ -194,13 +201,15 @@ def packed(stage, work, receipt, kernel_tag, game):
     pending.replace(image)
     inputs = receipt['inputs'].copy()
     inputs.update(extras)
-    for path in [Path(__file__).resolve(), probe, tools/'hil_payload.py', tools/'build.py',
+    for path in [Path(__file__).resolve(), here / 'build-display.sh', recipe_template, probe,
+                 tools/'hil_payload.py', tools/'build.py',
                  *(core / name for name in ('unpack_bootimg.py','mkbootimg.py','addon-add-dir.py',
                                              'pack-b2-daily-addon.py','trust-append-module.py'))]:
         inputs[str(path.relative_to(root))] = digest(path)
     return dict(tag=tag, kernel_tag=kernel_tag, image=image.name, image_sha256=digest(image), image_bytes=image.stat().st_size,
-                baseline=baseline.name, baseline_sha256=reference, boot_configuration=boot, args=flags.split(),
-                watchdog_image_suffix=True, kernel_sha256=after[kernel], before=before, payload=after, inputs=inputs,
+                baseline=baseline.name, baseline_sha256=reference, boot_configuration=boot, args=tokens,
+                watchdog_image_suffix=not attended_no_watchdog, kernel_sha256=after[kernel],
+                before=before, payload=after, inputs=inputs,
                 metal=receipt, cdhash=cdhash, turnip_cdhash=driver_hash, media_probe=control,
                 monitor=monitoring, game=game_identity, forecast_cdhash=forecast_hash, addon_files=len(updated),
                 changed_addon_files=sorted(k for k, data in actual.items() if content.get(k) != data))
@@ -211,11 +220,14 @@ def verify(stage, manifest):
     baseline, reference = (perf.p2_image, perf.p2_sha) if full else (ax_image, ax_sha)
     image = stage / manifest['image']
     before, after = manifest['before'], manifest['payload']
-    recipe = tomllib.loads((base / 'release-recipe.toml').read_text())
-    watchdog = perf.game_probe if manifest['game'] else perf.probe
-    debug_args = recipe['boot_args']['variant']['-debug-hil.img']
-    check('reference watchdog', debug_args['elish-gui-probe-seconds'] == perf.probe)
-    debug_args['elish-gui-probe-seconds'] = watchdog
+    recipe = tomllib.loads(recipe_template.read_text())
+    variants = recipe['boot_args']['variant']
+    check('reference watchdog', variants[debug_suffix] == perf.debug_args and variants[nodog_suffix] == perf.nodog_args)
+    if manifest['game']:
+        variants[debug_suffix] = perf.game_args
+    suffix = debug_suffix if manifest['watchdog_image_suffix'] else nodog_suffix
+    check('image variant', image.name == stage.name + suffix and (full or suffix == debug_suffix))
+    expected_flags = set(variants[suffix].values())
     check('payload inventory', set(after) == set(before) == set(recipe['payload']['files']))
     check('seed', after['EFI/UniXNU/Payloads/scratch-data.img'] == recipe['payload']['seed_sha256'])
     changes = sorted(k for k in before if before[k] != after[k])
@@ -225,10 +237,12 @@ def verify(stage, manifest):
     check('payload changes', changes == sorted(expected))
     boot = manifest['boot_configuration']
     binary = image.read_bytes()
-    markers = {key: key.encode() in binary for key in ('[elish-boot] wdt early arm', watchdog,
-                                                       'elish-debug=1', 'elish-usb-log=1')}
+    markers = {key: key.encode() in binary for key in ('[elish-boot] wdt early arm', 'elish-debug=1',
+                                                       *variants[suffix].values())}
+    binary_flags = set(re.findall(rb'elish-(?:gui-probe-seconds|usb-log)=[0-9]+', binary))
     check('watchdog readback', all(markers.values()) and boot['entry'][0]['args'].encode() in binary and
-          set(recipe['boot_args']['variant']['-debug-hil.img'].values()).issubset(manifest['args']))
+          boot['entry'][0]['args'].split() == manifest['args'] and expected_flags.issubset(manifest['args']) and
+          binary_flags == {flag.encode() for flag in expected_flags})
     entries = manifest['inputs']
     for name, sha in entries.items():
         check(name, digest(root / name) == sha)
@@ -252,7 +266,8 @@ def verify(stage, manifest):
                    'sprints/20261211/fence-', 'sprints/20261212/p0-', 'sprints/20261212/p1-', 'scripts/build-performance-kernel'))]
         components[kernel] = dict(path=kernel, scripts=sorted(set(sources) - set(patches)),
                                   patches=sorted(set(sources) & set(patches)))
-        components[config] = dict(path=config, scripts=['baseline', packer, str(Path(perf.__file__).relative_to(root))])
+        components[config] = dict(path=config, scripts=['baseline', packer, str(Path(perf.__file__).relative_to(root)),
+                                                       str(recipe_template.relative_to(root))])
     recipe['component'] = components
     recipe_file = stage / 'release-recipe.toml'
     recipe_file.write_bytes(tomli_w.dumps(recipe).encode())
@@ -288,9 +303,13 @@ def main():
     mode.add_argument('--tag')
     parser.add_argument('--kernel-tag')
     parser.add_argument('--game-ipa', type=Path)
+    parser.add_argument('--attended-no-watchdog', action='store_true',
+                        help='仅限真人在场测试，使用免看门狗配方并关闭 USB 日志，需指定 --kernel-tag')
     args = parser.parse_args()
     if args.game_ipa and not args.kernel_tag:
         parser.error('--game-ipa requires --kernel-tag')
+    if args.attended_no_watchdog and not args.kernel_tag:
+        parser.error('--attended-no-watchdog requires --kernel-tag')
     disk = root / 'scripts/elish_disk.py'
     with disk.open() as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -310,7 +329,7 @@ def main():
                                        if args.kernel_tag else []))
         os.environ['TMPDIR'] = str(stage)
         with tempfile.TemporaryDirectory(dir=stage) as folder:
-            manifest = packed(stage, Path(folder), receipt, args.kernel_tag, game)
+            manifest = packed(stage, Path(folder), receipt, args.kernel_tag, game, args.attended_no_watchdog)
         (stage / (args.tag + '.manifest.json')).write_text(json.dumps(manifest, indent=2, sort_keys=True) + '\n')
         verify(stage, manifest)
 

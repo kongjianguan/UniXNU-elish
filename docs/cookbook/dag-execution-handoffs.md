@@ -67,7 +67,7 @@ python3 -B scripts/elish-live-test.py preflight "$suite" --img "$image" --json
 python3 -B scripts/elish-live-test.py scaffold "$suite" --run-id "$run_id" --img "$image" --json
 ```
 
-只有用户明确表示**本次在场、同意免看门狗且能配合主动恢复**，才可为真人测试包使用以下两条命令。此模式要求 Mac 直连。`image` 须指向真实的 `-nodog.img`，核实构建来源、看门狗配置与二进制标记。预检满足条件后再建档，临时启动前核实 `tier_2` 的 `pre_boot` 放行回执。授权只适用于当次临时启动。
+只有用户明确表示**本次在场、同意免看门狗且能配合主动恢复**，才可为真人测试包使用以下两条命令。此模式要求 Mac 直连。用 `drivers/AdrenoMetal/bridge/build-display.sh` 在带有 `--kernel-tag` 的游戏构建命令中加上 `--attended-no-watchdog`，将 `image` 指向生成的 `-nodog.img`。核实构建来源、看门狗配置与二进制标记。预检满足条件后再建档。授权只适用于当次临时启动。
 
 ```sh
 python3 -B scripts/elish-live-test.py preflight "$suite" --img "$image" --attended-no-watchdog --json
@@ -78,7 +78,7 @@ python3 -B scripts/elish-live-test.py scaffold "$suite" --run-id "$run_id" --img
 
 ## 采集与恢复
 
-上机前按[工作区规则](../../AGENTS.md)核对检查级别、提交、镜像、完整补丁清单与各项机器检查。带看门狗的临时验证使用全部机器检查通过的 `pre_review` 回执，或 `ready_for_hil=true` 的 `pre_boot` 回执。免看门狗的真人场次要求 `tier_2` 的 `pre_boot` 回执和 `ready_for_hil=true`。
+上机前按[工作区规则](../../AGENTS.md)核对检查级别、提交、镜像、完整补丁清单与各项机器检查。临时验证使用全部机器检查通过的 `pre_review` 回执，或 `ready_for_hil=true` 的 `pre_boot` 回执。免看门狗的真人场次必须通过 `tier_2` 完整机器检查，核对构建来源及零秒配置，使用设备端录制和加密网络通道。此配方关闭 USB 日志，需要串口的项目另用带看门狗的场次完整复验。
 
 确认资源独占、串口与遥测采集就绪后，按[平板操作](../../.agents/skills/ipados-use/SKILL.md)临时启动本次核实的镜像。按 `human_steps` 逐项引导，每次给用户一到两个动作，等用户确认后继续。记录时间、当前页面、方向与实际反馈。账号凭据由用户本人输入，采集避开敏感页面。
 
