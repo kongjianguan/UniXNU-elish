@@ -1,0 +1,208 @@
+{
+  "session_sha256": "f3d0663d62c6d69eac977f3cb521c88b099604ba04bf1ac78f1c8b8f5809bde6",
+  "human_observation": "现场反馈键盘向右偏移，点击 123 后未切换到数字布局。",
+  "recovery": "watchdog",
+  "nodes": {
+    "UNITY-DATA": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "cold_starts": null,
+        "glyphs": null,
+        "outline_match_pct": null,
+        "legacy_files": null,
+        "manifest_coverage_pct": null,
+        "missing_data": null,
+        "load_errors": null,
+        "missing_glyphs": null,
+        "gray_blocks": null
+      }
+    },
+    "UNITY-BLACK": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "readback_on_runs": null,
+        "readback_off_runs": null,
+        "window_seconds": null,
+        "shader_cases": null,
+        "texture_samples": null,
+        "msaa_frames": null,
+        "min_ssim": null,
+        "blend_steps": null,
+        "depth_stencil_cases": null,
+        "video_error_pct": null,
+        "float_error": null,
+        "blend_error": null,
+        "pixel_error_pct": null,
+        "black_runs_over_two_frames": null,
+        "truncated_windows": null,
+        "integer_mismatches": null,
+        "unresolved_regions": null
+      }
+    },
+    "LOGIN": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "successful_logins": null,
+        "consecutive_cold_starts": null,
+        "missing_strings": null
+      }
+    },
+    "RHYTHM": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "gameplay_seconds": null,
+        "gameplay_fps": null,
+        "games": null,
+        "min_seconds_per_game": null,
+        "simultaneous_touches": null,
+        "lost_touches": null,
+        "audio_dropouts": null
+      }
+    },
+    "REL-BANGDREAM-120": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "login_seconds": null,
+        "gameplay_seconds": null,
+        "login_fps": null,
+        "gameplay_fps": null,
+        "games": null,
+        "mixed_load_seconds": null,
+        "login_mean_us": null,
+        "gameplay_mean_us": null,
+        "login_p99_us": null,
+        "gameplay_p99_us": null,
+        "lost_touches": null,
+        "audio_dropouts": null,
+        "crashes": null
+      }
+    }
+  },
+  "offline_review": {
+    "game": {
+      "version": "10.1.3",
+      "build": "32",
+      "pid": 275,
+      "ax_matches": 0
+    },
+    "play": {
+      "requests": 17,
+      "deadline_s": 480,
+      "returned_s": 526.8,
+      "accepted": 21998,
+      "retired": 21997,
+      "gpu_faults": 0,
+      "metrics_exit": 2,
+      "errors": [
+        "[c3-boot] retires disagree with [c3-gui] retired or accepted"
+      ],
+      "windows": [
+        {
+          "name": "keyboard",
+          "duration_ms": 89399.677,
+          "frames_in_window": 5802,
+          "mean_us": 15407,
+          "longest_us": 171624
+        },
+        {
+          "name": "keymode",
+          "duration_ms": 32905.679,
+          "frames_in_window": 1590,
+          "mean_us": 20696,
+          "longest_us": 257061
+        }
+      ]
+    },
+    "keys": {
+      "requests": 36,
+      "deadline_s": 480,
+      "returned_s": 527.0,
+      "accepted": 4092,
+      "retired": 4092,
+      "gpu_faults": 0,
+      "metrics_exit": 0,
+      "errors": [],
+      "windows": [
+        {
+          "name": "coldinput",
+          "duration_ms": 6044.119,
+          "frames_in_window": 128,
+          "mean_us": 43421,
+          "longest_us": 1221522
+        },
+        {
+          "name": "keys",
+          "duration_ms": 58.447,
+          "frames_in_window": 0,
+          "mean_us": 0,
+          "longest_us": 0
+        },
+        {
+          "name": "numberkeys",
+          "duration_ms": 8131.145,
+          "frames_in_window": 151,
+          "mean_us": 52706,
+          "longest_us": 500503
+        }
+      ]
+    },
+    "keyboard": {
+      "key_count": 38,
+      "horizontal_shift_pt": 16,
+      "taps": [
+        {
+          "step": 16,
+          "side": "left",
+          "pixels": [
+            103,
+            2492
+          ],
+          "hold_ms": 85,
+          "first_key": "Q"
+        },
+        {
+          "step": 19,
+          "side": "right",
+          "pixels": [
+            1278,
+            2492
+          ],
+          "hold_ms": 85,
+          "first_key": "Q"
+        },
+        {
+          "step": 27,
+          "side": "left",
+          "pixels": [
+            105,
+            2485
+          ],
+          "hold_ms": 250,
+          "first_key": "q"
+        }
+      ],
+      "ax_first_key": "Q",
+      "letter_control_verified": true
+    },
+    "local_sha256": {
+      ".local/gfx-hil/play-1411/boot.log": "683032bc567c20452ed9a7a09be8d3a75bd4e61b382783b71c7ded988775a40c",
+      ".local/gfx-hil/play-1411/console.log": "0d675f9425f672d52e532a990da119853b0cdb0134c34eca2171ab44b36b0d8d",
+      ".local/gfx-hil/play-1411/metrics.json": "bca1322f10538bae47457e387da3d60b429be0665339471cdb35e72d7c5baec5",
+      ".local/gfx-hil/play-1411/requests.jsonl": "078f5532275c135fbc94876d94ee34259e93b89b85c12c12b0f43795cfba24b3",
+      ".local/gfx-hil/keys-1412/boot.log": "1887aa2a72acfb84533d070f9de0c9e8b253a71d9f0edb564eb0bcc50364f1dc",
+      ".local/gfx-hil/keys-1412/console.log": "5a04a20d227a012df2eda156e203394681eb323c711af929ad13416309c8b148",
+      ".local/gfx-hil/keys-1412/metrics.json": "004aa9546a9c46d54e9417204a7129f3edabe447ddc29e4a3edd51b907d71be1",
+      ".local/gfx-hil/keys-1412/requests.jsonl": "bb72abd33a0d423186ea1c5d1d7f0386f170a560d6e8f146d923f78b15eb8ae2"
+    }
+  }
+}

@@ -1,0 +1,91 @@
+{
+  "suite_id": "bangdream-120",
+  "date": "20261214",
+  "run_id": "play-1411",
+  "created_at": "2026-12-14T11:43:14.611766+00:00",
+  "commit": "da2514a42719945aff7c430cfe55c9f1ed8d7eff",
+  "plan_sha256": "2a0014d815331ceaf5234b482a7466836234232b67fd64c95603cd2adfe22731",
+  "image": {
+    "path": ".local/images/gfx-play1411/gfx-play1411-debug-hil.img",
+    "sha256": "248f50814b5709ac1616bdae26a002a5875b6ecf7040d083af930a490e8a20fd",
+    "watchdog_seconds": 480,
+    "artifacts": {
+      "candidate": "248f50814b5709ac1616bdae26a002a5875b6ecf7040d083af930a490e8a20fd",
+      "baseline": "ed1e6dca411beafe5d5252c00b1684cb8c05df3402eb5101801bb39ca89f2d42",
+      "recipe": "f413b662b692e6f9febc8041a939a3041e282c95022af04b6919c662b91c9d76"
+    },
+    "manifest_sha256": "28998b7c1e503f44bc0d7ff436aa5bf242b690ff2cb22a25c0c39e8c59dc719c",
+    "report_sha256": "159561275ddc6061ca93cf3c021ba6dea84e8847822e10c22e8a96c110ab0bf8"
+  },
+  "canonical_sha256": "2a0014d815331ceaf5234b482a7466836234232b67fd64c95603cd2adfe22731",
+  "parallel_nodes": {
+    "P2-DISPLAY-120HZ": {
+      "status": "ready",
+      "report": "sprints/<日期>/p2-display-120hz/REPORT.md",
+      "evidence": [
+        "docs/subsystems/display.md",
+        "sprints/20261212/p2-elish/REPORT.md",
+        "sprints/20261214/elish-performance/REPORT.md",
+        "sprints/20261214/elish-performance/composition.json"
+      ]
+    },
+    "WIFI-PERF-ROAM": {
+      "status": "ready",
+      "report": "sprints/<日期>/wifi-perf-roam/REPORT.md",
+      "evidence": []
+    },
+    "BT-STACK-HID": {
+      "status": "ready",
+      "report": "sprints/<日期>/bt-stack-hid/REPORT.md",
+      "evidence": []
+    },
+    "STORAGE-FS-MEM": {
+      "status": "ready",
+      "report": "sprints/<日期>/storage-fs-mem/REPORT.md",
+      "evidence": []
+    },
+    "CPU-IRQ-CLOCK": {
+      "status": "ready",
+      "report": "sprints/<日期>/cpu-irq-clock/REPORT.md",
+      "evidence": []
+    },
+    "SENSORS-KEYS-ROTATE": {
+      "status": "ready",
+      "report": "sprints/<日期>/sensors-keys-rotate/REPORT.md",
+      "evidence": [
+        "sprints/20261214/elish-weather-display/REPORT.md"
+      ]
+    },
+    "USB-OTG-PERIPH": {
+      "status": "ready",
+      "report": "sprints/<日期>/usb-otg-periph/REPORT.md",
+      "evidence": []
+    },
+    "CACHE-PACK": {
+      "status": "ready",
+      "report": "sprints/<日期>/cache-pack/REPORT.md",
+      "evidence": []
+    }
+  },
+  "attended_no_watchdog": false,
+  "nodes": [
+    "UNITY-DATA",
+    "UNITY-BLACK",
+    "LOGIN",
+    "RHYTHM",
+    "REL-BANGDREAM-120"
+  ],
+  "ready": [
+    "UNITY-DATA"
+  ],
+  "human_steps": [
+    "启动游戏，检查中文、日文和数字是否完整，留意灰色方块或黑屏。",
+    "自行登录，进入选曲页。按提示重启游戏，确认能再次进入。",
+    "打开指定谱面，连续游玩至少 300 秒，留意触摸和音乐是否中断。"
+  ],
+  "auto_probes": [
+    "比对目标版本资源清单和字形图集，分开记录标题、账号登录、选曲及实际谱面。",
+    "关联前台提交、展示完成与录像，排除重复、纯黑和遮挡，统计有效 FPS、均值、P99 和慢帧。",
+    "核对多点触控、音频中断、CPU 周期、频率、线程活动与 GPU 故障。"
+  ]
+}

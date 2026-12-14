@@ -1,0 +1,300 @@
+{
+  "session_sha256": "2250dfaf7805153bb406da1b5bf133b83c6fd36e7054f9b4e37c6b7344ab3979",
+  "human_observation": "现场反馈横屏键盘向右偏移，抽卡时画面卡住。",
+  "recovery": "manual",
+  "nodes": {
+    "UNITY-DATA": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "cold_starts": null,
+        "glyphs": null,
+        "outline_match_pct": null,
+        "legacy_files": null,
+        "manifest_coverage_pct": null,
+        "missing_data": null,
+        "load_errors": null,
+        "missing_glyphs": null,
+        "gray_blocks": null
+      }
+    },
+    "UNITY-BLACK": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "readback_on_runs": null,
+        "readback_off_runs": null,
+        "window_seconds": null,
+        "shader_cases": null,
+        "texture_samples": null,
+        "msaa_frames": null,
+        "min_ssim": null,
+        "blend_steps": null,
+        "depth_stencil_cases": null,
+        "video_error_pct": null,
+        "float_error": null,
+        "blend_error": null,
+        "pixel_error_pct": null,
+        "black_runs_over_two_frames": null,
+        "truncated_windows": null,
+        "integer_mismatches": null,
+        "unresolved_regions": null
+      }
+    },
+    "LOGIN": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "successful_logins": null,
+        "consecutive_cold_starts": null,
+        "missing_strings": null
+      }
+    },
+    "RHYTHM": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "gameplay_seconds": null,
+        "gameplay_fps": null,
+        "games": null,
+        "min_seconds_per_game": null,
+        "simultaneous_touches": null,
+        "lost_touches": null,
+        "audio_dropouts": null
+      }
+    },
+    "REL-BANGDREAM-120": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "login_seconds": null,
+        "gameplay_seconds": null,
+        "login_fps": null,
+        "gameplay_fps": null,
+        "games": null,
+        "mixed_load_seconds": null,
+        "login_mean_us": null,
+        "gameplay_mean_us": null,
+        "login_p99_us": null,
+        "gameplay_p99_us": null,
+        "lost_touches": null,
+        "audio_dropouts": null,
+        "crashes": null
+      }
+    }
+  },
+  "offline_review": {
+    "boot": {
+      "requests": 63,
+      "returned_s": 4447.6,
+      "reboot_acknowledged": true
+    },
+    "keyboard": {
+      "left_pt": 135.84,
+      "right_pt": 0.89,
+      "center_offset_pt": 67.475
+    },
+    "performance": {
+      "recordings": [
+        {
+          "pid": 299,
+          "start_us": 966253831,
+          "end_us": 3463581982,
+          "samples": 9484,
+          "segments": 18,
+          "frames": {
+            "app": {
+              "intervals": 132254,
+              "fps": 56.236,
+              "duration_us": 2351780742,
+              "mean_us": 17782.303,
+              "p99_us": 27593.94,
+              "max_us": 57437784
+            },
+            "screen": {
+              "intervals": 134324,
+              "fps": 56.901,
+              "duration_us": 2360673721,
+              "mean_us": 17574.475,
+              "p99_us": 25357.16,
+              "max_us": 57442730
+            }
+          },
+          "recording": {
+            "samples": 9985,
+            "checkpoints": 2185,
+            "breaks": 1,
+            "lost_total": 0,
+            "bytes": 95914959,
+            "sha256": "34574b75f8000c2017c81797596769c01c9aa93f43b47e6dc3f01eee67d66725",
+            "duration_us": 2497328151
+          },
+          "file_sha256": "ef26d16d2c67a826a7ebb33d0fd6c88d0d94f296bee38b53c75a3b2e5454b242"
+        },
+        {
+          "pid": 3166,
+          "start_us": 3622855169,
+          "end_us": 4770423694,
+          "samples": 4494,
+          "segments": 6,
+          "frames": {
+            "app": {
+              "intervals": 62915,
+              "fps": 56.487,
+              "duration_us": 1113799884,
+              "mean_us": 17703.249,
+              "p99_us": 25417.02,
+              "max_us": 25133908
+            },
+            "screen": {
+              "intervals": 67267,
+              "fps": 59.938,
+              "duration_us": 1122277492,
+              "mean_us": 16683.924,
+              "p99_us": 33358.34,
+              "max_us": 1016604
+            }
+          },
+          "recording": {
+            "samples": 4591,
+            "checkpoints": 1004,
+            "breaks": 0,
+            "lost_total": 0,
+            "bytes": 45343390,
+            "sha256": "514e41d28206115822a3952c1b7693413baa06922b568f1d6795a2cd71f7db43",
+            "duration_us": 1147568525
+          },
+          "file_sha256": "c8efaaf211248e75152175003a7691b5730198661de5109ebf26f4ce436b5bb3"
+        }
+      ],
+      "draw": {
+        "pid": 3166,
+        "start_us": 4165000000,
+        "end_us": 4387000000,
+        "samples": 888,
+        "segments": 1,
+        "frames": {
+          "app": {
+            "intervals": 13319,
+            "fps": 59.999,
+            "duration_us": 221988660,
+            "mean_us": 16667.067,
+            "p99_us": 22091.0,
+            "max_us": 27486
+          },
+          "screen": {
+            "intervals": 13566,
+            "fps": 61.112,
+            "duration_us": 221987249,
+            "mean_us": 16363.501,
+            "p99_us": 33311.0,
+            "max_us": 41630
+          }
+        }
+      },
+      "extended": {
+        "pid": 3166,
+        "start_us": 4182855169,
+        "end_us": 4742855169,
+        "samples": 2240,
+        "segments": 1,
+        "frames": {
+          "app": {
+            "intervals": 33597,
+            "fps": 59.996,
+            "duration_us": 559983816,
+            "mean_us": 16667.673,
+            "p99_us": 22368.08,
+            "max_us": 31113
+          },
+          "screen": {
+            "intervals": 34196,
+            "fps": 61.066,
+            "duration_us": 559984607,
+            "mean_us": 16375.734,
+            "p99_us": 33344.0,
+            "max_us": 41734
+          }
+        }
+      }
+    },
+    "audio_and_game": {
+      "methods_s": {
+        "299": {
+          "TitleController:OnSDKLogin": 1119.031149,
+          "ScreenLayerHome:OnInitComponent": 1408.387297
+        },
+        "3166": {
+          "TitleController:OnSDKLogin": 3708.673217,
+          "ScreenLayerHome:OnInitComponent": 3719.678547,
+          "ScreenLayerGachaTop:OnExiting": 3882.783716
+        }
+      },
+      "first_start_errors": 3,
+      "second_attempts": [
+        {
+          "end_s": 3631.243504,
+          "io_frames": 0
+        },
+        {
+          "end_s": 3633.095218,
+          "io_frames": 0
+        },
+        {
+          "end_s": 3847.739242,
+          "io_frames": 0
+        },
+        {
+          "end_s": 4039.84982,
+          "io_frames": 0
+        },
+        {
+          "end_s": 4133.729626,
+          "io_frames": 0
+        },
+        {
+          "end_s": 4162.594892,
+          "io_frames": 0
+        }
+      ],
+      "start_io_error": 1852797029,
+      "last_failure_before_window_s": 2.405108,
+      "window_audio_events": 0,
+      "http_statuses": {
+        "200": 13
+      }
+    },
+    "heartbeat": {
+      "window_events": 941,
+      "window_beats": 191,
+      "last_game_event_s": 4356.216937,
+      "catalog_last_s": 4359.334216,
+      "uncovered_game_s": 30.783063,
+      "first_s": 4165.678885,
+      "last_s": 4355.679922,
+      "median_s": 1.000041,
+      "max_s": 1.001324,
+      "countdown_wraps": 3
+    },
+    "local_sha256": {
+      ".local/gfx-hil/owner-1412/boot.log": "1b5d271e6c8eda315e945aac43e3c99402212c79c50f11db18af96ff751c81a4",
+      ".local/gfx-hil/owner-1412/requests.jsonl": "d6690043a29bc27b4788f50bf23d287b3181bb433488ca822ab319e36f6e66f0",
+      ".local/gfx-hil/owner-1412/geometry.json": "72c7bb3a00ec415161bc061a362c39abe8dd6c996e1c0bd4a40911e68640f2f9",
+      ".local/gfx-hil/owner-1412/keyboard-photo.png": "c68b2224ecdc61b71ad81349699f517623260fa2513514093d18dd8006c29854",
+      ".local/gfx-hil/owner-1412/current/game-summary.json": "97a71873bc843f90c0a193ec1ad36b1c2bb85d752d69ad01acfd89b320a69034",
+      ".local/gfx-hil/owner-1412/draw/performance.json": "cc232f6a0132f5704a7f3a379e5b16991f5011fa4c4e93766326d2d49fabe3e9",
+      ".local/audio-1412/draw/inputs.json": "afa6bd435fa4323a415106189aec939f213789565893dc4a48cecf679ee33eec",
+      ".local/audio-1412/draw/result.json": "3beb0560f63c7b249033391ea1464fb06f1ae5cd5f0dc4e6b0f9289d3c77b150",
+      ".local/audio-1412/draw/audio.json": "823e309f0325b0a2c35d6f14bce4f170b62456c5e23b9de270c7c6c8d52c53b2",
+      ".local/audio-1412/draw/heartbeat.csv": "742f748f121558662a231c12d60fa3f2bae55a635795beb643aab1f8a6125855",
+      ".local/audio-1412/draw/coverage.json": "5ebe2acc5a472953aebb6e3ab2630490f884f05d04532821a53195abb1a375a0",
+      ".local/audio-1412/draw/heartbeat-symbol.txt": "f19f1aa967cd2720c178b72f0c87a5ec3852311c60f0302867980fed7ccbe421",
+      ".local/audio-1412/draw/formats.json": "a8ff6deed0c6c7cb6fccf245c928bb48b8206917c8bbe3944bbc4401b7efda75"
+    }
+  }
+}

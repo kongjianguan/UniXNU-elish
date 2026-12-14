@@ -198,6 +198,7 @@ class TouchStats:
                 self.move_intervals[source].append(stamp - self.last_move)
         self.last_move = stamp if moving else None
         lifted = before & ~active
+        counts['lifts'] += lifted.bit_count()
         for slot in range((lifted | began).bit_length()):
             if lifted & (1 << slot):
                 self.released[slot] = stamp
@@ -208,10 +209,13 @@ class TouchStats:
     def add(self, previous, sample, windows, first, last):
         touch = sample.get('touch')
         before = previous.get('touch') if previous and previous['t_us'] >= first else None
+        changes = touch.get('changes', []) if touch else []
         delta = {}
         if touch and before and not touch.get('discontinuity'):
-            reported = len(touch.get('changes', [])) + touch.get('overrun', 0)
-            if touch['sequence'] == before['sequence'] + reported:
+            added = touch['sequence'] - before['sequence']
+            if 0 <= added < len(changes):
+                changes = changes[len(changes) - added:]
+            if added == len(changes) + touch.get('overrun', 0):
                 delta = counter_deltas(before, touch, self.counters)
         if not delta or delta.get('firmware_resets') or touch.get('overrun'):
             self.pending.clear()
@@ -224,7 +228,7 @@ class TouchStats:
             self.max_active = max(self.max_active, touch['active'].bit_count())
             self.deltas.update(delta)
         stamps = []
-        for event in touch.get('changes', []):
+        for event in changes:
             stamp = event['t_us']
             if not first <= stamp < last or stamp > now:
                 continue
@@ -253,7 +257,9 @@ class TouchStats:
             gaps.extend(retouches)
             for key, pairs in self.matches[source].items():
                 matches[key].extend(pairs)
-            group = dict(counts, retouches=len(retouches), retouch_gap_us=distribution(retouches, pacing=True),
+            initial = counts['began'] - counts['restarts'] - len(retouches)
+            group = dict(counts, initial_contacts=initial, retouches=len(retouches),
+                         retouch_gap_us=distribution(retouches, pacing=True),
                          frames=touch_frames(self.matches[source]))
             if source in self.movement_sources:
                 group.update(move_reports=counts['move_reports'],
@@ -262,6 +268,8 @@ class TouchStats:
                 group[delay_keys[source]] = distribution(self.delays[source], pacing=True)
             groups[source] = group
         return dict(samples=self.samples, changes=self.changes, max_active=self.max_active, by_source=groups,
+                    lifts=sum(c['lifts'] for c in groups.values()),
+                    initial_contacts=sum(c['initial_contacts'] for c in groups.values()),
                     began=sum(c['began'] for c in self.sources.values()),
                     restarts=sum(c['restarts'] for c in self.sources.values()), retouches=len(gaps),
                     deltas=self.deltas, frames=touch_frames(matches), retouch_gap_us=distribution(gaps, pacing=True),
@@ -370,6 +378,7 @@ def analyze(path, bundle, start, end, csv_file, *, pid=None, source=None, target
         origin = json.loads(next(stream))['session']['started_us']
         first = origin + round(start * 1e6)
         last = origin + round(end * 1e6) if end is not None else math.inf
+        previous_selected = None
         for prior, sample, windows, segment_start in sample_windows(stream, origin, source):
             target = sample.get('bundle')
             if bundle is not None and (target or '') != bundle:
@@ -379,7 +388,9 @@ def analyze(path, bundle, start, end, csv_file, *, pid=None, source=None, target
             if source and source != 'primary' and not windows:
                 continue
             time_gap = timing_gap(prior, sample)
-            touch.add(None if segment_start or time_gap else prior, sample, windows, first, last)
+            # 触摸序列属于整台设备，帧关联仍按各来源的分段清除。
+            touch.add(prior if prior is previous_selected and not time_gap else None, sample, windows, first, last)
+            previous_selected = sample
             audio.add(sample, segment_start, time_gap, first, last)
             reason = cycles_reason(prior, sample) if 'cycles' not in sample else None
             gpu = gpu_load(prior, sample)

@@ -1,0 +1,91 @@
+{
+  "session_sha256": "ae502a74262a0c666b84916746e08fc80b5dbc12d4b0bf50d46b86de8d1b0bf5",
+  "human_observation": "用户亲自确认游戏有声音。首局未打完，反馈音符忽快忽慢、掉帧、疑似断触和声音延迟。用户停止录制后手动重启，22:39:26 确认恢复 fastboot。",
+  "recovery": "",
+  "nodes": {
+    "UNITY-DATA": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "cold_starts": null,
+        "glyphs": null,
+        "outline_match_pct": null,
+        "legacy_files": null,
+        "manifest_coverage_pct": null,
+        "missing_data": null,
+        "load_errors": null,
+        "missing_glyphs": null,
+        "gray_blocks": null
+      }
+    },
+    "UNITY-BLACK": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "readback_on_runs": null,
+        "readback_off_runs": null,
+        "window_seconds": null,
+        "shader_cases": null,
+        "texture_samples": null,
+        "msaa_frames": null,
+        "min_ssim": null,
+        "blend_steps": null,
+        "depth_stencil_cases": null,
+        "video_error_pct": null,
+        "float_error": null,
+        "blend_error": null,
+        "pixel_error_pct": null,
+        "black_runs_over_two_frames": null,
+        "truncated_windows": null,
+        "integer_mismatches": null,
+        "unresolved_regions": null
+      }
+    },
+    "LOGIN": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "successful_logins": null,
+        "consecutive_cold_starts": null,
+        "missing_strings": null
+      }
+    },
+    "RHYTHM": {
+      "verdict": "",
+      "observation": "UIKit 评估 932 次事件，向窗口投递 661 次。原录制缺少物理触点和音频队列字段，无法用投递数推算丢点或声音延迟。",
+      "evidence": {},
+      "metrics": {
+        "gameplay_seconds": null,
+        "gameplay_fps": null,
+        "games": null,
+        "min_seconds_per_game": null,
+        "simultaneous_touches": null,
+        "lost_touches": null,
+        "audio_dropouts": null
+      }
+    },
+    "REL-BANGDREAM-120": {
+      "verdict": "",
+      "observation": "40 秒内有 160 个采样点。应用完成速率 69.651 FPS，屏幕呈现速率 69.642 FPS，屏幕帧间隔 P99 为 25.099 毫秒。",
+      "evidence": {},
+      "metrics": {
+        "login_seconds": null,
+        "gameplay_seconds": null,
+        "login_fps": null,
+        "gameplay_fps": null,
+        "games": null,
+        "mixed_load_seconds": null,
+        "login_mean_us": null,
+        "gameplay_mean_us": null,
+        "login_p99_us": null,
+        "gameplay_p99_us": null,
+        "lost_touches": null,
+        "audio_dropouts": null,
+        "crashes": null
+      }
+    }
+  }
+}
