@@ -1,0 +1,518 @@
+--- a/osfmk/arm/pmap/pmap.c
++++ b/osfmk/arm/pmap/pmap.c
+@@ -2787,7 +2787,8 @@
+ 	 *	pmap_expand().
+ 	 */
+ 	/* gts7xlwifi: a page's offset in the object is its index in the per-page tables: the span's pages, then those outside it. */
+-	_vm_object_allocate(mem_size + (vm_outside_last_phys - vm_outside_first_phys), pmap_object);
++	_vm_object_allocate(mem_size + (vm_outside_last_phys - vm_outside_first_phys) +
++	    (arm_vm_upper_end - arm_vm_upper_base), pmap_object);
+ 	pmap_object->copy_strategy = MEMORY_OBJECT_COPY_NONE;
+
+ 	/*
+@@ -7645,23 +7646,18 @@
+ boolean_t
+ pmap_has_managed_page(ppnum_t first, ppnum_t last)
+ {
+-	if (ptoa(first) >= vm_last_phys) {
+-		return FALSE;
+-	}
+-	if (ptoa(last) < vm_first_phys) {
+-		/* gts7xlwifi: below the span only the adopted pages of the memory outside it are managed. */
+-		for (ppnum_t pn = first; pn <= last; pn++) {
+-			if (ptoa(pn) >= vm_outside_last_phys) {
+-				break;
+-			}
+-			if (pa_valid(ptoa(pn))) {
+-				return TRUE;
+-			}
+-		}
+-		return FALSE;
+-	}
+-
+-	return TRUE;
++	if (ptoa(first) < vm_last_phys && ptoa(last) >= vm_first_phys) {
++		return TRUE;
++	}
++	const bool upper = ptoa(first) >= vm_last_phys;
++	const pmap_paddr_t start = MAX(ptoa(first), upper ? arm_vm_upper_base : vm_outside_first_phys);
++	const pmap_paddr_t end = upper ? arm_vm_upper_end : vm_outside_last_phys;
++	for (pmap_paddr_t pa = start; pa < end && pa <= ptoa(last); pa += PAGE_SIZE) {
++		if (pa_valid(pa)) {
++			return TRUE;
++		}
++	}
++	return FALSE;
+ }
+
+ /*
+@@ -7675,10 +7671,10 @@
+ {
+ 	const pmap_paddr_t pa = ptoa(pn);
+
+-	if ((pa < vm_outside_first_phys) || (pa >= vm_outside_last_phys)) {
++	const unsigned int page = outside_page_index(pa);
++	if (page == UINT_MAX) {
+ 		return KERN_INVALID_ARGUMENT;
+ 	}
+-	const unsigned int page = (unsigned int)atop(pa - vm_outside_first_phys);
+ 	const uint64_t bit = 1ULL << (page % 64);
+ 	if (os_atomic_load(&vm_outside_valid[page / 64], relaxed) & bit) {
+ 		return KERN_ALREADY_IN_SET;
+@@ -7739,11 +7735,11 @@
+ 	*stopped_pn = last_pn;
+ 	for (ppnum_t pn = first_pn; pn < last_pn; pn++) {
+ 		const pmap_paddr_t pa = ptoa(pn);
+-		if ((pa < vm_outside_first_phys) || (pa >= vm_outside_last_phys)) {
++		const unsigned int page = outside_page_index(pa);
++		if (page == UINT_MAX || pai_to_pa(pa_index(pa)) != pa) {
+ 			*stopped_pn = pn;
+ 			break;
+ 		}
+-		const unsigned int page = (unsigned int)atop(pa - vm_outside_first_phys);
+ 		const unsigned int page_word = page / 64;
+ 		const uint64_t bit = 1ULL << (page % 64);
+ 		const vm_map_address_t va = phystokv(pa);
+--- a/osfmk/arm/pmap/pmap_data.c
++++ b/osfmk/arm/pmap/pmap_data.c
+@@ -633,7 +633,8 @@
+ 	/* Number of VM pages that span all of kernel-managed memory. */
+ 	/* gts7xlwifi: the span's pages, then those of the memory outside it (arm_vm_init.c arm_vm_outside_base). */
+ 	extern pmap_paddr_t arm_vm_outside_base, arm_vm_outside_end;
+-	const unsigned int outside_pages = (unsigned int)atop(arm_vm_outside_end - arm_vm_outside_base);
++	const unsigned int outside_pages = (unsigned int)atop((arm_vm_outside_end - arm_vm_outside_base) +
++	    (arm_vm_upper_end - arm_vm_upper_base));
+ 	const unsigned int npages = (unsigned int)atop(mem_size) + outside_pages;
+ 	const vm_size_t outside_valid_size = ((outside_pages + 63) / 64) * sizeof(uint64_t);
+
+--- a/osfmk/arm/pmap/pmap_data.h
++++ b/osfmk/arm/pmap/pmap_data.h
+@@ -62,15 +62,23 @@
+  */
+ extern pmap_paddr_t vm_first_phys, vm_last_phys;
+
+-/**
+- * gts7xlwifi (port of UniXNU 8f5a4e9, window-outside-memory-adoption): memory outside the managed span
+- * (arm_vm_init.c, arm_vm_outside_base): a second range [vm_outside_first_phys, vm_outside_last_phys) below
+- * vm_first_phys whose pages become kernel-managed one by one as they are adopted. A bit in vm_outside_valid marks
+- * an adopted page; its entries in the per-page tables follow those of the span, from index vm_outside_first_index.
+- */
++/* 页表索引依次覆盖启动窗口、低地址区间、高地址区间。仅接收成功的页在位图中有效。 */
+ extern pmap_paddr_t vm_outside_first_phys, vm_outside_last_phys;
++extern pmap_paddr_t arm_vm_upper_base, arm_vm_upper_end;
+ extern unsigned int vm_outside_first_index;
+ extern uint64_t *vm_outside_valid;
++
++static inline unsigned int
++outside_page_index(pmap_paddr_t pa)
++{
++	if (pa >= vm_outside_first_phys && pa < vm_outside_last_phys) {
++		return (unsigned int)atop(pa - vm_outside_first_phys);
++	}
++	if (pa >= arm_vm_upper_base && pa < arm_vm_upper_end) {
++		return (unsigned int)atop((vm_outside_last_phys - vm_outside_first_phys) + (pa - arm_vm_upper_base));
++	}
++	return UINT_MAX;
++}
+
+ /**
+  * Return whether the given address represents a kernel-managed physical page.
+@@ -84,13 +92,13 @@
+ static inline bool
+ pa_valid(pmap_paddr_t pa)
+ {
+-	if (__probable(pa >= vm_first_phys)) {
+-		return pa < vm_last_phys;
++	if (__probable(pa >= vm_first_phys && pa < vm_last_phys)) {
++		return true;
+ 	}
+-	if ((pa < vm_outside_first_phys) || (pa >= vm_outside_last_phys)) {
++	const unsigned int page = outside_page_index(pa);
++	if (page == UINT_MAX || vm_outside_valid == NULL) {
+ 		return false;
+ 	}
+-	const unsigned int page = (unsigned int)atop(pa - vm_outside_first_phys);
+ 	return (os_atomic_load(&vm_outside_valid[page / 64], relaxed) >> (page % 64)) & 1;
+ }
+
+@@ -114,10 +122,13 @@
+ static inline unsigned int
+ pa_index(pmap_paddr_t pa)
+ {
+-	if (__probable(pa >= vm_first_phys)) {
++	if (__probable(pa >= vm_first_phys && pa < vm_last_phys)) {
+ 		return (unsigned int)atop(pa - vm_first_phys);
+ 	}
+-	return vm_outside_first_index + (unsigned int)atop(pa - vm_outside_first_phys);
++	if (pa == vm_last_phys && pa != arm_vm_upper_base) {
++		return (unsigned int)atop(pa - vm_first_phys);
++	}
++	return vm_outside_first_index + outside_page_index(pa);
+ }
+
+ /**
+@@ -131,7 +142,9 @@
+ 	if (__probable(pai < vm_outside_first_index)) {
+ 		return vm_first_phys + ((pmap_paddr_t)pai << PAGE_SHIFT);
+ 	}
+-	return vm_outside_first_phys + ((pmap_paddr_t)(pai - vm_outside_first_index) << PAGE_SHIFT);
++	const pmap_paddr_t offset = (pmap_paddr_t)(pai - vm_outside_first_index) << PAGE_SHIFT;
++	const pmap_paddr_t low_size = vm_outside_last_phys - vm_outside_first_phys;
++	return offset < low_size ? vm_outside_first_phys + offset : arm_vm_upper_base + (offset - low_size);
+ }
+
+ /* See the definition of pv_head_table for more information. */
+--- a/osfmk/arm64/arm_vm_init.c
++++ b/osfmk/arm64/arm_vm_init.c
+@@ -349,18 +349,7 @@
+  */
+ SECURITY_READ_ONLY_LATE(addr64_t) first_avail_phys = 0;
+
+-/*
+- * gts7xlwifi (port of UniXNU 8f5a4e9 window-outside-memory-adoption to xnu-10063): memory outside the managed span,
+- * DRAM below gPhysBase. /chosen/darwinboot-memory-outside lists its free runs as (base, size) pairs of 64-bit values;
+- * /chosen/darwinboot-memory-outside-kept lists parts of them to leave alone. The pages of the remaining runs become
+- * ordinary VM pages once the VM is up (ml_adopt_outside_memory), the way pages ml_static_mfree returns do: a vm_page
+- * from the zone (vm_page_create). The span [arm_vm_outside_base, arm_vm_outside_end) covers the runs, aligned to the
+- * twig size; it has one entry in the physical aperture's table, mapped page by page as pages are adopted, and one
+- * entry per page at the end of the pmap's per-page tables. Its addresses [arm_vm_outside_va, arm_vm_outside_va_end)
+- * lie below the low globals, inside pmap_virtual_region 3 (VM_MIN_KERNEL_ADDRESS..LOW_GLOBAL_BASE_ADDRESS), which
+- * kmem_init reserves in the kernel map. Unlike upstream this is opt-in on this board: memory-outside=1, and
+- * memory-outside-floor=ADDR leaves the runs below ADDR alone.
+- */
++/* DarwinBoot 最终空闲表和设备保留表均为 64 位地址、长度对。两个物理区间享用连续的虚拟地址。 */
+ #define ARM_VM_OUTSIDE_RANGES 16
+ typedef struct {
+ 	pmap_paddr_t base;
+@@ -368,6 +357,8 @@
+ } arm_vm_outside_range_t;
+ SECURITY_READ_ONLY_LATE(pmap_paddr_t)                   arm_vm_outside_base;
+ SECURITY_READ_ONLY_LATE(pmap_paddr_t)                   arm_vm_outside_end;
++SECURITY_READ_ONLY_LATE(pmap_paddr_t)                   arm_vm_upper_base;
++SECURITY_READ_ONLY_LATE(pmap_paddr_t)                   arm_vm_upper_end;
+ SECURITY_READ_ONLY_LATE(vm_map_address_t)               arm_vm_outside_va;
+ SECURITY_READ_ONLY_LATE(vm_map_address_t)               arm_vm_outside_va_end;
+ SECURITY_READ_ONLY_LATE(static arm_vm_outside_range_t)  arm_vm_outside_table[ARM_VM_OUTSIDE_RANGES];
+@@ -418,7 +409,6 @@
+ 	arm_vm_outside_count++;
+ }
+
+-/* Read the runs of free memory outside the span: only memory below the span and inside the DRAM /chosen names. */
+ static void
+ arm_vm_outside_init(void)
+ {
+@@ -427,55 +417,58 @@
+ 	unsigned int pairs_size, reserved_size = 0;
+ 	uint32_t wanted = 0;
+ 	uint64_t base, end, floor = 0;
+-	pmap_paddr_t low = ~(pmap_paddr_t)0, high = 0;
++	const pmap_paddr_t limit = gPhysBase + gPhysSize;
++	const arm_vm_outside_range_t allowed[] = {
++		{ 0x85e00000, 0x86200000 }, { 0x92f00000, 0x95bd0000 },
++		{ 0x9bc00000, 0x9c000000 }, { 0x9e400000, 0x9fc00000 },
++		{ 0xb1400000, 0xbcc00000 }, { 0xc0000000, 0xffc00000 },
++		{ 0xffc20000, 0xffe70000 }, { 0x1dfe80000ULL, 0x200000000ULL },
++	};
+
+ 	PE_parse_boot_argn("memory-outside", &wanted, sizeof(wanted));
+-	/* gts7xlwifi: memory-outside-floor=ADDR adopts only what lies at or above ADDR (a staged bring-up). */
+ 	PE_parse_boot_argn("memory-outside-floor", &floor, sizeof(floor));
+-	if (!wanted || SecureDTLookupEntry(NULL, "/chosen", &chosen) != kSuccess ||
+-	    SecureDTGetProperty(chosen, "darwinboot-memory-outside", (void const **)&pairs, &pairs_size) != kSuccess) {
++	if (!wanted || gPhysBase < 0xffe00000 || gPhysBase >= 0x100000000ULL || gPhysSize != 0xe0000000 ||
++	    SecureDTLookupEntry(NULL, "/chosen", &chosen) != kSuccess ||
++	    SecureDTGetProperty(chosen, "darwinboot-memory-outside", (void const **)&pairs, &pairs_size) != kSuccess ||
++	    pairs_size != ARM_VM_OUTSIDE_RANGES * 16) {
+ 		return;
+ 	}
+-	if (SecureDTGetProperty(chosen, "darwinboot-memory-outside-kept", (void const **)&reserved, &reserved_size) != kSuccess) {
+-		reserved = NULL;
+-		reserved_size = 0;
+-	}
++	if (SecureDTGetProperty(chosen, "darwinboot-memory-outside-kept", (void const **)&reserved, &reserved_size) != kSuccess ||
++	    reserved_size != 3 * 16) {
++		return;
++	}
++	uint64_t previous_end = 0;
+ 	for (unsigned int i = 0; arm_vm_outside_pair(pairs, pairs_size, i, &base, &end); i++) {
+-		if (end <= base || base < gDramBase || end > gPhysBase || end <= floor) {
++		if (base == 0 && end == 0) {
+ 			continue;
+ 		}
+-		arm_vm_outside_add(MAX(base, floor), end, reserved, reserved_size, 0);
+-	}
+-	if (arm_vm_outside_count == 0) {
+-		return;
+-	}
+-	for (unsigned int i = 0; i < arm_vm_outside_count; i++) {
+-		low = MIN(low, arm_vm_outside_table[i].base);
+-		high = MAX(high, arm_vm_outside_table[i].end);
+-	}
+-	low &= ~((pmap_paddr_t)ARM_TT_TWIG_OFFMASK);
+-	high = (high + ARM_TT_TWIG_OFFMASK) & ~((pmap_paddr_t)ARM_TT_TWIG_OFFMASK);
+-	if (high > gPhysBase) {
+-		high = gPhysBase & ~((pmap_paddr_t)ARM_TT_TWIG_OFFMASK);
+-	}
+-	/* The aperture's addresses for the span come out of the kernel's address space: no more than 4 GiB of it. */
+-	if (high <= low || high - low > ((pmap_paddr_t)4 << 30)) {
+-		arm_vm_outside_count = 0;
+-		return;
+-	}
+-	unsigned int count = 0;
++		if (end <= base || base < previous_end || (base < limit && end > gPhysBase)) {
++			arm_vm_outside_count = 0;
++			return;
++		}
++		previous_end = end;
++		for (unsigned int j = 0; j < sizeof(allowed) / sizeof(allowed[0]); j++) {
++			const uint64_t first = MAX(MAX(base, floor), allowed[j].base);
++			const uint64_t last = MIN(end, allowed[j].end);
++			if (first < last) {
++				arm_vm_outside_add(first, last, reserved, reserved_size, 0);
++			}
++		}
++	}
+ 	for (unsigned int i = 0; i < arm_vm_outside_count; ++i) {
+-		const pmap_paddr_t start = arm_vm_outside_table[i].base;
+-		const pmap_paddr_t limit = MIN(arm_vm_outside_table[i].end, high);
+-		if (start >= limit) {
+-			continue;
+-		}
+-		arm_vm_outside_table[count].base = start;
+-		arm_vm_outside_table[count++].end = limit;
+-	}
+-	arm_vm_outside_count = count;
+-	arm_vm_outside_base = low;
+-	arm_vm_outside_end = high;
++		const arm_vm_outside_range_t run = arm_vm_outside_table[i];
++		if (run.base >= limit) {
++			if (!arm_vm_upper_base) {
++				arm_vm_upper_base = run.base;
++			}
++			arm_vm_upper_end = run.end;
++		} else {
++			if (!arm_vm_outside_base) {
++				arm_vm_outside_base = run.base;
++			}
++			arm_vm_outside_end = run.end;
++		}
++	}
+ }
+
+ /* The runs of memory outside the span, in the order the loader listed them; false past the last. */
+@@ -507,7 +500,7 @@
+ 	vm_size_t len;
+ } ptov_table_entry;
+
+-#define PTOV_TABLE_SIZE 8
++#define PTOV_TABLE_SIZE 9
+ SECURITY_READ_ONLY_LATE(static ptov_table_entry)        ptov_table[PTOV_TABLE_SIZE];
+ SECURITY_READ_ONLY_LATE(static boolean_t)               kva_active = FALSE;
+
+@@ -1659,6 +1652,27 @@
+ 	++ptov_index;
+ }
+
++static void
++arm_vm_outside_ptov(ptov_table_entry *table)
++{
++	vm_map_address_t va = arm_vm_outside_va;
++	const arm_vm_outside_range_t spans[] = {
++		{arm_vm_outside_base, arm_vm_outside_end}, {arm_vm_upper_base, arm_vm_upper_end},
++	};
++	for (unsigned int i = 0; i < sizeof(spans) / sizeof(spans[0]); i++) {
++		if (spans[i].base == spans[i].end) {
++			continue;
++		}
++		if (__improbable(ptov_index >= PTOV_TABLE_SIZE)) {
++			panic("%s: PTOV table limit exceeded", __func__);
++		}
++		table[ptov_index].pa = spans[i].base;
++		table[ptov_index].va = va;
++		table[ptov_index].len = spans[i].end - spans[i].base;
++		va += table[ptov_index++].len;
++	}
++}
++
+ #if XNU_MONITOR
+
+ SECURITY_READ_ONLY_LATE(static boolean_t) keep_linkedit = FALSE;
+@@ -1723,16 +1737,7 @@
+
+ 	assert((temp_ptov_table[ptov_index - 1].va + temp_ptov_table[ptov_index - 1].len) <= physmap_end);
+
+-	if (arm_vm_outside_end != 0) {
+-		/* gts7xlwifi: the span of memory outside: translated, mapped page by page when its pages are adopted. */
+-		if (__improbable(ptov_index >= PTOV_TABLE_SIZE)) {
+-			panic("%s: PTOV table limit exceeded by the memory outside the span", __func__);
+-		}
+-		temp_ptov_table[ptov_index].pa = arm_vm_outside_base;
+-		temp_ptov_table[ptov_index].va = arm_vm_outside_va;
+-		temp_ptov_table[ptov_index].len = arm_vm_outside_end - arm_vm_outside_base;
+-		++ptov_index;
+-	}
++	arm_vm_outside_ptov(temp_ptov_table);
+
+ 	// Sort in descending order of segment length.  LUT traversal is linear, so largest (most likely used)
+ 	// segments should be placed earliest in the table to optimize lookup performance.
+@@ -1761,16 +1766,7 @@
+
+ 	assert((temp_ptov_table[ptov_index - 1].va + temp_ptov_table[ptov_index - 1].len) <= physmap_end);
+
+-	if (arm_vm_outside_end != 0) {
+-		/* gts7xlwifi: the span of memory outside: translated, mapped page by page when its pages are adopted. */
+-		if (__improbable(ptov_index >= PTOV_TABLE_SIZE)) {
+-			panic("%s: PTOV table limit exceeded by the memory outside the span", __func__);
+-		}
+-		temp_ptov_table[ptov_index].pa = arm_vm_outside_base;
+-		temp_ptov_table[ptov_index].va = arm_vm_outside_va;
+-		temp_ptov_table[ptov_index].len = arm_vm_outside_end - arm_vm_outside_base;
+-		++ptov_index;
+-	}
++	arm_vm_outside_ptov(temp_ptov_table);
+
+ 	// Sort in descending order of segment length.  LUT traversal is linear, so largest (most likely used)
+ 	// segments should be placed earliest in the table to optimize lookup performance.
+@@ -2058,7 +2054,7 @@
+ 	static_memory_end = physmap_base + mem_size + (PTOV_TABLE_SIZE * ARM_TT_TWIG_SIZE); // worst possible case for block alignment
+ 	physmap_end = physmap_base + real_phys_size + (PTOV_TABLE_SIZE * ARM_TT_TWIG_SIZE);
+ 	arm_vm_outside_init();
+-	if (arm_vm_outside_end != 0) {
++	if (arm_vm_outside_count != 0) {
+ 		/*
+ 		 * gts7xlwifi: the aperture's addresses for the memory outside the span: 4 GiB and the span's own length (to
+ 		 * a whole twig; upstream's whole L1 entry is 64 GiB with 16 KiB pages and would leave the region) below the
+@@ -2066,7 +2062,7 @@
+ 		 * reserves in the kernel map on this configuration (no KTRR/CTRR, no ARM_LARGE_MEMORY).
+ 		 */
+ 		const vm_map_address_t under = (LOW_GLOBAL_BASE_ADDRESS & ~((vm_map_address_t)ARM_TT_L1_OFFMASK)) - ((vm_map_address_t)4 << 30);
+-		const vm_map_size_t length = arm_vm_outside_end - arm_vm_outside_base;
++		const vm_map_size_t length = (arm_vm_outside_end - arm_vm_outside_base) + (arm_vm_upper_end - arm_vm_upper_base);
+
+ 		arm_vm_outside_va = under - ROUND_TWIG(length);
+ 		arm_vm_outside_va_end = arm_vm_outside_va + length;
+--- a/osfmk/arm64/machine_routines.c
++++ b/osfmk/arm64/machine_routines.c
+@@ -1889,16 +1889,10 @@
+ }
+ #endif /* defined(CONFIG_SPTM) */
+
+-/*
+- * gts7xlwifi (port of UniXNU 8f5a4e9): the free memory outside the managed span (arm_vm_init.c, arm_vm_outside_base:
+- * DRAM below the span) becomes VM pages, as pages ml_static_mfree returns do: each is mapped in the physical aperture
+- * and marked managed in the pmap, then vm_page_create() gives it a vm_page from the zone and frees it. xnu-10063 has
+- * no page radix tree: a page outside the linear vm_pages array keeps its page number in the vm_page itself
+- * (VM_PAGE_GET_PHYS_PAGE), which is all this needs. The pages were never wired or counted, so only the memory sizes
+- * grow.
+- */
+ uint32_t ml_outside_memory_pages;
+ uint32_t ml_outside_memory_refused;
++static bool elish_early_wdt_armed;
++static uint32_t elish_verified_pages;
+
+ /*
+  * Whether a load from a kernel address completes. Memory the firmware's map calls free can belong to another owner
+@@ -1962,6 +1956,33 @@
+ 	return freq ? (count * 1000ULL) / freq : 0;
+ }
+
++/* 这些页尚未进入 VM 空闲队列，每页首尾写入不同的物理页标记，分两趟核对地址别名。 */
++__startup_func
++static void
++elish_verify_pages(ppnum_t first, ppnum_t last)
++{
++	for (ppnum_t pn = first; pn < last; pn++) {
++		const vm_offset_t va = phystokv(ptoa(pn));
++		if (pmap_find_phys(kernel_pmap, va) != pn) {
++			panic("elish: outside page mapping mismatch at %x", pn);
++		}
++		volatile uint64_t *words = (volatile uint64_t *)va;
++		words[0] = 0x55aa55aa00000000ULL | pn;
++		words[PAGE_SIZE / sizeof(*words) - 1] = 0xaa55aa5500000000ULL | pn;
++	}
++	__asm__ volatile("dsb ish" ::: "memory");
++	for (ppnum_t pn = first; pn < last; pn++) {
++		volatile uint64_t *words = (volatile uint64_t *)phystokv(ptoa(pn));
++		if (words[0] != (0x55aa55aa00000000ULL | pn) ||
++		    words[PAGE_SIZE / sizeof(*words) - 1] != (0xaa55aa5500000000ULL | pn)) {
++			panic("elish: outside page readback mismatch at %x", pn);
++		}
++		words[0] = 0;
++		words[PAGE_SIZE / sizeof(*words) - 1] = 0;
++	}
++	elish_verified_pages += last - first;
++}
++
+ __startup_func
+ static void
+ ml_adopt_outside_memory(void)
+@@ -1969,6 +1990,11 @@
+ 	pmap_paddr_t base, end;
+ 	uint32_t adopted = 0, refused = 0;
+ 	const uint64_t began = elish_boot_ms();
++	uint32_t seconds = 1;
++	PE_parse_boot_argn("elish-gui-probe-seconds", &seconds, sizeof(seconds));
++	if (seconds && !elish_early_wdt_armed) {
++		return;
++	}
+
+ 	for (unsigned int i = 0; arm_vm_outside_range(i, &base, &end); i++) {
+ 		const uint32_t start = adopted;
+@@ -1983,6 +2009,9 @@
+ 			const unsigned int got = pmap_adopt_outside_pages(first_pn, last_pn, &stopped, &foreign);
+
+ 			if (got != 0) {
++				if (elish_early_wdt_armed) {
++					elish_verify_pages(first_pn, stopped);
++				}
+ 				vm_page_create(first_pn, stopped);
+ 				adopted += got;
+ 			}
+@@ -1994,7 +2023,7 @@
+ 			if (stopped >= last_pn) {
+ 				break;
+ 			}
+-			/* Adopted already (the runs overlap): skip that page and carry on with the next. */
++			refused++;
+ 			at = ptoa(stopped + 1);
+ 		}
+ 		elish_outside_range_pages[i] = adopted - start;
+@@ -2036,6 +2065,9 @@
+ 	    (unsigned long long)mem_size + ptoa_64(ml_outside_memory_pages), (unsigned long long)max_mem,
+ 	    ml_outside_memory_pages, ml_outside_memory_refused);
+ 	elish_ramoops_log(line);
++	snprintf(line, sizeof(line), "[elish-ram] watchdog=%u verified=%u page_bytes=%llu",
++	    (unsigned int)elish_early_wdt_armed, elish_verified_pages, (unsigned long long)PAGE_SIZE);
++	elish_ramoops_log(line);
+ }
+
+ #define ELISH_APSS_WDT_BASE    0x17c10000U
+@@ -2090,6 +2122,7 @@
+ 	     elish_wdt_read32(wdt, ELISH_APSS_WDT_BARK) == ELISH_APSS_WDT_TICKS &&
+ 	     elish_wdt_read32(wdt, ELISH_APSS_WDT_BITE) == ELISH_APSS_WDT_TICKS) ? 1U : 0U;
+
++	elish_early_wdt_armed = armed != 0;
+ 	kprintf("[elish-boot] wdt early arm prev_en=%#x prev_bark=%#x prev_bite=%#x armed=%u\n",
+ 	    prev_en, prev_bark, prev_bite, armed);
+ }
+--- a/osfmk/mach/arm/vm_param.h
++++ b/osfmk/mach/arm/vm_param.h
+@@ -299,9 +299,17 @@
+  * tree.
+  */
+ #include <stdint.h>
+ extern uint64_t                 gDramBase, gDramSize;
+-#define is_dram_addr(addr)      (((uint64_t)(addr) - gDramBase) < gDramSize)
++static inline int
++is_dram_addr(uint64_t addr)
++{
++	/* elish 的 dram-size 是两个内存段之和，地址中间有 52 MiB 空洞。 */
++	if (gDramBase == 0x80000000 && gDramSize == 0x17cc00000ULL) {
++		return (addr >= gDramBase && addr < 0xbcc00000) || (addr >= 0xc0000000 && addr < 0x200000000ULL);
++	}
++	return addr - gDramBase < gDramSize;
++}
+
+ #endif /* MACH_KERNEL_PRIVATE */
+
+ #ifdef  XNU_KERNEL_PRIVATE

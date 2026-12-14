@@ -56,7 +56,11 @@ def kernel_inputs(tag, work):
               root / 'sprints/20261212/p0-watchdog-amfi/early-watchdog.patch']
     listed.extend(wsl / 'patches' / (name + '.patch') for name in [
         'elish-c581af2', 'elish-ufs-input', 'elish-sensor-policy', 't970-memory-outside-pages',
-        'elish-venus', 'elish-display-pace', 'elish-display-sync', 'elish-performance', 'elish-p1-inputs', 'elish-audio-hal'])
+        'elish-venus', 'elish-display-pace', 'elish-display-sync', 'elish-performance', 'elish-p1-inputs', 'elish-audio-hal',
+        'elish-managed-ram'])
+    expected_ram = digest(wsl / 'patches/elish-managed-ram.patch')
+    require([p['sha256'] for p in proof['patches'] if p['id'] == 'elish-managed-ram'] == [expected_ram] and
+            b'[elish-ram] watchdog=' in binary.read_bytes(), 'managed RAM build')
     performance = wsl / 'performance'
     with tempfile.TemporaryDirectory(dir=work) as name:
         staged = Path(name)
@@ -86,7 +90,8 @@ def prepare(work, tag, before, variant):
     require(entry['args'].split() == identity['args'] and text.count(arg) == 1 and
             {'vsync-fixed=1', 'elish-d5500=1', 'elish-hil=normal', 'memory-outside=1',
              'memory-outside-floor=0xb1400000', 'boot-payload-release=1', arg}.issubset(identity['args']), 'P2 arguments')
-    replacements = {arg: 'elish-hil-run=' + digest(binary)[:16]}
+    replacements = {arg: 'elish-hil-run=' + digest(binary)[:16],
+                    'memory-outside-floor=0xb1400000': 'memory-outside-floor=0x85e00000'}
     for name, original in debug_args.items():
         require([flag for flag in identity['args'] if flag.startswith(name + '=')] == [original]
                 and text.count(original) == 1, 'P2 ' + name)

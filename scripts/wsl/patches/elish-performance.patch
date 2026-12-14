@@ -669,7 +669,22 @@ diff --git a/drivers/ElishUfs/ElishUfs.cpp b/drivers/ElishUfs/ElishUfs.cpp
 
        const int wrc = usb_cdc_write(chunk, n);
        if (wrc > 0) {
-@@ -1681,6 +1694,9 @@
+@@ -1464,9 +1477,14 @@
+   bool lastMetalValid = false;
+   uint32_t lastMetalKey[8] = {};
++  bool memoryReported = false;
+   for (;;) {
+     uint64_t elapsed;
+     absolutetime_to_nanoseconds(mach_absolute_time() - started, &elapsed);
+     const auto seconds = static_cast<unsigned>(elapsed / NSEC_PER_SEC);
++    if (!memoryReported && seconds >= 30U && outsideMemory == 1) {
++      elish_memory_outside_report();
++      memoryReported = true;
++    }
+     const uint32_t curClients = native_legacy_client_calls;
+     const uint32_t curPmCallbacks = native_legacy_pm_callbacks;
+     const uint32_t curPmStage = native_legacy_pm_stage;
+@@ -1681,6 +1699,9 @@
        }
        ramoopsWriteLine(armed ? "[c3-gui] watchdog deadline reached" : "[c3-gui] health probe complete");
        if (__atomic_load_n(&gUsbLogEnabled, __ATOMIC_ACQUIRE)) {
@@ -679,7 +694,7 @@ diff --git a/drivers/ElishUfs/ElishUfs.cpp b/drivers/ElishUfs/ElishUfs.cpp
          __atomic_store_n(&gUsbLogStop, 1, __ATOMIC_RELEASE);
          IOSleep(40);
        }
-@@ -1807,7 +1823,10 @@
+@@ -1807,7 +1828,10 @@
    return error;
  }
 

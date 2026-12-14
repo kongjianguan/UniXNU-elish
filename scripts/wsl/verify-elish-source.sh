@@ -45,7 +45,7 @@ done
 }
 mode=${2:---verify}
 [[ $mode == --verify || $mode == --install ]]
-replaced=(package/{CpuFreqProbe,GpuProbe}.cpp drivers/Adreno650/NativeAdreno{Publish,Ring,Submit,UserClient,Vm}.cpp
+replaced=(patches/xnu/series package/{CpuFreqProbe,GpuProbe}.cpp drivers/Adreno650/NativeAdreno{Publish,Ring,Submit,UserClient,Vm}.cpp
           drivers/ElishUfs/ElishUfs.cpp drivers/ShengHidInput/NativeHidInput.cpp
           drivers/NovatekNT36523/{TouchState.cpp,NovatekNT36523.cpp,NovatekNT36523.h} package/T970Audio.cpp
           "$gop/NativeLegacyDisplay.cpp" build/prepare-kernel-offline.py)
@@ -70,9 +70,16 @@ if [[ $mode == --install ]]; then
 fi
 git apply --check "$inputs/elish-performance.patch"
 git apply "$inputs/elish-performance.patch"
+install -m 0644 "$inputs/elish-managed-ram.patch" patches/xnu/elish-managed-ram.patch
+printf '%s\n' elish-managed-ram.patch >>patches/xnu/series
 for file in "${added[@]}"; do
     install -m 0644 "$inputs/performance/${file##*/}" "$file"
 done
+added+=(patches/xnu/elish-managed-ram.patch)
+if [[ $mode == --install && -e $dev/patches/xnu/elish-managed-ram.patch ]] &&
+   ! grep -Fq '  patches/xnu/elish-managed-ram.patch' "$stamp"; then
+    cmp patches/xnu/elish-managed-ram.patch "$dev/patches/xnu/elish-managed-ram.patch"
+fi
 extra+=("$gop"/{ElishPerformance.h,PerformanceDisplay.inc})
 if [[ $mode == --install ]]; then
     for file in "${replaced[@]}" "${added[@]}"; do

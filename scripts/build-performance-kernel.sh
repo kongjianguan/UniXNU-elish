@@ -24,7 +24,7 @@ cp scripts/wsl/{verify-elish-source.sh,verify-xnu-inputs.py,debug-hil-build.sh} 
    scripts/wsl/patches/{elish-c581af2,elish-ufs-input,elish-sensor-policy,t970-memory-outside-pages}.patch \
    sprints/20261211/fence-tri-state/fence-tri-state.patch \
    sprints/20261212/{p1-v3-probe/wifi-ajfix-p1-all-v3,p0-watchdog-amfi/early-watchdog}.patch \
-   scripts/wsl/patches/elish-{venus,display-pace,display-sync,performance,p1-inputs,audio-hal}.patch "$inputs/"
+   scripts/wsl/patches/elish-{venus,display-pace,display-sync,performance,p1-inputs,audio-hal,managed-ram}.patch "$inputs/"
 cp -R scripts/wsl/performance "$inputs/"
 (cd "$inputs" && shasum -a 256 -- *.py *.sh *.patch performance/*) >"$out/inputs.sha256"
 cp "$out/inputs.sha256" "$inputs/"
