@@ -103,10 +103,27 @@
  static void tracePush(const TraceRec &rec) {
   if(!traceWanted())return;
 - if(rec.type!=0 && rec.type!=1 && rec.type!=7 && rec.type!=8 && rec.type!=13 && (rec.type<23 || rec.type>27))return;
-+ if(rec.type!=0 && rec.type!=1 && rec.type!=7 && rec.type!=8 && rec.type!=13 && (rec.type<23 || rec.type>30))return;
++ if(rec.type!=0 && rec.type!=1 && rec.type!=7 && rec.type!=8 && rec.type!=13 && (rec.type<23 || rec.type>31))return;
   std::lock_guard<std::mutex> lock(gTraceLock);
   const uint32_t at=gTraceHead++;
-@@ -499,5 +588,14 @@
+@@ -429,9 +518,15 @@
+      for(uint32_t i=0;i<n && recs[i].ns/1000<=ripe;i++,taken++) {
+       const PassRec &p=recs[i];
+-      TraceRec rec={};rec.type=7;rec.t0=p.ns/1000;rec.t1=p.seq;rec.a=p.width|(uint32_t)p.height<<16;
++      TraceRec rec={};
++      rec.type=(p.mode==3 || p.mode==4)?31:7;
++      rec.t0=p.ns/1000;rec.t1=p.seq;rec.a=p.width|(uint32_t)p.height<<16;
+       rec.b=p.mode|(uint32_t)p.colors<<8|(uint32_t)p.flags<<16|(uint32_t)p.swap<<24;rec.c=p.draws|(uint32_t)p.format<<16;rec.d=p.kpx;
+       rec.t2=p.gpuBegin/1000;rec.t3=p.gpuEnd/1000;
+       {
+        tracePush(rec);
++       if(rec.type==31) {
++        passFrom=p.seq+1;
++        continue;
++       }
+        // type 13, the pass's shader and geometry figures (read with type 7 by seq): a = instructions | texture fetches << 16, b = (sy) | (ss) stalls << 16,
+        // c = waves | GPR << 8 | samples << 16 | depth/stencil << 24, d = bandwidth per sample, tid = vertices
+@@ -499,5 +594,14 @@
      static uint64_t begin=nowUs(), us=0;
      static uint32_t draws=0, completed=0, failed=0, width=0, height=0;
 +    TraceRec longest{};
@@ -121,7 +138,7 @@
 +     }
       if(event.type==1)draws+=event.b;
       if(event.type!=23 || event.cpu0==0)continue;
-@@ -506,8 +604,24 @@
+@@ -506,8 +610,24 @@
      }
      const uint64_t now=nowUs();
 -    if(now-begin>=5000000 && (completed || failed || draws)) {
@@ -147,7 +164,7 @@
 +     if(phase>=13)gameProblem(line,sizeof line,phase-13);
       native_bridge_frame_report(line);
       begin=now;us=0;draws=completed=failed=0;
-@@ -561,4 +675,9 @@
+@@ -561,4 +681,9 @@
  // The process's first problem, kept: a client process has no telemetry table, and its first refusal is usually the cause of the rest.
  static char gFirstProblem[200];
 +static void gameProblem(char *line,size_t capacity,int row) {
@@ -157,7 +174,7 @@
 +}
  // Called once with the first problem, on the thread that hit it: a polling reader missed WidgetRenderer's, which crashed within its first second.
  void (*native_bridge_metal_problem_hook)(const char *);
-@@ -1167,4 +1286,7 @@
+@@ -1167,4 +1292,7 @@
  @end
  @interface NBTexture : NBObject
 +@property(atomic) BOOL initialPattern;
@@ -165,7 +182,7 @@
 +@property(atomic) BOOL fullAlphaUpload;
  @property(nonatomic) NmbTexture *handle;
  @property(nonatomic) uint32_t pvrtc;   // the PVRTC format the texture was asked for, decoded into its RGBA8 (0: none)
-@@ -1586,5 +1708,26 @@
+@@ -1586,5 +1714,26 @@
    return;
   }
 - if(!nmb_texture_replace(_handle,region,level,slice,bytes,row,image,length))NBLOG(@"native-metal: replaceRegion refused: %@",lastError());
@@ -193,7 +210,7 @@
 + }
  }
  - (void)replacePvrtcRegion:(MTLRegion)r mipmapLevel:(NSUInteger)level slice:(NSUInteger)slice withBytes:(const void *)bytes length:(size_t)length {
-@@ -2229,4 +2372,24 @@
+@@ -2229,4 +2378,24 @@
   if(manifest)fclose(manifest);
  }
 +static void planeLight(NBTexture *texture,uint32_t phase,uint64_t command) {
@@ -218,14 +235,14 @@
 +
  @interface NBCommandBuffer : NBObject {
  @private
-@@ -2252,4 +2415,6 @@
+@@ -2252,4 +2421,6 @@
  @property(nonatomic) uint64_t committedUs;
  @property(nonatomic) uint32_t commitIndex;
 +@property(nonatomic,strong) NBTexture *measuredTarget;
 +@property(nonatomic,strong) NBTexture *alphaRead;
  @property(nonatomic,strong) NSMutableArray *scheduledHandlers,*completedHandlers;
  @property(nonatomic,strong) NSMutableSet *surfaces;
-@@ -2731,4 +2896,19 @@
+@@ -2731,4 +2902,19 @@
   if(texture && [(NBTexture *)texture surface])[_commandBuffer.surfaces addObject:texture];
   if(texture && gWatchSources)[_commandBuffer watchTexture:(NBTexture *)texture];
 + if(stage==2 && texture && gRhythm.load(std::memory_order_relaxed)) {
@@ -245,19 +262,19 @@
 +  planeLight((NBTexture *)texture,1,_commandBuffer->createdUs);
   ENCODE([self check:nmb_encoder_set_texture(self->_handle,stage,texture?[(NBTexture *)texture handle]:nullptr,(uint32_t)index) what:"setTexture"]);
  }
-@@ -3145,4 +3325,5 @@
+@@ -3145,4 +3331,5 @@
   if(![self textures:NB_OBJECTS(s,d) count:2])return;
   if(z.width && z.height && z.depth && [(NBTexture *)d isDrawable])self.commandBuffer->writesDrawable=true;
 + if(gRhythm.load() && d.pixelFormat==MTLPixelFormatA8Unorm)++gAlphaBlits;
   const std::array<uint64_t,3> a={so.x,so.y,so.z},size={z.width,z.height,z.depth},b={dO.x,dO.y,dO.z};
   ENCODE([self check:nmb_blit_copy_texture(self.handle,[(NBTexture *)s handle],ss,sl,a.data(),size.data(),[(NBTexture *)d handle],ds,dl,b.data())
-@@ -3175,4 +3356,5 @@
+@@ -3175,4 +3362,5 @@
       destinationOrigin:(MTLOrigin)dO {
   if(![self buffers:NB_OBJECTS(s) count:1] || ![self textures:NB_OBJECTS(d) count:1])return;
 + if(gRhythm.load() && d.pixelFormat==MTLPixelFormatA8Unorm)++gAlphaBlits;
   if(z.width && z.height && z.depth && [(NBTexture *)d isDrawable])self.commandBuffer->writesDrawable=true;
   if(gLogTextures && textureLogTurn()) {
-@@ -3202,4 +3384,31 @@
+@@ -3202,4 +3390,31 @@
   ENCODE([self check:nmb_blit_texture_to_buffer(self.handle,[(NBTexture *)s handle],slice,level,a.data(),size.data(),[(NBBuffer *)d handle],o,row,image)
                  what:"copyFromTexture:toBuffer:"]);
 +}
@@ -289,13 +306,13 @@
 +              toBuffer:buffer destinationOffset:offset destinationBytesPerRow:row destinationBytesPerImage:image];
  }
  - (void)generateMipmapsForTexture:(id<MTLTexture>)t {
-@@ -3238,4 +3447,5 @@
+@@ -3238,4 +3453,5 @@
   uint32_t v=0;
   switch(format) {
 +  case MTLPixelFormatA8Unorm:
    case MTLPixelFormatR8Unorm: case MTLPixelFormatR8Unorm_sRGB: *channels=1;c[0]=p[0]/255.f;return 1;
    case MTLPixelFormatR8Uint: *channels=1;c[0]=p[0];return 1;
-@@ -3453,4 +3663,32 @@
+@@ -3453,4 +3669,32 @@
 
  // Retain the surface's colour-space description and serialized-property hash with each sample.
 +static void checkAlphaRead(NBCommandBuffer *source) {
@@ -328,7 +345,7 @@
 +
  @implementation NBCommandBuffer
  // IOGPUMetalCommandBuffer's userDictionary: a mutable dictionary per command buffer, which MPS keeps its per-buffer state in (nil lost it).
-@@ -3664,6 +3902,8 @@
+@@ -3664,6 +3908,8 @@
       a.storeAction!=MTLStoreActionMultisampleResolve)writesDrawable=true;
    out.texture=texture.handle;out.level=a.level;out.slice=a.slice;out.depth_plane=a.depthPlane;out.load=a.loadAction;out.store=a.storeAction;
 -  if(attachmentIndex<8 && out.store==MTLStoreActionUnknown && texture.isDrawable && !a.resolveTexture &&
@@ -339,7 +356,7 @@
 +      ((texture.isDrawable || texture.surface) && !strcmp(getprogname(),"WidgetRenderer_Default"))))
     out.store=MTLStoreActionStore;
    if(a.resolveTexture) {
-@@ -3697,4 +3937,16 @@
+@@ -3697,4 +3943,16 @@
    if(attachmentIndex<8 && texture.surface && traceWanted() &&
       texture.width*texture.height >= (uint64_t)encodedWork.width*encodedWork.height) {
 +   if(texture.width*texture.height>=2000000)self.measuredTarget=texture;
@@ -356,7 +373,7 @@
 +   }
     encodedWork.surface=IOSurfaceGetID(texture.surface);
     encodedWork.width=(uint32_t)texture.width;encodedWork.height=(uint32_t)texture.height;
-@@ -3786,4 +4038,9 @@
+@@ -3786,4 +4044,9 @@
    return function;
   }();
 + if(gRhythm.load()) {
@@ -366,13 +383,13 @@
 + }
   if(!note)return;
   uint32_t words[4]={0,0,encodedWork.draws,4};
-@@ -3973,4 +4230,5 @@
+@@ -3973,4 +4236,5 @@
     self.submitted=YES;
     if(capture && !dumpAtPassEnd())dumpReadback(self,appIndex);
 +   if(self.alphaRead)checkAlphaRead(self);
     [self fireEarly];return;
    }
-@@ -4084,4 +4342,5 @@
+@@ -4084,4 +4348,5 @@
       out.a=r.index;out.b=r.work.surface;out.c=r.work.width;out.d=r.work.height;
       out.tid=r.work.rotation;out.cpu0=r.work.drawable;out.cpu1=(uint32_t)nmb_command_buffer_status(commandBuffer.handle);
 +     if(commandBuffer.measuredTarget)planeLight(commandBuffer.measuredTarget,2,commandBuffer->createdUs);

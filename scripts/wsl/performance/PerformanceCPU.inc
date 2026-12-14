@@ -59,10 +59,7 @@ static inline unsigned counterIndex(uint64_t tid) {
     return unsigned((tid * 11400714819323198485ull) >> 52);
 }
 
-static inline void countSwitch(uint32_t cpu, uint64_t now, const perfcontrol_thread_data *off,
-                               const perfcontrol_thread_data *on) {
-    if (cpu >= 8 || !now || now >= __atomic_load_n(&gSampleThrough, __ATOMIC_ACQUIRE)) return;
-    auto &core = gCpuCounts[cpu];
+static inline void accountCycles(ElishCpuCount &core, uint64_t now, uint64_t tid, uint64_t next) {
     if (core.enabled == 0) {
         __atomic_store_n(&core.enabled, initializeCycleCounter() ? 1u : 2u, __ATOMIC_RELEASE);
     }
@@ -70,17 +67,15 @@ static inline void countSwitch(uint32_t cpu, uint64_t now, const perfcontrol_thr
     uint64_t value;
     __asm__ volatile("isb\nmrs %0, pmccntr_el0" : "=r"(value));
     const uint64_t diff = value - core.previous;
-    const bool valid = core.last && now > core.last && now - core.last < gSampleInterval &&
-                       core.lastThread && off && off->thread_id == core.lastThread &&
-                       off->perfctl_class != PERFCONTROL_CLASS_IDLE && diff < 4000000000ull;
-    core.lastThread = on ? on->thread_id : 0;
+    const bool valid = tid && tid == core.lastThread && now > core.last &&
+                       now - core.last < gSampleInterval && diff < 4000000000ull;
+    core.lastThread = next;
     core.previous = value;
     core.last = now;
     if (!valid || !diff) return;
     __atomic_fetch_add(&core.elapsed, diff, __ATOMIC_RELAXED);
     ElishThreadCount *slots = __atomic_load_n(&gPerfThreads, __ATOMIC_ACQUIRE);
     if (!slots) return;
-    const uint64_t tid = off->thread_id;
     for (unsigned i = 0; i < 8; ++i) {
         auto &entry = slots[(counterIndex(tid) + i) & (kPerfEntries - 1)];
         const uint64_t key = __atomic_load_n(&entry.tid, __ATOMIC_ACQUIRE);
@@ -91,14 +86,31 @@ static inline void countSwitch(uint32_t cpu, uint64_t now, const perfcontrol_thr
     }
 }
 
+static inline void countSwitch(uint32_t cpu, uint64_t now, const perfcontrol_thread_data *off,
+                               const perfcontrol_thread_data *on) {
+    if (cpu >= 8 || !now || now >= __atomic_load_n(&gSampleThrough, __ATOMIC_ACQUIRE)) return;
+    const uint64_t tid = off && off->perfctl_class != PERFCONTROL_CLASS_IDLE ? off->thread_id : 0;
+    const uint64_t next = on && on->perfctl_class != PERFCONTROL_CLASS_IDLE ? on->thread_id : 0;
+    accountCycles(gCpuCounts[cpu], now, tid, next);
+}
+
+static void sampleRunningCycles(void *context) {
+    const unsigned cpu = unsigned(cpu_number());
+    if (cpu >= 8) return;
+    auto &core = gCpuCounts[cpu];
+    // 跨越采样边界的运行区间在本核结算，下一次切换沿用本次读数。
+    const uint64_t running = core.lastThread;
+    accountCycles(core, mach_absolute_time(), running ? thread_tid(current_thread()) : 0, running);
+    if (core.enabled != 1) return;
+    auto *out = static_cast<ElishPerformanceSnapshot *>(context);
+    out->cycles[cpu] = __atomic_load_n(&core.elapsed, __ATOMIC_ACQUIRE);
+    if (out->cycles[cpu]) __atomic_fetch_or(&out->cpuValid, 1u << cpu, __ATOMIC_RELEASE);
+}
+
 extern "C" void elish_performance_cpu(ElishPerformanceSnapshot *out) {
-    const uint64_t now = mach_absolute_time();
-    if (gSampleInterval) __atomic_store_n(&gSampleThrough, now + 3 * gSampleInterval, __ATOMIC_RELEASE);
-    for (unsigned c = 0; c < 8; ++c) {
-        const auto &core = gCpuCounts[c];
-        out->cycles[c] = __atomic_load_n(&core.elapsed, __ATOMIC_ACQUIRE);
-        if (__atomic_load_n(&core.enabled, __ATOMIC_ACQUIRE) == 1 && out->cycles[c])
-            out->cpuValid |= 1u << c;
+    if (gSampleInterval) {
+        __atomic_store_n(&gSampleThrough, mach_absolute_time() + 3 * gSampleInterval, __ATOMIC_RELEASE);
+        cpu_broadcast_xcall_simple(TRUE, sampleRunningCycles, out);
     }
     for (unsigned d = 0; d < 3; ++d)
         out->cpuMHz[d] = __atomic_load_n(&gPerfFrequency[d], __ATOMIC_ACQUIRE);

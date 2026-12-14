@@ -1,9 +1,13 @@
 --- a/src/freedreno/vulkan/tu_clear_blit.cc
 +++ b/src/freedreno/vulkan/tu_clear_blit.cc
-@@ -3281,6 +3281,65 @@
+@@ -3281,6 +3281,72 @@
  }
  TU_GENX(tu_CmdCopyImageToBuffer2);
 
++uint64_t tu_begin_plane_copy(struct tu_cmd_buffer *cmd, VkExtent3D extent,
++                             uint32_t rotation, bool store, bool linear, bool ubwc);
++void tu_end_plane_copy(struct tu_cmd_buffer *cmd, uint64_t stamp);
++
 +extern "C" __attribute__((visibility("default"))) void
 +tu_darwin_turn_plane(VkCommandBuffer command, VkImage surface, VkBuffer plane,
 +                     uint64_t offset, uint32_t rotation, uint32_t store);
@@ -40,6 +44,8 @@
 +   struct tu_cs *cs = &cmd->cs;
 +   const VkImageSubresourceLayers layer = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
 +   const enum pipe_format format = copy_format(fmt, layer.aspectMask);
++   const uint64_t stamp = tu_begin_plane_copy(cmd, extent, rotation, store,
++       image->layout[0].tile_mode == TILE6_LINEAR, image->layout[0].ubwc);
 +   const unsigned turn = (rotation == 1) == bool(store) ? ROTATE_90 : ROTATE_270;
 +   const uint32_t pitch = extent.height * 4;
 +   const uint32_t width = store ? extent.width : extent.height;
@@ -61,8 +67,51 @@
 +                   GRAS_A2D_SRC_YMIN(A6XX, 0), GRAS_A2D_SRC_YMAX(A6XX, height - 1));
 +   ops->run(cmd, cs);
 +   ops->teardown(cmd, cs);
++   tu_end_plane_copy(cmd, stamp);
 +}
 +
  static void
  tu_copy_image_to_memory(struct tu_device *device,
                          struct tu_image *src_image,
+--- a/src/freedreno/vulkan/tu_cmd_buffer.cc
++++ b/src/freedreno/vulkan/tu_cmd_buffer.cc
+@@ -4177,6 +4177,39 @@
+    }
+ }
+
++uint64_t tu_begin_plane_copy(struct tu_cmd_buffer *cmd, VkExtent3D extent,
++                             uint32_t rotation, bool store, bool linear, bool ubwc);
++void tu_end_plane_copy(struct tu_cmd_buffer *cmd, uint64_t stamp);
++
++uint64_t
++tu_begin_plane_copy(struct tu_cmd_buffer *cmd, VkExtent3D extent,
++                    uint32_t rotation, bool store, bool linear, bool ubwc)
++{
++   if (!tu_pass_trace_on())
++      return 0;
++   const uint32_t seq = p_atomic_inc_return(&tu_pass_seq);
++   const uint64_t stamp = tu_pass_ts_slot(cmd, seq);
++   struct tu_pass_rec rec = {};
++   rec.seq = seq;
++   rec.ns = tu_trace_clock_ns();
++   rec.width = extent.width;
++   rec.height = extent.height;
++   rec.mode = store ? 4 : 3;
++   rec.flags = (linear ? 2 : 0) | (ubwc ? 64 : 0);
++   rec.swap = rotation;
++   tu_pass_ring[seq % 512] = rec;
++   if (stamp)
++      tu_pass_stamp<A6XX>(&cmd->cs, stamp);
++   return stamp;
++}
++
++void
++tu_end_plane_copy(struct tu_cmd_buffer *cmd, uint64_t stamp)
++{
++   if (stamp)
++      tu_pass_stamp<A6XX>(&cmd->cs, stamp + 8);
++}
++
+ static uint32_t
+ tu_note_pass(struct tu_cmd_buffer *cmd, bool sysmem, unsigned slot, uint64_t kpx)
+ {
