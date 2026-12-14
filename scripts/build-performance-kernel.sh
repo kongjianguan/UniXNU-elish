@@ -15,7 +15,7 @@ out=.local/images/$tag
 exec 9<scripts/elish_disk.py
 python3 -B scripts/elish_disk.py --guard --profile debug
 mkdir -p "$out"
-work=$(mktemp -d .local/performance.XXXXXXXX)
+work=$(mktemp -d "$PWD/.local/performance.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 inputs="$work/inputs"
 mkdir "$inputs"
