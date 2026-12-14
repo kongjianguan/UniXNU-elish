@@ -96,6 +96,18 @@ tar -tvf .local/scene-app/ElishPerformance.tar
 
 每页最多 1200 个样本，页面之间沿用实际分段。拖动曲线读取对应原始样本，点击慢帧查看完成时间、间隔、错过刷新次数及同区间的核心和线程。右上角分享和“存到文件”导出原始记录。“分享分析报告”另外生成 `elish.performance.report` 格式的 JSON，包含 header、footer 和 summary。报告的 `measured` 是有慢帧判定依据的区间数。文件含前台应用及线程名称，分享前请注意接收范围。
 
+## 在电脑上分析录制文件
+
+使用 Python 3 从仓库根目录运行。`--start` 和 `--end` 使用相对录制开始的秒数，省略时间和应用标识时分析整份文件。
+
+```sh
+python3 -B scripts/elish-performance-app/analyze.py 记录.elishperf --bundle com.bilibili.star --start 90 --end 91 --slow-frames 慢帧.csv
+```
+
+程序先校验文件，再按帧来源计算完整间隔、平均帧率、P99、慢帧和错过的刷新次数。平均帧率等于所选帧间隔的数量除以这些间隔的总秒数。只有间隔两端都在选定范围内时才计入。`rated_intervals` 给出具备刷新率读数的间隔数量。应用完成统计写入 drawable 或提交呈现的成功命令缓冲区，同一个缓冲区只计一次。
+
+可选的 CSV 每行对应一个慢帧。`gpu_us`、`queue_us` 和 `draws` 来自该次应用完成。CPU cycles、每个核心的频率、负载和线程状态来自包含这帧的采样区间。多个慢帧可以共享一个采样区间，汇总区间数据时按 `sample_seq` 去重。程序要求使用新的 CSV 文件名。
+
 ## 真机复验
 
 1. 启动及重启后分别核对 `installation`、`bundle_path` 和 LaunchServices 的路径，打开“帧率监测”。断开 USB 和网络，开启悬浮窗并开始录制，切换到游戏至少 90 秒，再切换到静止页面和另一个应用。观察悬浮窗的前台名称、数值、方向、触摸穿透和锁屏隐藏。重新打开应用检查录制仍然进行。
