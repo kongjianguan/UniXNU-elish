@@ -326,7 +326,8 @@
       "done_means": "全仓 board.toml 均设为 vsync=120；真机实测滑动与动画 mean_us ≤ 8500 (≥117.6FPS)、on_time ≥ 95%、missed ≤ 0.15%",
       "evidence": [
         "docs/subsystems/display.md",
-        "sprints/20261212/p2-elish/REPORT.md"
+        "sprints/20261212/p2-elish/REPORT.md",
+        "sprints/20261214/elish-performance/REPORT.md"
       ],
       "scope": "必需",
       "report": "sprints/<日期>/p2-display-120hz/REPORT.md"
@@ -355,7 +356,8 @@
       "done_means": "横竖屏连续动画下 direct 计数持续增长、copied=0、GPU/SMMU 零故障、无花屏或撕裂，两个方向各采集300秒",
       "evidence": [
         "docs/subsystems/display.md",
-        "sprints/20261212/p2-elish/REPORT.md"
+        "sprints/20261212/p2-elish/REPORT.md",
+        "sprints/20261214/elish-performance/REPORT.md"
       ],
       "scope": "必需",
       "report": "sprints/<日期>/p2-zerocopy-scanout/REPORT.md"
@@ -393,7 +395,7 @@
       "id": "REL-BANGDREAM-120",
       "title": "游戏里程碑：邦多利实机游玩120 FPS",
       "status": "blocked",
-      "blocker": "【外部服务或授权】bd23 和关闭读回的 bd24 均已显示角色动画和标题画面。9.4.3 客户端点击开始后显示更新维护公告，记录到 HTTP 426，中国区 App Store 版本为 10.1.3。部分文字显示为色块，未进入账号登录界面。300 秒全局显示完成速率分别为 15.2921 和 14.4509 FPS，未取得游玩帧率。bd24 串口末尾截断。Stage 1 仍有 49 项阻断，前置节点、三款音游和连续 30 分钟混合负载尚未完成",
+      "blocker": "【性能及前置验收】10.1.3 build 32 已进入账号登录界面，标题文字可读。三次连续 300 秒的应用完成率为 78.779、79.739、79.225 FPS，平均间隔 12.541 至 12.694 毫秒，P99 为 19.565 至 20.156 毫秒。仍需达到帧率与帧间隔指标，完成前置节点、实际谱面有效帧、三款音游及连续 30 分钟混合负载验收",
       "deps": [
         "P1-SLEEP-ALS",
         "P2-ZEROCOPY-SCANOUT",
@@ -417,6 +419,8 @@
       "done_means": "邦多利连续运行 300s 帧率 ≥116FPS (mean_us ≤ 8600, p99 ≤ 12000) 且进入账号登录界面；三款音游十指触控+BGM 零断音；30 分钟混合负载零崩溃；登录后实际谱面按VALID-FRAME统计，标题、维护页面和全局刷新计数不得代替游玩帧",
       "evidence": [
         "AGENTS.md",
+        "sprints/20261214/elish-performance/REPORT.md",
+        "sprints/20261214/elish-performance/evidence.json",
         "sprints/20261212/rel-bangdream-120/REPORT.md",
         "sprints/20261212/rel-bangdream-120/bd11-01/results.json",
         "sprints/20261212/rel-bangdream-120/bd11-02/results.json",

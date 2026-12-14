@@ -1,6 +1,6 @@
 # Elish 游戏显示和帧率监测真机验证
 
-2026 年 12 月 14 日在小米平板 5 Pro `551038f4` 上运行 iPadOS 17.7.11 `21H461` 和邦多利 10.1.3 build 32。`perf16` 至 `perf31` 采用 420 秒看门狗，`perf32` 的临时镜像为连续登录测试预留了 480 秒。`evidence.json` 记录镜像、内核、原始采集、截图及录制的 SHA-256。原始目录为 `.local/gfx-hil/` 下以场景名命名的子目录。各目录中的 `boot.log` 记录了启动前和自动返回后的设备标识，`console.log` 包含逐帧事件，`requests.jsonl` 记录了每次操作对应的文件。
+2026 年 12 月 14 日在小米平板 5 Pro `551038f4` 上运行 iPadOS 17.7.11 `21H461` 和邦多利 10.1.3 build 32。`perf16` 至 `perf31` 采用 420 秒看门狗，从 `perf32` 开始的临时镜像为连续登录测试预留了 480 秒。`evidence.json` 记录镜像、内核、原始采集、截图及录制的 SHA-256。原始目录为 `.local/gfx-hil/` 下以场景名命名的子目录。各目录中的 `boot.log` 记录了启动前和自动返回后的设备标识，`console.log` 包含逐帧事件，`requests.jsonl` 记录了每次操作对应的文件。
 
 ## 字形
 
@@ -18,6 +18,8 @@
 
 四次登录截图均为 1280 × 800，登录框为 320 × 320，两个圆形图标均为 34 × 34。将 `031.json` 中“下一步”按钮的坐标按截图方向旋转后，左上角为 (500, 364)，宽高为 280 × 48，与像素检测一致。截图验证范围到系统输出缓冲区为止。手机视频中的拍摄角度、反光和屏幕边缘缺失限制了面板物理比例的测量精度。
 
+`perf25` 至 `perf30` 另有 6 组竖屏监测应用的 `017.png` 和 `018.json`。在 400 × 640 的截图中，分别测量 CPU、GPU 圆环外沿的连通区域，12 个圆环均为 65 × 65 像素。“停止录制”按钮为 180 × 23 像素，控件树为 360 × 46 点。`perf12-native/088.png` 的横屏诊断显示窗口为 1280 × 800 点，显示比例为 2，图层纹理为 2560 × 1600 像素。
+
 ## 帧率与显示
 
 ### 连续 300 秒账号登录
@@ -33,6 +35,21 @@ GPU 忙碌率为 95.748%。游戏提交的 GPU 阶段平均用时 7.801 毫秒�
 ```sh
 python3 -B scripts/elish-performance-app/analyze.py .local/gfx-hil/perf32-duration-engine/6B18807A-7580-4AAD-8D75-9E16DA97F24A.elishperf --bundle com.bilibili.star --pid 305 --source app --target-fps 120 --start 50.630006 --end 351.240981
 python3 -B scripts/elish-run-metrics.py .local/gfx-hil/perf32-duration-engine/console.log --budget gpu_faults=0
+```
+
+在录制的第 51.882749 秒，应用完成间隔达到 66.093 毫秒，错过 7 次刷新。该帧 GPU 阶段耗时 8.134 毫秒，排队 0.264 毫秒，绘制 20 次。覆盖此帧的样本 253 持续 255.178 毫秒，应用累计 580375155 个 CPU 周期，三个核心组的频率为 1171、1766、2265 MHz，GPU 为 670 MHz、忙碌率 75.44%，记录了 79 个线程。`login-spike.csv` 中该秒的 39 条慢帧已逐条核对原始帧时间、CPU 周期、核心、线程、GPU 时间、排队及绘制次数。
+
+```sh
+python3 -B scripts/elish-performance-app/analyze.py .local/gfx-hil/perf32-duration-engine/6B18807A-7580-4AAD-8D75-9E16DA97F24A.elishperf --bundle com.bilibili.star --pid 305 --source app --target-fps 120 --start 51.4 --end 52.4 --slow-frames .local/gfx-work/slow-51.csv
+```
+
+`perf33-duration-engine` 在相同登录控件下连续测量 300.604 秒。应用 79.739 FPS，平均间隔 12.541 毫秒，P99 为 19.565 毫秒，慢帧 8866 个，GPU 忙碌率 97.269%。1203 个登录样本均有八个核心的周期和 GPU 负载。采集耗时 P99 为 10.954 毫秒。整轮直接显示 27111 次，GPU 和 SMMU 故障均为零。
+
+`perf34-duration-engine` 连续测量 300.598 秒。应用 79.225 FPS，平均间隔 12.622 毫秒，P99 为 20.039 毫秒，慢帧 9767 个，GPU 忙碌率 95.088%。游戏的共享 HDR 目标通过命令队列处理 CPU 复制，`gm` 记录的主绘制标记为 `00d00100`，含 UBWC 位。游戏 GPU 阶段平均用时 7.606 毫秒，旋转读入、全屏绘制和旋转写回平均分别为 1.019、2.261、1.063 毫秒。GPU 与 SMMU 故障均为零，串口末次 `c3-display` 记录在第 33457 行截断，整轮计数一致性检查失败。
+
+```sh
+python3 -B scripts/elish-performance-app/analyze.py .local/gfx-hil/perf33-duration-engine/F290A10B-A022-489E-BA2C-D22753635485.elishperf --bundle com.bilibili.star --pid 305 --source app --target-fps 120 --start 50.897733 --end 351.501754
+python3 -B scripts/elish-performance-app/analyze.py .local/gfx-hil/perf34-duration-engine/9C5113F5-77C7-468D-B7B4-46894232989A.elishperf --bundle com.bilibili.star --pid 300 --source app --target-fps 120 --start 50.815796 --end 351.413640
 ```
 
 ### 版本测量
@@ -55,6 +72,7 @@ python3 -B scripts/elish-run-metrics.py .local/gfx-hil/perf32-duration-engine/co
 | `perf28-panel-engine-replay` | 70.390 | 68.067 | 71.858 | 71.849 | 21.221 |
 | `perf29-panel-engine-replay` | 73.833 | 68.058 | 79.688 | 79.685 | 19.160 |
 | `perf30-panel-engine-replay` | 72.072 | 68.066 | 79.350 | 79.342 | 19.885 |
+| `perf35-panel-engine-replay` | 75.260 | 68.087 | 80.577 | 80.568 | 19.397 |
 
 `perf17` 打开悬浮窗并使用游戏原有的 30 Hz 请求。其后各次关闭悬浮窗，Unity 显示链接请求 120 Hz。`perf20` 通过设备支持查询和页表读回后，让 GPU 按命令顺序更新页表。`perf22` 的两轮缓存一致性自检均匹配 4 个值，4 次映射和 4 次提交走过一致性路径。合成提交调用平均耗时从 `perf19` 的 9.213 毫秒降至 `perf20` 的 4.207 毫秒，再降至 `perf22` 的 0.865 毫秒。`perf22` 登录期间 GPU 忙碌率达到 99.83%。
 
@@ -63,6 +81,12 @@ python3 -B scripts/elish-run-metrics.py .local/gfx-hil/perf32-duration-engine/co
 `perf27` 最末一条 `c3-display` 串口记录在第 18640 行截断，整轮计数一致性检查失败。登录时间段内有 5445 个应用间隔和 5445 个屏幕间隔。`perf28` 整轮检查通过，直接显示 11865 次，GPU 故障、重启和 SMMU 故障均为零。两轮均由看门狗自动返回 fastboot。
 
 `perf29` 整轮校验通过，直接显示 12773 次，GPU 忙碌率为 97.18%。`perf30` 的末条 `c3-display` 记录在第 18440 行截断，整轮计数一致性校验失败。`perf31-duration-engine` 在 `015.json` 中仍显示 `Loading`，该轮没有登录统计区间。录制含 184 个样本，丢失计数为零。
+
+`perf35` 的账号登录区间为 609983075 至 678070092 微秒。5485 个应用完成间隔平均为 12.410 毫秒，最长 25.181 毫秒。GPU 忙碌率为 97.231%，游戏 GPU 阶段平均 7.703 毫秒。旋转读入、合成绘制和旋转写回平均分别为 1.007、2.243、1.059 毫秒。标题和登录截图的横纵缩放比分别为 1.000075 和 1.000165。
+
+`perf35` 的 `007.txt` 在应用启动前返回 `exit=4`，当时 `foreground=false`。本机录制共 789 个样本，中断与丢失均为零。595 个游戏样本均有八个核心的周期，591 个含 GPU 负载。采集耗时 P99 为 20.087 毫秒。`099.json` 记录了打开显示诊断的按键操作，`100.png` 显示屏幕上限 120 Hz、窗口 1280 × 800 点、实际绘制纹理 2560 × 1600 像素，`101.json` 含 47 个控件，`103.txt` 返回 `exit=0`。
+
+`perf35` 在关闭 USB 前等待最后一次日志传输。第 480 秒的 `c3-gui`、`c3-display`、`c3-boot` 和看门狗到期记录均完整。接收和完成各 12764 帧，其中直接显示 12762 帧，空白 2 帧，显示复制、拒绝、GPU 故障、GPU 重启和 SMMU 故障均为零。12:49:21 自动返回 fastboot，设备为 `551038f4`、`elish`、`18d1:d00d`。
 
 ## 桌面
 
@@ -81,8 +105,13 @@ python3 -B scripts/elish-run-metrics.py .local/gfx-hil/perf32-duration-engine/co
 | `perf28-panel-engine-replay` | 67.301 | 69.301 | 44.875 |
 | `perf29-panel-engine-replay` | 65.546 | 69.003 | 51.970 |
 | `perf30-panel-engine-replay` | 64.898 | 67.738 | 58.439 |
+| `perf35-panel-engine-replay` | 65.190 | 69.690 | 58.094 |
 
-`perf20` 六次返回的最长间隔均发生在手势开始后 192.6 至 210.6 毫秒。最后一次返回时，相邻合成命令创建时间相差 49.743 毫秒，随后全屏绘制次数由一次增至两次。小组件对停顿的具体贡献仍待测量。
+`perf20` 六次返回的最长间隔均发生在手势开始后 192.6 至 210.6 毫秒。最后一次返回时，相邻合成命令创建时间相差 49.743 毫秒，随后全屏绘制次数由一次增至两次。
+
+`perf25` 至 `perf30` 共 36 次返回。各次屏幕最长间隔的中位数为 41.663 毫秒，26 次出现在手势开始后 180 至 220 毫秒。34 次屏幕停顿与合成完成最长间隔的起点相差至多 1 毫秒。对应合成命令的创建间隔中位数为 41.683 毫秒，帧就绪到屏幕完成的时差中位数为 0.057 毫秒。反向的 36 次滑动中，最长间隔中位数为 33.783 毫秒，发生时刻中位数为手势开始后 49.981 毫秒。
+
+按 `gestures.trace` 中类型 23 的创建时间 `t0` 关联类型 27 的来源 `t1`。取 `a=1` 的来源记录，查找 256 × 256、544 × 256、544 × 544、544 × 800 图层。36 次返回中，首次匹配均位于最长合成间隔结束后的第 3 至 19 帧。`evidence.json` 的 `page_peak` 保存了合成间隔、帧序号和这些图层的采样次数。尺寸只能用于筛选候选图层，组件准备内容时占用的 CPU 时间尚未单独测量。
 
 `perf22` 的 `106.png`、`107.json` 和 `109.png` 可核对首页时钟、日历和备忘录。News 显示 `No Stories`。`perf21a` 的 `046.json` 识别出天气应用中的深圳市，`048.png` 中温度仍为空。系统签名错误记录见同日 `elish-weather-display/REPORT.md`。
 
