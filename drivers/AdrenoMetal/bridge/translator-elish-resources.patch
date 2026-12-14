@@ -49,3 +49,24 @@
              }
              true => bytes <= spare && reusable(&block.payload),
          };
+--- a/translator/crates/metal2vulkan-runtime/src/texture.rs
++++ b/translator/crates/metal2vulkan-runtime/src/texture.rs
+@@ -2740,9 +2740,15 @@
+             plan = plan_image(&layout, usage, memoryless, &facts)
+                 .map_err(|refusal| image_error(call, refusal))?;
+         }
+-        let plan = match memoryless {
+-            true => plan,
+-            false => self.with_undeclared_usage(plan, &layout, usage, &facts)?,
++        // Adreno 650 的 UBWC 与 STORAGE 互斥。单采样 HDR 目标按声明的用途分配。
++        let sampled_hdr = storage == StorageMode::Shared
++            && layout.pixel_format == PixelFormat::RG11B10Float
++            && layout.samples == 1
++            && usage == (TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ);
++        let plan = if memoryless || sampled_hdr {
++            plan
++        } else {
++            self.with_undeclared_usage(plan, &layout, usage, &facts)?
+         };
+         let plan = self.with_free_usage(plan, layout.texture_type)?;
+         let image = self.new_texture_image(plan, &layout, descriptor, (hazard, initial))?;
