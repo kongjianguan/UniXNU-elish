@@ -306,8 +306,7 @@ def main():
         receipt = build(stage, drawable_store=True, vulkan=turnip.turnip(), rust=rust.rust_bridge(),
                         extra_patches=[here / 'frame-profile.patch', here / 'metal-turn-plane.patch',
                                        here / 'metal-game-metrics.patch'] +
-                                      ([here / 'metal-app-frames.patch', here / 'metal-layer-light.patch',
-                                        here / 'metal-composition.patch']
+                                      ([here / 'metal-app-frames.patch', here / 'metal-layer-light.patch']
                                        if args.kernel_tag else []))
         os.environ['TMPDIR'] = str(stage)
         with tempfile.TemporaryDirectory(dir=stage) as folder:

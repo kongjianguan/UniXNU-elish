@@ -75,7 +75,29 @@
                          struct tu_image *src_image,
 --- a/src/freedreno/vulkan/tu_cmd_buffer.cc
 +++ b/src/freedreno/vulkan/tu_cmd_buffer.cc
-@@ -4177,6 +4177,39 @@
+@@ -1487,4 +1487,21 @@
+
++   const tu_render_pass *pass = cmd->state.pass;
++   const VkRect2D &area = cmd->state.render_areas[0];
++   if (!sheng_mode && !TU_DEBUG(GMEM) && !cmd->state.per_layer_render_area &&
++       !pass->has_fdm && pass->subpass_count == 1 && pass->attachment_count == 1 &&
++       pass->subpasses[0].color_count == 1 && pass->subpasses[0].color_attachments[0].attachment == 0 &&
++       pass->attachments[0].load && pass->attachments[0].store &&
++       area.extent.width > area.extent.height && area.offset.x == 0 && area.offset.y == 0 &&
++       !strcmp(getprogname(), "backboardd")) {
++      const tu_image_view *view = cmd->state.attachments[0];
++      if (view && view->vk.format == VK_FORMAT_B8G8R8A8_UNORM && view->image->layout[0].ubwc &&
++          view->image->layout[0].nr_samples == 1 && area.extent.width == view->image->vk.extent.width &&
++          area.extent.height == view->image->vk.extent.height) {
++         cmd->state.rp.gmem_disable_reason = "Landscape UBWC composition";
++         return true;
++      }
++   }
++
+    tu_autotune::render_mode optimal_mode =
+       cmd->device->autotune->get_optimal_mode(cmd, rp_ctx, rp_key);
+    bool use_sysmem = optimal_mode == tu_autotune::render_mode::SYSMEM;
+@@ -4177,6 +4194,39 @@
     }
  }
 
@@ -115,7 +137,7 @@
  static uint32_t
  tu_note_pass(struct tu_cmd_buffer *cmd, bool sysmem, unsigned slot, uint64_t kpx)
  {
-@@ -4199,6 +4232,8 @@
+@@ -4199,6 +4249,8 @@
        const struct tu_render_pass_attachment *att = &cmd->state.pass->attachments[a];
        rec.format = (uint16_t) iview->vk.format;
        rec.swap = iview->view.color_swap;
