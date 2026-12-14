@@ -95,10 +95,11 @@
 + if(rec.type>3 && rec.type!=7 && rec.type!=8 && rec.type!=13 && (rec.type<23 || rec.type>33))return;
   std::lock_guard<std::mutex> lock(gTraceLock);
   const uint32_t at=gTraceHead++;
-@@ -281,4 +359,7 @@
+@@ -281,4 +359,8 @@
   TraceRec rec{};rec.type=22;rec.t0=nowUs();rec.t1=id;rec.a=stage;rec.b=argument;tracePush(rec);
  }
 +#include "RenderWait.h"
++#include "KeyboardWidth.h"
 +#include "WidgetImages.h"
 +#include "HomeWidgetViews.h"
  static thread_local uint64_t tEncodeBatchId;
@@ -412,8 +413,9 @@
 +     if(commandBuffer.measuredTarget)planeLight(commandBuffer.measuredTarget,2,commandBuffer->createdUs);
       out.tid2=r.work.draws;
       tracePush(out);
-@@ -5643,4 +5910,17 @@
+@@ -5643,4 +5911,18 @@
   const bool game=[NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.bilibili.star"];
++ KeyboardWidth::configure();
   gRhythm.store(game);
 + WidgetImages::configure();
 + NSString *bundleID=NSBundle.mainBundle.bundleIdentifier;
