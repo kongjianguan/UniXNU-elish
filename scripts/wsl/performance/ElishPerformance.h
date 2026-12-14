@@ -30,7 +30,9 @@ struct ElishTouchChange {
     uint64_t deliveredUs;
     uint16_t active, began, edge;
     ElishTouchSource source;
+    uint8_t singlePath;
 };
+static_assert(sizeof(ElishTouchChange) == 16);
 
 struct ElishTouchStats {
     uint64_t sequence, irqGaps, readErrors, overflows, hidErrors;

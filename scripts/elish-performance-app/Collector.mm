@@ -89,6 +89,7 @@ static NSDictionary *touchSample(const ElishTouchStats &touch, uint64_t previous
         }
         NSMutableDictionary *entry = [@{@"t_us":@(event.deliveredUs), @"active":@(event.active),
                                          @"began":@(event.began), @"edge":@(event.edge), @"source":source} mutableCopy];
+        if (event.singlePath) entry[@"single_path"] = @(event.singlePath);
         if (touch.latencyUs[slot] != UINT32_MAX) {
             if (event.source == ElishTouchIrq) entry[@"irq_to_hid_us"] = @(touch.latencyUs[slot]);
             if (event.source == ElishTouchInjected) entry[@"inject_to_hid_us"] = @(touch.latencyUs[slot]);

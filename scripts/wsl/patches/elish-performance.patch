@@ -794,11 +794,26 @@ diff --git a/drivers/ShengHidInput/NativeHidInput.cpp b/drivers/ShengHidInput/Na
  }
  }  // namespace pencil
  #if defined(ELISH_DEBUG_HIL) && ELISH_DEBUG_HIL
-+extern "C" void elish_performance_contacts(uint64_t, const ElishTouchFrame &, uint16_t, uint16_t, uint16_t);
++extern "C" void elish_performance_contacts(uint64_t, const ElishTouchFrame &, uint16_t, uint16_t, uint16_t, uint8_t);
  class NativeHidInput;
  static void elishDebugRegisterButtons(NativeHidInput *device);
  static void elishDebugUnregisterButtons(NativeHidInput *device);
-@@ -459,6 +460,17 @@
+@@ -413,10 +414,11 @@
+                 }
+             }
+             if (!id) {
+-                // backboardd accepts path indices below 31. At most 19 finger
+-                // IDs are occupied by the old and new sets at this point.
++                // 21H461 实机的触点编号 30 无法触发控件。新旧两组手指和笔需要独立编号。
++                constexpr unsigned lastFingerPath = 29;
++                static_assert(lastFingerPath >= 2 * TOUCH_FINGERS + 1);
+                 do {
+-                    nextHidId = nextHidId % 30 + 1;
++                    nextHidId = nextHidId % lastFingerPath + 1;
+                 } while (nextHidId == kPenContact || deliveredFingers.hasId(nextHidId) ||
+                          nextFingers.hasId(nextHidId));
+                 id = nextHidId;
+@@ -459,6 +461,18 @@
              elishTouchRecordFailure();
              return false;
          }
@@ -812,11 +827,12 @@ diff --git a/drivers/ShengHidInput/NativeHidInput.cpp b/drivers/ShengHidInput/Na
 +                if (edge::fromEdge[finger.hidId]) edges |= bit;
 +            }
 +        }
-+        elish_performance_contacts(sentAt, pendingTouch, active, began, edges);
++        const uint8_t singlePath = downSet.count == 1 ? downSet.fingers[0].hidId : 0;
++        elish_performance_contacts(sentAt, pendingTouch, active, began, edges, singlePath);
          native_touch_hid_reports = native_touch_hid_reports + 1;
          edge::native_touch_hid_multi[2] = edge::native_touch_hid_multi[2] + lifts;
          if (downSet.count >= 2)
-@@ -485,7 +497,7 @@
+@@ -485,7 +499,7 @@
              if (!sendTouchReport(retained, penTip && nextPenTip, sentAt)) return false;
          }
          if (!sendTouchReport(nextFingers, nextPenTip, sentAt)) return false;
@@ -825,7 +841,7 @@ diff --git a/drivers/ShengHidInput/NativeHidInput.cpp b/drivers/ShengHidInput/Na
          return true;
      }
 
-@@ -523,6 +535,8 @@
+@@ -523,6 +537,8 @@
          if (self->eventDriverFound) {
              self->penState = 0;
              uint64_t sentAt = 0;
@@ -834,7 +850,7 @@ diff --git a/drivers/ShengHidInput/NativeHidInput.cpp b/drivers/ShengHidInput/Na
              self->sendTouchReport({}, false, sentAt);
          }
          self->touchPending = self->touchPrepared = false;
-@@ -1073,6 +1087,7 @@
+@@ -1073,6 +1089,7 @@
      if (down > 1 || x >= kElishTouchWidth || y >= kElishTouchHeight) return EINVAL;
      if (!__atomic_load_n(&gDebugTouchReady, __ATOMIC_ACQUIRE)) return EAGAIN;
      ElishTouchFrame frame{};
@@ -916,7 +932,7 @@ diff --git a/drivers/NovatekNT36523/TouchState.cpp b/drivers/NovatekNT36523/Touc
  }
 
 +extern "C" void elish_performance_contacts(uint64_t sentAt, const ElishTouchFrame &frame,
-+                                            uint16_t active, uint16_t began, uint16_t edges)
++                                            uint16_t active, uint16_t began, uint16_t edges, uint8_t singlePath)
 +{
 +    uint64_t ns;
 +    absolutetime_to_nanoseconds(sentAt, &ns);
@@ -935,7 +951,7 @@ diff --git a/drivers/NovatekNT36523/TouchState.cpp b/drivers/NovatekNT36523/Touc
 +    ++gHidStats.reports;
 +    const unsigned slot = gHidStats.sequence % ElishTouchSlots;
 +    gHidStats.latencyUs[slot] = latency;
-+    gHidStats.changes[slot] = {deliveredUs, active, began, edges, source};
++    gHidStats.changes[slot] = {deliveredUs, active, began, edges, source, singlePath};
 +    gHidStats.active = active;
 +    ++gHidStats.sequence;
 +    lck_mtx_unlock(&gQueueLock);
