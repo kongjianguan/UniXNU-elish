@@ -487,7 +487,18 @@
  }
 
  #define ELISH_APSS_WDT_BASE    0x17c10000U
-@@ -2090,6 +2122,7 @@
+@@ -2043,7 +2075,9 @@
+ #define ELISH_APSS_WDT_ENABLE  0x08U
+ #define ELISH_APSS_WDT_BARK    0x10U
+ #define ELISH_APSS_WDT_BITE    0x14U
+-#define ELISH_APSS_WDT_TICKS   (90U * 32765U)
++/* SM8250 的超时计数器可回读 20 位，和 ElishUfs 接管时的 25 秒一致。 */
++#define ELISH_APSS_WDT_TICKS   (25U * 32765U)
++_Static_assert(ELISH_APSS_WDT_TICKS <= 0xfffffU, "APSS watchdog counter overflow");
+
+ static inline void
+ elish_wdt_write32(vm_offset_t base, unsigned int reg, uint32_t val)
+@@ -2090,6 +2124,7 @@
  	     elish_wdt_read32(wdt, ELISH_APSS_WDT_BARK) == ELISH_APSS_WDT_TICKS &&
  	     elish_wdt_read32(wdt, ELISH_APSS_WDT_BITE) == ELISH_APSS_WDT_TICKS) ? 1U : 0U;
 
