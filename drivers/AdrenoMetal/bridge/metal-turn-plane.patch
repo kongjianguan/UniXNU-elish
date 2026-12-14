@@ -4,12 +4,12 @@
 
  static NmbDevice *gDevice;
  static std::string gLoaderPath;   // the Turnip library the runtime loaded (its own handle is local to it)
-+using PlaneCommand = void (*)(uint64_t, uint64_t, uint64_t, uint64_t, uint32_t, uint32_t);
++using PlaneCommand = void (*)(uint64_t, uint64_t, uint64_t, uint64_t, uint32_t, uint32_t, const uint32_t *);
 +static PlaneCommand gTurnPlane;
 +static std::atomic<uint32_t> gPlaneLoads{0}, gPlaneStores{0};
-+extern "C" void nmb_turn_plane(uint64_t command, uint64_t image, uint64_t buffer, uint64_t offset,
-+                               uint32_t rotation, uint32_t store) {
-+ gTurnPlane(command, image, buffer, offset, rotation, store);
++extern "C" void nmb_turn_plane_region(uint64_t command, uint64_t image, uint64_t buffer, uint64_t offset,
++                                      uint32_t rotation, uint32_t store, const uint32_t *region) {
++ gTurnPlane(command, image, buffer, offset, rotation, store, region);
 + (store ? gPlaneStores : gPlaneLoads).fetch_add(1, std::memory_order_relaxed);
 +}
 +
@@ -81,7 +81,7 @@
   gDevice=nmb_device_open_with_policy(loader,cache,hostPolicy);
   if(!gDevice){NBLOG(@"native-metal: device refused: %s",nmb_last_error());return nil;}
 + void *driver=dlopen(loader,RTLD_NOW|RTLD_NOLOAD|RTLD_FIRST);
-+ gTurnPlane=driver ? reinterpret_cast<PlaneCommand>(dlsym(driver,"tu_darwin_turn_plane")) : nullptr;
++ gTurnPlane=driver ? reinterpret_cast<PlaneCommand>(dlsym(driver,"tu_darwin_turn_plane_region")) : nullptr;
 + if(!gTurnPlane)abort();
   gLoaderPath=loader;
   if(capture) {

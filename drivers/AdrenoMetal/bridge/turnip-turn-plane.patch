@@ -1,21 +1,36 @@
 --- a/src/freedreno/vulkan/tu_clear_blit.cc
 +++ b/src/freedreno/vulkan/tu_clear_blit.cc
-@@ -3281,6 +3281,72 @@
+@@ -3281,6 +3281,98 @@
  }
  TU_GENX(tu_CmdCopyImageToBuffer2);
 
 +uint64_t tu_begin_plane_copy(struct tu_cmd_buffer *cmd, VkExtent3D extent,
-+                             uint32_t rotation, bool store, bool linear, bool ubwc);
++                             uint32_t rotation, bool store, bool linear, bool ubwc, uint32_t pixels);
 +void tu_end_plane_copy(struct tu_cmd_buffer *cmd, uint64_t stamp);
 +
++struct tu_plane_rect {
++   uint32_t x0, y0, x1, y1;
++};
++
++static tu_plane_rect
++tu_stored_rect(tu_plane_rect r, uint32_t rotation, uint32_t width, uint32_t height)
++{
++   if (rotation == 1)
++      return {height - r.y1, r.x0, height - r.y0, r.x1};
++   return {r.y0, width - r.x1, r.y1, width - r.x0};
++}
++
 +extern "C" __attribute__((visibility("default"))) void
-+tu_darwin_turn_plane(VkCommandBuffer command, VkImage surface, VkBuffer plane,
-+                     uint64_t offset, uint32_t rotation, uint32_t store);
++tu_darwin_turn_plane_region(uint64_t raw_command, uint64_t raw_image, uint64_t raw_buffer,
++                            uint64_t offset, uint32_t rotation, uint32_t store, const uint32_t *region);
 +
 +extern "C" void
-+tu_darwin_turn_plane(VkCommandBuffer command, VkImage surface, VkBuffer plane,
-+                     uint64_t offset, uint32_t rotation, uint32_t store)
++tu_darwin_turn_plane_region(uint64_t raw_command, uint64_t raw_image, uint64_t raw_buffer,
++                            uint64_t offset, uint32_t rotation, uint32_t store, const uint32_t *region)
 +{
++   const auto command = reinterpret_cast<VkCommandBuffer>(raw_command);
++   const auto surface = reinterpret_cast<VkImage>(raw_image);
++   const auto plane = reinterpret_cast<VkBuffer>(raw_buffer);
 +   VK_FROM_HANDLE(tu_cmd_buffer, cmd, command);
 +   VK_FROM_HANDLE(tu_image, image, surface);
 +   VK_FROM_HANDLE(tu_buffer, buffer, plane);
@@ -35,21 +50,31 @@
 +   }
 +
 +   const uint64_t va = vk_buffer_address(&buffer->vk, offset);
-+   if (va & 63) {
++   if ((va & 63) || !region || region[0] >= region[2] || region[2] > extent.width ||
++       region[1] >= region[3] || region[3] > extent.height) {
 +      vk_command_buffer_set_error(&cmd->vk, VK_ERROR_INITIALIZATION_FAILED);
 +      return;
 +   }
 +
++   const tu_plane_rect logical = {region[0], region[1], region[2], region[3]};
++   const tu_plane_rect stored = tu_stored_rect(logical, rotation, extent.width, extent.height);
++   const tu_plane_rect src = store ? logical : stored;
++   const tu_plane_rect dst = store ? stored : logical;
++   const uint32_t pixels = (logical.x1 - logical.x0) * (logical.y1 - logical.y0);
 +   const auto *ops = &r2d_ops<A6XX>;
 +   struct tu_cs *cs = &cmd->cs;
 +   const VkImageSubresourceLayers layer = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
 +   const enum pipe_format format = copy_format(fmt, layer.aspectMask);
 +   const uint64_t stamp = tu_begin_plane_copy(cmd, extent, rotation, store,
-+       image->layout[0].tile_mode == TILE6_LINEAR, image->layout[0].ubwc);
++       image->layout[0].tile_mode == TILE6_LINEAR, image->layout[0].ubwc, pixels);
 +   const unsigned turn = (rotation == 1) == bool(store) ? ROTATE_90 : ROTATE_270;
 +   const uint32_t pitch = extent.height * 4;
-+   const uint32_t width = store ? extent.width : extent.height;
-+   const uint32_t height = store ? extent.height : extent.width;
++   bool unaligned_store = false;
++   if (store) {
++      // 每行跨度均为 64 字节的整数倍，所有行的首尾偏移相同。
++      const uint64_t first = va + uint64_t(dst.y0) * pitch + dst.x0 * 4;
++      handle_buffer_unaligned_store<A6XX>(cmd, first, (dst.x1 - dst.x0) * 4, &unaligned_store);
++   }
 +   struct fdl6_view view;
 +   tu_image_view_copy<A6XX>(&view, image, format, &layer, 0);
 +   ops->setup(cmd, cs, format, format, layer.aspectMask, turn, false,
@@ -58,15 +83,16 @@
 +      ops->src(cmd, cs, &view, 0, VK_FILTER_NEAREST, format);
 +      ops->dst_buffer(cs, format, va, pitch, format);
 +   } else {
-+      ops->src_buffer(cmd, cs, format, va, pitch, width, height, format);
++      ops->src_buffer(cmd, cs, format, va, pitch, extent.height, extent.width, format);
 +      ops->dst(cs, &view, 0, format);
 +   }
-+   tu_cs_emit_regs(cs, GRAS_A2D_DEST_TL(A6XX, .x = 0, .y = 0),
-+                   GRAS_A2D_DEST_BR(A6XX, .x = height - 1, .y = width - 1));
-+   tu_cs_emit_regs(cs, GRAS_A2D_SRC_XMIN(A6XX, 0), GRAS_A2D_SRC_XMAX(A6XX, width - 1),
-+                   GRAS_A2D_SRC_YMIN(A6XX, 0), GRAS_A2D_SRC_YMAX(A6XX, height - 1));
++   tu_cs_emit_regs(cs, GRAS_A2D_DEST_TL(A6XX, .x = dst.x0, .y = dst.y0),
++                   GRAS_A2D_DEST_BR(A6XX, .x = dst.x1 - 1, .y = dst.y1 - 1));
++   tu_cs_emit_regs(cs, GRAS_A2D_SRC_XMIN(A6XX, src.x0), GRAS_A2D_SRC_XMAX(A6XX, src.x1 - 1),
++                   GRAS_A2D_SRC_YMIN(A6XX, src.y0), GRAS_A2D_SRC_YMAX(A6XX, src.y1 - 1));
 +   ops->run(cmd, cs);
 +   ops->teardown(cmd, cs);
++   after_buffer_unaligned_buffer_store<A6XX>(cmd, unaligned_store);
 +   tu_end_plane_copy(cmd, stamp);
 +}
 +
@@ -75,17 +101,17 @@
                          struct tu_image *src_image,
 --- a/src/freedreno/vulkan/tu_cmd_buffer.cc
 +++ b/src/freedreno/vulkan/tu_cmd_buffer.cc
-@@ -4177,6 +4177,39 @@
+@@ -4177,6 +4177,40 @@
     }
  }
 
 +uint64_t tu_begin_plane_copy(struct tu_cmd_buffer *cmd, VkExtent3D extent,
-+                             uint32_t rotation, bool store, bool linear, bool ubwc);
++                             uint32_t rotation, bool store, bool linear, bool ubwc, uint32_t pixels);
 +void tu_end_plane_copy(struct tu_cmd_buffer *cmd, uint64_t stamp);
 +
 +uint64_t
 +tu_begin_plane_copy(struct tu_cmd_buffer *cmd, VkExtent3D extent,
-+                    uint32_t rotation, bool store, bool linear, bool ubwc)
++                    uint32_t rotation, bool store, bool linear, bool ubwc, uint32_t pixels)
 +{
 +   if (!tu_pass_trace_on())
 +      return 0;
@@ -97,6 +123,7 @@
 +   rec.width = extent.width;
 +   rec.height = extent.height;
 +   rec.mode = store ? 4 : 3;
++   rec.kpx = pixels / 1000;
 +   rec.flags = (linear ? 2 : 0) | (ubwc ? 64 : 0);
 +   rec.swap = rotation;
 +   tu_pass_ring[seq % 512] = rec;
@@ -115,7 +142,7 @@
  static uint32_t
  tu_note_pass(struct tu_cmd_buffer *cmd, bool sysmem, unsigned slot, uint64_t kpx)
  {
-@@ -4199,6 +4232,8 @@
+@@ -4199,6 +4233,8 @@
        const struct tu_render_pass_attachment *att = &cmd->state.pass->attachments[a];
        rec.format = (uint16_t) iview->vk.format;
        rec.swap = iview->view.color_swap;

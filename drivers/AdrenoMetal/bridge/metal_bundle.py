@@ -103,7 +103,7 @@ def build(output, *, drawable_store=False, surface_store=False, extra_patches=()
             work / plugin.name, work / frontend.name, obj, archive, '-framework', 'Foundation', '-framework', 'Metal',
             '-framework', 'IOSurface', '-framework', 'CoreGraphics', '-Wl,-dead_strip', '-o', executable)
         run('strip', '-x', executable)
-        if rust is not None and (b'tu_darwin_turn_plane' not in executable.read_bytes() or
+        if rust is not None and (b'tu_darwin_turn_plane_region' not in executable.read_bytes() or
                                  metadata['runtime'].encode() not in executable.read_bytes()):
             raise ValueError('Missing hardware rotation or Rust runtime identity')
         run('codesign', '--force', '-s', '-', '--identifier', 'org.blu-sharky.NativeAdrenoMetal', '--pagesize', '4096', bundle)

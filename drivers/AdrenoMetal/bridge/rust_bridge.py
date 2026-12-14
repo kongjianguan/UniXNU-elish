@@ -84,7 +84,7 @@ def rust_bridge():
     if json.loads(receipt.read_text()) != manifest or digest(archive) != (dest / 'sha256').read_text().strip():
         raise ValueError('Rust bridge build verification')
     symbols = subprocess.check_output(['/opt/homebrew/opt/llvm/bin/llvm-nm', '-u', archive], text=True)
-    if '_nmb_turn_plane' not in symbols:
+    if '_nmb_turn_plane_region' not in symbols.split():
         raise ValueError('Missing rotation command')
     return archive, key, [*paths, receipt]
 

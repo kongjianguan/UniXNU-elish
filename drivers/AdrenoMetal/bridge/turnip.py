@@ -64,7 +64,7 @@ def compile_turnip(dest, patches, hashes):
         subprocess.run(['bash', scratch / builder.name], env=env, check=True)
         dev = scratch / 'ios-build/src/freedreno/vulkan' / name
         exports = subprocess.check_output(['nm', '-gU', dev], text=True)
-        for symbol in ('turn_plane', 'allocation_error', 'note'):
+        for symbol in ('turn_plane_region', 'allocation_error', 'note'):
             if f' T _tu_darwin_{symbol}\n' not in exports:
                 raise ValueError(f'Missing Turnip export {symbol}')
         result_dir = dest

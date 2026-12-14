@@ -54,7 +54,7 @@
  ///
  /// Measured on the M3 Max under plain Metal with no validation layer: a 4x8 surface at its own
  /// tight stride of 16 behind an 8x4 texture ends the process,
-@@ -2003,36 +2003,48 @@
+@@ -2003,36 +2003,53 @@
          image: vk::Image,
          identity: Identity,
          rotation: u8,
@@ -81,7 +81,12 @@
 +            && layout.row_pitch == u64::from(height) * 4
 +            && layout.end() - layout.offset == layout.row_pitch * u64::from(width);
 +        let target = if direct {
-+            ShadowTarget::TurnPlane { image, at, rotation }
++            ShadowTarget::TurnPlane {
++                image,
++                at,
++                rotation,
++                extent,
++            }
 +        } else {
 +            let staging = self.staging(layout, at)?;
 +            let frame = Frame {
@@ -173,7 +178,7 @@
              .contains(ImageUsageFlags::TRANSFER_SRC | ImageUsageFlags::TRANSFER_DST)
 --- a/translator/crates/metal2vulkan-runtime/src/shadow.rs
 +++ b/translator/crates/metal2vulkan-runtime/src/shadow.rs
-@@ -826,6 +826,11 @@
+@@ -826,6 +826,12 @@
      },
      /// A texture buffer's staging buffer, which its bindings view.
      Buffer(ShadowStaging),
@@ -181,11 +186,33 @@
 +        image: vk::Image,
 +        at: u64,
 +        rotation: u8,
++        extent: [u32; 2],
 +    },
      /// A rotated texture's image of its pass's frame: `staging` holds the bytes as laid out, and
      /// `turn` moves them to and from the image, turned (`rotated.rs`).
      Rotated {
-@@ -1314,7 +1319,7 @@
+@@ -1031,6 +1037,10 @@
+     pub(super) fn cuts(&self) -> bool {
+         match &self.source {
+             ShadowSource::Bytes {
++                target: ShadowTarget::TurnPlane { .. },
++                ..
++            } => true,
++            ShadowSource::Bytes {
+                 target:
+                     ShadowTarget::Image {
+                         regions,
+@@ -1270,6 +1280,9 @@
+         let Some([x0, y0, x1, y1]) = area else {
+             return true;
+         };
++        if let Some(ShadowTarget::TurnPlane { extent, .. }) = self.target() {
++            return x0 == 0 && y0 == 0 && x1 >= extent[0] && y1 >= extent[1];
++        }
+         let regions = (self.target()).and_then(|target| target.image_regions(true));
+         let Some([region]) = regions else {
+             return false;
+@@ -1314,7 +1327,7 @@
          match &self.source {
              ShadowSource::Image { .. } => Some(Error::Unsupported(reinterpretation_refused())),
              ShadowSource::Bytes {
@@ -194,7 +221,7 @@
                  ..
              } => Some(Error::NotImplemented(RuntimeGap::RotatedTexture)),
              // Its texels lie in two planes of its bytes, which no merge reaches.
-@@ -1444,6 +1449,7 @@
+@@ -1444,6 +1457,7 @@
      /// Where the texture's first byte lies in its buffer; `None` for an image's shadow.
      pub(super) fn first_byte(&self) -> Option<u64> {
          match self.target()? {
@@ -202,7 +229,7 @@
              ShadowTarget::Image {
                  staging: Some(staging),
                  ..
-@@ -1594,7 +1600,7 @@
+@@ -1594,7 +1608,7 @@
              return;
          };
          match target {
@@ -211,7 +238,7 @@
              ShadowTarget::Tiled {
                  image,
                  staging,
-@@ -2123,6 +2129,7 @@
+@@ -2123,6 +2137,7 @@
              },
              ShadowTarget::Image { texel: None, .. }
              | ShadowTarget::Rotated { .. }
@@ -219,7 +246,7 @@
              | ShadowTarget::Planes { .. }
              | ShadowTarget::Tiled { .. } => return None,
          };
-@@ -2334,7 +2341,7 @@
+@@ -2334,7 +2349,7 @@
              | ShadowTarget::Rotated { staging, .. }
              | ShadowTarget::Planes { staging, .. }
              | ShadowTarget::Tiled { staging, .. } => staging,
@@ -228,19 +255,43 @@
          };
          let back = staging.back.clone();
          Some(RowCopies::new(device, staging.raw(), buffer.raw(), back))
-@@ -2809,6 +2816,18 @@
+@@ -2809,6 +2824,42 @@
              }
          };
          let (image, regions, staging) = match target {
-+            ShadowTarget::TurnPlane { image, at, rotation } => {
++            ShadowTarget::TurnPlane {
++                image,
++                at,
++                rotation,
++                extent: [width, height],
++            } => {
 +                use ash::vk::Handle;
 +                unsafe extern "C" {
-+                    fn nmb_turn_plane(cmd: u64, image: u64, buffer: u64, at: u64,
-+                                      rotation: u32, store: u32);
++                    fn nmb_turn_plane_region(
++                        cmd: u64,
++                        image: u64,
++                        buffer: u64,
++                        at: u64,
++                        rotation: u32,
++                        store: u32,
++                        region: *const u32,
++                    );
 +                }
++                let full = [0, 0, *width, *height];
++                let Some(region) = meet(self.area.unwrap_or(full), full) else {
++                    return false;
++                };
++                // 矩形使用绘制坐标，右侧和下侧边界均不包含在内。驱动在调用期间读取四个值。
 +                unsafe {
-+                    nmb_turn_plane(command_buffer.as_raw(), image.as_raw(), buffer.as_raw(),
-+                                   *at, u32::from(*rotation), u32::from(!into_shadow));
++                    nmb_turn_plane_region(
++                        command_buffer.as_raw(),
++                        image.as_raw(),
++                        buffer.as_raw(),
++                        *at,
++                        u32::from(*rotation),
++                        u32::from(!into_shadow),
++                        region.as_ptr(),
++                    );
 +                }
 +                return true;
 +            }
