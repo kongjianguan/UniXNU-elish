@@ -1,0 +1,1738 @@
+{
+  "perf41-forecast": {
+    "folder": ".local/gfx-hil/perf41-forecast",
+    "image": "gfx-perf41-debug-hil.img",
+    "sha256": "69ccc628fb86418c12b0e491858f7eb4dcf28a540dc1298a88af80e031a767fb",
+    "kernel": "02f87bd41758758ec4e425b3fcfc47b5eec21485b6cda35cc553075761bf0ca2",
+    "patches": 53,
+    "requests": 59,
+    "returned": 526.2,
+    "files": {
+      "boot.log": "83282ee16e94efc270e2c9d7a058569a3d0f06187716b2823c09a5e422b16dd9",
+      "console.log": "dc63e85e9b1b8cef3c9adbd31cb046110da955958b6ba9ce701775285d201a43",
+      "requests.jsonl": "04d2b69a1f2dbb45839c871892b8f6270b4446841f3f8274c7d3c02dc7d1a171",
+      "metrics.json": "5acca5ed1778c6c7abeb2d159dc20fb92e44547360b15d9a8a5b660762c3b06a",
+      "007.txt": "eeac269da06215c44af1eb9856b7283d4f071c96f8906712799ebb4981cf139c",
+      "capture.jsonl": "cc1df8256cb3ded3f913d1faa4bb34ba69913d72db6422a13be6aaacf4418475",
+      "service-logs.jsonl": "c43d39624f0b4ef33525c2ef2653507b400070644e7f8570ec042d98721883a3",
+      "public-args.jsonl": "1da4c203087628356b21f05da142a287a277860bd7707ff8c6dc6b91070736e8",
+      "public-errors.jsonl": "b1e3f546a46d2e193d732a5be607f3dc1abb58f49a9c76fd4aa9d8478f399566",
+      "008.txt": "3ea979dcea3933214acce90e230f2b3177213e8edbf638393bfc70c2c6d6efd7",
+      "010.png": "af8e0175036ed2db69f76613d947ac70c02de797ca3002005d290e6cbb6da1ed",
+      "011.json": "05da9ad6926edde7d5f6af93a4b1563eabe33192d21126b8d03265ee08cd80c6",
+      "012.txt": "bf913a7627abcbe1713a66332acf7000caf831a0e76f2bfa4041fe99aecb9173",
+      "013.png": "bcf9ae8c8cfc5d8c85a63a4c4762a956ffccd7bc00b91efa8fb0256715a114b6",
+      "014.json": "4ccc1a77657b619b639049dd9872cd33cab917af682314706172d3beac926b2d",
+      "015.txt": "aa2a33cb0fa65d4bf82916e8bd793064332d9fd87291ffdc601a9149c2d3d774",
+      "016.txt": "4ea060f665cc4b47a4caba53b36580938a79919cd079dcb143f3c975c44ad92a",
+      "017.png": "2f69c794e2ffc1f2ec1df2e588586b4e78b774eec8eecd3eaa388fbdee9a9ead",
+      "019.json": "7008bdf7171374973c66150f4dbe0cc7e0415a5f1b0072f9cbeb0729578e29dd",
+      "020.json": "5ca0b86b22ee3055821e616e22f6237add41a8af93038b77af590929a1041cc0",
+      "021.png": "b32e81d15ee352f1abeef1cecbf72c67ed67b9058be7676a02dc059e63c9493e",
+      "022.json": "0c8af303426a1c5e20999b48de5bee29bf78d93105d22b385cbe4231739f6d49",
+      "023.txt": "e73f05124d0d34925f4a7bb2b4b7f2fa9030f978338515e5a28be5d1127c29bf",
+      "024.json": "ae87b6ecf4b8651e480221468f393559fd4a6b44b266bbce8ae983226a38363d",
+      "025.json": "3e9c5d48d572762573e20f556fe425789e1b160de6b144c9100178124bdfccd2",
+      "026.png": "5a2e2a9a532c727044e4064b0155c37a4eba1d6f0410f6a02dbdf35f3187f191",
+      "027.json": "c3569b0ebb26e627e75cb01c7bb5c124dfea5cef6f13adf9dd33213ba0f06f00",
+      "028.json": "da81fc329fa5f21ac34cea971bef55644f57995a7e8bb223fcfa598141738d2b",
+      "029.png": "f2b299f916a13b33ce8ab0fefecd0bb0dba2d68e1e13b10f3e680dc994ba8b79",
+      "030.json": "0afb3e054a9f282bf5b9ccc6618cbdd1fe26b1362a740bf8b12d7b80731483a0",
+      "031.txt": "6da4ed1e5c2a1566ada0db9263c57f59b2bafd294cf1252bf53c2a7da6abe7f5",
+      "032.png": "804b9f760449cae0b56dd0f83c9d7b5b3e1b399ba8c8f0f9f64870ba76a017c1",
+      "033.json": "d7e3f4a555ef4afe1dae6cb731655b1ea25a69308df4e40f7911958b1bc5c032",
+      "034.txt": "98a92811ec20406c8d79b3aba88f1da796cc767051462e224f1c0ee253c5cb18",
+      "035.txt": "3032719dcce4cedf5f6b88dca96ab0211b52c31420167ef59a09c507f4f812c0",
+      "036.json": "5471bf1e20bf09a9be66d6a6a40a5f1216107341b7310ec60c33d2fc74cd1d37",
+      "037.png": "b398367067f4ef7ff62f48c57b8d049f57f0c1ce97e8d5ee9a3b59ebb3769266",
+      "038.json": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532",
+      "039.txt": "b71e4d111f46c2daa8024cb2148812f2e600531f190de98ea52f53815b9c0e09",
+      "040.png": "526d67cb19f1f71cdf0efb9edfd04a7796e4ca8216c5f26516c67f373375e787",
+      "041.txt": "7bc0807e05a8293505ce9f72c81af376ea7d4317a6ab224774c2ab0cb4e6ccf3",
+      "042.txt": "cce4e588198dc9a9994442d422fb483b85fb07413c3d8d2e23d98c00f4cb03b6",
+      "043.json": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532",
+      "044.txt": "3032719dcce4cedf5f6b88dca96ab0211b52c31420167ef59a09c507f4f812c0",
+      "045.png": "8e5b45dab979c654fe25a1482f98a3809db25939ac80adb4ccd9e199950f6559",
+      "046.txt": "4b2e4e10ed2373d3568217ca7211f01025ca787a286502047bb8021edf28576c",
+      "047.png": "25951364ce4dfbcc76bbcc3e544ab2b217942297ce02bb246d8b313e68432f20",
+      "048.txt": "b64eb3bc4ac3d49d01f0b70b5f1bf26ef99fbe4fccb0ad405d463c1a6ab89ca0",
+      "049.png": "a0a04f62364cda350f4cd07274687651cde834055acbe80b420fededbe8a5bf6",
+      "050.txt": "567dda2cfc17af959cc2bc1653fd45894fcc079f5a8c0d752173c2d8330af119",
+      "051.png": "91a43d4bdf16530df48faa0ffe1db88140e5b8b689f5b14acfab8c05ce4f138d",
+      "052.txt": "3032719dcce4cedf5f6b88dca96ab0211b52c31420167ef59a09c507f4f812c0",
+      "053.txt": "ebbc23c1e98062c9fd9bc153369136a75cd3c0cb3f52d81705d9e811504a041a",
+      "054.json": "db682b06e0dbfa390aace2972d76f82037ceea04e77373c65369d5c274c77d9d",
+      "055.json": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532",
+      "056.txt": "e14fb27bfbf31243593bbd3b42fe61ba6ac46137f3d92f66fc6777824ef48ade",
+      "057.png": "2d2d8ee798f4809470cac381978bee4c018fbaed3994cd12b153f7e5923342c1",
+      "058.txt": "6e6a8e9d12e22ffdbf2efd518563f800b83c771d544713319198371391ea8ae3"
+    },
+    "forecast": {
+      "uuid": "39B4AD2B-7BBC-3B5A-B334-074B8BCB21FD",
+      "cdhash": "8748fe1a5ad55a50c94cf3bd135eae9153f03ed5",
+      "sha256": "15d875d56479c6d330648b1e9e4098da81563c11cee94ebf995cd845c0904893"
+    },
+    "device": {
+      "errors": [
+        "window markers are required: no complete [c3-window] sample"
+      ],
+      "gpu": {
+        "faults": 0,
+        "fsr_values": [
+          0
+        ],
+        "restarts": 0,
+        "smmu_fault_samples": 0,
+        "stall_fence_max": 0,
+        "vm_failures": 0
+      },
+      "swaps": {
+        "accepted": 3284,
+        "clients": 14,
+        "copied": 0,
+        "rejected": 0,
+        "retired": 3284,
+        "t": 480,
+        "validation": 3284
+      },
+      "scanout": {
+        "cpu_failures": 0,
+        "cpu_frames": 0,
+        "direct_flips": 3282,
+        "gpu_failures": 0,
+        "gpu_frames": 0,
+        "hz": 120
+      },
+      "budget_violations": []
+    },
+    "app": {
+      "identifier": "com.apple.weather",
+      "version": "4.0",
+      "build": "614.2"
+    },
+    "errors": {
+      "42": "AX traversal: Operation timed out"
+    },
+    "services": [
+      {
+        "process": "Weather",
+        "time": "2026-12-14 14:45:51.899519+0800",
+        "category": "",
+        "level": "Default",
+        "offset": 24884,
+        "values": [
+          "200",
+          "0"
+        ]
+      },
+      {
+        "process": "Weather",
+        "time": "2026-12-14 14:46:21.566103+0800",
+        "category": "",
+        "level": "Default",
+        "offset": 24884,
+        "values": [
+          "200",
+          "0"
+        ]
+      },
+      {
+        "process": "Weather",
+        "time": "2026-12-14 14:46:45.535851+0800",
+        "category": "",
+        "level": "Default",
+        "offset": 24884,
+        "values": [
+          "200",
+          "0"
+        ]
+      }
+    ],
+    "foreground": {
+      "34": {
+        "pid": 283,
+        "bundle": "com.apple.weather",
+        "foreground_source": "layout"
+      },
+      "41": {
+        "pid": 27,
+        "bundle": "com.apple.springboard",
+        "foreground_source": "home_screen"
+      },
+      "53": {
+        "pid": 283,
+        "bundle": "com.apple.weather",
+        "foreground_source": "layout"
+      }
+    },
+    "displayed": [
+      {
+        "tree": "033.json",
+        "current": "深圳   22°   晴",
+        "details": "最高 22°   最低 14° 体感 22°   湿度 59%   风速 10.3 km/h 预报时间  12月14日 14:45",
+        "days": [
+          "晴    14° / 22°",
+          "多云    11° / 21°",
+          "阴    15° / 21°",
+          "阴    13° / 18°",
+          "阵雨    16° / 22°",
+          "毛毛雨    11° / 22°",
+          "阴    7° / 15°"
+        ]
+      },
+      {
+        "tree": "054.json",
+        "current": "深圳   22°   晴",
+        "details": "最高 22°   最低 14° 体感 22°   湿度 59%   风速 10.3 km/h 预报时间  12月14日 14:45",
+        "days": [
+          "晴    14° / 22°",
+          "多云    11° / 21°",
+          "阴    15° / 21°",
+          "阴    13° / 18°",
+          "阵雨    16° / 22°",
+          "毛毛雨    11° / 22°",
+          "阴    7° / 15°"
+        ]
+      }
+    ]
+  },
+  "perf42-forecast-resume": {
+    "folder": ".local/gfx-hil/perf42-forecast-resume",
+    "image": "gfx-perf42-debug-hil.img",
+    "sha256": "8c46173136fd8e0ed249753c3919c3f551a67209ffe66f15164be8b2e9bda352",
+    "kernel": "02f87bd41758758ec4e425b3fcfc47b5eec21485b6cda35cc553075761bf0ca2",
+    "patches": 53,
+    "requests": 72,
+    "returned": 526.9,
+    "files": {
+      "boot.log": "8814e652f0ee2f0fd3815531d9b9e9e6d2e82f4c2ae474fc55a230f93e50eae5",
+      "console.log": "4afe81f0c7e2fbd64e8ce729ea9e75edb453b3d7f8ea2d288df5f952b20dcc42",
+      "requests.jsonl": "9718597410e80ceb2b6a990de81ce786cacce1c0525ba35c91c9d132e4112f5d",
+      "metrics.json": "998fae64a2ca9d6c6a343fe25e748e6c219105a7670afea65f7ebec963850a6b",
+      "007.txt": "eeac269da06215c44af1eb9856b7283d4f071c96f8906712799ebb4981cf139c",
+      "capture.jsonl": "af7ba64406f512c1b3f8730e305c27c27d0522db3c1d0eeb082e67c48e0ac45d",
+      "service-logs.jsonl": "6d8fa5c4268a9bd285c6928b3d9730934bfbcd328b66ffcbc2103bfe464ec9be",
+      "public-args.jsonl": "f68cb44185d98d191b2c28c42b734877f0d04fb6df555aecd8c2a94d9e1063a8",
+      "public-errors.jsonl": "a863e251b5a1ad1407587ce33278473a3be88fcbfc34b23213c38cca17493734",
+      "capture-later.jsonl": "504665de523d856c1e0d84a67766d1dc251cbd1116184d843da8723de51d167b",
+      "city/service-logs.jsonl": "ec8a2eee714fb148eda9698f7ea56365ca17b2bb07236f6b185dfff96235f210",
+      "city/public-args.jsonl": "3ed4639544088ff36c4395777e53b1a0d28da54e7d2850e419346a641397e656",
+      "city/public-errors.jsonl": "1c7e78b1a7b41751db0e32afa872c7ecc38220fe0de0b114810b2beedfe26773",
+      "008.txt": "facf4233df055b92d6913ebeb47a54e7e2c84e6ace19ef401db97e6662ccc1a8",
+      "011.png": "360d6912b7a0a1b30b4fd511aabf82062488cae2ba18c2035bd7bd3af892d138",
+      "012.json": "039ba4a8fc8e3a6d317acdb8dacd177e8de7db6436bfd927e63f96901a9b3e8e",
+      "013.json": "d605508ce66b8ae8b8d9a1722229e94c540cd207c6a8f6406e3234fb63f6c3ab",
+      "014.png": "2e5acc542d525bc44b8e0348b9a34e669076027c88c63e4c11774b001a2284c1",
+      "015.json": "1dacdec5e76823786f859c2bac4decb95d0b53809ff43aac17a2386cc0e6cfb9",
+      "016.json": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532",
+      "018.txt": "0f7f27dca9a0fb944a113ad5f8ee3adb4deb25f05b039c64a796f5036a660afd",
+      "019.txt": "c8ca6dab728aadb22b927f631701c542adf27caef49366bc617a7a49d1d57882",
+      "020.txt": "bef1ba64b87956a6220b6596fcaaa6b7a416a6b9fe2eb28dc08fed64021965c1",
+      "021.png": "e66d3c363bd9e6e85431d577f4994f775ff42da402ceb898fb682b301ce2f4e8",
+      "022.txt": "d5e6a91762716cfc7a3ade95c042f965c145065e9a182a286bb97c957a632322",
+      "024.txt": "a9842e7f7de28d9cb8d11f3d2e380e80205f3bb357153a2ab883fdb54b2cc979",
+      "025.png": "6e057eba1631a79a89f5236006cdbce390d2155f606c91f5d2e8020c8eecea16",
+      "026.txt": "505abecf2d507cffa0734087af0ecab0354b45e763bda0be5f56a9a68de98b7a",
+      "027.png": "395625237d02a6cc29b637e5d988283943450c557580fa5587627814708cafc6",
+      "028.txt": "7a595d3b7a98219c20bbab7e04963dcde0462008f1028dc52545cadf95a721ad",
+      "029.png": "84b4c9b9b49d01e410f2caf55ae8754bcd0c922a226279b371f7559cd2cee844",
+      "030.txt": "74fedfa4842d73dc70a8b96c49e31501a74e0e0655c4db4ac2e33de1bfa06a9e",
+      "031.png": "c09082256e23be1a5c0031d2075162929b686a5e8a5d6512fe2fdfea9357651f",
+      "032.txt": "e52a96f44e36fff692140b1f1b0e7dd9eab1203c127c8bafcaf6b30f0ccab787",
+      "033.png": "b33c4d01ab7ea140676b0db3360dd11f4cd833ca02a208593fdfbec399ce8851",
+      "034.txt": "0e4b9045b43cd3306b370553571842f8f5ddc3a9a619b3c6d263e6cdfe04a7fa",
+      "035.png": "8a8ecc48c1b781504a95d8e1c84d76242d5606c5464e477f4e74360dc2fbe17a",
+      "037.png": "4bc1df373b40017601e957056e4efaeef5672636527682b1c28d6ca6bee7d1f4",
+      "038.txt": "6a8a1152f9655667f28600b5619a7a2c881a38be043311a64c5c1ef36d412f8c",
+      "040.txt": "5af9267c6af777b6583846f46fd0e7dab289ae13f4761c26b0219c6187e269b8",
+      "041.png": "af3730d19c9d728bf8decd74e11a7777a547bba4d1820ad9b6b4deeb1a620741",
+      "042.txt": "f86b07fd39df7cf2d797f910b928d3d28f56182c60a09ffd31a7bc25cb20fd32",
+      "043.json": "d605508ce66b8ae8b8d9a1722229e94c540cd207c6a8f6406e3234fb63f6c3ab",
+      "044.json": "28b9a1b8b8f573fc4948db82d1e16e99af0f131dea74d69cb7cd63e77dbfdb82",
+      "045.json": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532",
+      "046.txt": "b965ac5b0b4ca1d47b0f9aa96a1f7acd9fc5bf60a7a27bd6c249b016d6534380",
+      "047.png": "edd830bc6d2bef24e62f9220652fc991e4fe3599ea7ebaf67d32a9acd05ecb35",
+      "048.txt": "1569f045dad173726ea5301773037f281e1c984b4757e6285de761b4c990a787",
+      "049.json": "58e0e7a6cc60368b418de2f680c52d5d00e51750f4b3d56d4cb6ac23842b1d61",
+      "050.json": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532",
+      "052.png": "cfe9350665b5c1d1cc52e4b6f9a232cb30a1e84aa6f3e03cac8d424d8bc11e1f",
+      "053.png": "d9039479eb08d51201c27d51729ad3e28dfa255412596c59db6988b0e2251fd2",
+      "054.json": "47973a9187b2d9d340b0ff2f7a5aa4fd479b81d687ebd6a7a849bd0978b525a9",
+      "055.json": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532",
+      "056.txt": "cef2f133a1213ed219add135dbcb1bf654837009399fabca2a1da54181555750",
+      "057.txt": "e1ce13dca5cc0c9c9032c8ba90e70e4768c21b70c0e33f0b6b0db86c2ebc00dd",
+      "058.png": "84ed8921815c5a90ba867bec09042735d9e6ce79c1d173168d801e2bd489861a",
+      "059.json": "c3c0f97b897a1bd553c3fcb200c91dd31b5d37029d8284acb4dbbbce0ee136c1",
+      "060.txt": "62fb9f417d4fd720d57e872fa78ef41cc9dd7c68d95722e81eb952890ec8d9c6",
+      "061.txt": "8bc7e5be6341db85f9e107a23434cbd485f0c9275ed11df51747ec188f33e754",
+      "064.png": "197d4c7f066e84e1a96ed78f88c2af4cc5b92e0624412c99498c2eeecbf18fea",
+      "065.json": "c3c0f97b897a1bd553c3fcb200c91dd31b5d37029d8284acb4dbbbce0ee136c1",
+      "066.json": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532",
+      "067.txt": "0fd217c1d2bcedcaabd6038df60799113f99b3b72300bfecf595f1361aa65b57",
+      "068.txt": "d283f13a23e4ec30e43cdc26677c37cfb2651ad9a83479c67e57c56b1f5acf0b",
+      "069.png": "35bd40506f90889ea7dbd2d1f0e5da420766d740d0558db3ccdba928b2477dd0",
+      "070.txt": "a758a1e44a78062bfa730ea34063cd3a543f6375af3e733c82ac7fb9abdee4ab",
+      "071.txt": "3174a71412d3b22af71d49c194cd7f470f33b86558bb1bc9612360c1984b2fac",
+      "game-geometry.json": "276161b7c21c47206bae9597d4e9c9789a355eed2d7eb8aa6dd5234d587df78d"
+    },
+    "forecast": {
+      "uuid": "9EF4BF6C-C415-3EC6-A49D-05C828859199",
+      "cdhash": "a90df57f8762af53ca28db0a40c4637f99e1e7ff",
+      "sha256": "ba5836d32ff449c12b86f58d66b85c626a4019c907199e1c0f49614f6bdfb12d"
+    },
+    "device": {
+      "errors": [],
+      "gpu": {
+        "faults": 0,
+        "fsr_values": [
+          0
+        ],
+        "restarts": 0,
+        "smmu_fault_samples": 0,
+        "stall_fence_max": 0,
+        "vm_failures": 0
+      },
+      "swaps": {
+        "accepted": 15722,
+        "clients": 14,
+        "copied": 0,
+        "rejected": 0,
+        "retired": 15722,
+        "t": 480,
+        "validation": 15722
+      },
+      "scanout": {
+        "cpu_failures": 0,
+        "cpu_frames": 0,
+        "direct_flips": 15719,
+        "gpu_failures": 0,
+        "gpu_frames": 0,
+        "hz": 120
+      },
+      "budget_violations": []
+    },
+    "app": {
+      "identifier": "com.apple.weather",
+      "version": "4.0",
+      "build": "614.2"
+    },
+    "errors": {},
+    "services": [
+      {
+        "process": "SpringBoard",
+        "time": "2026-12-14 14:57:58.911343+0800",
+        "category": "widget",
+        "level": "Default",
+        "offset": 38868,
+        "values": [
+          "0",
+          "0",
+          "0"
+        ]
+      },
+      {
+        "process": "SpringBoard",
+        "time": "2026-12-14 14:58:01.892924+0800",
+        "category": "widget",
+        "level": "Default",
+        "offset": 40052,
+        "values": [
+          "0"
+        ]
+      },
+      {
+        "process": "SpringBoard",
+        "time": "2026-12-14 14:58:25.464177+0800",
+        "category": "widget",
+        "level": "Default",
+        "offset": 38868,
+        "values": [
+          "1",
+          "1",
+          "1"
+        ]
+      },
+      {
+        "process": "Weather",
+        "time": "2026-12-14 14:58:51.345360+0800",
+        "category": "",
+        "level": "Default",
+        "offset": 25044,
+        "values": [
+          "200",
+          "0"
+        ]
+      },
+      {
+        "process": "SpringBoard",
+        "time": "2026-12-14 14:59:09.260212+0800",
+        "category": "widget",
+        "level": "Default",
+        "offset": 40052,
+        "values": [
+          "1"
+        ]
+      },
+      {
+        "process": "SpringBoard",
+        "time": "2026-12-14 14:59:56.867743+0800",
+        "category": "widget",
+        "level": "Default",
+        "offset": 40052,
+        "values": [
+          "1"
+        ]
+      },
+      {
+        "process": "SpringBoard",
+        "time": "2026-12-14 15:00:03.377352+0800",
+        "category": "widget",
+        "level": "Default",
+        "offset": 38868,
+        "values": [
+          "1",
+          "1",
+          "2"
+        ]
+      },
+      {
+        "process": "Weather",
+        "time": "2026-12-14 15:00:03.372919+0800",
+        "category": "",
+        "level": "Default",
+        "offset": 25044,
+        "values": [
+          "200",
+          "0"
+        ]
+      },
+      {
+        "process": "SpringBoard",
+        "time": "2026-12-14 15:00:17.906301+0800",
+        "category": "widget",
+        "level": "Default",
+        "offset": 40052,
+        "values": [
+          "1"
+        ]
+      },
+      {
+        "process": "SpringBoard",
+        "time": "2026-12-14 15:00:18.044397+0800",
+        "category": "widget",
+        "level": "Default",
+        "offset": 40052,
+        "values": [
+          "1"
+        ]
+      },
+      {
+        "process": "SpringBoard",
+        "time": "2026-12-14 15:00:19.016771+0800",
+        "category": "widget",
+        "level": "Default",
+        "offset": 40052,
+        "values": [
+          "1"
+        ]
+      },
+      {
+        "process": "SpringBoard",
+        "time": "2026-12-14 15:00:49.223721+0800",
+        "category": "widget",
+        "level": "Default",
+        "offset": 40052,
+        "values": [
+          "1"
+        ]
+      },
+      {
+        "process": "SpringBoard",
+        "time": "2026-12-14 15:03:30.332459+0800",
+        "category": "widget",
+        "level": "Default",
+        "offset": 40052,
+        "values": [
+          "1"
+        ]
+      }
+    ],
+    "foreground": {
+      "19": {
+        "pid": 287,
+        "bundle": "com.apple.weather",
+        "foreground_source": "layout"
+      },
+      "22": {
+        "pid": 27,
+        "bundle": "com.apple.springboard",
+        "foreground_source": "home_screen"
+      },
+      "42": {
+        "pid": 287,
+        "bundle": "com.apple.weather",
+        "foreground_source": "layout"
+      },
+      "60": {
+        "pid": 320,
+        "bundle": "com.bilibili.star",
+        "foreground_source": "layout"
+      },
+      "70": {
+        "pid": 27,
+        "bundle": "com.apple.springboard",
+        "foreground_source": "home_screen"
+      }
+    },
+    "geometry": {
+      "texture": "sharedassets0.assets/25",
+      "name": "tex_end_effoff",
+      "source_size": [
+        2048,
+        1602
+      ],
+      "decoded_sha256": "74dfb6fd0658ffd7530819220645bebd5812e7e7afec6d8ce9c79a0fdfc4da23",
+      "frames": {
+        "058.png": {
+          "matches": 1561,
+          "inliers": 1480,
+          "span": [
+            1270,
+            785
+          ],
+          "scale_x": 0.9153838952569406,
+          "scale_y": 0.9152351321148827,
+          "ratio": 1.0001625408999697,
+          "transform": [
+            [
+              0.9153838946461944,
+              3.393612395130356e-05,
+              -297.21725729007727
+            ],
+            [
+              3.343851853570487e-05,
+              0.9152351314857217,
+              -241.16770751417502
+            ]
+          ],
+          "median_px": 0.3449441115543699
+        },
+        "064.png": {
+          "matches": 1564,
+          "inliers": 1485,
+          "span": [
+            1267,
+            780
+          ],
+          "scale_x": 0.915370850912283,
+          "scale_y": 0.9152278546745535,
+          "ratio": 1.0001562411338325,
+          "transform": [
+            [
+              0.9153708492445128,
+              5.576809327723443e-05,
+              -297.20876584707173
+            ],
+            [
+              5.525627998800752e-05,
+              0.9152278529754793,
+              -241.19113130760937
+            ]
+          ],
+          "median_px": 0.34720268508938484
+        }
+      }
+    },
+    "displayed": [
+      {
+        "tree": "012.json",
+        "current": "深圳   22°   晴",
+        "details": "最高 22°   最低 14° 体感 22°   湿度 59%   风速 10.3 km/h 预报时间  12月14日 14:45",
+        "days": [
+          "晴    14° / 22°",
+          "多云    11° / 21°",
+          "阴    15° / 21°",
+          "阴    13° / 18°",
+          "阵雨    16° / 22°",
+          "毛毛雨    11° / 22°",
+          "阴    7° / 15°"
+        ]
+      },
+      {
+        "tree": "015.json",
+        "current": "深圳   22°   晴",
+        "details": "最高 22°   最低 14° 体感 22°   湿度 59%   风速 10.3 km/h 预报时间  12月14日 14:45",
+        "days": [
+          "晴    14° / 22°",
+          "多云    11° / 21°",
+          "阴    15° / 21°",
+          "阴    13° / 18°",
+          "阵雨    16° / 22°",
+          "毛毛雨    11° / 22°",
+          "阴    7° / 15°"
+        ]
+      },
+      {
+        "tree": "044.json",
+        "current": "深圳   22°   晴",
+        "details": "最高 22°   最低 14° 体感 21°   湿度 59%   风速 10.2 km/h 预报时间  12月14日 15:00",
+        "days": [
+          "晴    14° / 22°",
+          "多云    11° / 21°",
+          "阴    15° / 21°",
+          "阴    13° / 18°",
+          "阵雨    16° / 22°",
+          "毛毛雨    11° / 22°",
+          "阴    7° / 15°"
+        ]
+      }
+    ],
+    "windows": [
+      {
+        "name": "weather",
+        "start_us": 525366091,
+        "end_us": 560027216,
+        "duration_ms": 34661.125,
+        "mean_us": 425041,
+        "retires": 60,
+        "intervals": 59,
+        "longest_us": 12364821
+      },
+      {
+        "name": "desk",
+        "start_us": 567683632,
+        "end_us": 584443049,
+        "duration_ms": 16759.417,
+        "mean_us": 29929,
+        "retires": 559,
+        "intervals": 558,
+        "longest_us": 109471
+      },
+      {
+        "name": "login",
+        "start_us": 780554194,
+        "end_us": 820593087,
+        "duration_ms": 40038.893,
+        "mean_us": 12524,
+        "retires": 3197,
+        "intervals": 3196,
+        "longest_us": 29367
+      }
+    ],
+    "login_trees": [
+      "059.json",
+      "065.json"
+    ],
+    "images": {
+      "forecast-city.png": {
+        "source": "014.png",
+        "sha256": "be0f7a3a29454b2eef9f71664a0e574710d27b43509c4184edd0dc13dd528cd9"
+      },
+      "forecast-login.png": {
+        "source": "064.png",
+        "sha256": "686e7b6d771d99bb56b0d77b0c8b12918ab1caf2881bfd229c77592fccab818d"
+      }
+    }
+  },
+  "perf43-forecast-resume-wide": {
+    "folder": ".local/gfx-hil/perf43-forecast-resume-wide",
+    "image": "gfx-perf43-debug-hil.img",
+    "sha256": "2ea40ac6ac4a6e30fb0617bebe9632b6fc0bcfa5f05e59092e18e648ce6cc3a9",
+    "kernel": "02f87bd41758758ec4e425b3fcfc47b5eec21485b6cda35cc553075761bf0ca2",
+    "patches": 53,
+    "requests": 84,
+    "returned": 526.4,
+    "files": {
+      "boot.log": "e50be5a88a836a68537cf167eda1cc6513a157cbcc08a791f7ee0f5f9fdb9a36",
+      "console.log": "c276047e371fdb728dba447bd49e2aeda091d9f278d9be49a5f6a4508c87b12e",
+      "requests.jsonl": "8a01da448f77e87ad2bdae9fc6aece7f7069c1527537651b4cb9914abb2886ee",
+      "frames.jsonl": "dc64b3326cacd1f8706a19e4814a2390b1609a9fb30dce4120bf76f111469cb5",
+      "metrics.json": "3cd18ecc4f9c22f93b2c321d19f75d9254051271c431dd1dd482b89ac62ef1f7",
+      "007.txt": "eeac269da06215c44af1eb9856b7283d4f071c96f8906712799ebb4981cf139c",
+      "capture.jsonl": "bfd600623c65995e6a2b870b4dcf5d2af43e90ca5e1b17c7832ab16016eb04bc",
+      "service-logs.jsonl": "e405b237eeb620611319f245481b881e23f29fc51ba7ed193ffa8e41166f160d",
+      "public-args.jsonl": "460aff754ec212e478c22341753dfc49cf934b0d0cd996974b56006c44df8d4f",
+      "public-errors.jsonl": "dc3dcc60d50a9b689d72efa4b06ecb93fa371f187d49604a327396cbb0dd343a",
+      "008.txt": "9be81ee92de7b6032627a13dfae622bc0f3bf8f6a81cdaba803d0a31eaf45b25",
+      "011.png": "e9c8d4a5d72663247f4bf6a8f4d10de243cf1bee908e81c3654fc021782027d8",
+      "012.json": "577b3f1e4f02e1d5f02056be9f3adf179cf18e7d6db088397d35ef6a17237b71",
+      "013.json": "523d45b87e2f8742e8985afb73ce08df11de9763d3bce5d06f65843b0f54c2b7",
+      "014.png": "e9c8d4a5d72663247f4bf6a8f4d10de243cf1bee908e81c3654fc021782027d8",
+      "015.json": "2073c3510fc86916c8e07df6370f7489706291543d17ae816851cabe46d7234d",
+      "016.json": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532",
+      "018.txt": "fdd2a72a1cf65f215246f4846605a54e877ee2e22081ebccad3c7048ac9d6cf5",
+      "019.txt": "625b66b13bb2b2435ab725e967cd2b756d5b6c12cd310b93135cfff4c3aa8654",
+      "020.txt": "7dff5d7c130730ab9a5d9684c422c6e659f2dfbaf10bf583513a2e70f75c2c57",
+      "021.png": "2724e8c50cd75cd8a8faacb41d352744b6b8befc3445c355acbac09ef9d3e7c9",
+      "022.txt": "8960bc9f7b79e464ce87900c6276ebdb22c1f94c31cf54cbdf17db697bb322d9",
+      "024.txt": "0c941f306ceb1f759994534971a4be54c0f14873a31b3be0c688c5ebe27f07ef",
+      "025.png": "710089e5e61166158cd3de4e81411e4ab2603715d3eb8474ee74ffe5f4c55b9d",
+      "026.txt": "66a2e67ceb05348439c5ba9a1438fa20d3fa4bc0e384e8ac4d7751bc57485be1",
+      "027.png": "b58567910b2666c7d0818c51c05c8722b782641089253535bdf8870cbf3db347",
+      "028.txt": "1e2820940b860621f11d29577475f0b5cfcc0de5b1481788f7cbe50164efb18f",
+      "029.png": "c2892810c2488afbc19a1333ac313aac6ef1f3b31d2006288645621137e450f4",
+      "030.txt": "89bc9433d21091d68e134537933827a74ce4d15bab4e58e090a5c8c47075b8d1",
+      "031.png": "b406a3dc92a29e0669edbf0573d3c2dc16b600d9df71adebb949906c8473415e",
+      "032.txt": "848d4b29db8868ca6ac35f8424d2e634a3b0d9f8c8ef69dcb5bd4e9099ea8273",
+      "033.png": "ccdc7c08802da385c24a602ab16493cdc6b07c036c9cf0659f1c8a57dd879269",
+      "034.txt": "f1a5b9949eb5fee9b7ee483845c178c8e85ce6816bc97fe4304c98bb4fb09d83",
+      "035.png": "5ddf32d0cadfa901657c7381e143e5e6481d5c77f5b4435df7c76d2077d1533f",
+      "037.png": "83ae1af1e02c264286a9362d22a193dce215f26248afb9b9b7bed212f6c660f7",
+      "038.txt": "31ba983cf9d45258251524a2f61222efa873c1f7665ecef3c029c51a94d1f7a9",
+      "039.json": "7110c68ff80cfeb42d1a56682e216d22d6e2ca96a44fffad5e4e05d47fc26ad5",
+      "040.json": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532",
+      "041.txt": "5af9267c6af777b6583846f46fd0e7dab289ae13f4761c26b0219c6187e269b8",
+      "042.png": "07b8ed8f1965b72fc7c2a9406edfba05407bfafcfa94b1161be4555dc3fba358",
+      "043.txt": "28ce17ca8c644770a5dd6d66c6aa3320c7407c504e28ca4fe14d5048ed97f85b",
+      "044.txt": "23f11a2cd01fca83ac75f783ae0fe1c98477f61fc17052b3125cd131f9c8eaa2",
+      "045.json": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532",
+      "047.png": "83abbcebafb056fe8cb7e335e9c23a2c31e9bafcfc93e4bc817390d6da993080",
+      "048.json": "5ebf615bce94aeb0637c6a87b6d2462e02626956ef6eb20190ab84303b987e2f",
+      "049.json": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532",
+      "050.txt": "e1ce13dca5cc0c9c9032c8ba90e70e4768c21b70c0e33f0b6b0db86c2ebc00dd",
+      "051.png": "acf4204206864fce3159539e98fd6231d323781c37339fdfc28c3abe2c9b86b8",
+      "052.json": "1359a903264eb535c6b7fe9e7455d31bdede5df502f1a93d1cb13e3a36d9839b",
+      "055.png": "4964ae7c6d4d2612ba6403114a1f3f28b847a9d77b65b0829e2cc90f31b9f6c9",
+      "056.json": "1359a903264eb535c6b7fe9e7455d31bdede5df502f1a93d1cb13e3a36d9839b",
+      "057.json": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532",
+      "058.txt": "82b66922d766da3cd41d0e68a63f622aa45eb52cae060b64699bc0004584700f",
+      "059.txt": "35817500626d3cd5f92f562cf7e6a28b683d7ad4c0e63c987c82d464b8f2c02e",
+      "060.png": "b7163c798f69997252c81c2f99d0f8c9bdeead51309ac13adbbb6f17d9db1f90",
+      "061.txt": "f4dcc1beacf05a7b637ea1f9b7f1b857eb5adfe808c13f9304a8d242a267850d",
+      "062.txt": "5d1f76f3e9df65185749c63d9424b4f478791202c24016707fcb311efa2d31b1",
+      "064.txt": "d04b6e0d495c42073f6da85253a139694bc0ae0e0fb2fd1ac1aaf0f8fbda25df",
+      "065.png": "14649bbec0f98543d346edbf83f634d7096d97c1c21e7a0a5d2b9c45a828e781",
+      "066.txt": "16841b24cf195f704071a4f9dd8b12ace38728fcf9caf06544d050b26700373d",
+      "067.png": "24a19af2ffa03a61b9664db502218c478ef4bf64da5971b46818e53e9a58d7df",
+      "068.txt": "a5238365fee979253533b3cfe476af9b0deb707d12685fdcb574bd731d364e5c",
+      "069.png": "fc455ec023a5fe16e22770a653269327a68c0695b3f18828f37b94d6d257fa20",
+      "070.txt": "735f9e9b80093ed8080cb4b6cec10e61be2c5e55b2de10958f612344db384b30",
+      "071.png": "97df7a44f44d98949713c56f68fafbc660e30655b3a087b3b80ed4c3eab644ff",
+      "072.txt": "908decc9249317154f2acd14edbdf0454cecc7cbcc9f35c77f6cd346469a5034",
+      "073.png": "58fa629a62f87022094438db0df32f335688da31f235e3ff8248972c32e40a9c",
+      "074.txt": "a2575b02e71b86ea1ca7b4f69897a29590f7a225c9726d4e71b2e546ebfa018d",
+      "075.png": "9ae3a0cc1c1a321ec6a76997a6bd1d667632079bdddd28dc92d213526fa5ffcb",
+      "077.png": "21e9677680cba1bb4d5955686b93a54c81d21c176a10d648a50cb0b2c3f793c7",
+      "078.txt": "e47f85cef67e9eb514aa181a4ed12b21d0fa32cada0fdd0cf1d4389ca90c05c0",
+      "079.txt": "62237f58ad32a46f0bf34e30cf0458dd08e63817c19998280a152f304ace8651",
+      "081.png": "d568dab5df16b1bad68407b1d391d63b7ebe481a864a5a86e5d59d52f01d14a0",
+      "082.json": "ce4e34362e1ed93129dc1d9d0e69aa9e589fef8f9acbe55dff50fcb084634d51",
+      "083.json": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532",
+      "084.txt": "587a168307e335e8b8473d2fac9f0f9ce536a88f5ea8578f9c624815999c4805",
+      "game-geometry.json": "2997030bfa53af7a0ec9ad7039d9b20512d07c0869dd2e57bd4be7709fc21564",
+      "land-tap.log": "ff44b38c06445caf8809c1fdcaae9e5ce4e340bba43b79e6d31a30a2d6f88ea4",
+      "land-tap.png": "a37e90b7430e0147c44229dd270273f704491db67ff1ce4fa8fc132884bfd890",
+      "weather-info.trace": "1b8b10becb6b2ba36725d8c05481881c8e3bb2222f3cd753c3685ace3ea02d9e"
+    },
+    "forecast": {
+      "uuid": "D3A874D6-99F2-3769-9B21-0092F5A9B877",
+      "cdhash": "87b8fcd01590747676e6785e7ce2f24a3ddf8ee6",
+      "sha256": "62fa532a63ed220a65855c46affd24de2e117211ecb33154af14dd1e9ea408cb"
+    },
+    "device": {
+      "errors": [],
+      "gpu": {
+        "faults": 0,
+        "fsr_values": [
+          0
+        ],
+        "restarts": 0,
+        "smmu_fault_samples": 0,
+        "stall_fence_max": 0,
+        "vm_failures": 0
+      },
+      "swaps": {
+        "accepted": 12555,
+        "clients": 16,
+        "copied": 0,
+        "rejected": 0,
+        "retired": 12555,
+        "t": 480,
+        "validation": 12555
+      },
+      "scanout": {
+        "cpu_failures": 0,
+        "cpu_frames": 0,
+        "direct_flips": 12552,
+        "gpu_failures": 0,
+        "gpu_frames": 0,
+        "hz": 120
+      },
+      "budget_violations": []
+    },
+    "app": {
+      "identifier": "com.apple.weather",
+      "version": "4.0",
+      "build": "614.2"
+    },
+    "errors": {
+      "44": "AX bundle mismatch"
+    },
+    "services": [
+      {
+        "process": "SpringBoard",
+        "time": "2026-12-14 15:12:26.442607+0800",
+        "category": "widget",
+        "level": "Default",
+        "offset": 39696,
+        "values": [
+          "0",
+          "0",
+          "0"
+        ]
+      },
+      {
+        "process": "SpringBoard",
+        "time": "2026-12-14 15:12:29.312363+0800",
+        "category": "widget",
+        "level": "Default",
+        "offset": 40744,
+        "values": [
+          "0"
+        ]
+      },
+      {
+        "process": "SpringBoard",
+        "time": "2026-12-14 15:12:29.324928+0800",
+        "category": "widget",
+        "level": "Default",
+        "offset": 37080,
+        "values": [
+          "119",
+          "449",
+          "260",
+          "260",
+          "1"
+        ]
+      },
+      {
+        "process": "SpringBoard",
+        "time": "2026-12-14 15:12:54.140965+0800",
+        "category": "widget",
+        "level": "Default",
+        "offset": 39696,
+        "values": [
+          "1",
+          "1",
+          "1"
+        ]
+      },
+      {
+        "process": "Weather",
+        "time": "2026-12-14 15:13:16.663437+0800",
+        "category": "",
+        "level": "Default",
+        "offset": 25044,
+        "values": [
+          "200",
+          "0"
+        ]
+      },
+      {
+        "process": "SpringBoard",
+        "time": "2026-12-14 15:13:34.084626+0800",
+        "category": "widget",
+        "level": "Default",
+        "offset": 40744,
+        "values": [
+          "1"
+        ]
+      },
+      {
+        "process": "SpringBoard",
+        "time": "2026-12-14 15:13:34.187855+0800",
+        "category": "widget",
+        "level": "Default",
+        "offset": 37080,
+        "values": [
+          "147",
+          "468",
+          "234",
+          "234",
+          "0"
+        ]
+      },
+      {
+        "process": "SpringBoard",
+        "time": "2026-12-14 15:14:07.120320+0800",
+        "category": "widget",
+        "level": "Default",
+        "offset": 40744,
+        "values": [
+          "1"
+        ]
+      },
+      {
+        "process": "SpringBoard",
+        "time": "2026-12-14 15:14:07.408350+0800",
+        "category": "widget",
+        "level": "Default",
+        "offset": 37080,
+        "values": [
+          "277",
+          "777",
+          "239",
+          "239",
+          "0"
+        ]
+      },
+      {
+        "process": "SpringBoard",
+        "time": "2026-12-14 15:14:07.408362+0800",
+        "category": "widget",
+        "level": "Default",
+        "offset": 37080,
+        "values": [
+          "168",
+          "363",
+          "239",
+          "239",
+          "0"
+        ]
+      },
+      {
+        "process": "SpringBoard",
+        "time": "2026-12-14 15:15:39.853298+0800",
+        "category": "widget",
+        "level": "Default",
+        "offset": 40744,
+        "values": [
+          "1"
+        ]
+      },
+      {
+        "process": "SpringBoard",
+        "time": "2026-12-14 15:15:39.952153+0800",
+        "category": "widget",
+        "level": "Default",
+        "offset": 37080,
+        "values": [
+          "178",
+          "364",
+          "234",
+          "234",
+          "0"
+        ]
+      },
+      {
+        "process": "SpringBoard",
+        "time": "2026-12-14 15:15:46.398812+0800",
+        "category": "",
+        "level": "Default",
+        "offset": 25044,
+        "values": [
+          "200",
+          "0"
+        ]
+      }
+    ],
+    "foreground": {
+      "19": {
+        "pid": 289,
+        "bundle": "com.apple.weather",
+        "foreground_source": "layout"
+      },
+      "22": {
+        "pid": 27,
+        "bundle": "com.apple.springboard",
+        "foreground_source": "home_screen"
+      },
+      "43": {
+        "pid": 27,
+        "bundle": "com.apple.springboard",
+        "foreground_source": "home_screen"
+      },
+      "61": {
+        "pid": 27,
+        "bundle": "com.apple.springboard",
+        "foreground_source": "home_screen"
+      },
+      "78": {
+        "pid": 27,
+        "bundle": "com.apple.springboard",
+        "foreground_source": "home_screen"
+      },
+      "84": {
+        "pid": 27,
+        "bundle": "com.apple.springboard",
+        "foreground_source": "home_screen"
+      }
+    },
+    "geometry": {
+      "texture": "sharedassets0.assets/25",
+      "name": "tex_end_effoff",
+      "source_size": [
+        2048,
+        1602
+      ],
+      "decoded_sha256": "74dfb6fd0658ffd7530819220645bebd5812e7e7afec6d8ce9c79a0fdfc4da23",
+      "frames": {
+        "047.png": {
+          "matches": 1659,
+          "inliers": 1547,
+          "span": [
+            1270,
+            778
+          ],
+          "scale_x": 0.9153605913891775,
+          "scale_y": 0.9152340601955378,
+          "ratio": 1.0001382500926732,
+          "transform": [
+            [
+              0.915360590609433,
+              8.170844450017836e-05,
+              -297.1895517738437
+            ],
+            [
+              3.778219990633713e-05,
+              0.9152340565482359,
+              -241.15793510873533
+            ]
+          ],
+          "median_px": 0.3624058361802943
+        },
+        "055.png": {
+          "matches": 1548,
+          "inliers": 1477,
+          "span": [
+            1270,
+            785
+          ],
+          "scale_x": 0.9153945198104596,
+          "scale_y": 0.9152303529428476,
+          "ratio": 1.0001793721843732,
+          "transform": [
+            [
+              0.9153945188871233,
+              6.191609014117894e-05,
+              -297.24723024088655
+            ],
+            [
+              4.111488845113848e-05,
+              0.9152303508485102,
+              -241.16476060977075
+            ]
+          ],
+          "median_px": 0.3439786465291189
+        }
+      }
+    },
+    "displayed": [
+      {
+        "tree": "012.json",
+        "current": "深圳   22°   晴",
+        "details": "最高 22°   最低 14° 体感 21°   湿度 59%   风速 10.2 km/h 预报时间  12月14日 15:00",
+        "days": [
+          "晴    14° / 22°",
+          "多云    11° / 21°",
+          "阴    15° / 21°",
+          "阴    13° / 18°",
+          "阵雨    16° / 22°",
+          "毛毛雨    11° / 22°",
+          "阴    7° / 15°"
+        ]
+      },
+      {
+        "tree": "015.json",
+        "current": "深圳   22°   晴",
+        "details": "最高 22°   最低 14° 体感 21°   湿度 59%   风速 10.2 km/h 预报时间  12月14日 15:00",
+        "days": [
+          "晴    14° / 22°",
+          "多云    11° / 21°",
+          "阴    15° / 21°",
+          "阴    13° / 18°",
+          "阵雨    16° / 22°",
+          "毛毛雨    11° / 22°",
+          "阴    7° / 15°"
+        ]
+      }
+    ],
+    "windows": [
+      {
+        "name": "weather",
+        "start_us": 466796565,
+        "end_us": 497541687,
+        "duration_ms": 30745.122,
+        "mean_us": 244673,
+        "retires": 59,
+        "intervals": 58,
+        "longest_us": 10462491
+      },
+      {
+        "name": "desk",
+        "start_us": 505091884,
+        "end_us": 521892328,
+        "duration_ms": 16800.444,
+        "mean_us": 27102,
+        "retires": 619,
+        "intervals": 618,
+        "longest_us": 102772
+      },
+      {
+        "name": "login",
+        "start_us": 587528916,
+        "end_us": 622592532,
+        "duration_ms": 35063.616,
+        "mean_us": 12514,
+        "retires": 2802,
+        "intervals": 2801,
+        "longest_us": 27326
+      },
+      {
+        "name": "pages",
+        "start_us": 630637918,
+        "end_us": 647537315,
+        "duration_ms": 16899.397,
+        "mean_us": 28608,
+        "retires": 590,
+        "intervals": 589,
+        "longest_us": 102779
+      }
+    ],
+    "login_trees": [
+      "052.json",
+      "056.json"
+    ],
+    "images": {
+      "forecast-refresh.png": {
+        "source": [
+          "060.png",
+          "077.png"
+        ],
+        "sha256": "a3702befa029cbfae0aa2d47f889fa1812db52a28ed59da31a4b9767ba73ce53"
+      }
+    }
+  },
+  "perf44-forecast-resume-wide-tap": {
+    "folder": ".local/gfx-hil/perf44-forecast-resume-wide-tap",
+    "image": "gfx-perf44-debug-hil.img",
+    "sha256": "cf95ccdfb0b7ad81e751fe364d370bd97c2e0f032717ad64b1d71d8c76935923",
+    "kernel": "02f87bd41758758ec4e425b3fcfc47b5eec21485b6cda35cc553075761bf0ca2",
+    "patches": 53,
+    "requests": 86,
+    "returned": 527.1,
+    "files": {
+      "boot.log": "6471888c884d8b49d6c4cb0dd0122e44186aa75237559872e5d3f4a6c869ae65",
+      "console.log": "fd0e34fd051139b19cfe3653d3823e66b44569b926094a8c6818c295a73d32a2",
+      "requests.jsonl": "2fa504bb1548fb782622f6503a7a514360260f1d50d0e16c94bed47a75df7698",
+      "metrics.json": "69905bbc451b00315a4aef1eb49d987f321e0f3f96579fd3de4f769aec781f12",
+      "007.txt": "eeac269da06215c44af1eb9856b7283d4f071c96f8906712799ebb4981cf139c",
+      "capture.jsonl": "39c90f5857ccd373b8dc2fc9a67e14d13e0e5455717e967d863eb6a5836cb7df",
+      "service-logs.jsonl": "1d22d6dcf6cc84022d770b18da363bd9459b4c150b50e394df00e1c772d33be4",
+      "public-args.jsonl": "52da5471b702d6bcf23c1ef9219dc474ba0cb03b638f49194c5be835260b2858",
+      "public-errors.jsonl": "6be2e455bc68af0309d2a884fcfa0b9a00fcf0777a1b7ea82c665830c760c45e",
+      "008.txt": "21d67ff7a69d6bf04a3d2ca9c42134c1fd2a2de2e7e09aba3c19ba59a3a55345",
+      "011.png": "964fafbc2b826852dac17155c4386f85c48ea996fafa25e28aad71f8a4a2e8f4",
+      "012.json": "974319c296bd96f109c0b396980cbd05321a2a0dd4ec678ccc48bceeac7df74f",
+      "013.json": "d605508ce66b8ae8b8d9a1722229e94c540cd207c6a8f6406e3234fb63f6c3ab",
+      "014.png": "cf82e8f515e3416df4ed0460108b70642aeeec2a4966dee07a6fdebec7e21139",
+      "015.json": "7f62e11e51561e76f8976185305ba3541ca92817632697a42f0aa0f900eeb8b2",
+      "016.json": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532",
+      "018.txt": "44f5dc5128cc73c3a89d4a727f089591d5f0fbdccf9422e450e6b75f8ac286d2",
+      "019.txt": "561b6bf6f108b04eb48ba5a43258448987021fba8abc8bd6d22976d59ee8e7fd",
+      "020.txt": "e557824c44c69741797e880ee068a1293372eda165e74982403199e71d1d694b",
+      "021.png": "d5578eaf19c3e514002a1f66f7ffefc9518cdabf9df3bc908b713ecbbaaeec88",
+      "022.txt": "c9876112c58de516ac20783f591a08f33cd61087544e61b5583395700cf86697",
+      "024.txt": "02dbe9b3a1608e8e484c8c855733aa556135758ab83b855ac6eb14f390385459",
+      "025.png": "634e740f28c59677e10179d4580ad59b9b8c22463d0916c7593b682894b7987a",
+      "026.txt": "882145f674584a9a0554f890334da222108e5b382803c6aa2e9c4953ce5e33e0",
+      "027.png": "f19fa213d39ed08ee06482cbb081362046a508ce800a958f7d920bd5f4a33691",
+      "028.txt": "265ceb3f86195a8af1d92397c8777828b58d8fb590592f61d736528cbf4f9022",
+      "029.png": "2c65eb1d767ff1b43ca6acef14a8cb501d962077472e0fcd0dae9dca403ff5fa",
+      "030.txt": "69b82f74bf120a9c6a0a0e08a6b92691f0c9613ddd2e5e9f16bc8ffdeb4023c8",
+      "031.png": "9e59acb31846642d118eca58413d333b12aa59d8f826e7430febec80744acf66",
+      "032.txt": "953a7bc17f9af6333ee54bec1af5e28a98acb44dbe73b0074aa431d3f1fb684a",
+      "033.png": "5dd963898535750a846f7775681d1b9958eb8fc11eab4bd6bf9034afb79c7988",
+      "034.txt": "b2736f9c01a51c4ef983950ef6d748deff1ce7c09e30b41c5a4f393870cc6e38",
+      "035.png": "ab27909ff96238b646d22d18565ee0c2307e393fc19433220b066ae55f2b0c5c",
+      "037.png": "342af3d071ac757bc88c2f9fe3cbf1b65f16bb82fbcbe8333203d561dfa53ba6",
+      "038.txt": "650e5c8bfdc86b5087b82a1c57c0ddfff8d31149f510a9134e1f710b98dd0a07",
+      "039.json": "7110c68ff80cfeb42d1a56682e216d22d6e2ca96a44fffad5e4e05d47fc26ad5",
+      "040.json": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532",
+      "041.txt": "5af9267c6af777b6583846f46fd0e7dab289ae13f4761c26b0219c6187e269b8",
+      "042.png": "a355956bb775170cd8ae48520d0e4b00d732971a2cae89e589553ca642dd8051",
+      "043.txt": "2b16980b662be8837060ff78b6b1dd0c7faf127dd7a9b150085b3ab87c755d5e",
+      "044.json": "a9f0675ef5cb25e5e00e92ae6d298a6f8aebb5a5b3614c2266e9dc4d1d7a3a6f",
+      "045.json": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532",
+      "047.png": "5c58eab760e0443e59d6be1611af0268fd07a0a7dbbc44d0970a883d2d5276ab",
+      "048.json": "2bf461e29bfd066c2e6ef9aa5e141b7cdc393868b0ae666910a946a5b5262308",
+      "049.json": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532",
+      "050.txt": "e1ce13dca5cc0c9c9032c8ba90e70e4768c21b70c0e33f0b6b0db86c2ebc00dd",
+      "051.png": "5a3e685e80116a92e57d51229d90c74a21f75c5a0784f24704a98b5f06bd7d8a",
+      "052.json": "1229f1523ab0a042bce1218c01e03034f9d683ffd36628acb723b0b6cd12331f",
+      "055.png": "9795ee1e192668e61136094175e08171b06d2cfb4391422f137c0993b59665d0",
+      "056.json": "1229f1523ab0a042bce1218c01e03034f9d683ffd36628acb723b0b6cd12331f",
+      "057.json": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532",
+      "058.txt": "94b378996df47b97f8fbbb9ca580246aab45c255298c81714ae5debfc5fcf78d",
+      "059.txt": "85cd4c83e15761cd22f57631b7c5c48eeb5026a9621bbc66b08066633af0eab3",
+      "060.png": "687d6495d15cf11c15faa589e6339dad1993144799c04810c089031d311ac268",
+      "061.txt": "61934fecf026f0402a1cf45f50bfde52125204e6f980833180c680866d1aa9e4",
+      "062.txt": "65d3fe4b68b1c848bb8735f0686ab97b2b63bde326a91a09bd40efed070bf824",
+      "064.txt": "e7e5eeaec9b9aeefeb6abb4ba0a8a54f0969e24dc64be5cfb63a54b27f594c6e",
+      "065.png": "07336368753cc0f15ec3b2972a1c21c1117a1751abbe9b24993dec8c66fdc36c",
+      "066.txt": "af59cee17f8d59ca8a43b46306c4f9511ba03ac1ac79dbc9681d4f87c9d06f79",
+      "067.png": "da052cc29346f1897235f945c3b7ccb41834f14ed5713b711a100a12324b4703",
+      "068.txt": "b94bb0d733c91d91b0ef0d8c07668f20b5c7a62710546b9b8f02ed7a6592322c",
+      "069.png": "22acf20bb0231a8ea2f826b27d2fd555d23a711afb9a5f870a65b0eaaae4e268",
+      "070.txt": "3cbf6c7b63ea230b9497ee7faf997cb0b97b8843ebf13b352a73ac9f4309b04a",
+      "071.png": "4ad9938e6143c97861d1e7ea1928a04161211e7ea86f981db51b9b621f604390",
+      "072.txt": "4bc0e12688c475ab08c255b0382cdf987b98b14c896fb5c6c63f2251ed0064d6",
+      "073.png": "241f57c9d15ba4b4a7d561bfd6b5557e4bcc2bbd2c6fbf6c2a12acc172442b77",
+      "074.txt": "7cc1f9d81b478c5679df9f6bef77a3c20c1b725b4788a5508db0d840293a10cb",
+      "075.png": "135d0d46202cbb5760eb6f6b32c21b7dbe6897a692540fa8c8af29f795279c85",
+      "077.png": "218a49457159f53d16dafc1e6305822b392f17cd5a478e90c1e11f41ff9deeca",
+      "078.txt": "c6a88fd2a37d8a0f499862962cbc2ade6bd4ef01ac815e24d8a52fd1936c9bd6",
+      "079.txt": "dbd19a718d41735a878cbfd0a2101cd9b111efad123d6e9a2f0013cc51e5ff15",
+      "080.txt": "ff44b38c06445caf8809c1fdcaae9e5ce4e340bba43b79e6d31a30a2d6f88ea4",
+      "081.png": "caf65a5570d1e1a43afe285ee576b587559afc6d415f20cae5e33a32fa0f8122",
+      "082.txt": "887ca6aa4747d1a917699efba7d363331296a583d0a9bb36317d02b0fb16108c",
+      "083.json": "001fe66ce35f21ced4e77cfc768357c772fa714563d71615673e77197006a020",
+      "084.json": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532",
+      "085.txt": "dbd19a718d41735a878cbfd0a2101cd9b111efad123d6e9a2f0013cc51e5ff15",
+      "game-geometry.json": "70eea23c8c2f8f9df4e77f320f19a74bc7b5bf0855ccc185cb37c2a127568992"
+    },
+    "forecast": {
+      "uuid": "40FB06AD-A4EB-3743-B67C-874027FD77BD",
+      "cdhash": "88438869bc174f773fb8e09d493444a280b4fab2",
+      "sha256": "e6f4350a455167f212c9d9d3edbe04cae905b18dc243b7769b0ceece167045ac"
+    },
+    "device": {
+      "errors": [],
+      "gpu": {
+        "faults": 0,
+        "fsr_values": [
+          0
+        ],
+        "restarts": 0,
+        "smmu_fault_samples": 0,
+        "stall_fence_max": 0,
+        "vm_failures": 0
+      },
+      "swaps": {
+        "accepted": 8523,
+        "clients": 14,
+        "copied": 0,
+        "rejected": 0,
+        "retired": 8523,
+        "t": 480,
+        "validation": 8523
+      },
+      "scanout": {
+        "cpu_failures": 0,
+        "cpu_frames": 0,
+        "direct_flips": 8521,
+        "gpu_failures": 0,
+        "gpu_frames": 0,
+        "hz": 120
+      },
+      "budget_violations": []
+    },
+    "app": {
+      "identifier": "com.apple.weather",
+      "version": "4.0",
+      "build": "614.2"
+    },
+    "errors": {},
+    "services": [
+      {
+        "process": "SpringBoard",
+        "time": "2026-12-14 15:25:18.411049+0800",
+        "category": "widget",
+        "level": "Default",
+        "offset": 40900,
+        "values": [
+          "0",
+          "0",
+          "0"
+        ]
+      },
+      {
+        "process": "SpringBoard",
+        "time": "2026-12-14 15:25:21.002826+0800",
+        "category": "widget",
+        "level": "Default",
+        "offset": 41948,
+        "values": [
+          "0"
+        ]
+      },
+      {
+        "process": "SpringBoard",
+        "time": "2026-12-14 15:25:21.003307+0800",
+        "category": "widget",
+        "level": "Default",
+        "offset": 37264,
+        "values": [
+          "1"
+        ]
+      },
+      {
+        "process": "SpringBoard",
+        "time": "2026-12-14 15:25:41.134524+0800",
+        "category": "widget",
+        "level": "Default",
+        "offset": 40900,
+        "values": [
+          "1",
+          "1",
+          "1"
+        ]
+      },
+      {
+        "process": "SpringBoard",
+        "time": "2026-12-14 15:25:47.753985+0800",
+        "category": "widget",
+        "level": "Default",
+        "offset": 40900,
+        "values": [
+          "1",
+          "1",
+          "1"
+        ]
+      },
+      {
+        "process": "Weather",
+        "time": "2026-12-14 15:25:47.745102+0800",
+        "category": "",
+        "level": "Default",
+        "offset": 25044,
+        "values": [
+          "200",
+          "0"
+        ]
+      },
+      {
+        "process": "Weather",
+        "time": "2026-12-14 15:26:02.910038+0800",
+        "category": "",
+        "level": "Default",
+        "offset": 25044,
+        "values": [
+          "200",
+          "0"
+        ]
+      },
+      {
+        "process": "SpringBoard",
+        "time": "2026-12-14 15:26:21.419483+0800",
+        "category": "widget",
+        "level": "Default",
+        "offset": 41948,
+        "values": [
+          "1"
+        ]
+      },
+      {
+        "process": "SpringBoard",
+        "time": "2026-12-14 15:26:21.420110+0800",
+        "category": "widget",
+        "level": "Default",
+        "offset": 37264,
+        "values": [
+          "1"
+        ]
+      },
+      {
+        "process": "SpringBoard",
+        "time": "2026-12-14 15:26:47.789810+0800",
+        "category": "widget",
+        "level": "Default",
+        "offset": 38236,
+        "values": [
+          "1"
+        ]
+      },
+      {
+        "process": "SpringBoard",
+        "time": "2026-12-14 15:27:02.150900+0800",
+        "category": "widget",
+        "level": "Default",
+        "offset": 41948,
+        "values": [
+          "1"
+        ]
+      },
+      {
+        "process": "SpringBoard",
+        "time": "2026-12-14 15:27:02.163202+0800",
+        "category": "widget",
+        "level": "Default",
+        "offset": 37264,
+        "values": [
+          "1"
+        ]
+      },
+      {
+        "process": "SpringBoard",
+        "time": "2026-12-14 15:28:35.615229+0800",
+        "category": "widget",
+        "level": "Default",
+        "offset": 41948,
+        "values": [
+          "1"
+        ]
+      },
+      {
+        "process": "SpringBoard",
+        "time": "2026-12-14 15:28:35.615943+0800",
+        "category": "widget",
+        "level": "Default",
+        "offset": 37264,
+        "values": [
+          "1"
+        ]
+      },
+      {
+        "process": "SpringBoard",
+        "time": "2026-12-14 15:29:00.534709+0800",
+        "category": "widget",
+        "level": "Default",
+        "offset": 38236,
+        "values": [
+          "1"
+        ]
+      }
+    ],
+    "foreground": {
+      "19": {
+        "pid": 287,
+        "bundle": "com.apple.weather",
+        "foreground_source": "layout"
+      },
+      "22": {
+        "pid": 27,
+        "bundle": "com.apple.springboard",
+        "foreground_source": "home_screen"
+      },
+      "43": {
+        "pid": 287,
+        "bundle": "com.apple.weather",
+        "foreground_source": "layout"
+      },
+      "61": {
+        "pid": 27,
+        "bundle": "com.apple.springboard",
+        "foreground_source": "home_screen"
+      },
+      "78": {
+        "pid": 27,
+        "bundle": "com.apple.springboard",
+        "foreground_source": "home_screen"
+      },
+      "82": {
+        "pid": 287,
+        "bundle": "com.apple.weather",
+        "foreground_source": "layout"
+      }
+    },
+    "geometry": {
+      "texture": "sharedassets0.assets/25",
+      "name": "tex_end_effoff",
+      "source_size": [
+        2048,
+        1602
+      ],
+      "decoded_sha256": "74dfb6fd0658ffd7530819220645bebd5812e7e7afec6d8ce9c79a0fdfc4da23",
+      "frames": {
+        "047.png": {
+          "matches": 1692,
+          "inliers": 1554,
+          "span": [
+            1270,
+            773
+          ],
+          "scale_x": 0.9153607307423349,
+          "scale_y": 0.9153760052919692,
+          "ratio": 0.999983313360252,
+          "transform": [
+            [
+              0.9153607303286887,
+              0.00014123828453691282,
+              -297.2253041350141
+            ],
+            [
+              2.7518558380486054e-05,
+              0.915375994395762,
+              -241.2215038465812
+            ]
+          ],
+          "median_px": 0.3527825587212355
+        },
+        "055.png": {
+          "matches": 1584,
+          "inliers": 1503,
+          "span": [
+            1270,
+            785
+          ],
+          "scale_x": 0.9153871029416365,
+          "scale_y": 0.9152387307998829,
+          "ratio": 1.0001621130495908,
+          "transform": [
+            [
+              0.9153871022980326,
+              3.989082334227719e-05,
+              -297.2191289038048
+            ],
+            [
+              3.432628034608141e-05,
+              0.9152387299305591,
+              -241.16700136416466
+            ]
+          ],
+          "median_px": 0.3471407626576022
+        }
+      }
+    },
+    "displayed": [
+      {
+        "tree": "012.json",
+        "current": "深圳   22°   晴",
+        "details": "最高 22°   最低 14° 体感 21°   湿度 59%   风速 10.3 km/h 预报时间  12月14日 15:15",
+        "days": [
+          "晴    14° / 22°",
+          "多云    11° / 21°",
+          "阴    15° / 21°",
+          "阴    13° / 18°",
+          "阵雨    16° / 22°",
+          "毛毛雨    11° / 22°",
+          "阴    7° / 15°"
+        ]
+      },
+      {
+        "tree": "015.json",
+        "current": "深圳   22°   晴",
+        "details": "最高 22°   最低 14° 体感 21°   湿度 59%   风速 10.3 km/h 预报时间  12月14日 15:15",
+        "days": [
+          "晴    14° / 22°",
+          "多云    11° / 21°",
+          "阴    15° / 21°",
+          "阴    13° / 18°",
+          "阵雨    16° / 22°",
+          "毛毛雨    11° / 22°",
+          "阴    7° / 15°"
+        ]
+      },
+      {
+        "tree": "044.json",
+        "current": "深圳   22°   晴",
+        "details": "最高 22°   最低 14° 体感 21°   湿度 59%   风速 10.3 km/h 预报时间  12月14日 15:15",
+        "days": [
+          "晴    14° / 22°",
+          "多云    11° / 21°",
+          "阴    15° / 21°",
+          "阴    13° / 18°",
+          "阵雨    16° / 22°",
+          "毛毛雨    11° / 22°",
+          "阴    7° / 15°"
+        ]
+      },
+      {
+        "tree": "083.json",
+        "current": "深圳   22°   晴",
+        "details": "最高 22°   最低 14° 体感 21°   湿度 59%   风速 10.3 km/h 预报时间  12月14日 15:15",
+        "days": [
+          "晴    14° / 22°",
+          "多云    11° / 21°",
+          "阴    15° / 21°",
+          "阴    13° / 18°",
+          "阵雨    16° / 22°",
+          "毛毛雨    11° / 22°",
+          "阴    7° / 15°"
+        ]
+      }
+    ],
+    "windows": [
+      {
+        "name": "weather",
+        "start_us": 361481314,
+        "end_us": 392703223,
+        "duration_ms": 31221.909,
+        "mean_us": 237933,
+        "retires": 59,
+        "intervals": 58,
+        "longest_us": 7938422
+      },
+      {
+        "name": "desk",
+        "start_us": 400298592,
+        "end_us": 416949642,
+        "duration_ms": 16651.05,
+        "mean_us": 26874,
+        "retires": 619,
+        "intervals": 618,
+        "longest_us": 100560
+      },
+      {
+        "name": "login",
+        "start_us": 490661508,
+        "end_us": 525723156,
+        "duration_ms": 35061.648,
+        "mean_us": 12517,
+        "retires": 2801,
+        "intervals": 2800,
+        "longest_us": 25065
+      },
+      {
+        "name": "pages",
+        "start_us": 534342826,
+        "end_us": 551253286,
+        "duration_ms": 16910.46,
+        "mean_us": 26205,
+        "retires": 644,
+        "intervals": 643,
+        "longest_us": 100522
+      }
+    ],
+    "login_trees": [
+      "052.json",
+      "056.json"
+    ],
+    "images": {
+      "forecast-portrait.png": {
+        "source": "037.png",
+        "sha256": "b641396da86660d943c86c918cd990eeed03de40b27ca2081718d949dbcf0f0f"
+      },
+      "forecast-landscape.png": {
+        "source": "077.png",
+        "sha256": "35297a1e7617a48b4c5dca0d3d07ee5ff3e569f7d8ccf2146039101f6c1d48c3"
+      }
+    },
+    "home_tap": {
+      "portrait": {
+        "screens": [
+          {
+            "source": "021.png",
+            "rect": [
+              119,
+              450,
+              379,
+              710
+            ],
+            "blue_fraction": 0.9601,
+            "white_pixels": 1993
+          },
+          {
+            "source": "027.png",
+            "rect": [
+              59,
+              225,
+              189,
+              355
+            ],
+            "blue_fraction": 0.9527,
+            "white_pixels": 524
+          },
+          {
+            "source": "031.png",
+            "rect": [
+              59,
+              225,
+              189,
+              355
+            ],
+            "blue_fraction": 0.9527,
+            "white_pixels": 524
+          },
+          {
+            "source": "035.png",
+            "rect": [
+              59,
+              225,
+              189,
+              355
+            ],
+            "blue_fraction": 0.9527,
+            "white_pixels": 524
+          },
+          {
+            "source": "037.png",
+            "rect": [
+              119,
+              450,
+              379,
+              710
+            ],
+            "blue_fraction": 0.9601,
+            "white_pixels": 1993
+          }
+        ],
+        "tap": [
+          "tap",
+          "490",
+          "1110",
+          "85"
+        ],
+        "opened": "042.png",
+        "tree": "044.json"
+      },
+      "landscape": {
+        "screens": [
+          {
+            "source": "060.png",
+            "rect": [
+              128,
+              360,
+              388,
+              620
+            ],
+            "blue_fraction": 0.9594,
+            "white_pixels": 1997
+          },
+          {
+            "source": "067.png",
+            "rect": [
+              64,
+              180,
+              194,
+              310
+            ],
+            "blue_fraction": 0.9606,
+            "white_pixels": 479
+          },
+          {
+            "source": "071.png",
+            "rect": [
+              64,
+              180,
+              194,
+              310
+            ],
+            "blue_fraction": 0.9606,
+            "white_pixels": 479
+          },
+          {
+            "source": "075.png",
+            "rect": [
+              64,
+              180,
+              194,
+              310
+            ],
+            "blue_fraction": 0.9606,
+            "white_pixels": 479
+          },
+          {
+            "source": "077.png",
+            "rect": [
+              128,
+              360,
+              388,
+              620
+            ],
+            "blue_fraction": 0.9594,
+            "white_pixels": 1997
+          }
+        ],
+        "tap": [
+          "tap",
+          "620",
+          "480",
+          "85"
+        ],
+        "opened": "081.png",
+        "tree": "083.json"
+      }
+    }
+  }
+}
