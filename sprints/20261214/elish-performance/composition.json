@@ -1,0 +1,1706 @@
+{
+  "perf45-panel-engine-replay": {
+    "folder": ".local/gfx-hil/perf45-panel-engine-replay",
+    "image": "gfx-perf45-debug-hil.img",
+    "sha256": "b739e968c66bb166ac1b6d0b67f36cc89ff7b62dc70f62a58681fd1c1c389637",
+    "kernel": "02f87bd41758758ec4e425b3fcfc47b5eec21485b6cda35cc553075761bf0ca2",
+    "patches": 54,
+    "requests": 42,
+    "returned": 526.7,
+    "files": {
+      "boot.log": "b0b45533f1e63abb855663b76292c947d5e6dd57962afe7d1cdb42c7dbe488ff",
+      "console.log": "87f1a86120fc1a515bea6b8155cee5864722e14938acf7f02638171f2cd429bb",
+      "requests.jsonl": "04d96f5999aaba87d561d1f436b92ccd1a315c5a195cce8e9910ec1caba6e17c",
+      "frames.jsonl": "6d7254414c68bb527abae93c53048d0fe0e488146046e4605f9a23a361f9b216",
+      "metrics.json": "e5c82d1b155fe2d62a87526412cfa86124b96f411aeefcc256aef6154332f83f",
+      "007.txt": "2763cf2c519ce0ce9c356b1730293a8821a6e1a6fafdcf8348b3d2924bfd8df1",
+      "013.png": "d77e84f017c8a828152008f3df86efd87e01cd71e7eb2d6b8ee292402a5567f9",
+      "014.json": "311b8b911b797347c37abbd62c68dadf613d0531913381936cf9ca41d1f7142f",
+      "015.json": "fc6a08f806dd85f932eb8e87911f02fea599fae5841f0b3438d10a38e0485452",
+      "016.png": "cd2b80c15721e72554ab4e6ef58aa80de7672a14654547fe3058f501f5595767",
+      "017.png": "cd2b80c15721e72554ab4e6ef58aa80de7672a14654547fe3058f501f5595767",
+      "018.json": "99a48b325afefd53f5318f299396ac8a24f585745c60c1d88fa5d92bd473726c",
+      "019.json": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532",
+      "021.png": "adee9aa0900a93455df08a4951292510fbe49d4cb26d2a333551484dae76e27f",
+      "022.png": "6f2fdaf186791681217690c0649b0e77e2ecdbc18625e4b8a1d86287d495631d",
+      "024.json": "6816f5295327fadd81141935ddbd2bb7d5596dc13d8f3ea8b91c475c2c93a9cd",
+      "025.json": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532",
+      "028.png": "02fdabab6e285109ff46262d7196624af3ce91aa9b4746f2c4b036c9ff34951b",
+      "030.png": "e6a33a4c30aa8fbde806da7a30c6d264ff02a517baab20b8c2d01974ffeed1e1",
+      "032.png": "fed5442a57c52539b46da6eb354808f87a88d55e6b32b30ff8d21d02106f6ecf",
+      "033.json": "bc728971460f85197b6bda4f5c5613d304a254ad7f325bdd712fa1c75a0fb83c",
+      "034.json": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532",
+      "038.json": "bc728971460f85197b6bda4f5c5613d304a254ad7f325bdd712fa1c75a0fb83c",
+      "039.json": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532",
+      "041.json": "4a91f792f82d0a8f45494b60f5987bb5c58580b8624bdfd30704df71da52ddae",
+      "042.json": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532",
+      "gestures.trace": "aae4566a6cf1bea82e7a76539ffc6d223e4d3c05c64a9f29b4bd2a6de92f4d6c",
+      "game-geometry.json": "43e83b4846f5b779b0815433baef2eaeaeb684e7bd4b370490f67a3a5a3f89c1",
+      "pmu-summary.json": "ee29973b47415ce41688706d590f9fd0a75c9f2d5a33c8a4cb5357905bd0cd8d",
+      "display-measures.json": "4f7cbedd36b3dce3be1b2a47edc9522a08d81e21badff1bf35d81567538e833b",
+      "monitor-measures.json": "564bf6f17691ebb22c9b0e645c1402801262ac1f9380219678c9b574bcf091c5",
+      "88A650F5-7F19-438A-9F04-53DBCF302C6A.elishperf": "514b8444cad3c2196282b387d84ca0db209f6382b377fc5460167d35bd6523b0",
+      "composition.windows.json": "18990ea0406641868ac520691655cf56609655513624c168ad33fbaf56c7a6f8",
+      "composition.frames.json": "899e0bbb268baf82c4a4aa20e3fc3c19dfe48bfc412db63e936c3184ed7b4335"
+    },
+    "gpu": {
+      "faults": 0,
+      "fsr_values": [
+        0
+      ],
+      "restarts": 0,
+      "smmu_fault_samples": 0,
+      "stall_fence_max": 0,
+      "vm_failures": 0
+    },
+    "scanout": {
+      "cpu_failures": 0,
+      "cpu_frames": 0,
+      "direct_flips": 20637,
+      "gpu_failures": 0,
+      "gpu_frames": 0,
+      "hz": 120
+    },
+    "missing_sequences": [
+      31
+    ],
+    "rejected": [
+      "007.txt"
+    ],
+    "transport_errors": [
+      "16:03:58 Error CDC response timed out. The command may have taken effect."
+    ],
+    "recording": {
+      "samples": 1097,
+      "checkpoints": 237,
+      "breaks": 0,
+      "lost_total": 0,
+      "bytes": 11081325,
+      "sha256": "e01a28956df8da9f1f555f64c9b2a2fe10e833f4165e5707623246606913ea9e",
+      "duration_us": 274179121,
+      "path": "88A650F5-7F19-438A-9F04-53DBCF302C6A.elishperf"
+    },
+    "pmu": {
+      "samples": 1062,
+      "valid_cores": [
+        1062,
+        1062,
+        1062,
+        1062,
+        1062,
+        1062,
+        1062,
+        1062
+      ],
+      "high_idle": 2,
+      "high_threads": 1247,
+      "thread_zero": 2,
+      "thread_excess": 2,
+      "gpu_samples": 1062,
+      "collector_p99_us": 13082.13
+    },
+    "windows": {
+      "title": {
+        "begin": 1806782966,
+        "end": 1826832528,
+        "app": {
+          "count": 1432,
+          "fps": 71.489,
+          "mean_us": 13988.1,
+          "p99": 23302,
+          "max": 202959,
+          "missed": 1214
+        },
+        "screen": {
+          "count": 1431,
+          "fps": 71.491,
+          "mean_us": 13987.71,
+          "p99": 25287,
+          "max": 200054,
+          "missed": 971
+        },
+        "gpu_us": [
+          1433,
+          9280,
+          9855,
+          10358
+        ],
+        "queue_us": [
+          1433,
+          635,
+          3330,
+          8473
+        ],
+        "draws": [
+          1433,
+          22,
+          23,
+          23
+        ],
+        "gpu_mhz": {
+          "670": 81
+        },
+        "busy_pct": 93.152,
+        "mode": {
+          "0": 1433
+        },
+        "full_pass_flags": {
+          "0xd80200": 1433
+        },
+        "scoped_encoders": 0,
+        "scoped_end_ok": 0,
+        "timings": {
+          "rotation_load_gpu_us": {
+            "count": 1433,
+            "mean": 1038.29,
+            "p50": 1031.0,
+            "p90": 1088.0,
+            "p99": 1217.68,
+            "max": 1656
+          },
+          "matching_pass_gpu_us": {
+            "count": 1433,
+            "mean": 1586.28,
+            "p50": 1589.0,
+            "p90": 1672.0,
+            "p99": 1788.04,
+            "max": 2012
+          },
+          "rotation_store_gpu_us": {
+            "count": 1433,
+            "mean": 1063.29,
+            "p50": 1063.0,
+            "p90": 1096.0,
+            "p99": 1129.36,
+            "max": 1222
+          }
+        }
+      },
+      "login": {
+        "begin": 1999588788,
+        "end": 2034779669,
+        "app": {
+          "count": 2842,
+          "fps": 80.791,
+          "mean_us": 12377.66,
+          "p99": 19264,
+          "max": 23190,
+          "missed": 903
+        },
+        "screen": {
+          "count": 2843,
+          "fps": 80.804,
+          "mean_us": 12375.64,
+          "p99": 24967,
+          "max": 25124,
+          "missed": 1379
+        },
+        "gpu_us": [
+          2843,
+          7665,
+          8173,
+          8516
+        ],
+        "queue_us": [
+          2843,
+          393,
+          1378,
+          1824
+        ],
+        "draws": [
+          2843,
+          19,
+          20,
+          20
+        ],
+        "gpu_mhz": {
+          "670": 140
+        },
+        "busy_pct": 96.758,
+        "mode": {
+          "0": 2843
+        },
+        "full_pass_flags": {
+          "0xd80200": 2843
+        },
+        "scoped_encoders": 0,
+        "scoped_end_ok": 0,
+        "timings": {
+          "rotation_load_gpu_us": {
+            "count": 2842,
+            "mean": 989.47,
+            "p50": 982.0,
+            "p90": 1030.0,
+            "p99": 1181.18,
+            "max": 1520
+          },
+          "matching_pass_gpu_us": {
+            "count": 2842,
+            "mean": 2216.42,
+            "p50": 2216.0,
+            "p90": 2291.0,
+            "p99": 2403.77,
+            "max": 2670
+          },
+          "rotation_store_gpu_us": {
+            "count": 2842,
+            "mean": 1048.9,
+            "p50": 1048.0,
+            "p90": 1090.0,
+            "p99": 1118.0,
+            "max": 1248
+          }
+        }
+      }
+    },
+    "desktop": {},
+    "weather": [],
+    "login_trees": [
+      {
+        "seq": 33,
+        "tree": "033.json",
+        "pid": 337,
+        "controls": 34
+      },
+      {
+        "seq": 38,
+        "tree": "038.json",
+        "pid": 337,
+        "controls": 34
+      }
+    ],
+    "pass_modes": {
+      "title": {
+        "gmem": {
+          "count": 1433,
+          "gpu_us": {
+            "count": 1433,
+            "mean": 1586.28,
+            "p50": 1589.0,
+            "p90": 1672.0,
+            "p99": 1788.04,
+            "max": 2012
+          },
+          "ubwc": 1433,
+          "single_prim": 1433
+        }
+      },
+      "login": {
+        "gmem": {
+          "count": 2843,
+          "gpu_us": {
+            "count": 2842,
+            "mean": 2216.42,
+            "p50": 2216.0,
+            "p90": 2291.0,
+            "p99": 2403.77,
+            "max": 2670
+          },
+          "ubwc": 2843,
+          "single_prim": 2843
+        }
+      }
+    },
+    "scale": {
+      "028.png": {
+        "inliers": 1495,
+        "ratio": 0.9997239079080524,
+        "median_px": 0.35411026172141535
+      },
+      "032.png": {
+        "inliers": 1489,
+        "ratio": 1.000126265759578,
+        "median_px": 0.3465494414955503
+      }
+    }
+  },
+  "perf46-panel-engine-replay": {
+    "folder": ".local/gfx-hil/perf46-panel-engine-replay",
+    "image": "gfx-perf46-debug-hil.img",
+    "sha256": "d031503b67ae50bcdabc975b5314bfd7b3d4d2cd5558f160bdebe351050bdab8",
+    "kernel": "02f87bd41758758ec4e425b3fcfc47b5eec21485b6cda35cc553075761bf0ca2",
+    "patches": 53,
+    "requests": 112,
+    "returned": 526.2,
+    "files": {
+      "boot.log": "128be571b4bbd1b3eb9f58d018d3d0b32955295f6f8e313e6db099b3f2826618",
+      "console.log": "af5437cb5b9b3480c11729be055af126158250828b53c3c63c234a8a9e87472b",
+      "requests.jsonl": "c25bc382040ca3e39104727de14611a0bfbf73c2b81de189482c185146dd9c65",
+      "frames.jsonl": "98625b695f454a5b19b897f3db6983ecd9504fe191cb28f7bfead2277952ff34",
+      "metrics.json": "6463dc57c446191f4173141a6d3da5fc671d0ca7ccd5148e52a832cf315b546c",
+      "008.txt": "4a99d1c0be66eaa64112ed4ef55e6681875d3235a678414c09a5ccc930a2d985",
+      "014.png": "f84cfdc19807987b470cdc0b214376c9a653fc16bfa3245b0d4e271fac569283",
+      "015.json": "a4b6e3e45f7f608e8a5a7e7c052736fbadef213782c3eae115c4e88fb0c48333",
+      "016.json": "1ffa6bc48b0d781873d32606a8c622ef012d9ae65e067edcb032f3bbe7396864",
+      "017.png": "a11a7585cadb6b526b04abb9b18648fd26dc6b179165d72c9b866c217d609997",
+      "018.png": "a11a7585cadb6b526b04abb9b18648fd26dc6b179165d72c9b866c217d609997",
+      "019.json": "8c0f6cc00898380576d780f2c0c7a4941df60da15f188afe4d3227987a1490c2",
+      "020.json": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532",
+      "022.png": "adee9aa0900a93455df08a4951292510fbe49d4cb26d2a333551484dae76e27f",
+      "023.png": "5f57fbacbe33d112cdfaec3e9143da7a32688ff36360ef3fe79ed47572d3524e",
+      "025.json": "6ef2c2735455efbd51641fe5da9af192a8a9ce6baa71ed962291eb4d1493d31c",
+      "026.json": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532",
+      "029.png": "988d53ae8a2e020e08126d0b57d46f2cb7694b5a66d7cbd3c655af612c44eeb7",
+      "031.png": "0bfe4ee6526771e2170752a4bc21f4d9eb23cbfd4fb8d440ba574ec90a5ab2d9",
+      "032.json": "74c0e1df8196920e54a37ed2871d333623f0a1ee4b374edc2531ca1fed049749",
+      "033.json": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532",
+      "036.png": "315b388581c1fb9094dc08884030ee3dd38e6ed8d7192b92dba090c0d7205e02",
+      "037.json": "74c0e1df8196920e54a37ed2871d333623f0a1ee4b374edc2531ca1fed049749",
+      "038.json": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532",
+      "040.txt": "7b077fe3ea49352a9ec4d9c29c50957d285bf42a83aa05f34350ee221993ed2b",
+      "041.txt": "2a07f19a7c7d2d99421ec48b25742bf3b7d159f106535048473cf48c647ca34c",
+      "042.png": "8e27d077385791d9b53eb7f8f15b1553e592f56c97e377d2492f2d9c698d3322",
+      "043.json": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532",
+      "044.json": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532",
+      "046.txt": "54850f927cbf0e4890a62881e29a948a8db8e3c24372f76976685b7ebd87d8ff",
+      "048.png": "e1c5bb0e200d7744f3f6e4cd214624def27cd00b31e637244cd6ed8e4755de8e",
+      "050.txt": "facec644db60bb43952bc0e34a1c64af5c6508245b7e146bb57b22ba0c9f5442",
+      "052.png": "2e17948f3a1c31e0b631072bb104c2b5abc165044f186e972bd573110df04642",
+      "054.txt": "4c8306b964a230da88fa23f9cf2fb11f21fd548291ed384521344f7e84719d00",
+      "056.png": "ad40d8ab67cdf172eca3a619398195ffbd10f46fe03650d8694292942cd8ad4d",
+      "058.txt": "fdadd29875a6fa4d3832eac52831c9495ebe4cfaaabaa06e0768bb76faa27705",
+      "060.png": "9d84747b72ebd8ec60393208e5186555037d354e37d7c76a23ae36e56e3f7a2d",
+      "062.txt": "66c2a1f9a1cbc8524383043d6aac1ded3aefa6d68ef1adb720038c987765c488",
+      "064.png": "b4fa9adf25fe6422b8a867b9b81f1388e2dec162de17740061df1cd003fed6d7",
+      "066.txt": "785c31de1053af7aea314ec86024f044df5067b5560bec6fce658e61ce47f4a2",
+      "068.png": "f686badee5900db153785e43cf46e1355a7a9d10c3eb33d3bde0ed788b316e11",
+      "070.txt": "c48f6329b6bea91a85bb2c64f7bccd9af9037aa31dc744736fbd4227121f9016",
+      "072.png": "2050193aa0e5f738c0104502be05b578b134e1dd8a8a13cc99db5608f12fe456",
+      "074.txt": "e21505e91fe6ee440c09c740536a0e328acdfd398f00130323088451e2b23723",
+      "076.png": "beff5bf2829f4a7377d3f24c181f3e6bf0072870c53d42b9e05d61a1a1ab2e0f",
+      "078.txt": "da499696c75be3c9c59df4e79d4ff3ab65e6877269239222ba7d90f65a2ec2d6",
+      "080.png": "4de8397c2cd4161dbc2507ade052f9c203e7e10e284fc3df6dd32a220af419bc",
+      "082.txt": "897fd5bb4d9b499d35b69c3f766fc4cceb1e5616d97e9f44fc97d57a4ca0be59",
+      "084.png": "8e44df04865c32748cf138a391918d61b8e8ce4526161bf3d11bce227397bc43",
+      "086.txt": "53c3a972d62a88a49ea960dda94c85b6548e98d1d3713ec1357e88744cc567d3",
+      "088.png": "38a529adf8cc5fc6f2d57e91801959139bb01b043a436a48bec09a4ab11d29cc",
+      "090.txt": "c44b9064d23ee1dfb4959c605d9485bc3cc62405e032c2fa8ab7c817a926fc06",
+      "092.png": "bdd3189503a89b673aaea2120e426dafda037b80c8dfd250c2ee51abb5d81137",
+      "094.png": "b93c88e72689e3b514ae8101a2286cbc97f1ed595b0699ccc6685e89585c4f99",
+      "095.json": "3d7f00e53bd0868b4c27c069c9c257fc68deea87b6f67705b26cd4642bae5a65",
+      "096.json": "cbabdad4e6519330a3a68d2e9e4bd673a38affbcd20496f11d29a50c960f8e85",
+      "097.png": "b7b50fe8e054a196d5ae3138e10ee17e2970a3d00e5036aea8329fbf2db1ce4f",
+      "098.json": "32c48cdde6c3995d3d68b8bc1c3bb5df5bed7fd158e167a0a61f5286842f1651",
+      "099.json": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532",
+      "103.txt": "f86750de0726d3252ad38986af47312923b484f9e4db83d4571993089100625d",
+      "106.png": "ab630fcf9da7d1dbda96b0ab53f852d739f41a008e1e352e32eab36063097592",
+      "107.json": "0546a81c591509bd6dd7d202195eadd1f86494bab4709259f3b0355173538a0e",
+      "108.json": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532",
+      "109.json": "55293aadd1899e8257cc824d7d2cfe0a237f38b80949b27193b54ed764ba3e48",
+      "110.png": "3e3963c0fa6044ed18610e2fa44f24a273de8324b9856847cceba9e5688d73ab",
+      "111.json": "c0d6861d74fc05d3d7119bfb99cccc49a936fd02db73e1aad3fbcbea37e829b3",
+      "112.json": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532",
+      "gestures.trace": "4cf75c1d5328ec76b55cd5278180a3cc2183a5eb3d85e54d6387458407c0eda0",
+      "game-geometry.json": "d953ed7de67a55944c934484f92b3f6cbe4a174a971075cbccd5dfcb6b170da6",
+      "pmu-summary.json": "0f5dcda4744baaafb377ca5655f869cc966ffe870b7345aba14b2b65b620b06f",
+      "display-measures.json": "347be2593c82e65f7122fa967e07be80406eac4103bb17df8a895349420249c0",
+      "monitor-measures.json": "5ab7b8b9d808a202324e540643dd5c3542c421fabd6a16533998ce8bf5d69fb5",
+      "0CF12AEF-B016-4E2E-BBC6-4AED6DAC9C48.elishperf": "19c095ff1df29fd659baada009bc83bdbcfa0b4c8636ee7d971cb4b32db9a81d",
+      "swipes.json": "9ebaec8ef18d9066be0a0776ed8657865eab4cb5efc71c280fdeda9cbb79c805",
+      "pages.png": "d169935249748d3c74dc64fd21f5e2c35651adabf3499973b3fd0e2948c46590",
+      "composition.windows.json": "db2783919870e52fdeddade40e02273725b86299733d74b6a0055cb29bfad713",
+      "composition.frames.json": "79d66334c60507a45ee91a0026795fc913e55d2afb87e39e015ebd807d63ec9c"
+    },
+    "gpu": {
+      "faults": 0,
+      "fsr_values": [
+        0
+      ],
+      "restarts": 0,
+      "smmu_fault_samples": 0,
+      "stall_fence_max": 0,
+      "vm_failures": 0
+    },
+    "scanout": {
+      "cpu_failures": 0,
+      "cpu_frames": 0,
+      "direct_flips": 12549,
+      "gpu_failures": 0,
+      "gpu_frames": 0,
+      "hz": 120
+    },
+    "missing_sequences": [],
+    "rejected": [
+      "008.txt",
+      "103.txt"
+    ],
+    "transport_errors": [],
+    "recording": {
+      "samples": 790,
+      "checkpoints": 173,
+      "breaks": 0,
+      "lost_total": 0,
+      "bytes": 6882483,
+      "sha256": "d56e0a0af70c374fc20fa9449462e3154f22a08eed1a089806ec99534ceb777b",
+      "duration_us": 197253587,
+      "path": "0CF12AEF-B016-4E2E-BBC6-4AED6DAC9C48.elishperf"
+    },
+    "pmu": {
+      "samples": 593,
+      "valid_cores": [
+        593,
+        593,
+        593,
+        593,
+        593,
+        593,
+        593,
+        593
+      ],
+      "high_idle": 2,
+      "high_threads": 888,
+      "thread_zero": 2,
+      "thread_excess": 3,
+      "gpu_samples": 593,
+      "collector_p99_us": 11414.76
+    },
+    "windows": {
+      "title": {
+        "begin": 1405362866,
+        "end": 1425418717,
+        "app": {
+          "count": 1501,
+          "fps": 74.925,
+          "mean_us": 13346.74,
+          "p99": 22405,
+          "max": 54204,
+          "missed": 1142
+        },
+        "screen": {
+          "count": 1502,
+          "fps": 74.912,
+          "mean_us": 13349.03,
+          "p99": 25070,
+          "max": 41648,
+          "missed": 904
+        },
+        "gpu_us": [
+          1502,
+          9163,
+          9471,
+          9825
+        ],
+        "queue_us": [
+          1502,
+          482,
+          1573,
+          2066
+        ],
+        "draws": [
+          1502,
+          22,
+          23,
+          23
+        ],
+        "gpu_mhz": {
+          "670": 80
+        },
+        "busy_pct": 96.449,
+        "mode": {
+          "0": 1503
+        },
+        "full_pass_flags": {
+          "0xd80200": 1503
+        },
+        "scoped_encoders": 0,
+        "scoped_end_ok": 0,
+        "timings": {
+          "rotation_load_gpu_us": {
+            "count": 1503,
+            "mean": 1026.95,
+            "p50": 1023.0,
+            "p90": 1073.8,
+            "p99": 1135.98,
+            "max": 1450
+          },
+          "matching_pass_gpu_us": {
+            "count": 1503,
+            "mean": 1565.89,
+            "p50": 1572.0,
+            "p90": 1642.0,
+            "p99": 1691.92,
+            "max": 2019
+          },
+          "rotation_store_gpu_us": {
+            "count": 1503,
+            "mean": 1068.11,
+            "p50": 1067.0,
+            "p90": 1103.0,
+            "p99": 1126.98,
+            "max": 1201
+          }
+        }
+      },
+      "login": {
+        "begin": 1444831946,
+        "end": 1512900611,
+        "app": {
+          "count": 5426,
+          "fps": 79.739,
+          "mean_us": 12540.95,
+          "p99": 19926,
+          "max": 26852,
+          "missed": 2155
+        },
+        "screen": {
+          "count": 5426,
+          "fps": 79.753,
+          "mean_us": 12538.64,
+          "p99": 24853,
+          "max": 25112,
+          "missed": 2738
+        },
+        "gpu_us": [
+          5427,
+          7720,
+          8022,
+          8541
+        ],
+        "queue_us": [
+          5427,
+          496,
+          1455,
+          3316
+        ],
+        "draws": [
+          5427,
+          19,
+          20,
+          20
+        ],
+        "gpu_mhz": {
+          "670": 272
+        },
+        "busy_pct": 96.373,
+        "mode": {
+          "0": 5428
+        },
+        "full_pass_flags": {
+          "0xd80200": 5428
+        },
+        "scoped_encoders": 0,
+        "scoped_end_ok": 0,
+        "timings": {
+          "rotation_load_gpu_us": {
+            "count": 5425,
+            "mean": 1007.19,
+            "p50": 1002.0,
+            "p90": 1066.0,
+            "p99": 1106.0,
+            "max": 1624
+          },
+          "matching_pass_gpu_us": {
+            "count": 5425,
+            "mean": 2244.65,
+            "p50": 2247.0,
+            "p90": 2323.0,
+            "p99": 2382.76,
+            "max": 2659
+          },
+          "rotation_store_gpu_us": {
+            "count": 5425,
+            "mean": 1061.12,
+            "p50": 1059.0,
+            "p90": 1096.0,
+            "p99": 1121.0,
+            "max": 1434
+          }
+        }
+      }
+    },
+    "desktop": {
+      "out": {
+        "fps": 61.675,
+        "median_peak_us": 41604.5,
+        "max_us": 41625,
+        "gestures": [
+          {
+            "name": "out0",
+            "screen": "048.png",
+            "begin": 1520235433,
+            "end": 1520757304,
+            "intervals": 28,
+            "total_us": 466609,
+            "longest_us": 41612,
+            "over_12500_us": 23
+          },
+          {
+            "name": "out1",
+            "screen": "056.png",
+            "begin": 1525233540,
+            "end": 1525754136,
+            "intervals": 30,
+            "total_us": 508434,
+            "longest_us": 41597,
+            "over_12500_us": 22
+          },
+          {
+            "name": "out2",
+            "screen": "064.png",
+            "begin": 1530135338,
+            "end": 1530657371,
+            "intervals": 29,
+            "total_us": 466722,
+            "longest_us": 24992,
+            "over_12500_us": 22
+          },
+          {
+            "name": "out3",
+            "screen": "072.png",
+            "begin": 1535033754,
+            "end": 1535555510,
+            "intervals": 31,
+            "total_us": 516639,
+            "longest_us": 41622,
+            "over_12500_us": 24
+          },
+          {
+            "name": "out4",
+            "screen": "080.png",
+            "begin": 1539984167,
+            "end": 1540504975,
+            "intervals": 32,
+            "total_us": 516673,
+            "longest_us": 41625,
+            "over_12500_us": 23
+          },
+          {
+            "name": "out5",
+            "screen": "088.png",
+            "begin": 1544933669,
+            "end": 1545454369,
+            "intervals": 34,
+            "total_us": 508327,
+            "longest_us": 33404,
+            "over_12500_us": 22
+          }
+        ]
+      },
+      "back": {
+        "fps": 80.607,
+        "median_peak_us": 25030.0,
+        "max_us": 25053,
+        "gestures": [
+          {
+            "name": "back0",
+            "screen": "052.png",
+            "begin": 1522775720,
+            "end": 1523297612,
+            "intervals": 38,
+            "total_us": 474985,
+            "longest_us": 25053,
+            "over_12500_us": 18
+          },
+          {
+            "name": "back1",
+            "screen": "060.png",
+            "begin": 1527719567,
+            "end": 1528241465,
+            "intervals": 36,
+            "total_us": 441651,
+            "longest_us": 25047,
+            "over_12500_us": 15
+          },
+          {
+            "name": "back2",
+            "screen": "068.png",
+            "begin": 1532619609,
+            "end": 1533140397,
+            "intervals": 35,
+            "total_us": 441987,
+            "longest_us": 25020,
+            "over_12500_us": 16
+          },
+          {
+            "name": "back3",
+            "screen": "076.png",
+            "begin": 1537518316,
+            "end": 1538039758,
+            "intervals": 33,
+            "total_us": 441696,
+            "longest_us": 25040,
+            "over_12500_us": 19
+          },
+          {
+            "name": "back4",
+            "screen": "084.png",
+            "begin": 1542481316,
+            "end": 1543002141,
+            "intervals": 37,
+            "total_us": 466639,
+            "longest_us": 16794,
+            "over_12500_us": 19
+          },
+          {
+            "name": "back5",
+            "screen": "092.png",
+            "begin": 1547419640,
+            "end": 1547941513,
+            "intervals": 40,
+            "total_us": 449938,
+            "longest_us": 16750,
+            "over_12500_us": 14
+          }
+        ]
+      }
+    },
+    "weather": [
+      {
+        "tree": "107.json",
+        "count": 167,
+        "current": "深圳   21°   晴",
+        "details": "最高 22°   最低 14°\n体感 20°   湿度 63%   风速 11.8 km/h\n预报时间  12月14日 16:30",
+        "days": [
+          "晴间多云    14° / 22°",
+          "阴    12° / 21°",
+          "毛毛雨    14° / 21°",
+          "毛毛雨    13° / 18°",
+          "毛毛雨    16° / 22°",
+          "阵雨    10° / 21°",
+          "阴    8° / 16°"
+        ]
+      },
+      {
+        "tree": "111.json",
+        "count": 167,
+        "current": "深圳   21°   晴",
+        "details": "最高 22°   最低 14°\n体感 20°   湿度 63%   风速 11.8 km/h\n预报时间  12月14日 16:30",
+        "days": [
+          "晴间多云    14° / 22°",
+          "阴    12° / 21°",
+          "毛毛雨    14° / 21°",
+          "毛毛雨    13° / 18°",
+          "毛毛雨    16° / 22°",
+          "阵雨    10° / 21°",
+          "阴    8° / 16°"
+        ]
+      }
+    ],
+    "login_trees": [
+      {
+        "seq": 32,
+        "tree": "032.json",
+        "pid": 304,
+        "controls": 34
+      },
+      {
+        "seq": 37,
+        "tree": "037.json",
+        "pid": 304,
+        "controls": 34
+      }
+    ],
+    "pass_modes": {
+      "title": {
+        "gmem": {
+          "count": 1503,
+          "gpu_us": {
+            "count": 1503,
+            "mean": 1565.89,
+            "p50": 1572.0,
+            "p90": 1642.0,
+            "p99": 1691.92,
+            "max": 2019
+          },
+          "ubwc": 1503,
+          "single_prim": 1503
+        }
+      },
+      "login": {
+        "gmem": {
+          "count": 5428,
+          "gpu_us": {
+            "count": 5425,
+            "mean": 2244.65,
+            "p50": 2247.0,
+            "p90": 2323.0,
+            "p99": 2382.76,
+            "max": 2659
+          },
+          "ubwc": 5428,
+          "single_prim": 5428
+        }
+      },
+      "out0": {
+        "gmem": {
+          "count": 63,
+          "gpu_us": {
+            "count": 63,
+            "mean": 2263.35,
+            "p50": 1510.0,
+            "p90": 4143.8,
+            "p99": 4402.58,
+            "max": 4552
+          },
+          "ubwc": 63,
+          "single_prim": 63
+        }
+      },
+      "back0": {
+        "gmem": {
+          "count": 60,
+          "gpu_us": {
+            "count": 60,
+            "mean": 2907.5,
+            "p50": 4044.0,
+            "p90": 4286.1,
+            "p99": 4332.87,
+            "max": 4337
+          },
+          "ubwc": 60,
+          "single_prim": 60
+        }
+      },
+      "out1": {
+        "gmem": {
+          "count": 68,
+          "gpu_us": {
+            "count": 68,
+            "mean": 2276.24,
+            "p50": 1501.0,
+            "p90": 4188.3,
+            "p99": 4432.91,
+            "max": 4652
+          },
+          "ubwc": 68,
+          "single_prim": 68
+        }
+      },
+      "back1": {
+        "gmem": {
+          "count": 59,
+          "gpu_us": {
+            "count": 59,
+            "mean": 2959.27,
+            "p50": 4054.0,
+            "p90": 4299.2,
+            "p99": 4357.84,
+            "max": 4359
+          },
+          "ubwc": 59,
+          "single_prim": 59
+        }
+      },
+      "out2": {
+        "gmem": {
+          "count": 66,
+          "gpu_us": {
+            "count": 66,
+            "mean": 2226.79,
+            "p50": 1497.5,
+            "p90": 4124.5,
+            "p99": 4257.5,
+            "max": 4277
+          },
+          "ubwc": 66,
+          "single_prim": 66
+        }
+      },
+      "back2": {
+        "gmem": {
+          "count": 57,
+          "gpu_us": {
+            "count": 57,
+            "mean": 2982.44,
+            "p50": 4052.0,
+            "p90": 4309.6,
+            "p99": 4350.72,
+            "max": 4358
+          },
+          "ubwc": 57,
+          "single_prim": 57
+        }
+      },
+      "out3": {
+        "gmem": {
+          "count": 70,
+          "gpu_us": {
+            "count": 70,
+            "mean": 2224.71,
+            "p50": 1482.5,
+            "p90": 4171.9,
+            "p99": 4315.56,
+            "max": 4368
+          },
+          "ubwc": 70,
+          "single_prim": 70
+        }
+      },
+      "back3": {
+        "gmem": {
+          "count": 56,
+          "gpu_us": {
+            "count": 56,
+            "mean": 2885.29,
+            "p50": 4029.0,
+            "p90": 4279.0,
+            "p99": 4345.7,
+            "max": 4360
+          },
+          "ubwc": 56,
+          "single_prim": 56
+        }
+      },
+      "out4": {
+        "gmem": {
+          "count": 70,
+          "gpu_us": {
+            "count": 70,
+            "mean": 2241.26,
+            "p50": 1514.5,
+            "p90": 4131.5,
+            "p99": 4300.71,
+            "max": 4329
+          },
+          "ubwc": 70,
+          "single_prim": 70
+        }
+      },
+      "back4": {
+        "gmem": {
+          "count": 61,
+          "gpu_us": {
+            "count": 61,
+            "mean": 2958.51,
+            "p50": 4078.0,
+            "p90": 4332.0,
+            "p99": 4415.4,
+            "max": 4440
+          },
+          "ubwc": 61,
+          "single_prim": 61
+        }
+      },
+      "out5": {
+        "gmem": {
+          "count": 77,
+          "gpu_us": {
+            "count": 77,
+            "mean": 2256.92,
+            "p50": 1500.0,
+            "p90": 4142.2,
+            "p99": 4298.16,
+            "max": 4305
+          },
+          "ubwc": 77,
+          "single_prim": 77
+        }
+      },
+      "back5": {
+        "gmem": {
+          "count": 65,
+          "gpu_us": {
+            "count": 65,
+            "mean": 2959.65,
+            "p50": 4035.0,
+            "p90": 4312.6,
+            "p99": 4339.6,
+            "max": 4362
+          },
+          "ubwc": 65,
+          "single_prim": 65
+        }
+      }
+    },
+    "scale": {
+      "029.png": {
+        "inliers": 1671,
+        "ratio": 1.000109772715338,
+        "median_px": 0.3556364692042058
+      },
+      "036.png": {
+        "inliers": 1487,
+        "ratio": 1.0000691701703517,
+        "median_px": 0.3471182035098334
+      }
+    }
+  },
+  "perf47-panel-engine-replay": {
+    "folder": ".local/gfx-hil/perf47-panel-engine-replay",
+    "image": "gfx-perf47-debug-hil.img",
+    "sha256": "42a3cc2833d5427729b13a7ff5434582aa843efeebf265f0c61f98b65fb225d8",
+    "kernel": "02f87bd41758758ec4e425b3fcfc47b5eec21485b6cda35cc553075761bf0ca2",
+    "patches": 53,
+    "requests": 106,
+    "returned": 526.1,
+    "files": {
+      "boot.log": "76489019ab4587916641722ee37dd1207a4ed3754d2a7118a01828f1b34c2f81",
+      "console.log": "50d15042706357df4b099304eaac50f0fbaaca3f44cd77142bf83fc4295df53c",
+      "requests.jsonl": "a868dba33373b4d6ea89a21ae0d979ce15b6b05053b5f529d93e8fe1d01cca26",
+      "frames.jsonl": "579bdf975fda0c94ff610bd1b7999ae701b0a491c588b0eef2414ec7b7c49ebb",
+      "metrics.json": "549d965c90d054b6947c009e605b74945380608984a8f7e32e3e50a2b8901b31",
+      "device-gpu.trace": "6767e2f7cbfbe5fd07566974e0feb2d1d227291e3768b336997f4fa7fa1c6dea",
+      "device-metal.trace": "bc6a340e6a9598042e4cd679d09978f5d9df0584a71b6b75d303b9a0770a9e2e",
+      "device-turnip.trace": "227d83241aff3e6d7ac7017046948f6d2e658e761c6633a8332bd723cf06312d",
+      "007.txt": "4081f58cfb2dd69e902a1144c071d48586495d7528aee8a6e3fa81662469d88e",
+      "013.png": "835d044c928ce7e41adcc4456049cd396f959a5cf4d9390cdc216d7445e49565",
+      "014.json": "77c50e11bebc7854e8948a320e8542bde52cea3227fade1e375d51b70d1fdf8e",
+      "015.json": "29ad0855e039da489cdf3e966c58ad676ed2571ff75c361e48f0a71cf8e0f23b",
+      "016.png": "a28e3fcaa6535a285e3dc94c591bd8c13cf5e1a1ff6528f228fd24a533c4a6a5",
+      "017.png": "a28e3fcaa6535a285e3dc94c591bd8c13cf5e1a1ff6528f228fd24a533c4a6a5",
+      "018.json": "26d1b8b6327ac31d5c154501bb0955e0e3c8f7b96c801ef5f26b6954e9cd4cda",
+      "019.json": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532",
+      "021.png": "72932d30268b08a78fff4c1ef7104766f732d578d24cadaafd219df3a5724ad6",
+      "022.png": "16adf503c5779b9858772c139215d8faa61e6a72055e5e5997b14403209599dc",
+      "024.json": "53ba39711bb6b22d385a212fb4f9ea75faa7b3182badacb77cd58fe28183b936",
+      "025.json": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532",
+      "028.png": "bf8f617ac27d275573692280d90883b40d2ada92b126075f879525ed8ad96cb7",
+      "030.png": "72bc40c280113769f8ea8dc2a21fe4503c4413e36c8df9522ff74f8b67c87dbb",
+      "031.json": "fb22ce9cbddd2b21445c25c6ba182b8261b1e9832a859bd51658c694b57183db",
+      "032.json": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532",
+      "035.png": "25174f7cab5527b39d34a53ae3362e69ceb2e5e1ff78679c6343a4b1b5588037",
+      "036.json": "fb22ce9cbddd2b21445c25c6ba182b8261b1e9832a859bd51658c694b57183db",
+      "037.json": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532",
+      "039.txt": "58735e07da630e117aee7ca98e4ac79003332cdbd680afbfe060d83aaf27264b",
+      "040.txt": "3f0747ec7e78636b337fc2fd7550520b3c1cbf05c5d2be628b51df5ee9ecb507",
+      "041.png": "c3d803a23a3dc61d6af661b611a0d335c1f4894abb3fe2cd6175c003211a7d48",
+      "042.json": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532",
+      "043.json": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532",
+      "045.txt": "cf1658eef8e066fc0e30f3f88d39b15cbb5a4ff400219210d843dea94d93d3a9",
+      "047.png": "e129af2e4c8694470522be4b85b96b5f685012ffbf25afeb39e9dcaa3bd30c0e",
+      "049.txt": "6356059f22b275cac7be995d2135490ef37a0dc263df60fe035b652bf1382b5a",
+      "051.png": "9ff15b9672c00f23935c784c05076caeb9b81e97c4dccd4a67453db9819a0fb0",
+      "053.txt": "b2c50fd5dc75fd7a192e32151a4b13f0288d739e9dd5d88d60ed249bfa3f2d22",
+      "055.png": "3f529ef685145c0fbe219a277a95411b2bf69cecdb7007485b59f1dd45b34172",
+      "057.txt": "35066eec4608ffc4ac4bd6f936ddb5565a8116a75eab2dace539ee04c406852c",
+      "059.png": "ff8f0c0dd72b71081dd3e801e1bd7e08cb9d686ebd67a9e29a3d3b948b3a3ef8",
+      "061.txt": "fbcb1413e8fe4a26ea54e0736102930aa6752ab8e16cb195b0e976e666b0e2d8",
+      "063.png": "4d46cb633347739a60fdb1451a17e490332e0262d54923a3459579c19dbbe74c",
+      "065.txt": "1a0feb10b9cea66e83bb2c379a49ce26e59ef0f7d7adc61cd1beccbc071d8237",
+      "067.png": "6e6e5c82fd95433e2b9455478b662ec877aac937a1fda620a06ef9f82f710be9",
+      "069.txt": "4f1f3ca3634d6b1562150f61f9f7c4fb8ac3ddb39de73ff50026614c1ff0cc1c",
+      "071.png": "bcdf74388be8130c8f238b9addc6e09202a16a74c45e694aa8f1d31bfed36085",
+      "073.txt": "09069f1a221526a3332fa987efa3ca54151f879291e9b90f5a2e748828848c94",
+      "075.png": "38228f0f3830b3e9628ac88d5cc256930193566a1cb0d962b01f223716fb9189",
+      "077.txt": "54c0c6bbff07cb5fc7d77c00ef88be812c668b0c11ad59cb4b75eb8dea8f8e01",
+      "079.png": "d4a22ee949c28cc1cc430964ba2583315a90ad00024cb50dd00e34a2bfc1edad",
+      "081.txt": "7412b0a2dc6d84ea9a75e9e7376c33afdfbfa462535e090af3c509cb064a9df4",
+      "083.png": "9b6e50c0713f60a97611b325f697a8adbcfdd0ff3470455c3c891b47a82ddd76",
+      "085.txt": "2b67e55d2767ffe02b596311f5fce68481accaf37334abb1ce648fbaa8cd1a8b",
+      "087.png": "ffd39593e4a3577210a8a4d9f43aeef35866bf2f29230ca1561e7eb3dae7ce3d",
+      "089.txt": "3a85f3a132588e79ab238c8c3e7c5b8285f9c217e9865916cbdcc083c1ce9bee",
+      "091.png": "c61d9e41c528bdfed65dd1b10cbe7100890f3eee1992f4c92ed48ea71edfd25a",
+      "093.png": "0f00f073958c9cc99a918f70754a871685089b892b0785a9d703ec526148e813",
+      "094.json": "c61f560d33769db17e3bb7555ea5151a1a8cccd4b98ea41d366519e1bf971da0",
+      "095.json": "be8dc210c0b6a41e9f1ac0b6cc232c526237741c5b4706d99f5e438abd0a42bf",
+      "096.png": "baf88fc2d440208c7f9a57329d39a4d2602ff95096fdbb5f2b9e9f6f8a1d1f5f",
+      "097.json": "6148781d2f2519c18bea8cc14d9b0cb5004b964643c7c73e8b000e9fe05ba2cf",
+      "098.json": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532",
+      "104.png": "32e5b89873e12e9c62e63a3dad54a22464435a0b7a49ad5ddf801e738abada56",
+      "105.json": "c971c0be726744ecc7a312c2cb91211fceb193263825d84bf2698b3edc7a58e3",
+      "106.json": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532",
+      "gestures.trace": "e8e54f11aa5dfe75f00549d910040d59152a21e72477d20a57fe16c811def011",
+      "game-geometry.json": "d8a62b5ec71e2eab949ea43bce620e426b9cd4790dbf927d81913daab5b95b26",
+      "pmu-summary.json": "9d53f0ada013556d3ee52271f85e3059a243d065bf7e424de0db3c6b3b3423fa",
+      "display-measures.json": "6b6a311008dde8ecf0099d4bbad2590f0b3eee2e7b74458265a8acfe6c4e8d2b",
+      "monitor-measures.json": "460e2bc8fffec28dd9a9061eea306e87d838da66978daf53011dd835986ac168",
+      "A7AEDAD2-5CD3-4D3F-97FC-2BD8FCA71482.elishperf": "8ecf3177869fe335f6eec4641663c1cb53e618146298b8497247a83d6bddda24",
+      "swipes.json": "f71ae903192bf9450a6fc1dc24de36fea95d1d50abe787b4614f6e2c78b92c0e",
+      "pages.png": "42d7996c58dead0085c1e4b7fa43a8c6cc7454cea983caef22fa4cdfe92f5925",
+      "composition.windows.json": "2111561d90c78dcde7cc119a3f044e9ae4a02a6465823b1b73ff6b78be8d6147",
+      "composition.frames.json": "7a5d0e2083fa8161f44eec3c63a9dcee86017c4a930258ff8107eb7a4b5cee3f"
+    },
+    "gpu": {
+      "faults": 0,
+      "fsr_values": [
+        0
+      ],
+      "restarts": 0,
+      "smmu_fault_samples": 0,
+      "stall_fence_max": 0,
+      "vm_failures": 0
+    },
+    "scanout": {
+      "cpu_failures": 0,
+      "cpu_frames": 0,
+      "direct_flips": 12386,
+      "gpu_failures": 0,
+      "gpu_frames": 0,
+      "hz": 120
+    },
+    "missing_sequences": [],
+    "rejected": [
+      "007.txt"
+    ],
+    "transport_errors": [],
+    "device_readback": {
+      "device-gpu.trace": "gpu-build.json",
+      "device-metal.trace": "NativeAdrenoMetal",
+      "device-turnip.trace": "libvulkan_freedreno.dylib"
+    },
+    "recording": {
+      "samples": 792,
+      "checkpoints": 172,
+      "breaks": 0,
+      "lost_total": 0,
+      "bytes": 6652709,
+      "sha256": "eedcee581f2c5d70b310d96028d3cb6f8d210510f9193ba4f0a9d3fbb72f0f9b",
+      "duration_us": 197645627,
+      "path": "A7AEDAD2-5CD3-4D3F-97FC-2BD8FCA71482.elishperf"
+    },
+    "pmu": {
+      "samples": 590,
+      "valid_cores": [
+        590,
+        590,
+        590,
+        590,
+        590,
+        590,
+        590,
+        590
+      ],
+      "high_idle": 1,
+      "high_threads": 675,
+      "thread_zero": 0,
+      "thread_excess": 0,
+      "gpu_samples": 590,
+      "collector_p99_us": 13195.06
+    },
+    "windows": {
+      "title": {
+        "begin": 437472422,
+        "end": 457540707,
+        "app": {
+          "count": 1443,
+          "fps": 71.988,
+          "mean_us": 13891.18,
+          "p99": 23976,
+          "max": 98665,
+          "missed": 1178
+        },
+        "screen": {
+          "count": 1443,
+          "fps": 71.999,
+          "mean_us": 13889.1,
+          "p99": 25097,
+          "max": 100026,
+          "missed": 962
+        },
+        "gpu_us": [
+          1444,
+          9485,
+          10121,
+          10608
+        ],
+        "queue_us": [
+          1444,
+          393,
+          1090,
+          2341
+        ],
+        "draws": [
+          1444,
+          22,
+          23,
+          23
+        ],
+        "gpu_mhz": {
+          "670": 80
+        },
+        "busy_pct": 94.942,
+        "mode": {
+          "0": 1445
+        },
+        "full_pass_flags": {
+          "0xd80200": 1445
+        },
+        "scoped_encoders": 0,
+        "scoped_end_ok": 0,
+        "timings": {
+          "rotation_load_gpu_us": {
+            "count": 1445,
+            "mean": 1010.21,
+            "p50": 1001.0,
+            "p90": 1045.0,
+            "p99": 1228.88,
+            "max": 1658
+          },
+          "matching_pass_gpu_us": {
+            "count": 1445,
+            "mean": 1535.66,
+            "p50": 1546.0,
+            "p90": 1606.0,
+            "p99": 1689.04,
+            "max": 1912
+          },
+          "rotation_store_gpu_us": {
+            "count": 1445,
+            "mean": 1073.39,
+            "p50": 1071.0,
+            "p90": 1105.0,
+            "p99": 1130.56,
+            "max": 1224
+          }
+        }
+      },
+      "login": {
+        "begin": 476823198,
+        "end": 544896955,
+        "app": {
+          "count": 5249,
+          "fps": 77.121,
+          "mean_us": 12966.71,
+          "p99": 21365,
+          "max": 28627,
+          "missed": 2223
+        },
+        "screen": {
+          "count": 5250,
+          "fps": 77.148,
+          "mean_us": 12962.13,
+          "p99": 25006,
+          "max": 25167,
+          "missed": 2916
+        },
+        "gpu_us": [
+          5250,
+          7997,
+          8608,
+          9324
+        ],
+        "queue_us": [
+          5250,
+          447,
+          1348,
+          2873
+        ],
+        "draws": [
+          5250,
+          19,
+          20,
+          20
+        ],
+        "gpu_mhz": {
+          "670": 272
+        },
+        "busy_pct": 94.955,
+        "mode": {
+          "0": 5250
+        },
+        "full_pass_flags": {
+          "0xd80200": 5250
+        },
+        "scoped_encoders": 0,
+        "scoped_end_ok": 0,
+        "timings": {
+          "rotation_load_gpu_us": {
+            "count": 5249,
+            "mean": 987.75,
+            "p50": 984.0,
+            "p90": 1020.0,
+            "p99": 1186.52,
+            "max": 1661
+          },
+          "matching_pass_gpu_us": {
+            "count": 5249,
+            "mean": 2211.49,
+            "p50": 2215.0,
+            "p90": 2279.0,
+            "p99": 2388.0,
+            "max": 2678
+          },
+          "rotation_store_gpu_us": {
+            "count": 5249,
+            "mean": 1057.83,
+            "p50": 1057.0,
+            "p90": 1090.0,
+            "p99": 1117.0,
+            "max": 1323
+          }
+        }
+      }
+    },
+    "desktop": {
+      "out": {
+        "fps": 62.974,
+        "median_peak_us": 29404.5,
+        "max_us": 41632,
+        "gestures": [
+          {
+            "name": "out0",
+            "screen": "047.png",
+            "begin": 552259554,
+            "end": 552780619,
+            "intervals": 26,
+            "total_us": 458351,
+            "longest_us": 41631,
+            "over_12500_us": 22
+          },
+          {
+            "name": "out1",
+            "screen": "055.png",
+            "begin": 557154263,
+            "end": 557674708,
+            "intervals": 31,
+            "total_us": 508413,
+            "longest_us": 41632,
+            "over_12500_us": 23
+          },
+          {
+            "name": "out2",
+            "screen": "063.png",
+            "begin": 562010035,
+            "end": 562531208,
+            "intervals": 32,
+            "total_us": 474969,
+            "longest_us": 33340,
+            "over_12500_us": 22
+          },
+          {
+            "name": "out3",
+            "screen": "071.png",
+            "begin": 566959909,
+            "end": 567481645,
+            "intervals": 30,
+            "total_us": 466675,
+            "longest_us": 25185,
+            "over_12500_us": 22
+          },
+          {
+            "name": "out4",
+            "screen": "079.png",
+            "begin": 571859529,
+            "end": 572380608,
+            "intervals": 29,
+            "total_us": 466648,
+            "longest_us": 25008,
+            "over_12500_us": 24
+          },
+          {
+            "name": "out5",
+            "screen": "087.png",
+            "begin": 576810945,
+            "end": 577332923,
+            "intervals": 32,
+            "total_us": 483266,
+            "longest_us": 25469,
+            "over_12500_us": 23
+          }
+        ]
+      },
+      "back": {
+        "fps": 80.481,
+        "median_peak_us": 16888.5,
+        "max_us": 25022,
+        "gestures": [
+          {
+            "name": "back0",
+            "screen": "051.png",
+            "begin": 554717874,
+            "end": 555239932,
+            "intervals": 37,
+            "total_us": 449922,
+            "longest_us": 16766,
+            "over_12500_us": 17
+          },
+          {
+            "name": "back1",
+            "screen": "059.png",
+            "begin": 559618211,
+            "end": 560138599,
+            "intervals": 35,
+            "total_us": 450078,
+            "longest_us": 25022,
+            "over_12500_us": 18
+          },
+          {
+            "name": "back2",
+            "screen": "067.png",
+            "begin": 564475149,
+            "end": 564996670,
+            "intervals": 36,
+            "total_us": 466686,
+            "longest_us": 16943,
+            "over_12500_us": 20
+          },
+          {
+            "name": "back3",
+            "screen": "075.png",
+            "begin": 569417156,
+            "end": 569938125,
+            "intervals": 36,
+            "total_us": 450259,
+            "longest_us": 17030,
+            "over_12500_us": 18
+          },
+          {
+            "name": "back4",
+            "screen": "083.png",
+            "begin": 574334141,
+            "end": 574854806,
+            "intervals": 37,
+            "total_us": 458338,
+            "longest_us": 16732,
+            "over_12500_us": 18
+          },
+          {
+            "name": "back5",
+            "screen": "091.png",
+            "begin": 579318916,
+            "end": 579839853,
+            "intervals": 37,
+            "total_us": 433424,
+            "longest_us": 16834,
+            "over_12500_us": 15
+          }
+        ]
+      }
+    },
+    "weather": [
+      {
+        "tree": "105.json",
+        "count": 167,
+        "current": "深圳   21°   晴",
+        "details": "最高 22°   最低 14°\n体感 20°   湿度 63%   风速 12.1 km/h\n预报时间  12月14日 16:45",
+        "days": [
+          "晴间多云    14° / 22°",
+          "阴    12° / 21°",
+          "毛毛雨    14° / 21°",
+          "毛毛雨    13° / 18°",
+          "毛毛雨    16° / 22°",
+          "阵雨    10° / 21°",
+          "阴    8° / 16°"
+        ]
+      }
+    ],
+    "login_trees": [
+      {
+        "seq": 31,
+        "tree": "031.json",
+        "pid": 351,
+        "controls": 34
+      },
+      {
+        "seq": 36,
+        "tree": "036.json",
+        "pid": 351,
+        "controls": 34
+      }
+    ],
+    "pass_modes": {
+      "title": {
+        "gmem": {
+          "count": 1445,
+          "gpu_us": {
+            "count": 1445,
+            "mean": 1535.66,
+            "p50": 1546.0,
+            "p90": 1606.0,
+            "p99": 1689.04,
+            "max": 1912
+          },
+          "ubwc": 1445,
+          "single_prim": 1445
+        }
+      },
+      "login": {
+        "gmem": {
+          "count": 5250,
+          "gpu_us": {
+            "count": 5249,
+            "mean": 2211.49,
+            "p50": 2215.0,
+            "p90": 2279.0,
+            "p99": 2388.0,
+            "max": 2678
+          },
+          "ubwc": 5250,
+          "single_prim": 5250
+        }
+      },
+      "out0": {
+        "gmem": {
+          "count": 61,
+          "gpu_us": {
+            "count": 61,
+            "mean": 2270.89,
+            "p50": 1509.0,
+            "p90": 4155.0,
+            "p99": 4374.4,
+            "max": 4558
+          },
+          "ubwc": 61,
+          "single_prim": 61
+        }
+      },
+      "back0": {
+        "gmem": {
+          "count": 59,
+          "gpu_us": {
+            "count": 59,
+            "mean": 2941.95,
+            "p50": 4046.0,
+            "p90": 4261.2,
+            "p99": 4287.04,
+            "max": 4294
+          },
+          "ubwc": 59,
+          "single_prim": 59
+        }
+      },
+      "out1": {
+        "gmem": {
+          "count": 69,
+          "gpu_us": {
+            "count": 69,
+            "mean": 2209.29,
+            "p50": 1444.0,
+            "p90": 4075.8,
+            "p99": 4231.76,
+            "max": 4244
+          },
+          "ubwc": 69,
+          "single_prim": 69
+        }
+      },
+      "back1": {
+        "gmem": {
+          "count": 58,
+          "gpu_us": {
+            "count": 58,
+            "mean": 2912.28,
+            "p50": 4022.0,
+            "p90": 4264.3,
+            "p99": 4302.76,
+            "max": 4321
+          },
+          "ubwc": 58,
+          "single_prim": 58
+        }
+      },
+      "out2": {
+        "gmem": {
+          "count": 72,
+          "gpu_us": {
+            "count": 72,
+            "mean": 2216.71,
+            "p50": 1457.0,
+            "p90": 4086.0,
+            "p99": 4278.76,
+            "max": 4310
+          },
+          "ubwc": 72,
+          "single_prim": 72
+        }
+      },
+      "back2": {
+        "gmem": {
+          "count": 59,
+          "gpu_us": {
+            "count": 59,
+            "mean": 2860.12,
+            "p50": 4002.0,
+            "p90": 4256.6,
+            "p99": 4293.2,
+            "max": 4299
+          },
+          "ubwc": 59,
+          "single_prim": 59
+        }
+      },
+      "out3": {
+        "gmem": {
+          "count": 69,
+          "gpu_us": {
+            "count": 69,
+            "mean": 2247.12,
+            "p50": 1480.0,
+            "p90": 4139.6,
+            "p99": 4277.84,
+            "max": 4337
+          },
+          "ubwc": 69,
+          "single_prim": 69
+        }
+      },
+      "back3": {
+        "gmem": {
+          "count": 60,
+          "gpu_us": {
+            "count": 60,
+            "mean": 2891.22,
+            "p50": 3992.5,
+            "p90": 4270.1,
+            "p99": 4330.28,
+            "max": 4335
+          },
+          "ubwc": 60,
+          "single_prim": 60
+        }
+      },
+      "out4": {
+        "gmem": {
+          "count": 67,
+          "gpu_us": {
+            "count": 67,
+            "mean": 2182.82,
+            "p50": 1481.0,
+            "p90": 4084.0,
+            "p99": 4224.2,
+            "max": 4244
+          },
+          "ubwc": 67,
+          "single_prim": 67
+        }
+      },
+      "back4": {
+        "gmem": {
+          "count": 60,
+          "gpu_us": {
+            "count": 60,
+            "mean": 2964.07,
+            "p50": 4037.0,
+            "p90": 4270.8,
+            "p99": 4312.46,
+            "max": 4316
+          },
+          "ubwc": 60,
+          "single_prim": 60
+        }
+      },
+      "out5": {
+        "gmem": {
+          "count": 73,
+          "gpu_us": {
+            "count": 73,
+            "mean": 2201.63,
+            "p50": 1498.0,
+            "p90": 4110.4,
+            "p99": 4267.72,
+            "max": 4285
+          },
+          "ubwc": 73,
+          "single_prim": 73
+        }
+      },
+      "back5": {
+        "gmem": {
+          "count": 59,
+          "gpu_us": {
+            "count": 59,
+            "mean": 2995.51,
+            "p50": 4022.0,
+            "p90": 4247.2,
+            "p99": 4286.14,
+            "max": 4296
+          },
+          "ubwc": 59,
+          "single_prim": 59
+        }
+      }
+    },
+    "scale": {
+      "028.png": {
+        "inliers": 1542,
+        "ratio": 0.9999934082474149,
+        "median_px": 0.3589548172902357
+      },
+      "035.png": {
+        "inliers": 1491,
+        "ratio": 1.0001610244793304,
+        "median_px": 0.3496164805413309
+      }
+    }
+  }
+}

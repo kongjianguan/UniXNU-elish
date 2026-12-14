@@ -52,6 +52,46 @@ python3 -B scripts/elish-performance-app/analyze.py .local/gfx-hil/perf33-durati
 python3 -B scripts/elish-performance-app/analyze.py .local/gfx-hil/perf34-duration-engine/9C5113F5-77C7-468D-B7B4-46894232989A.elishperf --bundle com.bilibili.star --pid 300 --source app --target-fps 120 --start 50.815796 --end 351.413640
 ```
 
+### 天气与桌面组件集成后的账号登录
+
+`perf44-duration-confirm-engine` 复用 `gfx-perf44`，启动前复核 220 个输入。镜像 SHA-256 为 `cf95ccdfb0b7ad81e751fe364d370bd97c2e0f032717ad64b1d71d8c76935923`。`004.txt` 的首次健康检查返回 `exit=4`，`006.json` 确认开始录制。`011.json` 仍有 Loading。`012.json` 与 `018.json` 均为游戏进程 310，包含 34 个控件，手机号提示和“下一步”按钮可见。两个窗口标记之间没有调试命令。登录开始和结束的截图 `014.png`、`017.png` 横纵缩放率之比分别为 1.000196 和 1.000081。[登录数据与逐分钟统计](login-300s.json)
+
+串口区间为 658834529 到 959456775 微秒，共 300.622246 秒。录制中有 23230 个完整应用帧间隔，平均 12.940 毫秒，P99 为 20.522 毫秒，最长 28.675 毫秒。应用帧率为 **77.278 FPS**，屏幕呈现为 **77.275 FPS**。以 120 Hz 为目标，离线复核读到 9901 个慢帧，错过 10097 次刷新。五个完整分钟的应用帧率依次为 76.407、72.837、77.888、79.508 和 79.710 FPS。`REL-BANGDREAM-120` 要求应用达到 116 FPS、均值不超过 8.6 毫秒、P99 不超过 12 毫秒，本次三项均未达到。
+
+GPU 在登录区间的 1203 个样本中均为 670 MHz，忙碌率 93.263%。游戏 GPU 阶段平均 7.670 毫秒。旋转读入、全屏绘制和旋转写回的 GPU 均值分别为 1.027、2.260 和 1.056 毫秒。两个片内温度测点中的较高值为 73.6 至 82.2°C。CPU 频率随温控调整。登录区间的 1203 个样本都读到八个核心的周期，最多 80 个线程。单次 CPU 用时达到 100 毫秒且有周期计数的 1402 条线程记录都大于零，折算频率均低于 3.3 GHz。整个游戏进程采集期间另有 22 条核心记录负载至少 99% 且周期为零，保留原始读数。
+
+设备录制 357.782 秒，1432 个样本和 312 个校验点，中断与丢失均为零。完整启动直接显示 26531 次，GPU 和 SMMU 故障均为零。`console.log` 记录了 480 秒看门狗到期，`boot.log` 核实 526.6 秒自动返回 fastboot，USB 标识为 `551038f4`、`elish`、`18d1:d00d`。
+
+```bash
+python3 -B scripts/elish-performance-app/analyze.py .local/gfx-hil/perf44-duration-confirm-engine/92E30A71-C29F-4C2A-9BD7-6BC5D31F0AA5.elishperf --bundle com.bilibili.star --pid 310 --source app --target-fps 120 --start 52.742528 --end 353.364774
+```
+
+### 横屏合成模式复核
+
+`perf45-panel-engine-replay`、`perf46-panel-engine-replay` 和 `perf47-panel-engine-replay` 使用同一内核，分别核对了加载时的驱动选项、Turnip 的选择条件和 Metal 的编码线程。每次测量都在账号登录界面停留，开始和结束时同一游戏进程均显示 34 个控件和可见的“下一步”按钮。应用间隔取自 `.elishperf` 的 `app_frames`，屏幕间隔取自 `screen_frames`。设备先后录制 1097、790 和 792 个样本，中断和丢失均为零。[三轮原始文件索引、哈希和统计](composition.json)
+
+| 场景 | 登录秒数 | 应用 FPS | 屏幕 FPS | 应用 P99 毫秒 | GPU 忙碌率 | 片内存合成次数 | 合成均值毫秒 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| perf45 | 35.191 | 80.791 | 80.804 | 19.264 | 96.758% | 2843 | 2.216 |
+| perf46 | 68.069 | 79.739 | 79.753 | 19.926 | 96.373% | 5428 | 2.245 |
+| perf47 | 68.074 | 77.121 | 77.148 | 21.365 | 94.955% | 5250 | 2.211 |
+
+`gestures.trace` 的第 7 类记录中，`b` 低八位由 Turnip 实际选定的模式写入。三轮共 13521 次登录页绘制均为 GMEM，全部标记 UBWC 和单图元顺序要求。有效 GPU 起止时间分别有 2842、5425 和 5249 对。`perf47` 中没有第 34 类编码范围记录。设备读回的 Metal 程序、Turnip 库、`gpu-build.json` 和打包清单逐字节摘要一致。三轮均无法给出系统内存模式的实测成本。正式绘制沿用 `perf44` 的选择逻辑，`frame-window.py` 按实测模式统计各自的耗时。
+
+`perf46` 与 `perf47` 各执行六组 520 毫秒的双向横屏滑动。检查 `pages.png`，每次都到达预期页面。只取完整处于手势内的桌面屏幕间隔，按总间隔数除以总时长计算帧率。从第二页返回首页分别为 80.607 和 80.481 FPS，最长间隔中位数分别为 25.030 和 16.889 毫秒，最差分别为 25.053 和 25.022 毫秒。从首页滑到第二页分别为 61.675 和 62.974 FPS，最差分别为 41.625 和 41.632 毫秒。
+
+三轮启动录制前的首次健康检查均返回 `exit=4`。`perf45` 的第 31 条 USB 请求超时，随后经 EDB2 重新读取前台和控件树，再开始登录测量。该轮未采集桌面手势。`perf46` 的第 103 条查询确认磁盘上没有额外的 Turnip 选项文件。三轮中 CPU 用时至少 100 毫秒且读到周期的游戏线程记录，分别有 2、2、0 条零周期和 2、3、0 条折算频率高于 3.3 GHz。三次启动均达到 480 秒看门狗时限，GPU 和 SMMU 故障为零，自动回到 `551038f4`、`elish`、`18d1:d00d`。
+
+复核时在仓库根目录执行以下命令。将 `scene` 设为相应的场景名。输出中的 `render_modes` 统计与指定尺寸相符的合成，应用帧率由录制文件独立计算。
+
+```bash
+scene=perf47-panel-engine-replay
+capture=".local/gfx-hil/$scene"
+.local/elish-display/.pixvenv/bin/python -B drivers/AdrenoMetal/bridge/frame-window.py "$capture/gestures.trace" "$capture/composition.windows.json" -o "$capture/composition.frames.json"
+python3 -B scripts/elish-performance-app/verify.py "$capture"/*.elishperf
+python3 -B scripts/elish-run-metrics.py "$capture/console.log" --budget gpu_faults=0 --json "$capture/metrics.json"
+```
+
 ### 版本测量
 
 测试通过控件树识别手机号输入框和下一步按钮。登录测试停留在输入手机号之前。下表使用相邻应用完成时间计算帧率，屏幕列取面板提交完成事件。每个区间的两个端点均在对应场景内。
@@ -168,6 +208,8 @@ python3 -B scripts/elish-performance-app/analyze.py .local/gfx-hil/perf37-home-w
 ![深圳市预报界面](weather-city.png)
 
 ## 录制和离线分析
+
+应用与服务的 USTAR 归档采用统一的时间戳。运行两次 `python3 -B scripts/elish-performance-app/build.py --require-bootstrap`，应用、服务和启动文件的 SHA-256 均与真机 `gfx-perf44` 相同。两次构建都核对了 9 个归档条目的权限、内容和所有者。两份 `build.json` 的 SHA-256 均为 `2cc268e9a9fedbeb340d2b8fd721f93602ab1b4152dffd978e168507b7db48a2`。逐文件记录保存在 `.local/gfx-work/verified-archives.json`。
 
 `perf17-replay` 的原始录制为 `F4517B9C-4655-42FC-B63D-6CFACE0FABE7.elishperf`。时长 115.529 秒，共 463 个样本和 101 个校验点。`023.png` 和 `036.png` 记录了横屏悬浮窗。游戏的 398 个样本中，372 个使用应用完成帧，342 个带有进程 CPU 周期，线程峰值为 85。`111.json` 和 `114.json` 记录回看列表翻页，`116.png` 至 `128.json` 记录导出、重新导入及校验。
 
