@@ -3,6 +3,7 @@
 #import <mach/mach.h>
 #import <sys/stat.h>
 #import <sys/param.h>
+#import <sys/sysctl.h>
 #import <unistd.h>
 #import <signal.h>
 #import <fcntl.h>
@@ -219,14 +220,59 @@ static int diagnostic() {
     return code;
 }
 
+static int memoryCheck() {
+    const task_t task = mach_task_self();
+    const vm_size_t bytes = 640ULL << 20;
+    const vm_size_t page = vm_page_size;
+    uint32_t pressure = 0;
+    size_t count = sizeof(pressure);
+    if (sysctlbyname("kern.memorystatus_vm_pressure_level",&pressure,&count,nullptr,0) ||
+        pressure != DISPATCH_MEMORYPRESSURE_NORMAL) return 75;
+    const uint64_t start = EPUptime();
+    vm_address_t original = 0, shared = 0;
+    if (!page || bytes % page || vm_allocate(task,&original,bytes,VM_FLAGS_ANYWHERE) != KERN_SUCCESS) return 71;
+    auto words = reinterpret_cast<volatile uint64_t *>(original);
+    const uint64_t stride = page/sizeof(uint64_t);
+    for (uint64_t i = 0; i < bytes/page; ++i) {
+        words[i*stride] = start ^ i;
+        words[(i+1)*stride-1] = ~(start ^ i);
+    }
+    vm_prot_t current = 0, maximum = 0;
+    kern_return_t mapped = vm_remap(task,&shared,bytes,0,VM_FLAGS_ANYWHERE,task,original,
+                                    FALSE,&current,&maximum,VM_INHERIT_NONE);
+    if (mapped != KERN_SUCCESS || shared == original || (current & VM_PROT_DEFAULT) != VM_PROT_DEFAULT) return 72;
+    auto alias = reinterpret_cast<volatile uint64_t *>(shared);
+    for (uint64_t i = 0; i < bytes/page; ++i) {
+        if (alias[i*stride] != (start ^ i) || alias[(i+1)*stride-1] != ~(start ^ i)) return 73;
+        alias[i*stride] = ~(start ^ i);
+    }
+    task_vm_info_data_t info = {};
+    mach_msg_type_number_t size = TASK_VM_INFO_COUNT;
+    if (task_info(task,TASK_VM_INFO,reinterpret_cast<task_info_t>(&info),&size) != KERN_SUCCESS ||
+        size < TASK_VM_INFO_REV1_COUNT) return 74;
+    usleep(550000);
+    if (vm_deallocate(task,shared,bytes) != KERN_SUCCESS) return 76;
+    for (uint64_t i = 0; i < bytes/page; ++i) {
+        if (words[i*stride] != ~(start ^ i) || words[(i+1)*stride-1] != ~(start ^ i)) return 77;
+    }
+    if (vm_deallocate(task,original,bytes) != KERN_SUCCESS) return 78;
+    NSDictionary *result = @{@"pid":@(getpid()),@"bytes":@(bytes),@"page_bytes":@(page),@"pages_checked":@(bytes/page),
+        @"resident_bytes":@(info.resident_size),@"footprint_bytes":@(info.phys_footprint),
+        @"start_us":@(start),@"end_us":@(EPUptime())};
+    NSData *data = [NSJSONSerialization dataWithJSONObject:result options:NSJSONWritingSortedKeys error:NULL];
+    return data && fwrite(data.bytes,1,data.length,stdout) == data.length ? 0 : 79;
+}
+
 int main(int argc,char **argv) {
     const bool selfCheck = argc == 2 && !strcmp(argv[1],"--self-check");
+    const bool checkMemory = argc == 2 && !strcmp(argv[1],"--memory-check");
     const uid_t uid = geteuid();
-    if (!selfCheck || uid) dprintf(STDERR_FILENO,"pid=%d stage=main euid=%u argc=%d\n",getpid(),uid,argc);
+    if ((!selfCheck && !checkMemory) || uid) dprintf(STDERR_FILENO,"pid=%d stage=main euid=%u argc=%d\n",getpid(),uid,argc);
     if (uid) return 77;
-    if (!selfCheck && argc != 1) return 64;
+    if (!selfCheck && !checkMemory && argc != 1) return 64;
     @autoreleasepool {
         if (selfCheck) return diagnostic();
+        if (checkMemory) return memoryCheck();
         umask(0077);
         state("start",0);
         EPSessions *service = [[EPSessions alloc] initAt:[NSURL fileURLWithPath:@EP_DIRECTORY isDirectory:YES]];

@@ -124,7 +124,7 @@
 +#ifdef ELISH_MONITOR_SHA
 +    if (command == "game-display" && count == 2) return nativeGameDisplay(args[1]);
 +    if (command == "exchange-game" && count == 3) return exchangeGame(args[1], args[2]);
-+    if (command == "monitor-check" && count == 1) return monitorCheck();
++    if (count == 1 && (command == "monitor-check" || command == "memory-check")) return monitorCheck(command == "memory-check");
 +#endif
 +    if (command == "ax") return ax::executeRequest(args, connection);
      if (command == "binmode" && count == 2) {

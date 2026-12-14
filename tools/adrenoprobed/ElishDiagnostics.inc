@@ -143,7 +143,7 @@ Result exchangeGame(NSString *name, NSString *expectedVersion)
 
 [[gnu::used]] constexpr char kMonitorDigest[] = ELISH_MONITOR_SHA;
 
-Result monitorCheck()
+Result monitorCheck(bool memory)
 {
     char path[] = "/private/var/ngpu/bin/elish-performanced";
     struct stat file = {};
@@ -160,8 +160,9 @@ Result monitorCheck()
     if (!error) error = posix_spawn_file_actions_adddup2(&actions, output.get(), STDERR_FILENO);
     if (!error) error = posix_spawn_file_actions_addclose(&actions, input.get());
     if (!error) error = posix_spawn_file_actions_addclose(&actions, output.get());
-    char option[] = "--self-check";
-    char *args[] = {path, option, nullptr};
+    char selfCheck[] = "--self-check";
+    char memoryCheck[] = "--memory-check";
+    char *args[] = {path, memory ? memoryCheck : selfCheck, nullptr};
     char *environment[] = {nullptr};
     pid_t child = -1;
     if (!error) error = posix_spawn(&child, path, &actions, nullptr, args, environment);
