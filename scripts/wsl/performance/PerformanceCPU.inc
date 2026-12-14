@@ -69,11 +69,12 @@ static inline void accountCycles(ElishCpuCount &core, uint64_t now, uint64_t tid
     uint64_t value;
     __asm__ volatile("isb\nmrs %0, pmccntr_el0" : "=r"(value));
     const uint64_t diff = value - core.previous;
-    const bool valid = tid && tid == core.lastThread && now > core.last &&
-                       now - core.last < gSampleInterval && diff < 4000000000ull;
-    core.lastThread = next;
+    const uint64_t last = __atomic_load_n(&core.last, __ATOMIC_RELAXED);
+    const bool valid = tid && tid == __atomic_load_n(&core.lastThread, __ATOMIC_RELAXED) &&
+                       now > last && now - last < gSampleInterval && diff < 4000000000ull;
+    __atomic_store_n(&core.lastThread, next, __ATOMIC_RELAXED);
     core.previous = value;
-    core.last = now;
+    __atomic_store_n(&core.last, now, __ATOMIC_RELEASE);
     if (!valid || !diff) return;
     __atomic_fetch_add(&core.elapsed, diff, __ATOMIC_RELAXED);
     ElishThreadCount *slots = __atomic_load_n(&gPerfThreads, __ATOMIC_ACQUIRE);
@@ -102,6 +103,11 @@ extern "C" void elish_performance_cpu(ElishPerformanceSnapshot *out) {
         processor_t original = nullptr;
         bool bound = false;
         for (unsigned cpu = 0; cpu < 8; ++cpu) {
+            const auto &core = gCpuCounts[cpu];
+            const uint64_t last = __atomic_load_n(&core.last, __ATOMIC_ACQUIRE);
+            const uint64_t now = mach_absolute_time();
+            if (!__atomic_load_n(&core.lastThread, __ATOMIC_RELAXED) || now <= last || now - last < gOneMs)
+                continue;
             processor_t processor = cpu_to_processor(int(cpu));
             if (!processor) continue;
             // 采集线程在每个核心得到调度时，perfSwitch 已结算被切换线程的周期。
@@ -109,13 +115,14 @@ extern "C" void elish_performance_cpu(ElishPerformanceSnapshot *out) {
             if (!bound) original = previous;
             bound = true;
             if (unsigned(cpu_number()) != cpu) thread_block(THREAD_CONTINUE_NULL);
-            if (unsigned(cpu_number()) != cpu) continue;
-            auto &core = gCpuCounts[cpu];
+        }
+        if (bound) thread_bind(original);
+        for (unsigned cpu = 0; cpu < 8; ++cpu) {
+            const auto &core = gCpuCounts[cpu];
             if (__atomic_load_n(&core.enabled, __ATOMIC_ACQUIRE) != 1) continue;
             out->cycles[cpu] = __atomic_load_n(&core.elapsed, __ATOMIC_ACQUIRE);
             if (out->cycles[cpu]) out->cpuValid |= 1u << cpu;
         }
-        if (bound) thread_bind(original);
     }
     for (unsigned d = 0; d < 3; ++d)
         out->cpuMHz[d] = __atomic_load_n(&gPerfFrequency[d], __ATOMIC_ACQUIRE);

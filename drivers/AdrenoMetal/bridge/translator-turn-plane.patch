@@ -124,8 +124,21 @@
              shadow_key: identity.key,
 --- a/translator/crates/metal2vulkan-runtime/src/texture/rotation.rs
 +++ b/translator/crates/metal2vulkan-runtime/src/texture/rotation.rs
-@@ -283,7 +283,7 @@
-         let image = self.copied_image(call, layout, descriptor, turned.options())?;
+@@ -234,7 +234,7 @@
+             extent: [stored_width, stored_height, depth],
+             ..*layout
+         };
+-        let image = self.copied_image(call, &frame, descriptor, rows.options())?;
++        let image = self.copied_image(call, &frame, descriptor, rows.options(), 0)?;
+         let mut copies = stored.shadow_copies(
+             image.raw.get(),
+             image.identity,
+@@ -280,10 +280,10 @@
+         layout: &TextureLayout,
+         rotation: u8,
+     ) -> Result<Storage, Error> {
+-        let image = self.copied_image(call, layout, descriptor, turned.options())?;
++        let image = self.copied_image(call, layout, descriptor, turned.options(), rotation)?;
          let [width, height, _] = layout.extent;
          let copies =
 -            turned.rotated_copies(image.raw.get(), image.identity, rotation, [width, height])?;
@@ -133,17 +146,23 @@
          let reason = || {
              let [stored_width, stored_height] = rotated::stored_extent(rotation, [width, height]);
              format!(
-@@ -328,7 +328,16 @@
+@@ -320,6 +320,7 @@
+         layout: &TextureLayout,
+         descriptor: &TextureDescriptor,
+         options: ResourceOptions,
++        rotation: u8,
+     ) -> Result<Image, Error> {
+         let facts = self
+             .shared()
+@@ -328,7 +329,14 @@
          let usage = texture_usage(descriptor.usage, descriptor.swizzle);
          let plan = plan_image(layout, usage, false, &facts)
              .map_err(|refusal| image_error(call, refusal))?;
 -        let plan = self.with_undeclared_usage(plan, layout, usage, &facts)?;
 +        let mut plan = self.with_undeclared_usage(plan, layout, usage, &facts)?;
-+        // 帧缓冲专用的旋转目标只绑定原格式。明确视图范围后，Turnip 可以使用分块布局。
-+        if descriptor.framebuffer_only
-+            && matches!(descriptor.rotation, 1 | 3)
++        // 旋转绘制通过 texels.twin 按像素格式分别创建私有图像。
++        if matches!(rotation, 1 | 3)
 +            && matches!(layout.pixel_format, PixelFormat::BGRA8Unorm | PixelFormat::BGRA8UnormSRGB)
-+            && !usage.contains(metal2vulkan::metal::TextureUsage::PIXEL_FORMAT_VIEW)
 +            && plan.flags.contains(metal2vulkan::vk::ImageCreateFlags::MUTABLE_FORMAT)
 +        {
 +            plan.view_formats = vec![plan.format];
