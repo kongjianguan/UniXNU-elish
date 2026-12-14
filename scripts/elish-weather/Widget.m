@@ -15,12 +15,19 @@
 
 @protocol ELWidgetSurface <NSObject>
 - (UIView *)widgetView;
+- (BOOL)isBlockedForScreenTimeExpiration;
+@end
+
+@protocol ELHomeIcon <NSObject>
+- (BOOL)isEditing;
+- (BOOL)isDragging;
 @end
 
 static os_log_t activity;
 static char forecastKey;
+static BOOL unlocked(void);
 
-@interface ELWeatherView : UIView
+@interface ELWeatherView : UIView <UIGestureRecognizerDelegate>
 @property(nonatomic) BOOL settled;
 - (void)display:(ELForecast *)forecast;
 @end
@@ -34,6 +41,7 @@ static char forecastKey;
     NSArray<UILabel *> *_days;
     NSArray<UILabel *> *_summaries;
     CAGradientLayer *_light;
+    UITapGestureRecognizer *_tap;
 }
 
 - (UILabel *)label:(CGFloat)size weight:(UIFontWeight)weight {
@@ -50,9 +58,15 @@ static char forecastKey;
     self = [super initWithFrame:frame];
     if (!self) return nil;
     self.userInteractionEnabled = NO;
+    self.clipsToBounds = YES;
+    self.layer.cornerCurve = kCACornerCurveContinuous;
     self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     self.isAccessibilityElement = YES;
     self.accessibilityIdentifier = @"elish.weather.widget";
+    self.accessibilityTraits = UIAccessibilityTraitButton;
+    _tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(openWeather)];
+    _tap.cancelsTouchesInView = NO;
+    _tap.delegate = self;
     _light = [CAGradientLayer layer];
     _light.colors = @[(id)[UIColor colorWithWhite:1 alpha:.13].CGColor, (id)UIColor.clearColor.CGColor,
                       (id)[UIColor colorWithWhite:0 alpha:.18].CGColor];
@@ -77,6 +91,7 @@ static char forecastKey;
 - (void)layoutSubviews {
     [super layoutSubviews];
     CGFloat w = CGRectGetWidth(self.bounds), h = CGRectGetHeight(self.bounds);
+    self.layer.cornerRadius = MIN(22, MIN(w, h) * .15);
     CGFloat pad = w < 180 ? 10 : 16;
     CGFloat inner = MAX(0, w - 2 * pad);
     _light.frame = self.bounds;
@@ -97,17 +112,54 @@ static char forecastKey;
     }
 }
 
+- (void)willMoveToWindow:(UIWindow *)newWindow {
+    [_tap.view removeGestureRecognizer:_tap];
+    [super willMoveToWindow:newWindow];
+}
+
 - (void)didMoveToWindow {
     [super didMoveToWindow];
     if (!self.window) return;
-    __weak ELWeatherView *target = self;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        ELWeatherView *view = target;
-        if (!view.window) return;
-        CGRect frame = [view convertRect:view.bounds toView:view.window];
-        os_log(activity, "Forecast in window %{public}d %{public}d %{public}d %{public}d hidden=%{public}d",
-            (int)frame.origin.x, (int)frame.origin.y, (int)frame.size.width, (int)frame.size.height, view.hidden);
-    });
+    Class icon = objc_lookUpClass("SBIconView");
+    UIView *host = self.superview;
+    while (host && ![host isKindOfClass:icon]) host = host.superview;
+    if ([host respondsToSelector:@selector(isEditing)] && [host respondsToSelector:@selector(isDragging)])
+        [host addGestureRecognizer:_tap];
+    os_log(activity, "Forecast icon attached=%{public}d", _tap.view != nil);
+}
+
+- (BOOL)canOpen {
+    UIView<ELHomeIcon> *icon = (UIView<ELHomeIcon> *)_tap.view;
+    UIView<ELWidgetSurface> *container = (UIView<ELWidgetSurface> *)self.superview;
+    if (!self.settled || !self.window || !icon || !unlocked() || icon.isEditing || icon.isDragging ||
+        ![container respondsToSelector:@selector(isBlockedForScreenTimeExpiration)] || container.isBlockedForScreenTimeExpiration)
+        return NO;
+    for (UIView *view = self; view; view = view.superview) {
+        if (view.hidden || view.alpha < .01) return NO;
+        if (view == icon) return YES;
+    }
+    return NO;
+}
+
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)recognizer shouldReceiveTouch:(UITouch *)touch {
+    return CGRectContainsPoint(self.bounds, [touch locationInView:self]) && [self canOpen];
+}
+
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)recognizer shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)other {
+    return [other isKindOfClass:UITapGestureRecognizer.class];
+}
+
+- (void)openWeather {
+    if (![self canOpen]) return;
+    [UIApplication.sharedApplication openURL:[NSURL URLWithString:@"weather://"] options:@{} completionHandler:^(BOOL opened) {
+        os_log(activity, "Opened forecast=%{public}d", opened);
+    }];
+}
+
+- (BOOL)accessibilityActivate {
+    if (![self canOpen]) return NO;
+    [self openWeather];
+    return YES;
 }
 
 - (void)display:(ELForecast *)forecast {
