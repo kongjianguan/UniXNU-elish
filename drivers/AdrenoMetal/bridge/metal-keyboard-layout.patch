@@ -1,0 +1,12 @@
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -362,3 +362,4 @@
+ #include "WidgetImages.h"
+ #include "HomeWidgetViews.h"
++#include "KeyboardLayoutDiagnostics.h"
+ static thread_local uint64_t tEncodeBatchId;
+@@ -5911,3 +5912,4 @@
+  gRhythm.store(game);
+  WidgetImages::configure();
++ KeyboardLayoutDiagnostics::configure();
+  NSString *bundleID=NSBundle.mainBundle.bundleIdentifier;

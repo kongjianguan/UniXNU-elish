@@ -57,6 +57,18 @@ def check(rule, condition):
     checks.append(dict(rule=rule, verdict='PASS'))
 
 
+def build_metal(stage, *, kernel_tag, keyboard_layout_diagnostics):
+    patches = [here / 'frame-profile.patch', here / 'metal-turn-plane.patch', here / 'metal-game-metrics.patch']
+    if kernel_tag:
+        patches.extend([here / 'metal-app-frames.patch', here / 'metal-layer-light.patch'])
+    if keyboard_layout_diagnostics:
+        patches.append(here / 'metal-keyboard-layout.patch')
+    receipt = build(stage, drawable_store=True, vulkan=turnip.turnip(), rust=rust.rust_bridge(), extra_patches=patches)
+    executable = stage / 'readback' / original.name / 'NativeAdrenoMetal'
+    check('keyboard layout diagnostics', (b'ELK1 layout diagnostics ready' in executable.read_bytes()) == keyboard_layout_diagnostics)
+    return receipt
+
+
 def build_forecast(stage):
     source = root / 'scripts/elish-weather'
     sources = [source / name for name in ('Forecast.m', 'Weather.m', 'Widget.m')]
@@ -312,11 +324,15 @@ def main():
     mode.add_argument('--tag')
     parser.add_argument('--kernel-tag')
     parser.add_argument('--game-ipa', type=Path)
+    parser.add_argument('--keyboard-layout-diagnostics', action='store_true',
+                        help='记录系统键盘布局和匿名面板切换计数，需指定 --kernel-tag')
     parser.add_argument('--attended-no-watchdog', action='store_true',
                         help='仅限真人在场测试，使用免看门狗配方并关闭 USB 日志，需指定 --kernel-tag')
     args = parser.parse_args()
     if args.game_ipa and not args.kernel_tag:
         parser.error('--game-ipa requires --kernel-tag')
+    if args.keyboard_layout_diagnostics and not args.kernel_tag:
+        parser.error('--keyboard-layout-diagnostics requires --kernel-tag')
     if args.attended_no_watchdog and not args.kernel_tag:
         parser.error('--attended-no-watchdog requires --kernel-tag')
     disk = root / 'scripts/elish_disk.py'
@@ -332,11 +348,8 @@ def main():
         os.environ['TMPDIR'] = str(stage)
         os.environ['PYTHONDONTWRITEBYTECODE'] = '1'
         game = game_package.prepare(args.game_ipa, stage) if args.game_ipa else None
-        receipt = build(stage, drawable_store=True, vulkan=turnip.turnip(), rust=rust.rust_bridge(),
-                        extra_patches=[here / 'frame-profile.patch', here / 'metal-turn-plane.patch',
-                                       here / 'metal-game-metrics.patch'] +
-                                      ([here / 'metal-app-frames.patch', here / 'metal-layer-light.patch']
-                                       if args.kernel_tag else []))
+        receipt = build_metal(stage, kernel_tag=args.kernel_tag,
+                              keyboard_layout_diagnostics=args.keyboard_layout_diagnostics)
         os.environ['TMPDIR'] = str(stage)
         with tempfile.TemporaryDirectory(dir=stage) as folder:
             manifest = packed(stage, Path(folder), receipt, args.kernel_tag, game, args.attended_no_watchdog)
