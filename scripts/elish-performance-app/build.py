@@ -166,6 +166,7 @@ if {str(p.relative_to(app)) for p in app.rglob('*') if p.is_file()} != files:
 with tarfile.open(archive, 'w', format=tarfile.USTAR_FORMAT) as bundle:
     def owned(entry):
         entry.uid = entry.gid = 0
+        entry.mtime = 0
         entry.uname, entry.gname = 'root', 'wheel'
         entry.mode = 0o755 if entry.isdir() or entry.name == app.name + '/' + name else 0o644
         return entry
@@ -182,6 +183,7 @@ with tarfile.open(system, 'w', format=tarfile.USTAR_FORMAT) as bundle:
     for file, path, mode in [(daemon, program[1:], 0o755), (job, 'System/Library/LaunchDaemons/' + job.name, 0o644)]:
         entry = bundle.gettarinfo(str(file), arcname=path)
         entry.uid = entry.gid = 0
+        entry.mtime = 0
         entry.uname, entry.gname, entry.mode = 'root', 'wheel', mode
         with file.open('rb') as stream:
             bundle.addfile(entry, stream)
