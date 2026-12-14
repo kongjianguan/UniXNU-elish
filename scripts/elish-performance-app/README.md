@@ -9,6 +9,13 @@
 5. 如果已知应用的目标帧率，点击“设置目标帧率”，选择常用值或自定义整数。列表和曲线可以切换物理刷新率、目标帧率和恢复间隔。选择“仅物理刷新”可清除目标。
 6. 在回放页点击“存到文件”或右上角的分享按钮，导出一个 `.elishperf` 文件。该文件包含整次录制的原始样本、各段前台进程、线程和帧时间，可通过“从文件导入”离线查看。点击“导出分析报告”可选择保存当前筛选条件与汇总 JSON 的位置。
 
+## 实时查看
+
+- “概览”显示慢帧、最长帧间隔、进程周期、内存压力、GPU、八个核心的负载与频率。点击内存或 GPU 卡片进入对应趋势。
+- “趋势”可以切换主曲线，查看最近一分钟的读数、CPU 和 GPU 负载，以及触摸上报情况。
+- “线程”按负载、周期、用时或编号排序。滑动列表和惯性滚动期间，界面延后绘制最新采样，停止滚动时更新。后台录制始终以 250 毫秒为采样周期。
+- 系统管理内存按 GiB 和 MiB 显示，已用量含缓存。查看压力等级、压缩量、换页变化和前台进程物理足迹，可以判断空闲空间下降时系统是否正在回收内存。
+
 ## 构建和镜像接入
 
 在仓库根目录使用 Mac 的 Command Line Tools、Python 3.10 以上版本、sips 和 ImageMagick 7。默认选择 `.local/elish-display/mac-gpu-addon/sdks/` 下唯一的 iOS SDK，也可以传入 SDK 目录。
@@ -70,6 +77,7 @@ tar -tvf .local/scene-app/ElishPerformance.tar
 服务原件位于 `/private/var/db/elish-performance/`，目录模式 0700，文件模式 0600。取回后保存在应用的 `Documents/Recordings/`。一次录制对应一个扩展名为 `.elishperf` 的普通文件。UTF-8 JSON Lines，无 BOM，每行一个 JSON 对象，含末行在内全部以 LF 结束。每行包含 LF 最长 2 MiB。使用标准 JSON 库逐行读取。对象键顺序没有语义。计数器、时间和序号按整数处理，避免经由低精度浮点数转换。
 
 - 首行 `record=header`。固定 `format=elish.performance.recording`、`format_version=1`。设备信息保存在 `device`，包括机型、系统版本、内核版本和采样周期。开始时刻为 `session.started_utc` 和 `session.started_us`。时基为 `timebase.name=CLOCK_UPTIME_RAW`、`timebase.unit=microseconds`。UTC 使用含毫秒的 ISO 8601。开机时钟只用于同一设备同一次开机期间的时间计算。
+- `device.boot_memory_base64` 保存 IORegistry 中可读取的 DRAM 基址、容量、启动分配大小、额外内存范围及保留范围。每项为原始属性的 Base64 编码。用 [真机复算脚本](../../sprints/20261215/managed-memory/verify.py) 核对固件提供的范围和内核实际接收的页数。
 - 数据行 `record=sample`。读取 `row["sample"]` 得到完整服务对象，保留扩展字段。仅记录 t_us 不早于录制起点的样本。原始 frames 里可能含跨起点帧。样本相对秒数为 `(t_us - session.started_us) / 1000000`。
 - 检查点 `record=checkpoint`。含 `t_us`、累计 `samples` 和该行起始字节偏移 `bytes`。收到新样本且距上次检查点达到 1 秒时追加并 fsync。文件首行、断点和结束行也同步到磁盘。写入或同步失败立即停止并显示错误。
 - 断点 `record=break`。含服务观察时间 `t_us`、序号 `next`、明确丢失数 `lost` 和原因 `reason`。sampling_gap 记录定时器中断，实际跨度保存在下一条样本 gap_us。disk_reserve、daemon_shutdown、invalid_sample 表示服务主动结束。只有明确的已知丢失才计入 lost，离线分析还应检查时间和断点。
@@ -80,7 +88,10 @@ tar -tvf .local/scene-app/ElishPerformance.tar
 
 `seq` 和 `t_us` 为定位必需的整数。其他字段在不可用时省略。缺省与实测零值需要区分。样本时间、帧完成时间均为 CLOCK_UPTIME_RAW 微秒。时间差字段单位为微秒。
 
-- `span_us` 表示采样区间长度。`bundle`、`process`、`pid` 描述前台身份。`foreground_source` 和 `pid_source` 记录前台标识及 PID 来源。`thread_list_errno`、`thread_errno` 和 `task_errno` 记录对应的读取错误。实时详情最多展示负载最高的 8 个线程，单文件保留所有已采集线程。
+- `span_us` 表示采样区间长度。`bundle`、`process`、`pid` 描述前台身份。`foreground_source` 和 `pid_source` 记录前台标识及 PID 来源。`thread_list_errno`、`thread_errno` 和 `task_errno` 记录对应的读取错误。线程页和单文件保留所有已采集线程。
+- `physical_bytes` 为内核管理总量，`free_bytes` 为空闲页，`wired_bytes` 为固定页。文件页 `file_backed_bytes` 和空闲页可能同时计入预读页 `speculative_bytes`，两者不能相加。`purgeable_bytes` 为可清除页，`compressor_bytes` 为压缩器占用。`memory_pressure` 取自 `kern.memorystatus_vm_pressure_level`，可能为 `normal`、`warning` 或 `critical`。`footprint_bytes` 是前台进程物理足迹。
+- `compressions`、`decompressions`、`pageins`、`pageouts`、`swapins`、`swapouts` 为开机以来的累计计数，分析时使用同次开机的差值。`page_bytes` 表示每页字节数。
+- `battery_power_mw` 为双芯电池电压与瞬时电流计算的电池端净功率，流入电池为正，流出为负。仅在断开外接电源且电流非正时提供放电功率 `power_mw`。
 - `hz` 为当时的物理刷新率。`fps` 的来源由 `fps_source` 区分，app 表示应用实际完成，screen 表示屏幕呈现，compositor 表示合成完成。缺少来源时单独显示。回放和离线报告按来源分别计算有效间隔数除以有效间隔总秒数。
 - `jank`、`missed` 为服务区间计数。`frames` 每项为 `[完成时间_us, 间隔_us]`，包括超长间隔。
 - `cpu_pct` 为全机 0 到 100%。`app_cpu_pct` 以单个核心 100% 为基准，可超过 100%。`cycles`、`instructions` 为进程区间增量。`cores` 每项可含 `id, pct, mhz, cycles`。核心 0–3、4–6、7 分属三个频率域，每个域内共用频率读数。
@@ -131,6 +142,8 @@ JSON 仅在所选范围有相应数据时增加 `touch` 或 `audio`。旧录制�
 #### 触摸报告与屏幕呈现
 
 原始 `touch.changes` 逐条记录 HID 报告，包括移动。旧录制只记录活动掩码改变或有触点开始的报告。分析结果中的 `touch.samples` 按采样时刻计数，`touch.changes` 按每条报告的 `t_us` 裁切。窗口结束后采集到的报告，只要上报时间在窗口内，也计入统计。
+
+`single_path` 记录报告中仅有一根手指按下或移动时实际使用的 HID 触点编号。手指持续按住时编号稳定，抬起后的新接触可使用另一个编号。该字段与 `active` 中按触控控制器原始编号排列的位掩码独立。
 
 全机触摸使用独立的 `touch.sequence`。前台应用、PID 或主帧来源改变时，只要触摸序列和所选样本仍连续，就继续累计报告和移动间隔。相邻快照重复携带的报告按序号去重。每条触摸报告只计一次，即使同时记录应用完成和屏幕呈现。
 

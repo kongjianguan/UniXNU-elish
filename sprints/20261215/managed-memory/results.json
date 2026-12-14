@@ -1,0 +1,1724 @@
+{
+  "before": {
+    "image_sha256": "a252e7a37465a2f2e919a40811fdb9d8d05e2ac03151c4b7b78ebff1789d4ad1",
+    "adt_sha256": "2f75020c0ddabd9d3ddad9432c50a91ee2897a5d212474cf34fef0315d6be49b",
+    "stage1": 276,
+    "kernel_sha256": "60aa753b32e9d7793c3b48c1d08e3cbd098a85ef99de25c8420a0ef6519726b9",
+    "recording_sha256": "81cbf5af0a55b2265af45ee8958da3cdb91ec544882c46102664671618c37b94",
+    "proof": {
+      "samples": 612,
+      "checkpoints": 134,
+      "breaks": 0,
+      "lost_total": 0,
+      "bytes": 2807730,
+      "sha256": "0e871436c2c4c0a9d097310649a009bb5454dfa45d524c090de9077665206f92",
+      "duration_us": 152560372
+    },
+    "boot_sha256": "7b892be9cc841b5be36fc11dd4bffcf51edc19396f18816b05932a0854ce14ec",
+    "console_sha256": "9f60379e8fc13057b97452bef962605d2d2b016111272bbb9b3149d2e37b8960",
+    "requests_sha256": "55d706f87a92030fde69a992ec6f8317a709087d231a80e7ccbf303550990577",
+    "physical_bytes": 5022547968,
+    "gpu": {
+      "stall_fence_max": 0,
+      "fsr_values": [
+        0
+      ],
+      "smmu_fault_samples": 0,
+      "vm_failures": 0,
+      "restarts": 0,
+      "faults": 0
+    },
+    "swaps": {
+      "t": 480,
+      "clients": 14,
+      "validation": 7764,
+      "accepted": 7764,
+      "rejected": 0,
+      "copied": 0,
+      "retired": 7763
+    },
+    "errors": [
+      "[c3-boot] retires disagree with [c3-gui] retired or accepted"
+    ],
+    "return_time": "03:00:21"
+  },
+  "game": {
+    "image_sha256": "5043445620e621e42204d6c49a424d44f7c2c4c1e4031a9a492da477bcf5e9b2",
+    "adt_sha256": "2f75020c0ddabd9d3ddad9432c50a91ee2897a5d212474cf34fef0315d6be49b",
+    "stage1": 278,
+    "kernel_sha256": "c82306990facd6537750d96e70dd77a25084dfad9d800faee921ce14816c4b5b",
+    "recording_sha256": "e50236ceea6fa23d944b88008100499a66eb426b4ece0edd47da45b5efb06239",
+    "proof": {
+      "samples": 739,
+      "checkpoints": 162,
+      "breaks": 0,
+      "lost_total": 0,
+      "bytes": 7555836,
+      "sha256": "72ea621e7aac16644f1c966e0b5eeb20444fe0dd28b2b65525eaa423e2c5688c",
+      "duration_us": 184454422
+    },
+    "boot_sha256": "d32a2a2580b8e5a2eebcd6da8cf7d2e1a8f42054a7293247cff0d3d6815215da",
+    "console_sha256": "a481a8048f9bc828b1dcc5b82dff381cfa590174d0f0eb50433e1d231fbb0174",
+    "requests_sha256": "39a6541a2c01c47394b46e0c9ccdc3db4e6bf88de455d01a4d610c8978c668e6",
+    "physical_bytes": 5641994240,
+    "gpu": {
+      "stall_fence_max": 0,
+      "fsr_values": [
+        0
+      ],
+      "smmu_fault_samples": 0,
+      "vm_failures": 0,
+      "restarts": 0,
+      "faults": 0
+    },
+    "swaps": {
+      "t": 480,
+      "clients": 14,
+      "validation": 12879,
+      "accepted": 12879,
+      "rejected": 0,
+      "copied": 0,
+      "retired": 12879
+    },
+    "errors": [],
+    "return_time": "03:42:36",
+    "patch_sha256": "f3bd06dca683133f476750634f99d6faae9e1650b5031eabe2dcd08fda1a7df7",
+    "memory": {
+      "dtb_sha256": "b29eaea75088b73e5bc5a37efaef729f2f00f5e12a07ca3d2079676f0156eb9d",
+      "banks": [
+        {
+          "start": "0x80000000",
+          "end_exclusive": "0xbcc00000",
+          "mib": 972.0
+        },
+        {
+          "start": "0xc0000000",
+          "end_exclusive": "0x200000000",
+          "mib": 5120.0
+        }
+      ],
+      "fixed": [
+        {
+          "start": "0x80000000",
+          "end_exclusive": "0x80600000",
+          "mib": 6.0
+        },
+        {
+          "start": "0x80600000",
+          "end_exclusive": "0x80860000",
+          "mib": 2.375
+        },
+        {
+          "start": "0x80860000",
+          "end_exclusive": "0x80880000",
+          "mib": 0.125
+        },
+        {
+          "start": "0x80880000",
+          "end_exclusive": "0x80894000",
+          "mib": 0.078125
+        },
+        {
+          "start": "0x80900000",
+          "end_exclusive": "0x80b00000",
+          "mib": 2.0
+        },
+        {
+          "start": "0x80b00000",
+          "end_exclusive": "0x85e00000",
+          "mib": 83.0
+        },
+        {
+          "start": "0x86200000",
+          "end_exclusive": "0x86700000",
+          "mib": 5.0
+        },
+        {
+          "start": "0x86700000",
+          "end_exclusive": "0x86800000",
+          "mib": 1.0
+        },
+        {
+          "start": "0x86800000",
+          "end_exclusive": "0x86810000",
+          "mib": 0.0625
+        },
+        {
+          "start": "0x86810000",
+          "end_exclusive": "0x8681a000",
+          "mib": 0.0390625
+        },
+        {
+          "start": "0x8681a000",
+          "end_exclusive": "0x8681c000",
+          "mib": 0.0078125
+        },
+        {
+          "start": "0x86900000",
+          "end_exclusive": "0x86e00000",
+          "mib": 5.0
+        },
+        {
+          "start": "0x86e00000",
+          "end_exclusive": "0x87300000",
+          "mib": 5.0
+        },
+        {
+          "start": "0x87300000",
+          "end_exclusive": "0x87800000",
+          "mib": 5.0
+        },
+        {
+          "start": "0x87800000",
+          "end_exclusive": "0x88c00000",
+          "mib": 20.0
+        },
+        {
+          "start": "0x88c00000",
+          "end_exclusive": "0x8bb00000",
+          "mib": 47.0
+        },
+        {
+          "start": "0x8bb00000",
+          "end_exclusive": "0x8e000000",
+          "mib": 37.0
+        },
+        {
+          "start": "0x8e000000",
+          "end_exclusive": "0x8e100000",
+          "mib": 1.0
+        },
+        {
+          "start": "0x8e100000",
+          "end_exclusive": "0x92700000",
+          "mib": 70.0
+        },
+        {
+          "start": "0x9c000000",
+          "end_exclusive": "0x9e300000",
+          "mib": 35.0
+        },
+        {
+          "start": "0x9e300000",
+          "end_exclusive": "0x9e400000",
+          "mib": 1.0
+        },
+        {
+          "start": "0xb0400000",
+          "end_exclusive": "0xb1400000",
+          "mib": 16.0
+        }
+      ],
+      "other": [
+        {
+          "start": "0x80894000",
+          "end_exclusive": "0x80900000",
+          "mib": 0.421875
+        },
+        {
+          "start": "0x8681c000",
+          "end_exclusive": "0x86900000",
+          "mib": 0.890625
+        },
+        {
+          "start": "0x92700000",
+          "end_exclusive": "0x92f00000",
+          "mib": 8.0
+        },
+        {
+          "start": "0x95bd0000",
+          "end_exclusive": "0x9bc00000",
+          "mib": 96.1875
+        },
+        {
+          "start": "0x9fc00000",
+          "end_exclusive": "0xb0400000",
+          "mib": 264.0
+        },
+        {
+          "start": "0xffc00000",
+          "end_exclusive": "0xffc20000",
+          "mib": 0.125
+        },
+        {
+          "start": "0xffe70000",
+          "end_exclusive": "0xffe7c000",
+          "mib": 0.046875
+        },
+        {
+          "start": "0x1dfe7c000",
+          "end_exclusive": "0x1dfe80000",
+          "mib": 0.015625
+        }
+      ],
+      "fixed_mib": 341.6875,
+      "other_mib": 369.6875,
+      "boot_base": "0xffe7c000",
+      "boot_window": 3758096384,
+      "managed": 5641994240,
+      "verified_pages": 459936,
+      "adopted": [
+        {
+          "start": "0x85e00000",
+          "end_exclusive": "0x86200000",
+          "mib": 4.0
+        },
+        {
+          "start": "0x92f00000",
+          "end_exclusive": "0x95bd0000",
+          "mib": 44.8125
+        },
+        {
+          "start": "0x9bc00000",
+          "end_exclusive": "0x9c000000",
+          "mib": 4.0
+        },
+        {
+          "start": "0x9e400000",
+          "end_exclusive": "0x9fc00000",
+          "mib": 24.0
+        },
+        {
+          "start": "0xb1400000",
+          "end_exclusive": "0xbcc00000",
+          "mib": 184.0
+        },
+        {
+          "start": "0xc0000000",
+          "end_exclusive": "0xffc00000",
+          "mib": 1020.0
+        },
+        {
+          "start": "0xffc20000",
+          "end_exclusive": "0xffe70000",
+          "mib": 2.3125
+        },
+        {
+          "start": "0x1dfe80000",
+          "end_exclusive": "0x200000000",
+          "mib": 513.5
+        }
+      ]
+    },
+    "samples": {
+      "count": 739,
+      "pressure": {
+        "normal": 739
+      },
+      "metrics": {
+        "free_bytes": {
+          "minimum": 234479616,
+          "count": 739,
+          "mean": 775861094.192,
+          "median": 528293888,
+          "p99": 2362878443.52,
+          "maximum": 2410184704
+        },
+        "file_backed_bytes": {
+          "minimum": 1874583552,
+          "count": 739,
+          "mean": 2348043046.452,
+          "median": 2219757568,
+          "p99": 3115942871.04,
+          "maximum": 3133124608
+        },
+        "compressor_bytes": {
+          "minimum": 0,
+          "count": 739,
+          "mean": 0.0,
+          "median": 0,
+          "p99": 0.0,
+          "maximum": 0
+        },
+        "footprint_bytes": {
+          "minimum": 293568,
+          "count": 738,
+          "mean": 758951407.87,
+          "median": 955630016.0,
+          "p99": 962968256.0,
+          "maximum": 963062464
+        },
+        "cpu_pct": {
+          "minimum": 1.4851485148514851,
+          "count": 738,
+          "mean": 47.933,
+          "median": 43.70241116751269,
+          "p99": 100.0,
+          "maximum": 100
+        },
+        "gpu_pct": {
+          "minimum": 0,
+          "count": 735,
+          "mean": 74.397,
+          "median": 95.67435342790071,
+          "p99": 100.0,
+          "maximum": 100
+        },
+        "gpu_mhz": {
+          "minimum": 670,
+          "count": 739,
+          "mean": 670.0,
+          "median": 670,
+          "p99": 670.0,
+          "maximum": 670
+        },
+        "temp_c": {
+          "minimum": 69.3,
+          "count": 739,
+          "mean": 76.277,
+          "median": 75.9,
+          "p99": 80.048,
+          "maximum": 81.8
+        },
+        "app_cpu_pct": {
+          "minimum": 0,
+          "count": 734,
+          "mean": 126.778,
+          "median": 142.4806389289584,
+          "p99": 213.512,
+          "maximum": 321.45855979980365
+        }
+      },
+      "deltas": {
+        "compressions": 0,
+        "decompressions": 0,
+        "pageins": 147618,
+        "pageouts": 28,
+        "swapins": 0,
+        "swapouts": 0
+      }
+    },
+    "title": {
+      "game": {
+        "count": 615,
+        "pressure": {
+          "normal": 615
+        },
+        "metrics": {
+          "free_bytes": {
+            "minimum": 503300096,
+            "count": 615,
+            "mean": 576769948.098,
+            "median": 526262272,
+            "p99": 1505017856.0,
+            "maximum": 1604009984
+          },
+          "file_backed_bytes": {
+            "minimum": 2201874432,
+            "count": 615,
+            "mean": 2258540154.38,
+            "median": 2217623552,
+            "p99": 2934243491.84,
+            "maximum": 3080286208
+          },
+          "compressor_bytes": {
+            "minimum": 0,
+            "count": 615,
+            "mean": 0.0,
+            "median": 0,
+            "p99": 0.0,
+            "maximum": 0
+          },
+          "footprint_bytes": {
+            "minimum": 13780224,
+            "count": 615,
+            "mean": 907261244.046,
+            "median": 958863936,
+            "p99": 962982346.24,
+            "maximum": 963062464
+          },
+          "cpu_pct": {
+            "minimum": 2.577319587628866,
+            "count": 615,
+            "mean": 42.192,
+            "median": 37.234042553191486,
+            "p99": 83.486,
+            "maximum": 96.42857142857143
+          },
+          "gpu_pct": {
+            "minimum": 0,
+            "count": 612,
+            "mean": 85.632,
+            "median": 96.43739653920915,
+            "p99": 100.0,
+            "maximum": 100
+          },
+          "gpu_mhz": {
+            "minimum": 670,
+            "count": 615,
+            "mean": 670.0,
+            "median": 670,
+            "p99": 670.0,
+            "maximum": 670
+          },
+          "temp_c": {
+            "minimum": 69.3,
+            "count": 615,
+            "mean": 76.303,
+            "median": 75.9,
+            "p99": 79.8,
+            "maximum": 81.8
+          },
+          "app_cpu_pct": {
+            "minimum": 2.235387216124857,
+            "count": 614,
+            "mean": 141.887,
+            "median": 145.5719322994477,
+            "p99": 194.353,
+            "maximum": 261.6585598840897
+          }
+        },
+        "deltas": {
+          "compressions": 0,
+          "decompressions": 0,
+          "pageins": 72484,
+          "pageouts": 6,
+          "swapins": 0,
+          "swapouts": 0
+        }
+      },
+      "window": {
+        "end_us": 345405675,
+        "start_us": 220421501,
+        "retires": 10106,
+        "intervals": 10105,
+        "on_time": 6773,
+        "one_miss": 2521,
+        "multi_miss": 808,
+        "stall": 3,
+        "long_gaps": 2,
+        "missed_refreshes": 4399,
+        "longest_us": 1502020,
+        "mean_us": 12366,
+        "hz": 120,
+        "gaps_over_50ms": 3,
+        "name": "musictitle",
+        "duration_ms": 124984.174,
+        "frames_in_window": 10106,
+        "longest_ms": 1502.02,
+        "retirement_gaps": [
+          {
+            "start_us": 224746911,
+            "end_us": 226248931,
+            "duration_us": 1502020,
+            "from": "direct",
+            "to": "direct",
+            "line": 5131,
+            "offset_us": 4325410
+          },
+          {
+            "start_us": 226248931,
+            "end_us": 226766511,
+            "duration_us": 517580,
+            "from": "direct",
+            "to": "direct",
+            "line": 5143,
+            "offset_us": 5827430
+          },
+          {
+            "start_us": 226766511,
+            "end_us": 226859983,
+            "duration_us": 93472,
+            "from": "direct",
+            "to": "direct",
+            "line": 5146,
+            "offset_us": 6345010
+          }
+        ]
+      },
+      "in_window": {
+        "count": 500,
+        "pressure": {
+          "normal": 500
+        },
+        "metrics": {
+          "free_bytes": {
+            "minimum": 503300096,
+            "count": 500,
+            "mean": 520933498.88,
+            "median": 513490944.0,
+            "p99": 558989598.72,
+            "maximum": 560668672
+          },
+          "file_backed_bytes": {
+            "minimum": 2201874432,
+            "count": 500,
+            "mean": 2214087139.328,
+            "median": 2211885056.0,
+            "p99": 2225394073.6,
+            "maximum": 2232745984
+          },
+          "compressor_bytes": {
+            "minimum": 0,
+            "count": 500,
+            "mean": 0.0,
+            "median": 0.0,
+            "p99": 0.0,
+            "maximum": 0
+          },
+          "footprint_bytes": {
+            "minimum": 950114304,
+            "count": 500,
+            "mean": 958890567.68,
+            "median": 960528960.0,
+            "p99": 962968419.84,
+            "maximum": 963037888
+          },
+          "cpu_pct": {
+            "minimum": 27.835051546391753,
+            "count": 500,
+            "mean": 40.321,
+            "median": 35.9375,
+            "p99": 67.518,
+            "maximum": 83.51063829787235
+          },
+          "gpu_pct": {
+            "minimum": 0,
+            "count": 497,
+            "mean": 95.087,
+            "median": 96.94483371739356,
+            "p99": 100.0,
+            "maximum": 100
+          },
+          "gpu_mhz": {
+            "minimum": 670,
+            "count": 500,
+            "mean": 670.0,
+            "median": 670.0,
+            "p99": 670.0,
+            "maximum": 670
+          },
+          "temp_c": {
+            "minimum": 74,
+            "count": 500,
+            "mean": 76.322,
+            "median": 75.9,
+            "p99": 79.4,
+            "maximum": 81.8
+          },
+          "app_cpu_pct": {
+            "minimum": 2.689426891696785,
+            "count": 500,
+            "mean": 144.518,
+            "median": 146.83739293169495,
+            "p99": 171.646,
+            "maximum": 198.89485604082572
+          }
+        },
+        "deltas": {
+          "compressions": 0,
+          "decompressions": 0,
+          "pageins": 12530,
+          "pageouts": 0,
+          "swapins": 0,
+          "swapouts": 0
+        }
+      },
+      "frames": {
+        "app": {
+          "interval_us": {
+            "count": 10105,
+            "mean": 12366.319,
+            "median": 11814,
+            "p99": 22726.08,
+            "maximum": 1505494,
+            "p01": 7791.24,
+            "p95": 17379.6
+          },
+          "fps": 80.865,
+          "jitter_us": {
+            "count": 10101,
+            "mean": 3507.947,
+            "median": 3110,
+            "p99": 14872.0,
+            "maximum": 81161,
+            "p01": 14.0,
+            "p95": 10514.0
+          },
+          "changes_2x": 813,
+          "repeated_2x": 299,
+          "intervals": 10105,
+          "duration_us": 124961654,
+          "rated_intervals": 10105,
+          "recovery_intervals": 2,
+          "recovery_us": 2022445,
+          "over_33333_us": 6,
+          "over_50000_us": 3,
+          "over_100000_us": 2,
+          "slow_frames": 2619,
+          "missed_refreshes": 3108,
+          "target": {
+            "fps": 120,
+            "source": "user",
+            "rated_intervals": 10105,
+            "slow_frames": 2619,
+            "missed_frames": 3108
+          }
+        },
+        "screen": {
+          "interval_us": {
+            "count": 10106,
+            "mean": 12366.62,
+            "median": 8387.0,
+            "p99": 25061.0,
+            "maximum": 1500019,
+            "p01": 8218.05,
+            "p95": 24946.75
+          },
+          "fps": 80.863,
+          "jitter_us": {
+            "count": 10102,
+            "mean": 5174.896,
+            "median": 8212.0,
+            "p99": 16778.0,
+            "maximum": 75015,
+            "p01": 3.0,
+            "p95": 16607.0
+          },
+          "changes_2x": 2820,
+          "repeated_2x": 853,
+          "intervals": 10106,
+          "duration_us": 124977057,
+          "rated_intervals": 10106,
+          "recovery_intervals": 2,
+          "recovery_us": 2016683,
+          "over_33333_us": 6,
+          "over_50000_us": 3,
+          "over_100000_us": 2,
+          "slow_frames": 4041,
+          "missed_refreshes": 4891,
+          "target": {
+            "fps": 120,
+            "source": "user",
+            "rated_intervals": 10106,
+            "slow_frames": 4041,
+            "missed_frames": 4891
+          }
+        }
+      },
+      "gaps": [
+        {
+          "start_us": 224746911,
+          "end_us": 226248931,
+          "app_completions": 1,
+          "samples": {
+            "count": 7,
+            "pressure": {
+              "normal": 7
+            },
+            "metrics": {
+              "free_bytes": {
+                "minimum": 555450368,
+                "count": 7,
+                "mean": 557742372.571,
+                "median": 557740032,
+                "p99": 559680225.28,
+                "maximum": 559759360
+              },
+              "file_backed_bytes": {
+                "minimum": 2219524096,
+                "count": 7,
+                "mean": 2221257289.143,
+                "median": 2221793280,
+                "p99": 2224401530.88,
+                "maximum": 2224558080
+              },
+              "compressor_bytes": {
+                "minimum": 0,
+                "count": 7,
+                "mean": 0.0,
+                "median": 0,
+                "p99": 0.0,
+                "maximum": 0
+              },
+              "footprint_bytes": {
+                "minimum": 951617536,
+                "count": 7,
+                "mean": 951683090.286,
+                "median": 951625728,
+                "p99": 952010872.32,
+                "maximum": 952035456
+              },
+              "cpu_pct": {
+                "minimum": 30.62200956937799,
+                "count": 7,
+                "mean": 39.008,
+                "median": 34.31372549019608,
+                "p99": 57.299,
+                "maximum": 57.94871794871795
+              },
+              "gpu_pct": {
+                "minimum": 0,
+                "count": 7,
+                "mean": 7.831,
+                "median": 0,
+                "p99": 47.108,
+                "maximum": 49.79389650856126
+              },
+              "gpu_mhz": {
+                "minimum": 670,
+                "count": 7,
+                "mean": 670.0,
+                "median": 670,
+                "p99": 670.0,
+                "maximum": 670
+              },
+              "temp_c": {
+                "minimum": 75.2,
+                "count": 7,
+                "mean": 77.0,
+                "median": 77.1,
+                "p99": 78.676,
+                "maximum": 78.7
+              },
+              "app_cpu_pct": {
+                "minimum": 2.689426891696785,
+                "count": 7,
+                "mean": 21.038,
+                "median": 3.011346155826569,
+                "p99": 70.869,
+                "maximum": 71.51006733871507
+              }
+            },
+            "deltas": {
+              "compressions": 0,
+              "decompressions": 0,
+              "pageins": 1319,
+              "pageouts": 0,
+              "swapins": 0,
+              "swapouts": 0
+            }
+          },
+          "full_samples": [
+            {
+              "seq": 259,
+              "t_us": 225114657,
+              "span_us": 243584,
+              "memory_pressure": "normal",
+              "free_bytes": 557568000,
+              "compressor_bytes": 0,
+              "gpu_pct": 0,
+              "app_cpu_pct": 3.326667255101594,
+              "temp_c": 78.3
+            },
+            {
+              "seq": 260,
+              "t_us": 225370635,
+              "span_us": 255978,
+              "memory_pressure": "normal",
+              "free_bytes": 557740032,
+              "compressor_bytes": 0,
+              "gpu_pct": 0,
+              "app_cpu_pct": 2.954213024817237,
+              "temp_c": 77.9
+            },
+            {
+              "seq": 261,
+              "t_us": 225611937,
+              "span_us": 241302,
+              "memory_pressure": "normal",
+              "free_bytes": 558350336,
+              "compressor_bytes": 0,
+              "gpu_pct": 0,
+              "app_cpu_pct": 2.9522997460996314,
+              "temp_c": 76.3
+            },
+            {
+              "seq": 262,
+              "t_us": 225870883,
+              "span_us": 258946,
+              "memory_pressure": "normal",
+              "free_bytes": 558440448,
+              "compressor_bytes": 0,
+              "gpu_pct": 0,
+              "app_cpu_pct": 3.011346155826569,
+              "temp_c": 75.5
+            },
+            {
+              "seq": 263,
+              "t_us": 226116302,
+              "span_us": 245419,
+              "memory_pressure": "normal",
+              "free_bytes": 556888064,
+              "compressor_bytes": 0,
+              "gpu_pct": 0,
+              "app_cpu_pct": 2.689426891696785,
+              "temp_c": 75.2
+            }
+          ]
+        },
+        {
+          "start_us": 226248931,
+          "end_us": 226766511,
+          "app_completions": 1,
+          "samples": {
+            "count": 3,
+            "pressure": {
+              "normal": 3
+            },
+            "metrics": {
+              "free_bytes": {
+                "minimum": 546594816,
+                "count": 3,
+                "mean": 551549610.667,
+                "median": 552603648,
+                "p99": 555393433.6,
+                "maximum": 555450368
+              },
+              "file_backed_bytes": {
+                "minimum": 2224558080,
+                "count": 3,
+                "mean": 2229480106.667,
+                "median": 2231136256,
+                "p99": 2232713789.44,
+                "maximum": 2232745984
+              },
+              "compressor_bytes": {
+                "minimum": 0,
+                "count": 3,
+                "mean": 0.0,
+                "median": 0,
+                "p99": 0.0,
+                "maximum": 0
+              },
+              "footprint_bytes": {
+                "minimum": 952035456,
+                "count": 3,
+                "mean": 952413866.667,
+                "median": 952220032,
+                "p99": 952970790.4,
+                "maximum": 952986112
+              },
+              "cpu_pct": {
+                "minimum": 44.50261780104712,
+                "count": 3,
+                "mean": 54.116,
+                "median": 57.94871794871795,
+                "p99": 59.857,
+                "maximum": 59.895833333333336
+              },
+              "gpu_pct": {
+                "minimum": 0,
+                "count": 3,
+                "mean": 6.058,
+                "median": 5.026512353401405,
+                "p99": 12.984,
+                "maximum": 13.146678716375025
+              },
+              "gpu_mhz": {
+                "minimum": 670,
+                "count": 3,
+                "mean": 670.0,
+                "median": 670,
+                "p99": 670.0,
+                "maximum": 670
+              },
+              "temp_c": {
+                "minimum": 77.1,
+                "count": 3,
+                "mean": 77.367,
+                "median": 77.1,
+                "p99": 77.884,
+                "maximum": 77.9
+              },
+              "app_cpu_pct": {
+                "minimum": 60.81951080186238,
+                "count": 3,
+                "mean": 88.808,
+                "median": 83.14668506411752,
+                "p99": 121.672,
+                "maximum": 122.4578922279381
+              }
+            },
+            "deltas": {
+              "compressions": 0,
+              "decompressions": 0,
+              "pageins": 2657,
+              "pageouts": 0,
+              "swapins": 0,
+              "swapouts": 0
+            }
+          },
+          "full_samples": [
+            {
+              "seq": 265,
+              "t_us": 226620938,
+              "span_us": 252843,
+              "memory_pressure": "normal",
+              "free_bytes": 552603648,
+              "compressor_bytes": 0,
+              "gpu_pct": 0,
+              "app_cpu_pct": 83.14668506411752,
+              "temp_c": 77.1
+            }
+          ]
+        },
+        {
+          "start_us": 226766511,
+          "end_us": 226859983,
+          "app_completions": 1,
+          "samples": {
+            "count": 1,
+            "pressure": {
+              "normal": 1
+            },
+            "metrics": {
+              "free_bytes": {
+                "minimum": 546594816,
+                "count": 1,
+                "mean": 546594816.0,
+                "median": 546594816,
+                "p99": 546594816,
+                "maximum": 546594816
+              },
+              "file_backed_bytes": {
+                "minimum": 2231136256,
+                "count": 1,
+                "mean": 2231136256.0,
+                "median": 2231136256,
+                "p99": 2231136256,
+                "maximum": 2231136256
+              },
+              "compressor_bytes": {
+                "minimum": 0,
+                "count": 1,
+                "mean": 0.0,
+                "median": 0,
+                "p99": 0,
+                "maximum": 0
+              },
+              "footprint_bytes": {
+                "minimum": 952986112,
+                "count": 1,
+                "mean": 952986112.0,
+                "median": 952986112,
+                "p99": 952986112,
+                "maximum": 952986112
+              },
+              "cpu_pct": {
+                "minimum": 59.895833333333336,
+                "count": 1,
+                "mean": 59.896,
+                "median": 59.895833333333336,
+                "p99": 59.896,
+                "maximum": 59.895833333333336
+              },
+              "gpu_pct": {
+                "minimum": 13.146678716375025,
+                "count": 1,
+                "mean": 13.147,
+                "median": 13.146678716375025,
+                "p99": 13.147,
+                "maximum": 13.146678716375025
+              },
+              "gpu_mhz": {
+                "minimum": 670,
+                "count": 1,
+                "mean": 670.0,
+                "median": 670,
+                "p99": 670,
+                "maximum": 670
+              },
+              "temp_c": {
+                "minimum": 77.9,
+                "count": 1,
+                "mean": 77.9,
+                "median": 77.9,
+                "p99": 77.9,
+                "maximum": 77.9
+              },
+              "app_cpu_pct": {
+                "minimum": 122.4578922279381,
+                "count": 1,
+                "mean": 122.458,
+                "median": 122.4578922279381,
+                "p99": 122.458,
+                "maximum": 122.4578922279381
+              }
+            },
+            "deltas": {
+              "compressions": 0,
+              "decompressions": 0,
+              "pageins": 0,
+              "pageouts": 0,
+              "swapins": 0,
+              "swapouts": 0
+            }
+          },
+          "full_samples": []
+        }
+      ]
+    }
+  },
+  "stress": {
+    "image_sha256": "2a8c9b8b808248b3c21a68b37400030f55c7d736f4817599d6ed1e8dd36e37ae",
+    "adt_sha256": "2f75020c0ddabd9d3ddad9432c50a91ee2897a5d212474cf34fef0315d6be49b",
+    "stage1": 278,
+    "kernel_sha256": "c82306990facd6537750d96e70dd77a25084dfad9d800faee921ce14816c4b5b",
+    "recording_sha256": "f562fcfb94793b488f1ae6f513c94a4c99960aca1ebe66dee25fb6402db1012f",
+    "proof": {
+      "samples": 872,
+      "checkpoints": 192,
+      "breaks": 0,
+      "lost_total": 0,
+      "bytes": 3482266,
+      "sha256": "5ac461c0d4b2581551a03b8d23b1821f7e07ec4cf4d57447f4af8e2dac0f0a4c",
+      "duration_us": 217567182
+    },
+    "boot_sha256": "713bb4f8912fc4255dd62683ad656ecf61ca1e203a3b9c1593975342c8f76c74",
+    "console_sha256": "27300e19603d8ca2a097e16ff44db03d9882b2d793e053df49f1c7a48b698136",
+    "requests_sha256": "0705bc64b96a9d2c789bc0be9205641034ac93a900fc26e1772a607799a0eb0b",
+    "physical_bytes": 5641994240,
+    "gpu": {
+      "stall_fence_max": 0,
+      "fsr_values": [
+        0
+      ],
+      "smmu_fault_samples": 0,
+      "vm_failures": 0,
+      "restarts": 0,
+      "faults": 0
+    },
+    "swaps": {
+      "t": 480,
+      "clients": 14,
+      "validation": 6524,
+      "accepted": 6524,
+      "rejected": 0,
+      "copied": 0,
+      "retired": 6524
+    },
+    "errors": [],
+    "return_time": "04:05:02",
+    "patch_sha256": "f3bd06dca683133f476750634f99d6faae9e1650b5031eabe2dcd08fda1a7df7",
+    "memory": {
+      "dtb_sha256": "b29eaea75088b73e5bc5a37efaef729f2f00f5e12a07ca3d2079676f0156eb9d",
+      "banks": [
+        {
+          "start": "0x80000000",
+          "end_exclusive": "0xbcc00000",
+          "mib": 972.0
+        },
+        {
+          "start": "0xc0000000",
+          "end_exclusive": "0x200000000",
+          "mib": 5120.0
+        }
+      ],
+      "fixed": [
+        {
+          "start": "0x80000000",
+          "end_exclusive": "0x80600000",
+          "mib": 6.0
+        },
+        {
+          "start": "0x80600000",
+          "end_exclusive": "0x80860000",
+          "mib": 2.375
+        },
+        {
+          "start": "0x80860000",
+          "end_exclusive": "0x80880000",
+          "mib": 0.125
+        },
+        {
+          "start": "0x80880000",
+          "end_exclusive": "0x80894000",
+          "mib": 0.078125
+        },
+        {
+          "start": "0x80900000",
+          "end_exclusive": "0x80b00000",
+          "mib": 2.0
+        },
+        {
+          "start": "0x80b00000",
+          "end_exclusive": "0x85e00000",
+          "mib": 83.0
+        },
+        {
+          "start": "0x86200000",
+          "end_exclusive": "0x86700000",
+          "mib": 5.0
+        },
+        {
+          "start": "0x86700000",
+          "end_exclusive": "0x86800000",
+          "mib": 1.0
+        },
+        {
+          "start": "0x86800000",
+          "end_exclusive": "0x86810000",
+          "mib": 0.0625
+        },
+        {
+          "start": "0x86810000",
+          "end_exclusive": "0x8681a000",
+          "mib": 0.0390625
+        },
+        {
+          "start": "0x8681a000",
+          "end_exclusive": "0x8681c000",
+          "mib": 0.0078125
+        },
+        {
+          "start": "0x86900000",
+          "end_exclusive": "0x86e00000",
+          "mib": 5.0
+        },
+        {
+          "start": "0x86e00000",
+          "end_exclusive": "0x87300000",
+          "mib": 5.0
+        },
+        {
+          "start": "0x87300000",
+          "end_exclusive": "0x87800000",
+          "mib": 5.0
+        },
+        {
+          "start": "0x87800000",
+          "end_exclusive": "0x88c00000",
+          "mib": 20.0
+        },
+        {
+          "start": "0x88c00000",
+          "end_exclusive": "0x8bb00000",
+          "mib": 47.0
+        },
+        {
+          "start": "0x8bb00000",
+          "end_exclusive": "0x8e000000",
+          "mib": 37.0
+        },
+        {
+          "start": "0x8e000000",
+          "end_exclusive": "0x8e100000",
+          "mib": 1.0
+        },
+        {
+          "start": "0x8e100000",
+          "end_exclusive": "0x92700000",
+          "mib": 70.0
+        },
+        {
+          "start": "0x9c000000",
+          "end_exclusive": "0x9e300000",
+          "mib": 35.0
+        },
+        {
+          "start": "0x9e300000",
+          "end_exclusive": "0x9e400000",
+          "mib": 1.0
+        },
+        {
+          "start": "0xb0400000",
+          "end_exclusive": "0xb1400000",
+          "mib": 16.0
+        }
+      ],
+      "other": [
+        {
+          "start": "0x80894000",
+          "end_exclusive": "0x80900000",
+          "mib": 0.421875
+        },
+        {
+          "start": "0x8681c000",
+          "end_exclusive": "0x86900000",
+          "mib": 0.890625
+        },
+        {
+          "start": "0x92700000",
+          "end_exclusive": "0x92f00000",
+          "mib": 8.0
+        },
+        {
+          "start": "0x95bd0000",
+          "end_exclusive": "0x9bc00000",
+          "mib": 96.1875
+        },
+        {
+          "start": "0x9fc00000",
+          "end_exclusive": "0xb0400000",
+          "mib": 264.0
+        },
+        {
+          "start": "0xffc00000",
+          "end_exclusive": "0xffc20000",
+          "mib": 0.125
+        },
+        {
+          "start": "0xffe70000",
+          "end_exclusive": "0xffe7c000",
+          "mib": 0.046875
+        },
+        {
+          "start": "0x1dfe7c000",
+          "end_exclusive": "0x1dfe80000",
+          "mib": 0.015625
+        }
+      ],
+      "fixed_mib": 341.6875,
+      "other_mib": 369.6875,
+      "boot_base": "0xffe7c000",
+      "boot_window": 3758096384,
+      "managed": 5641994240,
+      "verified_pages": 459936,
+      "adopted": [
+        {
+          "start": "0x85e00000",
+          "end_exclusive": "0x86200000",
+          "mib": 4.0
+        },
+        {
+          "start": "0x92f00000",
+          "end_exclusive": "0x95bd0000",
+          "mib": 44.8125
+        },
+        {
+          "start": "0x9bc00000",
+          "end_exclusive": "0x9c000000",
+          "mib": 4.0
+        },
+        {
+          "start": "0x9e400000",
+          "end_exclusive": "0x9fc00000",
+          "mib": 24.0
+        },
+        {
+          "start": "0xb1400000",
+          "end_exclusive": "0xbcc00000",
+          "mib": 184.0
+        },
+        {
+          "start": "0xc0000000",
+          "end_exclusive": "0xffc00000",
+          "mib": 1020.0
+        },
+        {
+          "start": "0xffc20000",
+          "end_exclusive": "0xffe70000",
+          "mib": 2.3125
+        },
+        {
+          "start": "0x1dfe80000",
+          "end_exclusive": "0x200000000",
+          "mib": 513.5
+        }
+      ]
+    },
+    "samples": {
+      "count": 872,
+      "pressure": {
+        "normal": 872
+      },
+      "metrics": {
+        "free_bytes": {
+          "minimum": 1049772032,
+          "count": 872,
+          "mean": 1737757465.835,
+          "median": 1793531904.0,
+          "p99": 2361333473.28,
+          "maximum": 2436878336
+        },
+        "file_backed_bytes": {
+          "minimum": 2533855232,
+          "count": 872,
+          "mean": 2914494788.11,
+          "median": 3137280000.0,
+          "p99": 3211550187.52,
+          "maximum": 3211649024
+        },
+        "compressor_bytes": {
+          "minimum": 0,
+          "count": 872,
+          "mean": 0.0,
+          "median": 0.0,
+          "p99": 0.0,
+          "maximum": 0
+        },
+        "footprint_bytes": {
+          "minimum": 1040320,
+          "count": 870,
+          "mean": 24780763.439,
+          "median": 21848832.0,
+          "p99": 31667840.0,
+          "maximum": 31700608
+        },
+        "cpu_pct": {
+          "minimum": 1.492537313432836,
+          "count": 871,
+          "mean": 32.283,
+          "median": 20.100502512562816,
+          "p99": 100.0,
+          "maximum": 100
+        },
+        "gpu_pct": {
+          "minimum": 0,
+          "count": 871,
+          "mean": 13.132,
+          "median": 0.3512413187514968,
+          "p99": 60.05,
+          "maximum": 67.33069842328872
+        },
+        "gpu_mhz": {
+          "minimum": 670,
+          "count": 872,
+          "mean": 670.0,
+          "median": 670.0,
+          "p99": 670.0,
+          "maximum": 670
+        },
+        "temp_c": {
+          "minimum": 66.2,
+          "count": 872,
+          "mean": 72.12,
+          "median": 72.4,
+          "p99": 80.2,
+          "maximum": 81.8
+        },
+        "app_cpu_pct": {
+          "minimum": 0,
+          "count": 867,
+          "mean": 24.005,
+          "median": 0.245016270132285,
+          "p99": 109.891,
+          "maximum": 191.74710127627503
+        }
+      },
+      "deltas": {
+        "compressions": 0,
+        "decompressions": 0,
+        "pageins": 105751,
+        "pageouts": 0,
+        "swapins": 0,
+        "swapouts": 0
+      }
+    },
+    "pressure": {
+      "editor_pid": 313,
+      "cycles": [
+        {
+          "bytes": 671088640,
+          "end_us": 467188700,
+          "footprint_bytes": 1345330240,
+          "page_bytes": 4096,
+          "pages_checked": 163840,
+          "pid": 508,
+          "resident_bytes": 1342689280,
+          "start_us": 465851118,
+          "elapsed_us": 1337582,
+          "free_before": 1729671168,
+          "free_minimum": 1049772032,
+          "free_after": 1725333504,
+          "released_mib": 644.265625
+        },
+        {
+          "bytes": 671088640,
+          "end_us": 470537684,
+          "footprint_bytes": 1345330240,
+          "page_bytes": 4096,
+          "pages_checked": 163840,
+          "pid": 512,
+          "resident_bytes": 1342689280,
+          "start_us": 469259285,
+          "elapsed_us": 1278399,
+          "free_before": 1725804544,
+          "free_minimum": 1051279360,
+          "free_after": 1728712704,
+          "released_mib": 646.05078125
+        },
+        {
+          "bytes": 671088640,
+          "end_us": 473941351,
+          "footprint_bytes": 1345330240,
+          "page_bytes": 4096,
+          "pages_checked": 163840,
+          "pid": 517,
+          "resident_bytes": 1342689280,
+          "start_us": 472658067,
+          "elapsed_us": 1283284,
+          "free_before": 1728102400,
+          "free_minimum": 1054244864,
+          "free_after": 1728978944,
+          "released_mib": 643.4765625
+        },
+        {
+          "bytes": 671088640,
+          "end_us": 477353915,
+          "footprint_bytes": 1345330240,
+          "page_bytes": 4096,
+          "pages_checked": 163840,
+          "pid": 522,
+          "resident_bytes": 1342689280,
+          "start_us": 476031903,
+          "elapsed_us": 1322012,
+          "free_before": 1729318912,
+          "free_minimum": 1055309824,
+          "free_after": 1728638976,
+          "released_mib": 642.13671875
+        },
+        {
+          "bytes": 671088640,
+          "end_us": 480808688,
+          "footprint_bytes": 1345330240,
+          "page_bytes": 4096,
+          "pages_checked": 163840,
+          "pid": 526,
+          "resident_bytes": 1342689280,
+          "start_us": 479474176,
+          "elapsed_us": 1334512,
+          "free_before": 1728348160,
+          "free_minimum": 1055367168,
+          "free_after": 1729409024,
+          "released_mib": 642.81640625
+        },
+        {
+          "bytes": 671088640,
+          "end_us": 484227146,
+          "footprint_bytes": 1345330240,
+          "page_bytes": 4096,
+          "pages_checked": 163840,
+          "pid": 531,
+          "resident_bytes": 1342689280,
+          "start_us": 482898049,
+          "elapsed_us": 1329097,
+          "free_before": 1728872448,
+          "free_minimum": 1055174656,
+          "free_after": 1727000576,
+          "released_mib": 640.703125
+        },
+        {
+          "bytes": 671088640,
+          "end_us": 487661624,
+          "footprint_bytes": 1345330240,
+          "page_bytes": 4096,
+          "pages_checked": 163840,
+          "pid": 536,
+          "resident_bytes": 1342689280,
+          "start_us": 486318221,
+          "elapsed_us": 1343403,
+          "free_before": 1728413696,
+          "free_minimum": 1053708288,
+          "free_after": 1734610944,
+          "released_mib": 649.359375
+        },
+        {
+          "bytes": 671088640,
+          "end_us": 491077143,
+          "footprint_bytes": 1345326080,
+          "page_bytes": 4096,
+          "pages_checked": 163840,
+          "pid": 540,
+          "resident_bytes": 1342689280,
+          "start_us": 489724678,
+          "elapsed_us": 1352465,
+          "free_before": 1733279744,
+          "free_minimum": 1059418112,
+          "free_after": 1733533696,
+          "released_mib": 642.88671875
+        },
+        {
+          "bytes": 671088640,
+          "end_us": 494575723,
+          "footprint_bytes": 1345334400,
+          "page_bytes": 4096,
+          "pages_checked": 163840,
+          "pid": 545,
+          "resident_bytes": 1342689280,
+          "start_us": 493157451,
+          "elapsed_us": 1418272,
+          "free_before": 1733091328,
+          "free_minimum": 1058893824,
+          "free_after": 1732739072,
+          "released_mib": 642.62890625
+        },
+        {
+          "bytes": 671088640,
+          "end_us": 497987447,
+          "footprint_bytes": 1345334400,
+          "page_bytes": 4096,
+          "pages_checked": 163840,
+          "pid": 550,
+          "resident_bytes": 1342689280,
+          "start_us": 496650860,
+          "elapsed_us": 1336587,
+          "free_before": 1734152192,
+          "free_minimum": 1059299328,
+          "free_after": 1732644864,
+          "released_mib": 642.15234375
+        },
+        {
+          "bytes": 671088640,
+          "end_us": 501455174,
+          "footprint_bytes": 1345334400,
+          "page_bytes": 4096,
+          "pages_checked": 163840,
+          "pid": 555,
+          "resident_bytes": 1342689280,
+          "start_us": 500082851,
+          "elapsed_us": 1372323,
+          "free_before": 1734184960,
+          "free_minimum": 1059581952,
+          "free_after": 1735016448,
+          "released_mib": 644.14453125
+        },
+        {
+          "bytes": 671088640,
+          "end_us": 504913905,
+          "footprint_bytes": 1345330240,
+          "page_bytes": 4096,
+          "pages_checked": 163840,
+          "pid": 560,
+          "resident_bytes": 1342689280,
+          "start_us": 503550177,
+          "elapsed_us": 1363728,
+          "free_before": 1735053312,
+          "free_minimum": 1060401152,
+          "free_after": 1734950912,
+          "released_mib": 643.30078125
+        },
+        {
+          "bytes": 671088640,
+          "end_us": 508387197,
+          "footprint_bytes": 1345326080,
+          "page_bytes": 4096,
+          "pages_checked": 163840,
+          "pid": 564,
+          "resident_bytes": 1342689280,
+          "start_us": 507014518,
+          "elapsed_us": 1372679,
+          "free_before": 1734295552,
+          "free_minimum": 1059848192,
+          "free_after": 1732874240,
+          "released_mib": 641.84765625
+        },
+        {
+          "bytes": 671088640,
+          "end_us": 511839258,
+          "footprint_bytes": 1345330240,
+          "page_bytes": 4096,
+          "pages_checked": 163840,
+          "pid": 569,
+          "resident_bytes": 1342689280,
+          "start_us": 510473482,
+          "elapsed_us": 1365776,
+          "free_before": 1732202496,
+          "free_minimum": 1058521088,
+          "free_after": 1733894144,
+          "released_mib": 644.0859375
+        },
+        {
+          "bytes": 671088640,
+          "end_us": 515335170,
+          "footprint_bytes": 1345330240,
+          "page_bytes": 4096,
+          "pages_checked": 163840,
+          "pid": 574,
+          "resident_bytes": 1342689280,
+          "start_us": 513899135,
+          "elapsed_us": 1436035,
+          "free_before": 1733996544,
+          "free_minimum": 1059262464,
+          "free_after": 1732411392,
+          "released_mib": 641.96484375
+        },
+        {
+          "bytes": 671088640,
+          "end_us": 518778326,
+          "footprint_bytes": 1345330240,
+          "page_bytes": 4096,
+          "pages_checked": 163840,
+          "pid": 578,
+          "resident_bytes": 1342689280,
+          "start_us": 517415623,
+          "elapsed_us": 1362703,
+          "free_before": 1733992448,
+          "free_minimum": 1059647488,
+          "free_after": 1734537216,
+          "released_mib": 643.625
+        },
+        {
+          "bytes": 671088640,
+          "end_us": 522249563,
+          "footprint_bytes": 1345326080,
+          "page_bytes": 4096,
+          "pages_checked": 163840,
+          "pid": 583,
+          "resident_bytes": 1342689280,
+          "start_us": 520865815,
+          "elapsed_us": 1383748,
+          "free_before": 1734324224,
+          "free_minimum": 1058672640,
+          "free_after": 1734086656,
+          "released_mib": 644.125
+        },
+        {
+          "bytes": 671088640,
+          "end_us": 525773757,
+          "footprint_bytes": 1345330240,
+          "page_bytes": 4096,
+          "pages_checked": 163840,
+          "pid": 588,
+          "resident_bytes": 1342689280,
+          "start_us": 524377952,
+          "elapsed_us": 1395805,
+          "free_before": 1733447680,
+          "free_minimum": 1059012608,
+          "free_after": 1733836800,
+          "released_mib": 643.5625
+        },
+        {
+          "bytes": 671088640,
+          "end_us": 529272535,
+          "footprint_bytes": 1345326080,
+          "page_bytes": 4096,
+          "pages_checked": 163840,
+          "pid": 592,
+          "resident_bytes": 1342689280,
+          "start_us": 527884018,
+          "elapsed_us": 1388517,
+          "free_before": 1733484544,
+          "free_minimum": 1058676736,
+          "free_after": 1732194304,
+          "released_mib": 642.31640625
+        },
+        {
+          "bytes": 671088640,
+          "end_us": 532715292,
+          "footprint_bytes": 1345330240,
+          "page_bytes": 4096,
+          "pages_checked": 163840,
+          "pid": 598,
+          "resident_bytes": 1342689280,
+          "start_us": 531346144,
+          "elapsed_us": 1369148,
+          "free_before": 1732943872,
+          "free_minimum": 1058713600,
+          "free_after": 1733267456,
+          "released_mib": 643.3046875
+        }
+      ],
+      "elapsed_us": {
+        "count": 20,
+        "mean": 1357303.75,
+        "median": 1363215.5,
+        "p99": 1432660.03,
+        "maximum": 1436035
+      },
+      "released_mib": {
+        "count": 20,
+        "mean": 643.438,
+        "median": 643.302734375,
+        "p99": 648.731,
+        "maximum": 649.359375
+      },
+      "all_pages": 3276800,
+      "start_us": 465784650,
+      "end_us": 534826504
+    },
+    "overview_sha256": "11c45a26ab2f3f25f6c81ae4fa1dc2af176c10795d9e5dfa36f4e5348a902172"
+  },
+  "extra_mib": 590.75
+}
