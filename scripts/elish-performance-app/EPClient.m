@@ -30,7 +30,7 @@ static BOOL validID(id key) {
     dispatch_source_t _timer;
     NSString *_message, *_failure, *_saved, *_session, *_epoch;
     NSDictionary *_last, *_status;
-    NSMutableArray *_history;
+    NSMutableArray *_history, *_coreHistory;
     uint64_t _next, _boundary;
     NSUInteger _segment;
     BOOL _online, _enabled;
@@ -111,6 +111,7 @@ static BOOL validID(id key) {
     if ((self = [super init])) {
         _queue = dispatch_queue_create("local.elish.performance.sampling", DISPATCH_QUEUE_SERIAL);
         _history = [NSMutableArray array];
+        _coreHistory = [NSMutableArray array];
         _interval = .5;
         _timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER,0,0,_queue);
         __weak EPClient *weak = self;
@@ -173,6 +174,7 @@ static BOOL validID(id key) {
     NSDictionary *state = @{@"recording":@(_session.length > 0),@"file":_session ?: @"",
        @"saved":_saved ?: @"",@"error":_failure ?: @"",@"message":_message ?: @"正在连接",
        @"online":@(_online),@"sample":_online && _last ? _last : @{},@"series":_history.copy,
+       @"coreHistory":_online ? _coreHistory.copy : @[],
        @"hud":_status[@"hud"] ?: @{},@"hud_error":_overlayError ?: @"",
        @"elapsed":@(start && now >= start ? (now-start)/1e6 : 0),
        @"count":_status[@"samples_written"] ?: @0,@"bytes":_status[@"bytes"] ?: @0,
@@ -206,7 +208,7 @@ static BOOL validID(id key) {
         seq = [s[@"seq"] unsignedLongLongValue];
     }
     [self apply:r];
-    if (reset) { _last = nil; [_history removeAllObjects]; }
+    if (reset) { _last = nil; [_history removeAllObjects]; [_coreHistory removeAllObjects]; }
     for (NSDictionary *s in r[@"samples"]) {
         uint64_t t = [s[@"t_us"] unsignedLongLongValue];
         if (EPSplit(_last,s)) {
@@ -214,6 +216,10 @@ static BOOL validID(id key) {
             _segment++;
         }
         [_history addObject:EPPoint(s,_last,0,_boundary,_segment,nil)];
+        if ([s[@"seq"] unsignedLongLongValue] != [_last[@"seq"] unsignedLongLongValue] + 1 ||
+            [s[@"span_us"] unsignedLongLongValue] >= 1000000) [_coreHistory removeAllObjects];
+        [_coreHistory addObject:s[@"cores"] ?: @[]];
+        if (_coreHistory.count > 5) [_coreHistory removeObjectAtIndex:0];
         while (_history.count > 240 || [_history.firstObject[@"x"] doubleValue] < t/1e6-60)
             [_history removeObjectAtIndex:0];
         _last = s;

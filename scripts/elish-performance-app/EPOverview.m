@@ -1,0 +1,299 @@
+#import "EP.h"
+#import <math.h>
+
+static UILabel *reading(UIView *parent, NSString *text, CGFloat size, UIFontWeight weight, UIColor *color) {
+    UILabel *view = [UILabel new];
+    view.font = [UIFontMetrics.defaultMetrics scaledFontForFont:[EPTheme mono:size weight:weight]
+                                              maximumPointSize:size * 1.22];
+    view.adjustsFontForContentSizeCategory = YES;
+    view.adjustsFontSizeToFitWidth = YES;
+    view.minimumScaleFactor = .72;
+    view.textColor = color;
+    view.text = text;
+    [parent addSubview:view];
+    return view;
+}
+
+static void update(UILabel *label, NSString *text) {
+    if (![label.text isEqualToString:text]) label.text = text;
+}
+
+static NSString *value(NSDictionary *data, NSString *key, int digits, NSString *unit) {
+    return EPHas(data,key) ? EPMetric(data,key,digits,unit) : @"—";
+}
+
+static UIColor *violet(void) {
+    return [UIColor colorWithRed:.69 green:.59 blue:1 alpha:1];
+}
+
+@interface EPInstrument : UIControl
+@property(nonatomic,readonly) UILabel *heading, *number, *note, *secondary;
+- (instancetype)initWithName:(NSString *)name color:(UIColor *)color;
+- (void)setFraction:(CGFloat)fraction;
+@end
+
+@implementation EPInstrument {
+    CAShapeLayer *_track, *_fill;
+    UILabel *_ratio;
+    UIImageView *_arrow;
+}
+- (instancetype)initWithName:(NSString *)name color:(UIColor *)color {
+    if ((self = [super initWithFrame:CGRectZero])) {
+        self.backgroundColor = EPTheme.card;
+        self.layer.cornerRadius = 24;
+        self.layer.cornerCurve = kCACornerCurveContinuous;
+        self.isAccessibilityElement = YES;
+        self.accessibilityLabel = name;
+        self.accessibilityTraits = UIAccessibilityTraitButton;
+        _track = [CAShapeLayer layer];
+        _fill = [CAShapeLayer layer];
+        for (CAShapeLayer *ring in @[_track, _fill]) {
+            ring.lineCap = kCALineCapRound;
+            ring.fillColor = nil;
+            ring.strokeColor = (ring == _track ? EPTheme.cardAlt : color).CGColor;
+            [self.layer addSublayer:ring];
+        }
+        _fill.strokeEnd = 0;
+        _ratio = reading(self,@"—",21,UIFontWeightSemibold,color);
+        _ratio.textAlignment = NSTextAlignmentCenter;
+        _heading = reading(self,name,15,UIFontWeightMedium,EPTheme.subtext);
+        _number = reading(self,@"—",28,UIFontWeightSemibold,EPTheme.text);
+        _note = reading(self,@"",14,UIFontWeightMedium,EPTheme.text);
+        _secondary = reading(self,@"",13,UIFontWeightRegular,EPTheme.subtext);
+        _arrow = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"chevron.right"]];
+        _arrow.tintColor = EPTheme.subtext;
+        _arrow.contentMode = UIViewContentModeScaleAspectFit;
+        [self addSubview:_arrow];
+    }
+    return self;
+}
+- (void)setHighlighted:(BOOL)highlighted {
+    [super setHighlighted:highlighted];
+    self.backgroundColor = highlighted ? EPTheme.cardAlt : EPTheme.card;
+}
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGFloat width = self.bounds.size.width, height = self.bounds.size.height;
+    CGFloat diameter = MIN(height - 42, MIN(108, width * .27));
+    CGFloat left = width < 350 ? 14 : 23;
+    CGPoint center = CGPointMake(left + diameter / 2, height / 2);
+    UIBezierPath *path = [UIBezierPath bezierPathWithArcCenter:center radius:diameter * .444
+                                                   startAngle:-M_PI_2 endAngle:M_PI*1.5 clockwise:YES];
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    for (CAShapeLayer *ring in @[_track,_fill]) {
+        ring.frame = self.bounds;
+        ring.path = path.CGPath;
+        ring.lineWidth = diameter * .108;
+    }
+    [CATransaction commit];
+    _ratio.frame = CGRectMake(left + .14*diameter,center.y-18,.72*diameter,36);
+    CGFloat x = diameter + 2*left, y = (height - 112) / 2;
+    CGFloat length = MAX(1,width-x-16);
+    _heading.frame = CGRectMake(x,y,length-24,22);
+    _arrow.frame = CGRectMake(width-31,y+3,11,16);
+    _number.frame = CGRectMake(x,y+24,length,37);
+    _note.frame = CGRectMake(x,y+66,length,22);
+    _secondary.frame = CGRectMake(x,y+90,length,22);
+}
+- (void)setFraction:(CGFloat)fraction {
+    CGFloat amount = isfinite(fraction) ? MAX(0, MIN(1, fraction)) : 0;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    _fill.strokeEnd = amount;
+    [CATransaction commit];
+    update(_ratio,isfinite(fraction) ? [NSString stringWithFormat:@"%.0f%%",amount*100] : @"—");
+    self.accessibilityValue = [@[_ratio.text,_number.text,_note.text,_secondary.text] componentsJoinedByString:@"，"];
+}
+@end
+
+@interface EPCoreReadout : UIView
+- (instancetype)initWithIndex:(NSUInteger)index;
+- (void)showCore:(NSDictionary *)core history:(NSArray *)history;
+@end
+
+@implementation EPCoreReadout {
+    NSUInteger _index;
+    UILabel *_name, *_frequency, *_percent;
+    CALayer *_bars[5];
+    CGFloat _loads[5];
+}
+- (instancetype)initWithIndex:(NSUInteger)index {
+    if ((self = [super initWithFrame:CGRectZero])) {
+        _index = index;
+        NSString *name = [NSString stringWithFormat:@"CPU %lu",(unsigned long)index];
+        _name = reading(self,name,12,UIFontWeightMedium,EPTheme.subtext);
+        _frequency = reading(self,@"—",17,UIFontWeightSemibold,EPTheme.text);
+        _percent = reading(self,@"—",13,UIFontWeightSemibold,EPTheme.text);
+        _percent.textAlignment = NSTextAlignmentRight;
+        self.isAccessibilityElement = YES;
+        self.accessibilityLabel = name;
+        for (NSUInteger j=0;j<5;j++) {
+            _bars[j] = [CALayer layer];
+            _bars[j].cornerRadius = 3;
+            _bars[j].maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
+            [self.layer addSublayer:_bars[j]];
+            _loads[j] = NAN;
+        }
+    }
+    return self;
+}
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGFloat width = self.bounds.size.width, h = self.bounds.size.height;
+    _name.frame = CGRectMake(0,0,width*.53,19);
+    _percent.frame = CGRectMake(width*.53,0,width*.47,19);
+    _frequency.frame = CGRectMake(0,h-25,width,24);
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    CGFloat stride = (width+4)/5;
+    for (NSUInteger j=0;j<5;j++) {
+        CGFloat load = _loads[j];
+        CGFloat height = isfinite(load) ? MAX(2,MIN(1,load/100)*(h-56)) : 2;
+        CALayer *bar = _bars[j];
+        bar.frame = CGRectMake(j*stride,h-30-height,stride-4,height);
+        UIColor *color = !isfinite(load) ? EPTheme.cardAlt : load > 85 ? EPTheme.bad : load > 65 ? EPTheme.orange : EPTheme.accent;
+        bar.backgroundColor = color.CGColor;
+        bar.opacity = .42 + j*.145;
+    }
+    [CATransaction commit];
+}
+- (void)showCore:(NSDictionary *)core history:(NSArray *)history {
+    update(_frequency,value(core,@"mhz",0,@" MHz"));
+    update(_percent,value(core,@"pct",0,@"%"));
+    self.accessibilityValue = [NSString stringWithFormat:@"%@，%@",_frequency.text,_percent.text];
+    for (NSInteger i=0;i<5;i++) {
+        NSInteger at = (NSInteger)history.count - 5 + i;
+        NSArray *cores = at >= 0 ? history[at] : nil;
+        NSDictionary *item = _index < cores.count ? cores[_index] : nil;
+        _loads[i] = [item[@"id"] unsignedIntegerValue] == _index ? EPNumber(item,@"pct",NAN) : NAN;
+    }
+    [self setNeedsLayout];
+}
+@end
+
+@implementation EPOverview {
+    EPInstrument *_memory, *_gpu;
+    UIControl *_cpu, *_threads;
+    UILabel *_chip, *_cpuLoad, *_cpuMetrics, *_temperature, *_threadTitle;
+    UILabel *_names[4], *_loads[4];
+    EPCoreReadout *_cores[8];
+    UIView *_separator;
+    BOOL _wide, _narrow;
+}
+- (instancetype)initWithFrame:(CGRect)frame {
+    if ((self = [super initWithFrame:frame])) {
+        _memory = [[EPInstrument alloc] initWithName:@"物理内存" color:violet()];
+        _gpu = [[EPInstrument alloc] initWithName:@"GPU" color:EPTheme.good];
+        [_memory addTarget:self action:@selector(openMemory) forControlEvents:UIControlEventTouchUpInside];
+        [_gpu addTarget:self action:@selector(openGPU) forControlEvents:UIControlEventTouchUpInside];
+        [self addSubview:_memory];
+        [self addSubview:_gpu];
+        _cpu = [UIControl new];
+        _cpu.backgroundColor = EPTheme.card;
+        _cpu.layer.cornerRadius = 24;
+        _cpu.layer.cornerCurve = kCACornerCurveContinuous;
+        [self addSubview:_cpu];
+        _chip = reading(_cpu,@"CPU   ·   Snapdragon 870",16,UIFontWeightSemibold,EPTheme.text);
+        _cpuLoad = reading(_cpu,@"—",34,UIFontWeightMedium,EPTheme.accent);
+        _temperature = reading(_cpu,@"—",16,UIFontWeightMedium,EPTheme.orange);
+        _cpuMetrics = reading(_cpu,@"",13,UIFontWeightMedium,EPTheme.subtext);
+        _threads = [UIControl new];
+        [_threads addTarget:self action:@selector(openThreads) forControlEvents:UIControlEventTouchUpInside];
+        [_cpu addSubview:_threads];
+        _threadTitle = reading(_threads,@"前台线程",14,UIFontWeightSemibold,EPTheme.subtext);
+        for (NSUInteger j=0;j<4;j++) {
+            _names[j] = reading(_threads,@"",14,UIFontWeightMedium,EPTheme.text);
+            _loads[j] = reading(_threads,@"",14,UIFontWeightMedium,EPTheme.accent);
+            _loads[j].textAlignment = NSTextAlignmentRight;
+        }
+        _separator = [UIView new];
+        _separator.backgroundColor = EPTheme.divider;
+        [_cpu addSubview:_separator];
+        for (NSUInteger i=0;i<8;i++) {
+            _cores[i] = [[EPCoreReadout alloc] initWithIndex:i];
+            _cores[i].userInteractionEnabled = NO;
+            [_cpu addSubview:_cores[i]];
+        }
+        [_cpu addTarget:self action:@selector(openCPU) forControlEvents:UIControlEventTouchUpInside];
+    }
+    return self;
+}
+- (void)openMemory { self.showMetric(@"memory_pct"); }
+- (void)openGPU { self.showMetric(@"gpu_pct"); }
+- (void)openCPU { self.showMetric(@"cpu_pct"); }
+- (void)openThreads { self.showThreads(); }
+- (CGSize)intrinsicContentSize {
+    return CGSizeMake(UIViewNoIntrinsicMetric,_wide ? 448 : _narrow ? 1106 : 766);
+}
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGFloat w = self.bounds.size.width;
+    BOOL wide = w >= 870, narrow = w < 520;
+    if (_wide != wide || _narrow != narrow) {
+        _wide = wide;
+        _narrow = narrow;
+        [self invalidateIntrinsicContentSize];
+    }
+    CGFloat instrumentWidth = wide ? (w-14)/2 : w;
+    _memory.frame = CGRectMake(0,0,instrumentWidth,150);
+    _gpu.frame = CGRectMake(wide ? instrumentWidth+14 : 0,wide ? 0 : 164,instrumentWidth,150);
+    CGFloat top = wide ? 164 : 328;
+    _cpu.frame = CGRectMake(0,top,w,self.intrinsicContentSize.height-top);
+    CGFloat pad = narrow ? 16 : 24, split = narrow ? w : floor(w * .48);
+    _chip.frame = CGRectMake(pad,22,split-2*pad,24);
+    _cpuLoad.frame = CGRectMake(pad,52,split*.48-pad,44);
+    _temperature.frame = CGRectMake(split*.50,60,split*.50-pad,28);
+    _cpuMetrics.frame = CGRectMake(pad,101,split-2*pad,21);
+    CGFloat x = narrow ? pad : split + pad;
+    _threads.frame = CGRectMake(x,narrow ? 135 : 14,MAX(1,w-x-pad),121);
+    CGFloat right = _threads.bounds.size.width;
+    _threadTitle.frame = CGRectMake(0,0,right,22);
+    for (NSUInteger j=0;j<4;j++) {
+        _names[j].frame = CGRectMake(0,25+j*23,MAX(1,right-70),21);
+        _loads[j].frame = CGRectMake(right-68,25+j*23,68,21);
+    }
+    CGFloat dividerY = narrow ? 270 : 146;
+    _separator.frame = CGRectMake(pad,dividerY,MAX(1,w-2*pad),1);
+    int columns = wide ? 8 : narrow ? 2 : 4;
+    CGFloat gap = wide ? 24 : 32;
+    CGFloat cellWidth = (w-2*pad-(columns-1)*gap)/columns;
+    for (int i=0;i<8;i++) {
+        _cores[i].frame = CGRectMake(pad+(i%columns)*(cellWidth+gap),dividerY+16+(i/columns)*(narrow ? 122 : 135),
+                                     MAX(cellWidth,1),wide ? 103 : narrow ? 108 : 117);
+    }
+}
+- (void)updateSample:(NSDictionary *)s point:(NSDictionary *)p history:(NSArray *)history {
+    uint64_t total = [s[@"physical_bytes"] unsignedLongLongValue], available = [s[@"free_bytes"] unsignedLongLongValue];
+    BOOL valid = total && s[@"free_bytes"] && available <= total;
+    update(_memory.number,valid ? [NSString stringWithFormat:@"%@ / %@",EPBytes(total-available),EPBytes(total)] : @"—");
+    update(_memory.note,valid ? [NSString stringWithFormat:@"空闲 %@    固定 %@",EPBytes(available),EPBytes([s[@"wired_bytes"] unsignedLongLongValue])] : @"等待系统内存统计");
+    update(_memory.secondary,[@"前台常驻   " stringByAppendingString:value(s,@"rss_mb",1,@" MB")]);
+    [_memory setFraction:valid ? (double)(total-available)/total : NAN];
+    update(_gpu.number,value(s,@"gpu_mhz",0,@" MHz"));
+    update(_gpu.note,@"Qualcomm Adreno 650");
+    update(_gpu.secondary,s[@"gpu_us"] ? [NSString stringWithFormat:@"应用绘制   %.2f ms",[s[@"gpu_us"] doubleValue]/1000] : @"Metal   ·   Turnip");
+    [_gpu setFraction:EPNumber(p,@"gpu_pct",NAN)/100];
+    update(_cpuLoad,value(s,@"cpu_pct",1,@"%"));
+    update(_temperature,value(s,@"temp_c",1,@" °C"));
+    update(_cpuMetrics,[@"最高频率   " stringByAppendingString:value(p,@"core_mhz",0,@" MHz")]);
+    NSArray *threads = s[@"threads"];
+    update(_threadTitle,[NSString stringWithFormat:@"%@   ·   %lu 个线程",EPForeground(s),(unsigned long)threads.count]);
+    NSUInteger index = 0;
+    for (NSDictionary *thread in [threads sortedArrayUsingDescriptors:@[[NSSortDescriptor sortDescriptorWithKey:@"pct" ascending:NO]]]) {
+        if (!thread[@"pct"]) continue;
+        update(_names[index],thread[@"name"] ?: [NSString stringWithFormat:@"线程 %@",thread[@"tid"]]);
+        update(_loads[index],value(thread,@"pct",1,@"%"));
+        if (++index == 4) break;
+    }
+    for (;index<4;index++) {
+        update(_names[index],index==0 ? @"等待线程计数" : @"");
+        update(_loads[index],@"");
+    }
+    NSArray *cores = s[@"cores"];
+    for (NSUInteger i=0;i<8;i++) {
+        NSDictionary *core = i < cores.count ? cores[i] : nil;
+        [_cores[i] showCore:[core[@"id"] unsignedIntegerValue] == i ? core : nil history:history];
+    }
+}
+@end

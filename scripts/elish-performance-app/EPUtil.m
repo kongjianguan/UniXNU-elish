@@ -2,18 +2,18 @@
 #import <math.h>
 
 @implementation EPTheme
-+ (UIColor *)background { return [UIColor colorWithRed:0.031 green:0.035 blue:0.043 alpha:1.0]; }
-+ (UIColor *)card { return [UIColor colorWithRed:0.078 green:0.082 blue:0.098 alpha:1.0]; }
-+ (UIColor *)cardAlt { return [UIColor colorWithRed:0.110 green:0.114 blue:0.133 alpha:1.0]; }
-+ (UIColor *)accent { return [UIColor colorWithRed:0.239 green:0.482 blue:1.0 alpha:1.0]; }
-+ (UIColor *)orange { return [UIColor colorWithRed:0.941 green:0.635 blue:0.235 alpha:1.0]; }
++ (UIColor *)background { return [UIColor colorWithRed:.036 green:.050 blue:.085 alpha:1]; }
++ (UIColor *)card { return [UIColor colorWithRed:.079 green:.098 blue:.145 alpha:1]; }
++ (UIColor *)cardAlt { return [UIColor colorWithRed:.145 green:.178 blue:.238 alpha:1]; }
++ (UIColor *)accent { return [UIColor colorWithRed:.26 green:.65 blue:1 alpha:1]; }
++ (UIColor *)orange { return [UIColor colorWithRed:1 green:.62 blue:.28 alpha:1]; }
 + (UIColor *)text { return [UIColor colorWithRed:0.949 green:0.953 blue:0.961 alpha:1.0]; }
-+ (UIColor *)subtext { return [UIColor colorWithRed:0.604 green:0.627 blue:0.659 alpha:1.0]; }
++ (UIColor *)subtext { return [UIColor colorWithRed:.66 green:.72 blue:.81 alpha:1]; }
 + (UIColor *)faint { return [UIColor colorWithRed:0.376 green:0.396 blue:0.427 alpha:1.0]; }
 + (UIColor *)good { return [UIColor colorWithRed:0.243 green:0.835 blue:0.596 alpha:1.0]; }
 + (UIColor *)warn { return [UIColor colorWithRed:0.949 green:0.78 blue:0.267 alpha:1.0]; }
 + (UIColor *)bad { return [UIColor colorWithRed:1.0 green:0.353 blue:0.396 alpha:1.0]; }
-+ (UIColor *)divider { return [UIColor colorWithRed:0.149 green:0.157 blue:0.180 alpha:1.0]; }
++ (UIColor *)divider { return [UIColor colorWithRed:.17 green:.20 blue:.26 alpha:1]; }
 + (UIFont *)font:(CGFloat)size weight:(UIFontWeight)weight {
     return [UIFont systemFontOfSize:size weight:weight];
 }

@@ -46,11 +46,10 @@ NSString *EPForeground(NSDictionary *sample);
 + (NSURL * _Nullable)retrieve:(NSDictionary *)item error:(NSError **)error;
 @end
 
-@interface EPRingGauge : UIView
-@property (nonatomic, assign) double value;
-@property (nonatomic, copy) NSString *centerText;
-@property (nonatomic, copy) NSString *caption;
-@property (nonatomic, strong) UIColor *tint;
+@interface EPOverview : UIView
+@property(nonatomic, copy) void (^showMetric)(NSString *metric);
+@property(nonatomic, copy) void (^showThreads)(void);
+- (void)updateSample:(NSDictionary *)sample point:(nullable NSDictionary *)point history:(NSArray *)history;
 @end
 
 @interface EPLineChart : UIView
@@ -76,10 +75,6 @@ NSString *EPForeground(NSDictionary *sample);
 @property (nonatomic, strong, readonly) UILabel *detailLabel;
 - (instancetype)initWithCaption:(NSString *)caption;
 - (void)setValue:(NSString *)value detail:(nullable NSString *)detail tint:(UIColor *)tint;
-@end
-
-@interface EPCoreGrid : UIView
-- (void)setCores:(NSArray<NSDictionary *> *)cores;
 @end
 
 @interface EPDiagnostics : UIViewController

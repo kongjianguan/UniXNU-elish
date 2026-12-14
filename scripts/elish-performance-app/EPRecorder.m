@@ -46,6 +46,9 @@ BOOL EPValidSample(id row) {
                             @"orientation",@"task_errno",@"thread_list_errno",@"thread_errno",@"threads_truncated",@"thread_info_count",
                             @"cycles",@"instructions",@"gpu_pct",@"gpu_mhz",@"gpu_us",@"queue_us",@"draws",
                             @"temp_c",@"battery_pct",@"power_mw",@"rss_mb",@"collector_cpu_pct",@"collector_peak_bytes",@"collector_us",
+                            @"physical_bytes",@"free_bytes",@"wired_bytes",
+                            @"battery_voltage_mv",@"battery_current_ma",@"battery_power_mw",@"battery_temp_c",
+                            @"battery_update_s",@"battery_read_us",
                             @"pmu_thread_count",@"busy_ticks",@"app_sequence",@"screen_sequence",@"compositor_sequence",
                             @"app_overrun",@"screen_overrun",@"compositor_overrun",@"gap_us",@"gpu_pct_adjusted"])
         if (row[key] && !numeric(row[key])) return NO;
@@ -136,6 +139,9 @@ NSDictionary *EPPoint(NSDictionary *s, NSDictionary *prev, uint64_t start, uint6
     for (NSString *k in @[@"pid",@"bundle",@"hz",@"cpu_pct",@"app_cpu_pct",@"cycles",@"gpu_pct",@"gpu_mhz",@"temp_c",
                           @"power_mw",@"rss_mb",@"gpu_pct_adjusted"])
         if (s[k]) p[k] = s[k];
+    double physical = [s[@"physical_bytes"] doubleValue], available = [s[@"free_bytes"] doubleValue];
+    if (physical > 0 && s[@"free_bytes"] && available >= 0 && available <= physical)
+        p[@"memory_pct"] = @(100 * (physical-available)/physical);
     if (!s[@"cycles"]) p[@"cycles_reason"] = cyclesReason(prev,s);
     uint64_t span = [s[@"span_us"] unsignedLongLongValue], previousTime = [prev[@"t_us"] unsignedLongLongValue];
     if (!s[@"gpu_pct"] && prev[@"busy_ticks"] && s[@"busy_ticks"] && ![s[@"gap_us"] unsignedLongLongValue] &&

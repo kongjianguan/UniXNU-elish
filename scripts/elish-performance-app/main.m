@@ -1,4 +1,5 @@
 #import "EP.h"
+#import "EPGlass.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 static UILabel *label(NSString *text, CGFloat size, UIColor *color) {
@@ -81,7 +82,7 @@ static NSArray *metrics(void) {
              @[@"进程 CPU",@"app_cpu_pct",@"%"],@[@"进程 CPU cycles",@"cycles",@"cycles"],
              @[@"最高核心频率",@"core_mhz",@"MHz"],@[@"最高线程负载",@"thread_pct",@"%"],
              @[@"全机 GPU 负载",@"gpu_pct",@"%"],@[@"全机 GPU 频率",@"gpu_mhz",@"MHz"],@[@"常驻内存",@"rss_mb",@"MB"],
-             @[@"芯片温度",@"temp_c",@"°C"],@[@"功耗",@"power_mw",@"mW"]];
+             @[@"物理内存",@"memory_pct",@"%"],@[@"芯片温度",@"temp_c",@"°C"],@[@"电池放电功率",@"power_mw",@"mW"]];
 }
 
 @interface EPPage : UIViewController
@@ -798,79 +799,193 @@ static void setButtonTitle(UIButton *button, NSString *title) {
 @end
 
 @implementation EPDashboard {
-    UILabel *_target,*_status,*_progress,*_overlayStatus,*_detail,*_caption;
-    EPStatTile *_fps,*_slow,*_cycles,*_freq;
-    EPRingGauge *_cpu,*_gpu;
-    EPCoreGrid *_cores;
+    UILabel *_target,*_status,*_progress,*_detail,*_caption,*_battery,*_system,*_touch;
+    EPStatTile *_fps,*_slow,*_cycles,*_intervalTile;
+    EPOverview *_overview;
+    EPSectionPicker *_picker;
+    EPGlass *_dock;
+    UIStackView *_summary,*_overviewPage,*_trends,*_threadPage,*_footer;
+    CAGradientLayer *_sky;
     UIButton *_record,*_floating;
-    UISegmentedControl *_interval;
-    NSDictionary *_state;
-    BOOL _pending, _desired;
-    uint64_t _detailsUpdated;
+    NSDictionary *_state,*_deferred;
+    BOOL _pending, _desired, _scrolling;
+    NSInteger _interval;
+    uint64_t _lastDetail;
     __weak EPLibrary *_library;
 }
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title = @"帧率监测";
     self.scroll.delegate = self;
-    self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"显示诊断" style:UIBarButtonItemStylePlain
-                                                                           target:self action:@selector(diagnostics)];
-    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"录制记录" style:UIBarButtonItemStylePlain
-                                                                            target:self action:@selector(history)];
+    self.scroll.delaysContentTouches = NO;
+    self.scroll.contentInset = UIEdgeInsetsMake(0,0,84,0);
+    self.scroll.verticalScrollIndicatorInsets = self.scroll.contentInset;
+    self.scroll.alwaysBounceVertical = NO;
+    _sky = [CAGradientLayer layer];
+    _sky.colors = @[(id)[UIColor colorWithRed:.09 green:.19 blue:.31 alpha:1].CGColor,
+                    (id)[UIColor colorWithRed:.07 green:.10 blue:.19 alpha:1].CGColor,
+                    (id)EPTheme.background.CGColor];
+    _sky.startPoint = CGPointMake(.15,0);
+    _sky.endPoint = CGPointMake(.48,1);
+    [self.view.layer insertSublayer:_sky atIndex:0];
+    UINavigationBarAppearance *navigation = [UINavigationBarAppearance new];
+    [navigation configureWithTransparentBackground];
+    self.navigationItem.standardAppearance = self.navigationItem.scrollEdgeAppearance = navigation;
+    _picker = [[EPSectionPicker alloc] initWithFrame:CGRectMake(0,0,326,44)];
+    self.navigationItem.titleView = _picker;
+    __weak EPDashboard *weak = self;
+    _picker.changed = ^(NSInteger index) { [weak showPage:index]; };
+    UIBarButtonItem *settings = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"slider.horizontal.3"] menu:nil];
+    settings.accessibilityLabel = @"监测设置";
+    self.navigationItem.leftBarButtonItem = settings;
+    UIBarButtonItem *history = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"clock.arrow.circlepath"]
+                                                              style:UIBarButtonItemStylePlain target:self action:@selector(history)];
+    history.accessibilityLabel = @"录制记录";
+    self.navigationItem.rightBarButtonItem = history;
     _client = [EPClient new];
-    _target = label(@"等待前台样本",22,EPTheme.text);
-    _status = label(@"正在连接本机服务",14,EPTheme.subtext);
-    _caption = label(@"",13,EPTheme.subtext);
-    _progress = label(@"尚未开始录制",14,EPTheme.subtext);
+    _target = label(@"性能概览",30,EPTheme.text);
+    _status = label(@"正在连接本机服务",15,EPTheme.subtext);
+    _status.textAlignment = NSTextAlignmentRight;
+    _caption = label(@"",15,EPTheme.subtext);
+    _progress = label(@"",14,EPTheme.text);
     _detail = label(@"采样数据不可用",15,EPTheme.text);
-    _overlayStatus = label(@"",13,EPTheme.subtext);
+    _battery = label(@"等待电池读数",15,EPTheme.text);
+    _system = label(@"",15,EPTheme.text);
+    _touch = label(@"",15,EPTheme.subtext);
+    for (UILabel *item in @[_target,_status,_battery,_system,_progress]) {
+        item.numberOfLines = 1;
+        item.adjustsFontSizeToFitWidth = YES;
+        item.minimumScaleFactor = .68;
+    }
+    _progress.numberOfLines = 2;
+    UIStackView *titleRow = group(@[_target,_status],YES);
+    titleRow.alignment = UIStackViewAlignmentCenter;
+    [titleRow.heightAnchor constraintEqualToConstant:44].active = YES;
+    [self.body addArrangedSubview:titleRow];
     _record = button(@"开始录制",@"record.circle",self,@selector(toggleRecord),YES);
     _floating = button(@"开启悬浮窗",@"pip.enter",self,@selector(toggleHUD),NO);
     _record.enabled = _floating.enabled = NO;
-    _fps = [[EPStatTile alloc] initWithCaption:@"帧率  /  FPS"];
+    for (UIButton *control in @[_record,_floating]) {
+        UIButtonConfiguration *config = control.configuration;
+        config.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+        config.titleLineBreakMode = NSLineBreakByTruncatingTail;
+        control.configuration = config;
+    }
+    _dock = [EPGlass new];
+    _dock.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:_dock];
+    UIStackView *commands = group(@[_progress,_floating,_record],YES);
+    commands.translatesAutoresizingMaskIntoConstraints = NO;
+    commands.alignment = UIStackViewAlignmentCenter;
+    [_dock addSubview:commands];
+    NSLayoutConstraint *width = [_dock.widthAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.widthAnchor constant:-36];
+    width.priority = UILayoutPriorityDefaultHigh;
+    [NSLayoutConstraint activateConstraints:@[
+        [_dock.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-12],
+        [_dock.centerXAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.centerXAnchor],
+        [_dock.widthAnchor constraintLessThanOrEqualToConstant:730],width,
+        [_dock.heightAnchor constraintEqualToConstant:66],
+        [commands.leadingAnchor constraintEqualToAnchor:_dock.leadingAnchor constant:22],
+        [commands.trailingAnchor constraintEqualToAnchor:_dock.trailingAnchor constant:-10],
+        [commands.centerYAnchor constraintEqualToAnchor:_dock.centerYAnchor],
+    ]];
+    _fps = [[EPStatTile alloc] initWithCaption:@"帧率  ·  FPS"];
     _slow = [[EPStatTile alloc] initWithCaption:@"区间慢帧"];
-    _cycles = [[EPStatTile alloc] initWithCaption:@"进程 CPU cycles"];
-    _freq = [[EPStatTile alloc] initWithCaption:@"全机 GPU 频率"];
-    _cpu = [EPRingGauge new]; _cpu.caption = @"全机 CPU";
-    _gpu = [EPRingGauge new]; _gpu.caption = @"全机 GPU";
-    _gpu.tint = EPTheme.good;
-    _cores = [EPCoreGrid new];
-    UIStackView *rings = group(@[_cpu,_gpu],YES);
-    [rings.heightAnchor constraintEqualToConstant:134].active = YES;
-    _interval = [[UISegmentedControl alloc] initWithItems:@[@"0.25 秒",@"0.5 秒",@"1 秒",@"2 秒"]];
+    _cycles = [[EPStatTile alloc] initWithCaption:@"进程 CPU 周期"];
+    _intervalTile = [[EPStatTile alloc] initWithCaption:@"最长帧间隔"];
+    _summary = group(@[group(@[_fps,_slow],YES),group(@[_intervalTile,_cycles],YES)],YES);
+    [self.body addArrangedSubview:_summary];
+    _overview = [EPOverview new];
+    _overview.showMetric = ^(NSString *key) { [weak selectMetric:key]; };
+    _overview.showThreads = ^{ [weak showPage:2]; };
+    _footer = group(@[card(@"电池",@[_battery]),card(@"设备",@[_system])],YES);
+    _overviewPage = group(@[_overview,_footer],NO);
+    [_overviewPage setCustomSpacing:14 afterView:_overview];
+    _trends = group(@[card(@"最近一分钟",@[self.metric,self.chart,_caption]),
+                      card(@"帧间隔",@[_touch,label(EPRule,14,EPTheme.subtext)])],NO);
+    _threadPage = group(@[card(@"前台进程与线程",@[_detail])],NO);
+    [self.body addArrangedSubview:_overviewPage];
+    for (NSNumber *direction in @[@(UISwipeGestureRecognizerDirectionLeft),@(UISwipeGestureRecognizerDirectionRight)]) {
+        UISwipeGestureRecognizer *swipe = [[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(pageSwipe:)];
+        swipe.direction = direction.unsignedIntegerValue;
+        [self.scroll addGestureRecognizer:swipe];
+    }
     NSInteger selection = [NSUserDefaults.standardUserDefaults objectForKey:@"poll"] ?
         [NSUserDefaults.standardUserDefaults integerForKey:@"poll"] : 1;
-    _interval.selectedSegmentIndex = MIN(3,MAX(0,selection));
-    [_interval addTarget:self action:@selector(interval) forControlEvents:UIControlEventValueChanged];
+    _interval = MIN(3,MAX(0,selection));
     [self interval];
-    UILabel *tip = label(@"橙线表示慢帧。进程 CPU 以单个核心 100% 为基准。",13,EPTheme.subtext);
-    UIStackView *controls = group(@[_record,_floating],YES);
-    self.columns = group(@[group(@[
-        group(@[_fps,_slow],YES),group(@[_cycles,_freq],YES),
-        card(@"最近一分钟",@[self.metric,self.chart,_caption,tip]),
-        card(@"本机服务请求间隔",@[_interval,label(EPRule,13,EPTheme.subtext)])],NO),
-        group(@[card(@"处理器负载",@[rings,_cores]),card(@"当前采样   /   进程与线程",@[_detail])],NO)],NO);
-    [self.body addArrangedSubview:card(nil,@[_target,_status,controls,_overlayStatus,_progress])];
-    [self.body addArrangedSubview:self.columns];
-    __weak EPDashboard *weak = self;
     _client.update = ^(NSDictionary *state){ [weak refresh:state]; };
+}
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    CGFloat width = self.view.bounds.size.width;
+    _sky.frame = CGRectMake(0,0,width,380);
+    BOOL narrow = width < 550;
+    UILayoutConstraintAxis axis = narrow ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
+    if (_summary.axis != axis) {
+        _summary.axis = _footer.axis = axis;
+        _progress.hidden = narrow;
+    }
+}
+- (void)pageSwipe:(UISwipeGestureRecognizer *)gesture {
+    NSInteger next = _picker.selected + (gesture.direction == UISwipeGestureRecognizerDirectionLeft ? 1 : -1);
+    if (next >= 0 && next < 3) [self showPage:next];
+}
+- (void)selectMetric:(NSString *)key {
+    NSArray *items = metrics();
+    NSUInteger position = [items indexOfObjectPassingTest:^BOOL(NSArray *m, NSUInteger idx, BOOL *stop) {
+        (void)idx; (void)stop;
+        return [key isEqual:m[1]];
+    }];
+    if (position == NSNotFound) return;
+    NSArray *options = self.metric.menu.children;
+    for (UIAction *item in options) item.state = item == options[position] ? UIMenuElementStateOn : UIMenuElementStateOff;
+    [self.metric sendAction:options[position]];
+    setButtonTitle(self.metric,items[position][0]);
+    [self showPage:1];
+}
+- (void)showPage:(NSInteger)index {
+    NSInteger prior = _picker.selected;
+    if (index==prior) return;
+    NSArray *pages = @[_overviewPage,_trends,_threadPage];
+    [pages[prior] removeFromSuperview];
+    UIView *content = pages[index];
+    [self.body addArrangedSubview:content];
+    _picker.selected = index;
+    _target.text = @[@"性能概览",@"实时趋势",@"线程详情"][index];
+    _lastDetail = 0;
+    _scrolling = NO;
+    [self refresh:_deferred ?: _state];
+    [self.view layoutIfNeeded];
+    [self.scroll setContentOffset:CGPointMake(0,-self.scroll.adjustedContentInset.top) animated:NO];
+    if (!UIAccessibilityIsReduceMotionEnabled()) {
+        content.transform = CGAffineTransformMakeTranslation(index > prior ? 20 : -20,0);
+        [UIView animateWithDuration:.25 delay:0 usingSpringWithDamping:.9 initialSpringVelocity:.2
+                            options:UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionBeginFromCurrentState animations:^{
+            content.transform = CGAffineTransformIdentity;
+        } completion:nil];
+    }
 }
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
     [_client setEnabled:_foreground];
 }
-- (void)scrollViewDidScroll:(UIScrollView *)scrollView {
-    if (!_state || !_foreground || ![self detailsVisible]) return;
-    if (EPUptime()-_detailsUpdated < 1000000) return;
-    _detailsUpdated = EPUptime();
-    _detail.text = EPLiveDetails(_state[@"sample"]);
+- (void)scrollViewWillBeginDragging:(UIScrollView *)scrollView {
+    (void)scrollView;
+    _scrolling = YES;
 }
-- (BOOL)detailsVisible {
-    CGRect rect = [_detail convertRect:_detail.bounds toView:self.scroll];
-    return CGRectIntersectsRect(self.scroll.bounds,rect);
+- (void)scrollViewDidEndDragging:(UIScrollView *)scrollView willDecelerate:(BOOL)decelerate {
+    if (!decelerate) [self scrollViewDidEndDecelerating:scrollView];
+}
+- (void)scrollViewDidEndDecelerating:(UIScrollView *)scrollView {
+    (void)scrollView;
+    _scrolling = NO;
+    if (_deferred) [self refresh:_deferred];
 }
 - (void)viewDidDisappear:(BOOL)animated {
     [super viewDidDisappear:animated];
+    _scrolling = NO;
+    _deferred = nil;
     [_client setEnabled:NO];
 }
 - (void)setForeground:(BOOL)foreground {
@@ -878,8 +993,29 @@ static void setButtonTitle(UIButton *button, NSString *title) {
     [_client setEnabled:foreground && self.navigationController.topViewController == self];
 }
 - (void)interval {
-    [NSUserDefaults.standardUserDefaults setInteger:_interval.selectedSegmentIndex forKey:@"poll"];
-    [_client setInterval:[@[@.25,@.5,@1,@2][_interval.selectedSegmentIndex] doubleValue]];
+    NSArray *intervals = @[@.25,@.5,@1,@2];
+    [_client setInterval:[intervals[_interval] doubleValue]];
+    NSMutableArray *options = [NSMutableArray array];
+    __weak EPDashboard *weak = self;
+    for (NSInteger i=0;i<4;i++) {
+        NSString *title = [NSString stringWithFormat:@"%@ 秒",intervals[i]];
+        UIAction *item = [UIAction actionWithTitle:title image:nil identifier:nil handler:^(UIAction *action) {
+            (void)action;
+            EPDashboard *owner = weak;
+            if (!owner) return;
+            owner->_interval = i;
+            [NSUserDefaults.standardUserDefaults setInteger:i forKey:@"poll"];
+            [owner interval];
+        }];
+        if (i==_interval) item.state = UIMenuElementStateOn;
+        [options addObject:item];
+    }
+    UIAction *display = [UIAction actionWithTitle:@"显示诊断" image:[UIImage systemImageNamed:@"display"] identifier:nil handler:^(UIAction *action) {
+        (void)action;
+        [weak diagnostics];
+    }];
+    UIMenu *menu = [UIMenu menuWithTitle:@"界面刷新间隔" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:options];
+    self.navigationItem.leftBarButtonItem.menu = [UIMenu menuWithChildren:@[menu,display]];
 }
 - (void)diagnostics {
     [self.navigationController pushViewController:[EPDiagnostics new] animated:YES];
@@ -904,6 +1040,7 @@ static void setButtonTitle(UIButton *button, NSString *title) {
     if (url) [vc open:url importing:YES];
 }
 - (void)refresh:(NSDictionary *)state {
+    if (!state) return;
     BOOL rec = [state[@"recording"] boolValue], online = [state[@"online"] boolValue];
     BOOL saved = [state[@"saved"] length] && ![state[@"saved"] isEqual:_state[@"saved"]];
     _library.active = state[@"file"];
@@ -914,6 +1051,11 @@ static void setButtonTitle(UIButton *button, NSString *title) {
     BOOL enabled = [hud[@"enabled"] boolValue];
     BOOL hudChanged = enabled != [_state[@"hud"][@"enabled"] boolValue];
     BOOL targetChanged = [state[@"sample"][@"pid"] intValue] != [_state[@"sample"][@"pid"] intValue];
+    if (_scrolling && !recordChanged && !hudChanged && !_pending && ![state[@"error"] length] && ![state[@"hud_error"] length]) {
+        _deferred = state;
+        return;
+    }
+    _deferred = nil;
     _state = state;
     if (rec == _desired || [state[@"error"] length]) _pending = NO;
     _record.enabled = !_pending && (rec || online);
@@ -925,50 +1067,54 @@ static void setButtonTitle(UIButton *button, NSString *title) {
         _floating.configuration = config;
     }
     NSString *hudError = [state[@"hud_error"] length] ? state[@"hud_error"] : hud[@"error"];
-    _overlayStatus.textColor = hudError.length ? EPTheme.orange : EPTheme.subtext;
-    if (hudError.length) _overlayStatus.text = hudError;
-    else if (!online) _overlayStatus.text = @"等待本机服务确认悬浮窗状态";
-    else if (!hud[@"enabled"]) _overlayStatus.text = @"本机服务未提供悬浮窗接口";
-    else if (!enabled) _overlayStatus.text = @"悬浮窗由本机服务显示，关闭后仍可录制。";
-    else if ([hud[@"pending"] boolValue]) _overlayStatus.text = [hud[@"stage"] isEqual:@"wait_commit"] ? @"等待系统提交悬浮图层" :
-        [NSString stringWithFormat:@"等待主屏绑定，目标 %@，当前 %@",hud[@"target_display_id"],hud[@"display_id"]];
-    else if ([hud[@"hidden"] boolValue]) _overlayStatus.text = @"悬浮窗暂时隐藏";
-    else _overlayStatus.text = [NSString stringWithFormat:@"悬浮图层已提交，主屏 %@，上下文 %@",hud[@"display_id"],hud[@"context_id"]];
+    _floating.accessibilityValue = hudError.length ? hudError : [hud[@"pending"] boolValue] ? @"等待显示" :
+        [hud[@"hidden"] boolValue] ? @"暂时隐藏" : enabled ? @"已开启" : @"已关闭";
     if (recordChanged) {
         UIButtonConfiguration *config = _record.configuration;
         config.title = rec ? @"停止录制" : @"开始录制";
         config.image = [UIImage systemImageNamed:rec ? @"stop.circle" : @"record.circle"];
-        config.baseBackgroundColor = rec ? EPTheme.bad : EPTheme.accent;
+        config.baseBackgroundColor = rec ? [UIColor colorWithRed:.76 green:.17 blue:.23 alpha:1] : [UIColor colorWithRed:.06 green:.38 blue:.84 alpha:1];
         _record.configuration = config;
     }
     NSDictionary *s = state[@"sample"], *p = online ? [state[@"series"] lastObject] : nil;
     BOOL idle = online && [p[@"idle"] boolValue];
-    _target.text = online ? EPForeground(s) : @"等待前台样本";
-    _status.text = [NSString stringWithFormat:@"%@    %@    %@",state[@"message"],EPSource(s),EPMetric(s,@"hz",0,@" Hz")];
-    _status.textColor = online ? EPTheme.good : EPTheme.orange;
-    _progress.textColor = [state[@"error"] length] ? EPTheme.bad : EPTheme.subtext;
+    NSString *process = [s[@"bundle"] isEqual:@"local.elish.Performance"] ? @"帧率监测" : EPForeground(s);
+    _status.text = online ? [NSString stringWithFormat:@"%@    ·    %@",process,EPMetric(s,@"hz",0,@" Hz")] : state[@"message"];
+    _status.textColor = online ? EPTheme.subtext : EPTheme.orange;
+    _progress.textColor = [state[@"error"] length] || hudError.length ? EPTheme.bad : EPTheme.text;
     if ([state[@"error"] length]) _progress.text = state[@"error"];
-    else if (rec) _progress.text = [NSString stringWithFormat:@"本机录制中    %@    %@ 个样本    %@    丢失 %@",
-        EPDuration([state[@"elapsed"] doubleValue]),state[@"count"],EPBytes([state[@"bytes"] unsignedLongLongValue]),state[@"lost"]];
-    else _progress.text = [state[@"saved"] length] ? @"已保存在本机服务，可在“录制记录”中取回和导出" : @"可直接切换到游戏，无需开启悬浮窗";
-    [_fps setValue:idle ? @"无持续刷新" : EPMetric(p,@"fps",2,@"") detail:EPSource(s) tint:EPTheme.text];
-    [_slow setValue:online ? EPMetricInt(p,@"jank",@"") : @"不可用"
-             detail:[@"错过刷新  " stringByAppendingString:online ? EPMetricInt(p,@"missed",@"") : @"不可用"] tint:EPTheme.orange];
-    NSString *cycleDetail = s[@"cycles"] ? [@"指令  " stringByAppendingString:EPMetricInt(s,@"instructions",@"")] : EPCyclesReason(s,p[@"cycles_reason"]);
-    [_cycles setValue:EPMetricInt(s,@"cycles",@"") detail:online ? cycleDetail : @"等待采样" tint:EPTheme.text];
-    [_freq setValue:EPMetric(s,@"gpu_mhz",0,@" MHz") detail:[@"应用执行  " stringByAppendingString:EPMetric(s,@"gpu_us",1,@" µs")] tint:EPTheme.good];
-    _cpu.centerText = EPMetric(s,@"cpu_pct",1,@"%");
-    _gpu.centerText = EPMetric(p,@"gpu_pct",1,@"%");
-    _cpu.value = EPNumber(s,@"cpu_pct",NAN)/100;
-    _gpu.value = EPNumber(p,@"gpu_pct",NAN)/100;
-    [_cores setCores:s[@"cores"] ?: @[]];
-    uint64_t now = EPUptime();
-    if ((targetChanged || now-_detailsUpdated >= 1000000) && [self detailsVisible]) {
-        _detailsUpdated = now;
+    else if (hudError.length) _progress.text = hudError;
+    else if (rec) _progress.text = [NSString stringWithFormat:@"录制中  %@   %@\n%@ 个样本   丢失 %@",
+        EPDuration([state[@"elapsed"] doubleValue]),EPBytes([state[@"bytes"] unsignedLongLongValue]),state[@"count"],state[@"lost"]];
+    else if (enabled && ([hud[@"pending"] boolValue] || [hud[@"hidden"] boolValue])) _progress.text = _floating.accessibilityValue;
+    else _progress.text = [state[@"saved"] length] ? @"已保存到录制记录" : state[@"message"];
+    [_fps setValue:p[@"fps"] ? EPMetric(p,@"fps",1,@"") : @"—" detail:idle ? @"画面静止" : EPSource(s) tint:EPTheme.good];
+    [_slow setValue:p[@"jank"] ? EPMetricInt(p,@"jank",@"") : @"—"
+             detail:p[@"missed"] ? [@"错过刷新  " stringByAppendingString:EPMetricInt(p,@"missed",@"")] : @"等待连续帧" tint:EPTheme.orange];
+    NSString *period = [s[@"hz"] integerValue] ? [NSString stringWithFormat:@"刷新周期  %.2f ms",1000./[s[@"hz"] doubleValue]] : @"等待采样";
+    [_intervalTile setValue:p[@"frame_ms"] ? EPMetric(p,@"frame_ms",2,@" ms") : @"—" detail:period tint:EPTheme.text];
+    NSString *cycleDetail = s[@"cycles"] ? [@"进程负载  " stringByAppendingString:EPMetric(s,@"app_cpu_pct",1,@"%")] : EPCyclesReason(s,p[@"cycles_reason"]);
+    [_cycles setValue:s[@"cycles"] ? EPMetricInt(s,@"cycles",@"") : @"—" detail:online ? cycleDetail : @"等待采样" tint:EPTheme.text];
+    if (_picker.selected == 0) {
+        [_overview updateSample:s point:p history:state[@"coreHistory"]];
+        _system.text = [NSString stringWithFormat:@"iPadOS %@    ·    运行 %@",UIDevice.currentDevice.systemVersion,EPDuration(NSProcessInfo.processInfo.systemUptime)];
+        if (s[@"battery_pct"]) {
+            _battery.text = [NSString stringWithFormat:@"%@   ·   %.2f V   ·   %.1f °C   ·   %+.2f W",EPMetric(s,@"battery_pct",0,@"%"),
+                [s[@"battery_voltage_mv"] doubleValue]/1000,[s[@"battery_temp_c"] doubleValue],[s[@"battery_power_mw"] doubleValue]/1000];
+        } else _battery.text = @"等待电池读数";
+    } else if (_picker.selected == 1) {
+        self.chart.points = online ? state[@"series"] : @[];
+        [self metricChanged];
+        _touch.text = [NSString stringWithFormat:@"触摸中断 %@ 次    触点上报失败 %@ 次",EPMetricInt(s[@"touch"],@"irq",@""),EPMetricInt(s[@"touch"],@"hid_errors",@"")];
+    } else if (targetChanged || EPUptime()-_lastDetail >= 1000000) {
+        _lastDetail = EPUptime();
         _detail.text = EPLiveDetails(s);
     }
-    self.chart.points = online ? state[@"series"] : @[];
-    _caption.text = idle ? @"未检测到持续刷新" : EPSource(s);
+}
+- (void)metricChanged {
+    NSDictionary *last = self.chart.points.lastObject;
+    _caption.text = [NSString stringWithFormat:@"%@    ·    %@    ·    橙色标记为慢帧",EPSource(_state[@"sample"]),
+        EPReading(last,self.chart.metric,[@" " stringByAppendingString:self.chart.unit])];
 }
 @end
 

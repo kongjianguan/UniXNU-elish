@@ -172,9 +172,97 @@ static void frames(NSMutableDictionary *s, const ElishPerformanceSnapshot &raw, 
 }
 }
 
+#if TARGET_OS_IOS
+@interface EPBatteryCache : NSObject
+@property(atomic, copy) NSDictionary *snapshot;
+@property(atomic, copy) NSString *status;
+- (void)appendTo:(NSMutableDictionary *)sample at:(uint64_t)now;
+@end
+
+@implementation EPBatteryCache {
+    dispatch_source_t _timer;
+    io_service_t _service;
+}
+- (void)refresh {
+    if (!_service) {
+        CFMutableDictionaryRef match = IOServiceMatching("ElishBattery");
+        if (match) _service = IOServiceGetMatchingService(MACH_PORT_NULL, match);
+        if (!_service) {
+            self.status = @"no_service";
+            return;
+        }
+    }
+    CFMutableDictionaryRef properties = nullptr;
+    kern_return_t kr = IORegistryEntryCreateCFProperties(_service, &properties, kCFAllocatorDefault, 0);
+    NSDictionary *p = CFBridgingRelease(properties);
+    if (kr != KERN_SUCCESS || !p) {
+        IOObjectRelease(_service);
+        _service = IO_OBJECT_NULL;
+        self.snapshot = nil;
+        self.status = [NSString stringWithFormat:@"registry_0x%x", unsigned(kr)];
+        return;
+    }
+    for (NSString *key in @[@"CurrentCapacity", @"MaxCapacity", @"Voltage", @"InstantAmperage",
+                             @"Temperature", @"UpdateTime", @"ExternalConnected", @"IsCharging"]) {
+        if (![p[key] isKindOfClass:NSNumber.class]) {
+            self.snapshot = nil;
+            self.status = [@"missing_" stringByAppendingString:key];
+            return;
+        }
+    }
+    int percent = [p[@"CurrentCapacity"] intValue];
+    int mv = [p[@"Voltage"] intValue];
+    // OSNumber 保存 32 位补码，负电流表示电池放电。
+    int ma = [p[@"InstantAmperage"] intValue];
+    int centiC = [p[@"Temperature"] intValue];
+    int64_t updated = [p[@"UpdateTime"] longLongValue];
+    const int64_t age = time(nullptr) - updated;
+    if ([p[@"MaxCapacity"] intValue] != 100 || percent < 0 || percent > 100 || mv <= 0 ||
+        updated <= 0 || age < 0 || age > 25) {
+        self.snapshot = nil;
+        self.status = @"invalid_or_stale";
+        return;
+    }
+    BOOL external = [p[@"ExternalConnected"] boolValue];
+    double net = double(mv) * ma / 1000.;
+    NSMutableDictionary *values = [@{@"battery_pct":@(percent), @"battery_voltage_mv":@(mv),
+        @"battery_current_ma":@(ma), @"battery_power_mw":@(net), @"battery_temp_c":@(centiC / 100.),
+        @"battery_external":@(external), @"battery_charging":@([p[@"IsCharging"] boolValue]),
+        @"battery_update_s":@(updated), @"battery_read_us":@(EPUptime())} mutableCopy];
+    if (!external && ma <= 0) values[@"power_mw"] = @(-net);
+    self.snapshot = values;
+    self.status = @"ok";
+}
+- (instancetype)init {
+    if (!(self = [super init])) return nil;
+    _status = @"pending";
+    dispatch_queue_t queue = dispatch_get_global_queue(QOS_CLASS_UTILITY, 0);
+    _timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, queue);
+    __weak EPBatteryCache *owner = self;
+    dispatch_source_set_event_handler(_timer, ^{ @autoreleasepool { [owner refresh]; } });
+    dispatch_source_set_timer(_timer, DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC, 250 * NSEC_PER_MSEC);
+    dispatch_resume(_timer);
+    return self;
+}
+- (void)dealloc {
+    dispatch_source_cancel(_timer);
+    if (_service) IOObjectRelease(_service);
+}
+- (void)appendTo:(NSMutableDictionary *)sample at:(uint64_t)now {
+    NSDictionary *values = self.snapshot;
+    if (!values) return;
+    const uint64_t read = [values[@"battery_read_us"] unsignedLongLongValue];
+    const int64_t age = time(nullptr) - [values[@"battery_update_s"] longLongValue];
+    if (now >= read && now - read <= 25000000 && age >= 0 && age <= 25)
+        [sample addEntriesFromDictionary:values];
+}
+@end
+#endif
+
 @implementation EPCollector {
 #if TARGET_OS_IOS
     EPForegroundMonitor *_foreground;
+    EPBatteryCache *_battery;
 #endif
     io_connect_t _port;
     kern_return_t _kr;
@@ -199,6 +287,7 @@ static void frames(NSMutableDictionary *s, const ElishPerformanceSnapshot &raw, 
     mach_timebase_info(&_timebase);
 #if TARGET_OS_IOS
     _foreground = [EPForegroundMonitor new];
+    _battery = [EPBatteryCache new];
 #endif
     return self;
 }
@@ -214,6 +303,7 @@ static void frames(NSMutableDictionary *s, const ElishPerformanceSnapshot &raw, 
              @"app_sequence":@(_raw.appSequence)} mutableCopy];
 #if TARGET_OS_IOS
     [health addEntriesFromDictionary:_foreground.health];
+    health[@"battery_status"] = _battery.status;
 #endif
     return health;
 }
@@ -390,6 +480,9 @@ static void frames(NSMutableDictionary *s, const ElishPerformanceSnapshot &raw, 
     BOOL same = contiguous && pid == _pid && (bundle == _bundle || [bundle isEqual:_bundle]);
     if (!same) { _count = 0; _task = {}; }
     s[@"t_us"] = @(now);
+#if TARGET_OS_IOS
+    [_battery appendTo:s at:now];
+#endif
     if (span) s[@"span_us"] = @(span);
     if (valid) {
         if (r.hz) s[@"hz"] = @(r.hz);
@@ -425,6 +518,21 @@ static void frames(NSMutableDictionary *s, const ElishPerformanceSnapshot &raw, 
     } else {
         s[@"io_return"] = @(uint32_t(_kr));
         s[@"frame_break"] = @1;
+    }
+    vm_statistics64_data_t memory = {};
+    mach_msg_type_number_t memoryCount = HOST_VM_INFO64_COUNT;
+    const host_t host = mach_host_self();
+    const auto result = host_statistics64(host, HOST_VM_INFO64, reinterpret_cast<host_info64_t>(&memory), &memoryCount);
+    mach_port_deallocate(mach_task_self(), host);
+    if (result == KERN_SUCCESS && memoryCount >= HOST_VM_INFO64_COUNT) {
+        const uint64_t total = NSProcessInfo.processInfo.physicalMemory;
+        const uint64_t freeBytes = uint64_t(memory.free_count) * vm_kernel_page_size;
+        const uint64_t wired = uint64_t(memory.wire_count) * vm_kernel_page_size;
+        if (total && freeBytes <= total && wired <= total - freeBytes) {
+            s[@"physical_bytes"] = @(total);
+            s[@"free_bytes"] = @(freeBytes);
+            s[@"wired_bytes"] = @(wired);
+        }
     }
     [self cores:s snapshot:r valid:valid contiguous:contiguous];
     _threadInfoCount = _deltaCount = _pmuCount = 0;
