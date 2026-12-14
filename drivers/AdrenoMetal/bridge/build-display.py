@@ -63,9 +63,10 @@ def packed(stage, work, receipt, kernel_tag, game):
     image = stage / f'{tag}-debug-hil.img'
     check('baseline digest', digest(baseline) == reference)
     args, before = unpack(baseline, work)
+    watchdog = perf.game_probe if game else perf.probe
     if kernel_tag:
         identity = json.loads((perf.p2 / 'p2-v11.manifest.json').read_text())
-        binary, boot, extras, ax_cdhash, service = perf.prepare(work, kernel_tag, before)
+        binary, boot, extras, ax_cdhash, service = perf.prepare(work, kernel_tag, before, watchdog)
         changes['bin/adrenoprobed'] = service
     else:
         identity = json.loads((base / 'ax-08.manifest.json').read_text())
@@ -77,7 +78,8 @@ def packed(stage, work, receipt, kernel_tag, game):
         ax_cdhash = identity['cdhash']
     flags = boot['entry'][0]['args']
     check('boot configuration', len(flags.encode('ascii')) <= 1000 and
-          {'elish-debug=1', 'elish-usb-log=1', 'elish-gui-probe-seconds=420',
+          [arg for arg in flags.split() if arg.startswith('elish-gui-probe-seconds=')] == [watchdog] and
+          {'elish-debug=1', 'elish-usb-log=1', watchdog,
           'vsync=120', 'dpu-scanout=2'}.issubset(flags.split()))
     bundle = work / 'kernel.macho.gpuaddon'
     trust = work / 'kernel.macho.trustcache'
@@ -180,6 +182,10 @@ def verify(stage, manifest):
     image = stage / manifest['image']
     before, after = manifest['before'], manifest['payload']
     recipe = tomllib.loads((base / 'release-recipe.toml').read_text())
+    watchdog = perf.game_probe if manifest['game'] else perf.probe
+    debug_args = recipe['boot_args']['variant']['-debug-hil.img']
+    check('reference watchdog', debug_args['elish-gui-probe-seconds'] == perf.probe)
+    debug_args['elish-gui-probe-seconds'] = watchdog
     check('payload inventory', set(after) == set(before) == set(recipe['payload']['files']))
     check('seed', after['EFI/UniXNU/Payloads/scratch-data.img'] == recipe['payload']['seed_sha256'])
     changes = sorted(k for k in before if before[k] != after[k])
@@ -189,7 +195,7 @@ def verify(stage, manifest):
     check('payload changes', changes == sorted(expected))
     boot = manifest['boot_configuration']
     binary = image.read_bytes()
-    markers = {key: key.encode() in binary for key in ('[elish-boot] wdt early arm', 'elish-gui-probe-seconds=420',
+    markers = {key: key.encode() in binary for key in ('[elish-boot] wdt early arm', watchdog,
                                                        'elish-debug=1', 'elish-usb-log=1')}
     check('watchdog readback', all(markers.values()) and boot['entry'][0]['args'].encode() in binary and
           set(recipe['boot_args']['variant']['-debug-hil.img'].values()).issubset(manifest['args']))

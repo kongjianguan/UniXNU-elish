@@ -15,6 +15,8 @@ p2 = images / 'p2-v11'
 p2_image = p2 / 'p2-v11-debug-hil.img'
 p2_sha = 'ed1e6dca411beafe5d5252c00b1684cb8c05df3402eb5101801bb39ca89f2d42'
 ax = root / 'tools/adrenoprobed'
+probe = 'elish-gui-probe-seconds=420'
+game_probe = 'elish-gui-probe-seconds=480'
 
 
 def record(paths):
@@ -35,7 +37,7 @@ def kernel_inputs(tag, work):
     require(identity['tag'] == tag and identity['kernel_sha256'] == proof['kernel_sha256'] == sha and
             identity['image_sha256'] == proof['image_sha256'] and identity['watchdog_image_suffix'] and
             identity['kernel_bytes'] == binary.stat().st_size and
-            'elish-gui-probe-seconds=420' in identity['args'], 'kernel receipt')
+            probe in identity['args'], 'kernel receipt')
     symbols = subprocess.check_output(['nm', binary], text=True)
     for suffix in ('cpu', 'threads', 'gpu', 'display'):
         require(' _elish_performance_' + suffix + '\n' in symbols, 'kernel sampling symbol ' + suffix)
@@ -62,7 +64,7 @@ def kernel_inputs(tag, work):
     return binary, record(files)
 
 
-def prepare(work, tag, before):
+def prepare(work, tag, before, watchdog):
     proof = p2 / 'p2-v11.manifest.json'
     identity = json.loads(proof.read_text())
     require(identity['image_sha256'] == p2_sha and identity['payload'] == before and
@@ -77,8 +79,9 @@ def prepare(work, tag, before):
     require(entry['args'].split() == identity['args'] and text.count(arg) == 1 and
             {'vsync-fixed=1', 'elish-d5500=1', 'elish-hil=normal', arg}.issubset(identity['args']), 'P2 arguments')
     value = 'elish-hil-run=' + digest(binary)[:16]
-    cfg.write_text(text.replace(arg, value))
-    entry['args'] = entry['args'].replace(arg, value)
+    require(watchdog in (probe, game_probe) and text.count(probe) == 1, 'P2 watchdog')
+    cfg.write_text(text.replace(arg, value).replace(probe, watchdog))
+    entry['args'] = entry['args'].replace(arg, value).replace(probe, watchdog)
     require(tomllib.loads(cfg.read_text()) == boot, 'kernel run identity')
     monitor = root / '.local/scene-app/elish-performanced'
     subprocess.run([sys.executable, '-B', ax / 'build.py', work.parent, '--monitor', monitor], check=True)
