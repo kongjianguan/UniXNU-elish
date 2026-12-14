@@ -101,7 +101,32 @@
                          struct tu_image *src_image,
 --- a/src/freedreno/vulkan/tu_cmd_buffer.cc
 +++ b/src/freedreno/vulkan/tu_cmd_buffer.cc
-@@ -4177,6 +4177,40 @@
+@@ -1483,6 +1483,24 @@
+    if (forced_sysmem) {
+       cmd->state.rp.gmem_disable_reason = "TU_DEBUG(SYSMEM)";
+       return true;
++   }
++
++   const auto &rp = cmd->state.rp;
++   const auto *pass = cmd->state.pass;
++   const auto &area = cmd->state.render_areas[0];
++   if (cmd->device->physical_device->info->chip == 6 && rp.drawcall_count == 1 &&
++       rp.verts > 0 && rp.verts <= 6 && !pass->has_fdm && !cmd->state.per_layer_render_area &&
++       pass->subpass_count == 1 && pass->subpasses[0].color_count == 1 &&
++       area.extent.width == 2560 && area.extent.height == 1600) {
++      const uint32_t color = pass->subpasses[0].color_attachments[0].attachment;
++      if (color != VK_ATTACHMENT_UNUSED && pass->attachments[color].store) {
++         const auto *view = cmd->state.attachments[color];
++         if (view && view->image->layout[0].nr_samples == 1 &&
++             (view->vk.format == VK_FORMAT_B8G8R8A8_UNORM || view->vk.format == VK_FORMAT_B8G8R8A8_SRGB)) {
++            cmd->state.rp.gmem_disable_reason = "Single screen quad";
++            return true;
++         }
++      }
+    }
+
+    tu_autotune::render_mode optimal_mode =
+@@ -4177,6 +4195,40 @@
     }
  }
 
@@ -142,7 +167,7 @@
  static uint32_t
  tu_note_pass(struct tu_cmd_buffer *cmd, bool sysmem, unsigned slot, uint64_t kpx)
  {
-@@ -4199,6 +4233,8 @@
+@@ -4199,6 +4251,8 @@
        const struct tu_render_pass_attachment *att = &cmd->state.pass->attachments[a];
        rec.format = (uint16_t) iview->vk.format;
        rec.swap = iview->view.color_swap;
