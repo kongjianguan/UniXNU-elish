@@ -1,5 +1,3 @@
-extern "C" processor_t thread_bind(processor_t processor);
-
 struct ElishThreadCount {
     uint64_t tid;
     uint64_t cycles;
@@ -97,26 +95,30 @@ static inline void countSwitch(uint32_t cpu, uint64_t now, const perfcontrol_thr
     accountCycles(gCpuCounts[cpu], now, tid, next);
 }
 
+static void sampleRunningThread(void *context) {
+    auto &core = *static_cast<ElishCpuCount *>(context);
+    const uint64_t tid = __atomic_load_n(&core.lastThread, __ATOMIC_RELAXED);
+    if (tid && tid == thread_tid(current_thread())) accountCycles(core, mach_absolute_time(), tid, tid);
+}
+
+static void sampleLongSlices() {
+    const uint64_t now = mach_absolute_time();
+    if (now >= __atomic_load_n(&gSampleThrough, __ATOMIC_ACQUIRE)) return;
+    for (unsigned cpu = 0; cpu < 8; ++cpu) {
+        auto &core = gCpuCounts[cpu];
+        const uint64_t last = __atomic_load_n(&core.last, __ATOMIC_ACQUIRE);
+        if (!__atomic_load_n(&core.lastThread, __ATOMIC_RELAXED) || now <= last || now - last < 10 * gOneMs)
+            continue;
+        // 当前核心刚切换到调频线程，其他核心在中断中读取各自的 PMU。
+        if (unsigned(cpu_number()) == cpu) continue;
+        if (cpu_immediate_xcall(int(cpu), sampleRunningThread, &core) != KERN_SUCCESS) continue;
+    }
+}
+
 extern "C" void elish_performance_cpu(ElishPerformanceSnapshot *out) {
     if (gSampleInterval) {
         const uint64_t now = mach_absolute_time();
         __atomic_store_n(&gSampleThrough, now + 3 * gSampleInterval, __ATOMIC_RELEASE);
-        processor_t original = nullptr;
-        bool bound = false;
-        for (unsigned cpu = 0; cpu < 8; ++cpu) {
-            auto &core = gCpuCounts[cpu];
-            const uint64_t last = __atomic_load_n(&core.last, __ATOMIC_ACQUIRE);
-            if (!__atomic_load_n(&core.lastThread, __ATOMIC_RELAXED) || now <= last || now - last < 20 * gOneMs)
-                continue;
-            processor_t processor = cpu_to_processor(int(cpu));
-            if (!processor || unsigned(cpu_number()) == cpu) continue;
-            // 连续占用核心的线程在切换时结算，短时间片由调度器自行结算。
-            processor_t previous = thread_bind(processor);
-            if (!bound) original = previous;
-            bound = true;
-            thread_block(THREAD_CONTINUE_NULL);
-        }
-        if (bound) thread_bind(original);
         for (unsigned cpu = 0; cpu < 8; ++cpu) {
             const auto &core = gCpuCounts[cpu];
             if (__atomic_load_n(&core.enabled, __ATOMIC_ACQUIRE) != 1) continue;

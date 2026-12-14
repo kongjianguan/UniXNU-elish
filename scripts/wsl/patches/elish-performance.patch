@@ -39,10 +39,11 @@ diff --git a/package/CpuFreqProbe.cpp b/package/CpuFreqProbe.cpp
      struct sched_perfcontrol_callbacks callbacks = {};
      callbacks.version = SCHED_PERFCONTROL_CALLBACKS_VERSION_6;
      callbacks.oncore = perfOncore;
-@@ -256,6 +263,7 @@
+@@ -256,6 +263,8 @@
              if (!gDvfs[d].ready && sample && (rd32(gDomain[d].va, kRegEnable) & 1)) gDvfs[d].ready = readTable(d);
              updateDomain(d, sample);
          }
++        sampleLongSlices();
 +        if (!(ticks % 10)) updatePerformanceSensors();
          if (ticks++ % logInterval == 0) logState();
          IOSleep(10);
