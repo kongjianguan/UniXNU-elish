@@ -6062,5 +6062,2275 @@
         20
       ]
     }
+  },
+  "perf36-waits-panel-engine-replay": {
+    "folder": ".local/gfx-hil/perf36-waits-panel-engine-replay",
+    "image": "gfx-perf36-debug-hil.img",
+    "sha256": "39494537b7cbba8d2210e124b42f0e9ca010a8adb42c11924a6921a442ea843b",
+    "kernel": "3ec1b2f6162040ede420797da0fedd2529eeecc5b7acfe09dea4d7c3493b0b19",
+    "patches": 53,
+    "requests": 143,
+    "returned": 526.2,
+    "files": {
+      "boot.log": "166ba805126629c941311a08fa09d00d0c7465aebf39cbb0c2cc630e3bdd270d",
+      "console.log": "c7a9dc77c983fd786ddf5d6c03f5bff6a4ba916c080dd39452f7c66819efd7b7",
+      "requests.jsonl": "3d3c5e2dc514bd39fb32dafbd626170eb0c6f6df80818958b31b022380774ace",
+      "frames.jsonl": "935b60ba89f7c8c31b314b322ffc3af5a3d37a64f07bea29a98e9642468f4273",
+      "metrics.json": "a09d54c73679dfc0bd405f845fb06c91efc00e17d77e7bc2c910fe56c55d0f47",
+      "7041F2AC-5466-4562-9DE1-51842C513D5D.elishperf": "75152334f5eebabfc359760a20aab946d83c7124c9579cdb6cd4262b2b5c1fd1",
+      "gestures.trace": "01968c28ecc77dfdc77f0dae9a9fe633ed85c7a55e01769339111d5ee9f905b0",
+      "monitor-measures.json": "c6f4dc8e0b1cf5aaa014355e8e5db9231cfe5a00d44145493c09b937dd1f5802",
+      "pmu-summary.json": "319e2c8dc883f047ade24ef37a6bfc431535fc78c15ae6025fed070955efe28a",
+      "probe-windows.json": "36966cb2705b2cc91387ca908bab1dcb4c82d2d564f7990be2edc98fb7b21b11",
+      "probe-frames.json": "643a2fb8dcb6dd9409328f921ce319b12b19b6100d33b5bc842f49ee319e20ed",
+      "probe-summary.json": "beb841e67656bae7bde697829d51e93e4da72363df18102013961dd6ecf9834c",
+      "probe-pages.png": "0ca7f84ec7fdc0f3e32dc038892d4acf63d3f7769f898b05839780970aa7f1e0",
+      "swipes.json": "dfdd2d4bb3dd4b53f1cbb6627f7023d4f5648f1477b093a3fdee96d96bf00e22",
+      "028.png": "f0e7d83da497aec8164f1faae8142f5379460c56ee8342a8e8fff53b26022efa",
+      "024.json": "ec76f67567963c0b2037e9a59290c1b846341163d470e81b8df893e5780bdb3e",
+      "007.txt": "4c9f0251a85dec2eab8a968cac08ecda6ec43bfe1ffe849bb8b4b2236e9e504a",
+      "023.txt": "453f43cdac05e1ef66b04b818f74a23254f12f14b163cdce25a6b83fbc1468ad",
+      "033.txt": "bff2a374f5ee1a930259b825e0725d58a4ed9b23403430b659d4277bd3cf1f11",
+      "030.png": "b2f39fd16733025a4a5f50d732ea01a267b849c38c07c5ed05833f5be2d7a0a1",
+      "031.json": "ec76f67567963c0b2037e9a59290c1b846341163d470e81b8df893e5780bdb3e"
+    },
+    "device": {
+      "errors": [],
+      "budget_violations": [],
+      "gpu": {
+        "faults": 0,
+        "fsr_values": [
+          0
+        ],
+        "restarts": 0,
+        "smmu_fault_samples": 0,
+        "stall_fence_max": 0,
+        "vm_failures": 0
+      },
+      "scanout": {
+        "cpu_failures": 0,
+        "cpu_frames": 0,
+        "direct_flips": 9568,
+        "gpu_failures": 0,
+        "gpu_frames": 0,
+        "hz": 120
+      },
+      "swaps": {
+        "accepted": 9571,
+        "clients": 14,
+        "copied": 0,
+        "rejected": 0,
+        "retired": 9571,
+        "t": 480,
+        "validation": 9571
+      }
+    },
+    "usb_terminal": {
+      "sample": "[c3-gui] t=480 clients=14 client_status=0 client_pid=59 client_type=0 scale=2 validation=9571 accepted=9571 rejected=0 reason=0 transfer=3 copied=0 retired=9571",
+      "display": "[c3-display] prepare calls=671745 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 9568/0/0 no 0:00000000 direct 9568 gpu 0/0 cpu 0/0",
+      "boot": "[c3-boot] probe=684258ms start=684250ms open=721751ms swap=732129ms frame=732130ms retires=9571 on=4942 one=3043 multi=835 stall=750 long=323 missed=43007 max_us=14350235 mean_us=45142 hz=120",
+      "deadline": true
+    },
+    "recording": {
+      "samples": 622,
+      "checkpoints": 135,
+      "breaks": 0,
+      "lost_total": 0,
+      "bytes": 3591575,
+      "sha256": "85764cada54051dd2bced47fc3bd6fb947e6128732d53a617b0ab04f877e8900",
+      "duration_us": 155188354
+    },
+    "monitor": {
+      "game_samples": 312,
+      "sources": {
+        "none": 1,
+        "screen": 27,
+        "app": 284
+      },
+      "game_metrics": {
+        "gpu_pct": 309,
+        "cycles": 251,
+        "threads": 312,
+        "temp_c": 312,
+        "gpu_mhz": 312,
+        "app_cpu_pct": 311,
+        "queue_us": 270,
+        "gpu_us": 270
+      },
+      "thread_peak": 84,
+      "windows": {
+        "title": {
+          "begin": 826040337,
+          "end": 846101738,
+          "app": {
+            "count": 1490,
+            "fps": 74.321,
+            "mean_us": 13455.24,
+            "p99": 22129,
+            "max": 91658,
+            "missed": 1264
+          },
+          "screen": {
+            "count": 1491,
+            "fps": 74.332,
+            "mean_us": 13453.21,
+            "p99": 25154,
+            "max": 91613,
+            "missed": 916
+          },
+          "gpu_us": [
+            1491,
+            9292,
+            9937,
+            10091
+          ],
+          "queue_us": [
+            1491,
+            543,
+            2303,
+            4888
+          ],
+          "draws": [
+            1491,
+            22,
+            23,
+            23
+          ]
+        }
+      }
+    },
+    "sample_check": {
+      "samples": 312,
+      "valid_cores": [
+        312,
+        312,
+        312,
+        312,
+        312,
+        312,
+        312,
+        312
+      ],
+      "high_idle": 1,
+      "high_threads": 458,
+      "thread_zero": 1,
+      "thread_excess": 1,
+      "gpu_samples": 309,
+      "collector_p99_us": 12584.84
+    },
+    "health": [
+      {
+        "seq": 7,
+        "ok": false,
+        "foreground_source": "none",
+        "bundle": "",
+        "pid": 0,
+        "pid_source": "none",
+        "threads": 0,
+        "thread_delta_count": 0
+      },
+      {
+        "seq": 23,
+        "ok": true,
+        "foreground_source": "layout",
+        "bundle": "com.bilibili.star",
+        "pid": 301,
+        "pid_source": "frontboard",
+        "threads": 74,
+        "thread_delta_count": 74
+      },
+      {
+        "seq": 33,
+        "ok": true,
+        "foreground_source": "layout",
+        "bundle": "com.bilibili.star",
+        "pid": 301,
+        "pid_source": "frontboard",
+        "threads": 75,
+        "thread_delta_count": 75
+      }
+    ],
+    "game_state": "maintenance",
+    "images": {
+      "maintenance.png": {
+        "source": "030.png",
+        "sha256": "70314668ead476d4df200d39f70ae04d5f6f57056fd72fe09fd8b27a98a809b3"
+      }
+    },
+    "gestures": {
+      "out": {
+        "320": {
+          "count": 3,
+          "frames": 66,
+          "fps": 68.438,
+          "worst_us": 44308,
+          "medians": {
+            "actual_us": 321856,
+            "panel_after_us": 42357,
+            "progress": 0.1315291816106945,
+            "panel_gap_us": 38309,
+            "after_completion_us": 14473,
+            "thread_cpu_us": 2229,
+            "commit_to_create_us": 23335
+          }
+        },
+        "520": {
+          "count": 6,
+          "frames": 209,
+          "fps": 66.776,
+          "worst_us": 69711,
+          "medians": {
+            "actual_us": 521686.0,
+            "panel_after_us": 49207.0,
+            "progress": 0.09432738336501217,
+            "panel_gap_us": 36051.5,
+            "after_completion_us": 12126.5,
+            "thread_cpu_us": 2137.0,
+            "commit_to_create_us": 20602.5
+          }
+        },
+        "820": {
+          "count": 3,
+          "frames": 168,
+          "fps": 68.191,
+          "worst_us": 48365,
+          "medians": {
+            "actual_us": 821753,
+            "panel_after_us": 444511,
+            "progress": 0.5409301821836975,
+            "panel_gap_us": 40275,
+            "after_completion_us": 16842,
+            "thread_cpu_us": 4683,
+            "commit_to_create_us": 33131
+          }
+        },
+        "waits": {
+          "samples": 42,
+          "waiting": 36,
+          "metal": 0,
+          "run_loop": 36,
+          "top": [
+            {
+              "calls": [
+                "libsystem_kernel.dylib+0x1b58 mach_msg2_trap",
+                "libsystem_kernel.dylib+0x5224 mach_msg2_internal",
+                "libsystem_kernel.dylib+0x51b0 mach_msg_overwrite",
+                "libsystem_kernel.dylib+0x4fb8 mach_msg",
+                "CoreFoundation+0x50a6c <redacted>",
+                "CoreFoundation+0x500dc <redacted>",
+                "CoreFoundation+0x4f7d0 CFRunLoopRunSpecific"
+              ],
+              "count": 36
+            }
+          ]
+        }
+      },
+      "back": {
+        "320": {
+          "count": 3,
+          "frames": 55,
+          "fps": 56.911,
+          "worst_us": 48514,
+          "medians": {
+            "actual_us": 322069,
+            "panel_after_us": 169907,
+            "progress": 0.5265707370137014,
+            "panel_gap_us": 46533,
+            "after_completion_us": 27832,
+            "thread_cpu_us": 6647,
+            "commit_to_create_us": 40730
+          }
+        },
+        "520": {
+          "count": 6,
+          "frames": 229,
+          "fps": 73.179,
+          "worst_us": 47697,
+          "medians": {
+            "actual_us": 521619.5,
+            "panel_after_us": 195751.0,
+            "progress": 0.3753660648138756,
+            "panel_gap_us": 42403.0,
+            "after_completion_us": 27236.0,
+            "thread_cpu_us": 2020.0,
+            "commit_to_create_us": 41270.0
+          }
+        },
+        "820": {
+          "count": 3,
+          "frames": 199,
+          "fps": 80.747,
+          "worst_us": 48113,
+          "medians": {
+            "actual_us": 821387,
+            "panel_after_us": 292836,
+            "progress": 0.3562104740739119,
+            "panel_gap_us": 47716,
+            "after_completion_us": 28343,
+            "thread_cpu_us": 2083,
+            "commit_to_create_us": 40683
+          }
+        },
+        "waits": {
+          "samples": 85,
+          "waiting": 77,
+          "metal": 0,
+          "run_loop": 77,
+          "top": [
+            {
+              "calls": [
+                "libsystem_kernel.dylib+0x1b58 mach_msg2_trap",
+                "libsystem_kernel.dylib+0x5224 mach_msg2_internal",
+                "libsystem_kernel.dylib+0x51b0 mach_msg_overwrite",
+                "libsystem_kernel.dylib+0x4fb8 mach_msg",
+                "CoreFoundation+0x50a6c <redacted>",
+                "CoreFoundation+0x500dc <redacted>",
+                "CoreFoundation+0x4f7d0 CFRunLoopRunSpecific"
+              ],
+              "count": 77
+            }
+          ]
+        }
+      }
+    }
+  },
+  "perf37-home-waits-panel-engine-replay": {
+    "folder": ".local/gfx-hil/perf37-home-waits-panel-engine-replay",
+    "image": "gfx-perf37-debug-hil.img",
+    "sha256": "b2e17ecd93fef6cd5963498745a181a2dc626fa74a598f34649b1e9bd3b9e340",
+    "kernel": "3ec1b2f6162040ede420797da0fedd2529eeecc5b7acfe09dea4d7c3493b0b19",
+    "patches": 53,
+    "requests": 171,
+    "returned": 526.5,
+    "files": {
+      "boot.log": "bdff3dfeecaf35c9f63c93f195accac9f131019560c5173fe5382e256417d16e",
+      "console.log": "2fa34fb546fc408000d2b1ccaab4d868d4e42b221651f507f9ad82f453702aea",
+      "requests.jsonl": "1d8c5d4ed957e85ac7c09a5fa89079f41e7632bb245d32b7b41305a0a7c284fe",
+      "frames.jsonl": "fb64e2f7019b8346f20d23e8c8a0cf72e38cea5beac0f4e2fe2003f2e6ad10a3",
+      "metrics.json": "cf9e65f90969d19b31458126a0a371ae65c02a0e9e4b7369a9fcb578468c5837",
+      "7720A012-7BF5-46E2-81B8-F4229EB435ED.elishperf": "05a4d32cd33c68e99193555d9062acb95aa5265da96cab0f29630ca44d21c645",
+      "gestures.trace": "7562a92b7fb5e28ea62e7797c5035db58aa84670c0b3882a7a2f383810a90ed9",
+      "monitor-measures.json": "02cb2e294b370eb02f6afb0671aea8bc85319be6113fd4e3d7eee34df4188089",
+      "pmu-summary.json": "8c6128bcb5c7a33c713ba3bf38da335e60125777972730d58531a33116bcf5e3",
+      "probe-windows.json": "6acc507408611a9731dc6fc1d62a51125bef0da806cbb9c09bb934e13bfc68f9",
+      "probe-frames.json": "eb1c2322965e9f8075f162cf1d001adf492bee922e2a264df2f8d87296793d72",
+      "probe-summary.json": "9def6ff5f569ed628896984d52196aa424acec211231dc75801d96a87ce0f819",
+      "probe-pages.png": "412afcee8a22e7895cb77c6722f9699373db44e438be18f7463f18da73a16eb2",
+      "swipes.json": "a881d702473a47893a315c06dc09ea0aa779e7d7ec6bb109ada2a48517dc83fc",
+      "028.png": "515bfb7251fe8192659510c8c5d3bedc656854350871da32911f2b868fdd16f2",
+      "024.json": "30cfb248ff623487b43dbfe81730f955fdaa6a825a5dc852f8d8d844b7598e48",
+      "007.txt": "8c672065b639a5a3e7b987c71ac9d4353505602cbbdb9988be90692909f68ad8",
+      "023.txt": "58bcb000fb1d443832bfdabd431e68e32b7365f28703cdc13aae758970dc06bb",
+      "034.txt": "9d7a00cc017d987f152f302f54c036d698e41768952f3dc3abbec12b22ffa87b",
+      "035.txt": "899eb3c82adba45582a48bf18f1a3ee69844ab10a15d98b0c5f16bd083d76418",
+      "132.txt": "68b3b7b31896beb5a47e2d42d418ec0c075f714e0fb6adabb2e5907a1cf5f6d1",
+      "135.txt": "d4de166cd43d03997e47ec8554963518268e6071be7935ce371fd8023d5a3323",
+      "143.txt": "f64792bcc0210c5268fdd3483a896e170babd2abcb40274c64099bc377a481ac",
+      "144.txt": "13edc4be43cfa17cf969357273b335ebe57107b81e2520bfd098a8ed7f11447a",
+      "146.txt": "f64792bcc0210c5268fdd3483a896e170babd2abcb40274c64099bc377a481ac",
+      "151.txt": "44e574e25a236f262537e43e9e8cc1b946b6e6c4378872dbb3a36fb880d9f695",
+      "capture.jsonl": "b2322402dfca88fd68073948574ce58097c47dc25cb9b3303767a55cac8d9b4f",
+      "desktop-samples.json": "dcc446a66914207dbef6bc03e9f73aa3bbf1333388cb92e0dc1a6f01600cdc0f",
+      "desktop-slow.csv": "39f99f0afdee865977ff323fdf5669315b4b07186a17f82990ca48357576e66a",
+      "desktop-stats.json": "d9cc084fb3eb4c89d0dab9dfe429aac144543424b836bf72622c5a3e353e060a",
+      "desktop-activity.json": "161ee43558fd9f795edf23eddfc4e6363b8ed46cdf169e110c95784036df947d",
+      "capture-later.jsonl": "3d8a88be31aca429b4f799cd5e064702eeb71abf1f95e1952a7e2457e7a238e2",
+      "city/public-errors.jsonl": "6f565d7d0d1ea9936d07bbebf599dce5939941da5804195d4bca1ed3d70f7d11",
+      "city/public-args.jsonl": "947fb5b65a69ca45d7c5cdbb928472acece6adc331f5b02f13b4b71449cf0c53",
+      "city/weather-events.jsonl": "783c5ddc546217458c23262e8ebeb688fab39dec18382a748cce578d847fafde",
+      "city/service-logs.jsonl": "3a23fdefdcffdd99edf82e7a49872546a8521fe76d4b5a0706dce0a4e4970abb",
+      "139.json": "c8dfabc82f472e512ee124479c090755a627086472fe48919a84830158c2e7c9",
+      "140.txt": "63adea0056243fd13b6750430cd2d27375ff6d8fdfe7cf34a5476cfe5b47ea89",
+      "141.txt": "63adea0056243fd13b6750430cd2d27375ff6d8fdfe7cf34a5476cfe5b47ea89",
+      "city/actions.jsonl": "2ba71fdc7bed32a4460f47d8d3e21f46477149aa5b774b5c397075bc558c93bf",
+      "city/000.log": "ce5997813bccc46ca249a6319fc1ab5418d178aa16732cd6540134a936dff33e",
+      "city/001.log": "6a2d9fd6d5eabe972235439f8c650779da9a8ee84b89779c95bd16286b48d8f5",
+      "city/002.log": "9e236dcccd073ecb3524cd8f73bfd7b0469599813b216064363b6dbce65b3ce2",
+      "city/002.png": "7287ed551eb6ccda46c0f6969dddf496fadacf664cc36cc49857866875f995d4",
+      "city/003.log": "8918bda889c3987de9ce52ac48887c72b1ece0ddef862abbdc1057c80886017a",
+      "city/004.log": "debb1355fc3c077e4b5a3d9e3b901cbafe7172a560c2a97ff2ec467071f20652",
+      "city/005.log": "d65d49f292ef4224fd6c2db3694bd4e01b968146ad2dfc509c1157d45ef0fbef",
+      "city/005.png": "dc531c1b12c9659322df02d0c294b947f77898680cb4f60cc7a89dab3eb97a53",
+      "city/006.log": "b6624fc98a078532b12d6d0f6b7bd4a991ac173a7ffbece07b8546c37e6fba15",
+      "city/007.log": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532"
+    },
+    "device": {
+      "errors": [],
+      "budget_violations": [],
+      "gpu": {
+        "faults": 0,
+        "fsr_values": [
+          0
+        ],
+        "restarts": 0,
+        "smmu_fault_samples": 0,
+        "stall_fence_max": 0,
+        "vm_failures": 0
+      },
+      "scanout": {
+        "cpu_failures": 0,
+        "cpu_frames": 0,
+        "direct_flips": 8760,
+        "gpu_failures": 0,
+        "gpu_frames": 0,
+        "hz": 120
+      },
+      "swaps": {
+        "accepted": 8763,
+        "clients": 14,
+        "copied": 0,
+        "rejected": 0,
+        "retired": 8763,
+        "t": 480,
+        "validation": 8763
+      }
+    },
+    "usb_terminal": {
+      "sample": "[c3-gui] t=480 clients=14 client_status=0 client_pid=228 client_type=0 scale=2 validation=8763 accepted=8763 rejected=0 reason=0 transfer=3 copied=0 retired=8763",
+      "display": "[c3-display] prepare calls=574322 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 8760/0/0 no 0:00000000 direct 8760 gpu 0/0 cpu 0/0",
+      "boot": "[c3-boot] probe=161337ms start=161330ms open=199868ms swap=209124ms frame=209125ms retires=8763 on=4445 one=2554 multi=1324 stall=439 long=120 missed=38493 max_us=48136255 mean_us=44342 hz=120",
+      "deadline": true
+    },
+    "recording": {
+      "samples": 830,
+      "checkpoints": 179,
+      "breaks": 0,
+      "lost_total": 0,
+      "bytes": 4137374,
+      "sha256": "7f9f0fa6d2b9bb26560c191676b3e8d18798f11ce93a6cd161831a823ea51dbe",
+      "duration_us": 207020863
+    },
+    "monitor": {
+      "game_samples": 237,
+      "sources": {
+        "none": 1,
+        "screen": 24,
+        "app": 212
+      },
+      "game_metrics": {
+        "gpu_pct": 236,
+        "cycles": 182,
+        "threads": 237,
+        "temp_c": 237,
+        "gpu_mhz": 237,
+        "app_cpu_pct": 236,
+        "queue_us": 195,
+        "gpu_us": 195
+      },
+      "thread_peak": 84,
+      "windows": {
+        "title": {
+          "begin": 303539956,
+          "end": 323575957,
+          "app": {
+            "count": 1439,
+            "fps": 71.871,
+            "mean_us": 13913.77,
+            "p99": 24848,
+            "max": 114957,
+            "missed": 1225
+          },
+          "screen": {
+            "count": 1439,
+            "fps": 71.889,
+            "mean_us": 13910.42,
+            "p99": 25116,
+            "max": 116678,
+            "missed": 963
+          },
+          "gpu_us": [
+            1440,
+            9346,
+            10001,
+            10858
+          ],
+          "queue_us": [
+            1440,
+            660,
+            2571,
+            4399
+          ],
+          "draws": [
+            1440,
+            22,
+            23,
+            23
+          ]
+        }
+      }
+    },
+    "sample_check": {
+      "samples": 237,
+      "valid_cores": [
+        237,
+        237,
+        237,
+        237,
+        237,
+        237,
+        237,
+        237
+      ],
+      "high_idle": 4,
+      "high_threads": 330,
+      "thread_zero": 3,
+      "thread_excess": 0,
+      "gpu_samples": 236,
+      "collector_p99_us": 15162.4
+    },
+    "health": [
+      {
+        "seq": 7,
+        "ok": false,
+        "foreground_source": "none",
+        "bundle": "",
+        "pid": 0,
+        "pid_source": "none",
+        "threads": 0,
+        "thread_delta_count": 0,
+        "home_visible": true,
+        "home_covered": true
+      },
+      {
+        "seq": 23,
+        "ok": true,
+        "foreground_source": "layout",
+        "bundle": "com.bilibili.star",
+        "pid": 336,
+        "pid_source": "frontboard",
+        "threads": 76,
+        "thread_delta_count": 76,
+        "home_visible": false,
+        "home_covered": true
+      },
+      {
+        "seq": 34,
+        "ok": true,
+        "foreground_source": "home_screen",
+        "bundle": "com.apple.springboard",
+        "pid": 27,
+        "pid_source": "executable",
+        "threads": 41,
+        "thread_delta_count": 41,
+        "home_visible": true,
+        "home_covered": false
+      },
+      {
+        "seq": 132,
+        "ok": true,
+        "foreground_source": "home_screen",
+        "bundle": "com.apple.springboard",
+        "pid": 27,
+        "pid_source": "executable",
+        "threads": 29,
+        "thread_delta_count": 29,
+        "home_visible": true,
+        "home_covered": false
+      },
+      {
+        "seq": 135,
+        "ok": true,
+        "foreground_source": "home_screen",
+        "bundle": "com.apple.springboard",
+        "pid": 27,
+        "pid_source": "executable",
+        "threads": 27,
+        "thread_delta_count": 27,
+        "home_visible": true,
+        "home_covered": false
+      },
+      {
+        "seq": 144,
+        "ok": true,
+        "foreground_source": "layout",
+        "bundle": "com.apple.weather",
+        "pid": 285,
+        "pid_source": "frontboard",
+        "threads": 10,
+        "thread_delta_count": 10,
+        "home_visible": false,
+        "home_covered": true
+      }
+    ],
+    "game_state": "title",
+    "gestures": {
+      "out": {
+        "320": {
+          "count": 3,
+          "frames": 62,
+          "fps": 64.23,
+          "worst_us": 38438,
+          "medians": {
+            "actual_us": 321723,
+            "panel_after_us": 43607,
+            "progress": 0.13535946758878434,
+            "panel_gap_us": 23815,
+            "after_completion_us": 7466,
+            "thread_cpu_us": 2265,
+            "commit_to_create_us": 16056
+          }
+        },
+        "520": {
+          "count": 6,
+          "frames": 199,
+          "fps": 63.606,
+          "worst_us": 47630,
+          "medians": {
+            "actual_us": 521609.0,
+            "panel_after_us": 50654.5,
+            "progress": 0.09718478955251073,
+            "panel_gap_us": 30480.0,
+            "after_completion_us": 6387.5,
+            "thread_cpu_us": 1983.0,
+            "commit_to_create_us": 19774.0
+          }
+        },
+        "820": {
+          "count": 3,
+          "frames": 174,
+          "fps": 70.605,
+          "worst_us": 31359,
+          "medians": {
+            "actual_us": 821771,
+            "panel_after_us": 51293,
+            "progress": 0.06238506446120166,
+            "panel_gap_us": 31274,
+            "after_completion_us": 7226,
+            "thread_cpu_us": 1928,
+            "commit_to_create_us": 16267
+          }
+        },
+        "waits": {
+          "samples": 19,
+          "waiting": 11,
+          "metal": 0,
+          "run_loop": 11,
+          "top": [
+            {
+              "calls": [
+                "libsystem_kernel.dylib+0x1b58 mach_msg2_trap",
+                "libsystem_kernel.dylib+0x5224 mach_msg2_internal",
+                "libsystem_kernel.dylib+0x51b0 mach_msg_overwrite",
+                "libsystem_kernel.dylib+0x4fb8 mach_msg",
+                "CoreFoundation+0x50a6c <redacted>",
+                "CoreFoundation+0x500dc <redacted>",
+                "CoreFoundation+0x4f7d0 CFRunLoopRunSpecific"
+              ],
+              "count": 11
+            }
+          ]
+        }
+      },
+      "back": {
+        "320": {
+          "count": 3,
+          "frames": 57,
+          "fps": 59.149,
+          "worst_us": 47612,
+          "medians": {
+            "actual_us": 321031,
+            "panel_after_us": 139963,
+            "progress": 0.43597970289473603,
+            "panel_gap_us": 45598,
+            "after_completion_us": 29853,
+            "thread_cpu_us": 5599,
+            "commit_to_create_us": 41403
+          }
+        },
+        "520": {
+          "count": 6,
+          "frames": 219,
+          "fps": 69.952,
+          "worst_us": 64440,
+          "medians": {
+            "actual_us": 521933.0,
+            "panel_after_us": 222889.0,
+            "progress": 0.42697290385782366,
+            "panel_gap_us": 45141.5,
+            "after_completion_us": 26290.5,
+            "thread_cpu_us": 5247.5,
+            "commit_to_create_us": 40572.0
+          }
+        },
+        "820": {
+          "count": 3,
+          "frames": 190,
+          "fps": 77.15,
+          "worst_us": 42327,
+          "medians": {
+            "actual_us": 821116,
+            "panel_after_us": 295564,
+            "progress": 0.3598689897846124,
+            "panel_gap_us": 41328,
+            "after_completion_us": 27495,
+            "thread_cpu_us": 2132,
+            "commit_to_create_us": 39861
+          }
+        },
+        "waits": {
+          "samples": 89,
+          "waiting": 75,
+          "metal": 0,
+          "run_loop": 75,
+          "top": [
+            {
+              "calls": [
+                "libsystem_kernel.dylib+0x1b58 mach_msg2_trap",
+                "libsystem_kernel.dylib+0x5224 mach_msg2_internal",
+                "libsystem_kernel.dylib+0x51b0 mach_msg_overwrite",
+                "libsystem_kernel.dylib+0x4fb8 mach_msg",
+                "CoreFoundation+0x50a6c <redacted>",
+                "CoreFoundation+0x500dc <redacted>",
+                "CoreFoundation+0x4f7d0 CFRunLoopRunSpecific"
+              ],
+              "count": 74
+            },
+            {
+              "calls": [
+                "libsystem_kernel.dylib+0x1b58 mach_msg2_trap",
+                "libsystem_kernel.dylib+0x5224 mach_msg2_internal",
+                "libsystem_kernel.dylib+0x51b0 mach_msg_overwrite",
+                "libsystem_kernel.dylib+0x4fb8 mach_msg",
+                "CoreFoundation+0x50a80 <redacted>",
+                "CoreFoundation+0x50544 <redacted>",
+                "CoreFoundation+0x4f7d0 CFRunLoopRunSpecific"
+              ],
+              "count": 1
+            }
+          ]
+        }
+      }
+    },
+    "desktop": {
+      "pid": 27,
+      "tid": 344,
+      "selected": 268,
+      "screen_intervals": 3454,
+      "slow_verified": 1326,
+      "samples_with_cycles": 255,
+      "samples_with_gpu": 268,
+      "widget_images": {},
+      "widget_creation": 60,
+      "image_events": 33,
+      "measurements": [
+        {
+          "direction": "back",
+          "duration_ms": 320,
+          "trials": 3,
+          "intervals": 52,
+          "elapsed_us": 808418,
+          "fps": 64.323,
+          "slow": 21,
+          "peak_us": [
+            50049,
+            49963,
+            49916
+          ],
+          "image_overlap": 3,
+          "image_events": 6
+        },
+        {
+          "direction": "back",
+          "duration_ms": 520,
+          "trials": 6,
+          "intervals": 210,
+          "elapsed_us": 2808381,
+          "fps": 74.776,
+          "slow": 82,
+          "peak_us": [
+            58462,
+            41693,
+            49991,
+            41645,
+            33388,
+            41673
+          ],
+          "image_overlap": 5,
+          "image_events": 18
+        },
+        {
+          "direction": "back",
+          "duration_ms": 820,
+          "trials": 3,
+          "intervals": 185,
+          "elapsed_us": 2283432,
+          "fps": 81.018,
+          "slow": 66,
+          "peak_us": [
+            41661,
+            41608,
+            41604
+          ],
+          "image_overlap": 3,
+          "image_events": 9
+        },
+        {
+          "direction": "out",
+          "duration_ms": 320,
+          "trials": 3,
+          "intervals": 59,
+          "elapsed_us": 841709,
+          "fps": 70.095,
+          "slow": 33,
+          "peak_us": [
+            41655,
+            25046,
+            25072
+          ],
+          "image_overlap": 0,
+          "image_events": 0
+        },
+        {
+          "direction": "out",
+          "duration_ms": 520,
+          "trials": 6,
+          "intervals": 193,
+          "elapsed_us": 2850226,
+          "fps": 67.714,
+          "slow": 122,
+          "peak_us": [
+            50045,
+            25021,
+            25069,
+            41679,
+            33301,
+            33381
+          ],
+          "image_overlap": 0,
+          "image_events": 0
+        },
+        {
+          "direction": "out",
+          "duration_ms": 820,
+          "trials": 3,
+          "intervals": 170,
+          "elapsed_us": 2333274,
+          "fps": 72.859,
+          "slow": 100,
+          "peak_us": [
+            25012,
+            33315,
+            33333
+          ],
+          "image_overlap": 0,
+          "image_events": 0
+        }
+      ]
+    },
+    "weather": {
+      "nodes": 195,
+      "city": "深圳市",
+      "Weather": {
+        "signature": 4,
+        "hardware": 98
+      },
+      "WeatherWidget": {
+        "signature": 7,
+        "hardware": 7
+      }
+    }
+  },
+  "perf38a-adjacent-home-waits-panel-engine-replay": {
+    "folder": ".local/gfx-hil/perf38a-adjacent-home-waits-panel-engine-replay",
+    "image": "gfx-perf38a-debug-hil.img",
+    "sha256": "8556b8601d5daf9ae6b974a31c5709d303306a849728bbe0aebe46157cfacb4d",
+    "kernel": "02f87bd41758758ec4e425b3fcfc47b5eec21485b6cda35cc553075761bf0ca2",
+    "patches": 53,
+    "requests": 148,
+    "returned": 526.8,
+    "files": {
+      "boot.log": "32e63bf3030c2c756edd82f5f6ce21b725d9e0db8d16c1d2c9e3afc2d659a80a",
+      "console.log": "4b71b28cd53c13d13a6dff1a34ff2ad1e5b1ec4d9232571bf6e23eb83f01c560",
+      "requests.jsonl": "2eab0bc733eb5d12067107088a0e33aaec91ddb084b8c182decfb7f8d223d09d",
+      "frames.jsonl": "29e2fb29db558e1a60b4a79b5573404e2fa41ed7a84d7ad4ce1ff6b92ad5c1c8",
+      "metrics.json": "681a016bdebec4b39ac3633547ed24dabf053a63deaf7eac1881c764b8bb53f7",
+      "5C066DB2-4137-40AB-9DE9-AD02C5719457.elishperf": "5892d8decfe533096b73af53785aa4069d7a9a09f76eceaec817c77bc81c72fa",
+      "gestures.trace": "fd78fae6d0450b4c0419fad76623f0675cef928c6b7c50ee7e999b4d71ad4dd1",
+      "monitor-measures.json": "4559a37231a83a47097455c86688a9048e97c319d5ee11c7418c3fbad15154cb",
+      "pmu-summary.json": "0745d431e724a3dc751fe896088dcde5459c08dc94a0a88de354338aff76e0f9",
+      "probe-windows.json": "faa7bb67eb396c61a194e64447d10f561016b904e7dca5c0582be10317e9f779",
+      "probe-frames.json": "e1987c5eacf80838158baab37e5b586faa88ae607b864adc85e30e65600c1493",
+      "probe-summary.json": "d96cfaeb38b8ee4265cd302e95253f35bd2e309f41ee9b141117ad5b05526af9",
+      "probe-pages.png": "f5a9a973b19099b68f657bff1d8a0b00ef488e6019f61b6387d2d549d6023a97",
+      "swipes.json": "90883be5d535419a7ca8de2d267a62ea8afbb5dd76021e504c046588f4426f3b",
+      "028.png": "16737156ad9b5c42c9c151b86929695a7a1161d8641305a822637503e3b1976d",
+      "024.json": "6816f5295327fadd81141935ddbd2bb7d5596dc13d8f3ea8b91c475c2c93a9cd",
+      "007.txt": "757c3a939df935407322d2a991cee56a74d5e9c9838bc439701be6c3aea7ade1",
+      "023.txt": "76c4609fc8db493df15baf93609feed0a82b29505fdd57983f0cb16e145819a8",
+      "034.txt": "1872e088a1fa91cca70f76ef6e094f9fda39af63ba62f7c0f8160c17857fbbf0",
+      "035.txt": "57af5553b6e317ae066ca7e17683c202311651c2a07229dfdcbdcde3b368d664",
+      "132.txt": "a8eaa9db197b5bfe753ad4d56f0151bbe4a44e57b1759ead8d87b7f7c0c4fc19",
+      "134.txt": "26ae288fbd61a775f2569048f1faa13fcfa5db2e3d6d366b201854ab28bae7bb",
+      "135.txt": "6b87365ccd2b37ec668bdd30063b48fbc7dd572872f1c8fc2e3bef581de2682c",
+      "146.txt": "cdba04378ca634afdbcffebb5af4e83b2c90d0135a4a918daabe5921769f5e09",
+      "147.txt": "a45d050a55e137c86b238c601f28ce632a18881f45cd2d020f73a2dfb78f98d0",
+      "weather-events.jsonl": "767c4e18ce28228e51001b59ea4e574148e08d34365b2f0a8d505bc6cfdd23d4",
+      "public-errors.jsonl": "466df8a0404875b587fbc7ef747207534f9851ea42ec01bf98dde9350aeac90f",
+      "capture.jsonl": "2189132174fa990f7fb765fbfdefbe8fc84367764627460222ddfa5cf17ffb9e",
+      "desktop-samples.json": "c190f98c89e62838c25afe6827ab6a427bff7dc0ce3a5ee928bd446e4408625b",
+      "desktop-slow.csv": "f2565738a39aeafb99e1887f3d4064f0ab8dd08ccd1f62dcab864e9368d2f27f",
+      "desktop-stats.json": "7a6e5f905f8fbe9f7b3478bb233df583f07feca5ce84cb9d481233d15fd269cd",
+      "desktop-activity.json": "c1c933ffac4955cdd316c026e10701bc806802d5291a18b04debe2dec4625897",
+      "public-args.jsonl": "cf5a9181674dff0df3672ae6e5128ff3fb596edd70a653f7cb75aa222604fe46",
+      "service-logs.jsonl": "1795b7ae46dfe100dc8436beeee33686719ec198482f412e1a926dd12957590a",
+      "city/actions.jsonl": "08019cfa46c1674024f58293a81e7b1336efbe64f2e56bb4f31f4ff3bcc6de69",
+      "city/000.log": "20a174d610b97c2b9282b23dbbf20827cf104212ce807994fbb4588a22e08874",
+      "city/001.log": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532",
+      "city/002.log": "6a7519c32a5dcb97973c6853369ecaf242e6312eaf305d0e615e85fc57fde796",
+      "city/002.png": "000e08e3eeaecd732ef4d16074b099ef9932569f592afb3cf71a849f3ba680d7",
+      "city/003.log": "521b5eebe9cc765a26e28645b838038b427829ceea9f46a9f46c45f7e713845b",
+      "city/004.log": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532"
+    },
+    "device": {
+      "errors": [],
+      "budget_violations": [],
+      "gpu": {
+        "faults": 0,
+        "fsr_values": [
+          0
+        ],
+        "restarts": 0,
+        "smmu_fault_samples": 0,
+        "stall_fence_max": 0,
+        "vm_failures": 0
+      },
+      "scanout": {
+        "cpu_failures": 0,
+        "cpu_frames": 0,
+        "direct_flips": 9342,
+        "gpu_failures": 0,
+        "gpu_frames": 0,
+        "hz": 120
+      },
+      "swaps": {
+        "accepted": 9344,
+        "clients": 14,
+        "copied": 0,
+        "rejected": 0,
+        "retired": 9344,
+        "t": 480,
+        "validation": 9344
+      }
+    },
+    "usb_terminal": {
+      "sample": "[c3-gui] t=480 clients=14 client_status=0 client_pid=335 client_type=0 scale=2 validation=9344 accepted=9344 rejected=0 reason=0 transfer=2 copied=0 retired=9344",
+      "display": "[c3-display] prepare calls=589017 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 9342/0/0 no 0:00000000 direct 9342 gpu 0/0 cpu 0/0",
+      "boot": "[c3-boot] probe=1135699ms start=1135692ms open=1174498ms swap=1182269ms frame=1182270ms retires=9344 on=3934 one=2470 multi=2164 stall=775 long=297 missed=43432 max_us=21719898 mean_us=46403 hz=120",
+      "deadline": true
+    },
+    "recording": {
+      "samples": 646,
+      "checkpoints": 140,
+      "breaks": 0,
+      "lost_total": 0,
+      "bytes": 3754951,
+      "sha256": "40a978754eae540594573bb91af463a168dd7cfc2935c87e909d6a70e9dc18de",
+      "duration_us": 161254981
+    },
+    "monitor": {
+      "game_samples": 236,
+      "sources": {
+        "none": 1,
+        "screen": 26,
+        "app": 209
+      },
+      "game_metrics": {
+        "gpu_pct": 236,
+        "cycles": 178,
+        "threads": 236,
+        "temp_c": 236,
+        "gpu_mhz": 236,
+        "app_cpu_pct": 235,
+        "queue_us": 193,
+        "gpu_us": 193
+      },
+      "thread_peak": 85,
+      "windows": {
+        "title": {
+          "begin": 1277728568,
+          "end": 1297781252,
+          "app": {
+            "count": 1486,
+            "fps": 74.147,
+            "mean_us": 13486.78,
+            "p99": 24522,
+            "max": 133203,
+            "missed": 1224
+          },
+          "screen": {
+            "count": 1486,
+            "fps": 74.175,
+            "mean_us": 13481.58,
+            "p99": 25117,
+            "max": 133366,
+            "missed": 918
+          },
+          "gpu_us": [
+            1487,
+            9267,
+            9566,
+            10151
+          ],
+          "queue_us": [
+            1487,
+            570,
+            1779,
+            4654
+          ],
+          "draws": [
+            1487,
+            22,
+            23,
+            23
+          ]
+        }
+      }
+    },
+    "sample_check": {
+      "samples": 236,
+      "valid_cores": [
+        236,
+        236,
+        236,
+        236,
+        236,
+        236,
+        236,
+        236
+      ],
+      "high_idle": 0,
+      "high_threads": 357,
+      "thread_zero": 0,
+      "thread_excess": 2,
+      "gpu_samples": 236,
+      "collector_p99_us": 15125.8
+    },
+    "health": [
+      {
+        "seq": 7,
+        "ok": false,
+        "foreground_source": "none",
+        "bundle": "",
+        "pid": 0,
+        "pid_source": "none",
+        "threads": 0,
+        "thread_delta_count": 0,
+        "home_visible": true,
+        "home_covered": true
+      },
+      {
+        "seq": 23,
+        "ok": true,
+        "foreground_source": "layout",
+        "bundle": "com.bilibili.star",
+        "pid": 337,
+        "pid_source": "frontboard",
+        "threads": 76,
+        "thread_delta_count": 76,
+        "home_visible": false,
+        "home_covered": true
+      },
+      {
+        "seq": 34,
+        "ok": true,
+        "foreground_source": "home_screen",
+        "bundle": "com.apple.springboard",
+        "pid": 27,
+        "pid_source": "executable",
+        "threads": 46,
+        "thread_delta_count": 46,
+        "home_visible": true,
+        "home_covered": false
+      },
+      {
+        "seq": 132,
+        "ok": true,
+        "foreground_source": "home_screen",
+        "bundle": "com.apple.springboard",
+        "pid": 27,
+        "pid_source": "executable",
+        "threads": 29,
+        "thread_delta_count": 29,
+        "home_visible": true,
+        "home_covered": false
+      },
+      {
+        "seq": 134,
+        "ok": true,
+        "foreground_source": "layout",
+        "bundle": "com.apple.weather",
+        "pid": 299,
+        "pid_source": "frontboard",
+        "threads": 17,
+        "thread_delta_count": 17,
+        "home_visible": false,
+        "home_covered": true
+      },
+      {
+        "seq": 147,
+        "ok": true,
+        "foreground_source": "layout",
+        "bundle": "local.elish.Performance",
+        "pid": 334,
+        "pid_source": "frontboard",
+        "threads": 12,
+        "thread_delta_count": 12,
+        "home_visible": false,
+        "home_covered": true
+      }
+    ],
+    "game_state": "title",
+    "gestures": {
+      "out": {
+        "320": {
+          "count": 3,
+          "frames": 56,
+          "fps": 58.05,
+          "worst_us": 38544,
+          "medians": {
+            "actual_us": 321815,
+            "panel_after_us": 31051,
+            "progress": 0.09676765913949677,
+            "panel_gap_us": 24153,
+            "after_completion_us": 8497,
+            "thread_cpu_us": 2934,
+            "commit_to_create_us": 15925
+          }
+        },
+        "520": {
+          "count": 6,
+          "frames": 196,
+          "fps": 62.682,
+          "worst_us": 64457,
+          "medians": {
+            "actual_us": 521161.0,
+            "panel_after_us": 49717.5,
+            "progress": 0.09526444155001176,
+            "panel_gap_us": 27323.5,
+            "after_completion_us": 627.5,
+            "thread_cpu_us": 2319.0,
+            "commit_to_create_us": 12292.0
+          }
+        },
+        "820": {
+          "count": 3,
+          "frames": 157,
+          "fps": 63.732,
+          "worst_us": 42982,
+          "medians": {
+            "actual_us": 820974,
+            "panel_after_us": 58912,
+            "progress": 0.07175866714414829,
+            "panel_gap_us": 28237,
+            "after_completion_us": -359,
+            "thread_cpu_us": 2422,
+            "commit_to_create_us": 17526
+          }
+        },
+        "waits": {
+          "samples": 20,
+          "waiting": 16,
+          "metal": 0,
+          "run_loop": 16,
+          "top": [
+            {
+              "calls": [
+                "libsystem_kernel.dylib+0x1b58 mach_msg2_trap",
+                "libsystem_kernel.dylib+0x5224 mach_msg2_internal",
+                "libsystem_kernel.dylib+0x51b0 mach_msg_overwrite",
+                "libsystem_kernel.dylib+0x4fb8 mach_msg",
+                "CoreFoundation+0x50a6c <redacted>",
+                "CoreFoundation+0x500dc <redacted>",
+                "CoreFoundation+0x4f7d0 CFRunLoopRunSpecific"
+              ],
+              "count": 16
+            }
+          ]
+        }
+      },
+      "back": {
+        "320": {
+          "count": 3,
+          "frames": 36,
+          "fps": 37.292,
+          "worst_us": 100519,
+          "medians": {
+            "actual_us": 321835,
+            "panel_after_us": 220846,
+            "progress": 0.6858337137551201,
+            "panel_gap_us": 26964,
+            "after_completion_us": -3250,
+            "thread_cpu_us": 2232,
+            "commit_to_create_us": 19265
+          }
+        },
+        "520": {
+          "count": 6,
+          "frames": 157,
+          "fps": 50.197,
+          "worst_us": 132084,
+          "medians": {
+            "actual_us": 521126.0,
+            "panel_after_us": 219465.0,
+            "progress": 0.4209847003315899,
+            "panel_gap_us": 35645.0,
+            "after_completion_us": 10160.5,
+            "thread_cpu_us": 2507.5,
+            "commit_to_create_us": 26556.5
+          }
+        },
+        "820": {
+          "count": 3,
+          "frames": 148,
+          "fps": 60.07,
+          "worst_us": 107584,
+          "medians": {
+            "actual_us": 821428,
+            "panel_after_us": 61755,
+            "progress": 0.0752616883821205,
+            "panel_gap_us": 101664,
+            "after_completion_us": 86677,
+            "thread_cpu_us": 2327,
+            "commit_to_create_us": 99659
+          }
+        },
+        "waits": {
+          "samples": 106,
+          "waiting": 101,
+          "metal": 0,
+          "run_loop": 101,
+          "top": [
+            {
+              "calls": [
+                "libsystem_kernel.dylib+0x1b58 mach_msg2_trap",
+                "libsystem_kernel.dylib+0x5224 mach_msg2_internal",
+                "libsystem_kernel.dylib+0x51b0 mach_msg_overwrite",
+                "libsystem_kernel.dylib+0x4fb8 mach_msg",
+                "CoreFoundation+0x50a6c <redacted>",
+                "CoreFoundation+0x500dc <redacted>",
+                "CoreFoundation+0x4f7d0 CFRunLoopRunSpecific"
+              ],
+              "count": 101
+            }
+          ]
+        }
+      }
+    },
+    "desktop": {
+      "pid": 27,
+      "tid": 344,
+      "selected": 265,
+      "screen_intervals": 3493,
+      "slow_verified": 1390,
+      "samples_with_cycles": 251,
+      "samples_with_gpu": 265,
+      "widget_images": {
+        "adjacent-page": 1
+      },
+      "widget_creation": 0,
+      "image_events": 36,
+      "measurements": [
+        {
+          "direction": "back",
+          "duration_ms": 320,
+          "trials": 3,
+          "intervals": 31,
+          "elapsed_us": 608449,
+          "fps": 50.949,
+          "slow": 25,
+          "peak_us": [
+            33264,
+            100069,
+            25056
+          ],
+          "image_overlap": 1,
+          "image_events": 9
+        },
+        {
+          "direction": "back",
+          "duration_ms": 520,
+          "trials": 6,
+          "intervals": 150,
+          "elapsed_us": 2558585,
+          "fps": 58.626,
+          "slow": 94,
+          "peak_us": [
+            33286,
+            24960,
+            108432,
+            41674,
+            133450,
+            150019
+          ],
+          "image_overlap": 3,
+          "image_events": 18
+        },
+        {
+          "direction": "back",
+          "duration_ms": 820,
+          "trials": 3,
+          "intervals": 147,
+          "elapsed_us": 2391716,
+          "fps": 61.462,
+          "slow": 83,
+          "peak_us": [
+            108313,
+            99606,
+            91655
+          ],
+          "image_overlap": 3,
+          "image_events": 9
+        },
+        {
+          "direction": "out",
+          "duration_ms": 320,
+          "trials": 3,
+          "intervals": 53,
+          "elapsed_us": 925117,
+          "fps": 57.29,
+          "slow": 39,
+          "peak_us": [
+            41698,
+            33441,
+            41551
+          ],
+          "image_overlap": 0,
+          "image_events": 0
+        },
+        {
+          "direction": "out",
+          "duration_ms": 520,
+          "trials": 6,
+          "intervals": 196,
+          "elapsed_us": 3058406,
+          "fps": 64.086,
+          "slow": 134,
+          "peak_us": [
+            66628,
+            33376,
+            25067,
+            33374,
+            33332,
+            33321
+          ],
+          "image_overlap": 0,
+          "image_events": 0
+        },
+        {
+          "direction": "out",
+          "duration_ms": 820,
+          "trials": 3,
+          "intervals": 157,
+          "elapsed_us": 2450225,
+          "fps": 64.076,
+          "slow": 110,
+          "peak_us": [
+            41638,
+            33286,
+            33343
+          ],
+          "image_overlap": 0,
+          "image_events": 0
+        }
+      ]
+    },
+    "weather": {
+      "nodes": 278,
+      "city": "深圳市",
+      "Weather": {
+        "signature": 5,
+        "hardware": 111
+      },
+      "WeatherWidget": {
+        "signature": 2,
+        "hardware": 2
+      }
+    }
+  },
+  "perf39-widget-home-waits-panel-engine-replay": {
+    "folder": ".local/gfx-hil/perf39-widget-home-waits-panel-engine-replay",
+    "image": "gfx-perf39-debug-hil.img",
+    "sha256": "6e22fc03dade8106040e32a2297f652ba43ba67ea3b029258b4da0f1f3e7820d",
+    "kernel": "02f87bd41758758ec4e425b3fcfc47b5eec21485b6cda35cc553075761bf0ca2",
+    "patches": 53,
+    "requests": 145,
+    "returned": 526.9,
+    "files": {
+      "boot.log": "6c6f9cfa6c77ae266fb4d353234e52094d0cc61951a3a05cd9b1555c775bccb7",
+      "console.log": "e723078dd16976b89b5d5aa4110a411490207c75adecc4a919c4bf47cfffe287",
+      "requests.jsonl": "a77a5c8e2fb5d1475bcb8287b2d1f57902be1319038c1302572633a53fed5035",
+      "frames.jsonl": "2310d87ecdb18ce0453ff5d0b4472e40357fcb0e1229eb181cb73ae71c704306",
+      "metrics.json": "3ab9389443b0d3a618809c1467664104b094644ebd4fc5609e64448256dbe810",
+      "B463ECE7-A2B1-438C-B165-1D37504E52F5.elishperf": "531addbf6b035acbd42bff68a45592abb5303828a58939b8e393a1cc7f8a1b9b",
+      "resume.png": "50034f130fdfb040c46e0c4510825d5eb5f160fbcdfc53ee8c8a44a3fdf4be8e",
+      "gestures.trace": "24071e8154b8fe48d4c4d780a833335c575aa7976528dfd883361acd75090d87",
+      "desktop-slow.csv": "2ecda4b370153b424b33229a03e1fced45f8286a1e88b6286c278a0f0c6c4753",
+      "desktop-stats.json": "521da23bfdd40cfc5ad7c51f7706996671e5df927cf2faa6c2702bd3881f5145",
+      "desktop-samples.json": "fd3ce34b26eed99c6793dd6b1db88b1c9972e153fc7313d33d753f79d754d80c",
+      "probe-windows.json": "e403faad0af6074e3af630fc195d337f11b5042ffa18b772d537696090d1b70e",
+      "probe-frames.json": "55e9d52b9bb9b6112b11a7561a6983db0e6b1a341f6e76c7562dc4d1a51909f0",
+      "probe-pages.png": "d750818165f68d33cbc8f29afddf650bfa9dc04c111ba697102fd1e62496e135",
+      "desktop-activity.json": "3ce1b6d96c65c3bfb1e6a54dc403635607512b3e2f8acda99e1bbd168de832f3",
+      "pmu-summary.json": "7d0936c8305d315792738f0e1072dd928e3f699b734165924c456eecd8ff1e47",
+      "monitor-measures.json": "af0096d91492bfe6f0d9aebe6a5272926ad13664a27482cdc8e89fcbe8ca6e3e",
+      "capture.jsonl": "5a965446e1c1a0bc596031d96568f3c325a76efc6e28c46b2efbd0b1a6506b5b",
+      "service-logs.jsonl": "7857e1eafdc3a64af345c727de767bd72bf411e65eb44c2883d9805bd94d981e",
+      "weather-events.jsonl": "9b1c371bc78fae54337d4ab03524d4e38af0753ad9a3a44d252557d946be1748",
+      "public-errors.jsonl": "34f72209e7ac2780a92fb7be21f0341bbaea66625a484cee6faf36a61b8937d6",
+      "public-args.jsonl": "1a7f2499a4c67562d5adabe249cb2d9f0e96104661268cb1f34e2e677cadb061",
+      "city/000.png": "f5d096702bfdbc59ea70f7753201703e6cab971569de38545e965f9cd48721ef",
+      "city/001.log": "0f81c22fb424e7bd11ad946e22149bfc0b4ec57cec204b705a0abd7ba6c7c1de",
+      "city/actions.jsonl": "70352fb17a6b411ef3ae8d755eb371fe12f22b48ac1c89fbfd4f76cb8d404ef2",
+      "036.txt": "96ecffd18dafbe6e4f9733392239c7b83c8258676d01f4d16cd76158f8255ce1",
+      "035.txt": "b9e19573179e276c4992b05ba432dc6e423db5e8ada9db7376d5f89120ecb019",
+      "133.txt": "8dab9acc6d211cd1e0c620de026d2b34aa19cde052a572b03b46498a3094e60c"
+    },
+    "device": {
+      "errors": [
+        "window back0: duplicate or unmatched end marker",
+        "window home0: duplicate or unmatched end marker",
+        "window home4: duplicate or unmatched end marker",
+        "line 16037: retirement gap falls outside window back0",
+        "line 17875: retirement gap falls outside window home0"
+      ],
+      "budget_violations": [],
+      "gpu": {
+        "faults": 0,
+        "fsr_values": [
+          0
+        ],
+        "restarts": 0,
+        "smmu_fault_samples": 0,
+        "stall_fence_max": 0,
+        "vm_failures": 0
+      },
+      "scanout": {
+        "cpu_failures": 0,
+        "cpu_frames": 0,
+        "direct_flips": 16901,
+        "gpu_failures": 0,
+        "gpu_frames": 0,
+        "hz": 120
+      },
+      "swaps": {
+        "accepted": 16904,
+        "clients": 16,
+        "copied": 0,
+        "rejected": 0,
+        "retired": 16904,
+        "t": 480,
+        "validation": 16904
+      }
+    },
+    "swap_window_validation": "failed",
+    "recording": {
+      "samples": 1004,
+      "checkpoints": 218,
+      "breaks": 0,
+      "lost_total": 0,
+      "bytes": 8170557,
+      "sha256": "103cb80e17d1a0a5b748e776337425c37a73e5bdc15afef74996352c0f61eb93",
+      "duration_us": 250631701
+    },
+    "sample_check": {
+      "samples": 691,
+      "valid_cores": [
+        691,
+        691,
+        691,
+        691,
+        691,
+        691,
+        691,
+        691
+      ],
+      "high_idle": 2,
+      "high_threads": 1021,
+      "thread_zero": 1,
+      "thread_excess": 1,
+      "gpu_samples": 691,
+      "collector_p99_us": 13476.5
+    },
+    "monitor": {
+      "samples": 1004,
+      "checkpoints": 218,
+      "breaks": 0,
+      "lost_total": 0,
+      "bytes": 8170557,
+      "sha256": "103cb80e17d1a0a5b748e776337425c37a73e5bdc15afef74996352c0f61eb93",
+      "duration_us": 250631701,
+      "hash": "531addbf6b035acbd42bff68a45592abb5303828a58939b8e393a1cc7f8a1b9b",
+      "game_samples": 691,
+      "sources": {
+        "none": 1,
+        "screen": 27,
+        "app": 663
+      },
+      "game_metrics": {
+        "gpu_pct": 691,
+        "cycles": 635,
+        "threads": 691,
+        "temp_c": 691,
+        "gpu_mhz": 691,
+        "app_cpu_pct": 690,
+        "queue_us": 648,
+        "gpu_us": 648
+      },
+      "thread_peak": 85,
+      "windows": {
+        "title": {
+          "begin": 669566645,
+          "end": 689638823,
+          "app": {
+            "count": 1468,
+            "fps": 73.209,
+            "mean_us": 13659.46,
+            "p99": 24784,
+            "max": 157845,
+            "missed": 1223
+          },
+          "screen": {
+            "count": 1468,
+            "fps": 73.155,
+            "mean_us": 13669.66,
+            "p99": 25112,
+            "max": 158301,
+            "missed": 940
+          },
+          "gpu_us": [
+            1469,
+            9244,
+            9719,
+            10109
+          ],
+          "queue_us": [
+            1469,
+            468,
+            1705,
+            2878
+          ],
+          "draws": [
+            1469,
+            22,
+            23,
+            23
+          ]
+        }
+      }
+    },
+    "desktop": {
+      "pid": 27,
+      "tid": 344,
+      "selected": 258,
+      "screen_intervals": 3296,
+      "slow_verified": 1395,
+      "samples_with_cycles": 240,
+      "samples_with_gpu": 258,
+      "widget_images": {
+        "widget-image-read": 7,
+        "widget-image-ready": 7,
+        "widget-image-hit": 46
+      },
+      "image_events": 2,
+      "measurements": [
+        {
+          "direction": "back",
+          "duration_ms": 320,
+          "intervals": 53,
+          "elapsed_us": 858781,
+          "fps": 61.715,
+          "slow": 30,
+          "peak_us": [
+            58370,
+            33392,
+            33368
+          ]
+        },
+        {
+          "direction": "back",
+          "duration_ms": 520,
+          "intervals": 196,
+          "elapsed_us": 2858565,
+          "fps": 68.566,
+          "slow": 105,
+          "peak_us": [
+            58306,
+            33233,
+            49995,
+            58371,
+            41698,
+            33326
+          ]
+        },
+        {
+          "direction": "back",
+          "duration_ms": 820,
+          "intervals": 184,
+          "elapsed_us": 2291586,
+          "fps": 80.294,
+          "slow": 77,
+          "peak_us": [
+            33344,
+            49922,
+            24986
+          ]
+        },
+        {
+          "direction": "out",
+          "duration_ms": 320,
+          "intervals": 55,
+          "elapsed_us": 883467,
+          "fps": 62.255,
+          "slow": 38,
+          "peak_us": [
+            49991,
+            33305,
+            41650
+          ]
+        },
+        {
+          "direction": "out",
+          "duration_ms": 520,
+          "intervals": 186,
+          "elapsed_us": 2916845,
+          "fps": 63.768,
+          "slow": 128,
+          "peak_us": [
+            58295,
+            49978,
+            41674,
+            41673,
+            49993,
+            49956
+          ]
+        },
+        {
+          "direction": "out",
+          "duration_ms": 820,
+          "intervals": 152,
+          "elapsed_us": 2374925,
+          "fps": 64.002,
+          "slow": 106,
+          "peak_us": [
+            49936,
+            49956,
+            33369
+          ]
+        }
+      ]
+    }
+  },
+  "perf40-widget-home-waits-panel-engine-replay": {
+    "folder": ".local/gfx-hil/perf40-widget-home-waits-panel-engine-replay",
+    "image": "gfx-perf40-debug-hil.img",
+    "sha256": "eea25d5cde0886eaa58be828d288115bf8b79de8e5692d0e2b5009ff544b41bf",
+    "kernel": "02f87bd41758758ec4e425b3fcfc47b5eec21485b6cda35cc553075761bf0ca2",
+    "patches": 53,
+    "requests": 148,
+    "returned": 526.9,
+    "files": {
+      "boot.log": "2ba13b8d966be58039d6cd877921be85e8c9ea11f9b60414471806daea0e6fdc",
+      "console.log": "442fea16410c560895707f5604a8a3a11f4898830b3e80e9f2b44c91187a9140",
+      "requests.jsonl": "1fe812fa05947efea04440f5cd1eae0bfb0c7cfbc9589e4caaf44d14199a88c8",
+      "frames.jsonl": "6d510b87e55792f226de7af921b11f8ed570099e083941430be0d5965ab3496d",
+      "metrics.json": "2bf226cd55799a2417878ab8f585ded5c02b9442518ef9d08ed82a21e9c6cb18",
+      "6F1D9A25-3EE6-4B3A-9CB9-D2218D45EFB2.elishperf": "0c7d9b6bae7b9874b9dcffca19ef8ca94b757d961b7ec94239f274cc3bd76d92",
+      "gestures.trace": "41a28f2882d52e59cec9144c735b6d5b94b6e7e3f03cb89176a24018f08d7683",
+      "monitor-measures.json": "1fa5e01e4a402cd2a3c7c822e3d2ab027aa207d183191ecc9ec4bc86f5e87035",
+      "pmu-summary.json": "b7929971149790927f6bc2677839a3d34a252b73b7bdbb21d95dd9f805ea4655",
+      "probe-windows.json": "801a9154809c698a42e38ee7b6d8ac77b2145a813ebbb916383f21562847e02a",
+      "probe-frames.json": "d614a087a2533038f48bbbaaf433a2a407880017ff69b406337e61508b9f7632",
+      "probe-summary.json": "71920b750b8f5bf7304fe8cb75bccb50dd1499385b7d11b6afd6f9c8f4e97981",
+      "probe-pages.png": "bf531e8b52e187b222dc9e8617b3d8247d9a562e9b1c95d878b207ab068e8724",
+      "swipes.json": "bc8a73c5a712a31749cf0e564686e3ce5bfc27a64b3162d0314c2a9edc27bbd2",
+      "028.png": "4f11b8d5b79c4082c48548bb6046a045fa5d2d40b1c0e3c16428f7fa578b8153",
+      "024.json": "547f95d3e7f41191dcef1f7bc70a69fcbd4e160141caabf3844e407b71f84ac4",
+      "007.txt": "04e1fe15073fe67acaface8f5f2feb6f468a352d4d896b033c875fd88d304cb4",
+      "023.txt": "8c21024d8dc77fb7bab27778d953a456a68efa182fd67ae062c4e31f73bff8c9",
+      "034.txt": "206b768bf63e14f2fd0dbe85f650a18e37c59168598738b5ef98f4a79347a199",
+      "035.txt": "2da37ac8199929bbdd1360b54cee7c351e1bbc5d4dd3422003cc2490bac7624e",
+      "132.txt": "56fc42838918dca3fe8a0d81fbe45fefce14632d0aca82280af00f804f5671f9",
+      "134.txt": "5aefa4e8c592ea3bbb889f4287b035cfcf3990eddc791e2ee731e89e1b9dfa9d",
+      "135.txt": "58fe60ef57be7525685f1f5f813e9e88b4eb72b4ae649790a948242f2bcfb90b",
+      "146.txt": "931dae48c221c137b2d2350892e709576b3de1c14e4bea34f9f54910f3a568d6",
+      "147.txt": "81f54ff91c246ccf3dd1d50593e3f2fec6eca4e9ec834175ea4a79885d912b1b",
+      "weather-events.jsonl": "d38b3f01937febb7c5afe66d187ce47e7b136a0d1a22f7ebb547068d2e32003f",
+      "public-errors.jsonl": "d48e38edaa5604582b0c7aa3808ee40b1320b719f5b1738d3659e21de0bc30d0",
+      "capture.jsonl": "56f214fc75124b2f440d0cd8b9295638f067ccfc65831e77b3f273d8e838c49f",
+      "desktop-samples.json": "a68fd18de5780edc2b77a85df06a1893ce27dee32103d213f944fc426513f1fc",
+      "desktop-slow.csv": "a4d9b2854901d31c676dbedfc051501471c74d46c507db94a3d273f8e1604f48",
+      "desktop-stats.json": "ac2d0356671f5409d451a2ebcbb755947d9a8096715e56aa098d7ecb7ead1365",
+      "desktop-activity.json": "06e1d82eeeb31cd68659ea21e5707de465463e89d08f0487aac1fe304d111073",
+      "public-args.jsonl": "e694d3b74a3f4b30004d49187113b313ecdd33a29d6f7ae4d213dc04ddb7a6b4",
+      "service-logs.jsonl": "2dde6f4b5c2f126cecb2911d2bc6829a2b1aace4bed4154809f3139800d9bb8a",
+      "city/actions.jsonl": "3ddd5db56113377a0dd9023bf1a087aa856962cb67d41d825cf4b4c44a8f70e1",
+      "city/000.log": "9b3e650df405d9355b1ec1a3351e2e74ed5452fbb504cde7650c8b6d53431eab",
+      "city/000.png": "e39c5f310ecc8a3ef8edc289000b344823e61eb74bd9a1cd2fd8a98c30a2b922",
+      "city/001.log": "b90345c31a2bd0478346486bf6d41789a1dd1f74db8c033fa25012cc580e7952",
+      "city/002.log": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532",
+      "city/003.log": "5424080eba038cb005714b40a5bf92d2f70f6525859ff2f78f0b03d6740b7efb",
+      "city/004.log": "5e8e1d8fc7841488dc57222af1cd7687e962f5a69b50a15d22d7d3b50ae001bf",
+      "city/005.log": "9a8f3afd81367c84edf328abdbb86c244638fc450998e827f360c81efafa5544",
+      "city/005.png": "a54af6ee26b41651ed68b4f65e10904cca0544cf31a4d779e6ff9bdb212a5e6a",
+      "city/006.log": "0253743ee5622c95f7ce273b3c072e1d780744ff9c4fbc8e1d6a906a4fe9ebe0",
+      "city/007.log": "85ebc0afa47319b3efb56b30c9df29ac699b56814c1181e6010545bba14ebfae",
+      "city/008.log": "ab92ee6807e65bec44e8893a9fed17c600b566af8a15f3ce9378b50a61bc52d7",
+      "city/008.png": "a3409034c0901dedc49ad97ed842a794ef62738c884738d96cf4b14a52a2c03a",
+      "city/009.log": "abc8376ed4cc961648717fb26fa3288c61257d2c32dd8c869be9781d72ee55f8",
+      "city/010.log": "816e6d60f50dbbf175e0c7fbbd2d376f3c627e96020c35d8cb1d7205e37f0532",
+      "133.txt": "ff44b38c06445caf8809c1fdcaae9e5ce4e340bba43b79e6d31a30a2d6f88ea4",
+      "131.png": "2870246fddc774b5952bf3f75c2d374086a3f11833e82c56ef8af0f599b12d60",
+      "136.png": "c43904519d00db6d9784db555dd46d4e37b0274a601ee5ee53f6cbf18baf8f3b",
+      "043.png": "0eaa50aeb5964c3f483fd1972243b2e115e01ad47bc9db771b2b7906e01c7e97",
+      "051.png": "836d4715265888420399b9ad3eab76bd9cad69abf3260def3ff87ba1ba37ed75",
+      "059.png": "8e0d4867f35ece15494c4b1e620c8662df20088596562f8a21d7c7416e508713",
+      "067.png": "8669812e27431d08c5663781de5f8f9c53d7e01f60d480c4a2425690e954eed8",
+      "075.png": "55af64bd17f3caa29dd43f50653f12448af9b8ab2e895f442937236744e85d12",
+      "083.png": "530f095fee73e28fe3566f9741c509ac6c968a8169f8739e78fb0f99b1827e17",
+      "091.png": "ef6924fde2dc6e658005db6e9588f873cc7fcf2137dca11c64a21e70de3c9de6",
+      "099.png": "6dd5d7065c699c2abac04ee80f03eb868a39521382094f98e246d37037086666",
+      "107.png": "b909ec95b89544a6a77b2ba95da4d9cbb137fa49d6cbbbbc559a402ff5ba9e99",
+      "115.png": "be4ad3c0cbbfe0afc5e7d55a62368d9bcaf489e0405ef28f9adcc8775f02d290",
+      "123.png": "11792f5d0980e87dd509599b9cca16954825b2990d94cfeb4dde9c2f2d816d7e"
+    },
+    "device": {
+      "errors": [],
+      "budget_violations": [],
+      "gpu": {
+        "faults": 0,
+        "fsr_values": [
+          0
+        ],
+        "restarts": 0,
+        "smmu_fault_samples": 0,
+        "stall_fence_max": 0,
+        "vm_failures": 0
+      },
+      "scanout": {
+        "cpu_failures": 0,
+        "cpu_frames": 0,
+        "direct_flips": 7573,
+        "gpu_failures": 0,
+        "gpu_frames": 0,
+        "hz": 120
+      },
+      "swaps": {
+        "accepted": 7576,
+        "clients": 16,
+        "copied": 0,
+        "rejected": 0,
+        "retired": 7576,
+        "t": 480,
+        "validation": 7576
+      }
+    },
+    "usb_terminal": {
+      "sample": "[c3-gui] t=480 clients=16 client_status=0 client_pid=371 client_type=0 scale=2 validation=7576 accepted=7576 rejected=0 reason=0 transfer=3 copied=0 retired=7576",
+      "display": "[c3-display] prepare calls=579723 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 7573/0/0 no 0:00000000 direct 7573 gpu 0/0 cpu 0/0",
+      "boot": "[c3-boot] probe=357565ms start=357558ms open=395975ms swap=404945ms frame=404946ms retires=7576 on=3267 one=2326 multi=1208 stall=774 long=285 missed=44904 max_us=26504030 mean_us=57052 hz=120",
+      "deadline": true
+    },
+    "recording": {
+      "samples": 828,
+      "checkpoints": 179,
+      "breaks": 0,
+      "lost_total": 0,
+      "bytes": 3988591,
+      "sha256": "338bec2ea031b22c73273ce16913da508bf0391d1ddfefcb5c9badf4762356a3",
+      "duration_us": 206796173
+    },
+    "monitor": {
+      "game_samples": 236,
+      "sources": {
+        "none": 1,
+        "screen": 30,
+        "app": 205
+      },
+      "game_metrics": {
+        "gpu_pct": 236,
+        "cycles": 184,
+        "threads": 236,
+        "temp_c": 236,
+        "gpu_mhz": 236,
+        "app_cpu_pct": 235,
+        "queue_us": 191,
+        "gpu_us": 191
+      },
+      "thread_peak": 88,
+      "windows": {
+        "title": {
+          "begin": 502988746,
+          "end": 523054704,
+          "app": {
+            "count": 1458,
+            "fps": 72.735,
+            "mean_us": 13748.63,
+            "p99": 23295,
+            "max": 112801,
+            "missed": 1204
+          },
+          "screen": {
+            "count": 1458,
+            "fps": 72.747,
+            "mean_us": 13746.29,
+            "p99": 25098,
+            "max": 125023,
+            "missed": 947
+          },
+          "gpu_us": [
+            1459,
+            9408,
+            9973,
+            10467
+          ],
+          "queue_us": [
+            1459,
+            405,
+            1290,
+            2362
+          ],
+          "draws": [
+            1459,
+            22,
+            23,
+            23
+          ]
+        }
+      }
+    },
+    "sample_check": {
+      "samples": 236,
+      "valid_cores": [
+        236,
+        236,
+        236,
+        236,
+        236,
+        236,
+        236,
+        236
+      ],
+      "high_idle": 2,
+      "high_threads": 234,
+      "thread_zero": 1,
+      "thread_excess": 2,
+      "gpu_samples": 236,
+      "collector_p99_us": 10232.1
+    },
+    "health": [
+      {
+        "seq": 7,
+        "ok": false,
+        "foreground_source": "none",
+        "bundle": "",
+        "pid": 0,
+        "pid_source": "none",
+        "threads": 0,
+        "thread_delta_count": 0,
+        "home_visible": true,
+        "home_covered": true
+      },
+      {
+        "seq": 23,
+        "ok": true,
+        "foreground_source": "layout",
+        "bundle": "com.bilibili.star",
+        "pid": 332,
+        "pid_source": "frontboard",
+        "threads": 77,
+        "thread_delta_count": 77,
+        "home_visible": false,
+        "home_covered": true
+      },
+      {
+        "seq": 34,
+        "ok": true,
+        "foreground_source": "home_screen",
+        "bundle": "com.apple.springboard",
+        "pid": 27,
+        "pid_source": "executable",
+        "threads": 46,
+        "thread_delta_count": 46,
+        "home_visible": true,
+        "home_covered": false
+      },
+      {
+        "seq": 132,
+        "ok": true,
+        "foreground_source": "home_screen",
+        "bundle": "com.apple.springboard",
+        "pid": 27,
+        "pid_source": "executable",
+        "threads": 27,
+        "thread_delta_count": 27,
+        "home_visible": true,
+        "home_covered": false
+      },
+      {
+        "seq": 134,
+        "ok": true,
+        "foreground_source": "layout",
+        "bundle": "com.apple.weather",
+        "pid": 263,
+        "pid_source": "frontboard",
+        "threads": 15,
+        "thread_delta_count": 15,
+        "home_visible": false,
+        "home_covered": true
+      },
+      {
+        "seq": 147,
+        "ok": true,
+        "foreground_source": "layout",
+        "bundle": "local.elish.Performance",
+        "pid": 331,
+        "pid_source": "frontboard",
+        "threads": 13,
+        "thread_delta_count": 13,
+        "home_visible": false,
+        "home_covered": true
+      }
+    ],
+    "game_state": "title",
+    "gestures": {
+      "out": {
+        "320": {
+          "count": 3,
+          "frames": 62,
+          "fps": 64.324,
+          "worst_us": 34917,
+          "medians": {
+            "actual_us": 321682,
+            "panel_after_us": 41066,
+            "progress": 0.1276602358851288,
+            "panel_gap_us": 31291,
+            "after_completion_us": 8007,
+            "thread_cpu_us": 2012,
+            "commit_to_create_us": 15995
+          }
+        },
+        "520": {
+          "count": 6,
+          "frames": 209,
+          "fps": 66.826,
+          "worst_us": 45206,
+          "medians": {
+            "actual_us": 521366.0,
+            "panel_after_us": 32273.0,
+            "progress": 0.061870053025317076,
+            "panel_gap_us": 40015.5,
+            "after_completion_us": 16801.5,
+            "thread_cpu_us": 2045.0,
+            "commit_to_create_us": 24684.0
+          }
+        },
+        "820": {
+          "count": 3,
+          "frames": 178,
+          "fps": 72.252,
+          "worst_us": 40178,
+          "medians": {
+            "actual_us": 821308,
+            "panel_after_us": 32345,
+            "progress": 0.039382302376209655,
+            "panel_gap_us": 27054,
+            "after_completion_us": 8446,
+            "thread_cpu_us": 1868,
+            "commit_to_create_us": 16111
+          }
+        },
+        "waits": {
+          "samples": 23,
+          "waiting": 18,
+          "metal": 0,
+          "run_loop": 17,
+          "top": [
+            {
+              "calls": [
+                "libsystem_kernel.dylib+0x1b58 mach_msg2_trap",
+                "libsystem_kernel.dylib+0x5224 mach_msg2_internal",
+                "libsystem_kernel.dylib+0x51b0 mach_msg_overwrite",
+                "libsystem_kernel.dylib+0x4fb8 mach_msg",
+                "CoreFoundation+0x50a6c <redacted>",
+                "CoreFoundation+0x500dc <redacted>",
+                "CoreFoundation+0x4f7d0 CFRunLoopRunSpecific"
+              ],
+              "count": 17
+            },
+            {
+              "calls": [
+                "libsystem_kernel.dylib+0x1b58 mach_msg2_trap",
+                "libsystem_kernel.dylib+0x5224 mach_msg2_internal",
+                "libsystem_kernel.dylib+0x51b0 mach_msg_overwrite",
+                "libsystem_kernel.dylib+0x4fb8 mach_msg"
+              ],
+              "count": 1
+            }
+          ]
+        }
+      },
+      "back": {
+        "320": {
+          "count": 3,
+          "frames": 71,
+          "fps": 73.604,
+          "worst_us": 20989,
+          "medians": {
+            "actual_us": 321389,
+            "panel_after_us": 164882,
+            "progress": 0.5135103149292406,
+            "panel_gap_us": 17052,
+            "after_completion_us": -4977,
+            "thread_cpu_us": 2075,
+            "commit_to_create_us": 8557
+          }
+        },
+        "520": {
+          "count": 6,
+          "frames": 259,
+          "fps": 82.8,
+          "worst_us": 24873,
+          "medians": {
+            "actual_us": 521693.0,
+            "panel_after_us": 253782.5,
+            "progress": 0.48642103342032195,
+            "panel_gap_us": 20702.5,
+            "after_completion_us": 1641.0,
+            "thread_cpu_us": 2181.5,
+            "commit_to_create_us": 14118.5
+          }
+        },
+        "820": {
+          "count": 3,
+          "frames": 206,
+          "fps": 83.543,
+          "worst_us": 24139,
+          "medians": {
+            "actual_us": 821963,
+            "panel_after_us": 310020,
+            "progress": 0.37717026192176534,
+            "panel_gap_us": 19193,
+            "after_completion_us": -131,
+            "thread_cpu_us": 2265,
+            "commit_to_create_us": 11989
+          }
+        },
+        "waits": {
+          "samples": 5,
+          "waiting": 2,
+          "metal": 0,
+          "run_loop": 2,
+          "top": [
+            {
+              "calls": [
+                "libsystem_kernel.dylib+0x1b58 mach_msg2_trap",
+                "libsystem_kernel.dylib+0x5224 mach_msg2_internal",
+                "libsystem_kernel.dylib+0x51b0 mach_msg_overwrite",
+                "libsystem_kernel.dylib+0x4fb8 mach_msg",
+                "CoreFoundation+0x50a6c <redacted>",
+                "CoreFoundation+0x500dc <redacted>",
+                "CoreFoundation+0x4f7d0 CFRunLoopRunSpecific"
+              ],
+              "count": 2
+            }
+          ]
+        }
+      }
+    },
+    "desktop": {
+      "pid": 27,
+      "tid": 344,
+      "selected": 265,
+      "screen_intervals": 2648,
+      "slow_verified": 1490,
+      "samples_with_cycles": 249,
+      "samples_with_gpu": 265,
+      "widget_images": {
+        "widget-views": 1,
+        "widget-image-read": 5,
+        "widget-image-ready": 5
+      },
+      "widget_creation": 0,
+      "image_events": 0,
+      "measurements": [
+        {
+          "direction": "back",
+          "duration_ms": 320,
+          "trials": 3,
+          "intervals": 66,
+          "elapsed_us": 766834,
+          "fps": 86.068,
+          "slow": 25,
+          "peak_us": [
+            16764,
+            24921,
+            16753
+          ],
+          "image_overlap": 0,
+          "image_events": 0
+        },
+        {
+          "direction": "back",
+          "duration_ms": 520,
+          "trials": 6,
+          "intervals": 249,
+          "elapsed_us": 2808444,
+          "fps": 88.661,
+          "slow": 86,
+          "peak_us": [
+            16721,
+            16775,
+            25010,
+            16763,
+            24998,
+            16754
+          ],
+          "image_overlap": 0,
+          "image_events": 0
+        },
+        {
+          "direction": "back",
+          "duration_ms": 820,
+          "trials": 3,
+          "intervals": 201,
+          "elapsed_us": 2283440,
+          "fps": 88.025,
+          "slow": 72,
+          "peak_us": [
+            16763,
+            16736,
+            24939
+          ],
+          "image_overlap": 0,
+          "image_events": 0
+        },
+        {
+          "direction": "out",
+          "duration_ms": 320,
+          "trials": 3,
+          "intervals": 59,
+          "elapsed_us": 833395,
+          "fps": 70.795,
+          "slow": 32,
+          "peak_us": [
+            41641,
+            24954,
+            33367
+          ],
+          "image_overlap": 0,
+          "image_events": 0
+        },
+        {
+          "direction": "out",
+          "duration_ms": 520,
+          "trials": 6,
+          "intervals": 200,
+          "elapsed_us": 2841730,
+          "fps": 70.38,
+          "slow": 122,
+          "peak_us": [
+            41705,
+            41633,
+            41694,
+            41668,
+            41685,
+            24963
+          ],
+          "image_overlap": 0,
+          "image_events": 0
+        },
+        {
+          "direction": "out",
+          "duration_ms": 820,
+          "trials": 3,
+          "intervals": 172,
+          "elapsed_us": 2300161,
+          "fps": 74.777,
+          "slow": 99,
+          "peak_us": [
+            24968,
+            41771,
+            25021
+          ],
+          "image_overlap": 0,
+          "image_events": 0
+        }
+      ],
+      "clock": {
+        "region": [
+          55,
+          30,
+          108,
+          83
+        ],
+        "files": [
+          "043.png",
+          "051.png",
+          "059.png",
+          "067.png",
+          "075.png",
+          "083.png",
+          "091.png",
+          "099.png",
+          "107.png",
+          "115.png",
+          "123.png",
+          "131.png"
+        ],
+        "pixels_changed_by_16": [
+          46,
+          54,
+          52,
+          52,
+          57,
+          53,
+          51,
+          52,
+          41,
+          46,
+          60
+        ]
+      }
+    },
+    "weather": {
+      "nodes": 195,
+      "city": "深圳市",
+      "widget_tap": {
+        "gesture": [
+          "tap",
+          "620",
+          "480",
+          "85"
+        ],
+        "before": "com.apple.springboard",
+        "after": "com.apple.weather",
+        "cities_unloaded": [
+          "库比提诺",
+          "纽约"
+        ]
+      },
+      "Weather": {
+        "signature": 5,
+        "hardware": 78
+      },
+      "WeatherWidget": {
+        "signature": 2,
+        "hardware": 2
+      }
+    },
+    "images": {
+      "home-widgets.png": {
+        "source": "131.png",
+        "sha256": "7eb31b02ad92aa8cb18aea5d099da241d4b254c7a93f65ca20668518fc846979"
+      },
+      "weather-preview.png": {
+        "source": "136.png",
+        "sha256": "c6f0a16505f013e0c6f7f1588376a2dc7cc8a46cf117b3047faffc73e00dacc6"
+      },
+      "desktop-frames.png": {
+        "source": "perf37 and perf40 desktop-samples.json and elishperf",
+        "sha256": "7b25afd39c457303d733c2788ed9b1383201dbb380eecb75e0f1de767f340c62"
+      }
+    }
   }
 }
