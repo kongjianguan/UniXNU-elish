@@ -51,22 +51,43 @@
          };
 --- a/translator/crates/metal2vulkan-runtime/src/texture.rs
 +++ b/translator/crates/metal2vulkan-runtime/src/texture.rs
-@@ -2740,9 +2740,15 @@
+@@ -2070,6 +2070,14 @@
+     }
+ }
+
++// Adreno 650 的 UBWC 与 STORAGE、HOST_TRANSFER 互斥。共享纹理的 CPU 读写使用队列复制。
++fn sampled_hdr(descriptor: &TextureDescriptor) -> bool {
++    matches!(descriptor.resource_options.storage_mode(), Ok(StorageMode::Shared))
++        && descriptor.pixel_format == PixelFormat::RG11B10Float
++        && descriptor.sample_count == 1
++        && descriptor.own_image_usage() == (TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ)
++}
++
+ /// `plan`, the image of a texture of `layout` and Metal `usage`, with the storage usage a texture
+ /// without `ShaderWrite` or `ShaderAtomic` lacks, and the sampled usage one without `ShaderRead`
+ /// lacks, each where `take` takes it: the candidate is the image the texture with the usage would
+@@ -2740,9 +2748,10 @@
              plan = plan_image(&layout, usage, memoryless, &facts)
                  .map_err(|refusal| image_error(call, refusal))?;
          }
 -        let plan = match memoryless {
 -            true => plan,
 -            false => self.with_undeclared_usage(plan, &layout, usage, &facts)?,
-+        // Adreno 650 的 UBWC 与 STORAGE 互斥。单采样 HDR 目标按声明的用途分配。
-+        let sampled_hdr = storage == StorageMode::Shared
-+            && layout.pixel_format == PixelFormat::RG11B10Float
-+            && layout.samples == 1
-+            && usage == (TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ);
-+        let plan = if memoryless || sampled_hdr {
++        let plan = if memoryless || sampled_hdr(descriptor) {
 +            plan
 +        } else {
 +            self.with_undeclared_usage(plan, &layout, usage, &facts)?
          };
          let plan = self.with_free_usage(plan, layout.texture_type)?;
          let image = self.new_texture_image(plan, &layout, descriptor, (hazard, initial))?;
+@@ -4798,7 +4807,9 @@
+         // the image is made in `VK_IMAGE_LAYOUT_ZERO_INITIALIZED_EXT` and moves out of it, and no
+         // write of the host's touches its memory as it is made (`texture/host_copy.rs`).
+         let zeroed = !moved && self.shared().zero_initialize_device_memory;
+-        let hosted = match held || private || !one_sample || is_pvrtc(descriptor.pixel_format) {
++        let queue_copy = held || private || !one_sample || is_pvrtc(descriptor.pixel_format)
++            || sampled_hdr(descriptor);
++        let hosted = match queue_copy {
+             true => None,
+             false => self.host_placed_image(&plan, layout.texture_type, class, staged, zeroed),
+         };
