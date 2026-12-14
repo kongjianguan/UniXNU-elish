@@ -2,8 +2,6 @@ import hashlib
 import json
 from pathlib import Path
 import re
-import runpy
-import struct
 import subprocess
 import sys
 import tempfile
@@ -20,9 +18,7 @@ audio_sources = root / '.local/t970-hal-src'
 p2 = images / 'p2-v11'
 p2_image = p2 / 'p2-v11-debug-hil.img'
 p2_sha = 'ed1e6dca411beafe5d5252c00b1684cb8c05df3402eb5101801bb39ca89f2d42'
-adt_tool = root / '.local/elish-display/b2-persist/adt-chosen.py'
 adt_sha = '2f75020c0ddabd9d3ddad9432c50a91ee2897a5d212474cf34fef0315d6be49b'
-memory_window = 4 << 30
 ax = root / 'tools/adrenoprobed'
 debug_args = {'elish-gui-probe-seconds': 'elish-gui-probe-seconds=420', 'elish-usb-log': 'elish-usb-log=1'}
 game_args = {**debug_args, 'elish-gui-probe-seconds': 'elish-gui-probe-seconds=480'}
@@ -31,27 +27,6 @@ nodog_args = {'elish-gui-probe-seconds': 'elish-gui-probe-seconds=0', 'elish-usb
 
 def record(paths):
     return {str(path.relative_to(root)): digest(path) for path in paths}
-
-
-def memory_tree(path, *, readback=False):
-    require(digest(adt_tool) == '7b9412f3857dbbfae399c9b4cd62ca5bce6deeaf1806454d984b39d05e69eee9', 'ADT reader')
-    blob = path.read_bytes()
-    properties, _ = runpy.run_path(str(adt_tool))['find_chosen'](blob)
-    chosen = {name: value for name, value, _ in properties}
-    require(len(chosen) == len(properties) and 'darwinboot-memory-excluded' not in chosen, 'contiguous memory window')
-    require(chosen['dram-base'] == struct.pack('<Q', 0x80000000) and
-            chosen['dram-size'] == struct.pack('<Q', 0x17cc00000) and
-            chosen['darwinboot-memory-outside'] == bytes(16 * 16) and
-            list(struct.iter_unpack('<QQ', chosen['darwinboot-memory-outside-kept'])) == [
-                (0x86e00000, 0x500000), (0xbcc00000, 0x3400000), (0xffc00000, 0x20000)], 'elish RAM reservations')
-    offset, = [pos for name, _, pos in properties if name == 'darwinboot-memory-size']
-    previous = struct.pack('<Q', 0xe0000000)
-    target = struct.pack('<Q', memory_window)
-    require(chosen['darwinboot-memory-size'] == (target if readback else previous), 'DarwinBoot window')
-    original = blob[:offset] + previous + blob[offset + len(previous):]
-    require(hashlib.sha256(original).hexdigest() == adt_sha, 'original ADT identity')
-    if not readback:
-        path.write_bytes(blob[:offset] + target + blob[offset + len(target):])
 
 
 def kernel_inputs(tag, work):
