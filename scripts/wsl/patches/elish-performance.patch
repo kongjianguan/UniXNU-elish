@@ -623,3 +623,59 @@ diff --git a/build/prepare-kernel-offline.py b/build/prepare-kernel-offline.py
 +    assert mac_vfs.read_text().count(mac_inject + monitor) == 1
      build_script = Path(ctx.tree) / 'scripts/build-xnu-4k-baseline.sh'
      if build_script.is_file():
+diff --git a/drivers/ElishUfs/ElishUfs.cpp b/drivers/ElishUfs/ElishUfs.cpp
+--- a/drivers/ElishUfs/ElishUfs.cpp
++++ b/drivers/ElishUfs/ElishUfs.cpp
+@@ -138,6 +138,7 @@
+ static volatile int gUsbLogLock = 0;
+ static volatile int gUsbLogEnabled = 0;
+ static volatile int gUsbLogStop = 0;
++static volatile int gUsbLogDrained = 0;
+ static volatile int gUfsSkipPerBlockVerify = 0;
+
+ static void usbLogRingAppend(const char *text)
+@@ -145,6 +146,10 @@
+   if (!text || !__atomic_load_n(&gUsbLogEnabled, __ATOMIC_ACQUIRE)) return;
+   while (__atomic_exchange_n(&gUsbLogLock, 1, __ATOMIC_ACQUIRE)) {
+     __asm__ volatile("yield" ::: "memory");
++  }
++  if (!__atomic_load_n(&gUsbLogEnabled, __ATOMIC_RELAXED)) {
++    __atomic_store_n(&gUsbLogLock, 0, __ATOMIC_RELEASE);
++    return;
+   }
+   uint32_t head = gUsbLogHead;
+   uint32_t tail = gUsbLogTail;
+@@ -1063,6 +1068,7 @@
+           continue;
+         }
+       }
++      const bool draining = !__atomic_load_n(&gUsbLogEnabled, __ATOMIC_ACQUIRE);
+       uint32_t n = 0;
+       while (__atomic_exchange_n(&gUsbLogLock, 1, __ATOMIC_ACQUIRE)) {
+         __asm__ volatile("yield" ::: "memory");
+@@ -1075,7 +1081,14 @@
+         tail = (tail + 1U) & (kUsbLogRingSize - 1U);
+       }
+       __atomic_store_n(&gUsbLogLock, 0, __ATOMIC_RELEASE);
+-      if (n == 0) break;
++      if (n == 0) {
++        // 端点忙时写入返回零。末行之后的换行能提交，说明前一次传输已经完成。
++        if (draining && !__atomic_load_n(&gUsbLogDrained, __ATOMIC_RELAXED) &&
++            usb_cdc_write("\r\n", 2) == 2) {
++          __atomic_store_n(&gUsbLogDrained, 1, __ATOMIC_RELEASE);
++        }
++        break;
++      }
+
+       const int wrc = usb_cdc_write(chunk, n);
+       if (wrc > 0) {
+@@ -1681,6 +1694,9 @@
+       }
+       ramoopsWriteLine(armed ? "[c3-gui] watchdog deadline reached" : "[c3-gui] health probe complete");
+       if (__atomic_load_n(&gUsbLogEnabled, __ATOMIC_ACQUIRE)) {
++        __atomic_store_n(&gUsbLogEnabled, 0, __ATOMIC_RELEASE);
++        for (unsigned i = 0; i < 100 && !__atomic_load_n(&gUsbLogDrained, __ATOMIC_ACQUIRE); ++i)
++          IOSleep(2);
+         __atomic_store_n(&gUsbLogStop, 1, __ATOMIC_RELEASE);
+         IOSleep(40);
+       }
