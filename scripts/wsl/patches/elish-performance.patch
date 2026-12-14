@@ -679,17 +679,18 @@ diff --git a/drivers/ElishUfs/ElishUfs.cpp b/drivers/ElishUfs/ElishUfs.cpp
          __atomic_store_n(&gUsbLogStop, 1, __ATOMIC_RELEASE);
          IOSleep(40);
        }
-@@ -1807,7 +1823,9 @@
+@@ -1807,7 +1823,10 @@
    return error;
  }
 
 +#include "../../package/ElishPerformance.h"
  namespace {
 +uint32_t gForcedReleases, gFirmwareResets;
++uint32_t gIdleReadErrors, gSignalReadErrors, gReadRetries, gRecoveredReads;
  constexpr unsigned kTouchIntid = 32 + 208;
  constexpr unsigned kGpioControl = 0, kGpioInput = 4, kGpioIrqConfig = 8, kGpioIrqStatus = 12;
  constexpr uint32_t kGpioIrqEnable = 1, kGpioRawRising = 0x16, kGpioAppsTarget = 3U << 5;
-@@ -2054,6 +2072,16 @@
+@@ -2054,6 +2073,45 @@
    return __atomic_load_n(&gTouchGeneration, __ATOMIC_ACQUIRE);
  }
 
@@ -701,12 +702,50 @@ diff --git a/drivers/ElishUfs/ElishUfs.cpp b/drivers/ElishUfs/ElishUfs.cpp
 +  out->pollingReason = __atomic_load_n(&gTouchFallbackReason, __ATOMIC_RELAXED);
 +  out->forcedReleases = __atomic_load_n(&gForcedReleases, __ATOMIC_RELAXED);
 +  out->resets = __atomic_load_n(&gFirmwareResets, __ATOMIC_RELAXED);
++  out->idleReadErrors = __atomic_load_n(&gIdleReadErrors, __ATOMIC_RELAXED);
++  out->signalReadErrors = __atomic_load_n(&gSignalReadErrors, __ATOMIC_RELAXED);
++  out->retries = __atomic_load_n(&gReadRetries, __ATOMIC_RELAXED);
++  out->recoveredReads = __atomic_load_n(&gRecoveredReads, __ATOMIC_RELAXED);
++}
++
++static int readTouchSignal(const TouchSignal &signal, uint32_t pending)
++{
++  const bool signaled = pending || signal.poll;
++  const uint64_t stamp = pending == 1 && signal.irq ? signal.time : 0;
++  int rc = elishTouchRefresh(signal.generation, stamp);
++  if (rc >= 0) return rc;
++  if (!signaled) {
++    __atomic_fetch_add(&gIdleReadErrors, 1, __ATOMIC_RELAXED);
++    return rc;
++  }
++  __atomic_fetch_add(&gSignalReadErrors, 1, __ATOMIC_RELAXED);
++  for (unsigned attempt = 0; attempt < 2; ++attempt) {
++    if (rc == kElishTouchFirmwareReset || elishTouchIrqGeneration() != signal.generation) break;
++    IODelay(300);
++    if (elishTouchIrqGeneration() != signal.generation) break;
++    __atomic_fetch_add(&gReadRetries, 1, __ATOMIC_RELAXED);
++    rc = elishTouchRefresh(signal.generation, stamp);
++    if (rc >= 0) {
++      __atomic_fetch_add(&gRecoveredReads, 1, __ATOMIC_RELAXED);
++      break;
++    }
++  }
++  return rc;
 +}
 +
  static void elishTouchWorker(void *, wait_result_t)
  {
    gTouchIrqLock = IOSimpleLockAlloc();
-@@ -2149,9 +2177,13 @@
+@@ -2131,7 +2189,7 @@
+
+     if (pending || signal.poll || mach_absolute_time() >= nextSafety) {
+       const bool safety = nextSafety && !pending && !signal.poll;
+-      const int rc = elishTouchRefresh(consumed, pending == 1 && signal.irq ? signal.time : 0);
++      const int rc = readTouchSignal(signal, pending);
+       if (pending) silentReads = 0;
+       if (signal.irq && safety && rc == 0 && elishTouchIrqGeneration() == consumed &&
+           ++silentReads >= 2) {
+@@ -2149,9 +2207,13 @@
            errorDeadline = 0;
          } else {
            if (!errorDeadline) clock_interval_to_deadline(kTouchErrorMs, NSEC_PER_MSEC, &errorDeadline);
@@ -725,29 +764,69 @@ diff --git a/drivers/ElishUfs/ElishUfs.cpp b/drivers/ElishUfs/ElishUfs.cpp
 diff --git a/drivers/ShengHidInput/NativeHidInput.cpp b/drivers/ShengHidInput/NativeHidInput.cpp
 --- a/drivers/ShengHidInput/NativeHidInput.cpp
 +++ b/drivers/ShengHidInput/NativeHidInput.cpp
+@@ -184,8 +184,8 @@
+ namespace edge {
+ enum {kSlots=256,kDispatch=198,kGetType=18,kGetInteger=23,kSetInteger=24,kGetFixed=25,kContacts=256};
+ enum : uint32_t {kDigitizer=11,kX=0xB0000,kY=0xB0001,kType=0xB0004,kStylus=0,kIndex=0xB0005,kMask=0xB0007,kTouch=0xB0009,kMaskTouch=2,kFromEdgeTip=0x800};
+-// 48 panel pixels of 3048 x 2032 (the sweet reference uses 48 px), in the driver's normalised IOFixed coordinates.
+-static const int32_t kEdgeX=48*65536/3048,kEdgeY=48*65536/2032;
++static constexpr int32_t kEdgeX = 48 * 65536 / kElishTouchWidth;
++static constexpr int32_t kEdgeY = 48 * 65536 / kElishTouchHeight;
+ static uintptr_t originalDispatch;
+ static bool fromEdge[kContacts];
+ extern "C" {volatile uint32_t native_touch_edge_stats[4];}   // [0] installed, [1] contacts begun, [2] of them at an edge, [3] skipped events
 @@ -300,6 +300,7 @@
  }
  }  // namespace pencil
  #if defined(ELISH_DEBUG_HIL) && ELISH_DEBUG_HIL
-+extern "C" void elish_performance_contacts(uint64_t, uint64_t, uint16_t, uint16_t);
++extern "C" void elish_performance_contacts(uint64_t, const ElishTouchFrame &, uint16_t, uint16_t, uint16_t);
  class NativeHidInput;
  static void elishDebugRegisterButtons(NativeHidInput *device);
  static void elishDebugUnregisterButtons(NativeHidInput *device);
-@@ -459,6 +460,14 @@
+@@ -459,6 +460,17 @@
              elishTouchRecordFailure();
              return false;
          }
-+        uint16_t active = 0, began = 0;
++        uint16_t active = 0, began = 0, edges = 0;
 +        for (unsigned i = 0; i < downSet.count; ++i) {
 +            const Finger &finger = downSet.fingers[i];
 +            const uint16_t bit = uint16_t(1u << (finger.rawId - 1));
 +            active |= bit;
-+            if (!deliveredFingers.hasId(finger.hidId)) began |= bit;
++            if (!deliveredFingers.hasId(finger.hidId)) {
++                began |= bit;
++                if (edge::fromEdge[finger.hidId]) edges |= bit;
++            }
 +        }
-+        elish_performance_contacts(sentAt, pendingTouch.irqTime, active, began);
++        elish_performance_contacts(sentAt, pendingTouch, active, began, edges);
          native_touch_hid_reports = native_touch_hid_reports + 1;
          edge::native_touch_hid_multi[2] = edge::native_touch_hid_multi[2] + lifts;
          if (downSet.count >= 2)
+@@ -485,7 +497,7 @@
+             if (!sendTouchReport(retained, penTip && nextPenTip, sentAt)) return false;
+         }
+         if (!sendTouchReport(nextFingers, nextPenTip, sentAt)) return false;
+-        if (sentAt) elishTouchRecordDelivery(pendingTouch.irqTime, sentAt);
++        if (sentAt && !pendingTouch.injected) elishTouchRecordDelivery(pendingTouch.irqTime, sentAt);
+         return true;
+     }
+
+@@ -523,6 +535,8 @@
+         if (self->eventDriverFound) {
+             self->penState = 0;
+             uint64_t sentAt = 0;
++            self->pendingTouch = {};
++            self->pendingTouch.forced = true;
+             self->sendTouchReport({}, false, sentAt);
+         }
+         self->touchPending = self->touchPrepared = false;
+@@ -1073,6 +1087,7 @@
+     if (down > 1 || x >= kElishTouchWidth || y >= kElishTouchHeight) return EINVAL;
+     if (!__atomic_load_n(&gDebugTouchReady, __ATOMIC_ACQUIRE)) return EAGAIN;
+     ElishTouchFrame frame{};
++    frame.injected = true;
+     frame.irqTime = mach_absolute_time();
+     frame.irqGeneration = 0;
+     frame.generation = __atomic_add_fetch(&gDebugTouchGen, 1, __ATOMIC_RELAXED);
 diff --git a/drivers/NovatekNT36523/TouchState.cpp b/drivers/NovatekNT36523/TouchState.cpp
 --- a/drivers/NovatekNT36523/TouchState.cpp
 +++ b/drivers/NovatekNT36523/TouchState.cpp
@@ -759,7 +838,7 @@ diff --git a/drivers/NovatekNT36523/TouchState.cpp b/drivers/NovatekNT36523/Touc
  #include <kern/clock.h>
  #include <kern/locks.h>
  #include <libkern/libkern.h>
-@@ -21,6 +22,7 @@
+@@ -21,11 +22,42 @@
  void *gContext;
  uint64_t gOverflow, gHidErrors, gSamples, gMaxUs;
  uint64_t gLatency[8];
@@ -767,26 +846,83 @@ diff --git a/drivers/NovatekNT36523/TouchState.cpp b/drivers/NovatekNT36523/Touc
 
  void append(const ElishTouchFrame &frame)
  {
-@@ -96,6 +98,34 @@
+     gQueue[(gHead + gCount) % kQueueCapacity] = frame;
+     ++gCount;
++}
++
++bool sameContacts(const ElishTouchFrame &a, const ElishTouchFrame &b)
++{
++    if (!a.count || a.count != b.count || a.injected != b.injected) return false;
++    for (unsigned i = 0; i < a.count; ++i) {
++        if (a.contacts[i].id != b.contacts[i].id ||
++            a.contacts[i].lifetime != b.contacts[i].lifetime) return false;
++    }
++    return true;
++}
++
++void makeRoom(const ElishTouchFrame &incoming)
++{
++    // 仅合并同一次接触中的移动，保留第一次按下的位置和最后一次移动。
++    for (unsigned i = 1; i < gCount; ++i) {
++        const auto &before = gQueue[(gHead + i - 1) % kQueueCapacity];
++        const auto &current = gQueue[(gHead + i) % kQueueCapacity];
++        const auto &after = i + 1 == gCount ? incoming : gQueue[(gHead + i + 1) % kQueueCapacity];
++        if (!sameContacts(before, current) || !sameContacts(current, after)) continue;
++        for (unsigned j = i; j; --j)
++            gQueue[(gHead + j) % kQueueCapacity] = gQueue[(gHead + j - 1) % kQueueCapacity];
++        ++gHidStats.coalescedMoves;
++        gHead = (gHead + 1) % kQueueCapacity;
++        --gCount;
++        return;
++    }
++    ++gOverflow;
++    gHead = (gHead + 1) % kQueueCapacity;
++    --gCount;
+ }
+ }
+
+@@ -35,13 +67,7 @@
+     gLatest = frame;
+     if (gSignal) {
+         const bool signal = gCount == 0;
+-        if (gCount == kQueueCapacity) {
+-            ++gOverflow;
+-            gHead = gCount = 0;
+-            // The new epoch supersedes a pending retry. Release all accepted
+-            // contacts before applying the latest controller state.
+-            append({});
+-        }
++        if (gCount == kQueueCapacity) makeRoom(frame);
+         append(frame);
+         if (signal) gSignal(gContext);
+     }
+@@ -96,6 +122,41 @@
      lck_mtx_unlock(&gQueueLock);
  }
 
-+extern "C" void elish_performance_contacts(uint64_t sentAt, uint64_t irqTime, uint16_t active, uint16_t began)
++extern "C" void elish_performance_contacts(uint64_t sentAt, const ElishTouchFrame &frame,
++                                            uint16_t active, uint16_t began, uint16_t edges)
 +{
-+    lck_mtx_lock(&gQueueLock);
-+    ++gHidStats.reports;
-+    if (active != gHidStats.active || began) {
-+        uint64_t ns;
-+        absolutetime_to_nanoseconds(sentAt, &ns);
-+        auto &change = gHidStats.changes[gHidStats.sequence % ElishTouchSlots];
-+        change = {ns / 1000, UINT32_MAX, active, began};
-+        if (irqTime && irqTime <= sentAt) {
-+            absolutetime_to_nanoseconds(sentAt - irqTime, &ns);
-+            if (ns / 1000 < UINT32_MAX) change.irqToHidUs = uint32_t(ns / 1000);
-+        }
-+        gHidStats.active = active;
-+        ++gHidStats.sequence;
++    uint64_t ns;
++    absolutetime_to_nanoseconds(sentAt, &ns);
++    const uint64_t deliveredUs = ns / 1000;
++    uint32_t latency = UINT32_MAX;
++    if (frame.irqTime && frame.irqTime <= sentAt) {
++        absolutetime_to_nanoseconds(sentAt - frame.irqTime, &ns);
++        if (ns / 1000 < UINT32_MAX) latency = uint32_t(ns / 1000);
 +    }
++    ElishTouchSource source = ElishTouchController;
++    if (frame.injected) source = ElishTouchInjected;
++    else if (frame.forced) source = ElishTouchRelease;
++    else if (frame.irqTime) source = ElishTouchIrq;
++    lck_mtx_lock(&gQueueLock);
++    if (frame.injected) ++gHidStats.injectedReports;
++    ++gHidStats.reports;
++    const unsigned slot = gHidStats.sequence % ElishTouchSlots;
++    gHidStats.latencyUs[slot] = latency;
++    gHidStats.changes[slot] = {deliveredUs, active, began, edges, source};
++    gHidStats.active = active;
++    ++gHidStats.sequence;
 +    lck_mtx_unlock(&gQueueLock);
 +}
 +
@@ -802,6 +938,112 @@ diff --git a/drivers/NovatekNT36523/TouchState.cpp b/drivers/NovatekNT36523/Touc
  void elishTouchRecordFailure()
  {
      lck_mtx_lock(&gQueueLock);
+diff --git a/drivers/NovatekNT36523/NovatekNT36523.cpp b/drivers/NovatekNT36523/NovatekNT36523.cpp
+--- a/drivers/NovatekNT36523/NovatekNT36523.cpp
++++ b/drivers/NovatekNT36523/NovatekNT36523.cpp
+@@ -1,4 +1,5 @@
+ #include "NovatekNT36523.h"
++#include "../../package/ElishPerformance.h"
+
+ #include <IOKit/IOLib.h>
+ #include <IOKit/IODeviceMemory.h>
+@@ -72,6 +73,8 @@
+ bool gPublishedActive;
+ bool gEngineConfigured;
+ bool gHasReport;
++uint32_t gLastValidIrq;
++uint32_t gBadReports, gOutOfRange, gLimitClamps, gReenters, gContinuousReenters;
+ uint8_t gLastReport[kElishTouchReportBytes];
+
+ LCK_GRP_DECLARE(gTouchLockGroup, "ElishTouch");
+@@ -701,8 +704,9 @@
+         }
+         const unsigned x = (point[1] << 4) | (point[3] >> 4);
+         const unsigned y = (point[2] << 4) | (point[3] & 15);
+-        if (x >= kElishTouchWidth || y >= kElishTouchHeight) {
+-            continue;
++        if (x > kElishTouchWidth || y > kElishTouchHeight) {
++            __atomic_fetch_add(&gOutOfRange, 1, __ATOMIC_RELAXED);
++            return kElishTouchBadReport;
+         }
+         const unsigned bit = 1u << (id - 1);
+         if (seen & bit) {
+@@ -714,8 +718,10 @@
+             pressure |= static_cast<unsigned>(report[62 + slot]) << 8;
+         }
+         auto &contact = frame.contacts[frame.count++];
+-        contact.x = x;
+-        contact.y = y;
++        if (x == kElishTouchWidth || y == kElishTouchHeight)
++            __atomic_fetch_add(&gLimitClamps, 1, __ATOMIC_RELAXED);
++        contact.x = x == kElishTouchWidth ? x - 1 : x;
++        contact.y = y == kElishTouchHeight ? y - 1 : y;
+         contact.id = id;
+         contact.state = state;
+         contact.width = point[4] ? point[4] : 1;
+@@ -918,10 +924,13 @@
+         for (unsigned previous = 0; previous < gFrame.count; ++previous) {
+             const auto &old = gFrame.contacts[previous];
+             if (old.id != contact.id) continue;
+-            // A new enter after moving identifies controller ID reuse. Repeated
+-            // enter states alone cannot distinguish reuse from a held contact.
+-            if (old.state != 2 || contact.state != 1)
+-                contact.lifetime = old.lifetime;
++            if (old.state == 2 && contact.state == 1) {
++                __atomic_fetch_add(&gReenters, 1, __ATOMIC_RELAXED);
++                // 中断缺失时可能漏掉了抬起，保留后一次按下。
++                if (!frame.irqTime || frame.irqGeneration - gLastValidIrq != 1) break;
++                __atomic_fetch_add(&gContinuousReenters, 1, __ATOMIC_RELAXED);
++            }
++            contact.lifetime = old.lifetime;
+             break;
+         }
+     }
+@@ -935,6 +944,7 @@
+ {
+     if (gPublishedActive) {
+         ElishTouchFrame empty = {};
++        empty.forced = true;
+         publish(empty);
+     }
+ }
+@@ -1016,6 +1026,9 @@
+                     publish(next);
+                 } else result = kElishTouchNoFrame;
+             }
++            gLastValidIrq = irqGeneration;
++        } else if (result == kElishTouchBadReport) {
++            __atomic_fetch_add(&gBadReports, 1, __ATOMIC_RELAXED);
+         } else if (result == kElishTouchFirmwareReset) {
+             releaseContacts();
+             gHasReport = false;
+@@ -1023,6 +1036,15 @@
+     }
+     lck_mtx_unlock(&gTouchLock);
+     return result;
++}
++
++extern "C" void elish_performance_controller(ElishTouchStats *out)
++{
++    out->badReports = __atomic_load_n(&gBadReports, __ATOMIC_RELAXED);
++    out->outOfRange = __atomic_load_n(&gOutOfRange, __ATOMIC_RELAXED);
++    out->limitClamps = __atomic_load_n(&gLimitClamps, __ATOMIC_RELAXED);
++    out->reenters = __atomic_load_n(&gReenters, __ATOMIC_RELAXED);
++    out->continuousReenters = __atomic_load_n(&gContinuousReenters, __ATOMIC_RELAXED);
+ }
+
+ int elishTouchCopyFrame(ElishTouchFrame *frame)
+diff --git a/drivers/NovatekNT36523/NovatekNT36523.h b/drivers/NovatekNT36523/NovatekNT36523.h
+--- a/drivers/NovatekNT36523/NovatekNT36523.h
++++ b/drivers/NovatekNT36523/NovatekNT36523.h
+@@ -26,6 +26,7 @@
+     uint32_t generation;
+     unsigned count;
+     ElishTouchContact contacts[kElishTouchContacts];
++    bool injected, forced;
+ };
+
+ enum ElishTouchStatus {
 diff --git a/package/T970Audio.cpp b/package/T970Audio.cpp
 --- a/package/T970Audio.cpp
 +++ b/package/T970Audio.cpp

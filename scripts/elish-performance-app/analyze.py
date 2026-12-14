@@ -5,7 +5,7 @@ import math
 import os
 import statistics
 import tempfile
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
 from contextlib import nullcontext
 from pathlib import Path
 
@@ -86,12 +86,18 @@ def recovered(previous, source, left, stamp):
     return span > 0 and left <= previous['t_us'] - span and previous['t_us'] < stamp
 
 
-def gpu_load(previous, sample):
-    if 'gpu_pct' in sample or previous is None or sample.get('gap_us'):
-        return sample.get('gpu_pct')
+def timing_gap(previous, sample):
     span = sample.get('span_us', 0)
-    if not 0 < span < 1_000_000 or sample['t_us'] - previous['t_us'] != span or sample['seq'] != previous['seq'] + 1:
-        return None
+    if sample.get('gap_us') or span >= 1_000_000:
+        return True
+    return previous is not None and (span <= 0 or sample['t_us'] - previous['t_us'] != span
+                                     or sample['seq'] != previous['seq'] + 1)
+
+
+def gpu_load(previous, sample):
+    if 'gpu_pct' in sample or previous is None or timing_gap(previous, sample):
+        return sample.get('gpu_pct')
+    span = sample['span_us']
     if 'busy_ticks' not in sample or 'busy_ticks' not in previous:
         return None
     busy = (sample['busy_ticks'] - previous['busy_ticks']) / 19.2
@@ -126,6 +132,172 @@ def cycles_reason(previous, sample):
 def missed_periods(duration, rate):
     periods = duration * rate
     return int((periods + 500_000) // 1_000_000 - 1) if periods > 1_500_000 else 0
+
+
+def counter_deltas(previous, current, fields):
+    delta = {k: current[k] - previous[k] for k in fields if k in previous and k in current}
+    return {} if any(value < 0 for value in delta.values()) else delta
+
+
+def touch_frames(matches):
+    frames = {}
+    for key, pairs in matches.items():
+        intervals, remaining = zip(*pairs)
+        frames[key] = dict(interval_us=distribution(intervals, pacing=True),
+                           to_frame_end_us=distribution(remaining, pacing=True))
+    return frames
+
+
+class TouchStats:
+    movement_sources = ('irq', 'controller', 'injected')
+    counters = ('reports', 'forced_releases', 'irq_gaps', 'read_errors', 'firmware_resets', 'overflows', 'hid_errors',
+                'idle_read_errors', 'signal_read_errors', 'retries', 'recovered_reads', 'bad_reports', 'out_of_range',
+                'limit_clamps', 'reenters', 'continuous_reenters', 'coalesced_moves', 'injected_reports')
+
+    def __init__(self):
+        self.samples = self.changes = self.max_active = 0
+        self.deltas = Counter()
+        self.sources = defaultdict(Counter)
+        self.previous = None
+        self.last_move = None
+        self.released = {}
+        self.retouch_gaps = defaultdict(list)
+        self.move_intervals = defaultdict(list)
+        self.delays = defaultdict(list)
+        self.pending = defaultdict(deque)
+        self.matches = defaultdict(lambda: defaultdict(list))
+
+    def add_report(self, event):
+        source = event.get('source')
+        if source not in self.movement_sources and source != 'release':
+            source = 'unknown'
+        stamp, active, began = event['t_us'], event['active'], event['began']
+        previous = self.previous
+        if not previous or previous.get('source') != event.get('source') or previous['t_us'] >= stamp:
+            self.released.clear()
+            self.last_move = None
+            previous = None
+        before = previous['active'] if previous else 0
+        self.previous = event
+        counts = self.sources[source]
+        counts['reports'] += 1
+        counts['began'] += began.bit_count()
+        counts['restarts'] += (before & began).bit_count()
+        counts['max_active'] = max(counts['max_active'], active.bit_count())
+        if 'edge' in event:
+            counts['edge_contacts'] += (event['edge'] & began).bit_count()
+        if source == 'injected' and 'inject_to_hid_us' in event:
+            self.delays[source].append(event['inject_to_hid_us'])
+        if (source == 'irq' or 'source' not in event) and 'irq_to_hid_us' in event:
+            self.delays[source].append(event['irq_to_hid_us'])
+
+        moving = source in self.movement_sources and active and active == before and not began
+        if moving:
+            counts['move_reports'] += 1
+            if self.last_move is not None:
+                self.move_intervals[source].append(stamp - self.last_move)
+        self.last_move = stamp if moving else None
+        lifted = before & ~active
+        for slot in range((lifted | began).bit_length()):
+            if lifted & (1 << slot):
+                self.released[slot] = stamp
+            if began & (1 << slot) and slot in self.released:
+                self.retouch_gaps[source].append(stamp - self.released.pop(slot))
+        return stamp, source
+
+    def add(self, previous, sample, windows, first, last):
+        touch = sample.get('touch')
+        before = previous.get('touch') if previous and previous['t_us'] >= first else None
+        delta = {}
+        if touch and before and not touch.get('discontinuity'):
+            reported = len(touch.get('changes', [])) + touch.get('overrun', 0)
+            if touch['sequence'] == before['sequence'] + reported:
+                delta = counter_deltas(before, touch, self.counters)
+        if not delta or delta.get('firmware_resets') or touch.get('overrun'):
+            self.pending.clear()
+            self.previous = None
+        if not touch:
+            return
+        now = sample['t_us']
+        if first <= now < last:
+            self.samples += 1
+            self.max_active = max(self.max_active, touch['active'].bit_count())
+            self.deltas.update(delta)
+        stamps = []
+        for event in touch.get('changes', []):
+            stamp = event['t_us']
+            if not first <= stamp < last or stamp > now:
+                continue
+            stamps.append(self.add_report(event))
+            self.changes += 1
+            self.max_active = max(self.max_active, event['active'].bit_count())
+        for key, (_, _, _, reset) in windows.items():
+            if reset:
+                self.pending[key].clear()
+            self.pending[key].extend(stamps)
+
+    def frame(self, key, left, stamp):
+        pending = self.pending[key]
+        while pending and pending[0][0] <= stamp:
+            event, source = pending.popleft()
+            if left < event:
+                self.matches[source][key].append((stamp - left, stamp - event))
+
+    def report(self):
+        groups = {}
+        matches = defaultdict(list)
+        gaps = []
+        delay_keys = {'irq': 'irq_to_hid_us', 'injected': 'inject_to_hid_us', 'unknown': 'reported_to_hid_us'}
+        for source, counts in self.sources.items():
+            retouches = self.retouch_gaps[source]
+            gaps.extend(retouches)
+            for key, pairs in self.matches[source].items():
+                matches[key].extend(pairs)
+            group = dict(counts, retouches=len(retouches), retouch_gap_us=distribution(retouches, pacing=True),
+                         frames=touch_frames(self.matches[source]))
+            if source in self.movement_sources:
+                group.update(move_reports=counts['move_reports'],
+                             move_interval_us=distribution(self.move_intervals[source], pacing=True))
+            if source in delay_keys:
+                group[delay_keys[source]] = distribution(self.delays[source], pacing=True)
+            groups[source] = group
+        return dict(samples=self.samples, changes=self.changes, max_active=self.max_active, by_source=groups,
+                    began=sum(c['began'] for c in self.sources.values()),
+                    restarts=sum(c['restarts'] for c in self.sources.values()), retouches=len(gaps),
+                    deltas=self.deltas, frames=touch_frames(matches), retouch_gap_us=distribution(gaps, pacing=True),
+                    irq_to_hid_us=groups.get('irq', {}).get('irq_to_hid_us'))
+
+
+class AudioStats:
+    def __init__(self):
+        self.samples = 0
+        self.previous = None
+        self.deltas = Counter()
+        self.timing = []
+
+    def add(self, sample, reset, time_gap, first, last):
+        previous, self.previous = self.previous, None
+        audio = sample.get('audio')
+        if not audio or not first <= audio['t_us'] < last or audio['t_us'] > sample['t_us']:
+            return
+        self.samples += 1
+        write = audio.get('write_us')
+        if (time_gap or not audio['state'] & 1 or audio['rate'] <= 0 or type(write) is not int or write <= 0
+                or not 0 <= audio['t_us'] - write <= 100_000):
+            return
+        if not reset and previous and previous['rate'] == audio['rate']:
+            if previous['t_us'] >= audio['t_us'] or previous['timeline'] > audio['timeline']:
+                return
+            self.deltas.update(counter_deltas(previous, audio, ('sent', 'returned', 'errors', 'late', 'resyncs', 'holes')))
+        self.previous = audio
+        self.timing.append(audio)
+
+    def report(self):
+        result = dict(samples=self.samples, timing_samples=len(self.timing), deltas=self.deltas)
+        for left, right in (('written', 'timeline'), ('taken', 'timeline'), ('written', 'taken')):
+            values = [(a[left] - a[right]) * 1000 / a['rate'] for a in self.timing]
+            result[f'{left}_minus_{right}_ms'] = distribution(values, pacing=True)
+        return result
 
 
 class FrameStats:
@@ -182,6 +354,7 @@ class FrameStats:
 def analyze(path, bundle, start, end, csv_file, *, pid=None, source=None, target_fps=None):
     measurements = defaultdict(list)
     stats = defaultdict(FrameStats)
+    touch, audio = TouchStats(), AudioStats()
     previous_ends = {}
     cycles_missing = Counter()
     gpu_adjusted = segments = 0
@@ -205,6 +378,9 @@ def analyze(path, bundle, start, end, csv_file, *, pid=None, source=None, target
                 continue
             if source and source != 'primary' and not windows:
                 continue
+            time_gap = timing_gap(prior, sample)
+            touch.add(None if segment_start or time_gap else prior, sample, windows, first, last)
+            audio.add(sample, segment_start, time_gap, first, last)
             reason = cycles_reason(prior, sample) if 'cycles' not in sample else None
             gpu = gpu_load(prior, sample)
             adjusted = bool(sample.get('gpu_pct_adjusted') or ('gpu_pct' not in sample and gpu is not None))
@@ -247,6 +423,8 @@ def analyze(path, bundle, start, end, csv_file, *, pid=None, source=None, target
                     adjacent = not recovery and previous_ends.get(key) == left
                     previous_ends[key] = None if recovery else stamp
                     lost, target_lost = stats[key].add(duration, hz, target_fps, recovery, adjacent)
+                    if touch.pending.get(key):
+                        touch.frame(key, left, stamp)
                     if csv_file and (lost or target_lost):
                         timing = present.get(stamp, {}) if key == 'app' else {}
                         writer.writerow([(stamp - origin) / 1e6, target, key, duration, hz, lost, sample['seq'],
@@ -255,7 +433,12 @@ def analyze(path, bundle, start, end, csv_file, *, pid=None, source=None, target
                                          json.dumps(sample.get('cores'), ensure_ascii=False),
                                          json.dumps(sample.get('threads'), ensure_ascii=False),
                                          recovery, target_fps, target_lost, reason, adjusted])
-    if not coverage and not stats:
+    extra = {}
+    if touch.samples or touch.changes:
+        extra['touch'] = touch.report()
+    if audio.samples:
+        extra['audio'] = audio.report()
+    if not coverage and not stats and not extra:
         raise ValueError('指定范围内没有样本')
     frames = {key: group.report(target_fps) for key, group in stats.items()}
     threads = sorted(loads.items(), key=lambda pair: pair[1]['cpu_us'], reverse=True)
@@ -270,11 +453,11 @@ def analyze(path, bundle, start, end, csv_file, *, pid=None, source=None, target
                 selection=selection, selected_samples=sum(coverage.values()), segments=segments,
                 cycles_missing=cycles_missing, gpu_pct_adjusted=gpu_adjusted,
                 metrics={name: distribution(values) for name, values in measurements.items()},
-                busiest_threads=[dict(pid=pid, tid=tid, **values) for (pid, tid), values in threads[:10]])
+                busiest_threads=[dict(pid=pid, tid=tid, **values) for (pid, tid), values in threads[:10]], **extra)
 
 
 if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description='校验单文件录制并分析帧时间、处理器和线程数据')
+    parser = argparse.ArgumentParser(description='校验单文件录制并分析帧时间、触控、音频、处理器和线程数据')
     parser.add_argument('recording', type=Path)
     parser.add_argument('--bundle', help='按应用标识筛选')
     parser.add_argument('--pid', type=int, help='按前台进程筛选，0 表示前台 PID 不可用')

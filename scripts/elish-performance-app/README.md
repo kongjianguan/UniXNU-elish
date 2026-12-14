@@ -117,6 +117,50 @@ python3 -B scripts/elish-performance-app/analyze.py 记录.elishperf --bundle co
 
 可选的 CSV 每行对应一个达到物理或目标慢帧阈值的间隔，同时满足两项时只写一次。`missed` 记录错过的物理刷新数，`target_fps`、`target_missed` 记录指定值和错过的目标帧数，`recovery` 标记恢复间隔。`gpu_us`、`queue_us` 和 `draws` 来自该次应用完成。CPU cycles、每个核心的频率、负载和线程状态来自包含这帧的采样区间。多个慢帧可以共享一个采样区间，汇总区间数据时按 `sample_seq` 去重。程序要求使用新的 CSV 文件名。
 
+### 触控与音频离线分析
+
+```sh
+python3 -B scripts/elish-performance-app/analyze.py 记录.elishperf --source screen --start 10 --end 25
+python3 -B scripts/elish-performance-app/analyze.py 记录.elishperf --bundle com.bilibili.star --start 40 --end 150
+```
+
+JSON 仅在所选范围有相应数据时增加 `touch` 或 `audio`。旧录制缺少这些字段时仍可分析帧和处理器。两组数据来自全机，按前台应用或 PID 筛选只能限定观察时段。字段定义见[内核采样结构](../wsl/performance/ElishPerformance.h)与[采集端](Collector.mm)。
+
+两组 `deltas` 都只累计窗口内同一连续分段的相邻有效读数之差。检查点保留连续性。录制断点、采样序号跳变、进程或主来源切换、缺失数据及计数器回退会中断比较。空对象表示缺少可比较的读数，数值 `0` 表示观测到的增量为零。
+
+#### 触摸报告与屏幕呈现
+
+原始 `touch.changes` 逐条记录 HID 报告，包括移动。旧录制只记录活动掩码改变或有触点开始的报告。分析结果中的 `touch.samples` 按采样时刻计数，`touch.changes` 按每条报告的 `t_us` 裁切。窗口结束后采集到的报告，只要上报时间在窗口内，也计入统计。
+
+`touch.by_source` 分别列出窗口中出现的触摸来源。命令行的 `--source` 仍然选择帧来源。
+
+- `irq` 表示带有效中断时间的报告。此组的 `irq_to_hid_us` 和汇总的 `touch.irq_to_hid_us` 只统计明确标记为 `irq` 的耗时。
+- `controller` 表示来自控制器且缺少有效中断时间的报告。
+- `injected` 表示调试注入。`inject_to_hid_us` 记录注入到 HID 上报的耗时。
+- `release` 表示驱动强制释放。系统累计次数见 `touch.deltas.forced_releases`。
+- `unknown` 收纳缺少来源或来源未知的记录。旧录制中同名的 `irq_to_hid_us` 数值仅保存在 `unknown.reported_to_hid_us`，计时起点无法确认。
+
+各组 `reports` 为实际记录的报告数。`active`、`began` 和 `edge` 的每一位对应一个原始触点编号。`max_active` 是最大并发触点数，`began` 是累计开始的触点数。`edge_contacts` 只累计开始时同时出现在 `edge` 和 `began` 中的触点，移动时保留的边缘标记不会重复计数。缺少边缘掩码时省略该项。
+
+`move_reports` 统计同一来源中活动掩码非零、与前一报告相同且没有新触点开始的报告。`move_interval_us` 只计算相邻两条移动报告的正时间差。一次按下、抬起、重新开始或活动触点集合改变都会中断移动间隔计算。旧录制无法还原移动频率。
+
+`retouches` 统计同一编号清除后再次开始的次数，`retouch_gap_us` 记录该间隔。`restarts` 统计编号仍处于活动状态又收到开始标记的次数。触摸来源切换、时间倒退、录制断点、触摸序号跳变、固件复位或环形缓冲区覆盖（`overrun`）都会清除此前的配对记录。编号可以复用，掩码只反映 HID 上报，无法单独判定手指是否实际离开屏幕、是否发生断触或游戏是否收到事件。
+
+`touch.frames.screen` 用屏幕呈现时间匹配报告。上报时间须晚于帧间隔起点且不晚于终点，间隔两端都须在窗口内。`interval_us` 是该间隔的长度，`to_frame_end_us` 是从上报到间隔终点的时间。每条报告最多匹配同一帧来源的一个间隔，`count` 为匹配数。`app` 和 `compositor` 各自独立匹配。各触摸来源的 `frames` 也使用相同规则，例如 `touch.by_source.injected.frames.screen`。时间上的重合无法证明该帧已经显示触摸结果。
+
+`touch.deltas` 记录全机驱动计数增量。仅计算相邻快照共同提供的字段。`overrun` 表示部分报告已被覆盖，仍可通过连续快照中的累计计数读取增量。
+
+- `reports`、`injected_reports`、`coalesced_moves` 分别记录上报、注入上报和合并移动的次数。
+- `idle_read_errors` 和 `signal_read_errors` 分别记录空闲和有信号时的首次读取失败。`retries` 是重试次数，`recovered_reads` 是经重试恢复的次数。`read_errors` 记录最终失败的次数，这几项有重叠。
+- `bad_reports`、`out_of_range`、`limit_clamps` 分别记录异常报告、坐标越界和坐标恰好达到上限时的修正次数。`reenters` 记录同一编号从移动变为开始的次数，`continuous_reenters` 只计其中中断序号连续且有中断时间的情况。
+- `forced_releases`、`irq_gaps`、`firmware_resets`、`overflows` 和 `hid_errors` 记录强制抬起、中断间隙、固件复位、队列溢出和 HID 错误。
+
+#### 音频提交与时间位置
+
+`audio.samples` 按音频自己的 `t_us` 裁切。`timing_samples` 统计有效快照，要求输出运行中（`state` 最低位为 1）、采样率 `rate` 为正、写入时钟 `write_us` 有效且距音频采样时刻为 0 至 100 毫秒。暂停、采样中断和写入过期会中断累计。`audio.deltas` 包括提交 `sent`、DSP 返回 `returned`、错误 `errors`、迟交 `late`、重新同步 `resyncs` 和周期内静音段 `holes`。DSP 返回表示缓冲区的处理回执，无法据此确定扬声器发声时刻。
+
+三个分布均按每个快照的帧位置差乘以 `1000 / rate` 换算成毫秒，保留正负号。`written_minus_timeline_ms` 表示插件写入位置相对主机音频时间线的距离，`taken_minus_timeline_ms` 表示驱动取走位置相对时间线的距离，`written_minus_taken_ms` 表示已写入和已取走位置之差。正值表示前者领先。队列中的帧数只能描述缓冲状态，测量实际声学延时还需要外部同步录音。
+
 ## 真机复验
 
 1. 启动及重启后分别核对 `installation`、`bundle_path` 和 LaunchServices 的路径，打开“帧率监测”。断开 USB 和网络，开启悬浮窗并开始录制，切换到游戏至少 90 秒，再切换到静止页面和另一个应用。观察悬浮窗的前台名称、数值、方向、触摸穿透和锁屏隐藏。重新打开应用检查录制仍然进行。

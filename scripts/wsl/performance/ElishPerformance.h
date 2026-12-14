@@ -2,7 +2,7 @@
 #include <stdint.h>
 
 enum : uint32_t {
-    ElishPerformanceVersion = 2,
+    ElishPerformanceVersion = 3,
     ElishPerformanceMethod = 0x7110,
     ElishFrameNote = 0x45504631,
     ElishReadPerformance = 1,
@@ -22,16 +22,24 @@ struct ElishApplicationFrame {
     uint32_t queueUs, gpuUs, draws, flags;
 };
 
+enum ElishTouchSource : uint8_t {
+    ElishTouchController, ElishTouchIrq, ElishTouchInjected, ElishTouchRelease
+};
+
 struct ElishTouchChange {
     uint64_t deliveredUs;
-    uint32_t irqToHidUs;
-    uint16_t active, began;
+    uint16_t active, began, edge;
+    ElishTouchSource source;
 };
 
 struct ElishTouchStats {
     uint64_t sequence, irqGaps, readErrors, overflows, hidErrors;
     uint32_t irq, forcedReleases, resets, pollingReason, reports;
+    uint32_t idleReadErrors, signalReadErrors, retries, recoveredReads;
+    uint32_t badReports, outOfRange, limitClamps, reenters, continuousReenters;
+    uint32_t coalescedMoves, injectedReports;
     uint16_t active;
+    uint32_t latencyUs[ElishTouchSlots];
     ElishTouchChange changes[ElishTouchSlots];
 };
 

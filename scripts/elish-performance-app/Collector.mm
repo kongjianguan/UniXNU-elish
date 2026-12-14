@@ -58,6 +58,12 @@ static NSDictionary *touchSample(const ElishTouchStats &touch, uint64_t previous
     NSMutableDictionary *result = [@{@"sequence":@(touch.sequence), @"reports":@(touch.reports),
         @"active":@(touch.active), @"irq":@(touch.irq), @"irq_gaps":@(touch.irqGaps),
         @"read_errors":@(touch.readErrors), @"forced_releases":@(touch.forcedReleases),
+        @"idle_read_errors":@(touch.idleReadErrors), @"signal_read_errors":@(touch.signalReadErrors),
+        @"retries":@(touch.retries), @"recovered_reads":@(touch.recoveredReads),
+        @"bad_reports":@(touch.badReports), @"out_of_range":@(touch.outOfRange),
+        @"limit_clamps":@(touch.limitClamps), @"reenters":@(touch.reenters),
+        @"continuous_reenters":@(touch.continuousReenters), @"coalesced_moves":@(touch.coalescedMoves),
+        @"injected_reports":@(touch.injectedReports),
         @"firmware_resets":@(touch.resets), @"polling_reason":@(touch.pollingReason),
         @"overflows":@(touch.overflows), @"hid_errors":@(touch.hidErrors)} mutableCopy];
     if (reset || touch.sequence < previous) {
@@ -70,10 +76,21 @@ static NSDictionary *touchSample(const ElishTouchStats &touch, uint64_t previous
     }
     NSMutableArray *changes = [NSMutableArray array];
     for (uint64_t index = previous; index < touch.sequence; ++index) {
-        const auto &event = touch.changes[index % ElishTouchSlots];
+        const unsigned slot = index % ElishTouchSlots;
+        const auto &event = touch.changes[slot];
+        NSString *source;
+        switch (event.source) {
+            case ElishTouchController: source = @"controller"; break;
+            case ElishTouchIrq: source = @"irq"; break;
+            case ElishTouchInjected: source = @"injected"; break;
+            case ElishTouchRelease: source = @"release"; break;
+        }
         NSMutableDictionary *entry = [@{@"t_us":@(event.deliveredUs), @"active":@(event.active),
-                                         @"began":@(event.began)} mutableCopy];
-        if (event.irqToHidUs != UINT32_MAX) entry[@"irq_to_hid_us"] = @(event.irqToHidUs);
+                                         @"began":@(event.began), @"edge":@(event.edge), @"source":source} mutableCopy];
+        if (touch.latencyUs[slot] != UINT32_MAX) {
+            if (event.source == ElishTouchIrq) entry[@"irq_to_hid_us"] = @(touch.latencyUs[slot]);
+            if (event.source == ElishTouchInjected) entry[@"inject_to_hid_us"] = @(touch.latencyUs[slot]);
+        }
         [changes addObject:entry];
     }
     result[@"changes"] = changes;
@@ -399,7 +416,7 @@ static void frames(NSMutableDictionary *s, const ElishPerformanceSnapshot &raw, 
         BOOL application = pid && ![bundle isEqual:@"com.apple.springboard"];
         BOOL app = application && r.appSequence;
         BOOL reset = !same || !_hadIO || r.hz != _raw.hz;
-        s[@"touch"] = touchSample(r.touch, _raw.touch.sequence, !same || !_hadIO);
+        s[@"touch"] = touchSample(r.touch, _raw.touch.sequence, !contiguous || !_hadIO);
         if (r.audio.rate) s[@"audio"] = audioSample(r.audio);
         frames(s,r,false,_screen,reset || (_lastApp && !app),!app);
         if (application) frames(s,r,true,_app,reset,app);
