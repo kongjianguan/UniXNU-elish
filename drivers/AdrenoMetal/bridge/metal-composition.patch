@@ -1,0 +1,11 @@
+--- a/NativeAdrenoMetalPlugin.mm
++++ b/NativeAdrenoMetalPlugin.mm
+@@ -432,6 +432,7 @@
+         const std::string turnipDebug = acceleratorString(port, CFSTR("NativeTurnipDebug"));
+         if (!turnipDebug.empty()) {
+-            setenv("TU_DEBUG", turnipDebug.c_str(), 1);
++            const bool compositor = nativeIsRenderServer() && turnipDebug == "nocb";
++            setenv("TU_DEBUG", compositor ? "sysmem,nocb" : turnipDebug.c_str(), 1);
+             gTuDebugSource = "registry";
+         }
+         // /private/var/ngpu/tu_debug, when present, holds TU_DEBUG for every Metal process (the boot argument tu-debug= comes after it).
