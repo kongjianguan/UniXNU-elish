@@ -230,7 +230,7 @@ static UIColor *violet(void) {
 }
 - (instancetype)initWithFrame:(CGRect)frame {
     if ((self = [super initWithFrame:frame])) {
-        _memory = [[EPInstrument alloc] initWithName:@"物理内存" color:violet()];
+        _memory = [[EPInstrument alloc] initWithName:@"系统管理内存" color:violet()];
         _gpu = [[EPInstrument alloc] initWithName:@"GPU" color:EPTheme.good];
         [_memory addTarget:self action:@selector(openMemory) forControlEvents:UIControlEventTouchUpInside];
         [_gpu addTarget:self action:@selector(openGPU) forControlEvents:UIControlEventTouchUpInside];
@@ -316,7 +316,7 @@ static UIColor *violet(void) {
     BOOL valid = total && s[@"free_bytes"] && available <= total;
     update(_memory.number,valid ? [NSString stringWithFormat:@"%@ / %@",EPBytes(total-available),EPBytes(total)] : @"—");
     update(_memory.note,valid ? [NSString stringWithFormat:@"空闲 %@    固定 %@",EPBytes(available),EPBytes([s[@"wired_bytes"] unsignedLongLongValue])] : @"等待系统内存统计");
-    update(_memory.secondary,[@"前台常驻   " stringByAppendingString:value(s,@"rss_mb",1,@" MB")]);
+    update(_memory.secondary,[@"前台常驻   " stringByAppendingString:value(s,@"rss_mb",1,@" MiB")]);
     [_memory setFraction:valid ? (double)(total-available)/total : NAN];
     [_memory showHistory:series key:@"memory_pct"];
     update(_gpu.number,value(s,@"gpu_mhz",0,@" MHz"));

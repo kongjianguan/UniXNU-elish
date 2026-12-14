@@ -1,4 +1,7 @@
 #import "Monitor.h"
+#if TARGET_OS_IOS
+#import <IOKit/IOKitLib.h>
+#endif
 #import <dirent.h>
 #import <errno.h>
 #import <sys/stat.h>
@@ -8,6 +11,21 @@
 #import <unistd.h>
 
 namespace {
+#if TARGET_OS_IOS
+NSDictionary *bootMemory() {
+    io_registry_entry_t chosen = IORegistryEntryFromPath(MACH_PORT_NULL,"IODeviceTree:/chosen");
+    if (!chosen) return @{};
+    NSMutableDictionary *properties = [NSMutableDictionary dictionary];
+    for (NSString *key in @[@"dram-base",@"dram-size",@"darwinboot-memory-size",@"darwinboot-memory-outside",
+                            @"darwinboot-memory-outside-kept",@"darwinboot-memory-excluded"]) {
+        NSData *data = CFBridgingRelease(IORegistryEntryCreateCFProperty(chosen,(__bridge CFStringRef)key,
+                                                                        kCFAllocatorDefault,0));
+        if ([data isKindOfClass:NSData.class] && data.length) properties[key] = [data base64EncodedStringWithOptions:0];
+    }
+    IOObjectRelease(chosen);
+    return properties;
+}
+#endif
 NSDictionary *error(NSString *message) {
     return @{@"ok":@NO,@"error":message};
 }
@@ -206,9 +224,12 @@ BOOL space(int fd) {
         if (!space(_fd)) return error(@"可用空间不足，需保留 128 MiB");
         struct utsname u = {};
         if (uname(&u)) return error(@"无法读取设备信息");
-        NSDictionary *device = @{@"machine":@(u.machine),@"system_name":@(u.sysname),
+        NSMutableDictionary *device = [@{@"machine":@(u.machine),@"system_name":@(u.sysname),
             @"system_version":NSProcessInfo.processInfo.operatingSystemVersionString,@"kernel":@(u.release),
-            @"collector":@"elish-performanced",@"period_us":@250000,@"abi":@1};
+            @"collector":@"elish-performanced",@"period_us":@250000,@"abi":@1} mutableCopy];
+#if TARGET_OS_IOS
+        device[@"boot_memory_base64"] = bootMemory();
+#endif
         _error = nil;
         _writer = [[EPRecorder alloc] initAt:_dir device:device];
         _session = _writer.url.lastPathComponent.stringByDeletingPathExtension;

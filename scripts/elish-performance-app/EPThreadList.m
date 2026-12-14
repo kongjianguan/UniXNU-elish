@@ -144,7 +144,7 @@ static NSString *threadState(NSNumber *state) {
     _process.text = sample[@"pid"] ? [NSString stringWithFormat:@"%@    ·    PID %@",name,sample[@"pid"]] : name;
     if (rows.count) {
         _status.text = [NSString stringWithFormat:@"%lu 个线程    ·    进程 CPU %@    ·    常驻 %@    ·    采样 %@%@",
-            (unsigned long)rows.count,EPMetric(sample,@"app_cpu_pct",1,@"%"),EPMetric(sample,@"rss_mb",1,@" MB"),
+            (unsigned long)rows.count,EPMetric(sample,@"app_cpu_pct",1,@"%"),EPMetric(sample,@"rss_mb",1,@" MiB"),
             EPMetricInt(sample,@"collector_us",@" µs"),[sample[@"threads_truncated"] boolValue] ? @"    ·    列表已截断" : @""];
     } else _status.text = sample[@"thread_list_errno"] ? @"读取线程列表失败" : @"等待线程数据";
     NSUInteger count = _threads.count;
