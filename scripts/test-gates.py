@@ -21,11 +21,18 @@ from elish_status_gate import EXPECTED_TREES, LIMITS, evaluate
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "scripts"
 PYTHON = sys.executable
+SANDBOX = ROOT / ".local/dag-regression"
+
+
+def setUpModule():
+    SANDBOX.mkdir(parents=True, exist_ok=True)
+    os.environ["TMPDIR"] = str(SANDBOX)
+    os.environ["DEVELOPER_DIR"] = "/Library/Developer/CommandLineTools"
 
 
 class Gates(unittest.TestCase):
     def setUp(self):
-        folder = tempfile.TemporaryDirectory(prefix="test-gates-")
+        folder = tempfile.TemporaryDirectory(prefix="test-gates-", dir=SANDBOX)
         self.addCleanup(folder.cleanup)
         self.path = Path(folder.name)
         self.status = {
@@ -900,6 +907,358 @@ class Gates(unittest.TestCase):
                 plan["nodes"][0]["gate_tier"] = tier
                 self.write_json("NEXT_DAG_PLAN.json", plan)
                 self.dag("--write-markdown", text="DAG PASS (2 nodes")
+
+    def test_daily_dag_preserves_hardware_evidence(self):
+        archived = self.command(
+            "env", "DEVELOPER_DIR=/Library/Developer/CommandLineTools", "git", "show",
+            "b2ea73fd701e13395d56977451b6f914f4a18e45:NEXT_DAG_PLAN.json",
+        )
+        original = json.loads(archived)["nodes"]
+        current = json.loads((ROOT / "NEXT_DAG_PLAN.json").read_text())
+        nodes = {node["id"]: node for node in current["nodes"]}
+        self.assertEqual(sum(node["status"] == "done" for node in original), 9)
+        for node in original:
+            name = node["id"]
+            if (node["status"] != "done" and not name.startswith(("P2-", "UNITY-"))
+                    and name not in {"REL-BANGDREAM-120", "AUDIT"}):
+                continue
+            with self.subTest(node=name):
+                self.assertLessEqual(set(node["evidence"]), set(nodes[name]["evidence"]))
+                if node["status"] == "done":
+                    self.assertEqual(nodes[name]["status"], "done")
+                if nodes[name]["status"] != "done" or node["status"] == "done":
+                    self.assertEqual(nodes[name]["report"], node["report"])
+
+    def daily_sandbox(self):
+        plan = json.loads((ROOT / "NEXT_DAG_PLAN.json").read_text())
+        files = {path for node in plan["nodes"] for path in node["evidence"]}
+        for relative in files | {"NEXT_DAG_PLAN.json", "NEXT_DAG_PLAN.md"}:
+            source = ROOT / relative
+            self.assertTrue(source.resolve().is_relative_to(ROOT))
+            self.assertNotIn("..", Path(relative).parts)
+            target = self.path / source.relative_to(ROOT)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, target)
+        self.dag(text="DAG PASS (44 nodes, Markdown synchronized)")
+        return plan
+
+    def test_daily_dag_topology_and_rendering(self):
+        plan = self.daily_sandbox()
+        nodes = plan["nodes"]
+        lanes = {lane["id"] for lane in plan["lanes"]}
+        suites = {suite["id"] for suite in plan["test_suites"]}
+        self.assertEqual(sum(node["scope"] == "必需" for node in nodes), 40)
+        self.assertEqual(len(lanes), 9)
+        self.assertEqual({node["lane"] for node in nodes}, lanes)
+        self.assertEqual({node["test_mode"] for node in nodes},
+                         {"offline", "hil_auto", "hil_human", "manual_release"})
+        self.assertEqual(suites, {
+            "display-120", "bangdream-120", "media-audio", "wireless-audio",
+            "core-daily", "camera-enc", "release-gate",
+        })
+        self.assertEqual({s["id"] for s in plan["test_suites"] if not s["requires_human"]},
+                         {"release-gate"})
+        self.assertEqual(len(plan["critical_path"]), 15)
+        self.assertEqual(plan["critical_path"][-1], "DAILY")
+        self.assertIn("REL-BANGDREAM-120", plan["critical_path"])
+        markdown = self.path / "NEXT_DAG_PLAN.md"
+        markdown.unlink()
+        self.dag("--write-markdown")
+        self.assertTrue(markdown.read_bytes() == (ROOT / markdown.name).read_bytes(), markdown.name)
+        rendered = markdown.read_text()
+        self.assertEqual(sorted(name for name in lanes | suites if name not in rendered), [])
+
+    def test_daily_dag_rejects_invalid_lanes_modes_and_suites(self):
+        plan = self.daily_sandbox()
+        suites = {suite["id"]: suite for suite in plan["test_suites"]}
+        nodes = {node["id"]: node for node in plan["nodes"]}
+        game = suites["bangdream-120"]
+        release = suites["release-gate"]
+        cases = (
+            (plan, "lanes", {}),
+            (plan, "lanes", [*plan["lanes"], plan["lanes"][0]]),
+            (plan, "test_suites", {}),
+            (plan, "test_suites", [*plan["test_suites"], game]),
+            (nodes["UNITY-DATA"], "lane", "UNKNOWN"),
+            (nodes["UNITY-DATA"], "lane", "OPT-LIMITS"),
+            (nodes["SKU-UNSUPPORTED"], "lane", "L3-CORE-POWER"),
+            (nodes["UNITY-DATA"], "test_mode", "unknown"),
+            (nodes["INSTALL"], "test_mode", "hil_auto"),
+            (nodes["FIELD"], "gate_tier", "tier_1"),
+            (nodes["UNITY-DATA"], "resource_locks", ["windows:hil"]),
+            (nodes["UNITY-DATA"], "parallel_hint", "并行开发\n独占设备"),
+            (nodes["UNITY-DATA"], "metric_rules", {}),
+            (nodes["CACHE-PACK"], "resource_locks", ["build:wsl", "board:551038f4"]),
+            (nodes["UNITY-DATA"], "suite", "unknown"),
+            (nodes["UNITY-DATA"], "suite", "release-gate"),
+            (game, "nodes", [name for name in game["nodes"] if name != "UNITY-DATA"]),
+            (release, "nodes", [*release["nodes"], "UNITY-DATA"]),
+            (game, "nodes", [*game["nodes"], "UNKNOWN"]),
+            (game, "nodes", [*game["nodes"], "LOGIN"]),
+            (game, "lane", "UNKNOWN"),
+            (game, "image_profile", "nodog"),
+            (game, "max_seconds", 179),
+            (game, "max_seconds", 601),
+            (game, "requires_human", False),
+            (release, "requires_human", True),
+            (game, "report_dir_template", "../live-{run_id}"),
+        )
+        for target, field, value in cases:
+            with self.subTest(target=target.get("id"), field=field, value=value):
+                original = target.get(field)
+                target[field] = value
+                self.write_json("NEXT_DAG_PLAN.json", plan)
+                if original is None:
+                    del target[field]
+                else:
+                    target[field] = original
+                self.dag("--write-markdown", code=1, text="DAG FAIL")
+                self.assertTrue((self.path / "NEXT_DAG_PLAN.md").read_bytes() ==
+                                (ROOT / "NEXT_DAG_PLAN.md").read_bytes(), "校验失败时覆盖了计划文档")
+
+    def offline_cli_sandbox(self):
+        self.command("env", "DEVELOPER_DIR=/Library/Developer/CommandLineTools", "git",
+                     "clone", "--quiet", "--local", "--shared", "--no-checkout", ROOT, self.path)
+        plan = self.daily_sandbox()
+        tools = self.path / "bin"
+        tools.mkdir()
+        for name in ("env", "git"):
+            (tools / name).symlink_to(shutil.which(name))
+        for directory, scripts in (
+            ("scripts", ("validate-dag.py", "autonomous-loop.py", "elish-dag-dispatch.py")),
+            ("cli/scripts", ("validate-dag.py", "elish-live-test.py", "elish-run-metrics.py",
+                             "elish_status_gate.py", "elish-preflight-stage3.py", "verify-release-invariants.py")),
+        ):
+            commands = self.path / directory
+            commands.mkdir(parents=True, exist_ok=True)
+            for script in scripts:
+                shutil.copyfile(SCRIPTS / script, commands / script)
+        return plan
+
+    def offline_cli(self, script, *args, code=0):
+        output = self.command(
+            "env", f"PATH={self.path / 'bin'}", f"TMPDIR={self.path}",
+            f"GIT_CEILING_DIRECTORIES={self.path.parent}",
+            PYTHON, "-B", self.path / script, *args,
+            code=code, cwd=self.path / "cli",
+        )
+        return json.loads(output)
+
+    def live_cli(self, *args, code=0):
+        result = self.offline_cli("cli/scripts/elish-live-test.py", "--root", self.path, *args,
+                                  "--json", code=code)
+        if code:
+            self.assertTrue(result["error"])
+        return result
+
+    def test_daily_schedulers_isolate_manual_work_and_share_free_resources(self):
+        plan = self.offline_cli_sandbox()
+        nodes = {node["id"]: node for node in plan["nodes"]}
+        preview = self.offline_cli("scripts/elish-dag-dispatch.py", "next", "--working-tree", "--offline")
+        automatic = self.offline_cli("scripts/autonomous-loop.py", "--dry-run", "--offline")
+        self.assertIs(preview["alma_checked"], False)
+        self.assertIs(automatic["alma_checked"], False)
+        for field in ("batch", "ready", "blocked", "manual"):
+            self.assertEqual(automatic[field], preview[field])
+        self.assertEqual(automatic["nudges"], [])
+        self.assertEqual(preview["ready"], [item["id"] for item in preview["batch"]])
+        selected = set(preview["ready"])
+        lanes, locks = set(), set()
+        for item in preview["batch"]:
+            node = nodes[item["id"]]
+            self.assertIn(item["test_mode"], {"offline", "hil_auto"})
+            for field in ("lane", "test_mode", "model_tier", "resource_locks"):
+                self.assertEqual(item[field], node[field])
+            self.assertNotIn(node["lane"], lanes)
+            self.assertTrue(locks.isdisjoint(node["resource_locks"]))
+            lanes.add(node["lane"])
+            locks.update(node["resource_locks"])
+        completed = {name for name, node in nodes.items() if node["status"] in {"done", "offline_certified"}}
+        for name, node in nodes.items():
+            with self.subTest(node=name):
+                if name in completed:
+                    self.assertNotIn(name, selected)
+                elif node["test_mode"] in {"hil_human", "manual_release"}:
+                    self.assertNotIn(name, selected)
+                    self.assertIn(name, preview["manual"])
+                    if node["test_mode"] == "hil_human":
+                        self.assertIn("elish-live-test.py", preview["manual"][name])
+                elif node["status"] == "blocked" or set(node["deps"]) - completed:
+                    self.assertNotIn(name, selected)
+                elif name not in selected:
+                    self.assertIn(name, preview["blocked"])
+                    self.assertTrue(node["lane"] in lanes or locks.intersection(node["resource_locks"]))
+        self.assertFalse((self.path / ".local/dag-dispatch").exists())
+        self.assertFalse((self.path / ".alma").exists())
+
+    def test_live_list_reports_current_dependencies(self):
+        plan = self.offline_cli_sandbox()
+        actual = {suite["id"]: suite for suite in self.live_cli("list")["suites"]}
+        self.assertEqual(actual.keys(), {suite["id"] for suite in plan["test_suites"]})
+        nodes = {node["id"]: node for node in plan["nodes"]}
+        done = {name for name, node in nodes.items() if node["status"] in {"done", "offline_certified"}}
+        for suite in plan["test_suites"]:
+            with self.subTest(suite=suite["id"]):
+                row = actual[suite["id"]]
+                self.assertEqual(row["requires_human"], suite["requires_human"])
+                self.assertEqual(row["human_steps"], suite["human_steps"])
+                self.assertEqual(row["lane"], suite["lane"])
+                self.assertEqual(set(row["done"]), done.intersection(suite["nodes"]))
+                ready = set()
+                for name in suite["nodes"]:
+                    if nodes[name]["status"] not in {"ready", "pending"}:
+                        continue
+                    missing = set(nodes[name]["deps"]) - done
+                    if missing:
+                        self.assertEqual(set(row["missing_deps"][name]), missing)
+                    else:
+                        ready.add(name)
+                self.assertEqual(set(row["ready"]), ready)
+
+    def test_live_scaffold_and_finalize_require_actual_evidence(self):
+        self.offline_cli_sandbox()
+        suite = "release-gate"
+        run_id = self.path.name
+        relative = Path("sprints/20261214") / f"live-{suite}-{run_id}"
+        run = self.path / relative
+        self.assertFalse((ROOT / relative).exists())
+        original = {path: path.read_bytes() for path in (
+            self.path / "NEXT_DAG_PLAN.json", self.path / "NEXT_DAG_PLAN.md",
+            ROOT / "NEXT_DAG_PLAN.json", ROOT / "NEXT_DAG_PLAN.md",
+        )}
+        scaffold = ("scaffold", suite, "--run-id", run_id, "--date", "20261214")
+        result = self.live_cli(*scaffold)
+        self.assertEqual(Path(result["run_dir"]), relative)
+        for key, name in (("session", "session.json"), ("report", "REPORT.md"), ("results", "results.json")):
+            self.assertEqual(Path(result[key]), relative / name)
+            self.assertGreater((run / name).stat().st_size, 0)
+        session_path = run / "session.json"
+        session = json.loads(session_path.read_text())
+        head = self.command("env", "DEVELOPER_DIR=/Library/Developer/CommandLineTools",
+                            "git", "rev-parse", "HEAD", cwd=self.path).strip()
+        self.assertEqual(session["commit"], head)
+        plan_bytes = original[self.path / "NEXT_DAG_PLAN.json"]
+        self.assertEqual(session["plan_sha256"], hashlib.sha256(plan_bytes).hexdigest())
+        self.assertEqual(session["suite_id"], suite)
+        self.assertEqual(session["run_id"], run_id)
+        self.assertIsNone(session["image"])
+        self.assertIs(session["attended_no_watchdog"], False)
+        results = json.loads((run / "results.json").read_text())
+        self.assertEqual(results["session_sha256"], hashlib.sha256(session_path.read_bytes()).hexdigest())
+        with (run / "REPORT.md").open("a") as report:
+            report.write("\n本次只验证命令行建档，尚未执行验收。\n")
+        original.update({path: path.read_bytes() for path in run.iterdir() if path.is_file()})
+        self.live_cli(*scaffold, code=2)
+        finalize = ("finalize", suite, "--run-dir", relative)
+        for flags in ((), ("--apply",), ("--pass-nodes", "CACHE-PACK"),
+                      ("--pass-nodes", "CACHE-PACK", "--apply"),
+                      ("--pass-nodes", "UNITY-DATA", "--apply"),
+                      ("--pass-nodes", "INSTALL", "--apply")):
+            with self.subTest(flags=flags):
+                self.live_cli(*finalize, *flags, code=2)
+        self.live_cli("finalize", "bangdream-120", "--run-dir", relative,
+                      "--pass-nodes", "UNITY-DATA", "--apply", code=2)
+        for path, content in original.items():
+            self.assertTrue(path.read_bytes() == content, path)
+        validation = self.command(PYTHON, "-B", self.path / "scripts/validate-dag.py",
+                                  "--root", self.path, text="DAG PASS", cwd=self.path).strip()
+        for name in session["ready"]:
+            with self.subTest(unsubstantiated=name):
+                results["nodes"][name].update(verdict="PASS", observation=validation)
+                (run / "results.json").write_text(json.dumps(results))
+                with (run / "REPORT.md").open("a") as report:
+                    report.write(f"\n{name} 只有计划校验记录 {validation}\n")
+                response = self.live_cli(*finalize, "--pass-nodes", name, "--apply", code=2)
+                self.assertIn(".log", response["error"])
+                for path, content in original.items():
+                    if path.name.startswith("NEXT_DAG_PLAN."):
+                        self.assertTrue(path.read_bytes() == content, path)
+        self.assertFalse((ROOT / relative).exists())
+
+    def test_live_parallel_sessions_register_real_window_replays(self):
+        plan = self.offline_cli_sandbox()
+        audit = next(node for node in plan["nodes"] if node["id"] == "AUDIT")
+        jobs = {"bd11-02": "REPLAY-BD11", "bd12-direct": "REPLAY-BD12"}
+        for tag, name in jobs.items():
+            folder = f"sprints/20261212/rel-bangdream-120/{tag}"
+            title = f"复算 {tag} 的完整帧窗口"
+            audit["deps"].append(name)
+            plan["nodes"].append({
+                "id": name, "title": title, "status": "ready", "scope": "必需",
+                "deps": ["P0-REPO-UNIFY"], "lane": "L6-APPS-GATE", "test_mode": "offline",
+                "suite": tag, "resource_locks": ["build:wsl"], "gate_tier": "tier_0",
+                "model_tier": "auto/deepseek-v4.1-flash", "inputs": [f"{folder}/telemetry.log"],
+                "outputs": ["离线帧窗口复算记录"], "done_means": "复算帧数与原记录完全一致",
+                "metric_rules": {"frame_difference": {"op": "==", "value": 0, "unit": "count"}},
+                "report": f"sprints/<日期>/{tag}/REPORT.md", "evidence": [],
+            })
+            plan["test_suites"].append({
+                "id": tag, "title": title, "lane": "L6-APPS-GATE", "nodes": [name],
+                "image_profile": "debug-hil", "max_seconds": 300, "requires_human": False,
+                "prereq_summary": "已存档的串口与帧统计", "human_steps": [], "auto_probes": [title],
+                "report_dir_template": "sprints/{date}/live-{suite_id}-{run_id}/",
+            })
+        source = self.write_json("NEXT_DAG_PLAN.json", plan)
+        self.dag("--write-markdown")
+        runs = {tag: self.live_cli("scaffold", tag, "--run-id", "replay") for tag in jobs}
+        for tag, name in jobs.items():
+            folder = ROOT / "sprints/20261212/rel-bangdream-120" / tag
+            original, = json.loads((folder / "results.json").read_bytes())["windows"]
+            run = self.path / runs[tag]["run_dir"]
+            log = run / "telemetry.log"
+            shutil.copyfile(folder / "telemetry.log", log)
+            output = run / "window.json"
+            self.command(
+                PYTHON, "-B", SCRIPTS / "elish-run-metrics.py", log,
+                "--json", output, "--budget", "gpu_faults=0",
+                "--start-ms", str(original["start_us"] / 1000), "--end-ms", str(original["end_us"] / 1000),
+            )
+            sample, = json.loads(output.read_bytes())["windows"]
+            metrics = {"frame_difference": abs(sample["frames_in_window"] - original["frames"])}
+            measured = self.write_json(run / "measured.json", {
+                "metrics": metrics, "log_sha256": hashlib.sha256(log.read_bytes()).hexdigest(),
+            })
+            files = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in (log, output, measured)}
+            result = json.loads((run / "results.json").read_bytes())
+            observation = f"{tag} 从原始串口复算得到 {sample['frames_in_window']} 帧"
+            self.assertEqual(metrics["frame_difference"], 0)
+            result["nodes"][name].update(verdict="PASS", observation=observation, metrics=metrics, evidence=files)
+            self.write_json(run / "results.json", result)
+            with (run / "REPORT.md").open("a") as report:
+                report.write(f"{name} PASS {observation}\n\n" + "\n".join(files) + "\n")
+            args = ("finalize", tag, "--run-dir", run, "--pass-nodes", name)
+            before = source.read_bytes()
+            self.assertFalse(self.live_cli(*args)["applied"])
+            self.assertTrue(before == source.read_bytes())
+            self.assertEqual(self.live_cli(*args, "--apply")["pass_nodes"], [name])
+            self.dag()
+            self.live_cli(*args, "--apply", code=2)
+        saved = {node["id"]: node for node in json.loads(source.read_bytes())["nodes"]}
+        for tag, name in jobs.items():
+            self.assertEqual(saved[name]["status"], "done")
+            self.assertIn(runs[tag]["report"], saved[name]["evidence"])
+
+    def test_live_scaffold_rejects_unsafe_paths_and_unattended_override(self):
+        self.offline_cli_sandbox()
+        date = "20261214"
+        directory = self.path / "sprints" / date
+        before = set(directory.iterdir())
+        for suite, run_id, flags, reason in (
+            ("bangdream-120", "../outside", (), "run-id"),
+            ("bangdream-120", "no-image", ("--attended-no-watchdog",), "-nodog.img"),
+            ("bangdream-120", "no-consent", ("--img", "candidate-nodog.img"), "-debug-hil.img"),
+            ("release-gate", "unattended", ("--attended-no-watchdog",), "看门狗"),
+            ("release-gate", "no-consent", ("--img", "candidate-nodog.img"), "-debug-hil.img"),
+        ):
+            with self.subTest(suite=suite, run_id=run_id):
+                response = self.live_cli("scaffold", suite, "--run-id", run_id, "--date", date, *flags, code=2)
+                self.assertIn(reason, response["error"])
+        self.assertEqual(set(directory.iterdir()), before)
+        outside = self.path / "outside"
+        outside.mkdir()
+        (self.path / "sprints/20200101").symlink_to(outside, target_is_directory=True)
+        self.live_cli("scaffold", "bangdream-120", "--run-id", "escape", "--date", "20200101", code=2)
+        self.assertEqual(list(outside.iterdir()), [])
 
     def test_verify_release_invariants_real_and_synthetic(self):
         real_recipe = ROOT / "sprints/20261130/hil-run44-os-stability-perf/evidence/release-recipe.toml"

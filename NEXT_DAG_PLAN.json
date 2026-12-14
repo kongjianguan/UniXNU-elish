@@ -1,36 +1,245 @@
 {
   "version": 1,
-  "goal": "Xiaomi Pad 5 Pro elish（551038f4，SM8250）运行 iPadOS 17.7.11（21H461），可脱离主机作为主力平板连续使用。",
+  "goal": "让小米平板 5 Pro elish（551038f4，SM8250）运行 iPadOS 17.7.11（21H461），能使用全部机身硬件，以 120 FPS 游玩邦多利，并脱离电脑作为主力平板使用。",
   "terminal": "DAILY",
   "rules": [
-    "关键路径按必需节点数量计算，未估计工期。仅必需节点参与日用验收；邦多利是其中的游戏里程碑。可选和 SKU 限制项目独立记录，缺少硬件或服务时保持阻断，不能宣称通过。",
-    "已完成记录只覆盖原验收范围。未完成节点下的文件是调查依据。邦多利 10.1.3 build 32 已通过三次客户端准入验证，运行时主数据、字形覆盖、账号登录和实际游玩帧率各按对应节点验收。",
-    "输入还包括全部直接依赖的输出。报告路径中的日期按实际运行日替换。报告附提交、构建摘要、设备及环境、命令、原始串口日志或截图路径、逐样本数据、阈值与机器判定；离线任务附构建日志和摘要清单。证据登记实际文件，禁止使用计划路径冒充证据。",
-    "只有 ready 或 pending 且依赖完成、资源锁空闲的节点可派发。blocked 须核实解除条件并更新状态。必需外部阻断仍阻止日用验收。持久操作及跨天验收仅由人工按授权执行，保持 blocked 直到核验完成。",
-    "遵守 AGENTS.md 磁盘预留、保护树及设备规则。临时启动仅用带看门狗的 debug-hil 镜像并记录自动返回 fastboot；连续窗口必须完整覆盖，长时测试须另行确认获批环境。任何持久刷写须单独明确批准。"
+    "关键路径按必需节点数量计算。邦多利是游戏里程碑，最终签收还需要六条工作线全部通过综合检查、恢复、安装、升级和七天日用验收。",
+    "已通过的结论限于原验收范围。待验收节点下的历史证据供排查使用。邦多利 10.1.3 build 32 已通过客户端准入，主数据、字形、账号登录和实际游玩分别验收。",
+    "直接依赖的输出也是本项输入。报告按实测日期建档，记录提交、构建摘要、设备、环境、命令、原始日志和截图路径、逐样本数据、阈值与判定。离线项目附构建日志和摘要清单。",
+    "依赖已通过、状态为 ready 或 pending 且资源空闲时才可执行。独立开发可以并行，同一设备只运行一项测试。自动调度仅处理 offline 和 hil_auto，真人操作使用实测工具，发布操作按所有者的明确授权执行。",
+    "构建与设备操作遵守 AGENTS.md。无人值守使用带看门狗的调试镜像，按实际剩余时间安排采集，确认自动返回 fastboot。所有者明确在场配合的单次长测可以免看门狗，主动恢复后核实 551038f4、elish 和 18d1:d00d。",
+    "测试包时限按一次自动采集计算。重复次数可分批记录，连续时段必须保留同一运行的完整时间线。长时负载和跨天指标在 FIELD 复验。选配与机型限制逐项披露。"
+  ],
+  "lanes": [
+    {
+      "id": "M0-BASE",
+      "title": "基础功能与已验收的设备能力"
+    },
+    {
+      "id": "L1-GFX-GAME",
+      "title": "120 Hz 显示、视频硬解与邦多利"
+    },
+    {
+      "id": "L2-WIRELESS-AUDIO",
+      "title": "无线网络、蓝牙、八扬声器与麦克风"
+    },
+    {
+      "id": "L3-CORE-POWER",
+      "title": "存储、内存、多核调度与电源温控"
+    },
+    {
+      "id": "L4-SENSORS-USB",
+      "title": "传感器、实体按键与 USB-C 外设"
+    },
+    {
+      "id": "L5-CAMERA-ENC",
+      "title": "硬件视频编码与前后置相机"
+    },
+    {
+      "id": "L6-APPS-GATE",
+      "title": "日常应用、隐私安全与发布检查"
+    },
+    {
+      "id": "M3-RELEASE",
+      "title": "综合检查、恢复、安装、升级与七天脱机验收"
+    },
+    {
+      "id": "OPT-LIMITS",
+      "title": "选配外设、专项应用、云服务与硬件限制"
+    }
   ],
   "critical_path": [
     "P0-REPO-UNIFY",
-    "CACHE",
-    "PACK",
-    "BOOT",
-    "INVENTORY",
-    "RAM",
-    "GPU",
-    "FENCE",
-    "SURFACE",
-    "REAR",
-    "CAPTURE",
-    "PHOTO",
-    "PERM",
-    "REDACT",
+    "P0-WATCHDOG-AMFI",
+    "P1-FENCE-DISPLAY",
+    "P1-TOUCH-120HZ",
+    "P2-DISPLAY-120HZ",
+    "P2-ZEROCOPY-SCANOUT",
+    "UNITY-BLACK",
+    "RHYTHM",
+    "REL-BANGDREAM-120",
     "AUDIT",
+    "RECOVERY-BACKUP",
     "INSTALL",
-    "UPGRADE",
-    "REVERT",
-    "FAILUPDATE",
+    "UPGRADE-REVERT",
     "FIELD",
     "DAILY"
+  ],
+  "test_suites": [
+    {
+      "id": "display-120",
+      "title": "120 Hz 显示、色彩与横竖屏直接输出",
+      "lane": "L1-GFX-GAME",
+      "nodes": [
+        "P2-DISPLAY-120HZ",
+        "P2-ZEROCOPY-SCANOUT"
+      ],
+      "image_profile": "debug-hil",
+      "max_seconds": 600,
+      "requires_human": true,
+      "prereq_summary": "需要两页桌面、60/120 Hz 测量工具、标准色卡与录制设备。为每个方向留足连续 300 秒。",
+      "human_steps": [
+        "竖握平板，来回滑动两页桌面，留意返回首页时的小组件。",
+        "横握平板，等画面转好后轻点图标，再重复滑动。",
+        "切换刷新率并观察色卡，记录卡死、拉伸、闪烁、撕裂或触摸错位。"
+      ],
+      "auto_probes": [
+        "核对各份 board.toml 和面板实测刷新率，逐方向统计完整帧间隔与错过刷新次数。",
+        "读取 direct、copied、GPU 与 SMMU 计数，核对横竖屏录像、几何比例和触点。",
+        "按滑动方向统计首页与第二页之间的帧时间和最长停顿。"
+      ],
+      "report_dir_template": "sprints/{date}/live-{suite_id}-{run_id}/"
+    },
+    {
+      "id": "bangdream-120",
+      "title": "邦多利主数据、登录与 120 FPS 游玩",
+      "lane": "L1-GFX-GAME",
+      "nodes": [
+        "UNITY-DATA",
+        "UNITY-BLACK",
+        "LOGIN",
+        "RHYTHM",
+        "REL-BANGDREAM-120"
+      ],
+      "image_profile": "debug-hil",
+      "max_seconds": 600,
+      "requires_human": true,
+      "prereq_summary": "准备获准使用的客户端、稳定网络、测试账号、固定谱面与录像设备。登录凭据由本人输入。",
+      "human_steps": [
+        "启动游戏，检查中文、日文和数字是否完整，留意灰色方块或黑屏。",
+        "自行登录，进入选曲页。按提示重启游戏，确认能再次进入。",
+        "打开指定谱面，连续游玩至少 300 秒，留意触摸和音乐是否中断。"
+      ],
+      "auto_probes": [
+        "比对目标版本资源清单和字形图集，分开记录标题、账号登录、选曲及实际谱面。",
+        "关联前台提交、展示完成与录像，排除重复、纯黑和遮挡，统计有效 FPS、均值、P99 和慢帧。",
+        "核对多点触控、音频中断、CPU 周期、频率、线程活动与 GPU 故障。"
+      ],
+      "report_dir_template": "sprints/{date}/live-{suite_id}-{run_id}/"
+    },
+    {
+      "id": "media-audio",
+      "title": "视频硬解、八扬声器与麦克风",
+      "lane": "L2-WIRELESS-AUDIO",
+      "nodes": [
+        "P2-VIDEO-HWDEC",
+        "AUDIO-SPEAKER-MIC"
+      ],
+      "image_profile": "debug-hil",
+      "max_seconds": 600,
+      "requires_human": true,
+      "prereq_summary": "准备 1080p 与 4K 的 AVC、HEVC 片段，声道测试音、录音源和同步参考。",
+      "human_steps": [
+        "播放指定视频并拖动进度条，观察花屏和停顿。",
+        "旋转平板，确认每个方向的左右声道与画面一致。",
+        "录制 180 秒声音，播放后确认是否有爆音或缺音。"
+      ],
+      "auto_probes": [
+        "读取 VideoToolbox 硬件标志，比较同片段软硬解 CPU 占用及跳转首帧。",
+        "核对八个扬声器的电平、串音、麦克风波形、触发延迟与音画同步。"
+      ],
+      "report_dir_template": "sprints/{date}/live-{suite_id}-{run_id}/"
+    },
+    {
+      "id": "wireless-audio",
+      "title": "Wi-Fi 漫游、蓝牙外设与音频共存",
+      "lane": "L2-WIRELESS-AUDIO",
+      "nodes": [
+        "WIFI-PERF-ROAM",
+        "BT-STACK-HID",
+        "BT-AUDIO-COEX"
+      ],
+      "image_profile": "debug-hil",
+      "max_seconds": 600,
+      "requires_human": true,
+      "prereq_summary": "准备两个可漫游接入点、吞吐测试端、蓝牙键鼠、手柄和支持通话的耳机。",
+      "human_steps": [
+        "连接无线网络，锁屏后再次唤醒，再移动到另一台接入点附近。",
+        "依次配对键鼠、手柄和耳机，断开后重新连接。",
+        "边下载边听音乐，再切换到通话，确认双方能听清。"
+      ],
+      "auto_probes": [
+        "记录频段、吞吐、断线、重连、漫游耗时与双协议网络连通性。",
+        "逐项比对 HID 输入和音频路由，核对 A2DP、HFP 和无线并发时的中断及吞吐变化。"
+      ],
+      "report_dir_template": "sprints/{date}/live-{suite_id}-{run_id}/"
+    },
+    {
+      "id": "core-daily",
+      "title": "存储、处理器、电源、旋转、外设与多任务",
+      "lane": "L3-CORE-POWER",
+      "nodes": [
+        "STORAGE-FS-MEM",
+        "CPU-IRQ-CLOCK",
+        "POWER-CHARGE-THERMAL",
+        "SENSORS-KEYS-ROTATE",
+        "USB-OTG-PERIPH",
+        "APPS-MULTITASK"
+      ],
+      "image_profile": "debug-hil",
+      "max_seconds": 600,
+      "requires_human": true,
+      "prereq_summary": "按项目准备隔离测试卷、充电器、测温工具、USB-C 转接器、测试 U 盘、键鼠、声卡与本机录制空间。",
+      "human_steps": [
+        "按音量键和电源键，再向四个方向旋转平板并点按屏幕四角。",
+        "遮挡光线传感器再移开，按提示插拔充电器。",
+        "切换到本机记录后接入外设，用文件应用读写测试文件并安全弹出。",
+        "切换分屏应用和桌面，检查输入法、天气数据、小组件、画中画和投屏。"
+      ],
+      "auto_probes": [
+        "比对文件摘要、内存压力恢复、八核负载、调度与中断延迟、时钟和服务存活。",
+        "记录充电协商、温度、频率、按键、传感器方向、亮度和触摸映射。",
+        "收集 USB 模式切换和外设事件，核对多任务截图、状态保持及异常退出。"
+      ],
+      "report_dir_template": "sprints/{date}/live-{suite_id}-{run_id}/"
+    },
+    {
+      "id": "camera-enc",
+      "title": "硬件编码、前后置相机与图库",
+      "lane": "L5-CAMERA-ENC",
+      "nodes": [
+        "VIDEO-HWENC",
+        "CAM-REAR",
+        "CAM-FRONT",
+        "CAM-CAPTURE-PHOTO"
+      ],
+      "image_profile": "debug-hil",
+      "max_seconds": 600,
+      "requires_human": true,
+      "prereq_summary": "准备相机权限、测试图卡、同步声画源与保存照片和录像的空间。",
+      "human_steps": [
+        "使用后置相机对焦并连续拍摄 20 张照片。",
+        "使用前置相机拍摄 10 张照片，再切换镜头 10 次。",
+        "连续录像 300 秒，在图库中回放并检查方向、色彩和声音。"
+      ],
+      "auto_probes": [
+        "核实 VideoToolbox 与 Venus 编码、解码回放、帧率、画质和内存变化。",
+        "检查每个镜头的曝光、方向、对焦、保存、音画偏差及原件摘要。"
+      ],
+      "report_dir_template": "sprints/{date}/live-{suite_id}-{run_id}/"
+    },
+    {
+      "id": "release-gate",
+      "title": "可复现构建、启动可靠性、安全与发布预检",
+      "lane": "L6-APPS-GATE",
+      "nodes": [
+        "CACHE-PACK",
+        "BOOT-STABILITY",
+        "SECURITY-PRIVACY",
+        "AUDIT"
+      ],
+      "image_profile": "debug-hil",
+      "max_seconds": 600,
+      "requires_human": false,
+      "prereq_summary": "离线检查需要受控源码和构建配方。启动验收逐次使用带看门狗的调试镜像，并保存每次恢复凭据。",
+      "human_steps": [],
+      "auto_probes": [
+        "比对两次解包摘要、权限、缓存失效和磁盘预留。",
+        "逐轮记录 20 次冷启动的桌面时间、设备清单、自动返回 fastboot 及故障。",
+        "核对权限、受保护数据、签名、日志脱敏、发布配置和三个阶段的检查结果。"
+      ],
+      "report_dir_template": "sprints/{date}/live-{suite_id}-{run_id}/"
+    }
   ],
   "nodes": [
     {
@@ -59,7 +268,9 @@
         "sprints/20261212/p0-repo-unify/build-log.txt"
       ],
       "scope": "必需",
-      "report": "sprints/20261212/p0-repo-unify/REPORT.md"
+      "report": "sprints/20261212/p0-repo-unify/REPORT.md",
+      "lane": "M0-BASE",
+      "test_mode": "offline"
     },
     {
       "id": "P0-WATCHDOG-AMFI",
@@ -91,7 +302,9 @@
         "sprints/PROGRESS_LOG.md"
       ],
       "scope": "必需",
-      "report": "sprints/PROGRESS_LOG.md"
+      "report": "sprints/PROGRESS_LOG.md",
+      "lane": "M0-BASE",
+      "test_mode": "hil_auto"
     },
     {
       "id": "P1-FENCE-DISPLAY",
@@ -124,7 +337,9 @@
         "sprints/PROGRESS_LOG.md"
       ],
       "scope": "必需",
-      "report": "sprints/20261211/fence-tri-state/analysis.md"
+      "report": "sprints/20261211/fence-tri-state/analysis.md",
+      "lane": "M0-BASE",
+      "test_mode": "hil_auto"
     },
     {
       "id": "P1-WIFI-AUTOJOIN",
@@ -158,7 +373,9 @@
         "sprints/PROGRESS_LOG.md"
       ],
       "scope": "必需",
-      "report": "sprints/PROGRESS_LOG.md"
+      "report": "sprints/PROGRESS_LOG.md",
+      "lane": "M0-BASE",
+      "test_mode": "hil_auto"
     },
     {
       "id": "P1-TOUCH-120HZ",
@@ -191,7 +408,9 @@
         "sprints/PROGRESS_LOG.md"
       ],
       "scope": "必需",
-      "report": "sprints/PROGRESS_LOG.md"
+      "report": "sprints/PROGRESS_LOG.md",
+      "lane": "M0-BASE",
+      "test_mode": "hil_human"
     },
     {
       "id": "P1-AUDIO-V3",
@@ -232,7 +451,9 @@
       ],
       "notes": "p1-all-v7-debug-hil.img (SHA-256: bb398412dd2ad4741927b016b3e8d23cdb6bc087109bed0c2f3adc664dfc3133) verified full audio output & mic capture: [c3-audio-mic] verified capture periods; input ready, [c3-audio-stream] stream[3]=810 stream[4]=806 out_late=0 peak=4244/4244, [c3-adsp] PAS 1 ... glink channel=apr_audio_svc up=1, APR ready=1, 8x CS35L41 DEVID=0x35a40 configured=1, CoreAudio host clock rc=0x0, TERT_TDM bclk=12288000 (sprints/20261212/p1-v7-probe/console.log); wifi-ajfix-p1-all-v7.patch (SHA-256: 96f61231e51e7fa48821501b52530d8eea3133ccdb9730d710f41c9d2f69ebfa).",
       "scope": "必需",
-      "report": "sprints/PROGRESS_LOG.md"
+      "report": "sprints/PROGRESS_LOG.md",
+      "lane": "M0-BASE",
+      "test_mode": "hil_human"
     },
     {
       "id": "P1-APP-INSTALL",
@@ -267,7 +488,9 @@
         "sprints/PROGRESS_LOG.md"
       ],
       "scope": "必需",
-      "report": "sprints/PROGRESS_LOG.md"
+      "report": "sprints/PROGRESS_LOG.md",
+      "lane": "M0-BASE",
+      "test_mode": "hil_auto"
     },
     {
       "id": "P1-SLEEP-ALS",
@@ -300,123 +523,716 @@
         "sprints/PROGRESS_LOG.md"
       ],
       "scope": "必需",
-      "report": "sprints/PROGRESS_LOG.md"
+      "report": "sprints/PROGRESS_LOG.md",
+      "lane": "M0-BASE",
+      "test_mode": "hil_human"
+    },
+    {
+      "id": "CLIENT",
+      "title": "邦多利客户端准入",
+      "status": "done",
+      "deps": [
+        "P1-APP-INSTALL"
+      ],
+      "gate_tier": "tier_1",
+      "model_tier": "auto/deepseek-v4.1-flash",
+      "resource_locks": [
+        "board:551038f4",
+        "windows:hil"
+      ],
+      "inputs": [
+        "合法安装包和服务公告"
+      ],
+      "outputs": [
+        "邦多利客户端准入实测记录与指标判定"
+      ],
+      "done_means": "3次启动均通过版本检查，HTTP426及维护拦截0",
+      "evidence": [
+        "sprints/20261214/client/REPORT.md",
+        "sprints/20261214/client/launches.json",
+        "sprints/20261214/client/launches.png",
+        "sprints/20261214/client/verify.py",
+        "sprints/20261212/rel-bangdream-120/REPORT.md"
+      ],
+      "scope": "必需",
+      "report": "sprints/20261214/client/REPORT.md",
+      "lane": "M0-BASE",
+      "test_mode": "hil_auto"
     },
     {
       "id": "P2-DISPLAY-120HZ",
-      "title": "全局切换 vsync=120 并实测 120Hz 面板帧节奏",
-      "status": "pending",
+      "title": "面板刷新率、色彩与桌面滑动帧节奏",
+      "lane": "L1-GFX-GAME",
+      "status": "ready",
+      "scope": "必需",
+      "test_mode": "hil_auto",
       "deps": [
-        "P1-TOUCH-120HZ",
-        "PACK"
+        "P1-TOUCH-120HZ"
       ],
       "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
+      "model_tier": "auto/gpt-6.3-astra",
       "resource_locks": [
-        "build:wsl",
         "board:551038f4",
         "windows:hil"
       ],
       "inputs": [
-        "全仓 5 份 board.toml 配置与 120Hz 面板时序"
+        "面板时序、标准色卡、两页桌面与手势时间线"
       ],
       "outputs": [
-        "全新采集的 [c3-window] 120Hz 帧间隔统计 JSON"
+        "逐方向与逐页面的帧间隔、触控、色差和切换记录"
       ],
-      "done_means": "全仓 board.toml 均设为 vsync=120；真机实测滑动与动画 mean_us ≤ 8500 (≥117.6FPS)、on_time ≥ 95%、missed ≤ 0.15%",
+      "done_means": "全仓 board.toml 使用 vsync=120。60/120 Hz 切换 50 次，实测偏差 ≤1 Hz，空白 ≤2 帧。24 色平均 DeltaE2000 ≤3，灰阶倒置 0。横竖屏滑动与动画各 300 秒，桌面双向翻页分别统计，mean_us ≤8500、on_time ≥95%、missed ≤0.15%、P99 ≤12 ms、重复帧 ≤1%。200 次点击到画面变化 P95 ≤50 ms，遗漏 0",
+      "report": "sprints/<日期>/p2-display-120hz/REPORT.md",
       "evidence": [
         "docs/subsystems/display.md",
         "sprints/20261212/p2-elish/REPORT.md",
-        "sprints/20261214/elish-performance/REPORT.md"
+        "sprints/20261214/elish-performance/REPORT.md",
+        "sprints/20261214/elish-performance/composition.json"
       ],
-      "scope": "必需",
-      "report": "sprints/<日期>/p2-display-120hz/REPORT.md"
+      "suite": "display-120",
+      "parallel_hint": "可与 UNITY-DATA、无线、处理器、传感器和 CACHE-PACK 并行开发",
+      "metric_rules": {
+        "portrait_seconds": {
+          "op": ">=",
+          "value": 300,
+          "unit": "s"
+        },
+        "landscape_seconds": {
+          "op": ">=",
+          "value": 300,
+          "unit": "s"
+        },
+        "on_time_pct": {
+          "op": ">=",
+          "value": 95,
+          "unit": "%"
+        },
+        "mode_switches": {
+          "op": ">=",
+          "value": 50,
+          "unit": "count"
+        },
+        "color_samples": {
+          "op": ">=",
+          "value": 24,
+          "unit": "count"
+        },
+        "taps": {
+          "op": ">=",
+          "value": 200,
+          "unit": "count"
+        },
+        "swipes_to_home": {
+          "op": ">=",
+          "value": 1,
+          "unit": "count"
+        },
+        "swipes_from_home": {
+          "op": ">=",
+          "value": 1,
+          "unit": "count"
+        },
+        "mean_us": {
+          "op": "<=",
+          "value": 8500,
+          "unit": "us"
+        },
+        "missed_pct": {
+          "op": "<=",
+          "value": 0.15,
+          "unit": "%"
+        },
+        "p99_us": {
+          "op": "<=",
+          "value": 12000,
+          "unit": "us"
+        },
+        "duplicate_pct": {
+          "op": "<=",
+          "value": 1,
+          "unit": "%"
+        },
+        "max_refresh_error_hz": {
+          "op": "<=",
+          "value": 1,
+          "unit": "Hz"
+        },
+        "blank_frames": {
+          "op": "<=",
+          "value": 2,
+          "unit": "count"
+        },
+        "mean_delta_e_2000": {
+          "op": "<=",
+          "value": 3,
+          "unit": "DeltaE2000"
+        },
+        "touch_p95_ms": {
+          "op": "<=",
+          "value": 50,
+          "unit": "ms"
+        },
+        "wrong_vsync_configs": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "gray_inversions": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "lost_taps": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        }
+      }
     },
     {
       "id": "P2-ZEROCOPY-SCANOUT",
-      "title": "打通 Metal/Turnip 到 DPU 的直接扫描输出零拷贝",
+      "title": "Metal 与 Turnip 到 DPU 的横竖屏直接扫描输出",
+      "lane": "L1-GFX-GAME",
       "status": "pending",
+      "scope": "必需",
+      "test_mode": "hil_human",
       "deps": [
-        "P2-DISPLAY-120HZ",
-        "SURFACE"
+        "P2-DISPLAY-120HZ"
       ],
       "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
+      "model_tier": "auto/gpt-6.3-astra",
       "resource_locks": [
-        "build:wsl",
         "board:551038f4",
         "windows:hil"
       ],
       "inputs": [
-        "DPU VIG0/VIG1 直接扫描路径与旋转处理"
+        "DPU 平面、IOSurface、同步信号与旋转测试图"
       ],
       "outputs": [
-        "direct scanout 计数、copied=0 证据与横竖屏旋转录像"
+        "直接输出计数、同步时间线、截图比例及录像"
       ],
-      "done_means": "横竖屏连续动画下 direct 计数持续增长、copied=0、GPU/SMMU 零故障、无花屏或撕裂，两个方向各采集300秒",
+      "done_means": "横竖屏连续动画各 300 秒，direct 持续增长、copied=0，GPU 和 SMMU 故障、花屏、撕裂、卡死、比例失真均为 0。各 10000 次映射释放与依赖提交无污染、乱序或超时。1000 次双向表面传递摘要错误 0。3 类合成各 50 帧 SSIM ≥0.98，无残留图层。渲染客户端异常退出 20 次后桌面响应 ≤2 秒，整机重启 0",
+      "report": "sprints/<日期>/p2-zerocopy-scanout/REPORT.md",
       "evidence": [
         "docs/subsystems/display.md",
         "sprints/20261212/p2-elish/REPORT.md",
-        "sprints/20261214/elish-performance/REPORT.md"
+        "sprints/20261214/elish-performance/REPORT.md",
+        "sprints/20261214/elish-weather-display/REPORT.md"
       ],
-      "scope": "必需",
-      "report": "sprints/<日期>/p2-zerocopy-scanout/REPORT.md"
+      "suite": "display-120",
+      "parallel_hint": "通过后可并行开展硬解、Unity 帧分析、硬编和双摄测试，应用测试另需网络、存储与旋转",
+      "metric_rules": {
+        "portrait_seconds": {
+          "op": ">=",
+          "value": 300,
+          "unit": "s"
+        },
+        "landscape_seconds": {
+          "op": ">=",
+          "value": 300,
+          "unit": "s"
+        },
+        "portrait_direct_delta": {
+          "op": ">=",
+          "value": 1,
+          "unit": "count"
+        },
+        "landscape_direct_delta": {
+          "op": ">=",
+          "value": 1,
+          "unit": "count"
+        },
+        "mapping_cycles": {
+          "op": ">=",
+          "value": 10000,
+          "unit": "count"
+        },
+        "fence_submissions": {
+          "op": ">=",
+          "value": 10000,
+          "unit": "count"
+        },
+        "surface_round_trips": {
+          "op": ">=",
+          "value": 1000,
+          "unit": "count"
+        },
+        "composition_frames_per_case": {
+          "op": ">=",
+          "value": 50,
+          "unit": "count"
+        },
+        "composition_cases": {
+          "op": ">=",
+          "value": 3,
+          "unit": "count"
+        },
+        "min_ssim": {
+          "op": ">=",
+          "value": 0.98,
+          "unit": "SSIM"
+        },
+        "client_exits": {
+          "op": ">=",
+          "value": 20,
+          "unit": "count"
+        },
+        "desktop_recovery_ms": {
+          "op": "<=",
+          "value": 2000,
+          "unit": "ms"
+        },
+        "copied": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "gpu_faults": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "smmu_faults": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "visual_defects": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "mapping_errors": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "fence_errors": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "surface_errors": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "residual_layers": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "reboots": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        }
+      }
     },
     {
       "id": "P2-VIDEO-HWDEC",
-      "title": "打通 VideoToolbox 硬件视频解码 (AVC/HEVC)",
+      "title": "VideoToolbox 硬件解码与播放跳转",
+      "lane": "L1-GFX-GAME",
       "status": "pending",
+      "scope": "必需",
+      "test_mode": "hil_human",
       "deps": [
         "P1-APP-INSTALL",
         "P2-ZEROCOPY-SCANOUT"
       ],
       "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
+      "model_tier": "auto/gpt-6.3-astra",
       "resource_locks": [
-        "build:wsl",
         "board:551038f4",
         "windows:hil"
       ],
       "inputs": [
-        "常驻 AppleD5500 服务与 VideoToolbox 测试客户端"
+        "硬解服务、软解对照与四组视频"
       ],
       "outputs": [
-        "AVC/HEVC 硬解首帧、变分辨率与软硬解 CPU 对比"
+        "硬解状态、CPU 时间、首帧与跳转记录"
       ],
-      "done_means": "VideoToolbox 报告硬件解码激活，1080p/4K AVC 与 HEVC 正常渲染播放且 CPU 占用较软解降低 ≥ 50%",
+      "done_means": "VideoToolbox 确认硬解激活，1080p 和 4K 的 AVC、HEVC 均正常播放，CPU 占用较同片软解降低 ≥50%。随机跳转 50 次，首帧 P95 ≤1 秒，花屏及解码失败 0",
+      "report": "sprints/<日期>/p2-video-hwdec/REPORT.md",
       "evidence": [
         "notes/designs/VENUS_HWDEC_BLUEPRINT.md",
         "sprints/20261212/p2-elish/REPORT.md"
       ],
-      "scope": "必需",
-      "report": "sprints/<日期>/p2-video-hwdec/REPORT.md"
+      "suite": "media-audio",
+      "parallel_hint": "可与 UNITY-BLACK、硬编和双摄并行",
+      "metric_rules": {
+        "hardware_decode_cases": {
+          "op": ">=",
+          "value": 4,
+          "unit": "count"
+        },
+        "cpu_reduction_pct": {
+          "op": ">=",
+          "value": 50,
+          "unit": "%"
+        },
+        "seeks": {
+          "op": ">=",
+          "value": 50,
+          "unit": "count"
+        },
+        "seek_p95_ms": {
+          "op": "<=",
+          "value": 1000,
+          "unit": "ms"
+        },
+        "decode_failures": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "corrupted_frames": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        }
+      }
     },
     {
-      "id": "REL-BANGDREAM-120",
-      "title": "游戏里程碑：邦多利实机游玩120 FPS",
-      "status": "blocked",
-      "blocker": "【性能及前置验收】10.1.3 build 32 已进入账号登录界面，标题文字可读。四次连续 300 秒的应用帧率为 78.779、79.739、79.225、77.278 FPS，平均间隔 12.541 至 12.940 毫秒，P99 为 19.565 至 20.522 毫秒。仍需达到帧率与帧间隔指标，完成前置节点、实际谱面有效帧、三款音游及连续 30 分钟混合负载验收",
+      "id": "UNITY-DATA",
+      "title": "Unity 主数据、字体图集与字形覆盖",
+      "lane": "L1-GFX-GAME",
+      "status": "ready",
+      "scope": "必需",
+      "test_mode": "hil_auto",
       "deps": [
-        "P1-SLEEP-ALS",
-        "P2-ZEROCOPY-SCANOUT",
-        "P2-VIDEO-HWDEC",
-        "RHYTHM",
-        "AUDIT"
+        "CLIENT",
+        "P1-WIFI-AUTOJOIN"
       ],
-      "gate_tier": "tier_2",
+      "gate_tier": "tier_1",
       "model_tier": "auto/deepseek-v4.1-flash",
       "resource_locks": [
-        "build:wsl",
         "board:551038f4",
         "windows:hil"
       ],
       "inputs": [
-        "合入全部子系统修复的候选镜像与音游测试套件"
+        "已安装客户端、资源清单、字体样本与启动日志"
       ],
       "outputs": [
-        "邦多利 120FPS 录像与帧统计、30 分钟组合压测报告"
+        "版本清单差异、三次启动记录与字形比对"
       ],
-      "done_means": "邦多利连续运行 300s 帧率 ≥116FPS (mean_us ≤ 8600, p99 ≤ 12000) 且进入账号登录界面；三款音游十指触控+BGM 零断音；30 分钟混合负载零崩溃；登录后实际谱面按VALID-FRAME统计，标题、维护页面和全局刷新计数不得代替游玩帧",
+      "done_means": "比对 9.4.3 历史清单的 71 份文件，按目标版本独立核验全部主数据，无缺失。连续 3 次启动加载错误 0。中日英、数字和系统字体共 500 个字形，缺字及灰色色块 0，轮廓匹配率 ≥99%",
+      "report": "sprints/<日期>/unity-data/REPORT.md",
+      "evidence": [
+        "sprints/20261212/rel-bangdream-120/prior/data.json",
+        "sprints/20261212/rel-bangdream-120/unity/pid-406.log",
+        "sprints/20261212/rel-bangdream-120/REPORT.md",
+        "sprints/20261214/elish-weather-display/REPORT.md"
+      ],
+      "suite": "bangdream-120",
+      "parallel_hint": "可与面板调试并行，完成后可单独验证登录",
+      "metric_rules": {
+        "cold_starts": {
+          "op": ">=",
+          "value": 3,
+          "unit": "count"
+        },
+        "glyphs": {
+          "op": ">=",
+          "value": 500,
+          "unit": "count"
+        },
+        "outline_match_pct": {
+          "op": ">=",
+          "value": 99,
+          "unit": "%"
+        },
+        "legacy_files": {
+          "op": "==",
+          "value": 71,
+          "unit": "count"
+        },
+        "manifest_coverage_pct": {
+          "op": "==",
+          "value": 100,
+          "unit": "%"
+        },
+        "missing_data": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "load_errors": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "missing_glyphs": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "gray_blocks": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        }
+      }
+    },
+    {
+      "id": "UNITY-BLACK",
+      "title": "Unity 黑屏、渲染正确性与有效帧计量",
+      "lane": "L1-GFX-GAME",
+      "status": "pending",
+      "scope": "必需",
+      "test_mode": "hil_auto",
+      "deps": [
+        "P2-ZEROCOPY-SCANOUT",
+        "UNITY-DATA"
+      ],
+      "gate_tier": "tier_1",
+      "model_tier": "auto/gpt-6.3-astra",
+      "resource_locks": [
+        "board:551038f4",
+        "windows:hil"
+      ],
+      "inputs": [
+        "着色器参考结果、游戏分镜、提交记录与高速录像"
+      ],
+      "outputs": [
+        "像素比对、逐帧展示关联及去重后的有效帧清单"
+      ],
+      "done_means": "诊断读回开关各 5 次，逐帧关联提交与扫描输出，非设计黑屏超过 2 帧次数 0。连续 300 秒按前台内容变化去除重复、纯黑和遮挡，计数与录像偏差 ≤1%，窗口截断 0。100 组整数精确一致，浮点绝对误差 ≤0.001。纹理 4 种缩放各 20 张及 50 帧多重采样解析 SSIM ≥0.99，未解析区域 0。16 档混合通道误差 ≤2 灰阶，32 组深度模板错误像素 ≤0.1%",
+      "report": "sprints/<日期>/unity-black/REPORT.md",
+      "evidence": [
+        "sprints/20261212/rel-bangdream-120/REPORT.md",
+        "sprints/20261212/rel-bangdream-120/bd24-repeat/results.json",
+        "sprints/20261214/elish-performance/composition.json"
+      ],
+      "suite": "bangdream-120",
+      "parallel_hint": "可与硬解、相机及登录准备并行",
+      "metric_rules": {
+        "readback_on_runs": {
+          "op": ">=",
+          "value": 5,
+          "unit": "count"
+        },
+        "readback_off_runs": {
+          "op": ">=",
+          "value": 5,
+          "unit": "count"
+        },
+        "window_seconds": {
+          "op": ">=",
+          "value": 300,
+          "unit": "s"
+        },
+        "shader_cases": {
+          "op": ">=",
+          "value": 100,
+          "unit": "count"
+        },
+        "texture_samples": {
+          "op": ">=",
+          "value": 80,
+          "unit": "count"
+        },
+        "msaa_frames": {
+          "op": ">=",
+          "value": 50,
+          "unit": "count"
+        },
+        "min_ssim": {
+          "op": ">=",
+          "value": 0.99,
+          "unit": "SSIM"
+        },
+        "blend_steps": {
+          "op": ">=",
+          "value": 16,
+          "unit": "count"
+        },
+        "depth_stencil_cases": {
+          "op": ">=",
+          "value": 32,
+          "unit": "count"
+        },
+        "video_error_pct": {
+          "op": "<=",
+          "value": 1,
+          "unit": "%"
+        },
+        "float_error": {
+          "op": "<=",
+          "value": 0.001,
+          "unit": "absolute"
+        },
+        "blend_error": {
+          "op": "<=",
+          "value": 2,
+          "unit": "levels"
+        },
+        "pixel_error_pct": {
+          "op": "<=",
+          "value": 0.1,
+          "unit": "%"
+        },
+        "black_runs_over_two_frames": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "truncated_windows": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "integer_mismatches": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "unresolved_regions": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        }
+      }
+    },
+    {
+      "id": "LOGIN",
+      "title": "真人登录邦多利并进入选曲页面",
+      "lane": "L1-GFX-GAME",
+      "status": "pending",
+      "scope": "必需",
+      "test_mode": "hil_human",
+      "deps": [
+        "UNITY-DATA"
+      ],
+      "gate_tier": "tier_1",
+      "model_tier": "auto/deepseek-v4.1-flash",
+      "resource_locks": [
+        "board:551038f4",
+        "windows:hil"
+      ],
+      "inputs": [
+        "可用测试账号和网络"
+      ],
+      "outputs": [
+        "脱敏的冷启动记录和选曲页面凭据"
+      ],
+      "done_means": "本人完成账号登录，3 次登录均进入选曲页，其中连续 2 次冷启动直达选曲页，文案缺失 0",
+      "report": "sprints/<日期>/login/REPORT.md",
+      "evidence": [],
+      "suite": "bangdream-120",
+      "parallel_hint": "可在渲染调试期间单独进行",
+      "metric_rules": {
+        "successful_logins": {
+          "op": ">=",
+          "value": 3,
+          "unit": "count"
+        },
+        "consecutive_cold_starts": {
+          "op": ">=",
+          "value": 2,
+          "unit": "count"
+        },
+        "missing_strings": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        }
+      }
+    },
+    {
+      "id": "RHYTHM",
+      "title": "真实谱面、十指触控与背景音乐",
+      "lane": "L1-GFX-GAME",
+      "status": "pending",
+      "scope": "必需",
+      "test_mode": "hil_human",
+      "deps": [
+        "UNITY-BLACK",
+        "LOGIN",
+        "P1-AUDIO-V3"
+      ],
+      "gate_tier": "tier_1",
+      "model_tier": "auto/gpt-6.3-astra",
+      "resource_locks": [
+        "board:551038f4",
+        "windows:hil"
+      ],
+      "inputs": [
+        "三款获准使用的音游、固定谱面、触摸及音频采集"
+      ],
+      "outputs": [
+        "按谱面关联的有效帧率、输入事件与音频时间线"
+      ],
+      "done_means": "邦多利真人连续游玩 ≥300 秒，实际谱面有效帧率 ≥116 FPS。三款音游各连续 10 分钟，十指触控丢点及背景音乐断音 0",
+      "report": "sprints/<日期>/rhythm/REPORT.md",
+      "evidence": [],
+      "suite": "bangdream-120",
+      "parallel_hint": "可与扬声器和音画同步测试共用镜像",
+      "metric_rules": {
+        "gameplay_seconds": {
+          "op": ">=",
+          "value": 300,
+          "unit": "s"
+        },
+        "gameplay_fps": {
+          "op": ">=",
+          "value": 116,
+          "unit": "FPS"
+        },
+        "games": {
+          "op": ">=",
+          "value": 3,
+          "unit": "count"
+        },
+        "min_seconds_per_game": {
+          "op": ">=",
+          "value": 600,
+          "unit": "s"
+        },
+        "simultaneous_touches": {
+          "op": ">=",
+          "value": 10,
+          "unit": "count"
+        },
+        "lost_touches": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "audio_dropouts": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        }
+      }
+    },
+    {
+      "id": "REL-BANGDREAM-120",
+      "title": "邦多利登录与实际游玩 120 FPS 里程碑",
+      "lane": "L1-GFX-GAME",
+      "status": "pending",
+      "scope": "必需",
+      "test_mode": "hil_human",
+      "deps": [
+        "P1-SLEEP-ALS",
+        "P2-ZEROCOPY-SCANOUT",
+        "P2-VIDEO-HWDEC",
+        "RHYTHM"
+      ],
+      "gate_tier": "tier_2",
+      "model_tier": "auto/gpt-6.3-astra",
+      "resource_locks": [
+        "board:551038f4",
+        "windows:hil"
+      ],
+      "inputs": [
+        "同一候选构建、登录及真实谱面录像、三款音游记录"
+      ],
+      "outputs": [
+        "分场景帧时间、三款音游输入和音频、持续负载报告"
+      ],
+      "done_means": "账号登录界面与实际谱面分别连续 300 秒，每段有效帧率 ≥116 FPS、mean_us ≤8600、p99 ≤12000 微秒，触控丢点、断音、崩溃均为 0。按 UNITY-BLACK 的规则核验实机录像，排除标题、维护页和仅有屏幕刷新的帧。三款音游完成十指与背景音乐联测。30 分钟连续混合负载零崩溃，保留同一次运行的完整时间线",
+      "report": "sprints/<日期>/rel-bangdream-120/REPORT.md",
       "evidence": [
         "AGENTS.md",
         "sprints/20261214/elish-performance/REPORT.md",
@@ -490,13 +1306,1552 @@
         "sprints/20261212/rel-bangdream-120/bd24-repeat/timing.json",
         "sprints/20261212/rel-bangdream-120/bd24-repeat/gpu.json"
       ],
-      "scope": "必需",
-      "report": "sprints/<日期>/rel-bangdream-120/REPORT.md"
+      "suite": "bangdream-120",
+      "parallel_hint": "与无线、存储、外设、相机独立验收，结果交由 AUDIT 复核",
+      "metric_rules": {
+        "login_seconds": {
+          "op": ">=",
+          "value": 300,
+          "unit": "s"
+        },
+        "gameplay_seconds": {
+          "op": ">=",
+          "value": 300,
+          "unit": "s"
+        },
+        "login_fps": {
+          "op": ">=",
+          "value": 116,
+          "unit": "FPS"
+        },
+        "gameplay_fps": {
+          "op": ">=",
+          "value": 116,
+          "unit": "FPS"
+        },
+        "games": {
+          "op": ">=",
+          "value": 3,
+          "unit": "count"
+        },
+        "mixed_load_seconds": {
+          "op": ">=",
+          "value": 1800,
+          "unit": "s"
+        },
+        "login_mean_us": {
+          "op": "<=",
+          "value": 8600,
+          "unit": "us"
+        },
+        "gameplay_mean_us": {
+          "op": "<=",
+          "value": 8600,
+          "unit": "us"
+        },
+        "login_p99_us": {
+          "op": "<=",
+          "value": 12000,
+          "unit": "us"
+        },
+        "gameplay_p99_us": {
+          "op": "<=",
+          "value": 12000,
+          "unit": "us"
+        },
+        "lost_touches": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "audio_dropouts": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "crashes": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        }
+      }
     },
     {
-      "id": "CACHE",
-      "title": "增量构建缓存失效与复用",
+      "id": "WIFI-PERF-ROAM",
+      "title": "Wi-Fi 吞吐、双接入点漫游、唤醒重连与网络校时",
+      "lane": "L2-WIRELESS-AUDIO",
+      "status": "ready",
+      "scope": "必需",
+      "test_mode": "hil_auto",
+      "deps": [
+        "P1-WIFI-AUTOJOIN"
+      ],
+      "gate_tier": "tier_1",
+      "model_tier": "auto/deepseek-v4.1-flash",
+      "resource_locks": [
+        "board:551038f4",
+        "windows:hil"
+      ],
+      "inputs": [
+        "双频网络、两个可漫游接入点、吞吐和时间参考端"
+      ],
+      "outputs": [
+        "频段、连接状态、吞吐、切换时延与校时记录"
+      ],
+      "done_means": "5 GHz 连续 300 秒吞吐稳定，断线 0。漫游和唤醒重连各 20 次，恢复 ≤3 秒。IPv4 与 IPv6 均可用，DNS、HTTPS 各 100 次成功率 ≥99%。10 次冷启动校时后偏差 ≤2 秒，跨时区日历偏移 0",
+      "report": "sprints/<日期>/wifi-perf-roam/REPORT.md",
+      "evidence": [],
+      "suite": "wireless-audio",
+      "parallel_hint": "可与蓝牙驱动、图形和内核并行",
+      "metric_rules": {
+        "five_ghz_seconds": {
+          "op": ">=",
+          "value": 300,
+          "unit": "s"
+        },
+        "roams": {
+          "op": ">=",
+          "value": 20,
+          "unit": "count"
+        },
+        "wake_reconnects": {
+          "op": ">=",
+          "value": 20,
+          "unit": "count"
+        },
+        "dns_requests": {
+          "op": ">=",
+          "value": 100,
+          "unit": "count"
+        },
+        "https_requests": {
+          "op": ">=",
+          "value": 100,
+          "unit": "count"
+        },
+        "dns_success_pct": {
+          "op": ">=",
+          "value": 99,
+          "unit": "%"
+        },
+        "https_success_pct": {
+          "op": ">=",
+          "value": 99,
+          "unit": "%"
+        },
+        "time_sync_boots": {
+          "op": ">=",
+          "value": 10,
+          "unit": "count"
+        },
+        "reconnect_ms": {
+          "op": "<=",
+          "value": 3000,
+          "unit": "ms"
+        },
+        "clock_error_ms": {
+          "op": "<=",
+          "value": 2000,
+          "unit": "ms"
+        },
+        "disconnects": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "ipv4_failures": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "ipv6_failures": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "calendar_errors": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        }
+      }
+    },
+    {
+      "id": "BT-STACK-HID",
+      "title": "蓝牙开关、扫描与键鼠、手柄配对",
+      "lane": "L2-WIRELESS-AUDIO",
+      "status": "ready",
+      "scope": "必需",
+      "test_mode": "hil_human",
+      "deps": [
+        "P0-REPO-UNIFY",
+        "P1-FENCE-DISPLAY"
+      ],
+      "gate_tier": "tier_1",
+      "model_tier": "auto/gpt-6.3-astra",
+      "resource_locks": [
+        "board:551038f4",
+        "windows:hil"
+      ],
+      "inputs": [
+        "蓝牙控制器、键鼠、耳机和标准手柄"
+      ],
+      "outputs": [
+        "扫描、连接状态及 HID 事件比对记录"
+      ],
+      "done_means": "正常开关与扫描。耳机、键盘和鼠标各 10 次配对、解除及重连成功率 100%。键盘按键、鼠标点击各 1000 次漏报 0，滚轮方向正确率 100%。手柄按钮与摇杆 200 次事件遗漏 0，回中偏差 ≤5%，配对后可重连",
+      "report": "sprints/<日期>/bt-stack-hid/REPORT.md",
+      "evidence": [],
+      "suite": "wireless-audio",
+      "parallel_hint": "可与无线网络和其他驱动并行",
+      "metric_rules": {
+        "accessory_types": {
+          "op": ">=",
+          "value": 3,
+          "unit": "count"
+        },
+        "pair_cycles_per_type": {
+          "op": ">=",
+          "value": 10,
+          "unit": "count"
+        },
+        "keystrokes": {
+          "op": ">=",
+          "value": 1000,
+          "unit": "count"
+        },
+        "clicks": {
+          "op": ">=",
+          "value": 1000,
+          "unit": "count"
+        },
+        "gamepad_events": {
+          "op": ">=",
+          "value": 200,
+          "unit": "count"
+        },
+        "stick_center_error_pct": {
+          "op": "<=",
+          "value": 5,
+          "unit": "%"
+        },
+        "pair_failures": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "lost_events": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "wheel_errors": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        }
+      }
+    },
+    {
+      "id": "BT-AUDIO-COEX",
+      "title": "蓝牙音乐、通话与 Wi-Fi 共存",
+      "lane": "L2-WIRELESS-AUDIO",
       "status": "pending",
+      "scope": "必需",
+      "test_mode": "hil_human",
+      "deps": [
+        "BT-STACK-HID",
+        "WIFI-PERF-ROAM",
+        "P1-AUDIO-V3"
+      ],
+      "gate_tier": "tier_1",
+      "model_tier": "auto/gpt-6.3-astra",
+      "resource_locks": [
+        "board:551038f4",
+        "windows:hil"
+      ],
+      "inputs": [
+        "双协议蓝牙耳机、通话端、下载服务与测试音轨"
+      ],
+      "outputs": [
+        "路由切换、双向录音和并发吞吐报告"
+      ],
+      "done_means": "A2DP 连续播放 300 秒无卡顿、爆音，左右声道正确率 100%。HFP 通话路由切换 20 次，双向恢复 ≤2 秒。同时下载与播放视频 300 秒，断音和断流 0，吞吐保持 ≥单独运行的 75%",
+      "report": "sprints/<日期>/bt-audio-coex/REPORT.md",
+      "evidence": [],
+      "suite": "wireless-audio",
+      "parallel_hint": "可与图形、内核、外设及相机并行",
+      "metric_rules": {
+        "a2dp_seconds": {
+          "op": ">=",
+          "value": 300,
+          "unit": "s"
+        },
+        "hfp_switches": {
+          "op": ">=",
+          "value": 20,
+          "unit": "count"
+        },
+        "concurrent_seconds": {
+          "op": ">=",
+          "value": 300,
+          "unit": "s"
+        },
+        "throughput_retained_pct": {
+          "op": ">=",
+          "value": 75,
+          "unit": "%"
+        },
+        "hfp_recovery_ms": {
+          "op": "<=",
+          "value": 2000,
+          "unit": "ms"
+        },
+        "audio_dropouts": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "pops": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "channel_errors": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "disconnects": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        }
+      }
+    },
+    {
+      "id": "AUDIO-SPEAKER-MIC",
+      "title": "八扬声器、麦克风与音画同步",
+      "lane": "L2-WIRELESS-AUDIO",
+      "status": "pending",
+      "scope": "必需",
+      "test_mode": "hil_human",
+      "deps": [
+        "P1-AUDIO-V3",
+        "P2-VIDEO-HWDEC"
+      ],
+      "gate_tier": "tier_1",
+      "model_tier": "auto/deepseek-v4.1-flash",
+      "resource_locks": [
+        "board:551038f4",
+        "windows:hil"
+      ],
+      "inputs": [
+        "八单元测试音、参考麦克风、视频和时间基准"
+      ],
+      "outputs": [
+        "逐声道电平、同步误差、录音摘要与延迟"
+      ],
+      "done_means": "八个单元各 3 轮响应正确，四声道随旋转切换，左右串音低于负 30 dB。麦克风以 48 kHz 录制 180 秒，缺样、爆音 0，信噪比 ≥40 dB。混音打断 50 次均在 1 秒内恢复，200 次触发到出声 P95 ≤45 ms，视频音画偏差 ≤80 ms",
+      "report": "sprints/<日期>/audio-speaker-mic/REPORT.md",
+      "evidence": [],
+      "suite": "media-audio",
+      "parallel_hint": "可与硬解共用视频，与音游共用触摸和声音记录",
+      "metric_rules": {
+        "speaker_units": {
+          "op": ">=",
+          "value": 8,
+          "unit": "count"
+        },
+        "rounds_per_unit": {
+          "op": ">=",
+          "value": 3,
+          "unit": "count"
+        },
+        "recording_seconds": {
+          "op": ">=",
+          "value": 180,
+          "unit": "s"
+        },
+        "snr_db": {
+          "op": ">=",
+          "value": 40,
+          "unit": "dB"
+        },
+        "mix_interruptions": {
+          "op": ">=",
+          "value": 50,
+          "unit": "count"
+        },
+        "triggers": {
+          "op": ">=",
+          "value": 200,
+          "unit": "count"
+        },
+        "mix_recovery_ms": {
+          "op": "<=",
+          "value": 1000,
+          "unit": "ms"
+        },
+        "audio_latency_p95_ms": {
+          "op": "<=",
+          "value": 45,
+          "unit": "ms"
+        },
+        "av_error_ms": {
+          "op": "<=",
+          "value": 80,
+          "unit": "ms"
+        },
+        "sample_rate_hz": {
+          "op": "==",
+          "value": 48000,
+          "unit": "Hz"
+        },
+        "channel_errors": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "lost_samples": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "pops": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "crosstalk_db": {
+          "op": "<",
+          "value": -30,
+          "unit": "dB"
+        }
+      }
+    },
+    {
+      "id": "STORAGE-FS-MEM",
+      "title": "UFS、低空间、内存映射与 Jetsam 恢复",
+      "lane": "L3-CORE-POWER",
+      "status": "ready",
+      "scope": "必需",
+      "test_mode": "hil_auto",
+      "deps": [
+        "P1-APP-INSTALL"
+      ],
+      "gate_tier": "tier_1",
+      "model_tier": "auto/deepseek-v4.1-flash",
+      "resource_locks": [
+        "board:551038f4",
+        "windows:hil"
+      ],
+      "inputs": [
+        "限额测试卷、摘要清单、物理保留区和进程负载"
+      ],
+      "outputs": [
+        "逐次事务恢复、文件校验、内存与回收曲线"
+      ],
+      "done_means": "隔离测试卷 4 KiB 随机和 1 MiB 顺序各写读 2 GiB，摘要错误 0。1000 笔事务分 10 批重启，已确认记录丢失 0。达到配额并释放 3 次，文件损坏 0，恢复写入 ≤5 秒。重新挂载 10 次检查错误 0，恢复 ≤60 秒。匿名内存与共享页校验 8 轮，别名错误和保留区重叠 0。压力 20 轮前台编辑器退出 0，后台回收后可用内存恢复 ≥90%。预热 10 次后循环 200 次，不可回收增量 ≤64 MiB",
+      "report": "sprints/<日期>/storage-fs-mem/REPORT.md",
+      "evidence": [],
+      "suite": "core-daily",
+      "parallel_hint": "可与处理器、图形和传感器开发并行",
+      "metric_rules": {
+        "min_read_write_bytes": {
+          "op": ">=",
+          "value": 2147483648,
+          "unit": "B"
+        },
+        "transactions": {
+          "op": ">=",
+          "value": 1000,
+          "unit": "count"
+        },
+        "restart_batches": {
+          "op": ">=",
+          "value": 10,
+          "unit": "count"
+        },
+        "quota_cycles": {
+          "op": ">=",
+          "value": 3,
+          "unit": "count"
+        },
+        "remounts": {
+          "op": ">=",
+          "value": 10,
+          "unit": "count"
+        },
+        "mapping_rounds": {
+          "op": ">=",
+          "value": 8,
+          "unit": "count"
+        },
+        "pressure_rounds": {
+          "op": ">=",
+          "value": 20,
+          "unit": "count"
+        },
+        "memory_restored_pct": {
+          "op": ">=",
+          "value": 90,
+          "unit": "%"
+        },
+        "warmup_cycles": {
+          "op": ">=",
+          "value": 10,
+          "unit": "count"
+        },
+        "leak_cycles": {
+          "op": ">=",
+          "value": 200,
+          "unit": "count"
+        },
+        "write_recovery_ms": {
+          "op": "<=",
+          "value": 5000,
+          "unit": "ms"
+        },
+        "remount_ms": {
+          "op": "<=",
+          "value": 60000,
+          "unit": "ms"
+        },
+        "unreclaimable_mib": {
+          "op": "<=",
+          "value": 64,
+          "unit": "MiB"
+        },
+        "checksum_errors": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "lost_transactions": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "filesystem_errors": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "mapping_errors": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "foreground_exits": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        }
+      }
+    },
+    {
+      "id": "CPU-IRQ-CLOCK",
+      "title": "八核调度、单调时钟、中断与服务恢复",
+      "lane": "L3-CORE-POWER",
+      "status": "ready",
+      "scope": "必需",
+      "test_mode": "hil_auto",
+      "deps": [
+        "P0-WATCHDOG-AMFI"
+      ],
+      "gate_tier": "tier_1",
+      "model_tier": "auto/gpt-6.3-astra",
+      "resource_locks": [
+        "board:551038f4",
+        "windows:hil"
+      ],
+      "inputs": [
+        "核心拓扑、参考时钟、中断和服务时间线"
+      ],
+      "outputs": [
+        "各核心调度与频率、时钟差、中断延迟和服务恢复报告"
+      ],
+      "done_means": "连续 300 至 600 秒内八核均执行负载并能唤醒，交互线程就绪延迟 P99 ≤5 ms，中断丢失 0、服务延迟 P99 ≤2 ms，时钟倒退 0。10 次重启必需服务全部存活，核对 launchd 管理的图形服务异常退出后重新启动",
+      "report": "sprints/<日期>/cpu-irq-clock/REPORT.md",
+      "evidence": [],
+      "suite": "core-daily",
+      "parallel_hint": "可与存储、图形和无线并行，长时漂移与中断在 FIELD 复验",
+      "metric_rules": {
+        "window_seconds": {
+          "op": ">=",
+          "value": 300,
+          "unit": "s"
+        },
+        "service_boots": {
+          "op": ">=",
+          "value": 10,
+          "unit": "count"
+        },
+        "service_restarts": {
+          "op": ">=",
+          "value": 1,
+          "unit": "count"
+        },
+        "scheduler_p99_us": {
+          "op": "<=",
+          "value": 5000,
+          "unit": "us"
+        },
+        "irq_p99_us": {
+          "op": "<=",
+          "value": 2000,
+          "unit": "us"
+        },
+        "active_cores": {
+          "op": "==",
+          "value": 8,
+          "unit": "count"
+        },
+        "lost_interrupts": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "clock_reversals": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "missing_services": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        }
+      }
+    },
+    {
+      "id": "POWER-CHARGE-THERMAL",
+      "title": "电量、PD 充电、温度、降频与低电保护",
+      "lane": "L3-CORE-POWER",
+      "status": "pending",
+      "scope": "必需",
+      "test_mode": "hil_human",
+      "deps": [
+        "P1-SLEEP-ALS",
+        "CPU-IRQ-CLOCK",
+        "STORAGE-FS-MEM"
+      ],
+      "gate_tier": "tier_1",
+      "model_tier": "auto/gpt-6.3-astra",
+      "resource_locks": [
+        "board:551038f4",
+        "windows:hil"
+      ],
+      "inputs": [
+        "充电器、功率表、表面温度探头、板级限值和电量基准"
+      ],
+      "outputs": [
+        "电量、充电协商、温度、频率与恢复时间线"
+      ],
+      "done_means": "核对电压和充放电方向，20% 至 90% 每 10 个百分点采样，电量误差 ≤5 个百分点。PD 插拔 10 次均正确识别。300 至 600 秒负载下传感器缺读和异常掉电 0，3 轮升温降温均按阈值调频，超限 0，冷却后性能恢复 ≥90%。低电告警 2 次均先于受控关机，恢复后文档丢失 0。唤醒 100 次均成功，亮屏 P95 ≤1 秒",
+      "report": "sprints/<日期>/power-charge-thermal/REPORT.md",
+      "evidence": [],
+      "suite": "core-daily",
+      "parallel_hint": "可与应用、传感器及多媒体并行，完整充电和夜间待机在 FIELD 验收",
+      "metric_rules": {
+        "gauge_points": {
+          "op": ">=",
+          "value": 8,
+          "unit": "count"
+        },
+        "pd_cycles": {
+          "op": ">=",
+          "value": 10,
+          "unit": "count"
+        },
+        "load_seconds": {
+          "op": ">=",
+          "value": 300,
+          "unit": "s"
+        },
+        "thermal_cycles": {
+          "op": ">=",
+          "value": 3,
+          "unit": "count"
+        },
+        "performance_restored_pct": {
+          "op": ">=",
+          "value": 90,
+          "unit": "%"
+        },
+        "low_battery_alerts": {
+          "op": ">=",
+          "value": 2,
+          "unit": "count"
+        },
+        "wake_cycles": {
+          "op": ">=",
+          "value": 100,
+          "unit": "count"
+        },
+        "gauge_error_pp": {
+          "op": "<=",
+          "value": 5,
+          "unit": "pp"
+        },
+        "wake_p95_ms": {
+          "op": "<=",
+          "value": 1000,
+          "unit": "ms"
+        },
+        "pd_errors": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "missing_samples": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "thermal_violations": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "unexpected_shutdowns": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "lost_documents": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "wake_failures": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        }
+      }
+    },
+    {
+      "id": "SENSORS-KEYS-ROTATE",
+      "title": "按键、加速度、陀螺仪、四向旋转与亮度",
+      "lane": "L4-SENSORS-USB",
+      "status": "ready",
+      "scope": "必需",
+      "test_mode": "hil_human",
+      "deps": [
+        "P1-TOUCH-120HZ",
+        "P1-SLEEP-ALS"
+      ],
+      "gate_tier": "tier_1",
+      "model_tier": "auto/gpt-6.3-astra",
+      "resource_locks": [
+        "board:551038f4",
+        "windows:hil"
+      ],
+      "inputs": [
+        "方向参考、照度计、按键序列与触摸测试图"
+      ],
+      "outputs": [
+        "传感器轨迹、亮度曲线、旋转录像和坐标比对"
+      ],
+      "done_means": "音量、电源与组合截屏各 100 次短按及 10 次长按，重复与遗漏 0。加速度计六面各 60 秒重力误差 ≤0.05 g，陀螺仪三轴各旋转 90 度 10 次，积分误差 ≤3 度。四方向各 20 次画面和触点错位、拉伸、卡死 0，稳定 ≤500 ms。5 档照度往返 3 轮亮度单调，稳定 ≤3 秒",
+      "report": "sprints/<日期>/sensors-keys-rotate/REPORT.md",
+      "evidence": [
+        "sprints/20261214/elish-weather-display/REPORT.md"
+      ],
+      "suite": "core-daily",
+      "parallel_hint": "可与显示和 USB 开发并行，四向旋转与显示测试共用录像",
+      "metric_rules": {
+        "short_presses_per_key": {
+          "op": ">=",
+          "value": 100,
+          "unit": "count"
+        },
+        "long_presses_per_key": {
+          "op": ">=",
+          "value": 10,
+          "unit": "count"
+        },
+        "faces": {
+          "op": ">=",
+          "value": 6,
+          "unit": "count"
+        },
+        "min_seconds_per_face": {
+          "op": ">=",
+          "value": 60,
+          "unit": "s"
+        },
+        "axes": {
+          "op": ">=",
+          "value": 3,
+          "unit": "count"
+        },
+        "rotations_per_axis": {
+          "op": ">=",
+          "value": 10,
+          "unit": "count"
+        },
+        "orientations": {
+          "op": ">=",
+          "value": 4,
+          "unit": "count"
+        },
+        "turns_per_orientation": {
+          "op": ">=",
+          "value": 20,
+          "unit": "count"
+        },
+        "brightness_levels": {
+          "op": ">=",
+          "value": 5,
+          "unit": "count"
+        },
+        "light_cycles": {
+          "op": ">=",
+          "value": 3,
+          "unit": "count"
+        },
+        "gravity_error_g": {
+          "op": "<=",
+          "value": 0.05,
+          "unit": "g"
+        },
+        "gyro_error_degrees": {
+          "op": "<=",
+          "value": 3,
+          "unit": "deg"
+        },
+        "rotation_ms": {
+          "op": "<=",
+          "value": 500,
+          "unit": "ms"
+        },
+        "brightness_ms": {
+          "op": "<=",
+          "value": 3000,
+          "unit": "ms"
+        },
+        "button_errors": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "coordinate_errors": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "freezes": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "aspect_errors": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "brightness_reversals": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        }
+      }
+    },
+    {
+      "id": "USB-OTG-PERIPH",
+      "title": "USB-C 主从切换、存储、键鼠与声卡",
+      "lane": "L4-SENSORS-USB",
+      "status": "ready",
+      "scope": "必需",
+      "test_mode": "hil_human",
+      "deps": [
+        "P1-APP-INSTALL"
+      ],
+      "gate_tier": "tier_1",
+      "model_tier": "auto/gpt-6.3-astra",
+      "resource_locks": [
+        "board:551038f4",
+        "windows:hil"
+      ],
+      "inputs": [
+        "USB-C 转接器、U 盘、键鼠、声卡和本机日志"
+      ],
+      "outputs": [
+        "主从状态、文件摘要、外设事件和音频计数"
+      ],
+      "done_means": "主从模式切换 30 次识别 ≤3 秒，供电冲突 0。文件应用挂载 U 盘，4 GiB 文件往返 5 次摘要一致，安全弹出失败 0。有线键鼠及声卡热插拔识别正常，按键和点击各 1000 次漏报 0，滚轮方向正确率 100%，声卡以 48 kHz 录放 300 秒欠载及溢出 0",
+      "report": "sprints/<日期>/usb-otg-periph/REPORT.md",
+      "evidence": [],
+      "suite": "core-daily",
+      "parallel_hint": "拔线前启动本机记录，恢复连接后导出，独立于传感器开发",
+      "metric_rules": {
+        "role_switches": {
+          "op": ">=",
+          "value": 30,
+          "unit": "count"
+        },
+        "file_bytes": {
+          "op": ">=",
+          "value": 4294967296,
+          "unit": "B"
+        },
+        "file_round_trips": {
+          "op": ">=",
+          "value": 5,
+          "unit": "count"
+        },
+        "keystrokes": {
+          "op": ">=",
+          "value": 1000,
+          "unit": "count"
+        },
+        "clicks": {
+          "op": ">=",
+          "value": 1000,
+          "unit": "count"
+        },
+        "audio_seconds": {
+          "op": ">=",
+          "value": 300,
+          "unit": "s"
+        },
+        "role_switch_ms": {
+          "op": "<=",
+          "value": 3000,
+          "unit": "ms"
+        },
+        "sample_rate_hz": {
+          "op": "==",
+          "value": 48000,
+          "unit": "Hz"
+        },
+        "power_conflicts": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "checksum_errors": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "eject_failures": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "hid_errors": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "audio_xruns": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        }
+      }
+    },
+    {
+      "id": "VIDEO-HWENC",
+      "title": "Venus 硬件编码、录屏与推流",
+      "lane": "L5-CAMERA-ENC",
+      "status": "pending",
+      "scope": "必需",
+      "test_mode": "hil_auto",
+      "deps": [
+        "P2-ZEROCOPY-SCANOUT"
+      ],
+      "gate_tier": "tier_1",
+      "model_tier": "auto/gpt-6.3-astra",
+      "resource_locks": [
+        "board:551038f4",
+        "windows:hil"
+      ],
+      "inputs": [
+        "标准帧、录屏和推流输入、参考解码器"
+      ],
+      "outputs": [
+        "硬编凭据、回解逐帧质量与资源记录"
+      ],
+      "done_means": "VideoToolbox 确认 Venus 硬编激活，H.264 与 HEVC 的 1080p30、1080p60 均可录制和回放。1080p30 连续 10 分钟回解成功率 100%，PSNR ≥35 dB，内存泄漏及驱动崩溃 0",
+      "report": "sprints/<日期>/video-hwenc/REPORT.md",
+      "evidence": [],
+      "suite": "camera-enc",
+      "parallel_hint": "与前后置镜头并行，连续十分钟由完整在场窗口或足时的自动窗口采集",
+      "metric_rules": {
+        "hardware_encode_cases": {
+          "op": ">=",
+          "value": 4,
+          "unit": "count"
+        },
+        "continuous_seconds": {
+          "op": ">=",
+          "value": 600,
+          "unit": "s"
+        },
+        "psnr_db": {
+          "op": ">=",
+          "value": 35,
+          "unit": "dB"
+        },
+        "decode_success_pct": {
+          "op": "==",
+          "value": 100,
+          "unit": "%"
+        },
+        "memory_leaks": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "driver_crashes": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        }
+      }
+    },
+    {
+      "id": "CAM-REAR",
+      "title": "后置相机预览、对焦与拍照",
+      "lane": "L5-CAMERA-ENC",
+      "status": "pending",
+      "scope": "必需",
+      "test_mode": "hil_human",
+      "deps": [
+        "P2-ZEROCOPY-SCANOUT"
+      ],
+      "gate_tier": "tier_1",
+      "model_tier": "auto/gpt-6.3-astra",
+      "resource_locks": [
+        "board:551038f4",
+        "windows:hil"
+      ],
+      "inputs": [
+        "后置传感器、图卡和多距离目标"
+      ],
+      "outputs": [
+        "预览、对焦状态与照片方向记录"
+      ],
+      "done_means": "后置预览无绿屏或倒置，30 次对焦成功 ≥29 次，连续 20 次拍照成功率 ≥95%，照片方向错误 0，色彩正常",
+      "report": "sprints/<日期>/cam-rear/REPORT.md",
+      "evidence": [],
+      "suite": "camera-enc",
+      "parallel_hint": "与前置相机、视频编码并行",
+      "metric_rules": {
+        "focus_attempts": {
+          "op": ">=",
+          "value": 30,
+          "unit": "count"
+        },
+        "focus_successes": {
+          "op": ">=",
+          "value": 29,
+          "unit": "count"
+        },
+        "consecutive_photos": {
+          "op": ">=",
+          "value": 20,
+          "unit": "count"
+        },
+        "photo_success_pct": {
+          "op": ">=",
+          "value": 95,
+          "unit": "%"
+        },
+        "preview_defects": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "orientation_errors": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "color_errors": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        }
+      }
+    },
+    {
+      "id": "CAM-FRONT",
+      "title": "前置相机自拍与通话采集",
+      "lane": "L5-CAMERA-ENC",
+      "status": "pending",
+      "scope": "必需",
+      "test_mode": "hil_human",
+      "deps": [
+        "P2-ZEROCOPY-SCANOUT"
+      ],
+      "gate_tier": "tier_1",
+      "model_tier": "auto/gpt-6.3-astra",
+      "resource_locks": [
+        "board:551038f4",
+        "windows:hil"
+      ],
+      "inputs": [
+        "前置传感器、光照参考与通话采集端"
+      ],
+      "outputs": [
+        "预览帧率、镜像和曝光、自拍与采集记录"
+      ],
+      "done_means": "720p 预览 10 分钟平均 ≥29 FPS，倒置 0，镜像与曝光正确。连续自拍 10 次均成功，视频通话采集卡死 0",
+      "report": "sprints/<日期>/cam-front/REPORT.md",
+      "evidence": [],
+      "suite": "camera-enc",
+      "parallel_hint": "与后置相机、视频编码并行",
+      "metric_rules": {
+        "preview_seconds": {
+          "op": ">=",
+          "value": 600,
+          "unit": "s"
+        },
+        "preview_fps": {
+          "op": ">=",
+          "value": 29,
+          "unit": "FPS"
+        },
+        "preview_height": {
+          "op": ">=",
+          "value": 720,
+          "unit": "px"
+        },
+        "consecutive_selfies": {
+          "op": ">=",
+          "value": 10,
+          "unit": "count"
+        },
+        "preview_defects": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "capture_freezes": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        }
+      }
+    },
+    {
+      "id": "CAM-CAPTURE-PHOTO",
+      "title": "镜头切换、录像、音画同步与图库",
+      "lane": "L5-CAMERA-ENC",
+      "status": "pending",
+      "scope": "必需",
+      "test_mode": "hil_human",
+      "deps": [
+        "CAM-REAR",
+        "CAM-FRONT",
+        "VIDEO-HWENC",
+        "AUDIO-SPEAKER-MIC"
+      ],
+      "gate_tier": "tier_1",
+      "model_tier": "auto/gpt-6.3-astra",
+      "resource_locks": [
+        "board:551038f4",
+        "windows:hil"
+      ],
+      "inputs": [
+        "前后镜头、同步声画源与照片集"
+      ],
+      "outputs": [
+        "切换录像、音画时标和图库原件比对"
+      ],
+      "done_means": "前后镜头切换 10 次均可保存，连续录像 300 秒音画偏差 ≤80 ms。相片和视频缩略图、回放与删除正常，500 张照片导入、检索、导出原件摘要错误 0",
+      "report": "sprints/<日期>/cam-capture-photo/REPORT.md",
+      "evidence": [],
+      "suite": "camera-enc",
+      "parallel_hint": "等双摄、编码和音频通过后联测",
+      "metric_rules": {
+        "switches": {
+          "op": ">=",
+          "value": 10,
+          "unit": "count"
+        },
+        "video_seconds": {
+          "op": ">=",
+          "value": 300,
+          "unit": "s"
+        },
+        "photo_round_trips": {
+          "op": ">=",
+          "value": 500,
+          "unit": "count"
+        },
+        "av_error_ms": {
+          "op": "<=",
+          "value": 80,
+          "unit": "ms"
+        },
+        "save_failures": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "library_errors": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "checksum_errors": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        }
+      }
+    },
+    {
+      "id": "APPS-MULTITASK",
+      "title": "日常应用、多任务、辅助功能、小组件和投屏",
+      "lane": "L6-APPS-GATE",
+      "status": "pending",
+      "scope": "必需",
+      "test_mode": "hil_human",
+      "deps": [
+        "P2-ZEROCOPY-SCANOUT",
+        "WIFI-PERF-ROAM",
+        "STORAGE-FS-MEM",
+        "SENSORS-KEYS-ROTATE"
+      ],
+      "gate_tier": "tier_1",
+      "model_tier": "auto/deepseek-v4.1-flash",
+      "resource_locks": [
+        "board:551038f4",
+        "windows:hil"
+      ],
+      "inputs": [
+        "应用清单、测试文档、输入法、辅助功能和投屏接收端"
+      ],
+      "outputs": [
+        "按场景记录应用状态、恢复时间、截图与文件摘要"
+      ],
+      "done_means": "Safari 50 页交互成功 ≥49 页，WebKit 20 轮上传下载与返回状态正确率 100%。1000 个文件操作差异 0，中英文输入 200 次选词无丢字，候选 P95 ≤100 ms。30 种快捷键各 5 次正确率 100%，授权复制各 20 次内容一致，拒绝后读取 0。50 次分屏缩放旋转无错位和焦点错误，100 次拖放摘要一致且取消无残留。100 次切换及解锁无编辑丢失，恢复 P95 ≤2 秒。画中画 30 次无中断或越界。50 个控件可朗读并激活，3 档字号各 20 页无关键按钮遮挡，10 个任务仅用键盘全部完成。桌面小组件无黑屏，天气显示并能刷新数据，局域网投屏连续 300 秒零崩溃。学习、办公、社交、影音、游戏各 4 款各执行 3 次核心流程，成功率 ≥98%，启动崩溃 0。异常恢复 20 次均到最近保存点，桌面不可用 ≤2 秒",
+      "report": "sprints/<日期>/apps-multitask/REPORT.md",
+      "evidence": [
+        "sprints/20261214/elish-weather-display/REPORT.md",
+        "sprints/20261213/ipados-use-ax/REPORT.md"
+      ],
+      "suite": "core-daily",
+      "parallel_hint": "可与相机和蓝牙音频并行",
+      "metric_rules": {
+        "web_pages": {
+          "op": ">=",
+          "value": 50,
+          "unit": "count"
+        },
+        "web_successes": {
+          "op": ">=",
+          "value": 49,
+          "unit": "count"
+        },
+        "webkit_rounds": {
+          "op": ">=",
+          "value": 20,
+          "unit": "count"
+        },
+        "files": {
+          "op": ">=",
+          "value": 1000,
+          "unit": "count"
+        },
+        "ime_commits": {
+          "op": ">=",
+          "value": 200,
+          "unit": "count"
+        },
+        "shortcut_types": {
+          "op": ">=",
+          "value": 30,
+          "unit": "count"
+        },
+        "repeats_per_shortcut": {
+          "op": ">=",
+          "value": 5,
+          "unit": "count"
+        },
+        "clipboard_rounds": {
+          "op": ">=",
+          "value": 20,
+          "unit": "count"
+        },
+        "split_changes": {
+          "op": ">=",
+          "value": 50,
+          "unit": "count"
+        },
+        "drag_operations": {
+          "op": ">=",
+          "value": 100,
+          "unit": "count"
+        },
+        "resumes": {
+          "op": ">=",
+          "value": 100,
+          "unit": "count"
+        },
+        "pip_cycles": {
+          "op": ">=",
+          "value": 30,
+          "unit": "count"
+        },
+        "spoken_controls": {
+          "op": ">=",
+          "value": 50,
+          "unit": "count"
+        },
+        "font_sizes": {
+          "op": ">=",
+          "value": 3,
+          "unit": "count"
+        },
+        "pages_per_size": {
+          "op": ">=",
+          "value": 20,
+          "unit": "count"
+        },
+        "keyboard_tasks": {
+          "op": ">=",
+          "value": 10,
+          "unit": "count"
+        },
+        "casting_seconds": {
+          "op": ">=",
+          "value": 300,
+          "unit": "s"
+        },
+        "app_categories": {
+          "op": ">=",
+          "value": 5,
+          "unit": "count"
+        },
+        "apps_per_category": {
+          "op": ">=",
+          "value": 4,
+          "unit": "count"
+        },
+        "runs_per_app": {
+          "op": ">=",
+          "value": 3,
+          "unit": "count"
+        },
+        "success_pct": {
+          "op": ">=",
+          "value": 98,
+          "unit": "%"
+        },
+        "recovery_runs": {
+          "op": ">=",
+          "value": 20,
+          "unit": "count"
+        },
+        "ime_p95_ms": {
+          "op": "<=",
+          "value": 100,
+          "unit": "ms"
+        },
+        "resume_p95_ms": {
+          "op": "<=",
+          "value": 2000,
+          "unit": "ms"
+        },
+        "desktop_unavailable_ms": {
+          "op": "<=",
+          "value": 2000,
+          "unit": "ms"
+        },
+        "webkit_errors": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "file_errors": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "input_errors": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "clipboard_errors": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "multitasking_errors": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "lost_edits": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "accessibility_errors": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "widget_errors": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "weather_refresh_errors": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "crashes": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "recovery_errors": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        }
+      }
+    },
+    {
+      "id": "SECURITY-PRIVACY",
+      "title": "锁屏、加密、应用隔离、权限与日志脱敏",
+      "lane": "L6-APPS-GATE",
+      "status": "pending",
+      "scope": "必需",
+      "test_mode": "hil_auto",
+      "deps": [
+        "APPS-MULTITASK",
+        "CACHE-PACK"
+      ],
+      "gate_tier": "tier_1",
+      "model_tier": "auto/gpt-6.3-astra",
+      "resource_locks": [
+        "board:551038f4",
+        "windows:hil"
+      ],
+      "inputs": [
+        "隔离的测试应用、无个人信息的测试凭据与发布构型"
+      ],
+      "outputs": [
+        "访问结果、通知时差、权限决策及脱敏复核"
+      ],
+      "done_means": "30 次锁屏后未认证访问受保护页面成功 0。20 组凭据跨应用读取成功 0，重启解锁后原应用恢复率 100%。100 个文件锁定不可读、解锁后摘要一致率 100%，明文副本 0。相机、麦克风、定位授权、拒绝和撤销各 10 轮，越权访问 0。100 次跨容器访问均拒绝，卸载后私有残留 0。有效、失效及篡改签名各 10 份处理正确率 100%，调试例外 0。50 次锁屏通知误差 ≤5 秒，隐藏内容泄漏 0。发布构型默认关闭 EDB2 及调试端口，3 次日志导出无凭据或私人内容",
+      "report": "sprints/<日期>/security-privacy/REPORT.md",
+      "evidence": [],
+      "suite": "release-gate",
+      "parallel_hint": "可与启动可靠性验证并行准备",
+      "metric_rules": {
+        "lock_cycles": {
+          "op": ">=",
+          "value": 30,
+          "unit": "count"
+        },
+        "credential_sets": {
+          "op": ">=",
+          "value": 20,
+          "unit": "count"
+        },
+        "protected_files": {
+          "op": ">=",
+          "value": 100,
+          "unit": "count"
+        },
+        "permission_types": {
+          "op": ">=",
+          "value": 3,
+          "unit": "count"
+        },
+        "rounds_per_action": {
+          "op": ">=",
+          "value": 10,
+          "unit": "count"
+        },
+        "isolation_checks": {
+          "op": ">=",
+          "value": 100,
+          "unit": "count"
+        },
+        "signature_cases_per_type": {
+          "op": ">=",
+          "value": 10,
+          "unit": "count"
+        },
+        "notifications": {
+          "op": ">=",
+          "value": 50,
+          "unit": "count"
+        },
+        "log_exports": {
+          "op": ">=",
+          "value": 3,
+          "unit": "count"
+        },
+        "notification_error_ms": {
+          "op": "<=",
+          "value": 5000,
+          "unit": "ms"
+        },
+        "unauthorized_access": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "recovery_errors": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "plaintext_copies": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "private_residue": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "policy_errors": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "debug_exceptions": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "exposed_debug_ports": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "leaked_secrets": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        }
+      }
+    },
+    {
+      "id": "CACHE-PACK",
+      "title": "增量缓存与镜像配方可复现",
+      "lane": "L6-APPS-GATE",
+      "status": "ready",
+      "scope": "必需",
+      "test_mode": "offline",
       "deps": [
         "P0-REPO-UNIFY"
       ],
@@ -506,22 +2861,409 @@
         "build:wsl"
       ],
       "inputs": [
-        "源码头文件、配置、固件及工具链指纹"
+        "受控源码、依赖清单、构建配方与独占预留"
       ],
       "outputs": [
-        "增量构建缓存实测记录与指标判定"
+        "两次重建的解包比对、缓存与配额记录"
       ],
-      "done_means": "4类变更逐项验证失效，未变输入连续2次命中，产物段摘要与隔离重建差异0，保护目录删除0，缓存归属不明或依赖异常时停止构建，磁盘预留检查通过率100%",
+      "done_means": "4 类变更逐项触发缓存失效，输入相同时连续 2 次命中。相同提交构建 2 次，解包权限、内容和隔离重建的段摘要差异 0，过期依赖及保护目录删除 0。缓存归属不明或依赖异常时停止构建，磁盘预留检查通过率 100%",
+      "report": "sprints/<日期>/cache-pack/REPORT.md",
       "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/cache/REPORT.md"
+      "suite": "release-gate",
+      "parallel_hint": "仅占用 build:wsl，可与单项真机采集并行",
+      "metric_rules": {
+        "cache_hits": {
+          "op": ">=",
+          "value": 2,
+          "unit": "count"
+        },
+        "builds": {
+          "op": ">=",
+          "value": 2,
+          "unit": "count"
+        },
+        "cache_invalidation_cases": {
+          "op": "==",
+          "value": 4,
+          "unit": "count"
+        },
+        "reservation_pass_pct": {
+          "op": "==",
+          "value": 100,
+          "unit": "%"
+        },
+        "artifact_differences": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "stale_dependencies": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "protected_deletions": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        }
+      }
     },
     {
-      "id": "PACK",
-      "title": "镜像配方复现",
+      "id": "BOOT-STABILITY",
+      "title": "连续临时启动可靠性与硬件清单",
+      "lane": "L6-APPS-GATE",
       "status": "pending",
+      "scope": "必需",
+      "test_mode": "hil_auto",
       "deps": [
-        "CACHE"
+        "CACHE-PACK",
+        "P0-WATCHDOG-AMFI"
+      ],
+      "gate_tier": "tier_1",
+      "model_tier": "auto/deepseek-v4.1-flash",
+      "resource_locks": [
+        "board:551038f4",
+        "windows:hil"
+      ],
+      "inputs": [
+        "同一带看门狗镜像、硬件清单和逐轮启动时标"
+      ],
+      "outputs": [
+        "20 轮启动与自动恢复凭据及硬件比对"
+      ],
+      "done_means": "同一候选镜像连续 20 次临时启动均进入桌面并自动回到 fastboot，桌面耗时 P95 ≤90 秒。处理器、内存、UFS、面板、电池、无线、相机、传感器 8 类逐项核实，未知型号注明来源，能力误报 0",
+      "report": "sprints/<日期>/boot-stability/REPORT.md",
+      "evidence": [],
+      "suite": "release-gate",
+      "parallel_hint": "按单次启动分别取证，与其他驱动研发并行",
+      "metric_rules": {
+        "consecutive_boots": {
+          "op": ">=",
+          "value": 20,
+          "unit": "count"
+        },
+        "automatic_returns": {
+          "op": ">=",
+          "value": 20,
+          "unit": "count"
+        },
+        "inventory_categories": {
+          "op": ">=",
+          "value": 8,
+          "unit": "count"
+        },
+        "desktop_p95_ms": {
+          "op": "<=",
+          "value": 90000,
+          "unit": "ms"
+        },
+        "boot_failures": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "false_capabilities": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        }
+      }
+    },
+    {
+      "id": "AUDIT",
+      "title": "六条工作线与发布候选综合检查",
+      "lane": "M3-RELEASE",
+      "status": "pending",
+      "scope": "必需",
+      "test_mode": "offline",
+      "deps": [
+        "REL-BANGDREAM-120",
+        "BT-AUDIO-COEX",
+        "AUDIO-SPEAKER-MIC",
+        "POWER-CHARGE-THERMAL",
+        "USB-OTG-PERIPH",
+        "CAM-CAPTURE-PHOTO",
+        "BOOT-STABILITY",
+        "SECURITY-PRIVACY"
+      ],
+      "gate_tier": "tier_2",
+      "model_tier": "auto/gpt-6.3-astra",
+      "resource_locks": [
+        "build:wsl"
+      ],
+      "inputs": [
+        "六条工作线的验收报告、构建配方与发布候选"
+      ],
+      "outputs": [
+        "逐项复核记录、构建摘要与发布检查凭据"
+      ],
+      "done_means": "对已记录的 49 项逐一复核，Stage 1、2、3 适用检查全部通过，阻断 0，未审查变更 0，发布候选默认开放调试接口 0",
+      "report": "sprints/<日期>/audit/REPORT.md",
+      "evidence": [
+        "sprints/20261212/rel-bangdream-120/REPORT.md"
+      ],
+      "suite": "release-gate",
+      "parallel_hint": "汇总全部必需分支后进入人工发布",
+      "metric_rules": {
+        "reviewed_checks": {
+          "op": ">=",
+          "value": 49,
+          "unit": "count"
+        },
+        "reviewed_lanes": {
+          "op": ">=",
+          "value": 6,
+          "unit": "count"
+        },
+        "applicable_pass_pct": {
+          "op": "==",
+          "value": 100,
+          "unit": "%"
+        },
+        "blocks": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "unreviewed_changes": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "exposed_debug_ports": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        }
+      }
+    },
+    {
+      "id": "RECOVERY-BACKUP",
+      "title": "救援入口、用户数据备份与恢复",
+      "lane": "M3-RELEASE",
+      "status": "blocked",
+      "scope": "必需",
+      "test_mode": "manual_release",
+      "deps": [
+        "AUDIT"
+      ],
+      "gate_tier": "tier_2",
+      "model_tier": "auto/gpt-6.3-astra",
+      "resource_locks": [
+        "board:551038f4",
+        "windows:hil"
+      ],
+      "inputs": [
+        "获准的数据范围、救援入口与恢复介质"
+      ],
+      "outputs": [
+        "加密备份校验和恢复演练记录"
+      ],
+      "done_means": "早期启动、用户空间各 3 次失败均在看门狗期限内恢复 fastboot。全量和增量备份各 2 轮，解密校验错误 0，错误密码读取 0。2 次恢复文件摘要、权限及应用记录匹配率 100%，损坏备份拒绝率 100%",
+      "report": "sprints/<日期>/recovery-backup/REPORT.md",
+      "evidence": [],
+      "blocker": "由所有者确认持久数据备份范围和恢复操作"
+    },
+    {
+      "id": "INSTALL",
+      "title": "持久安装与脱机冷启动",
+      "lane": "M3-RELEASE",
+      "status": "blocked",
+      "scope": "必需",
+      "test_mode": "manual_release",
+      "deps": [
+        "RECOVERY-BACKUP"
+      ],
+      "gate_tier": "tier_2",
+      "model_tier": "auto/gpt-6.3-astra",
+      "resource_locks": [
+        "board:551038f4",
+        "windows:hil"
+      ],
+      "inputs": [
+        "明确批准的目标分区、发布镜像、救援镜像和恢复凭据"
+      ],
+      "outputs": [
+        "安装记录、10 次冷启动和用户数据比对"
+      ],
+      "done_means": "10次无主机冷启动成功，救援入口验证3次成功，用户数据差异0",
+      "report": "sprints/<日期>/install/REPORT.md",
+      "evidence": [],
+      "blocker": "持久刷写前逐项确认所有者授权、目标分区、回退镜像及救援入口"
+    },
+    {
+      "id": "UPGRADE-REVERT",
+      "title": "升级、恢复旧版与更新中断恢复",
+      "lane": "M3-RELEASE",
+      "status": "blocked",
+      "scope": "必需",
+      "test_mode": "manual_release",
+      "deps": [
+        "INSTALL"
+      ],
+      "gate_tier": "tier_2",
+      "model_tier": "auto/gpt-6.3-astra",
+      "resource_locks": [
+        "board:551038f4",
+        "windows:hil"
+      ],
+      "inputs": [
+        "获准的版本组合、测试数据和救援介质"
+      ],
+      "outputs": [
+        "版本转换记录、故障恢复时间与数据摘要"
+      ],
+      "done_means": "升级 3 次后版本正确，1000 项数据丢失 0。3 次恢复旧版均能启动，每次 ≤30 分钟，数据摘要错误 0。预检、暂存、切换三个阶段发生中断后均能恢复，已确认写入丢失 0",
+      "report": "sprints/<日期>/upgrade-revert/REPORT.md",
+      "evidence": [],
+      "blocker": "由所有者主持持久升级、旧版恢复与更新中断验证"
+    },
+    {
+      "id": "FIELD",
+      "title": "连续七天脱机主力使用",
+      "lane": "M3-RELEASE",
+      "status": "blocked",
+      "scope": "必需",
+      "test_mode": "manual_release",
+      "deps": [
+        "UPGRADE-REVERT"
+      ],
+      "gate_tier": "tier_2",
+      "model_tier": "auto/gpt-6.3-astra",
+      "resource_locks": [
+        "board:551038f4",
+        "windows:hil"
+      ],
+      "inputs": [
+        "同一发布候选、设备端记录工具与日用场景清单"
+      ],
+      "outputs": [
+        "每日使用记录、长时负载与夜间待机、续航和故障清单"
+      ],
+      "done_means": "连续 7 天每天亮屏 ≥4 小时，每日学习、办公、通话、影音和游戏各 ≥20 分钟，内核崩溃、异常重启、数据丢失和主机救援均为 0。八核连续 30 分钟交互线程就绪延迟 P99 ≤5 ms，中断服务 P99 ≤2 ms，丢失 0，服务异常重启 0。时钟 2 小时漂移 ≤200 ms，无倒退。3 档负载各 15 分钟表面温差 ≤3 摄氏度，传感器缺读 0。充电 20% 至 80% ≤120 分钟，越限 0。影音、学习、办公按 2 比 1 比 1 循环，满电至 10% ≥8 小时，异常关机 0。连续 3 夜每夜 8 小时耗电 ≤5 个百分点，异常唤醒 ≤2 次，闹钟遗漏 0。麦克风 48 kHz 录制 30 分钟缺样 0，信噪比 ≥40 dB。视频播放 60 分钟音画差 P95 ≤50 ms，丢帧率 ≤0.5%。录像 15 分钟音画差 ≤80 ms。USB 声卡 48 kHz 录放 30 分钟欠载与溢出 0。2.4 GHz 和 5 GHz 各 30 分钟平均下行分别 ≥30、150 Mbps，断连 0。蓝牙音乐 60 分钟中断 0，左右声道正确率 100%。并发下载 30 分钟断音 0，吞吐保持 ≥75%。双向音视频 30 分钟单程延迟 P95 ≤350 ms，异常结束 0。1080p 投屏 30 分钟断开 0，延迟 P95 ≤250 ms。60 分钟办公切换 30 次，通话掉线和编辑丢失 0。断网 2 小时编辑 50 项，恢复连接后重复提交及丢失 0。游戏 60 分钟末段有效帧率 ≥首段 90%，热关机和输入失效 0",
+      "report": "sprints/<日期>/field/REPORT.md",
+      "evidence": [],
+      "blocker": "由所有者亲自完成七天脱机使用并提供设备端时间线"
+    },
+    {
+      "id": "DAILY",
+      "title": "机身全功能与主力日用签收",
+      "lane": "M3-RELEASE",
+      "status": "blocked",
+      "scope": "必需",
+      "test_mode": "manual_release",
+      "deps": [
+        "FIELD"
+      ],
+      "gate_tier": "tier_2",
+      "model_tier": "auto/gpt-6.3-astra",
+      "resource_locks": [
+        "board:551038f4",
+        "windows:hil"
+      ],
+      "inputs": [
+        "同一候选全部必需项报告和限制清单"
+      ],
+      "outputs": [
+        "所有者签收、版本摘要与机型及服务限制说明"
+      ],
+      "done_means": "同一候选构建必需场景复验通过100%，未解决严重故障0，连续7天使用记录完整，限制披露率100%，必需节点中未完成数0，附可选及SKU限制逐项状态清单",
+      "report": "sprints/<日期>/daily/REPORT.md",
+      "evidence": [],
+      "blocker": "等待同一候选的全部前置验收和所有者签收"
+    },
+    {
+      "id": "OPT-ACCESSORIES",
+      "title": "Pogo 键盘、灵感触控笔、防误触与磁吸保护盖",
+      "lane": "OPT-LIMITS",
+      "status": "blocked",
+      "scope": "可选",
+      "test_mode": "hil_human",
+      "deps": [
+        "P1-SLEEP-ALS",
+        "SENSORS-KEYS-ROTATE"
+      ],
+      "gate_tier": "tier_1",
+      "model_tier": "auto/gpt-6.3-astra",
+      "resource_locks": [
+        "board:551038f4",
+        "windows:hil"
+      ],
+      "inputs": [
+        "匹配的键盘、触控笔与保护盖"
+      ],
+      "outputs": [
+        "逐项配件识别与输入记录"
+      ],
+      "done_means": "键盘 30 次热插拔均识别，1000 键丢失 0。100 笔轨迹中断 0，压力等级 ≥64。30 分钟落掌误触 ≤1 次，漏笔 0。保护盖开合 50 轮误唤醒 0，闭合熄屏 ≤1 秒",
+      "report": "sprints/<日期>/opt-accessories/REPORT.md",
+      "evidence": [],
+      "blocker": "需备妥对应的选配硬件"
+    },
+    {
+      "id": "OPT-PRO-APPS",
+      "title": "Office、PDF、网课、邮箱与专用网络",
+      "lane": "OPT-LIMITS",
+      "status": "blocked",
+      "scope": "可选",
+      "test_mode": "hil_human",
+      "deps": [
+        "APPS-MULTITASK"
+      ],
+      "gate_tier": "tier_1",
+      "model_tier": "auto/deepseek-v4.1-flash",
+      "resource_locks": [
+        "board:551038f4",
+        "windows:hil"
+      ],
+      "inputs": [
+        "获准的专项应用、账号、文档和网络"
+      ],
+      "outputs": [
+        "文件往返、应用交互与网络连接记录"
+      ],
+      "done_means": "PDF 重开 100 处批注误差 ≤2 像素，翻页 P95 ≤300 ms。网课 90 分钟记录 30 条笔记丢失 0，卡顿 ≤2 次。文档导出重开缺页、缺字和图片丢失 0。表格 100 组公式相对误差 ≤0.000001，重算 ≤3 秒。幻灯片播放 2 轮空白页 0，切页 P95 ≤500 ms。20 封邮件收发成功率 100%，附件摘要差异 0。VPN 重连 10 次路由正确率 100%，域名泄漏 0。门户认证 5 次均恢复 HTTPS",
+      "report": "sprints/<日期>/opt-pro-apps/REPORT.md",
+      "evidence": [],
+      "blocker": "专项账号、通信与企业网络环境需另行提供和授权"
+    },
+    {
+      "id": "OPT-APPLE-CLOUD",
+      "title": "Apple ID、App Store、APNs 与 iCloud",
+      "lane": "OPT-LIMITS",
+      "status": "blocked",
+      "scope": "可选",
+      "test_mode": "hil_human",
+      "deps": [
+        "SECURITY-PRIVACY"
+      ],
+      "gate_tier": "tier_1",
+      "model_tier": "auto/gpt-6.3-astra",
+      "resource_locks": [
+        "board:551038f4",
+        "windows:hil"
+      ],
+      "inputs": [
+        "官方认可的设备资格、测试账号及服务授权"
+      ],
+      "outputs": [
+        "服务资格、各功能实测状态与限制说明"
+      ],
+      "done_means": "使用获准的官方服务完成 3 轮登录、重启保持和退出，退出后旧会话可用数 0。5 款应用下载、更新与卸载全部成功。100 条锁屏推送 60 秒内到达 ≥99 条，重复 0。100 项双向同步，10 次冲突原件丢失 0",
+      "report": "sprints/<日期>/opt-apple-cloud/REPORT.md",
+      "evidence": [],
+      "blocker": "受官方设备认证和云端授权条件限制，发布时逐项披露"
+    },
+    {
+      "id": "SKU-UNSUPPORTED",
+      "title": "蜂窝基带与 Apple 安全硬件支持的生物认证",
+      "lane": "OPT-LIMITS",
+      "status": "blocked",
+      "scope": "SKU限制",
+      "test_mode": "offline",
+      "deps": [
+        "P0-REPO-UNIFY"
       ],
       "gate_tier": "tier_0",
       "model_tier": "auto/deepseek-v4.1-flash",
@@ -529,3406 +3271,15 @@
         "build:wsl"
       ],
       "inputs": [
-        "21H461清单与打包日志"
+        "elish Wi-Fi 机型与硬件清单"
       ],
       "outputs": [
-        "镜像配方复现实测记录与指标判定"
+        "蜂窝与安全硬件限制说明"
       ],
-      "done_means": "同一提交构建2次，解包文件权限及内容差异0，过期依赖0",
+      "done_means": "核对机型和安全硬件清单，逐项披露缺少的能力，保持硬件限制状态。蜂窝基带与受支持生物认证仅能在具备相应硬件的机型验收",
+      "report": "sprints/<日期>/sku-unsupported/REPORT.md",
       "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/pack/REPORT.md"
-    },
-    {
-      "id": "BOOT",
-      "title": "临时启动可靠性",
-      "status": "pending",
-      "deps": [
-        "PACK",
-        "P0-WATCHDOG-AMFI"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "debug-hil镜像"
-      ],
-      "outputs": [
-        "临时启动可靠性实测记录与指标判定"
-      ],
-      "done_means": "20次启动全部进入桌面且自动返回fastboot，桌面耗时P95≤90秒",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/boot/REPORT.md"
-    },
-    {
-      "id": "INVENTORY",
-      "title": "硬件清单",
-      "status": "pending",
-      "deps": [
-        "BOOT"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "板号及系统枚举"
-      ],
-      "outputs": [
-        "硬件清单实测记录与指标判定"
-      ],
-      "done_means": "处理器、内存、UFS、面板、电池、无线、相机、传感器8类逐项核实，未知型号标明来源，能力误报0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/inventory/REPORT.md"
-    },
-    {
-      "id": "RECOVERY",
-      "title": "救援入口",
-      "status": "pending",
-      "deps": [
-        "BOOT"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "受控启动失败记录"
-      ],
-      "outputs": [
-        "救援入口实测记录与指标判定"
-      ],
-      "done_means": "早期启动、用户空间各3次失败均在看门狗期限内恢复fastboot",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/recovery/REPORT.md"
-    },
-    {
-      "id": "UFS",
-      "title": "存储完整性",
-      "status": "pending",
-      "deps": [
-        "INVENTORY"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "临时数据卷"
-      ],
-      "outputs": [
-        "存储完整性实测记录与指标判定"
-      ],
-      "done_means": "4KiB随机及1MiB顺序各写读2GiB，摘要错误0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/ufs/REPORT.md"
-    },
-    {
-      "id": "SYNC",
-      "title": "同步写入耐久性",
-      "status": "pending",
-      "deps": [
-        "UFS"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "测试数据库"
-      ],
-      "outputs": [
-        "同步写入耐久性实测记录与指标判定"
-      ],
-      "done_means": "1000笔事务分10批重启，已确认记录丢失0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/sync/REPORT.md"
-    },
-    {
-      "id": "SPACE",
-      "title": "空间不足处理",
-      "status": "pending",
-      "deps": [
-        "UFS"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "限额测试卷"
-      ],
-      "outputs": [
-        "空间不足处理实测记录与指标判定"
-      ],
-      "done_means": "连续3次达到配额并释放，原文件损坏0，恢复写入≤5秒",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/space/REPORT.md"
-    },
-    {
-      "id": "FS",
-      "title": "文件系统恢复",
-      "status": "pending",
-      "deps": [
-        "SYNC",
-        "SPACE"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "非正常终止的测试卷"
-      ],
-      "outputs": [
-        "文件系统恢复实测记录与指标判定"
-      ],
-      "done_means": "10次重新挂载检查错误0，恢复≤60秒",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/fs/REPORT.md"
-    },
-    {
-      "id": "RAM",
-      "title": "内存映射",
-      "status": "pending",
-      "deps": [
-        "INVENTORY"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "物理保留区清单"
-      ],
-      "outputs": [
-        "内存映射实测记录与指标判定"
-      ],
-      "done_means": "8轮匿名内存及共享页校验，别名错误和保留区重叠0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/ram/REPORT.md"
-    },
-    {
-      "id": "PRESSURE",
-      "title": "Jetsam优先级",
-      "status": "pending",
-      "deps": [
-        "RAM"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "前后台内存负载"
-      ],
-      "outputs": [
-        "Jetsam优先级实测记录与指标判定"
-      ],
-      "done_means": "20轮压力下前台编辑器退出0，后台释放后可用内存恢复至基线90%以上",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/pressure/REPORT.md"
-    },
-    {
-      "id": "LEAK",
-      "title": "内存回收",
-      "status": "pending",
-      "deps": [
-        "PRESSURE"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "应用启动退出序列"
-      ],
-      "outputs": [
-        "内存回收实测记录与指标判定"
-      ],
-      "done_means": "预热10次后循环200次，不可回收增量≤64MiB",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/leak/REPORT.md"
-    },
-    {
-      "id": "CPU",
-      "title": "多核调度",
-      "status": "blocked",
-      "deps": [
-        "INVENTORY"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "核心拓扑和线程轨迹"
-      ],
-      "outputs": [
-        "多核调度实测记录与指标判定"
-      ],
-      "done_means": "8核均执行负载，30分钟交互线程就绪延迟P99≤5ms",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/cpu/REPORT.md",
-      "blocker": "【连续采集环境】需确认覆盖连续测量窗口的获批运行环境；常规临时采集最长900秒，禁止拼接或停用看门狗"
-    },
-    {
-      "id": "CLOCK",
-      "title": "单调时钟",
-      "status": "blocked",
-      "deps": [
-        "CPU"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "外部计时器"
-      ],
-      "outputs": [
-        "单调时钟实测记录与指标判定"
-      ],
-      "done_means": "2小时漂移≤200ms，时间倒退0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/clock/REPORT.md",
-      "blocker": "【连续采集环境】需确认覆盖连续测量窗口的获批运行环境；常规临时采集最长900秒，禁止拼接或停用看门狗"
-    },
-    {
-      "id": "IRQ",
-      "title": "中断响应",
-      "status": "blocked",
-      "deps": [
-        "CPU"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "并发触控及存储负载"
-      ],
-      "outputs": [
-        "中断响应实测记录与指标判定"
-      ],
-      "done_means": "30分钟中断丢失0，服务延迟P99≤2ms",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/irq/REPORT.md",
-      "blocker": "【连续采集环境】需确认覆盖连续测量窗口的获批运行环境；常规临时采集最长900秒，禁止拼接或停用看门狗"
-    },
-    {
-      "id": "GAUGE",
-      "title": "电量计",
-      "status": "pending",
-      "deps": [
-        "INVENTORY"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "校准电流表"
-      ],
-      "outputs": [
-        "电量计实测记录与指标判定"
-      ],
-      "done_means": "20至90%区间每10个百分点采样，电量误差≤5个百分点",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/gauge/REPORT.md"
-    },
-    {
-      "id": "TEMP",
-      "title": "温度传感器",
-      "status": "blocked",
-      "deps": [
-        "INVENTORY"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "表面探头和板级阈值"
-      ],
-      "outputs": [
-        "温度传感器实测记录与指标判定"
-      ],
-      "done_means": "3档负载各15分钟，表面测点偏差≤3摄氏度，传感器缺读0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/temp/REPORT.md",
-      "blocker": "【连续采集环境】需确认覆盖连续测量窗口的获批运行环境；常规临时采集最长900秒，禁止拼接或停用看门狗"
-    },
-    {
-      "id": "THERMAL",
-      "title": "热控降频",
-      "status": "blocked",
-      "deps": [
-        "TEMP",
-        "CPU"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "板级安全限值"
-      ],
-      "outputs": [
-        "热控降频实测记录与指标判定"
-      ],
-      "done_means": "3轮升温降温均按阈值调频，超限0，冷却后性能恢复≥90%",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/thermal/REPORT.md",
-      "blocker": "【连续采集环境】需确认覆盖连续测量窗口的获批运行环境；常规临时采集最长900秒，禁止拼接或停用看门狗"
-    },
-    {
-      "id": "CHARGE",
-      "title": "充电协商",
-      "status": "pending",
-      "deps": [
-        "GAUGE",
-        "THERMAL"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "合规电源与功率计"
-      ],
-      "outputs": [
-        "充电协商实测记录与指标判定"
-      ],
-      "done_means": "10次插拔均正确识别，20%至80%充电≤120分钟，越限0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/charge/REPORT.md"
-    },
-    {
-      "id": "LOW",
-      "title": "低电量保护",
-      "status": "pending",
-      "deps": [
-        "GAUGE",
-        "SYNC"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "测试文档与电量日志"
-      ],
-      "outputs": [
-        "低电量保护实测记录与指标判定"
-      ],
-      "done_means": "2次低电告警均先于受控关机，充电恢复后文档丢失0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/low/REPORT.md"
-    },
-    {
-      "id": "WAKE",
-      "title": "睡眠恢复",
-      "status": "pending",
-      "deps": [
-        "P1-SLEEP-ALS",
-        "CLOCK",
-        "IRQ"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "电源键和唤醒轨迹"
-      ],
-      "outputs": [
-        "睡眠恢复实测记录与指标判定"
-      ],
-      "done_means": "100次循环全部成功，亮屏延迟P95≤1秒",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/wake/REPORT.md"
-    },
-    {
-      "id": "IDLE",
-      "title": "待机功耗",
-      "status": "blocked",
-      "deps": [
-        "WAKE",
-        "GAUGE"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "联网锁屏样机"
-      ],
-      "outputs": [
-        "待机功耗实测记录与指标判定"
-      ],
-      "done_means": "8小时耗电≤5个百分点，异常唤醒≤2次",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/idle/REPORT.md",
-      "blocker": "【连续采集环境】需确认覆盖连续测量窗口的获批运行环境；常规临时采集最长900秒，禁止拼接或停用看门狗"
-    },
-    {
-      "id": "LIGHT",
-      "title": "自动亮度曲线",
-      "status": "pending",
-      "deps": [
-        "P1-SLEEP-ALS",
-        "TEMP"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "照度计及灰阶图"
-      ],
-      "outputs": [
-        "自动亮度曲线实测记录与指标判定"
-      ],
-      "done_means": "5档照度往返3轮亮度单调，稳定时间≤3秒",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/light/REPORT.md"
-    },
-    {
-      "id": "COLOR",
-      "title": "面板色彩",
-      "status": "pending",
-      "deps": [
-        "P1-FENCE-DISPLAY"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "sRGB色卡和校色仪"
-      ],
-      "outputs": [
-        "面板色彩实测记录与指标判定"
-      ],
-      "done_means": "24色平均DeltaE2000≤3，灰阶倒置0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/color/REPORT.md"
-    },
-    {
-      "id": "MODE",
-      "title": "刷新率切换",
-      "status": "pending",
-      "deps": [
-        "P2-DISPLAY-120HZ"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "60和120Hz动画"
-      ],
-      "outputs": [
-        "刷新率切换实测记录与指标判定"
-      ],
-      "done_means": "50次切换实测偏差≤1Hz，空白持续≤2帧",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/mode/REPORT.md"
-    },
-    {
-      "id": "TOUCH",
-      "title": "触控延迟",
-      "status": "pending",
-      "deps": [
-        "P1-TOUCH-120HZ",
-        "IRQ"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "高速摄影与触点记录"
-      ],
-      "outputs": [
-        "触控延迟实测记录与指标判定"
-      ],
-      "done_means": "200次点击到亮屏变化P95≤50ms，遗漏0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/touch/REPORT.md"
-    },
-    {
-      "id": "BUTTON",
-      "title": "实体按键",
-      "status": "pending",
-      "deps": [
-        "INVENTORY"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "电源和音量键"
-      ],
-      "outputs": [
-        "实体按键实测记录与指标判定"
-      ],
-      "done_means": "各100次短按及10次长按，重复与遗漏0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/button/REPORT.md"
-    },
-    {
-      "id": "IMU",
-      "title": "加速度计",
-      "status": "pending",
-      "deps": [
-        "INVENTORY"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "六面静止样本"
-      ],
-      "outputs": [
-        "加速度计实测记录与指标判定"
-      ],
-      "done_means": "各60秒重力误差≤0.05g",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/imu/REPORT.md"
-    },
-    {
-      "id": "GYRO",
-      "title": "陀螺仪",
-      "status": "pending",
-      "deps": [
-        "IMU"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "标准旋转台"
-      ],
-      "outputs": [
-        "陀螺仪实测记录与指标判定"
-      ],
-      "done_means": "3轴各旋转90度10次，积分误差≤3度",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/gyro/REPORT.md"
-    },
-    {
-      "id": "ROTATE",
-      "title": "四向旋转",
-      "status": "pending",
-      "deps": [
-        "IMU",
-        "MODE"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "方向锁定及解锁场景"
-      ],
-      "outputs": [
-        "四向旋转实测记录与指标判定"
-      ],
-      "done_means": "四方向各20次坐标错位0，稳定≤500ms",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/rotate/REPORT.md"
-    },
-    {
-      "id": "HALL",
-      "title": "磁吸保护盖",
-      "status": "blocked",
-      "blocker": "【选配条件】选配项目，登记开合事件与明确启用决定后方可排期",
-      "deps": [
-        "WAKE"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "开合事件"
-      ],
-      "outputs": [
-        "磁吸保护盖实测记录与指标判定"
-      ],
-      "done_means": "50轮开合误唤醒0，闭合熄屏≤1秒",
-      "evidence": [],
-      "scope": "可选",
-      "report": "sprints/<日期>/hall/REPORT.md"
-    },
-    {
-      "id": "POGO",
-      "title": "触点键盘",
-      "status": "blocked",
-      "blocker": "【选配条件】选配项目，登记配套键盘与明确启用决定后方可排期",
-      "deps": [
-        "INVENTORY"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "配套键盘"
-      ],
-      "outputs": [
-        "触点键盘实测记录与指标判定"
-      ],
-      "done_means": "30次热插拔均识别，1000键丢失0",
-      "evidence": [],
-      "scope": "可选",
-      "report": "sprints/<日期>/pogo/REPORT.md"
-    },
-    {
-      "id": "PEN",
-      "title": "配套触笔",
-      "status": "blocked",
-      "blocker": "【选配条件】选配项目，登记原厂笔与绘图板与明确启用决定后方可排期",
-      "deps": [
-        "TOUCH"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "原厂笔与绘图板"
-      ],
-      "outputs": [
-        "配套触笔实测记录与指标判定"
-      ],
-      "done_means": "100笔轨迹中断0，实测压力等级≥64",
-      "evidence": [],
-      "scope": "可选",
-      "report": "sprints/<日期>/pen/REPORT.md"
-    },
-    {
-      "id": "PALM",
-      "title": "手掌防误触",
-      "status": "blocked",
-      "blocker": "【选配条件】选配项目，登记书写录像与明确启用决定后方可排期",
-      "deps": [
-        "PEN"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "书写录像"
-      ],
-      "outputs": [
-        "手掌防误触实测记录与指标判定"
-      ],
-      "done_means": "30分钟同时落掌误触≤1次，漏笔0",
-      "evidence": [],
-      "scope": "可选",
-      "report": "sprints/<日期>/palm/REPORT.md"
-    },
-    {
-      "id": "GPU",
-      "title": "GPU地址空间",
-      "status": "pending",
-      "deps": [
-        "RAM",
-        "P1-FENCE-DISPLAY"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "两个独立渲染进程"
-      ],
-      "outputs": [
-        "GPU地址空间实测记录与指标判定"
-      ],
-      "done_means": "10000次映射释放，跨进程污染及SMMU故障0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/gpu/REPORT.md"
-    },
-    {
-      "id": "FENCE",
-      "title": "多队列同步",
-      "status": "pending",
-      "deps": [
-        "GPU"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "Metal并发提交轨迹"
-      ],
-      "outputs": [
-        "多队列同步实测记录与指标判定"
-      ],
-      "done_means": "10000次依赖提交，乱序和超时0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/fence/REPORT.md"
-    },
-    {
-      "id": "SHADER",
-      "title": "着色器计算",
-      "status": "pending",
-      "deps": [
-        "GPU"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "参考数值向量"
-      ],
-      "outputs": [
-        "着色器计算实测记录与指标判定"
-      ],
-      "done_means": "100组整数精确一致，浮点绝对误差≤0.001",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/shader/REPORT.md"
-    },
-    {
-      "id": "TEX",
-      "title": "纹理采样",
-      "status": "pending",
-      "deps": [
-        "SHADER"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "ASTC及RGBA参考图"
-      ],
-      "outputs": [
-        "纹理采样实测记录与指标判定"
-      ],
-      "done_means": "4种缩放各20张，SSIM≥0.99",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/tex/REPORT.md"
-    },
-    {
-      "id": "BLEND",
-      "title": "透明混合",
-      "status": "pending",
-      "deps": [
-        "SHADER"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "预乘透明度参考图"
-      ],
-      "outputs": [
-        "透明混合实测记录与指标判定"
-      ],
-      "done_means": "16档透明度各通道最大误差≤2个灰阶",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/blend/REPORT.md"
-    },
-    {
-      "id": "DEPTH",
-      "title": "深度模板",
-      "status": "pending",
-      "deps": [
-        "SHADER"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "遮挡参考场景"
-      ],
-      "outputs": [
-        "深度模板实测记录与指标判定"
-      ],
-      "done_means": "32组深度和模板组合错误像素≤0.1%",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/depth/REPORT.md"
-    },
-    {
-      "id": "MSAA",
-      "title": "多重采样解析",
-      "status": "pending",
-      "deps": [
-        "DEPTH",
-        "FENCE"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "4倍采样边缘图"
-      ],
-      "outputs": [
-        "多重采样解析实测记录与指标判定"
-      ],
-      "done_means": "50帧解析结果SSIM≥0.99，未解析区域0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/msaa/REPORT.md"
-    },
-    {
-      "id": "SURFACE",
-      "title": "IOSurface共享",
-      "status": "pending",
-      "deps": [
-        "FENCE"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "CPU与GPU交替写入图样"
-      ],
-      "outputs": [
-        "IOSurface共享实测记录与指标判定"
-      ],
-      "done_means": "1000次双向传递摘要错误0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/surface/REPORT.md"
-    },
-    {
-      "id": "COMPOSE",
-      "title": "CoreAnimation合成",
-      "status": "pending",
-      "deps": [
-        "SURFACE",
-        "BLEND",
-        "TEX"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "遮罩、模糊、裁剪参考图"
-      ],
-      "outputs": [
-        "CoreAnimation合成实测记录与指标判定"
-      ],
-      "done_means": "3类各50帧SSIM≥0.98，残留图层0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/compose/REPORT.md"
-    },
-    {
-      "id": "GLYPH",
-      "title": "字体图集",
-      "status": "pending",
-      "deps": [
-        "COMPOSE"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "中日英及数字样本"
-      ],
-      "outputs": [
-        "字体图集实测记录与指标判定"
-      ],
-      "done_means": "500个字形缺字和色块0，轮廓匹配率≥99%",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/glyph/REPORT.md"
-    },
-    {
-      "id": "PACING",
-      "title": "合成帧节奏",
-      "status": "pending",
-      "deps": [
-        "COMPOSE",
-        "P2-ZEROCOPY-SCANOUT",
-        "ROTATE"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "横竖屏滚动录像"
-      ],
-      "outputs": [
-        "合成帧节奏实测记录与指标判定"
-      ],
-      "done_means": "各300秒有效显示间隔P99≤12ms，重复帧≤1%",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/pacing/REPORT.md"
-    },
-    {
-      "id": "GPU-RESET",
-      "title": "GPU进程恢复",
-      "status": "pending",
-      "deps": [
-        "FENCE",
-        "RECOVERY"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "渲染客户端异常退出记录"
-      ],
-      "outputs": [
-        "GPU进程恢复实测记录与指标判定"
-      ],
-      "done_means": "20次退出后桌面响应≤2秒，整机重启0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/gpu-reset/REPORT.md"
-    },
-    {
-      "id": "UNITY-DATA",
-      "title": "Unity主数据核验",
-      "status": "pending",
-      "deps": [
-        "P1-APP-INSTALL",
-        "UFS",
-        "P1-WIFI-AUTOJOIN",
-        "CLIENT"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "原IPA、设备Data目录和下载清单"
-      ],
-      "outputs": [
-        "Unity主数据核验实测记录与指标判定"
-      ],
-      "done_means": "9.4.3的71份文件逐项比对，目标版本全量核验，3次启动主数据加载错误0",
-      "evidence": [
-        "sprints/20261212/rel-bangdream-120/prior/data.json",
-        "sprints/20261212/rel-bangdream-120/unity/pid-406.log",
-        "sprints/20261212/rel-bangdream-120/REPORT.md"
-      ],
-      "scope": "必需",
-      "report": "sprints/<日期>/unity-data/REPORT.md"
-    },
-    {
-      "id": "UNITY-BLACK",
-      "title": "Unity黑屏定位",
-      "status": "pending",
-      "deps": [
-        "COMPOSE",
-        "MSAA",
-        "GLYPH"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "启动分镜与drawable提交时间线"
-      ],
-      "outputs": [
-        "Unity黑屏定位实测记录与指标判定"
-      ],
-      "done_means": "开关诊断读回各5次，逐帧关联提交和扫描输出，非设计黑屏超过2帧次数0",
-      "evidence": [
-        "sprints/20261212/rel-bangdream-120/REPORT.md"
-      ],
-      "scope": "必需",
-      "report": "sprints/<日期>/unity-black/REPORT.md"
-    },
-    {
-      "id": "VALID-FRAME",
-      "title": "有效帧计量",
-      "status": "pending",
-      "deps": [
-        "UNITY-BLACK",
-        "PACING"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "高速录像与展示完成序列"
-      ],
-      "outputs": [
-        "有效帧计量实测记录与指标判定"
-      ],
-      "done_means": "连续300秒按前台内容变化去除重复、纯黑和遮挡，计数与录像偏差≤1%，窗口截断0",
-      "evidence": [
-        "sprints/20261212/rel-bangdream-120/bd24-repeat/results.json"
-      ],
-      "scope": "必需",
-      "report": "sprints/<日期>/valid-frame/REPORT.md"
-    },
-    {
-      "id": "CLIENT",
-      "title": "邦多利客户端准入",
-      "status": "done",
-      "deps": [
-        "P1-APP-INSTALL"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "合法安装包和服务公告"
-      ],
-      "outputs": [
-        "邦多利客户端准入实测记录与指标判定"
-      ],
-      "done_means": "3次启动均通过版本检查，HTTP426及维护拦截0",
-      "evidence": [
-        "sprints/20261214/client/REPORT.md",
-        "sprints/20261214/client/launches.json",
-        "sprints/20261214/client/launches.png",
-        "sprints/20261214/client/verify.py",
-        "sprints/20261212/rel-bangdream-120/REPORT.md"
-      ],
-      "scope": "必需",
-      "report": "sprints/20261214/client/REPORT.md"
-    },
-    {
-      "id": "LOGIN",
-      "title": "邦多利登录",
-      "status": "blocked",
-      "blocker": "【外部服务或授权】需要授权游戏账号与可用登录服务",
-      "deps": [
-        "CLIENT",
-        "UNITY-DATA",
-        "GLYPH"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "可用测试账号"
-      ],
-      "outputs": [
-        "邦多利登录实测记录与指标判定"
-      ],
-      "done_means": "3次登录均进入选曲页面，文案缺失0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/login/REPORT.md"
-    },
-    {
-      "id": "SPEAKER",
-      "title": "八扬声器路由",
-      "status": "pending",
-      "deps": [
-        "P1-AUDIO-V3"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "分通道扫频"
-      ],
-      "outputs": [
-        "八扬声器路由实测记录与指标判定"
-      ],
-      "done_means": "8个单元各3轮响应正确，左右串音低于负30dB",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/speaker/REPORT.md"
-    },
-    {
-      "id": "MIC",
-      "title": "麦克风采集",
-      "status": "blocked",
-      "deps": [
-        "P1-AUDIO-V3"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "标准语音源"
-      ],
-      "outputs": [
-        "麦克风采集实测记录与指标判定"
-      ],
-      "done_means": "48kHz录制30分钟缺样0，信噪比≥40dB",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/mic/REPORT.md",
-      "blocker": "【连续采集环境】需确认覆盖连续测量窗口的获批运行环境；常规临时采集最长900秒，禁止拼接或停用看门狗"
-    },
-    {
-      "id": "MIX",
-      "title": "音频会话切换",
-      "status": "pending",
-      "deps": [
-        "SPEAKER"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "音乐与提示音"
-      ],
-      "outputs": [
-        "音频会话切换实测记录与指标判定"
-      ],
-      "done_means": "50次打断后1秒内恢复，爆音0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/mix/REPORT.md"
-    },
-    {
-      "id": "LATENCY",
-      "title": "音游反馈延迟",
-      "status": "pending",
-      "deps": [
-        "MIX",
-        "TOUCH"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "触点和音频同步采集"
-      ],
-      "outputs": [
-        "音游反馈延迟实测记录与指标判定"
-      ],
-      "done_means": "200次触发到出声P95≤45ms",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/latency/REPORT.md"
-    },
-    {
-      "id": "VIDEO",
-      "title": "音画同步",
-      "status": "blocked",
-      "deps": [
-        "P2-VIDEO-HWDEC",
-        "MIX",
-        "CLOCK"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "带时间码的4K影片"
-      ],
-      "outputs": [
-        "音画同步实测记录与指标判定"
-      ],
-      "done_means": "60分钟音画差P95≤50ms，丢帧率≤0.5%",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/video/REPORT.md",
-      "blocker": "【连续采集环境】需确认覆盖连续测量窗口的获批运行环境；常规临时采集最长900秒，禁止拼接或停用看门狗"
-    },
-    {
-      "id": "SEEK",
-      "title": "播放定位",
-      "status": "pending",
-      "deps": [
-        "VIDEO"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "变分辨率片源"
-      ],
-      "outputs": [
-        "播放定位实测记录与指标判定"
-      ],
-      "done_means": "50次随机跳转首帧P95≤1秒，解码失败0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/seek/REPORT.md"
-    },
-    {
-      "id": "ENCODE",
-      "title": "视频编码",
-      "status": "pending",
-      "deps": [
-        "SURFACE"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "动态色条"
-      ],
-      "outputs": [
-        "视频编码实测记录与指标判定"
-      ],
-      "done_means": "1080p30连续10分钟回解成功率100%，PSNR≥35dB",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/encode/REPORT.md"
-    },
-    {
-      "id": "FRONT",
-      "title": "前置相机",
-      "status": "pending",
-      "deps": [
-        "INVENTORY",
-        "SURFACE"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "人脸色卡"
-      ],
-      "outputs": [
-        "前置相机实测记录与指标判定"
-      ],
-      "done_means": "720p预览10分钟平均≥29FPS，倒置0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/front/REPORT.md"
-    },
-    {
-      "id": "REAR",
-      "title": "后置相机",
-      "status": "pending",
-      "deps": [
-        "INVENTORY",
-        "SURFACE"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "近远焦标板"
-      ],
-      "outputs": [
-        "后置相机实测记录与指标判定"
-      ],
-      "done_means": "30次对焦成功≥29次，照片方向错误0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/rear/REPORT.md"
-    },
-    {
-      "id": "CAPTURE",
-      "title": "相机录制",
-      "status": "blocked",
-      "deps": [
-        "REAR",
-        "FRONT",
-        "ENCODE",
-        "MIC"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "前后摄切换脚本"
-      ],
-      "outputs": [
-        "相机录制实测记录与指标判定"
-      ],
-      "done_means": "10次切换均可保存，连续录像15分钟音画差≤80ms",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/capture/REPORT.md",
-      "blocker": "【连续采集环境】需确认覆盖连续测量窗口的获批运行环境；常规临时采集最长900秒，禁止拼接或停用看门狗"
-    },
-    {
-      "id": "PHOTO",
-      "title": "照片图库",
-      "status": "pending",
-      "deps": [
-        "CAPTURE",
-        "FS"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "带方向信息的媒体"
-      ],
-      "outputs": [
-        "照片图库实测记录与指标判定"
-      ],
-      "done_means": "500张导入检索及导出原件摘要错误0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/photo/REPORT.md"
-    },
-    {
-      "id": "WLAN",
-      "title": "无线吞吐",
-      "status": "blocked",
-      "deps": [
-        "P1-WIFI-AUTOJOIN"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "双频接入点"
-      ],
-      "outputs": [
-        "无线吞吐实测记录与指标判定"
-      ],
-      "done_means": "2.4及5GHz各30分钟下行均值分别≥30及150Mbps，断连0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/wlan/REPORT.md",
-      "blocker": "【连续采集环境】需确认覆盖连续测量窗口的获批运行环境；常规临时采集最长900秒，禁止拼接或停用看门狗"
-    },
-    {
-      "id": "ROAM",
-      "title": "无线漫游",
-      "status": "pending",
-      "deps": [
-        "WLAN",
-        "WAKE"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "同名双接入点"
-      ],
-      "outputs": [
-        "无线漫游实测记录与指标判定"
-      ],
-      "done_means": "20次切换及20次唤醒重连P95≤5秒",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/roam/REPORT.md"
-    },
-    {
-      "id": "IP",
-      "title": "双协议网络",
-      "status": "pending",
-      "deps": [
-        "WLAN"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "IPv4及IPv6网络"
-      ],
-      "outputs": [
-        "双协议网络实测记录与指标判定"
-      ],
-      "done_means": "各100次DNS与HTTPS请求成功率≥99%",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/ip/REPORT.md"
-    },
-    {
-      "id": "VPN",
-      "title": "隧道连接",
-      "status": "blocked",
-      "blocker": "【选配条件】选配项目，登记授权VPN配置与明确启用决定后方可排期",
-      "deps": [
-        "IP"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "授权VPN配置"
-      ],
-      "outputs": [
-        "隧道连接实测记录与指标判定"
-      ],
-      "done_means": "10次重连路由正确率100%，域名泄漏0",
-      "evidence": [],
-      "scope": "可选",
-      "report": "sprints/<日期>/vpn/REPORT.md"
-    },
-    {
-      "id": "PORTAL",
-      "title": "访客网络",
-      "status": "blocked",
-      "blocker": "【选配条件】选配项目，登记认证热点与明确启用决定后方可排期",
-      "deps": [
-        "IP"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "认证热点"
-      ],
-      "outputs": [
-        "访客网络实测记录与指标判定"
-      ],
-      "done_means": "5次认证均可打开门户并恢复HTTPS",
-      "evidence": [],
-      "scope": "可选",
-      "report": "sprints/<日期>/portal/REPORT.md"
-    },
-    {
-      "id": "BT",
-      "title": "蓝牙配对",
-      "status": "pending",
-      "deps": [
-        "INVENTORY"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "耳机和键鼠"
-      ],
-      "outputs": [
-        "蓝牙配对实测记录与指标判定"
-      ],
-      "done_means": "3类各10次配对、解除及重连成功率100%",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/bt/REPORT.md"
-    },
-    {
-      "id": "A2DP",
-      "title": "蓝牙音乐",
-      "status": "blocked",
-      "deps": [
-        "BT",
-        "MIX"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "立体声耳机"
-      ],
-      "outputs": [
-        "蓝牙音乐实测记录与指标判定"
-      ],
-      "done_means": "连续60分钟中断0，左右声道正确率100%",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/a2dp/REPORT.md",
-      "blocker": "【连续采集环境】需确认覆盖连续测量窗口的获批运行环境；常规临时采集最长900秒，禁止拼接或停用看门狗"
-    },
-    {
-      "id": "HFP",
-      "title": "蓝牙通话",
-      "status": "pending",
-      "deps": [
-        "BT",
-        "MIC"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "耳麦"
-      ],
-      "outputs": [
-        "蓝牙通话实测记录与指标判定"
-      ],
-      "done_means": "20次通话路由切换双向恢复≤2秒",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/hfp/REPORT.md"
-    },
-    {
-      "id": "COEX",
-      "title": "无线共存",
-      "status": "blocked",
-      "deps": [
-        "A2DP",
-        "WLAN"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "5GHz下载和蓝牙播放"
-      ],
-      "outputs": [
-        "无线共存实测记录与指标判定"
-      ],
-      "done_means": "并发30分钟断音0，吞吐保持≥单独运行的75%",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/coex/REPORT.md",
-      "blocker": "【连续采集环境】需确认覆盖连续测量窗口的获批运行环境；常规临时采集最长900秒，禁止拼接或停用看门狗"
-    },
-    {
-      "id": "CALL",
-      "title": "网络视频通话",
-      "status": "blocked",
-      "deps": [
-        "HFP",
-        "FRONT",
-        "ENCODE",
-        "IP",
-        "MIX"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "双端通话录像"
-      ],
-      "outputs": [
-        "网络视频通话实测记录与指标判定"
-      ],
-      "done_means": "30分钟双向音视频单程延迟P95≤350ms，异常结束0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/call/REPORT.md",
-      "blocker": "【连续采集环境】需确认覆盖连续测量窗口的获批运行环境；常规临时采集最长900秒，禁止拼接或停用看门狗"
-    },
-    {
-      "id": "USB",
-      "title": "USB角色切换",
-      "status": "pending",
-      "deps": [
-        "P1-APP-INSTALL",
-        "CHARGE"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "Type-C主机及扩展坞"
-      ],
-      "outputs": [
-        "USB角色切换实测记录与指标判定"
-      ],
-      "done_means": "30次主从切换识别≤3秒，供电冲突0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/usb/REPORT.md"
-    },
-    {
-      "id": "DISK",
-      "title": "移动存储",
-      "status": "pending",
-      "deps": [
-        "USB",
-        "FS"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "exFAT移动盘"
-      ],
-      "outputs": [
-        "移动存储实测记录与指标判定"
-      ],
-      "done_means": "4GiB文件往返5次摘要一致，安全弹出失败0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/disk/REPORT.md"
-    },
-    {
-      "id": "UAC",
-      "title": "USB声卡",
-      "status": "blocked",
-      "blocker": "【选配条件】选配项目，登记双向声卡与明确启用决定后方可排期",
-      "deps": [
-        "USB",
-        "MIX",
-        "MIC"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "双向声卡"
-      ],
-      "outputs": [
-        "USB声卡实测记录与指标判定"
-      ],
-      "done_means": "48kHz录放30分钟欠载及溢出0",
-      "evidence": [],
-      "scope": "可选",
-      "report": "sprints/<日期>/uac/REPORT.md"
-    },
-    {
-      "id": "HID",
-      "title": "外接键鼠",
-      "status": "pending",
-      "deps": [
-        "BT",
-        "USB"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "有线和蓝牙键鼠"
-      ],
-      "outputs": [
-        "外接键鼠实测记录与指标判定"
-      ],
-      "done_means": "各1000次按键及点击漏报0，滚轮方向正确率100%",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/hid/REPORT.md"
-    },
-    {
-      "id": "PAD",
-      "title": "游戏手柄",
-      "status": "blocked",
-      "blocker": "【选配条件】选配项目，登记标准控制器与明确启用决定后方可排期",
-      "deps": [
-        "BT"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "标准控制器"
-      ],
-      "outputs": [
-        "游戏手柄实测记录与指标判定"
-      ],
-      "done_means": "200次按钮与摇杆事件遗漏0，回中偏差≤5%",
-      "evidence": [],
-      "scope": "可选",
-      "report": "sprints/<日期>/pad/REPORT.md"
-    },
-    {
-      "id": "CAST",
-      "title": "无线投屏",
-      "status": "blocked",
-      "blocker": "【选配条件】选配项目，登记授权接收端与明确启用决定后方可排期",
-      "deps": [
-        "IP",
-        "ENCODE"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "授权接收端"
-      ],
-      "outputs": [
-        "无线投屏实测记录与指标判定"
-      ],
-      "done_means": "1080p投屏30分钟断开0，延迟P95≤250ms",
-      "evidence": [],
-      "scope": "可选",
-      "report": "sprints/<日期>/cast/REPORT.md"
-    },
-    {
-      "id": "CELL",
-      "title": "蜂窝数据",
-      "status": "blocked",
-      "blocker": "【SKU限制】elish目标未提供蜂窝基带验收条件，仅适用于具有基带的其他SKU",
-      "deps": [
-        "INVENTORY"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "蜂窝SKU与有效SIM"
-      ],
-      "outputs": [
-        "蜂窝数据实测记录与指标判定"
-      ],
-      "done_means": "3次注册并连续传输30分钟断线0",
-      "evidence": [],
-      "scope": "SKU限制",
-      "report": "sprints/<日期>/cell/REPORT.md"
-    },
-    {
-      "id": "BIO",
-      "title": "指纹认证",
-      "status": "blocked",
-      "blocker": "【SKU限制】需确认本机安全硬件和受支持的认证接口，未证实前不得声明可用",
-      "deps": [
-        "INVENTORY"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "受支持的安全硬件"
-      ],
-      "outputs": [
-        "指纹认证实测记录与指标判定"
-      ],
-      "done_means": "30次本人解锁成功≥29次，100次非本人尝试接受0",
-      "evidence": [],
-      "scope": "SKU限制",
-      "report": "sprints/<日期>/bio/REPORT.md"
-    },
-    {
-      "id": "TIME",
-      "title": "系统授时",
-      "status": "pending",
-      "deps": [
-        "IP",
-        "CLOCK"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "可信时间源"
-      ],
-      "outputs": [
-        "系统授时实测记录与指标判定"
-      ],
-      "done_means": "10次冷启动校时后偏差≤2秒，跨时区日历偏移0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/time/REPORT.md"
-    },
-    {
-      "id": "SERVICE",
-      "title": "系统服务管理",
-      "status": "blocked",
-      "deps": [
-        "BOOT",
-        "PRESSURE"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "launchd服务清单"
-      ],
-      "outputs": [
-        "系统服务管理实测记录与指标判定"
-      ],
-      "done_means": "10次重启必需服务全部存活，30分钟异常重启0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/service/REPORT.md",
-      "blocker": "【连续采集环境】需确认覆盖连续测量窗口的获批运行环境；常规临时采集最长900秒，禁止拼接或停用看门狗"
-    },
-    {
-      "id": "LOCK",
-      "title": "锁屏保护",
-      "status": "pending",
-      "deps": [
-        "SERVICE",
-        "WAKE"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "测试密码和通知"
-      ],
-      "outputs": [
-        "锁屏保护实测记录与指标判定"
-      ],
-      "done_means": "30次锁定后未认证访问受保护页面成功0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/lock/REPORT.md"
-    },
-    {
-      "id": "KEY",
-      "title": "钥匙串隔离",
-      "status": "pending",
-      "deps": [
-        "LOCK",
-        "FS"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "两个签名应用"
-      ],
-      "outputs": [
-        "钥匙串隔离实测记录与指标判定"
-      ],
-      "done_means": "20组凭据跨应用读取成功0，重启解锁后原应用恢复100%",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/key/REPORT.md"
-    },
-    {
-      "id": "CRYPT",
-      "title": "文件数据保护",
-      "status": "pending",
-      "deps": [
-        "KEY"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "受保护文件集"
-      ],
-      "outputs": [
-        "文件数据保护实测记录与指标判定"
-      ],
-      "done_means": "100份文件锁定不可读，解锁后摘要一致率100%，明文副本0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/crypt/REPORT.md"
-    },
-    {
-      "id": "PERM",
-      "title": "隐私授权",
-      "status": "pending",
-      "deps": [
-        "SERVICE",
-        "FRONT",
-        "MIC",
-        "PHOTO"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "相机、录音和照片请求"
-      ],
-      "outputs": [
-        "隐私授权实测记录与指标判定"
-      ],
-      "done_means": "3类允许拒绝撤销各10轮，越权访问0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/perm/REPORT.md"
-    },
-    {
-      "id": "SANDBOX",
-      "title": "应用容器隔离",
-      "status": "pending",
-      "deps": [
-        "P1-APP-INSTALL",
-        "FS"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "两个独立容器"
-      ],
-      "outputs": [
-        "应用容器隔离实测记录与指标判定"
-      ],
-      "done_means": "100次跨容器访问均拒绝，卸载后私有残留0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/sandbox/REPORT.md"
-    },
-    {
-      "id": "TRUST",
-      "title": "生产签名策略",
-      "status": "pending",
-      "deps": [
-        "TIME",
-        "SANDBOX"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "有效、失效及篡改签名"
-      ],
-      "outputs": [
-        "生产签名策略实测记录与指标判定"
-      ],
-      "done_means": "每类10份按策略处理正确率100%，调试例外0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/trust/REPORT.md"
-    },
-    {
-      "id": "REDACT",
-      "title": "日志脱敏",
-      "status": "pending",
-      "deps": [
-        "KEY",
-        "PERM"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "含可识别测试标记的诊断记录"
-      ],
-      "outputs": [
-        "日志脱敏实测记录与指标判定"
-      ],
-      "done_means": "3次导出凭据及私人内容明文命中0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/redact/REPORT.md"
-    },
-    {
-      "id": "ACCOUNT",
-      "title": "系统账号",
-      "status": "blocked",
-      "blocker": "【外部服务或授权】需要Apple授权与设备认证支持",
-      "deps": [
-        "KEY",
-        "TIME"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "授权Apple账号与可用认证服务"
-      ],
-      "outputs": [
-        "系统账号实测记录与指标判定"
-      ],
-      "done_means": "登录、重启保持和退出3轮，退出后旧会话可用数0",
-      "evidence": [],
-      "scope": "可选",
-      "report": "sprints/<日期>/account/REPORT.md"
-    },
-    {
-      "id": "STORE",
-      "title": "商店安装",
-      "status": "blocked",
-      "blocker": "【外部服务或授权】需要可用商店授权与下载权益",
-      "deps": [
-        "ACCOUNT",
-        "TRUST"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "合法商店授权"
-      ],
-      "outputs": [
-        "商店安装实测记录与指标判定"
-      ],
-      "done_means": "5款应用下载、更新和卸载全部成功",
-      "evidence": [],
-      "scope": "可选",
-      "report": "sprints/<日期>/store/REPORT.md"
-    },
-    {
-      "id": "PUSH",
-      "title": "APNs远程通知",
-      "status": "blocked",
-      "blocker": "【外部服务或授权】需要有效APNs注册凭据与服务端授权",
-      "deps": [
-        "ACCOUNT",
-        "ROAM"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "有效推送授权"
-      ],
-      "outputs": [
-        "APNs远程通知实测记录与指标判定"
-      ],
-      "done_means": "100条锁屏推送60秒内到达≥99条，重复0",
-      "evidence": [],
-      "scope": "可选",
-      "report": "sprints/<日期>/push/REPORT.md"
-    },
-    {
-      "id": "CLOUD",
-      "title": "云端同步",
-      "status": "blocked",
-      "blocker": "【外部服务或授权】需要可用iCloud权益和第二台授权设备",
-      "deps": [
-        "ACCOUNT",
-        "CRYPT"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "双端测试文档"
-      ],
-      "outputs": [
-        "云端同步实测记录与指标判定"
-      ],
-      "done_means": "100项双向同步，10次冲突原件丢失0",
-      "evidence": [],
-      "scope": "可选",
-      "report": "sprints/<日期>/cloud/REPORT.md"
-    },
-    {
-      "id": "NOTICE",
-      "title": "本地通知",
-      "status": "pending",
-      "deps": [
-        "TIME",
-        "LOCK"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "日历与提醒事项"
-      ],
-      "outputs": [
-        "本地通知实测记录与指标判定"
-      ],
-      "done_means": "50次锁屏定时通知误差≤5秒，隐藏内容泄漏0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/notice/REPORT.md"
-    },
-    {
-      "id": "BACKUP",
-      "title": "加密本地备份",
-      "status": "pending",
-      "deps": [
-        "CRYPT",
-        "DISK",
-        "PHOTO"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "1000项混合数据"
-      ],
-      "outputs": [
-        "加密本地备份实测记录与指标判定"
-      ],
-      "done_means": "全量和增量各2轮，解密校验错误0，错误密码读取0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/backup/REPORT.md"
-    },
-    {
-      "id": "RESTORE",
-      "title": "备份恢复",
-      "status": "pending",
-      "deps": [
-        "BACKUP",
-        "RECOVERY"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "隔离恢复卷"
-      ],
-      "outputs": [
-        "备份恢复实测记录与指标判定"
-      ],
-      "done_means": "2次恢复文件摘要、权限及应用记录匹配100%，损坏备份拒绝率100%",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/restore/REPORT.md"
-    },
-    {
-      "id": "AUDIT",
-      "title": "发布检查",
-      "status": "pending",
-      "deps": [
-        "PACK",
-        "TRUST",
-        "REDACT"
-      ],
-      "gate_tier": "tier_2",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl"
-      ],
-      "inputs": [
-        "Stage1配方与候选镜像"
-      ],
-      "outputs": [
-        "发布检查实测记录与指标判定"
-      ],
-      "done_means": "已记录49项逐项复核，所有适用阶段阻断0，未审查变更0，发布候选中调试接口默认开放数0",
-      "evidence": [
-        "sprints/20261212/rel-bangdream-120/REPORT.md"
-      ],
-      "scope": "必需",
-      "report": "sprints/<日期>/audit/REPORT.md"
-    },
-    {
-      "id": "INSTALL",
-      "title": "持久启动",
-      "status": "blocked",
-      "blocker": "【人工发布授权】仅限人工发布流程，须逐项确认持久操作授权、恢复条件与构建范围，禁止自动派发",
-      "deps": [
-        "AUDIT",
-        "RESTORE",
-        "RECOVERY"
-      ],
-      "gate_tier": "tier_2",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "授权范围与发布镜像"
-      ],
-      "outputs": [
-        "持久启动实测记录与指标判定"
-      ],
-      "done_means": "10次无主机冷启动成功，救援入口验证3次成功，用户数据差异0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/install/REPORT.md"
-    },
-    {
-      "id": "UPGRADE",
-      "title": "系统升级",
-      "status": "blocked",
-      "blocker": "【人工发布授权】仅限人工发布流程，须逐项确认持久操作授权、恢复条件与构建范围，禁止自动派发",
-      "deps": [
-        "INSTALL",
-        "RESTORE"
-      ],
-      "gate_tier": "tier_2",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "两个已批准的21H461移植构建"
-      ],
-      "outputs": [
-        "系统升级实测记录与指标判定"
-      ],
-      "done_means": "3次升级后版本正确，1000项数据丢失0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/upgrade/REPORT.md"
-    },
-    {
-      "id": "REVERT",
-      "title": "版本回滚",
-      "status": "blocked",
-      "blocker": "【人工发布授权】仅限人工发布流程，须逐项确认持久操作授权、恢复条件与构建范围，禁止自动派发",
-      "deps": [
-        "UPGRADE",
-        "RECOVERY"
-      ],
-      "gate_tier": "tier_2",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "已批准的前一构建"
-      ],
-      "outputs": [
-        "版本回滚实测记录与指标判定"
-      ],
-      "done_means": "3次恢复旧版均能启动，恢复耗时≤30分钟，数据摘要错误0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/revert/REPORT.md"
-    },
-    {
-      "id": "FAILUPDATE",
-      "title": "更新中断恢复",
-      "status": "blocked",
-      "blocker": "【人工发布授权】仅限人工发布流程，须逐项确认持久操作授权、恢复条件与构建范围，禁止自动派发",
-      "deps": [
-        "REVERT"
-      ],
-      "gate_tier": "tier_2",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "隔离更新卷与已批准的恢复镜像"
-      ],
-      "outputs": [
-        "更新中断恢复实测记录与指标判定"
-      ],
-      "done_means": "预检、暂存、切换3阶段异常均可恢复，已确认写入丢失0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/failupdate/REPORT.md"
-    },
-    {
-      "id": "WEB",
-      "title": "Safari兼容",
-      "status": "pending",
-      "deps": [
-        "IP",
-        "COMPOSE",
-        "TRUST"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "固定网页集合"
-      ],
-      "outputs": [
-        "Safari兼容实测记录与指标判定"
-      ],
-      "done_means": "50页加载及交互成功≥49页，崩溃0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/web/REPORT.md"
-    },
-    {
-      "id": "WK",
-      "title": "内嵌网页",
-      "status": "pending",
-      "deps": [
-        "WEB"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "WKWebView表单与文件"
-      ],
-      "outputs": [
-        "内嵌网页实测记录与指标判定"
-      ],
-      "done_means": "20轮上传下载和返回状态正确率100%",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/wk/REPORT.md"
-    },
-    {
-      "id": "FILES",
-      "title": "文件管理",
-      "status": "pending",
-      "deps": [
-        "FS",
-        "DISK"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "目录树与压缩包"
-      ],
-      "outputs": [
-        "文件管理实测记录与指标判定"
-      ],
-      "done_means": "1000项复制、改名、解压及检索差异0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/files/REPORT.md"
-    },
-    {
-      "id": "IME",
-      "title": "中文输入",
-      "status": "pending",
-      "deps": [
-        "GLYPH",
-        "TOUCH"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "拼音词组和中英混排文本"
-      ],
-      "outputs": [
-        "中文输入实测记录与指标判定"
-      ],
-      "done_means": "200次选词提交丢字0，候选响应P95≤100ms",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/ime/REPORT.md"
-    },
-    {
-      "id": "SHORTCUT",
-      "title": "快捷键编辑",
-      "status": "pending",
-      "deps": [
-        "HID",
-        "IME"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "文档编辑器"
-      ],
-      "outputs": [
-        "快捷键编辑实测记录与指标判定"
-      ],
-      "done_means": "30种组合键各5次操作正确率100%",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/shortcut/REPORT.md"
-    },
-    {
-      "id": "CLIP",
-      "title": "跨应用剪贴板",
-      "status": "pending",
-      "deps": [
-        "PERM",
-        "IME"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "文字、图片、链接"
-      ],
-      "outputs": [
-        "跨应用剪贴板实测记录与指标判定"
-      ],
-      "done_means": "各20次授权复制内容一致，拒绝后读取0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/clip/REPORT.md"
-    },
-    {
-      "id": "MULTI",
-      "title": "分屏多任务",
-      "status": "pending",
-      "deps": [
-        "PRESSURE",
-        "COMPOSE",
-        "ROTATE"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "两个交互应用"
-      ],
-      "outputs": [
-        "分屏多任务实测记录与指标判定"
-      ],
-      "done_means": "50次分屏缩放和旋转内容错位0，输入焦点错误0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/multi/REPORT.md"
-    },
-    {
-      "id": "DRAG",
-      "title": "跨窗口拖放",
-      "status": "pending",
-      "deps": [
-        "MULTI",
-        "FILES"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "文件与图片"
-      ],
-      "outputs": [
-        "跨窗口拖放实测记录与指标判定"
-      ],
-      "done_means": "100次拖放目标摘要一致，取消后残留0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/drag/REPORT.md"
-    },
-    {
-      "id": "RESUME",
-      "title": "后台恢复",
-      "status": "pending",
-      "deps": [
-        "MULTI",
-        "WAKE"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "6款应用状态记录"
-      ],
-      "outputs": [
-        "后台恢复实测记录与指标判定"
-      ],
-      "done_means": "100轮切换及解锁未保存编辑丢失0，恢复P95≤2秒",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/resume/REPORT.md"
-    },
-    {
-      "id": "PIP",
-      "title": "画中画",
-      "status": "pending",
-      "deps": [
-        "MULTI",
-        "VIDEO"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "流媒体与文档"
-      ],
-      "outputs": [
-        "画中画实测记录与指标判定"
-      ],
-      "done_means": "30次进入退出播放中断0，窗口越界0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/pip/REPORT.md"
-    },
-    {
-      "id": "VOICE",
-      "title": "旁白导航",
-      "status": "pending",
-      "deps": [
-        "MIX",
-        "GLYPH"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "设置和文件页面"
-      ],
-      "outputs": [
-        "旁白导航实测记录与指标判定"
-      ],
-      "done_means": "50个控件可朗读且可激活率100%",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/voice/REPORT.md"
-    },
-    {
-      "id": "ZOOM",
-      "title": "辅助显示",
-      "status": "pending",
-      "deps": [
-        "COMPOSE",
-        "IME"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "大字体和缩放场景"
-      ],
-      "outputs": [
-        "辅助显示实测记录与指标判定"
-      ],
-      "done_means": "3档字号各20页关键按钮遮挡0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/zoom/REPORT.md"
-    },
-    {
-      "id": "ACCESS",
-      "title": "全键盘访问",
-      "status": "pending",
-      "deps": [
-        "HID",
-        "VOICE"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "登录及编辑流程"
-      ],
-      "outputs": [
-        "全键盘访问实测记录与指标判定"
-      ],
-      "done_means": "10个任务仅使用键盘完成率100%，焦点卡死0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/access/REPORT.md"
-    },
-    {
-      "id": "PDF",
-      "title": "教材批注",
-      "status": "pending",
-      "deps": [
-        "FILES",
-        "GLYPH",
-        "TOUCH"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "500页教材及手写批注"
-      ],
-      "outputs": [
-        "教材批注实测记录与指标判定"
-      ],
-      "done_means": "保存重开100处批注位置误差≤2像素，翻页P95≤300ms",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/pdf/REPORT.md"
-    },
-    {
-      "id": "LESSON",
-      "title": "在线学习",
-      "status": "blocked",
-      "deps": [
-        "PIP",
-        "PDF",
-        "NOTICE"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "课程视频及笔记"
-      ],
-      "outputs": [
-        "在线学习实测记录与指标判定"
-      ],
-      "done_means": "连续90分钟记录30条笔记，丢失0，播放卡顿≤2次",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/lesson/REPORT.md",
-      "blocker": "【连续采集环境】需确认覆盖连续测量窗口的获批运行环境；常规临时采集最长900秒，禁止拼接或停用看门狗"
-    },
-    {
-      "id": "DOC",
-      "title": "文字办公",
-      "status": "pending",
-      "deps": [
-        "SHORTCUT",
-        "CLIP",
-        "DRAG"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "20份混排文档"
-      ],
-      "outputs": [
-        "文字办公实测记录与指标判定"
-      ],
-      "done_means": "编辑导出重开缺页与缺字0，图片丢失0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/doc/REPORT.md"
-    },
-    {
-      "id": "SHEET",
-      "title": "电子表格",
-      "status": "pending",
-      "deps": [
-        "SHORTCUT",
-        "FILES"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "万行数据与参考计算"
-      ],
-      "outputs": [
-        "电子表格实测记录与指标判定"
-      ],
-      "done_means": "100组公式结果相对误差≤0.000001，重算≤3秒",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/sheet/REPORT.md"
-    },
-    {
-      "id": "SLIDES",
-      "title": "演示文稿",
-      "status": "pending",
-      "deps": [
-        "COMPOSE",
-        "FILES"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "100页含动画幻灯片"
-      ],
-      "outputs": [
-        "演示文稿实测记录与指标判定"
-      ],
-      "done_means": "完整播放2轮空白页0，切页P95≤500ms",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/slides/REPORT.md"
-    },
-    {
-      "id": "MAIL",
-      "title": "邮件收发",
-      "status": "blocked",
-      "blocker": "【外部服务或授权】需要授权测试邮箱",
-      "deps": [
-        "KEY",
-        "IP",
-        "FILES"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "授权邮箱和附件"
-      ],
-      "outputs": [
-        "邮件收发实测记录与指标判定"
-      ],
-      "done_means": "20封收发成功率100%，附件摘要差异0",
-      "evidence": [],
-      "scope": "可选",
-      "report": "sprints/<日期>/mail/REPORT.md"
-    },
-    {
-      "id": "OFFICE",
-      "title": "会议协作",
-      "status": "blocked",
-      "deps": [
-        "CALL",
-        "DOC",
-        "SHEET",
-        "SLIDES",
-        "RESUME"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "通话、表格和演示文稿"
-      ],
-      "outputs": [
-        "会议协作实测记录与指标判定"
-      ],
-      "done_means": "60分钟内切换30次，通话掉线及编辑丢失0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/office/REPORT.md",
-      "blocker": "【连续采集环境】需确认覆盖连续测量窗口的获批运行环境；常规临时采集最长900秒，禁止拼接或停用看门狗"
-    },
-    {
-      "id": "APPS",
-      "title": "应用兼容矩阵",
-      "status": "pending",
-      "deps": [
-        "WK",
-        "RESUME",
-        "PERM",
-        "TRUST"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "已授权应用版本清单"
-      ],
-      "outputs": [
-        "应用兼容矩阵实测记录与指标判定"
-      ],
-      "done_means": "学习、办公、社交、影音、游戏各4款各执行3次核心流程，成功率≥98%，启动崩溃0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/apps/REPORT.md"
-    },
-    {
-      "id": "RHYTHM",
-      "title": "多音游输入",
-      "status": "pending",
-      "deps": [
-        "LATENCY",
-        "VALID-FRAME",
-        "LOGIN"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "三款合法客户端与固定谱面"
-      ],
-      "outputs": [
-        "多音游输入实测记录与指标判定"
-      ],
-      "done_means": "每款10分钟十指触控丢点及背景音乐断音0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/rhythm/REPORT.md"
-    },
-    {
-      "id": "GAME",
-      "title": "长时游戏",
-      "status": "blocked",
-      "deps": [
-        "REL-BANGDREAM-120",
-        "THERMAL",
-        "COEX"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "联网游戏回放与温度日志"
-      ],
-      "outputs": [
-        "长时游戏实测记录与指标判定"
-      ],
-      "done_means": "60分钟末段有效帧率≥首段90%，热关机及输入失效0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/game/REPORT.md",
-      "blocker": "【连续采集环境】需确认覆盖连续测量窗口的获批运行环境；常规临时采集最长900秒，禁止拼接或停用看门狗"
-    },
-    {
-      "id": "BATTERY",
-      "title": "混合续航",
-      "status": "blocked",
-      "blocker": "【人工发布授权】仅限人工发布流程，须逐项确认持久操作授权、恢复条件与构建范围，禁止自动派发",
-      "deps": [
-        "INSTALL",
-        "LESSON",
-        "OFFICE",
-        "IDLE",
-        "CHARGE"
-      ],
-      "gate_tier": "tier_2",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "200尼特联网循环"
-      ],
-      "outputs": [
-        "混合续航实测记录与指标判定"
-      ],
-      "done_means": "影音学习办公按2比1比1循环，满电至10%≥8小时，异常关机0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/battery/REPORT.md"
-    },
-    {
-      "id": "NIGHT",
-      "title": "夜间唤醒",
-      "status": "blocked",
-      "blocker": "【人工发布授权】仅限人工发布流程，须逐项确认持久操作授权、恢复条件与构建范围，禁止自动派发",
-      "deps": [
-        "INSTALL",
-        "IDLE",
-        "NOTICE",
-        "ROAM"
-      ],
-      "gate_tier": "tier_2",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "真实日程和闹钟"
-      ],
-      "outputs": [
-        "夜间唤醒实测记录与指标判定"
-      ],
-      "done_means": "连续3夜每夜8小时耗电≤5个百分点，闹钟遗漏0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/night/REPORT.md"
-    },
-    {
-      "id": "CRASH",
-      "title": "应用故障恢复",
-      "status": "pending",
-      "deps": [
-        "GPU-RESET",
-        "SERVICE",
-        "RESTORE"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "编辑器异常退出与自动保存记录"
-      ],
-      "outputs": [
-        "应用故障恢复实测记录与指标判定"
-      ],
-      "done_means": "20次恢复最近保存点成功率100%，桌面不可用≤2秒",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/crash/REPORT.md"
-    },
-    {
-      "id": "OFFLINE",
-      "title": "离线工作",
-      "status": "blocked",
-      "deps": [
-        "ROAM",
-        "FILES",
-        "RESUME"
-      ],
-      "gate_tier": "tier_1",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "本地编辑及待传队列"
-      ],
-      "outputs": [
-        "离线工作实测记录与指标判定"
-      ],
-      "done_means": "断网2小时编辑50项，恢复连接后重复提交及丢失0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/offline/REPORT.md",
-      "blocker": "【连续采集环境】需确认覆盖连续测量窗口的获批运行环境；常规临时采集最长900秒，禁止拼接或停用看门狗"
-    },
-    {
-      "id": "FIELD",
-      "title": "跨天主力使用",
-      "status": "blocked",
-      "blocker": "【人工发布授权】仅限人工发布流程，须逐项确认持久操作授权、恢复条件与构建范围，禁止自动派发",
-      "deps": [
-        "BATTERY",
-        "NIGHT",
-        "GAME",
-        "APPS",
-        "FAILUPDATE",
-        "CRASH",
-        "OFFLINE"
-      ],
-      "gate_tier": "tier_2",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "同一发布构建及匿名日记"
-      ],
-      "outputs": [
-        "跨天主力使用实测记录与指标判定"
-      ],
-      "done_means": "连续7天每天亮屏≥4小时，每日学习办公通话影音游戏各≥20分钟，内核崩溃、异常重启、数据丢失及主机救援均为0",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/field/REPORT.md"
-    },
-    {
-      "id": "DAILY",
-      "title": "主力日用验收",
-      "status": "blocked",
-      "blocker": "【人工发布授权】仅限人工发布流程，须逐项确认持久操作授权、恢复条件与构建范围，禁止自动派发",
-      "deps": [
-        "FIELD",
-        "LEAK",
-        "LOW",
-        "LIGHT",
-        "COLOR",
-        "BUTTON",
-        "GYRO",
-        "SEEK",
-        "ZOOM",
-        "ACCESS"
-      ],
-      "gate_tier": "tier_2",
-      "model_tier": "auto/deepseek-v4.1-flash",
-      "resource_locks": [
-        "build:wsl",
-        "board:551038f4",
-        "windows:hil"
-      ],
-      "inputs": [
-        "elish发布清单和全部必需报告"
-      ],
-      "outputs": [
-        "主力日用验收实测记录与指标判定"
-      ],
-      "done_means": "同一候选构建必需场景复验通过100%，未解决严重故障0，连续7天使用记录完整，限制披露率100%，必需节点中未完成数0，附可选及SKU限制逐项状态清单",
-      "evidence": [],
-      "scope": "必需",
-      "report": "sprints/<日期>/daily/REPORT.md"
+      "blocker": "本机型缺少蜂窝基带及受支持的 Apple 生物认证硬件"
     }
   ]
 }
