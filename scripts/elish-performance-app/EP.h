@@ -60,7 +60,6 @@ UIImage *EPProcessIcon(NSDictionary *row);
 @interface EPProcessList : UIView
 @property(nonatomic, readonly) UITableView *table;
 @property(nonatomic, copy) void (^presentDetail)(UIViewController *detail);
-@property(nonatomic, copy) void (^scrolling)(BOOL active);
 - (void)updateProcesses:(NSArray *)rows error:(NSString *)error;
 - (void)focusProcess:(NSDictionary *)row;
 @end

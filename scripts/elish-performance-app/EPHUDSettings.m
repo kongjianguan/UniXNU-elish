@@ -123,7 +123,7 @@ static UIStackView *section(NSArray<UIView *> *views) {
     preview.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:preview];
 
-    _mode = [self choices:@[@"精简帧率",@"完整仪表",@"前台线程"] title:@"监视器"];
+    _mode = [self choices:@[@"精简帧率",@"完整仪表",@"前台线程",@"温度监测"] title:@"监视器"];
     _position = [self choices:@[@"左上",@"右上",@"左下",@"右下"] title:@"位置"];
     _interval = [self choices:@[@"0.25 秒",@"0.5 秒",@"1 秒",@"2 秒"] title:@"刷新间隔"];
     _scale = [self choices:@[@"80%",@"100%",@"120%",@"140%"] title:@"缩放"];
@@ -240,7 +240,7 @@ static UIStackView *section(NSArray<UIView *> *views) {
     [CATransaction commit];
 }
 - (void)syncControls {
-    BOOL compact = [_options[@"mode"] isEqual:@"fps"];
+    BOOL threads = [_options[@"mode"] isEqual:@"threads"];
     BOOL dashboard = [_options[@"mode"] isEqual:@"dashboard"];
     _mode.selectedSegmentIndex = [EPHUDModes() indexOfObject:_options[@"mode"]];
     _position.selectedSegmentIndex = [EPHUDPositions() indexOfObject:_options[@"position"]];
@@ -249,7 +249,7 @@ static UIStackView *section(NSArray<UIView *> *views) {
     _spacing.selectedSegmentIndex = [EPHUDSpacings() indexOfObject:_options[@"line_spacing"] ?: @0];
     _opacity.value = [_options[@"opacity"] floatValue];
     _amount.text = [NSString stringWithFormat:@"%@%%",_options[@"opacity"]];
-    NSArray *sections = dashboard ? @[_charts,_readings,_sensors] : compact ? @[] : @[_sensors];
+    NSArray *sections = dashboard ? @[_charts,_readings,_sensors] : threads ? @[_sensors] : @[];
     for (UIStackView *card in @[_charts,_readings,_sensors]) {
         if (![sections containsObject:card]) [card removeFromSuperview];
     }
@@ -345,7 +345,7 @@ static UIStackView *section(NSArray<UIView *> *views) {
     if (refresh) {
         EPHUDWindow window = {0};
         double periods[EPHUDHistoryCount] = {0};
-        BOOL frames = now && ![_options[@"mode"] isEqual:@"threads"];
+        BOOL frames = now && EPHUDUsesFrames(_options);
         for (NSUInteger i=0; frames && i<series.count && i<EPHUDHistoryCount; ++i) {
             NSDictionary *point = series[series.count-1-i];
             if (![point[@"segment"] isEqual:segment]) break;

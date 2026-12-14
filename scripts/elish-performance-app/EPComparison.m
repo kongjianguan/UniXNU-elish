@@ -58,6 +58,8 @@ static NSString *scopeText(NSDictionary *selection) {
 @property(nonatomic,strong) EPUsage *total;
 @property(nonatomic,copy) NSDictionary *summary;
 @property(nonatomic,copy) NSString *date, *failure, *digest;
+@property(nonatomic,copy) NSString *sessionID;
+@property(nonatomic,strong) EPLibraryFile *file;
 @property(nonatomic) uint64_t first, last;
 @property(nonatomic) NSUInteger threadCount;
 @end
@@ -125,6 +127,8 @@ static NSString *scopeText(NSDictionary *selection) {
     _summary = recording.summary;
     _date = recording.header[@"session"][@"started_utc"];
     _digest = recording.footer[@"sha256"];
+    id identifier = recording.header[@"session"][@"id"];
+    if ([identifier isKindOfClass:NSString.class] && [identifier length]) _sessionID = identifier;
     uint64_t origin = [recording.header[@"session"][@"started_us"] unsignedLongLongValue];
     for (NSUInteger i = 0; i < recording.pages; i++) @autoreleasepool {
         if (task.cancelled) return;
@@ -409,35 +413,40 @@ static NSString *columnText(NSDictionary *row, NSString *key) {
 }
 @end
 
-static EPComparisonReport *analyze(EPRecording *base, EPLibraryFile *other, NSOperation *task) {
+static EPComparisonReport *analyze(EPRecording *base, EPLibraryFile *selected, EPComparisonReport *current, NSOperation *task) {
     EPComparisonReport *report = [EPComparisonReport new];
-    EPLibraryFile *file = other ?: [[EPLibraryFile alloc] initWithURL:base.url];
+    EPLibraryFile *file = selected ?: [[EPLibraryFile alloc] initWithURL:base.url];
+    report.file = file;
+    NSDictionary *selection = current ? current.summary[@"selection"] : base.selection;
     if (!file.isCurrent) { report.failure = @"录制文件已变化，请重新选择"; return report; }
     NSFileCoordinator *coordinator = [[NSFileCoordinator alloc] initWithFilePresenter:nil];
     NSError *error = nil;
     [coordinator coordinateReadingItemAtURL:file.url options:0 error:&error byAccessor:^(NSURL *url) {
         if (task.cancelled) return;
         if (!file.isCurrent) { report.failure = @"录制文件已变化，请重新选择"; return; }
-        EPRecording *recording = [[EPRecording alloc] initWithURL:url selection:base.selection];
+        EPRecording *recording = selection ? [[EPRecording alloc] initWithURL:url selection:selection] : [[EPRecording alloc] initWithURL:url];
         if (recording.failure) { report.failure = recording.failure; return; }
-        if (other) {
-            if (!recording.footer) { report.failure = @"对照录制缺少完整的校验信息"; return; }
-            if ([recording.footer[@"sha256"] isEqual:base.footer[@"sha256"]] ||
-                [recording.header[@"session"][@"id"] isEqual:base.header[@"session"][@"id"]]) {
+        if (selected && !recording.footer) { report.failure = @"所选录制缺少完整的校验信息"; return; }
+        if (current) {
+            if ([recording.footer[@"sha256"] isEqual:current.digest] ||
+                [recording.header[@"session"][@"id"] isEqual:current.sessionID]) {
                 report.failure = @"请选择另一条录制";
                 return;
             }
-            if (![recording.summary[@"selection"] isEqual:base.selection] || ![recording.summary[@"selected_samples"] unsignedIntegerValue]) {
+            if (![recording.summary[@"selection"] isEqual:selection] || ![recording.summary[@"selected_samples"] unsignedIntegerValue]) {
                 report.failure = @"对照录制在相同筛选条件下没有匹配样本，请选择其他录制";
                 return;
             }
-        } else if (![recording.header isEqual:base.header] || ![recording.summary isEqual:base.summary] ||
-                   (recording.footer != base.footer && ![recording.footer isEqual:base.footer])) {
+        } else if (base && (![recording.header isEqual:base.header] || ![recording.summary isEqual:base.summary] ||
+                   (recording.footer != base.footer && ![recording.footer isEqual:base.footer]))) {
             report.failure = @"当前录制已变化，请重新打开";
+            return;
+        } else if (selected && ![recording.summary[@"selected_samples"] unsignedIntegerValue]) {
+            report.failure = @"当前录制没有可对比的样本";
             return;
         }
         [report scan:recording task:task];
-        if (!file.isCurrent) report.failure = @"读取期间文件发生变化，请重新选择";
+        if (!file.isCurrent || (current && !current.file.isCurrent)) report.failure = @"读取期间文件发生变化，请重新选择";
         if (!report.failure && !task.cancelled) [EPLibraryFile cacheRecording:recording forFile:file];
     }];
     if (error) report.failure = error.localizedDescription;
@@ -449,6 +458,7 @@ static EPComparisonReport *analyze(EPRecording *base, EPLibraryFile *other, NSOp
 
 @implementation EPComparison {
     EPRecording *_base;
+    EPLibraryFile *_firstFile, *_secondFile;
     EPComparisonReport *_current, *_other;
     NSOperationQueue *_queue;
     UITableView *_table;
@@ -464,13 +474,13 @@ static EPComparisonReport *analyze(EPRecording *base, EPLibraryFile *other, NSOp
 }
 
 - (instancetype)initWithRecording:(EPRecording *)recording {
+    if ((self = [super initWithNibName:nil bundle:nil])) _base = recording;
+    return self;
+}
+- (instancetype)initWithCurrentFile:(EPLibraryFile *)current comparisonFile:(EPLibraryFile *)other {
     if ((self = [super initWithNibName:nil bundle:nil])) {
-        _base = recording;
-        _expanded = [NSMutableSet set];
-        _expandedMetrics = [NSMutableIndexSet indexSet];
-        _queue = [NSOperationQueue new];
-        _queue.maxConcurrentOperationCount = 1;
-        _queue.qualityOfService = NSQualityOfServiceUserInitiated;
+        _firstFile = current;
+        _secondFile = other;
     }
     return self;
 }
@@ -479,6 +489,11 @@ static EPComparisonReport *analyze(EPRecording *base, EPLibraryFile *other, NSOp
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title = @"线程统计与对比";
+    _expanded = [NSMutableSet set];
+    _expandedMetrics = [NSMutableIndexSet indexSet];
+    _queue = [NSOperationQueue new];
+    _queue.maxConcurrentOperationCount = 1;
+    _queue.qualityOfService = NSQualityOfServiceUserInitiated;
     self.view.backgroundColor = EPTheme.background;
     _choose = [[UIBarButtonItem alloc] initWithTitle:@"选择对照录制" style:UIBarButtonItemStylePlain target:self action:@selector(pick)];
     _choose.accessibilityIdentifier = @"comparison.choose";
@@ -537,7 +552,7 @@ static EPComparisonReport *analyze(EPRecording *base, EPLibraryFile *other, NSOp
 
 - (void)busy:(NSString *)message {
     BOOL idle = !message;
-    _choose.enabled = idle && _current.total.samples && _base.footer;
+    _choose.enabled = idle && _current.total.samples && _current.digest.length;
     _export.enabled = idle && _current;
     _mode.enabled = _sort.enabled = idle;
     _status.hidden = idle;
@@ -648,15 +663,16 @@ static EPComparisonReport *analyze(EPRecording *base, EPLibraryFile *other, NSOp
 }
 
 - (void)loadFile:(EPLibraryFile *)file {
-    [self busy:file ? @"正在校验对照录制并统计线程…" : @"正在统计全部选中样本…"];
+    [self busy:file ? @"正在校验对照录制并统计线程…" : _firstFile ? @"正在校验当前录制并统计线程…" : @"正在统计全部选中样本…"];
     EPRecording *base = _base;
     EPComparisonReport *current = _current;
+    EPLibraryFile *selected = file ?: _firstFile;
     __weak EPComparison *weak = self;
     NSBlockOperation *operation = [NSBlockOperation new];
     __weak NSBlockOperation *weakTask = operation;
     [operation addExecutionBlock:^{
         NSOperation *task = weakTask;
-        EPComparisonReport *report = analyze(base,file,task);
+        EPComparisonReport *report = analyze(base,selected,current,task);
         if (task.cancelled) return;
         NSArray *groups = nil, *comparison = nil;
         if (!report.failure) {
@@ -689,7 +705,14 @@ static EPComparisonReport *analyze(EPRecording *base, EPLibraryFile *other, NSOp
             } else {
                 owner->_current = report;
                 owner->_groups = groups;
+                owner->_base = nil;
+                owner->_firstFile = nil;
                 [owner->_table reloadData];
+                if (owner->_secondFile) {
+                    [owner loadFile:owner->_secondFile];
+                    owner->_secondFile = nil;
+                    return;
+                }
             }
             [owner busy:nil];
         });
@@ -699,9 +722,9 @@ static EPComparisonReport *analyze(EPRecording *base, EPLibraryFile *other, NSOp
 
 - (void)pick {
     [self busy:@"正在读取本地录制…"];
-    NSString *name = _base.url.lastPathComponent;
-    NSString *noteKey = [@"recording.note." stringByAppendingString:_base.footer[@"sha256"]];
-    NSString *bundle = _base.selection[@"bundle"];
+    NSString *name = _current.file.url.lastPathComponent;
+    NSString *noteKey = [@"recording.note." stringByAppendingString:_current.digest];
+    NSString *bundle = _current.summary[@"selection"][@"bundle"];
     NSString *appKey = bundle.length ? [@"bundle:" stringByAppendingString:bundle] : nil;
     __weak EPComparison *weak = self;
     [_queue addOperationWithBlock:^{
@@ -726,7 +749,7 @@ static EPComparisonReport *analyze(EPRecording *base, EPLibraryFile *other, NSOp
             if (!owner.view.window) return;
             EPComparisonPicker *picker = [[EPComparisonPicker alloc] initWithStyle:UITableViewStyleInsetGrouped];
             picker.files = choices;
-            picker.selection = owner->_base.selection;
+            picker.selection = owner->_current.summary[@"selection"];
             picker.choose = ^(EPLibraryFile *file) { [weak loadFile:file]; };
             UINavigationController *navigation = [[UINavigationController alloc] initWithRootViewController:picker];
             navigation.modalPresentationStyle = UIModalPresentationFormSheet;
@@ -852,8 +875,8 @@ static EPComparisonReport *analyze(EPRecording *base, EPLibraryFile *other, NSOp
     BOOL expanded;
     if (!path.row) {
         expanded = _scopeExpanded;
-        content.text = scopeText(_base.selection);
-        NSString *status = _base.footer ? @"SHA-256 校验通过" : @"录制中断 · 仅统计完整样本";
+        content.text = scopeText(_current.summary[@"selection"]);
+        NSString *status = _current.digest.length ? @"SHA-256 校验通过" : @"录制中断 · 仅统计完整样本";
         if (_mode.selectedSegmentIndex == 1) status = [status stringByAppendingString:@" · 差值为对照减当前，占比差值以百分点表示"];
         if (expanded) status = [status stringByAppendingString:@"\n有效样本包含有用时或周期读数的样本。时间相对于各自录制起点，分段之间可能存在中断。"];
         content.secondaryText = status;

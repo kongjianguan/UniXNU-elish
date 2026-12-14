@@ -42,6 +42,8 @@ BOOL EPValidSample(id row) {
     if (row[@"frame_break"] && ![row[@"frame_break"] isKindOfClass:NSNumber.class]) return NO;
     for (NSString *key in @[@"bundle",@"process",@"fps_source",@"foreground_source",@"pid_source",@"cycles_reason"])
         if (row[key] && ![row[key] isKindOfClass:NSString.class]) return NO;
+    for (NSString *key in @[@"net_rx_bps",@"net_tx_bps",@"app_disk_read_bps",@"app_disk_write_bps",@"app_ipc",@"app_rusage_cycles"])
+        if (row[key] && (!numeric(row[key]) || [row[key] doubleValue] < 0)) return NO;
     for (NSString *key in @[@"span_us",@"pid",@"hz",@"fps",@"jank",@"missed",@"cpu_pct",@"app_cpu_pct",
                             @"orientation",@"task_errno",@"thread_list_errno",@"thread_errno",@"threads_truncated",@"thread_info_count",
                             @"cycles",@"instructions",@"gpu_pct",@"gpu_mhz",@"gpu_us",@"queue_us",@"draws",
@@ -73,6 +75,19 @@ BOOL EPValidSample(id row) {
 
 NSString *EPSource(NSDictionary *s) {
     return @{@"app":@"应用完成", @"screen":@"屏幕呈现", @"compositor":@"合成完成"}[s[@"fps_source"] ?: @""] ?: @"来源不可用";
+}
+
+NSString *EPForegroundChange(NSDictionary *previous, NSDictionary *point) {
+    if (!previous) return @"起始前台";
+    if ([point[@"seq"] unsignedLongLongValue] != [previous[@"seq"] unsignedLongLongValue] + 1 ||
+        [point[@"gap_us"] unsignedLongLongValue]) return @"采样区间起点";
+    for (NSString *key in @[@"bundle",@"target",@"pid",@"foreground_source",@"pid_source"]) {
+        if (point[key] == previous[key] || [point[key] isEqual:previous[key]]) continue;
+        if ([key hasSuffix:@"_source"]) return @"识别来源变化";
+        if ([key isEqual:@"pid"]) return @"PID 变化";
+        return @"前台变化";
+    }
+    return nil;
 }
 
 BOOL EPSplit(NSDictionary *p, NSDictionary *s) {
@@ -137,7 +152,9 @@ NSDictionary *EPPoint(NSDictionary *s, NSDictionary *prev, uint64_t start, uint6
                                 @"source_id":source, @"source":EPSource(@{@"fps_source":source}),
                                 @"target":s[@"process"] ?: s[@"bundle"] ?: @"前台不可用", @"seq":s[@"seq"]} mutableCopy];
     for (NSString *k in @[@"pid",@"bundle",@"hz",@"cpu_pct",@"app_cpu_pct",@"cycles",@"gpu_pct",@"gpu_mhz",@"temp_c",
-                          @"power_mw",@"rss_mb",@"gpu_pct_adjusted"])
+                          @"power_mw",@"rss_mb",@"gpu_pct_adjusted",@"gap_us",@"foreground_source",@"pid_source",
+                          @"net_rx_bps",@"net_tx_bps",@"app_disk_read_bps",@"app_disk_write_bps",
+                          @"instructions",@"app_rusage_cycles",@"app_ipc"])
         if (s[k]) p[k] = s[k];
     double physical = [s[@"physical_bytes"] doubleValue], available = [s[@"free_bytes"] doubleValue];
     if (physical > 0 && s[@"free_bytes"] && available >= 0 && available <= physical)
@@ -426,7 +443,9 @@ static void addEvents(NSMutableArray *list, NSDictionary *point, NSString *key) 
     NSURL *partial = [cache URLByAppendingPathComponent:NSUUID.UUID.UUIDString];
     NSArray *columns = @[@"seq",@"x",@"pid",@"segment",@"source_id",@"hz",@"intervals",@"duration_us",@"fps",@"frame_ms",
                          @"jank",@"missed",@"target_missed",@"cpu_pct",@"app_cpu_pct",@"cycles",@"core_mhz",@"gpu_pct",
-                         @"gpu_mhz",@"temp_c",@"power_mw",@"memory_pct",@"rss_mb",@"footprint_mib"];
+                         @"gpu_mhz",@"temp_c",@"power_mw",@"memory_pct",@"rss_mb",@"footprint_mib",
+                         @"net_rx_bps",@"net_tx_bps",@"app_disk_read_bps",@"app_disk_write_bps",
+                         @"instructions",@"app_rusage_cycles",@"app_ipc"];
     NSMutableArray *header = columns.mutableCopy;
     header[1] = @"elapsed_s";
     NSString *line = [[header componentsJoinedByString:@","] stringByAppendingString:@"\r\n"];
@@ -492,6 +511,7 @@ static void addEvents(NSMutableArray *list, NSDictionary *point, NSString *key) 
         segment = [entry[@"segment"] unsignedIntegerValue];
         boundary = [entry[@"boundary"] unsignedLongLongValue];
     }
+    NSMutableArray *foregroundEvents = [NSMutableArray array];
     NSUInteger requested = indexing ? 0 : MIN(pageSize, [_summary[@"selected_samples"] unsignedIntegerValue]-page*pageSize);
     while (!_failure && (indexing || points.count < requested)) @autoreleasepool {
         off_t offset = ftello(file);
@@ -587,6 +607,11 @@ static void addEvents(NSMutableArray *list, NSDictionary *point, NSString *key) 
         NSMutableDictionary *point = [p mutableCopy];
         point[@"offset"] = @(offset);
         point[@"index"] = @(points.count);
+        NSString *change = EPForegroundChange(points.lastObject,point);
+        if (change) {
+            point[@"foreground_events"] = @[change];
+            [foregroundEvents addObject:@{@"point":point,@"change":change}];
+        }
         [points addObject:point];
         addEvents(events,point,@"slow");
         addEvents(targetEvents,point,@"target_slow");
@@ -599,6 +624,7 @@ static void addEvents(NSMutableArray *list, NSDictionary *point, NSString *key) 
     _events = events;
     _targetEvents = targetEvents;
     _recoveries = recoveries;
+    _foregroundEvents = foregroundEvents;
     _points = points;
     if (indexing) {
         _index = index;

@@ -2,7 +2,11 @@
 #import "EPGlass.h"
 #import <math.h>
 
-typedef NS_ENUM(NSInteger, EPResourcePage) { EPCPUPage, EPGPUPage, EPMemoryPage, EPTemperaturePage };
+typedef NS_ENUM(NSInteger, EPResourcePage) { EPCPUPage, EPGPUPage, EPMemoryPage, EPTemperaturePage, EPIOPage };
+
+static NSArray<NSString *> *ioMetrics(void) {
+    return @[@"net_rx_bps",@"net_tx_bps",@"app_disk_read_bps",@"app_disk_write_bps"];
+}
 
 static NSArray<NSString *> *memoryCounters(void) {
     return @[@"compressions",@"decompressions",@"pageins",@"pageouts",@"swapins",@"swapouts"];
@@ -163,6 +167,25 @@ static void addMemory(NSMutableDictionary *point, NSDictionary *sample, NSDictio
     }
 }
 
+static BOOL continuousIO(NSDictionary *point) {
+    uint64_t span = [point[@"interval"] unsignedLongLongValue];
+    return span && span<=500000;
+}
+
+static NSDictionary *ioPoint(NSDictionary *point, NSDictionary *sample, NSDictionary *previous) {
+    // I/O 按前台身份分段，独立于全机频率和内存的连续区间。
+    NSUInteger segment = [previous[@"io"][@"segment"] unsignedIntegerValue];
+    if (!continuousIO(point) || EPSplit(previous,sample)) segment++;
+    NSMutableDictionary *io = [@{@"x":point[@"x"],@"segment":@(segment)} mutableCopy];
+    for (NSString *key in ioMetrics()) {
+        if ([key hasPrefix:@"app_disk_"] && [sample[@"pid"] intValue]<=0) continue;
+        double value = EPNumber(sample,key,NAN);
+        if (!isfinite(value) || value<0 || CFGetTypeID((__bridge CFTypeRef)sample[key])==CFBooleanGetTypeID()) continue;
+        io[key] = sample[key];
+    }
+    return io;
+}
+
 static void addGPU(NSMutableDictionary *point, NSDictionary *sample, NSDictionary *previous, uint64_t interval) {
     if (!point[@"gpu_pct"] && interval && point[@"busy_ticks"] && previous[@"busy_ticks"]) {
         uint64_t a = [previous[@"busy_ticks"] unsignedLongLongValue], b = [point[@"busy_ticks"] unsignedLongLongValue];
@@ -200,7 +223,7 @@ static void addGPU(NSMutableDictionary *point, NSDictionary *sample, NSDictionar
     EPGlass *_glass;
     CAGradientLayer *_sky;
     UISegmentedControl *_pages, *_domains, *_cores, *_mode;
-    EPResourcePlot *_first, *_second, *_third;
+    EPResourcePlot *_first, *_second, *_third, *_fourth;
     UILabel *_sampling, *_distribution;
     NSMutableDictionary<NSString *,UILabel *> *_values;
     BOOL _visible, _scrolling, _pending;
@@ -251,6 +274,7 @@ static void addGPU(NSMutableDictionary *point, NSDictionary *sample, NSDictionar
     addCores(point,sample[@"cores"]);
     addMemory(point,sample,prev,continuous ? dt : 0);
     addGPU(point,sample,prev,continuous ? dt : 0);
+    point[@"io"] = ioPoint(point,sample,prev);
     [_history addObject:point];
     while (_history.count>240 || t-[_history.firstObject[@"t_us"] unsignedLongLongValue]>60000000)
         [_history removeObjectAtIndex:0];
@@ -258,7 +282,8 @@ static void addGPU(NSMutableDictionary *point, NSDictionary *sample, NSDictionar
 }
 
 - (void)selectMetric:(NSString *)key {
-    NSUInteger page = [@[@"cpu_pct",@"gpu_pct",@"memory_pct",@"temp_c"] indexOfObject:key];
+    NSUInteger page = [@[@"cpu_pct",@"gpu_pct",@"memory_pct",@"temp_c",@"io"] indexOfObject:key];
+    if ([ioMetrics() containsObject:key]) page = EPIOPage;
     if (page==NSNotFound || (NSInteger)page==_page) return;
     _page = (EPResourcePage)page;
     if (self.isViewLoaded) [self buildPage];
@@ -289,7 +314,7 @@ static void addGPU(NSMutableDictionary *point, NSDictionary *sample, NSDictionar
     [self.view.layer insertSublayer:_sky atIndex:0];
     _glass = [EPGlass new];
     _glass.translatesAutoresizingMaskIntoConstraints = NO;
-    _pages = [self picker:@[@"CPU",@"GPU",@"内存",@"温度"] label:@"资源类型"];
+    _pages = [self picker:@[@"CPU",@"GPU",@"内存",@"温度",@"I/O"] label:@"资源类型"];
     _pages.accessibilityIdentifier = @"resources.pages";
     embed(_glass,_pages,6);
     [self.view addSubview:_glass];
@@ -369,7 +394,7 @@ static void addGPU(NSMutableDictionary *point, NSDictionary *sample, NSDictionar
     _domains = _cores = _mode = nil;
     _bands = nil;
     _distribution = nil;
-    _third = nil;
+    _third = _fourth = nil;
     _pages.selectedSegmentIndex = _page;
     [_body addArrangedSubview:_sampling];
     if (_page==EPCPUPage) {
@@ -412,12 +437,23 @@ static void addGPU(NSMutableDictionary *point, NSDictionary *sample, NSDictionar
         _mode = [self picker:@[@"压缩",@"解压",@"调入",@"调出",@"换入",@"换出"] label:@"内存活动"];
         [_third.body insertArrangedSubview:_mode atIndex:0];
         [self pair:card with:_third];
-    } else {
+    } else if (_page==EPTemperaturePage) {
         _first = [[EPResourcePlot alloc] initWithTitle:@"TSENS 0 · 最高有效温度"];
         _second = [[EPResourcePlot alloc] initWithTitle:@"TSENS 1 · 最高有效温度"];
         [self pair:_first with:_second];
         _third = [[EPResourcePlot alloc] initWithTitle:@"电池温度"];
         [_body addArrangedSubview:_third];
+    } else {
+        _first = [[EPResourcePlot alloc] initWithTitle:@"Wi-Fi 接收"];
+        _second = [[EPResourcePlot alloc] initWithTitle:@"Wi-Fi 发送"];
+        _third = [[EPResourcePlot alloc] initWithTitle:@"前台磁盘读取"];
+        _fourth = [[EPResourcePlot alloc] initWithTitle:@"前台磁盘写入"];
+        _fourth.tintColor = EPTheme.warn;
+        [self pair:_first with:_second];
+        [self pair:_third with:_fourth];
+        UILabel *explanation = label(13,UIFontWeightRegular,EPTheme.subtext);
+        explanation.text = @"B/s 表示每秒字节数。磁盘读写按采样时的前台进程统计。前台切换、采样中断或缺测时曲线断开。";
+        [_body addArrangedSubview:explanation];
     }
     _first.tintColor = _page==EPTemperaturePage ? EPTheme.orange : EPTheme.accent;
     _second.tintColor = EPTheme.good;
@@ -580,6 +616,31 @@ static void addGPU(NSMutableDictionary *point, NSDictionary *sample, NSDictionar
     [self temperature:_third key:@"battery_temp_c" points:battery.reverseObjectEnumerator.allObjects time:updated];
 }
 
+- (void)showIO:(NSDictionary *)s {
+    NSArray<NSDictionary *> *points = [_history valueForKey:@"io"];
+    NSArray<NSString *> *keys = ioMetrics();
+    NSArray<EPResourcePlot *> *plots = @[_first,_second,_third,_fourth];
+    NSDictionary *prior = _history.count>1 ? _history[_history.count-2] : nil;
+    BOOL changed = prior && (![s[@"pid"] isEqual:prior[@"pid"]] ||
+                             ![(s[@"bundle"] ?: @"") isEqual:(prior[@"bundle"] ?: @"")]);
+    NSString *process = [s[@"pid"] intValue]>0 ? [NSString stringWithFormat:@"%@    ·    PID %@",EPForeground(s),s[@"pid"]] : nil;
+    for (NSUInteger i=0; i<keys.count; ++i) {
+        EPResourcePlot *plot = plots[i];
+        NSString *key = keys[i];
+        NSNumber *rate = points.lastObject[key];
+        [plot show:points key:key unit:@"B/s" precision:rate.doubleValue>0 && rate.doubleValue<100 ? 1 : 0];
+        BOOL disk = [key hasPrefix:@"app_disk_"];
+        NSString *note = disk ? process : @"全机 Wi-Fi 物理接口 · en0";
+        if (!s) note = @"等待本机样本";
+        else if (disk && !process) note = @"缺测 · 无法识别前台进程";
+        else if (!rate && !continuousIO(s)) note = @"缺测 · 等待连续采样";
+        else if (!rate && disk && changed) note = @"缺测 · 等待新进程的连续采样";
+        else if (!rate) note = disk ? @"缺测 · 进程磁盘计数不可用或权限不足" : @"缺测 · en0 接口计数不可用或权限不足";
+        plot.note.text = note;
+        plot.note.textColor = rate || !s ? EPTheme.subtext : EPTheme.warn;
+    }
+}
+
 - (void)refresh {
     NSDictionary *s = _history.lastObject;
     double elapsed = [s[@"x"] doubleValue]-[_history.firstObject[@"x"] doubleValue];
@@ -592,6 +653,7 @@ static void addGPU(NSMutableDictionary *point, NSDictionary *sample, NSDictionar
         case EPGPUPage: [self showGPU:s]; break;
         case EPMemoryPage: [self showMemory:s]; break;
         case EPTemperaturePage: [self showTemperatures:s]; break;
+        case EPIOPage: [self showIO:s]; break;
     }
 }
 

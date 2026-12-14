@@ -2,9 +2,18 @@
 
 @class EPRecording;
 
+typedef NS_ENUM(NSInteger, EPLibrarySort) {
+    EPLibrarySortStart, EPLibrarySortDuration, EPLibrarySortSize
+};
+
+NSString *EPLibraryDateSearchText(NSDate *date);
+
 @interface EPLibrarySummary : NSObject
 @property(nonatomic,readonly) NSDictionary<NSString *,NSString *> *apps;
 @property(nonatomic,readonly) NSString *startedUTC, *device, *duration, *appTitle, *noteKey, *failure;
+@property(nonatomic,readonly) NSDate *started;
+@property(nonatomic,readonly) NSNumber *durationUS;
+@property(nonatomic,readonly) NSString *searchText;
 @end
 
 @interface EPLibraryFile : NSObject
@@ -17,6 +26,8 @@
 - (instancetype)initWithURL:(NSURL *)url;
 + (NSArray<EPLibraryFile *> *)filesExcept:(NSString *)active error:(NSError **)error;
 - (BOOL)isCurrent;
+- (BOOL)matchesQuery:(NSString *)query;
+- (NSComparisonResult)compareFile:(EPLibraryFile *)other by:(EPLibrarySort)sort ascending:(BOOL)ascending;
 - (EPLibrarySummary *)readSummary;
 + (void)cacheRecording:(EPRecording *)recording forFile:(EPLibraryFile *)file;
 @end

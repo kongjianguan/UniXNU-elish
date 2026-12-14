@@ -368,7 +368,9 @@ def analyze(path, bundle, start, end, csv_file, *, pid=None, source=None, target
     gpu_adjusted = segments = 0
     coverage = Counter()
     loads = defaultdict(Counter)
-    scalar_keys = ('pid', 'cpu_pct', 'app_cpu_pct', 'cycles', 'gpu_pct', 'gpu_mhz', 'temp_c', 'rss_mb')
+    scalar_keys = ('pid', 'cpu_pct', 'app_cpu_pct', 'cycles', 'gpu_pct', 'gpu_mhz', 'temp_c', 'rss_mb',
+                   'net_rx_bps', 'net_tx_bps', 'app_disk_read_bps', 'app_disk_write_bps',
+                   'instructions', 'app_rusage_cycles', 'app_ipc')
     if csv_file:
         writer = csv.writer(csv_file)
         writer.writerow(['seconds', 'bundle', 'source', 'dt_us', 'hz', 'missed', 'sample_seq', 'sample_span_us',

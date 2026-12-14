@@ -140,9 +140,22 @@ static void accumulate(MetricStats *stats, double value, double seconds) {
     stats->sum += value * seconds;
 }
 
+static const NSUInteger intervalPageSize = 6;
+static const NSUInteger intervalBatchSize = 600;
+
+@interface EPPowerInterval : NSObject
+@property(nonatomic) uint64_t begin, end;
+@property(nonatomic) double powerTime, wattSeconds;
+@property(nonatomic,strong) NSDictionary *anchor;
+@end
+@implementation EPPowerInterval
+@end
+
 @interface EPPowerGroup : NSObject
-@property(nonatomic,copy) NSString *title;
+@property(nonatomic,copy) NSString *key, *title;
 @property(nonatomic) double duration, powerTime, wattSeconds, temperatureTime, temperatureSeconds;
+@property(nonatomic) NSUInteger intervalCount;
+@property(nonatomic,strong) NSMutableArray<EPPowerInterval *> *intervals;
 @end
 @implementation EPPowerGroup
 @end
@@ -157,13 +170,17 @@ static void accumulate(MetricStats *stats, double value, double seconds) {
 @property(nonatomic,strong) EPBatteryReading *last;
 @property(nonatomic,readonly) NSMutableArray<NSDictionary *> *points;
 @property(nonatomic,readonly) NSMutableDictionary<NSString *,EPPowerGroup *> *groups;
+@property(nonatomic,copy) NSString *detailKey;
+@property(nonatomic) NSUInteger detailOffset;
 - (void)add:(EPBatteryReading *)point;
 - (void)finish;
 @end
 
 @implementation EPPowerReport {
-    NSUInteger _stride, _count;
+    NSUInteger _stride, _count, _savedIntervals;
     NSDictionary *_tail;
+    EPPowerGroup *_previousGroup;
+    EPPowerInterval *_interval;
 }
 - (instancetype)init {
     if ((self = [super init])) {
@@ -186,7 +203,6 @@ static void accumulate(MetricStats *stats, double value, double seconds) {
         _delta += [point.values[keys[Percent]] doubleValue]-[_last.values[keys[Percent]] doubleValue];
         _hasDelta = YES;
     }
-    _last = point;
     NSString *groupKey, *title;
     if (point.mixed) {
         groupKey = @"mixed";
@@ -203,23 +219,52 @@ static void accumulate(MetricStats *stats, double value, double seconds) {
             title = @"其他前台应用合计";
         }
     }
+    NSMutableDictionary *entry = point.values.mutableCopy;
+    entry[@"x"] = @((begin-_origin)/1e6);
+    entry[@"segment"] = @(point.segment);
+    entry[@"foreground"] = title;
     if (elapsed > 0) {
         EPPowerGroup *group = _groups[groupKey];
         if (!group) {
             group = [EPPowerGroup new];
+            group.key = groupKey;
             group.title = title;
+            group.intervals = [NSMutableArray array];
             _groups[groupKey] = group;
         }
+        BOOL continuous = group == _previousGroup && _last.end == begin && _last.segment == point.segment;
+        if ([groupKey isEqual:@"others"] && ![_last.bundle isEqual:point.bundle]) continuous = NO;
+        if (!continuous) {
+            NSUInteger index = group.intervalCount++;
+            // 实时窗口最多 2400 条。长录制仅缓存有限明细，超出时按组分批读取。
+            BOOL save = _savedIntervals < 4096 || index < intervalPageSize;
+            if (_detailKey) save = [groupKey isEqual:_detailKey] && index >= _detailOffset && index-_detailOffset < intervalBatchSize;
+            _interval = nil;
+            if (save) {
+                _interval = [EPPowerInterval new];
+                _interval.begin = begin;
+                _interval.anchor = entry;
+                [group.intervals addObject:_interval];
+                ++_savedIntervals;
+            }
+        }
+        _previousGroup = group;
+        _interval.end = end;
         group.duration += elapsed;
         if (point.values[keys[Watts]]) {
+            double energy = elapsed * [point.values[keys[Watts]] doubleValue];
             group.powerTime += elapsed;
-            group.wattSeconds += elapsed * [point.values[keys[Watts]] doubleValue];
+            group.wattSeconds += energy;
+            _interval.powerTime += elapsed;
+            _interval.wattSeconds += energy;
         }
         if (point.values[keys[Celsius]]) {
             group.temperatureTime += elapsed;
             group.temperatureSeconds += elapsed * [point.values[keys[Celsius]] doubleValue];
         }
-    }
+    } else _previousGroup = nil;
+    _last = point;
+    if (_detailKey) return;
     // 抽样只影响绘图，区间起止点成对保留。
     if (_points.count >= 4800) {
         NSMutableArray *compact = [NSMutableArray arrayWithCapacity:2400];
@@ -231,10 +276,6 @@ static void accumulate(MetricStats *stats, double value, double seconds) {
         _stride *= 2;
         _reduced = YES;
     }
-    NSMutableDictionary *entry = point.values.mutableCopy;
-    entry[@"x"] = @((begin-_origin)/1e6);
-    entry[@"segment"] = @(point.segment);
-    entry[@"foreground"] = title;
     NSMutableDictionary *finish = entry.mutableCopy;
     finish[@"x"] = @((end-_origin)/1e6);
     _tail = finish;
@@ -251,6 +292,8 @@ static void accumulate(MetricStats *stats, double value, double seconds) {
 @interface EPPowerHistory : NSObject
 @property(nonatomic,copy) NSString *failure, *stamp;
 @property(nonatomic,copy) NSArray<EPPowerReport *> *reports, *selected;
+@property(nonatomic,strong) EPRecording *recording;
+@property(nonatomic,strong) EPLibraryFile *file;
 - (void)scan:(EPRecording *)recording range:(NSDictionary *)range task:(NSOperation *)task;
 @end
 
@@ -262,6 +305,27 @@ static NSArray<EPPowerReport *> *reportsForRange(uint64_t origin, uint64_t from,
         report.end = origin+through;
     }
     return reports;
+}
+
+static NSString *scanBattery(EPRecording *recording, NSOperation *task, BOOL (^include)(EPBatteryReading *)) {
+    EPPowerStream *stream = [EPPowerStream new];
+    NSUInteger count = 0;
+    for (NSUInteger i = 0; i < recording.pages; ++i) @autoreleasepool {
+        if (task.cancelled) return nil;
+        EPRecording *page = i == recording.page ? recording : [recording readPage:i];
+        if (page.failure) return page.failure;
+        for (NSDictionary *point in page.points) @autoreleasepool {
+            if (task.cancelled) return nil;
+            NSDictionary *sample = [page sampleAt:point];
+            if (!sample) return @"无法读取电池样本，请重新打开录制";
+            EPBatteryReading *completed = [stream consume:sample];
+            if (completed && !include(completed)) return nil;
+            ++count;
+        }
+    }
+    if (count != [recording.footer[@"samples"] unsignedIntegerValue]) return @"录制样本数量不一致";
+    if (stream.latest && !task.cancelled) include(stream.latest);
+    return nil;
 }
 
 @implementation EPPowerHistory
@@ -285,43 +349,49 @@ static NSArray<EPPowerReport *> *reportsForRange(uint64_t origin, uint64_t from,
         if (from > through || through > length) { _failure = @"录制时段超出范围"; return; }
         _selected = reportsForRange(origin,from,through);
     }
-    EPPowerStream *stream = [EPPowerStream new];
-    NSUInteger count = 0;
-    for (NSUInteger i = 0; i < recording.pages; ++i) @autoreleasepool {
-        if (task.cancelled) return;
-        EPRecording *page = i == recording.page ? recording : [recording readPage:i];
-        if (page.failure) { _failure = page.failure; return; }
-        for (NSDictionary *point in page.points) @autoreleasepool {
-            if (task.cancelled) return;
-            NSDictionary *sample = [page sampleAt:point];
-            if (!sample) { _failure = @"无法读取电池样本，请重新打开录制"; return; }
-            [self include:[stream consume:sample]];
-            ++count;
-        }
-    }
-    if (count != [recording.footer[@"samples"] unsignedIntegerValue]) {
-        _failure = @"录制样本数量不一致";
-        return;
-    }
-    [self include:stream.latest];
+    _failure = scanBattery(recording,task,^BOOL(EPBatteryReading *point) {
+        [self include:point];
+        return YES;
+    });
+    if (task.cancelled || _failure) return;
     for (EPPowerReport *report in _reports) [report finish];
     for (EPPowerReport *report in _selected) [report finish];
     _stamp = recording.header[@"session"][@"started_utc"];
+    for (EPPowerReport *report in [_reports arrayByAddingObjectsFromArray:_selected ?: @[]]) {
+        for (EPPowerGroup *group in report.groups.allValues) {
+            if (group.intervalCount > group.intervals.count) {
+                _recording = recording;
+                return;
+            }
+        }
+    }
 }
 @end
 
-static EPPowerHistory *loadHistory(EPLibraryFile *file, EPRecording *base, NSOperation *task) {
+static NSOperationQueue *powerReads(void) {
+    static NSOperationQueue *queue;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{
+        queue = [NSOperationQueue new];
+        queue.maxConcurrentOperationCount = 1;
+        queue.qualityOfService = NSQualityOfServiceUtility;
+    });
+    return queue;
+}
+
+static EPPowerHistory *loadHistory(EPLibraryFile *file, EPRecording *base, NSOperation *task, NSFileCoordinator *coordinator) {
     EPPowerHistory *history = [EPPowerHistory new];
+    history.file = file;
     if (base && (base.failure || !base.footer)) {
         history.failure = base.failure ?: @"电池历史需要带完整校验信息的录制";
         return history;
     }
     if (!file.isCurrent) { history.failure = @"录制文件已变化，请重新选择"; return history; }
-    NSFileCoordinator *coordinator = [[NSFileCoordinator alloc] initWithFilePresenter:nil];
     NSError *error = nil;
     [coordinator coordinateReadingItemAtURL:file.url options:0 error:&error byAccessor:^(NSURL *url) {
         if (task.cancelled) return;
         EPRecording *recording = [[EPRecording alloc] initWithURL:url];
+        if (task.cancelled) return;
         if (recording.failure || !recording.footer) {
             history.failure = recording.failure ?: @"录制中断，缺少完整校验信息";
             return;
@@ -331,10 +401,30 @@ static EPPowerHistory *loadHistory(EPLibraryFile *file, EPRecording *base, NSOpe
             return;
         }
         [history scan:recording range:base.selection task:task];
-        if (!file.isCurrent) history.failure = @"读取期间录制发生变化，请重新选择";
+        if (!task.cancelled && !file.isCurrent) history.failure = @"读取期间录制发生变化，请重新选择";
     }];
     if (error) history.failure = error.localizedDescription;
     return history;
+}
+
+static NSString *readIntervals(EPPowerHistory *archive, EPPowerReport *detail, NSInteger mode,
+                               NSOperation *task, NSFileCoordinator *coordinator) {
+    __block NSString *failure = nil;
+    NSError *error = nil;
+    [coordinator coordinateReadingItemAtURL:archive.file.url options:0 error:&error byAccessor:^(NSURL *url) {
+        if (task.cancelled) return;
+        if (![archive.recording.url isEqual:url] || !archive.file.isCurrent) {
+            failure = @"录制已变化，请重新选择";
+            return;
+        }
+        failure = scanBattery(archive.recording,task,^BOOL(EPBatteryReading *point) {
+            if (point.begin > detail.end) return NO;
+            if (!mode || point.direction == (mode == 1 ? -1 : 1)) [detail add:point];
+            return detail.groups[detail.detailKey].intervalCount <= detail.detailOffset + intervalBatchSize;
+        });
+        if (!task.cancelled && !archive.file.isCurrent) failure = @"读取期间录制发生变化，请重新选择";
+    }];
+    return error.localizedDescription ?: failure;
 }
 
 static UILabel *textLabel(CGFloat size, UIColor *color) {
@@ -377,6 +467,41 @@ static UISegmentedControl *picker(NSArray *titles, NSString *identifier, id targ
     return control;
 }
 
+static NSString *intervalTime(uint64_t time) {
+    uint64_t ms = time / 1000;
+    return [NSString stringWithFormat:@"%@.%03u",EPDuration(ms/1000),(unsigned)(ms%1000)];
+}
+
+static NSString *netEnergy(double wattSeconds, double coverage) {
+    return coverage > 0 ? [NSString stringWithFormat:@"%+.2f mWh",wattSeconds/3.6] : @"—";
+}
+
+static UIButton *powerButton(NSString *identifier, id target, SEL action) {
+    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+    button.accessibilityIdentifier = identifier;
+    button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeading;
+    [button.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
+    [button addTarget:target action:action forControlEvents:UIControlEventTouchUpInside];
+    return button;
+}
+
+static void configureRow(UIButton *button, NSString *symbol, NSString *title, NSString *detail) {
+    UIButtonConfiguration *config = UIButtonConfiguration.plainButtonConfiguration;
+    config.image = [UIImage systemImageNamed:symbol];
+    config.imagePadding = 8;
+    config.baseForegroundColor = EPTheme.accent;
+    config.contentInsets = NSDirectionalEdgeInsetsMake(7,4,7,4);
+    config.titleAlignment = UIButtonConfigurationTitleAlignmentLeading;
+    config.titleLineBreakMode = config.subtitleLineBreakMode = NSLineBreakByWordWrapping;
+    config.attributedTitle = [[NSAttributedString alloc] initWithString:title attributes:@{
+        NSFontAttributeName:[EPTheme font:15 weight:UIFontWeightSemibold],NSForegroundColorAttributeName:EPTheme.text}];
+    config.attributedSubtitle = [[NSAttributedString alloc] initWithString:detail attributes:@{
+        NSFontAttributeName:[EPTheme mono:14 weight:UIFontWeightMedium],NSForegroundColorAttributeName:EPTheme.subtext}];
+    button.configuration = config;
+    button.accessibilityLabel = title;
+    button.accessibilityValue = detail;
+}
+
 @interface EPPowerPicker : UITableViewController
 @property(nonatomic,copy) NSArray<EPLibraryFile *> *files;
 @property(nonatomic,copy) void (^choose)(EPLibraryFile *file);
@@ -412,8 +537,7 @@ static UISegmentedControl *picker(NSArray *titles, NSString *identifier, id targ
 }
 - (void)tableView:(UITableView *)table didSelectRowAtIndexPath:(NSIndexPath *)path {
     table.userInteractionEnabled = NO;
-    EPLibraryFile *file = _files[path.row];
-    [self dismissViewControllerAnimated:YES completion:^{ self.choose(file); }];
+    self.choose(_files[path.row]);
 }
 @end
 
@@ -425,6 +549,7 @@ static UISegmentedControl *picker(NSArray *titles, NSString *identifier, id targ
     EPPowerStream *_stream;
     uint64_t _lastRender;
     BOOL _scrolling, _visible;
+    UIScrollView *_scroll;
     UIStackView *_tiles, *_filters, *_columns;
     UILabel *_level, *_status, *_duration, *_energy, *_cursor;
     UIProgressView *_meter;
@@ -433,7 +558,9 @@ static UISegmentedControl *picker(NSArray *titles, NSString *identifier, id targ
     UISegmentedControl *_mode, *_period, *_metric, *_secondMetric, *_sort;
     EPLineChart *_chart, *_secondChart;
     UIButton *_follow;
-    NSOperationQueue *_queue;
+    NSOperationQueue *_catalogQueue;
+    NSOperation *_readTask;
+    NSFileCoordinator *_readCoordinator;
     EPRecording *_base;
     EPLibraryFile *_file;
     EPPowerHistory *_archive;
@@ -441,6 +568,13 @@ static UISegmentedControl *picker(NSArray *titles, NSString *identifier, id targ
     UILabel *_source, *_coverage, *_pageLabel;
     UIButton *_previous, *_next;
     UIStackView *_groupRows, *_pager;
+    NSArray<EPPowerGroup *> *_shownGroups;
+    EPPowerGroup *_expanded;
+    UIStackView *_intervalRows;
+    UILabel *_intervalStatus;
+    NSArray<EPPowerInterval *> *_batch;
+    NSUInteger _batchOffset;
+    EPPowerInterval *_located;
     NSUInteger _groupPage, _generation;
 }
 
@@ -449,7 +583,49 @@ static UISegmentedControl *picker(NSArray *titles, NSString *identifier, id targ
     return self;
 }
 
-- (void)dealloc { [_queue cancelAllOperations]; }
+- (void)dealloc {
+    [_readTask cancel];
+    [_readCoordinator cancel];
+    [_catalogQueue cancelAllOperations];
+}
+
+- (void)cancelPowerRead {
+    [_readTask cancel];
+    [_readCoordinator cancel];
+    _readTask = nil;
+    _readCoordinator = nil;
+}
+
+- (void)cancelReads {
+    ++_generation;
+    [self cancelPowerRead];
+    [_catalogQueue cancelAllOperations];
+}
+
+- (void)readPower:(id (^)(NSOperation *, NSFileCoordinator *))read completion:(void (^)(EPPowerController *, id))completion {
+    [self cancelPowerRead];
+    NSUInteger generation = _generation;
+    NSFileCoordinator *coordinator = [[NSFileCoordinator alloc] initWithFilePresenter:nil];
+    NSBlockOperation *operation = [NSBlockOperation new];
+    __weak NSBlockOperation *weakTask = operation;
+    __weak EPPowerController *weak = self;
+    [operation addExecutionBlock:^{
+        NSOperation *task = weakTask;
+        if (task.cancelled) return;
+        id result = read(task,coordinator);
+        if (task.cancelled) return;
+        dispatch_async(dispatch_get_main_queue(),^{
+            EPPowerController *owner = weak;
+            if (!owner || task.cancelled || generation != owner->_generation || !owner->_visible || owner->_readTask != task) return;
+            owner->_readTask = nil;
+            owner->_readCoordinator = nil;
+            completion(owner,result);
+        });
+    }];
+    _readTask = operation;
+    _readCoordinator = coordinator;
+    [powerReads() addOperation:operation];
+}
 
 - (BOOL)historical { return _base || _file; }
 
@@ -481,14 +657,15 @@ static UISegmentedControl *picker(NSArray *titles, NSString *identifier, id targ
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title = [self historical] ? @"录制电池统计" : @"电池统计";
-    _queue = [NSOperationQueue new];
-    _queue.maxConcurrentOperationCount = 1;
-    _queue.qualityOfService = NSQualityOfServiceUtility;
+    _catalogQueue = [NSOperationQueue new];
+    _catalogQueue.maxConcurrentOperationCount = 1;
+    _catalogQueue.qualityOfService = NSQualityOfServiceUtility;
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"选择录制" style:UIBarButtonItemStylePlain
         target:self action:@selector(chooseRecording)];
     self.navigationItem.rightBarButtonItem.accessibilityIdentifier = @"power.recordings";
     self.view.backgroundColor = EPTheme.background;
     UIScrollView *scroll = [UIScrollView new];
+    _scroll = scroll;
     scroll.translatesAutoresizingMaskIntoConstraints = NO;
     scroll.alwaysBounceVertical = YES;
     scroll.delegate = self;
@@ -538,6 +715,7 @@ static UISegmentedControl *picker(NSArray *titles, NSString *identifier, id targ
     }
     _cursor = textLabel(14,EPTheme.text);
     _cursor.accessibilityIdentifier = @"power.cursor";
+    _cursor.isAccessibilityElement = YES;
     _follow = [UIButton buttonWithType:UIButtonTypeSystem];
     [_follow setTitle:[self historical] ? @"返回末尾" : @"跟随最新" forState:UIControlStateNormal];
     _follow.accessibilityIdentifier = @"power.follow";
@@ -620,6 +798,7 @@ static UISegmentedControl *picker(NSArray *titles, NSString *identifier, id targ
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
+    if (_visible) return;
     _visible = YES;
     if ([self historical] && !_archive) [self loadRecording];
     else [self changeRange];
@@ -627,23 +806,23 @@ static UISegmentedControl *picker(NSArray *titles, NSString *identifier, id targ
 
 - (void)viewDidDisappear:(BOOL)animated {
     [super viewDidDisappear:animated];
+    if (self.presentedViewController && self.navigationController.topViewController == self) return;
     _visible = _scrolling = NO;
-    ++_generation;
-    [_queue cancelAllOperations];
+    [self cancelReads];
     self.navigationItem.rightBarButtonItem.enabled = YES;
 }
 
 - (void)chooseRecording {
-    if (self.presentedViewController) return;
+    if (self.presentedViewController || !self.navigationItem.rightBarButtonItem.enabled) return;
     self.navigationItem.rightBarButtonItem.enabled = NO;
     NSUInteger generation = _generation;
     __weak EPPowerController *weak = self;
-    [_queue addOperationWithBlock:^{
+    [_catalogQueue addOperationWithBlock:^{
         NSError *error = nil;
         NSArray *files = [EPLibraryFile filesExcept:@"" error:&error];
         dispatch_async(dispatch_get_main_queue(),^{
             EPPowerController *owner = weak;
-            if (!owner || generation != owner->_generation || !owner->_visible) return;
+            if (!owner || generation != owner->_generation || !owner->_visible || owner.navigationController.topViewController != owner) return;
             owner.navigationItem.rightBarButtonItem.enabled = YES;
             if (!files.count) {
                 NSString *message = error.localizedDescription ?: @"请先在录制记录中取回或导入文件。";
@@ -657,15 +836,20 @@ static UISegmentedControl *picker(NSArray *titles, NSString *identifier, id targ
             picker.files = files;
             picker.choose = ^(EPLibraryFile *file) {
                 EPPowerController *parent = weak;
-                if (!parent || parent.navigationController.topViewController != parent) return;
-                EPPowerController *history = [EPPowerController new];
-                history->_file = file;
-                UINavigationController *nav = parent.navigationController;
-                if ([parent historical]) {
-                    NSMutableArray *pages = nav.viewControllers.mutableCopy;
-                    pages[pages.count-1] = history;
-                    [nav setViewControllers:pages animated:YES];
-                } else [nav pushViewController:history animated:YES];
+                if (!parent || generation != parent->_generation || parent.navigationController.topViewController != parent) return;
+                [parent cancelReads];
+                NSUInteger selection = parent->_generation;
+                [parent dismissViewControllerAnimated:YES completion:^{
+                    UINavigationController *nav = parent.navigationController;
+                    if (selection != parent->_generation || nav.topViewController != parent) return;
+                    EPPowerController *history = [EPPowerController new];
+                    history->_file = file;
+                    if ([parent historical]) {
+                        NSMutableArray *pages = nav.viewControllers.mutableCopy;
+                        pages[pages.count-1] = history;
+                        [nav setViewControllers:pages animated:YES];
+                    } else [nav pushViewController:history animated:YES];
+                }];
             };
             UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:picker];
             nav.modalPresentationStyle = UIModalPresentationFormSheet;
@@ -675,40 +859,29 @@ static UISegmentedControl *picker(NSArray *titles, NSString *identifier, id targ
 }
 
 - (void)loadRecording {
-    [_queue cancelAllOperations];
-    NSUInteger generation = ++_generation;
+    [self cancelReads];
     EPRecording *base = _base;
     EPLibraryFile *file = _file;
     _archive = nil;
     _source.textColor = EPTheme.subtext;
     _source.text = @"正在校验录制并统计整机电池读数";
-    self.navigationItem.rightBarButtonItem.enabled = NO;
+    self.navigationItem.rightBarButtonItem.enabled = YES;
     _period.enabled = _mode.enabled = NO;
     [self changeRange];
-    __weak EPPowerController *weak = self;
-    NSBlockOperation *operation = [NSBlockOperation new];
-    __weak NSBlockOperation *weakTask = operation;
-    [operation addExecutionBlock:^{
-        NSOperation *task = weakTask;
-        if (task.cancelled) return;
+    [self readPower:^id(NSOperation *task, NSFileCoordinator *coordinator) {
         EPLibraryFile *input = file ?: [[EPLibraryFile alloc] initWithURL:base.url];
-        EPPowerHistory *archive = loadHistory(input,base,task);
-        if (task.cancelled) return;
-        dispatch_async(dispatch_get_main_queue(),^{
-            EPPowerController *owner = weak;
-            if (!owner || task.cancelled || generation != owner->_generation) return;
-            owner.navigationItem.rightBarButtonItem.enabled = YES;
-            if (archive.failure || !archive.reports.count) {
-                owner->_source.textColor = EPTheme.orange;
-                owner->_source.text = archive.failure ?: @"无法读取录制，请重新选择";
-                return;
-            }
-            owner->_archive = archive;
-            owner->_period.enabled = owner->_mode.enabled = YES;
-            [owner changeRange];
-        });
+        return loadHistory(input,base,task,coordinator);
+    } completion:^(EPPowerController *owner, id result) {
+        EPPowerHistory *archive = result;
+        if (archive.failure || !archive.reports.count) {
+            owner->_source.textColor = EPTheme.orange;
+            owner->_source.text = archive.failure ?: @"无法读取录制，请重新选择";
+            return;
+        }
+        owner->_archive = archive;
+        owner->_period.enabled = owner->_mode.enabled = YES;
+        [owner changeRange];
     }];
-    [_queue addOperation:operation];
 }
 
 - (void)scrollViewWillBeginDragging:(UIScrollView *)scrollView {
@@ -727,7 +900,9 @@ static UISegmentedControl *picker(NSArray *titles, NSString *identifier, id targ
 }
 
 - (void)changeRange {
+    [self collapseGroup];
     _groupPage = 0;
+    _located = nil;
     _chart.cursor = _secondChart.cursor = -1;
     _follow.enabled = NO;
     [self refresh];
@@ -747,6 +922,7 @@ static UISegmentedControl *picker(NSArray *titles, NSString *identifier, id targ
 
 - (void)inspect:(NSUInteger)index {
     if (index >= _chart.points.count) return;
+    if (_located && ![_chart.points[index] isEqual:_located.anchor]) _located = nil;
     _chart.cursor = _secondChart.cursor = index;
     _follow.enabled = YES;
     [self updateCursor];
@@ -758,7 +934,9 @@ static UISegmentedControl *picker(NSArray *titles, NSString *identifier, id targ
     if (!point) { _cursor.text = @"—"; return; }
     PowerMetric metric = _metric.selectedSegmentIndex;
     PowerMetric other = _secondMetric.selectedSegmentIndex;
-    _cursor.text = [NSString stringWithFormat:@"%@    %@ %@    %@ %@\n%@",EPDuration([point[@"x"] doubleValue]),
+    NSString *time = intervalTime((uint64_t)llround([point[@"x"] doubleValue]*1e6));
+    if (_located) time = [NSString stringWithFormat:@"%@ 至 %@ · 起点",time,intervalTime(_located.end-_report.origin)];
+    _cursor.text = [NSString stringWithFormat:@"%@    %@ %@    %@ %@\n%@",time,
         [_metric titleForSegmentAtIndex:metric],valueText(metric,EPNumber(point,keys[metric],NAN),YES),
         [_secondMetric titleForSegmentAtIndex:other],valueText(other,EPNumber(point,keys[other],NAN),YES),point[@"foreground"]];
 }
@@ -802,7 +980,7 @@ static UISegmentedControl *picker(NSArray *titles, NSString *identifier, id targ
 - (void)refresh {
     _lastRender = _stream.time;
     if (![self historical]) [self showReading:_stream.latest];
-    if (_chart.cursor >= 0) return;
+    if (_chart.cursor >= 0 || _expanded) return;
     NSArray<EPPowerReport *> *reports = _period && _period.selectedSegmentIndex == 0 && _archive.selected ? _archive.selected : _archive.reports;
     _report = [self historical] ? reports[_mode.selectedSegmentIndex] : [self liveReport];
     if (!_report) _report = [EPPowerReport new];
@@ -817,7 +995,7 @@ static UISegmentedControl *picker(NSArray *titles, NSString *identifier, id targ
     [self updateCursor];
     NSString *change = _report.hasDelta ? [NSString stringWithFormat:@"%+.0f 个百分点",_report.delta] : @"—";
     _duration.text = [NSString stringWithFormat:@"有效时间 %@    电量变化 %@",duration > 0 ? EPDuration(duration) : @"—",change];
-    NSString *energy = stats[Watts].seconds > 0 ? [NSString stringWithFormat:@"%+.2f mWh",stats[Watts].sum/3.6] : @"—";
+    NSString *energy = netEnergy(stats[Watts].sum,stats[Watts].seconds);
     NSString *charge = stats[Milliamps].seconds > 0 ? [NSString stringWithFormat:@"%+.2f mAh",stats[Milliamps].sum/3600] : @"—";
     _energy.text = [NSString stringWithFormat:@"净能量 %@    净电荷量 %@",energy,charge];
     for (NSUInteger i = 0; i < MetricCount; i++) {
@@ -840,14 +1018,159 @@ static UISegmentedControl *picker(NSArray *titles, NSString *identifier, id targ
 }
 
 - (void)changeSort {
+    [self collapseGroup];
     _groupPage = 0;
     [self showGroups];
 }
 
 - (void)changeGroupPage:(UIButton *)button {
+    [self collapseGroup];
     if (button == _next) ++_groupPage;
     else if (_groupPage) --_groupPage;
     [self showGroups];
+}
+
+- (void)collapseGroup {
+    if (!_expanded) return;
+    [self cancelPowerRead];
+    [_intervalRows removeFromSuperview];
+    _intervalRows = nil;
+    _intervalStatus = nil;
+    _expanded = nil;
+    _batch = nil;
+    _follow.enabled = _chart.cursor >= 0;
+}
+
+- (void)toggleGroup:(UIButton *)button {
+    NSUInteger index = button.tag;
+    if (index >= _shownGroups.count) return;
+    EPPowerGroup *group = _shownGroups[index];
+    BOOL opening = group != _expanded;
+    [self collapseGroup];
+    if (opening) {
+        _expanded = group;
+        _batch = group.intervals;
+        _batchOffset = 0;
+        if (![self historical]) _follow.enabled = YES;
+    }
+    [self showGroups];
+    if (opening) [self showIntervalPage:0];
+    else UIAccessibilityPostNotification(UIAccessibilityLayoutChangedNotification,button);
+}
+
+- (void)locateInterval:(UIButton *)button {
+    NSUInteger index = button.tag;
+    if (button.superview != _intervalRows || index >= _batch.count) return;
+    _located = _batch[index];
+    NSArray<NSDictionary *> *points = _report.points;
+    NSUInteger cursor = [points indexOfObject:_located.anchor];
+    if (cursor == NSNotFound) {
+        // 抽样可能移除起点，同一时间还可能有上一段的终点。定位保留的原始读数。
+        NSMutableArray *restored = points.mutableCopy;
+        cursor = [points indexOfObject:_located.anchor inSortedRange:NSMakeRange(0,points.count)
+            options:NSBinarySearchingInsertionIndex | NSBinarySearchingLastEqual
+            usingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+                return [a[@"x"] compare:b[@"x"]];
+            }];
+        [restored insertObject:_located.anchor atIndex:cursor];
+        points = restored.copy;
+    }
+    _chart.points = _secondChart.points = points;
+    [self inspect:cursor];
+    [self.view layoutIfNeeded];
+    CGRect rect = CGRectUnion([_chart convertRect:_chart.bounds toView:_scroll],
+                              [_secondChart convertRect:_secondChart.bounds toView:_scroll]);
+    UIEdgeInsets inset = _scroll.adjustedContentInset;
+    if (CGRectGetHeight(rect) > CGRectGetHeight(_scroll.bounds)-inset.top-inset.bottom)
+        rect = [_cursor convertRect:_cursor.bounds toView:_scroll];
+    [_scroll scrollRectToVisible:rect animated:!UIAccessibilityIsReduceMotionEnabled()];
+    UIAccessibilityPostNotification(UIAccessibilityLayoutChangedNotification,_cursor);
+}
+
+- (void)loadIntervalPage:(NSUInteger)page {
+    EPPowerGroup *group = _expanded;
+    EPPowerHistory *archive = _archive;
+    EPPowerReport *detail = [EPPowerReport new];
+    detail.start = _report.start;
+    detail.end = _report.end;
+    detail.origin = _report.origin;
+    detail.detailKey = group.key;
+    detail.detailOffset = page * intervalPageSize / intervalBatchSize * intervalBatchSize;
+    NSInteger mode = _mode.selectedSegmentIndex;
+    _intervalStatus.text = @"正在读取连续时段";
+    _intervalRows.userInteractionEnabled = NO;
+    [self readPower:^id(NSOperation *task, NSFileCoordinator *coordinator) {
+        return readIntervals(archive,detail,mode,task,coordinator);
+    } completion:^(EPPowerController *owner, id result) {
+        if (owner->_expanded != group) return;
+        owner->_intervalRows.userInteractionEnabled = YES;
+        NSArray *intervals = detail.groups[group.key].intervals;
+        if (result || intervals.count != MIN(intervalBatchSize,group.intervalCount-detail.detailOffset)) {
+            owner->_intervalStatus.text = result ?: @"时段数量不一致，请重新打开录制";
+            UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,owner->_intervalStatus.text);
+            return;
+        }
+        owner->_batchOffset = detail.detailOffset;
+        owner->_batch = intervals;
+        [owner showIntervalPage:page];
+    }];
+}
+
+- (void)changeIntervalPage:(UIButton *)button {
+    if (!_readTask && button.superview.superview == _intervalRows) [self showIntervalPage:button.tag];
+}
+
+- (void)showIntervalPage:(NSUInteger)page {
+    NSUInteger start = page * intervalPageSize;
+    if (start >= _expanded.intervalCount) return;
+    NSUInteger end = MIN(start+intervalPageSize,_expanded.intervalCount);
+    if (start < _batchOffset || end > _batchOffset+_batch.count) {
+        if (end > _expanded.intervals.count) {
+            [self loadIntervalPage:page];
+            return;
+        }
+        _batch = _expanded.intervals;
+        _batchOffset = 0;
+    }
+    [_intervalRows removeFromSuperview];
+    _intervalStatus = textLabel(13,EPTheme.subtext);
+    _intervalStatus.text = [NSString stringWithFormat:@"%@ · 第 %lu–%lu 段，共 %lu 段\n点击时段定位两条曲线的起点",
+        [self historical] ? @"从录制起点计时" : @"从窗口起点计时，展开时暂停跟随",
+        (unsigned long)start+1,(unsigned long)end,(unsigned long)_expanded.intervalCount];
+    _intervalRows = stack(@[_intervalStatus],NO);
+    _intervalRows.spacing = 4;
+    for (NSUInteger i = start; i < end; ++i) {
+        EPPowerInterval *interval = _batch[i-_batchOffset];
+        NSString *identifier = [NSString stringWithFormat:@"power.interval.%lu",(unsigned long)i];
+        UIButton *row = powerButton(identifier,self,@selector(locateInterval:));
+        row.tag = i-_batchOffset;
+        NSString *time = [NSString stringWithFormat:@"%@ 至 %@",intervalTime(interval.begin-_report.origin),intervalTime(interval.end-_report.origin)];
+        NSString *values = [NSString stringWithFormat:@"时长 %.2f 秒    功率覆盖 %.2f 秒\n整机净能量 %@",
+            (interval.end-interval.begin)/1e6,interval.powerTime,netEnergy(interval.wattSeconds,interval.powerTime)];
+        configureRow(row,@"chart.xyaxis.line",time,values);
+        row.accessibilityLabel = [NSString stringWithFormat:@"%@，第 %lu 段，%@",_expanded.title,(unsigned long)i+1,time];
+        row.accessibilityHint = @"定位两条电池曲线并查看起点读数";
+        [_intervalRows addArrangedSubview:row];
+    }
+    if (start || end < _expanded.intervalCount) {
+        UIButton *back = powerButton(@"power.intervals.previous",self,@selector(changeIntervalPage:));
+        UIButton *next = powerButton(@"power.intervals.next",self,@selector(changeIntervalPage:));
+        [back setTitle:@"上一页时段" forState:UIControlStateNormal];
+        [next setTitle:@"下一页时段" forState:UIControlStateNormal];
+        back.enabled = start > 0;
+        back.tag = page ? page-1 : 0;
+        next.enabled = end < _expanded.intervalCount;
+        next.tag = page+1;
+        [_intervalRows addArrangedSubview:stack(@[back,next],YES)];
+    }
+    NSUInteger index = [_shownGroups indexOfObjectIdenticalTo:_expanded];
+    [_groupRows insertArrangedSubview:_intervalRows atIndex:index+1];
+    [self.view layoutIfNeeded];
+    UIView *first = _intervalRows.arrangedSubviews[1];
+    CGRect target = CGRectUnion([_intervalStatus convertRect:_intervalStatus.bounds toView:_scroll],
+                                [first convertRect:first.bounds toView:_scroll]);
+    [_scroll scrollRectToVisible:target animated:!UIAccessibilityIsReduceMotionEnabled()];
+    UIAccessibilityPostNotification(UIAccessibilityLayoutChangedNotification,_intervalStatus);
 }
 
 - (void)showGroups {
@@ -868,20 +1191,25 @@ static UISegmentedControl *picker(NSArray *titles, NSString *identifier, id targ
     _pageLabel.text = [NSString stringWithFormat:@"%lu / %lu",(unsigned long)_groupPage+1,(unsigned long)pages];
     NSUInteger start = _groupPage*pageSize;
     NSUInteger count = MIN(pageSize,groups.count-start);
+    _shownGroups = [groups subarrayWithRange:NSMakeRange(start,count)];
     while (_groupRows.arrangedSubviews.count > count) [_groupRows.arrangedSubviews.lastObject removeFromSuperview];
     for (NSUInteger i = 0; i < count; ++i) {
-        EPPowerGroup *group = groups[start+i];
+        EPPowerGroup *group = _shownGroups[i];
         if (_groupRows.arrangedSubviews.count <= i) {
-            UILabel *row = textLabel(14,EPTheme.text);
-            row.accessibilityIdentifier = [NSString stringWithFormat:@"power.group.%lu",(unsigned long)i];
+            NSString *identifier = [NSString stringWithFormat:@"power.group.%lu",(unsigned long)i];
+            UIButton *row = powerButton(identifier,self,@selector(toggleGroup:));
+            row.tag = i;
             [_groupRows addArrangedSubview:row];
         }
-        UILabel *row = (UILabel *)_groupRows.arrangedSubviews[i];
+        UIButton *row = (UIButton *)_groupRows.arrangedSubviews[i];
         NSString *watts = group.powerTime > 0 ? [NSString stringWithFormat:@"%+.3f W",group.wattSeconds/group.powerTime] : @"—";
-        NSString *net = group.powerTime > 0 ? [NSString stringWithFormat:@"%+.2f mWh",group.wattSeconds/3.6] : @"—";
         NSString *temp = group.temperatureTime > 0 ? [NSString stringWithFormat:@"%.1f °C",group.temperatureSeconds/group.temperatureTime] : @"—";
-        row.text = [NSString stringWithFormat:@"%@\n有效 %.2f 秒    功率覆盖 %.2f 秒\n整机均值 %@    净能量 %@    平均温度 %@",
-            group.title,group.duration,group.powerTime,watts,net,temp];
+        NSString *values = [NSString stringWithFormat:@"%lu 段    有效 %.2f 秒    功率覆盖 %.2f 秒\n整机均值 %@    净能量 %@    平均温度 %@",
+            (unsigned long)group.intervalCount,group.duration,group.powerTime,watts,netEnergy(group.wattSeconds,group.powerTime),temp];
+        BOOL expanded = group == _expanded;
+        configureRow(row,expanded ? @"chevron.down" : @"chevron.right",group.title,values);
+        row.accessibilityValue = [NSString stringWithFormat:@"%@，%@",expanded ? @"已展开" : @"已收起",values];
+        row.accessibilityHint = expanded ? @"收起连续时段" : @"展开连续时段，查看整机电池统计";
     }
 }
 @end

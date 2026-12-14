@@ -1,5 +1,6 @@
 #import "EPGlass.h"
 #import <mach/thread_info.h>
+#import <math.h>
 
 @interface UIImage (EPApplicationIcon)
 + (UIImage *)_applicationIconImageForBundleIdentifier:(NSString *)identifier format:(NSInteger)format scale:(CGFloat)scale;
@@ -42,77 +43,171 @@ static NSString *cpu(NSDictionary *row) {
     return row[@"pct"] ? EPMetric(row,@"pct",2,@"%") : @"—";
 }
 
-@interface EPProcessRow : UIView
-@property(nonatomic,readonly) UILabel *title;
-- (void)show:(NSDictionary *)row search:(NSString *)search;
-- (instancetype)initAsHeader:(BOOL)header;
-@end
+typedef struct {
+    CGRect title, identifier, icon, pid, memory, load;
+} EPProcessColumns;
 
-@implementation EPProcessRow {
-    UIImageView *_icon;
-    UILabel *_identifier, *_pid, *_memory, *_load;
-    BOOL _header;
-}
-- (instancetype)initAsHeader:(BOOL)header {
-    if ((self = [super initWithFrame:CGRectZero])) {
-        _header = header;
-        self.userInteractionEnabled = NO;
-        _title = field(self,header ? 14 : 17,header ? EPTheme.subtext : EPTheme.text,NO);
-        _pid = field(self,header ? 14 : 15,EPTheme.subtext,YES);
-        _memory = field(self,header ? 14 : 16,header ? EPTheme.subtext : EPTheme.text,YES);
-        _load = field(self,header ? 14 : 16,header ? EPTheme.subtext : EPTheme.accent,YES);
-        if (header) {
-            _pid.text = @"PID";
-            _memory.text = @"RES";
-            _memory.accessibilityLabel = @"常驻内存";
-            _load.text = @"CPU";
-            _load.accessibilityLabel = @"CPU 占用，单核为百分之百";
-        } else {
-            _identifier = field(self,13,EPTheme.subtext,NO);
-            _icon = [UIImageView new];
-            _icon.contentMode = UIViewContentModeScaleAspectFit;
-            _icon.tintColor = EPTheme.subtext;
-            [self addSubview:_icon];
-        }
-    }
-    return self;
-}
-- (void)show:(NSDictionary *)row search:(NSString *)search {
-    _icon.image = EPProcessIcon(row);
-    _title.text = row[@"name"];
-    _identifier.text = row[@"bundle"];
-    for (UILabel *label in @[_title,_identifier]) {
-        if (!label.text.length || !search.length) continue;
-        NSRange found = [label.text rangeOfString:search options:NSCaseInsensitiveSearch];
-        if (found.location == NSNotFound) continue;
-        NSMutableAttributedString *text = [[NSMutableAttributedString alloc] initWithString:label.text];
-        [text addAttribute:NSForegroundColorAttributeName value:EPTheme.accent range:found];
-        label.attributedText = text;
-    }
-    _pid.text = [row[@"pid"] stringValue];
-    _memory.text = EPBytes([row[@"resident"] unsignedLongLongValue]);
-    _load.text = cpu(row);
-    _load.textColor = [row[@"pct"] doubleValue] >= 100 ? EPTheme.orange : EPTheme.accent;
-    [self setNeedsLayout];
-}
-- (void)layoutSubviews {
-    [super layoutSubviews];
-    CGFloat width = self.bounds.size.width, height = self.bounds.size.height;
+static EPProcessColumns columns(CGSize size, BOOL header, BOOL hasBundle) {
+    CGFloat width = size.width, height = size.height;
     BOOL compact = width < 530;
     CGFloat inset = compact ? 12 : 18, icon = compact ? 32 : 38;
     CGFloat x = inset + icon + 12, right = width-inset;
-    CGFloat column = compact ? (right-x)/3 : MIN(157,width*.19);
-    CGFloat top = compact && !_header ? height-29 : (height-22)*.5;
+    CGFloat column = compact ? MAX(4,(right-x)/3) : MIN(157,width*.19);
+    CGFloat top = compact && !header ? height-29 : (height-22)*.5;
     CGFloat first = right-3*column;
-    _icon.frame = CGRectMake(inset,(height-icon)/2,icon,icon);
-    _pid.frame = CGRectMake(first,top,column-4,22);
-    _memory.frame = CGRectMake(first+column,top,column-3,22);
-    _load.frame = CGRectMake(first+2*column,top,column,22);
     CGFloat end = compact ? right : first+MAX(0,column-82);
-    CGFloat titleTop = compact ? 6 : (height-(_identifier.text.length ? 43 : 24))*.5;
-    _title.frame = _header ? CGRectMake(inset+36,top,MAX(0,first+column*.5-inset-36),22) :
-        CGRectMake(x,titleTop,MAX(0,end-x),24);
-    _identifier.frame = CGRectMake(x,titleTop+24,MAX(0,end-x),18);
+    CGFloat titleTop = compact ? 6 : (height-(hasBundle ? 43 : 24))*.5;
+    return (EPProcessColumns){
+        .title = header ? CGRectMake(inset+36,top,MAX(0,first+column*.5-inset-36),22) :
+                          CGRectMake(x,titleTop,MAX(0,end-x),24),
+        .identifier = CGRectMake(x,titleTop+24,MAX(0,end-x),18),
+        .icon = CGRectMake(inset,(height-icon)/2,icon,icon),
+        .pid = CGRectMake(first,top,column-4,22),
+        .memory = CGRectMake(first+column,top,column-3,22),
+        .load = CGRectMake(first+2*column,top,column,22)
+    };
+}
+
+@interface EPProcessHeader : UIView
+@property(nonatomic,readonly) UILabel *title;
+@end
+
+@implementation EPProcessHeader {
+    UILabel *_pid, *_memory, *_load;
+}
+- (instancetype)initWithFrame:(CGRect)frame {
+    if ((self = [super initWithFrame:frame])) {
+        self.userInteractionEnabled = NO;
+        _title = field(self,14,EPTheme.subtext,NO);
+        _pid = field(self,14,EPTheme.subtext,YES);
+        _memory = field(self,14,EPTheme.subtext,YES);
+        _load = field(self,14,EPTheme.subtext,YES);
+        _pid.text = @"PID";
+        _memory.text = @"RES";
+        _memory.accessibilityLabel = @"常驻内存";
+        _load.text = @"CPU";
+        _load.accessibilityLabel = @"CPU 占用，单核为百分之百";
+    }
+    return self;
+}
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    EPProcessColumns c = columns(self.bounds.size,YES,NO);
+    _title.frame = c.title;
+    _pid.frame = c.pid;
+    _memory.frame = c.memory;
+    _load.frame = c.load;
+}
+@end
+
+static NSString *processValue(NSDictionary *row) {
+    return [NSString stringWithFormat:@"PID %@，常驻内存 %@，CPU %@",row[@"pid"],
+            EPBytes([row[@"resident"] unsignedLongLongValue]),cpu(row)];
+}
+
+static void drawField(NSString *text, CGRect box, UIFont *font, UIColor *color, BOOL numeric, NSString *query) {
+    if (!text.length || box.size.width <= 0) return;
+    static NSParagraphStyle *labelStyle, *numberStyle;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSMutableParagraphStyle *style = [NSMutableParagraphStyle new];
+        style.lineBreakMode = NSLineBreakByTruncatingMiddle;
+        style.alignment = NSTextAlignmentLeft;
+        labelStyle = style.copy;
+        style.alignment = NSTextAlignmentRight;
+        numberStyle = style.copy;
+    });
+    if (numeric) {
+        CGFloat width = [text sizeWithAttributes:@{NSFontAttributeName:font}].width;
+        if (width > box.size.width) font = [font fontWithSize:font.pointSize * MAX(.7,box.size.width/width)];
+    }
+    box.origin.y = round(CGRectGetMidY(box)-font.lineHeight/2);
+    box.size.height = ceil(font.lineHeight);
+    NSDictionary *attributes = @{NSFontAttributeName:font,NSForegroundColorAttributeName:color,
+                                 NSParagraphStyleAttributeName:numeric ? numberStyle : labelStyle};
+    if (query.length) {
+        NSRange match = [text rangeOfString:query options:NSCaseInsensitiveSearch];
+        if (match.location != NSNotFound) {
+            NSMutableAttributedString *marked = [[NSMutableAttributedString alloc] initWithString:text attributes:attributes];
+            [marked addAttribute:NSForegroundColorAttributeName value:EPTheme.accent range:match];
+            [marked drawInRect:box];
+            return;
+        }
+    }
+    [text drawInRect:box withAttributes:attributes];
+}
+
+@interface EPProcessRow : UIView
+@property(nonatomic,readonly) NSDictionary *row;
+@property(nonatomic) BOOL emphasized;
+- (void)show:(NSDictionary *)row search:(NSString *)search;
+@end
+
+@implementation EPProcessRow {
+    NSString *_query, *_memory, *_load;
+    UIImage *_icon;
+    UIFont *_nameFont, *_bundleFont, *_pidFont, *_valueFont;
+}
+- (UIFont *)font:(CGFloat)size {
+    return [UIFontMetrics.defaultMetrics scaledFontForFont:[EPTheme mono:size weight:UIFontWeightMedium]
+                                         maximumPointSize:size*1.2 compatibleWithTraitCollection:self.traitCollection];
+}
+- (void)traitCollectionDidChange:(UITraitCollection *)previous {
+    [super traitCollectionDidChange:previous];
+    if (![previous.preferredContentSizeCategory isEqual:self.traitCollection.preferredContentSizeCategory]) {
+        _nameFont = nil;
+        [self setNeedsDisplay];
+    }
+}
+- (void)setEmphasized:(BOOL)emphasized {
+    if (_emphasized == emphasized) return;
+    _emphasized = emphasized;
+    [self setNeedsDisplay];
+}
+- (void)show:(NSDictionary *)row search:(NSString *)search {
+    if (_row == row && [_query isEqual:search]) return;
+    BOOL same = [_row[@"id"] isEqual:row[@"id"]] && [_row[@"name"] isEqual:row[@"name"]] &&
+                [_row[@"uid"] isEqual:row[@"uid"]] &&
+                (_row[@"bundle"] == row[@"bundle"] || [_row[@"bundle"] isEqual:row[@"bundle"]]);
+    if (!same) {
+        _icon = EPProcessIcon(row);
+        if (_icon.isSymbolImage || _icon.renderingMode == UIImageRenderingModeAlwaysTemplate)
+            _icon = [_icon imageWithTintColor:EPTheme.subtext renderingMode:UIImageRenderingModeAlwaysOriginal];
+    }
+    NSString *memory = EPBytes([row[@"resident"] unsignedLongLongValue]);
+    NSString *load = cpu(row);
+    BOOL changed = !same || ![_query isEqual:search] || ![_memory isEqual:memory] || ![_load isEqual:load] ||
+                   ([_row[@"pct"] doubleValue] >= 100) != ([row[@"pct"] doubleValue] >= 100);
+    _row = row;
+    _query = search;
+    _memory = memory;
+    _load = load;
+    if (changed) [self setNeedsDisplay];
+}
+- (void)drawRect:(CGRect)rect {
+    [(_emphasized ? EPTheme.cardAlt : EPTheme.card) setFill];
+    UIRectFill(rect);
+    if (!_row) return;
+    if (!_nameFont) {
+        _nameFont = [self font:17];
+        _bundleFont = [self font:13];
+        _pidFont = [self font:15];
+        _valueFont = [self font:16];
+    }
+    EPProcessColumns c = columns(self.bounds.size,NO,[_row[@"bundle"] length] > 0);
+    CGSize size = _icon.size;
+    if (size.width > 0 && size.height > 0) {
+        CGFloat scale = c.icon.size.width / MAX(size.width,size.height);
+        [_icon drawInRect:CGRectInset(c.icon,(c.icon.size.width-size.width*scale)/2,(c.icon.size.height-size.height*scale)/2)];
+    }
+    drawField(_row[@"name"],c.title,_nameFont,EPTheme.text,NO,_query);
+    drawField(_row[@"bundle"],c.identifier,_bundleFont,EPTheme.subtext,NO,_query);
+    drawField([_row[@"pid"] stringValue],c.pid,_pidFont,EPTheme.subtext,YES,nil);
+    drawField(_memory,c.memory,_valueFont,EPTheme.text,YES,nil);
+    drawField(_load,c.load,_valueFont,[_row[@"pct"] doubleValue] >= 100 ? EPTheme.orange : EPTheme.accent,YES,nil);
+    CGFloat line = 1/self.contentScaleFactor;
+    [EPTheme.divider setFill];
+    UIRectFill(CGRectMake(66,self.bounds.size.height-line,MAX(0,self.bounds.size.width-82),line));
 }
 @end
 
@@ -126,11 +221,12 @@ static NSString *cpu(NSDictionary *row) {
 }
 - (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)identifier {
     if ((self = [super initWithStyle:style reuseIdentifier:identifier])) {
-        self.backgroundColor = EPTheme.card;
-        self.selectedBackgroundView = [UIView new];
-        self.selectedBackgroundView.backgroundColor = EPTheme.cardAlt;
-        _content = [[EPProcessRow alloc] initAsHeader:NO];
-        _content.frame = self.contentView.bounds;
+        self.backgroundColor = UIColor.clearColor;
+        _content = [[EPProcessRow alloc] initWithFrame:self.contentView.bounds];
+        _content.opaque = YES;
+        _content.clearsContextBeforeDrawing = NO;
+        _content.userInteractionEnabled = NO;
+        _content.contentMode = UIViewContentModeRedraw;
         _content.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         [self.contentView addSubview:_content];
         self.isAccessibilityElement = YES;
@@ -138,13 +234,21 @@ static NSString *cpu(NSDictionary *row) {
     }
     return self;
 }
+- (NSDictionary *)row { return _content.row; }
+- (NSString *)accessibilityLabel { return self.row[@"name"]; }
+- (NSString *)accessibilityValue { return processValue(self.row); }
+- (void)setHighlighted:(BOOL)highlighted animated:(BOOL)animated {
+    [super setHighlighted:highlighted animated:animated];
+    _content.emphasized = highlighted || self.selected;
+}
+- (void)setSelected:(BOOL)selected animated:(BOOL)animated {
+    [super setSelected:selected animated:animated];
+    _content.emphasized = selected || self.highlighted;
+}
 - (void)show:(NSDictionary *)row search:(NSString *)search {
-    _row = row;
+    if (![self.row[@"id"] isEqual:row[@"id"]])
+        self.accessibilityIdentifier = [@"process." stringByAppendingString:[row[@"pid"] stringValue]];
     [_content show:row search:search];
-    self.accessibilityLabel = row[@"name"];
-    self.accessibilityIdentifier = [@"process." stringByAppendingString:[row[@"pid"] stringValue]];
-    self.accessibilityValue = [NSString stringWithFormat:@"PID %@，常驻内存 %@，CPU %@",row[@"pid"],
-        EPBytes([row[@"resident"] unsignedLongLongValue]),cpu(row)];
 }
 @end
 
@@ -257,22 +361,104 @@ static NSString *stateName(NSNumber *state) {
 @end
 
 @interface EPProcessList () <UITableViewDataSource,UITableViewDelegate,UITextFieldDelegate>
+- (NSArray *)processElements;
+- (void)present:(NSDictionary *)row;
 @end
+
+// UITableView 的虚拟行按位置取值。一次 AX 遍历可以跨过多次重新排序。
+@interface EPProcessTable : UITableView
+@end
+
+@implementation EPProcessTable
+- (NSArray *)accessibilityElements {
+    return [(EPProcessList *)self.dataSource processElements];
+}
+- (NSInteger)accessibilityElementCount { return self.accessibilityElements.count; }
+- (id)accessibilityElementAtIndex:(NSInteger)index {
+    NSArray *elements = self.accessibilityElements;
+    return (NSUInteger)index < elements.count ? elements[index] : nil;
+}
+- (NSInteger)indexOfAccessibilityElement:(id)element {
+    return [self.accessibilityElements indexOfObjectIdenticalTo:element];
+}
+@end
+
+@interface EPProcessElement : UIAccessibilityElement
+@property(nonatomic,strong) NSDictionary *row;
+@property(nonatomic,strong) NSIndexPath *path;
+@end
+
+@implementation EPProcessElement
+- (NSString *)accessibilityLabel { return _row[@"name"]; }
+- (NSString *)accessibilityValue { return processValue(_row); }
+- (CGRect)accessibilityFrame {
+    UITableView *table = self.accessibilityContainer;
+    if (!table || !_path) return CGRectZero;
+    return UIAccessibilityConvertFrameToScreenCoordinates([table rectForRowAtIndexPath:_path],table);
+}
+- (void)accessibilityElementDidBecomeFocused {
+    UITableView *table = self.accessibilityContainer;
+    if (_path && !table.tracking && !table.decelerating && ![table.indexPathsForVisibleRows containsObject:_path])
+        [table scrollToRowAtIndexPath:_path atScrollPosition:UITableViewScrollPositionNone animated:NO];
+}
+- (BOOL)accessibilityActivate {
+    UITableView *table = self.accessibilityContainer;
+    EPProcessList *list = (EPProcessList *)table.dataSource;
+    if (!_path || !list.window || list.hidden) return NO;
+    [list present:_row];
+    return YES;
+}
+@end
+
+static NSArray *processSections(NSArray *processes, NSString *query, NSUInteger scope, NSUInteger order, BOOL grouped) {
+    NSMutableOrderedSet *pids = [NSMutableOrderedSet orderedSetWithCapacity:processes.count];
+    NSMutableDictionary *latest = [NSMutableDictionary dictionaryWithCapacity:processes.count];
+    for (NSDictionary *row in processes) {
+        NSNumber *pid = row[@"pid"];
+        [pids addObject:pid];
+        latest[pid] = row;
+    }
+    NSMutableArray *rows = [NSMutableArray arrayWithCapacity:pids.count];
+    for (NSNumber *pid in pids) {
+        NSDictionary *row = latest[pid];
+        if (scope < 2 && (scope == 0) != (row[@"bundle"] != nil)) continue;
+        if (query.length && ![row[@"name"] localizedCaseInsensitiveContainsString:query] &&
+            ![row[@"bundle"] localizedCaseInsensitiveContainsString:query] &&
+            ![pid.stringValue containsString:query] &&
+            ![[row[@"path"] lastPathComponent] localizedCaseInsensitiveContainsString:query]) continue;
+        [rows addObject:row];
+    }
+    if (order < 4) {
+        NSString *key = @[@"pct",@"resident",@"pid",@"uid"][order];
+        [rows sortUsingDescriptors:@[[NSSortDescriptor sortDescriptorWithKey:key ascending:order >= 2],
+                                     [NSSortDescriptor sortDescriptorWithKey:@"pid" ascending:YES]]];
+    }
+    if (!grouped) return @[rows];
+    NSMutableDictionary *byUser = [NSMutableDictionary dictionary];
+    for (NSDictionary *row in rows) {
+        NSNumber *uid = row[@"uid"];
+        if (!byUser[uid]) byUser[uid] = [NSMutableArray array];
+        [byUser[uid] addObject:row];
+    }
+    NSArray *uids = [byUser.allKeys sortedArrayUsingSelector:@selector(compare:)];
+    return [byUser objectsForKeys:uids notFoundMarker:NSNull.null];
+}
 
 @implementation EPProcessList {
     EPGlass *_bar;
-    EPProcessRow *_header;
+    EPProcessHeader *_header;
     UISearchTextField *_search;
     UIButton *_sort, *_filter, *_group;
     UILabel *_empty;
-    NSArray *_processes, *_sections, *_headings;
-    NSString *_error;
-    NSUInteger _order, _scope;
-    BOOL _grouped;
+    NSArray *_processes, *_sections, *_elements;
+    NSDictionary<NSString *,EPProcessElement *> *_elementsByID;
+    NSString *_error, *_query, *_highlightedID;
+    NSUInteger _order, _scope, _generation;
+    BOOL _grouped, _showingGroups;
 }
 - (instancetype)initWithFrame:(CGRect)frame {
     if (!(self = [super initWithFrame:frame])) return nil;
-    _table = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
+    _table = [[EPProcessTable alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
     _table.dataSource = self;
     _table.delegate = self;
     _table.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
@@ -280,15 +466,14 @@ static NSString *stateName(NSNumber *state) {
     _table.backgroundColor = EPTheme.card;
     _table.layer.cornerRadius = 20;
     _table.layer.cornerCurve = kCACornerCurveContinuous;
-    _table.separatorColor = EPTheme.divider;
-    _table.separatorInset = UIEdgeInsetsMake(0,66,0,16);
+    _table.separatorStyle = UITableViewCellSeparatorStyleNone;
     _table.estimatedRowHeight = 0;
     _table.sectionHeaderTopPadding = 0;
     [_table registerClass:EPProcessCell.class forCellReuseIdentifier:@"process"];
     [self addSubview:_table];
     _empty = field(self,16,EPTheme.subtext,NO);
     _empty.textAlignment = NSTextAlignmentCenter;
-    _header = [[EPProcessRow alloc] initAsHeader:YES];
+    _header = [EPProcessHeader new];
     [self addSubview:_header];
     _group = [UIButton buttonWithType:UIButtonTypeSystem];
     _group.accessibilityLabel = @"按用户分组";
@@ -340,10 +525,14 @@ static NSString *stateName(NSNumber *state) {
     _header.frame = CGRectMake(x,y,width,46);
     _group.frame = CGRectMake(x+5,y,44,44);
     _table.frame = CGRectMake(x,y+46,width,MAX(0,CGRectGetMaxY(frame)-y-46));
-    _table.rowHeight = width < 530 ? 80 : 65;
+    CGFloat rowHeight = width < 530 ? 80 : 65;
+    if (_table.rowHeight != rowHeight) _table.rowHeight = rowHeight;
     CGFloat bottom = MAX(82,CGRectGetMaxY(frame)-CGRectGetMinY(_bar.frame)+10);
-    _table.contentInset = UIEdgeInsetsMake(0,0,bottom,0);
-    _table.verticalScrollIndicatorInsets = _table.contentInset;
+    UIEdgeInsets inset = UIEdgeInsetsMake(0,0,bottom,0);
+    if (!UIEdgeInsetsEqualToEdgeInsets(_table.contentInset,inset)) {
+        _table.contentInset = inset;
+        _table.verticalScrollIndicatorInsets = inset;
+    }
     _empty.frame = CGRectMake(x,y+104,width,40);
     CGFloat barWidth = _bar.bounds.size.width;
     CGFloat item = MIN(124,barWidth*.265);
@@ -398,7 +587,7 @@ static NSString *stateName(NSNumber *state) {
     return YES;
 }
 - (void)changed {
-    [self render:YES];
+    [self render];
     [_table setContentOffset:CGPointZero animated:NO];
 }
 - (void)focusProcess:(NSDictionary *)row {
@@ -409,53 +598,90 @@ static NSString *stateName(NSNumber *state) {
     [self present:row];
 }
 - (void)updateProcesses:(NSArray *)rows error:(NSString *)error {
-    if (_table.tracking || _table.dragging || _table.decelerating) return;
     if (_processes == rows && [_error isEqual:error]) return;
     _processes = rows;
     _error = error;
-    [self render:NO];
+    [self render];
 }
-- (void)render:(BOOL)force {
-    NSString *query = [_search.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-    NSMutableArray *rows = [NSMutableArray array];
-    for (NSDictionary *row in _processes) {
-        if (_scope < 2 && (_scope == 0) != (row[@"bundle"] != nil)) continue;
-        if (query.length && ![row[@"name"] localizedCaseInsensitiveContainsString:query] &&
-            ![row[@"bundle"] localizedCaseInsensitiveContainsString:query] &&
-            ![[row[@"pid"] stringValue] containsString:query] &&
-            ![[row[@"path"] lastPathComponent] localizedCaseInsensitiveContainsString:query]) continue;
-        [rows addObject:row];
+- (void)render {
+    NSString *query = [_search.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] ?: @"";
+    NSArray *processes = [_processes copy];
+    NSUInteger order = _order, scope = _scope, generation = ++_generation;
+    BOOL grouped = _grouped;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
+        NSArray *sections = processSections(processes,query,scope,order,grouped);
+        dispatch_async(dispatch_get_main_queue(),^{
+            if (generation == self->_generation) [self applySections:sections query:query];
+        });
+    });
+}
+- (void)applySections:(NSArray *)sections query:(NSString *)query {
+    BOOL structureChanged = _showingGroups != _grouped || _sections.count != sections.count;
+    NSUInteger count = 0;
+    for (NSUInteger i = 0; i < sections.count; ++i) {
+        NSArray *rows = sections[i];
+        count += rows.count;
+        if (structureChanged) continue;
+        NSArray *old = _sections[i];
+        structureChanged = old.count != rows.count ||
+            (_grouped && ![old.firstObject[@"uid"] isEqual:rows.firstObject[@"uid"]]);
     }
-    if (_order < 4) {
-        NSString *key = @[@"pct",@"resident",@"pid",@"uid"][_order];
-        [rows sortUsingDescriptors:@[[NSSortDescriptor sortDescriptorWithKey:key ascending:_order >= 2],
-                                     [NSSortDescriptor sortDescriptorWithKey:@"pid" ascending:YES]]];
-    }
-    NSUInteger previous = [_sections.firstObject count];
-    if (_grouped) {
-        NSMutableDictionary *byUser = [NSMutableDictionary dictionary];
-        for (NSDictionary *row in rows) {
-            NSNumber *uid = row[@"uid"];
-            if (!byUser[uid]) byUser[uid] = [NSMutableArray array];
-            [byUser[uid] addObject:row];
-        }
-        _headings = [byUser.allKeys sortedArrayUsingSelector:@selector(compare:)];
-        _sections = [byUser objectsForKeys:_headings notFoundMarker:NSNull.null];
-    } else {
-        _headings = nil;
-        _sections = @[rows];
-    }
-    _header.title.text = [NSString stringWithFormat:@"%lu 个进程",(unsigned long)rows.count];
-    _empty.hidden = rows.count != 0;
+    _sections = sections;
+    _showingGroups = _grouped;
+    _query = query;
+    _header.title.text = [NSString stringWithFormat:@"%lu 个进程",(unsigned long)count];
+    _empty.hidden = count != 0;
     _empty.text = _error.length ? _error : _processes.count ? @"没有匹配的进程" : @"等待系统进程列表";
-    if (force || _grouped || previous != rows.count) {
+    if (_elements) {
+        _elements = nil;
+        [self processElements];
+    }
+    if (structureChanged) {
         [_table reloadData];
     } else {
         for (NSIndexPath *path in _table.indexPathsForVisibleRows) {
             EPProcessCell *cell = (EPProcessCell *)[_table cellForRowAtIndexPath:path];
-            [cell show:rows[path.row] search:query];
+            [cell show:_sections[path.section][path.row] search:_query];
         }
     }
+}
+- (NSArray *)processElements {
+    if (_elements) return _elements;
+    NSMutableArray *ordered = [NSMutableArray array];
+    NSMutableDictionary *current = [NSMutableDictionary dictionary];
+    for (EPProcessElement *old in _elementsByID.allValues) old.path = nil;
+    for (NSUInteger section = 0; section < _sections.count; ++section) {
+        NSArray *rows = _sections[section];
+        if (_showingGroups) {
+            UIAccessibilityElement *heading = [[UIAccessibilityElement alloc] initWithAccessibilityContainer:_table];
+            heading.accessibilityTraits = UIAccessibilityTraitHeader;
+            heading.accessibilityLabel = [self tableView:_table titleForHeaderInSection:section];
+            __weak UITableView *table = _table;
+            heading.accessibilityFrameBlock = ^CGRect{
+                UITableView *view = table;
+                if (section >= (NSUInteger)view.numberOfSections) return CGRectZero;
+                return UIAccessibilityConvertFrameToScreenCoordinates([view rectForHeaderInSection:section],view);
+            };
+            [ordered addObject:heading];
+        }
+        for (NSUInteger index = 0; index < rows.count; ++index) {
+            NSDictionary *row = rows[index];
+            NSString *key = row[@"id"];
+            EPProcessElement *element = _elementsByID[key];
+            if (!element) {
+                element = [[EPProcessElement alloc] initWithAccessibilityContainer:_table];
+                element.accessibilityTraits = UIAccessibilityTraitButton;
+                element.accessibilityIdentifier = [@"process." stringByAppendingString:[row[@"pid"] stringValue]];
+            }
+            element.row = row;
+            element.path = [NSIndexPath indexPathForRow:index inSection:section];
+            current[key] = element;
+            [ordered addObject:element];
+        }
+    }
+    _elementsByID = current;
+    _elements = ordered;
+    return _elements;
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)table {
     (void)table;
@@ -467,18 +693,30 @@ static NSString *stateName(NSNumber *state) {
 }
 - (NSString *)tableView:(UITableView *)table titleForHeaderInSection:(NSInteger)section {
     (void)table;
-    if (!_grouped) return nil;
-    return [NSString stringWithFormat:@"UID %@    ·    %lu 个进程",_headings[section],(unsigned long)[_sections[section] count]];
+    if (!_showingGroups) return nil;
+    NSArray *rows = _sections[section];
+    return [NSString stringWithFormat:@"UID %@    ·    %lu 个进程",rows.firstObject[@"uid"],(unsigned long)rows.count];
 }
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)path {
     EPProcessCell *cell = [table dequeueReusableCellWithIdentifier:@"process" forIndexPath:path];
-    [cell show:_sections[path.section][path.row] search:_search.text];
+    [cell show:_sections[path.section][path.row] search:_query];
     return cell;
+}
+- (void)tableView:(UITableView *)table willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)path {
+    (void)table;
+    // 预取后、进入屏幕前，排序和指标都可能已经变化。
+    [(EPProcessCell *)cell show:_sections[path.section][path.row] search:_query];
+}
+- (void)tableView:(UITableView *)table didHighlightRowAtIndexPath:(NSIndexPath *)path {
+    EPProcessCell *cell = [table cellForRowAtIndexPath:path];
+    _highlightedID = cell.row[@"id"];
 }
 - (void)tableView:(UITableView *)table didSelectRowAtIndexPath:(NSIndexPath *)path {
     EPProcessCell *cell = (EPProcessCell *)[table cellForRowAtIndexPath:path];
     [table deselectRowAtIndexPath:path animated:YES];
-    if (!cell.row) return;
+    NSString *pressed = _highlightedID;
+    _highlightedID = nil;
+    if (!cell.row || (pressed && ![pressed isEqual:cell.row[@"id"]])) return;
     [self present:cell.row];
 }
 - (void)present:(NSDictionary *)row {
@@ -494,8 +732,8 @@ static NSString *stateName(NSNumber *state) {
 }
 - (void)scrollViewWillBeginDragging:(UIScrollView *)scrollView {
     (void)scrollView;
+    _highlightedID = nil;
     [_bar setScrolling:YES];
-    self.scrolling(YES);
 }
 - (void)scrollViewDidEndDragging:(UIScrollView *)scrollView willDecelerate:(BOOL)decelerate {
     if (!decelerate) [self scrollViewDidEndDecelerating:scrollView];
@@ -503,6 +741,5 @@ static NSString *stateName(NSNumber *state) {
 - (void)scrollViewDidEndDecelerating:(UIScrollView *)scrollView {
     (void)scrollView;
     [_bar setScrolling:NO];
-    self.scrolling(NO);
 }
 @end

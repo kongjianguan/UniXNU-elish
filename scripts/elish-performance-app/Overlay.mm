@@ -302,7 +302,7 @@ static NSURL *settingsURL() {
         memset(_periods,0,sizeof(_periods));
     }
     _previous = sample;
-    if ([_options[@"mode"] isEqual:@"threads"]) return reset;
+    if (!EPHUDUsesFrames(_options)) return reset;
     double hz = [sample[@"hz"] doubleValue];
     uint64_t peak = 0;
     for (NSArray *pair in EPFramePairs(sample,sample[@"fps_source"])) {

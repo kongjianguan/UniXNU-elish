@@ -50,7 +50,13 @@ NSString *EPMetricInt(NSDictionary *dict, NSString *key, NSString *unit) {
 }
 
 NSString *EPReading(NSDictionary *dict, NSString *key, NSString *unit) {
-    if ([key isEqual:@"fps"] || [key isEqual:@"frame_ms"] || [key isEqual:@"cpu_us"])
+    if ([key hasSuffix:@"_bps"] && EPHas(dict,key)) {
+        double rate = [dict[key] doubleValue];
+        if (rate >= 1048576.) return [NSString stringWithFormat:@"%.2f MiB/s",rate/1048576.];
+        if (rate >= 1024.) return [NSString stringWithFormat:@"%.1f KiB/s",rate/1024.];
+        return [NSString stringWithFormat:@"%.0f B/s",rate];
+    }
+    if ([key isEqual:@"fps"] || [key isEqual:@"frame_ms"] || [key isEqual:@"cpu_us"] || [key isEqual:@"app_ipc"])
         return EPMetric(dict,key,3,unit);
     if ([key hasSuffix:@"_mib"] || [key isEqual:@"temp_c"] || [key isEqual:@"battery_pct"]) return EPMetric(dict,key,1,unit);
     if ([key hasSuffix:@"_pct"] || [key isEqual:@"gpu_us"] || [key isEqual:@"queue_us"] || [key isEqual:@"rss_mb"])
@@ -109,6 +115,9 @@ static NSString *details(NSDictionary *s, NSDictionary *point, BOOL live) {
         @[@"物理刷新率",@"hz",@" Hz"],@[@"服务帧率",@"fps",@" FPS"],@[@"采样时长",@"span_us",@" µs"],
         @[@"服务慢帧",@"jank",@""],@[@"服务错过刷新",@"missed",@""],@[@"全机 CPU",@"cpu_pct",@"%"],
         @[@"进程 CPU",@"app_cpu_pct",@"%"],@[@"进程 CPU cycles",@"cycles",@""],@[@"指令",@"instructions",@""],
+        @[@"进程资源计数周期",@"app_rusage_cycles",@""],@[@"每周期指令数",@"app_ipc",@""],
+        @[@"Wi-Fi 接收",@"net_rx_bps",@" B/s"],@[@"Wi-Fi 发送",@"net_tx_bps",@" B/s"],
+        @[@"前台磁盘读取",@"app_disk_read_bps",@" B/s"],@[@"前台磁盘写入",@"app_disk_write_bps",@" B/s"],
         @[@"常驻内存",@"rss_mb",@" MiB"],@[@"全机 GPU 负载",@"gpu_pct",@"%"],@[@"全机 GPU 频率",@"gpu_mhz",@" MHz"],
         @[@"应用 GPU 平均执行",@"gpu_us",@" µs"],@[@"应用平均排队",@"queue_us",@" µs"],@[@"应用绘制次数",@"draws",@""],
         @[@"芯片温度",@"temp_c",@" °C"],@[@"电池放电功率",@"power_mw",@" mW"],@[@"电量",@"battery_pct",@"%"],

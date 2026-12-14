@@ -88,6 +88,8 @@ static NSArray *metrics(void) {
              @[@"全机 GPU 负载",@"gpu_pct",@"%"],@[@"全机 GPU 频率",@"gpu_mhz",@"MHz"],@[@"常驻内存",@"rss_mb",@"MiB"],
              @[@"系统内存占用（含缓存）",@"memory_pct",@"%"],@[@"前台内存足迹",@"footprint_mib",@"MiB"],
              @[@"文件页",@"file_backed_mib",@"MiB"],@[@"压缩器占用",@"compressor_mib",@"MiB"],
+             @[@"Wi-Fi 接收",@"net_rx_bps",@"B/s"],@[@"Wi-Fi 发送",@"net_tx_bps",@"B/s"],
+             @[@"前台磁盘读取",@"app_disk_read_bps",@"B/s"],@[@"前台磁盘写入",@"app_disk_write_bps",@"B/s"],
              @[@"芯片温度",@"temp_c",@"°C"],@[@"电池放电功率",@"power_mw",@"mW"]];
 }
 
@@ -207,7 +209,7 @@ static void setButtonTitle(UIButton *button, NSString *title) {
     _targetRate.accessibilityLabel = @"设置目标帧率";
     _scope.showsMenuAsPrimaryAction = _source.showsMenuAsPrimaryAction = _targetRate.showsMenuAsPrimaryAction = YES;
     _filters = group(@[_scope,_source,_targetRate],YES);
-    _eventMode = [[UISegmentedControl alloc] initWithItems:@[@"物理刷新率",@"目标帧率",@"恢复间隔"]];
+    _eventMode = [[UISegmentedControl alloc] initWithItems:@[@"物理刷新率",@"目标帧率",@"恢复间隔",@"前台变化"]];
     _eventMode.accessibilityIdentifier = @"replay.events.mode";
     _eventMode.selectedSegmentIndex = 0;
     [_eventMode addTarget:self action:@selector(eventModeChanged) forControlEvents:UIControlEventValueChanged];
@@ -472,7 +474,11 @@ static void setButtonTitle(UIButton *button, NSString *title) {
 - (NSArray *)modeEvents {
     if (_eventMode.selectedSegmentIndex == 1) return _recording.targetEvents;
     if (_eventMode.selectedSegmentIndex == 2) return _recording.recoveries;
+    if (_eventMode.selectedSegmentIndex == 3) return _recording.foregroundEvents;
     return _recording.events;
+}
+- (NSString *)eventName {
+    return @[@"慢帧",@"目标慢帧",@"恢复间隔",@"前台记录"][_eventMode.selectedSegmentIndex];
 }
 - (void)selectEvents:(NSArray<NSDictionary *> *)events longest:(NSUInteger)longest {
     _visibleEvents = events;
@@ -484,13 +490,15 @@ static void setButtonTitle(UIButton *button, NSString *title) {
 }
 - (void)eventModeChanged {
     if (_eventMode.selectedSegmentIndex == UISegmentedControlNoSegment) _eventMode.selectedSegmentIndex = 0;
-    self.chart.eventKey = _comparison.eventKey = @[@"slow",@"target_slow",@"recoveries"][_eventMode.selectedSegmentIndex];
+    self.chart.eventKey = _comparison.eventKey = @[@"slow",@"target_slow",@"recoveries",@"foreground_events"][_eventMode.selectedSegmentIndex];
     if (_eventMode.selectedSegmentIndex == 1) {
         NSNumber *rate = _recording.selection[@"target_fps"];
         _rule.text = [NSString stringWithFormat:@"用户指定 %@ FPS。间隔超过 %.3f ms（1.5 倍目标周期）计为目标慢帧。",
                       rate,1500./rate.doubleValue];
     } else if (_eventMode.selectedSegmentIndex == 2) {
         _rule.text = @"跨过完整无刷新采样区间的间隔保留全部时长。主动等待、加载和阻塞都可能产生此类间隔。";
+    } else if (_eventMode.selectedSegmentIndex == 3) {
+        _rule.text = @"记录本页起点、前台应用、PID 和识别来源的变化。点击一条记录查看对应样本。";
     } else _rule.text = EPRule;
     _selectedFrame = nil;
     [self updateLegend];
@@ -512,7 +520,7 @@ static void setButtonTitle(UIButton *button, NSString *title) {
     _table.hidden = count == 0;
     _previousEvents.enabled = page > 0;
     _nextEvents.enabled = page+1 < pages;
-    NSString *kind = @[@"慢帧",@"目标慢帧",@"恢复间隔"][_eventMode.selectedSegmentIndex];
+    NSString *kind = self.eventName;
     NSString *scope = _visibleEvents == self.modeEvents ? @"本页" : @"再次点击已选区间可取消筛选\n筛选后";
     _slow.text = count ? [NSString stringWithFormat:@"%@%@ %lu–%lu / %lu    时间从录制开始计算",scope,kind,
                           (unsigned long)first+1,(unsigned long)NSMaxRange(_eventRange),(unsigned long)count] :
@@ -657,7 +665,7 @@ static void setButtonTitle(UIButton *button, NSString *title) {
 }
 - (void)updateLegend {
     if (!_metricName) return;
-    NSString *kind = @[@"慢帧",@"目标慢帧",@"恢复间隔"][_eventMode.selectedSegmentIndex];
+    NSString *kind = self.eventName;
     NSMutableAttributedString *legend = [[NSMutableAttributedString alloc] initWithString:_metricName
         attributes:@{NSForegroundColorAttributeName:self.chart.tint}];
     if (!_comparison.hidden) [legend appendAttributedString:[[NSAttributedString alloc]
@@ -736,6 +744,12 @@ static void setButtonTitle(UIButton *button, NSString *title) {
     c.textProperties.numberOfLines = 0;
     c.secondaryText = [NSString stringWithFormat:@"%@    PID %@    %@    %@",p[@"target"],p[@"pid"] ?: @"不可用",
                        p[@"source"],EPMetric(p,@"hz",0,@" Hz")];
+    if (event[@"change"]) {
+        c.text = [NSString stringWithFormat:@"%@    %@    %@",when(p),event[@"change"],p[@"target"]];
+        c.secondaryText = [NSString stringWithFormat:@"PID %@    前台识别 %@    进程识别 %@",
+                           p[@"pid"] ?: @"—",p[@"foreground_source"] ?: @"—",p[@"pid_source"] ?: @"—"];
+        c.secondaryTextProperties.numberOfLines = 0;
+    }
     c.secondaryTextProperties.color = EPTheme.subtext;
     cell.contentConfiguration = c;
     cell.backgroundColor = UIColor.clearColor;
@@ -862,9 +876,24 @@ static void setButtonTitle(UIButton *button, NSString *title) {
 @end
 
 @interface EPLibrary : UITableViewController <UIDocumentPickerDelegate>
-@property(nonatomic,copy) NSString *active;
+@property(nonatomic,strong) EPClient *client;
+- (void)updateRecording:(NSDictionary *)state;
 - (void)open:(NSURL *)url importing:(BOOL)importing;
 @end
+
+static NSArray<UIAction *> *durationActions(NSInteger current, void (^select)(NSInteger)) {
+    NSMutableArray *actions = [NSMutableArray array];
+    for (NSNumber *minutes in @[@0,@1,@5,@10,@15,@30]) {
+        NSString *title = minutes.integerValue ? [NSString stringWithFormat:@"%@ 分钟",minutes] : @"手动停止";
+        UIAction *item = [UIAction actionWithTitle:title image:nil identifier:nil handler:^(UIAction *action) {
+            (void)action;
+            select(minutes.integerValue);
+        }];
+        if (minutes.integerValue == current) item.state = UIMenuElementStateOn;
+        [actions addObject:item];
+    }
+    return actions;
+}
 
 #import "EPLibraryIndex.h"
 
@@ -883,13 +912,21 @@ static const unsigned long long libraryBatchBytes = 128ULL*1024*1024;
 @implementation EPLibrary {
     NSArray<EPLibraryFile *> *_files, *_shown;
     NSArray<EPLibraryFile *> *_pendingFiles;
-    NSArray<NSDictionary *> *_remote, *_catalog;
+    NSArray<NSDictionary *> *_remote, *_catalog, *_unretrieved;
+    NSMutableDictionary<NSNumber *,NSString *> *_serviceDates;
     NSMutableDictionary<NSString *,NSString *> *_appNames;
-    NSMutableSet<NSString *> *_chosen;
+    NSMutableOrderedSet<NSString *> *_chosen;
     NSString *_filter, *_localError, *_remoteError;
-    UIButton *_appButton, *_selectButton, *_moreButton;
-    UIStackView *_tools;
-    UIBarButtonItem *_shareButton, *_importButton;
+    UIButton *_appButton, *_selectButton, *_moreButton, *_sortButton;
+    UISearchTextField *_search;
+    UIStackView *_tools, *_toolbar;
+    NSLayoutConstraint *_searchWidth;
+    UIBarButtonItem *_shareButton, *_importButton, *_compareButton;
+    UIBarButtonItem *_startRecording, *_stopRecording;
+    NSString *_active, *_reviewID;
+    BOOL _recordPending, _online;
+    EPLibrarySort _sort;
+    BOOL _ascending;
     NSUInteger _generation, _nextFile, _localGeneration;
     BOOL _busy, _selecting, _indexing, _refreshing, _reloadRequested;
 }
@@ -897,31 +934,64 @@ static const unsigned long long libraryBatchBytes = 128ULL*1024*1024;
     [super viewDidLoad];
     self.title = @"录制记录";
     self.tableView.backgroundColor = EPTheme.background;
-    _chosen = [NSMutableSet set];
+    self.tableView.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
+    _chosen = [NSMutableOrderedSet orderedSet];
+    _search = [UISearchTextField new];
+    _search.placeholder = @"搜索备注、应用或日期";
+    _search.accessibilityLabel = @"搜索备注、应用或日期";
+    _search.accessibilityIdentifier = @"library.search";
+    _search.clearButtonMode = UITextFieldViewModeAlways;
+    _search.returnKeyType = UIReturnKeySearch;
+    _search.autocorrectionType = UITextAutocorrectionTypeNo;
+    _search.autocapitalizationType = UITextAutocapitalizationTypeNone;
+    [_search.heightAnchor constraintEqualToConstant:46].active = YES;
+    [_search addTarget:self action:@selector(searchChanged) forControlEvents:UIControlEventEditingChanged];
+    [_search addTarget:self action:@selector(finishSearch) forControlEvents:UIControlEventEditingDidEndOnExit];
     _importButton = [[UIBarButtonItem alloc] initWithTitle:@"从文件导入" style:UIBarButtonItemStylePlain target:self action:@selector(pick)];
     _shareButton = [[UIBarButtonItem alloc] initWithTitle:@"分享" style:UIBarButtonItemStylePlain target:self action:@selector(shareSelected)];
     _shareButton.accessibilityIdentifier = @"library.share";
-    self.navigationItem.rightBarButtonItem = _importButton;
+    _compareButton = [[UIBarButtonItem alloc] initWithTitle:@"对比" style:UIBarButtonItemStylePlain target:self action:@selector(compareSelected)];
+    _compareButton.accessibilityIdentifier = @"library.compare";
+    _compareButton.accessibilityLabel = @"对比两份录制";
+    _compareButton.accessibilityHint = @"先选择当前录制，再选择对照录制";
+    __weak EPLibrary *weak = self;
+    UIMenu *record = [UIMenu menuWithTitle:@"开始录制" children:durationActions(-1, ^(NSInteger minutes) {
+        [weak startRecording:minutes];
+    })];
+    _startRecording = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"record.circle"] menu:record];
+    _startRecording.accessibilityLabel = @"新建录制";
+    _stopRecording = [[UIBarButtonItem alloc] initWithTitle:@"停止并回看" style:UIBarButtonItemStylePlain
+                                                    target:self action:@selector(stopRecording)];
+    _stopRecording.tintColor = EPTheme.bad;
     _appButton = button(@"全部应用",@"line.3.horizontal.decrease.circle",nil,NULL,NO);
     _appButton.accessibilityIdentifier = @"library.apps";
     _appButton.showsMenuAsPrimaryAction = YES;
     _appButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeading;
     _appButton.titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
-    __weak EPLibrary *weak = self;
     UIDeferredMenuElement *apps = [UIDeferredMenuElement elementWithUncachedProvider:^(void (^completion)(NSArray<UIMenuElement *> *)) {
         completion([weak appActions] ?: @[]);
     }];
     _appButton.menu = [UIMenu menuWithChildren:@[apps]];
+    _sortButton = button(@"录制时间 ↓",nil,nil,NULL,NO);
+    _sortButton.accessibilityIdentifier = @"library.sort";
+    _sortButton.accessibilityLabel = @"记录排序";
+    _sortButton.showsMenuAsPrimaryAction = YES;
+    [self updateSortMenu];
     _selectButton = button(@"多选",@"checkmark.circle",self,@selector(toggleSelection),NO);
     _selectButton.accessibilityIdentifier = @"library.select";
     _moreButton = button(@"继续读取摘要",@"doc.text.magnifyingglass",self,@selector(continueIndexing),NO);
     _moreButton.accessibilityIdentifier = @"library.more";
     [_selectButton setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
     [_selectButton setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-    UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0,0,self.tableView.bounds.size.width,62)];
-    UIStackView *actions = group(@[_appButton,_selectButton],YES);
+    [_appButton setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+    [_sortButton setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0,0,self.tableView.bounds.size.width,120)];
+    UIStackView *actions = group(@[_appButton,_sortButton,_selectButton],YES);
     actions.distribution = UIStackViewDistributionFill;
-    _tools = group(@[actions],NO);
+    actions.spacing = 8;
+    _toolbar = group(@[_search,actions],NO);
+    _searchWidth = [_search.widthAnchor constraintEqualToAnchor:_toolbar.widthAnchor multiplier:.4];
+    _tools = group(@[_toolbar],NO);
     _tools.translatesAutoresizingMaskIntoConstraints = NO;
     [header addSubview:_tools];
     [NSLayoutConstraint activateConstraints:@[
@@ -934,16 +1004,109 @@ static const unsigned long long libraryBatchBytes = 128ULL*1024*1024;
     [self.tableView registerClass:UITableViewCell.class forCellReuseIdentifier:@"file"];
     [self updateControls];
 }
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    [self layoutTools];
+}
+- (void)layoutTools {
+    UIView *header = self.tableView.tableHeaderView;
+    if (!header) return;
+    CGFloat width = header.layoutMarginsGuide.layoutFrame.size.width;
+    BOOL wide = width >= 710;
+    if (wide != _searchWidth.active) {
+        if (!wide) _searchWidth.active = NO;
+        _toolbar.axis = wide ? UILayoutConstraintAxisHorizontal : UILayoutConstraintAxisVertical;
+        if (wide) _searchWidth.active = YES;
+    }
+    CGFloat height = (wide ? 62 : 120) + (_moreButton.superview ? 58 : 0);
+    if (header.bounds.size.height == height) return;
+    header.frame = CGRectMake(0,0,header.bounds.size.width,height);
+    self.tableView.tableHeaderView = header;
+}
+- (void)searchChanged {
+    if (_search.markedTextRange) return;
+    [self applyFilter];
+}
+- (void)finishSearch {
+    [_search resignFirstResponder];
+    [self applyFilter];
+}
+- (void)updateSortMenu {
+    NSArray<NSString *> *names = @[@"录制时间",@"时长",@"文件大小"];
+    NSArray<NSString *> *orders = @[@"最新在前",@"最长在前",@"最大在前",@"最早在前",@"最短在前",@"最小在前"];
+    __weak EPLibrary *weak = self;
+    NSMutableArray *sections = [NSMutableArray array];
+    for (NSInteger index = 0; index < 3; index++) {
+        NSMutableArray *options = [NSMutableArray array];
+        for (NSInteger direction = 0; direction < 2; direction++) {
+            UIAction *item = [UIAction actionWithTitle:orders[index+direction*3] image:nil identifier:nil handler:^(UIAction *action) {
+                (void)action;
+                EPLibrary *owner = weak;
+                if (!owner || owner->_busy) return;
+                owner->_sort = (EPLibrarySort)index;
+                owner->_ascending = direction == 1;
+                [owner updateSortMenu];
+                [owner applyFilter];
+            }];
+            if (index == _sort && direction == _ascending) item.state = UIMenuElementStateOn;
+            [options addObject:item];
+        }
+        [sections addObject:[UIMenu menuWithTitle:names[index] image:nil identifier:nil options:UIMenuOptionsDisplayInline children:options]];
+    }
+    _sortButton.menu = [UIMenu menuWithChildren:sections];
+    setButtonTitle(_sortButton,[names[_sort] stringByAppendingString:_ascending ? @" ↑" : @" ↓"]);
+    _sortButton.accessibilityValue = [NSString stringWithFormat:@"%@，%@",names[_sort],orders[_sort+(_ascending ? 3 : 0)]];
+}
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
+    [self.client setEnabled:YES];
     [self reload];
 }
 - (void)viewDidDisappear:(BOOL)animated {
     [super viewDidDisappear:animated];
+    if (self.navigationController.topViewController != self.navigationController.viewControllers.firstObject)
+        [self.client setEnabled:NO];
     ++_generation;
     _refreshing = _reloadRequested = NO;
 }
+- (void)startRecording:(NSInteger)minutes {
+    if (_active.length || _recordPending || !_online || _busy) return;
+    _recordPending = YES;
+    [self updateControls];
+    [self.client record:YES minutes:minutes];
+}
+- (void)stopRecording {
+    if (!_active.length || _recordPending || _busy) return;
+    _recordPending = YES;
+    _reviewID = _active;
+    [self updateControls];
+    [self.client record:NO minutes:0];
+}
+- (void)updateRecording:(NSDictionary *)state {
+    NSString *session = state[@"file"];
+    BOOL online = [state[@"online"] boolValue];
+    BOOL changed = ![session isEqual:_active];
+    NSString *failure = state[@"error"];
+    if (_recordPending && failure.length) {
+        _reviewID = nil;
+        _recordPending = NO;
+        alert(self,failure);
+        [self updateControls];
+    }
+    if (!changed && online == _online) return;
+    BOOL finished = _active.length && [state[@"saved"] isEqual:_active];
+    if (changed) {
+        if (_recordPending && session.length && !_active.length) _reviewID = session;
+        _recordPending = NO;
+        _active = session.copy;
+    }
+    _online = online;
+    if (!self.isViewLoaded) return;
+    [self updateControls];
+    if (finished) [self reload];
+}
 - (void)updateControls {
+    _search.enabled = _sortButton.enabled = !_busy;
     _appButton.enabled = !_busy && !_selecting && (_appNames.count || _filter);
     _selectButton.enabled = !_busy && (_shown.count || _selecting);
     _moreButton.enabled = !_busy && _localGeneration == _generation;
@@ -957,14 +1120,17 @@ static const unsigned long long libraryBatchBytes = 128ULL*1024*1024;
     if ((_moreButton.superview != nil) != showMore) {
         if (showMore) [_tools addArrangedSubview:_moreButton];
         else [_moreButton removeFromSuperview];
-        UIView *header = self.tableView.tableHeaderView;
-        header.frame = CGRectMake(0,0,header.bounds.size.width,showMore ? 120 : 62);
-        self.tableView.tableHeaderView = header;
+        [self layoutTools];
     }
     _importButton.enabled = !_busy;
     _shareButton.enabled = !_busy && _chosen.count;
     _shareButton.title = _chosen.count ? [NSString stringWithFormat:@"分享 (%lu)",(unsigned long)_chosen.count] : @"分享";
-    self.navigationItem.rightBarButtonItem = _selecting ? _shareButton : _importButton;
+    _compareButton.enabled = !_busy && _chosen.count == 2;
+    _startRecording.enabled = _online && !_busy && !_recordPending;
+    _stopRecording.enabled = !_busy && !_recordPending;
+    UIBarButtonItem *record = _active.length ? _stopRecording : _startRecording;
+    NSArray *items = _selecting ? @[_shareButton,_compareButton] : @[_importButton,record];
+    if (![self.navigationItem.rightBarButtonItems isEqualToArray:items]) self.navigationItem.rightBarButtonItems = items;
     self.refreshControl.enabled = !_busy;
 }
 - (void)setBusyTitle:(NSString *)title {
@@ -994,19 +1160,41 @@ static const unsigned long long libraryBatchBytes = 128ULL*1024*1024;
 }
 - (void)applyFilter {
     if (_filter && _nextFile == _pendingFiles.count && !_appNames[_filter]) _filter = nil;
-    if (_filter) {
-        NSMutableArray *matches = [NSMutableArray array];
-        for (EPLibraryFile *file in _files) if (file.summary.apps[_filter]) [matches addObject:file];
-        _shown = matches;
-    } else _shown = _files;
+    NSString *query = [_search.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    NSMutableArray *matches = [NSMutableArray array];
+    for (EPLibraryFile *file in _files) {
+        if (_filter && !file.summary.apps[_filter]) continue;
+        if ([file matchesQuery:query]) [matches addObject:file];
+    }
+    EPLibrarySort sort = _sort;
+    BOOL ascending = _ascending;
+    _shown = [matches sortedArrayUsingComparator:^NSComparisonResult(EPLibraryFile *a,EPLibraryFile *b) {
+        return [a compareFile:b by:sort ascending:ascending];
+    }];
+    NSMutableArray *service = [NSMutableArray array];
+    if (!_filter && !_selecting) {
+        for (NSDictionary *item in _unretrieved) {
+            if (query.length) {
+                NSNumber *stamp = item[@"date"];
+                if (!_serviceDates[stamp]) _serviceDates[stamp] = EPLibraryDateSearchText([NSDate dateWithTimeIntervalSince1970:stamp.doubleValue]);
+                if (![_serviceDates[stamp] localizedStandardContainsString:query]) continue;
+            }
+            [service addObject:item];
+        }
+    }
+    NSString *serviceKey = sort == EPLibrarySortSize ? @"size" : @"date";
+    _remote = [service sortedArrayUsingDescriptors:@[
+        [NSSortDescriptor sortDescriptorWithKey:serviceKey ascending:sort != EPLibrarySortDuration && ascending],
+        [NSSortDescriptor sortDescriptorWithKey:@"id" ascending:YES]]];
     setButtonTitle(_appButton,_filter ? (_appNames[_filter] ?: @"正在筛选") : @"全部应用");
     [self updateControls];
     NSString *message = nil;
-    if (!_shown.count && (_filter || _selecting || !_remote.count)) {
+    if (!_shown.count && !_remote.count) {
         if (_localError) message = _localError;
         else if (!_files || _indexing || !_catalog) message = @"正在读取记录";
         else if (_nextFile < _pendingFiles.count) message = @"继续读取摘要以查找更多记录";
-        else if (_selecting) message = @"没有可分享的本地记录";
+        else if (query.length || _filter) message = @"没有符合条件的记录";
+        else if (_selecting) message = @"没有可选择的本地记录";
         else if (_remoteError) message = _remoteError;
         else message = @"还没有已结束的记录\n停止录制后可在这里回看，或从“文件”导入。";
     }
@@ -1027,10 +1215,20 @@ static const unsigned long long libraryBatchBytes = 128ULL*1024*1024;
     for (EPLibraryFile *file in _files) if (file.serviceID) [retrieved addObject:file.serviceID];
     NSMutableArray *missing = [NSMutableArray array];
     for (NSDictionary *item in _catalog) {
-        if (![retrieved containsObject:item[@"id"]] && ![item[@"id"] isEqual:self.active]) [missing addObject:item];
+        if (![retrieved containsObject:item[@"id"]] && ![item[@"id"] isEqual:_active]) [missing addObject:item];
     }
-    _remote = missing;
+    _unretrieved = missing;
+    _serviceDates = [NSMutableDictionary dictionary];
     [self applyFilter];
+    if (_catalog && _reviewID.length && !_active.length && !_remoteError) {
+        NSString *identifier = _reviewID;
+        _reviewID = nil;
+        if (_selecting || _busy || self.presentedViewController || _search.isFirstResponder ||
+            self.navigationController.topViewController != self) return;
+        for (NSDictionary *item in missing) {
+            if ([item[@"id"] isEqual:identifier]) { [self retrieve:item]; break; }
+        }
+    }
 }
 - (void)continueIndexing {
     if (_busy || _localGeneration != _generation || _indexing || _nextFile >= _pendingFiles.count) return;
@@ -1082,7 +1280,7 @@ static const unsigned long long libraryBatchBytes = 128ULL*1024*1024;
     _reloadRequested = NO;
     _refreshing = YES;
     NSUInteger generation = ++_generation;
-    NSString *active = self.active;
+    NSString *active = _active;
     _catalog = nil;
     _remoteError = nil;
     [self updateControls];
@@ -1141,9 +1339,13 @@ static const unsigned long long libraryBatchBytes = 128ULL*1024*1024;
 }
 - (NSString *)tableView:(UITableView *)table titleForHeaderInSection:(NSInteger)section {
     (void)table;
-    if (section == 0) return !_filter && !_selecting && _remote.count ? @"本机服务   /   点击取回并校验" : nil;
+    if (section == 0) {
+        if (!_remote.count) return nil;
+        return _sort == EPLibrarySortSize ? @"本机服务   /   按大小排列，点击取回并校验" : @"本机服务   /   按更新时间排列，点击取回并校验";
+    }
+    if (_selecting) return @"本地记录   /   先选当前录制，再选对照录制";
     if (_indexing) return @"本地记录   /   正在读取应用与设备信息";
-    if (_nextFile < _pendingFiles.count && !_selecting) return @"本地记录   /   应用筛选仅覆盖已读取的摘要";
+    if (_nextFile < _pendingFiles.count) return @"本地记录   /   继续读取摘要以完善检索和排序";
     return _shown.count ? [NSString stringWithFormat:@"本地记录   /   %lu 份",(unsigned long)_shown.count] : nil;
 }
 - (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section {
@@ -1170,20 +1372,45 @@ static const unsigned long long libraryBatchBytes = 128ULL*1024*1024;
         NSString *text = [weakEditor.textFields.firstObject.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
         if (text.length) [defaults setObject:text forKey:key];
         else [defaults removeObjectForKey:key];
-        [self.tableView reloadData];
+        [self applyFilter];
     }]];
     [self presentViewController:editor animated:YES completion:nil];
 }
 - (void)toggleSelection {
+    [_search resignFirstResponder];
     _selecting = !_selecting;
     [_chosen removeAllObjects];
     setButtonTitle(_selectButton,_selecting ? @"取消" : @"多选");
     [self applyFilter];
 }
+- (void)compareSelected {
+    if (_busy || !_selecting || _chosen.count != 2 || self.presentedViewController) return;
+    [_search resignFirstResponder];
+    EPLibraryFile *first = nil, *second = nil;
+    for (EPLibraryFile *file in _files) {
+        if ([file.revision isEqual:_chosen.firstObject]) first = file;
+        if ([file.revision isEqual:_chosen.lastObject]) second = file;
+    }
+    if (!first || !second) { alert(self,@"记录列表已变化，请重新选择"); return; }
+    for (EPLibraryFile *file in @[first,second]) {
+        if (file.summary.failure) { alert(self,file.summary.failure); return; }
+        if (file.summary && ![file.summary.noteKey hasPrefix:@"recording.note."]) {
+            alert(self,@"请选择两份已完整结束的录制");
+            return;
+        }
+    }
+    if (first.summary && second.summary && [first.summary.noteKey isEqual:second.summary.noteKey]) {
+        alert(self,@"请选择两份不同的录制");
+        return;
+    }
+    EPComparison *comparison = [[EPComparison alloc] initWithCurrentFile:first comparisonFile:second];
+    [self.navigationController pushViewController:comparison animated:YES];
+}
 - (void)shareSelected {
     if (_busy || !_chosen.count || self.presentedViewController) return;
+    [_search resignFirstResponder];
     NSMutableArray<EPLibraryFile *> *selection = [NSMutableArray array];
-    for (EPLibraryFile *file in _shown) if ([_chosen containsObject:file.revision]) [selection addObject:file];
+    for (EPLibraryFile *file in _files) if ([_chosen containsObject:file.revision]) [selection addObject:file];
     if (selection.count != _chosen.count) { alert(self,@"记录列表已变化，请重新选择"); return; }
     [self setBusyTitle:@"正在检查所选文件"];
     dispatch_async(libraryIO(),^{
@@ -1247,7 +1474,8 @@ static const unsigned long long libraryBatchBytes = 128ULL*1024*1024;
         BOOL retrieved = file.serviceID && downloadedRecordingStart([name substringToIndex:name.length-37]);
         source = retrieved ? @"已取回的录制" : @"本地录制";
         bytes = @(file.bytes);
-        BOOL selected = [_chosen containsObject:file.revision];
+        NSUInteger position = [_chosen indexOfObject:file.revision];
+        BOOL selected = position != NSNotFound;
         c.image = [UIImage systemImageNamed:_selecting ? (selected ? @"checkmark.circle.fill" : @"circle") : @"waveform.path.ecg.rectangle"];
         if (selected) cell.accessibilityTraits |= UIAccessibilityTraitSelected;
         if (_selecting) cell.accessoryType = UITableViewCellAccessoryNone;
@@ -1256,10 +1484,19 @@ static const unsigned long long libraryBatchBytes = 128ULL*1024*1024;
         else if (summary.failure) [lines addObject:summary.failure];
         else {
             NSString *app = _filter ? summary.apps[_filter] : summary.appTitle;
+            if (!_filter && _search.text.length) {
+                NSString *query = [_search.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+                for (NSString *key in summary.apps) {
+                    if ([summary.apps[key] localizedStandardContainsString:query] || [key localizedStandardContainsString:query]) {
+                        app = summary.apps[key];
+                        break;
+                    }
+                }
+            }
             if (!app.length) app = @"无前台样本";
             if (summary.apps.count > 1) app = [NSString stringWithFormat:@"%@ 等 %lu 项",app,(unsigned long)summary.apps.count];
             c.text = [NSString stringWithFormat:@"%@    ·    %@",app,summary.duration];
-            [lines addObject:recordingTime(summary.startedUTC)];
+            [lines addObject:localDate(summary.started)];
             if (summary.device.length) [lines addObject:summary.device];
             NSString *note = [NSUserDefaults.standardUserDefaults stringForKey:file.noteKey];
             if (note.length) [lines insertObject:note atIndex:0];
@@ -1282,10 +1519,17 @@ static const unsigned long long libraryBatchBytes = 128ULL*1024*1024;
                 }]];
             }
         }
+        if (selected) {
+            NSString *role = _chosen.count > 2 ? [NSString stringWithFormat:@"已选 %lu",(unsigned long)position+1] :
+                (position == 0 ? @"当前录制" : @"对照录制");
+            c.text = [NSString stringWithFormat:@"%@    ·    %@",role,c.text];
+            c.textProperties.color = position == 0 ? EPTheme.accent : EPTheme.good;
+        }
     }
     NSString *size = bytes ? EPBytes(bytes.unsignedLongLongValue) : @"大小不可用";
     NSString *caption = [[NSUUID alloc] initWithUUIDString:identifier] ? [identifier substringToIndex:8] : identifier;
     [lines addObject:[NSString stringWithFormat:@"%@    %@",size,caption]];
+    c.textProperties.numberOfLines = 0;
     c.secondaryText = [lines componentsJoinedByString:@"\n"];
     c.secondaryTextProperties.numberOfLines = 0;
     c.secondaryTextProperties.color = EPTheme.subtext;
@@ -1296,38 +1540,41 @@ static const unsigned long long libraryBatchBytes = 128ULL*1024*1024;
     cell.accessibilityIdentifier = [NSString stringWithFormat:@"recording.%@.%@",remote ? @"service" : @"local",identifier];
     cell.accessibilityLabel = [NSString stringWithFormat:@"%@，%@，%@",source,c.text,c.secondaryText];
     cell.accessibilityValue = identifier;
-    cell.accessibilityHint = _selecting ? @"切换分享选择" : remote ? @"取回并校验后打开回看" : @"打开录制回看";
+    cell.accessibilityHint = _selecting ? @"切换选择，可分享或对比" : remote ? @"取回并校验后打开回看" : @"打开录制回看";
     return cell;
 }
 - (void)tableView:(UITableView *)table didSelectRowAtIndexPath:(NSIndexPath *)path {
     [table deselectRowAtIndexPath:path animated:YES];
     if (_busy) return;
+    [_search resignFirstResponder];
     if (_selecting) {
         if (path.section != 1) return;
         NSString *key = _shown[path.row].revision;
         if ([_chosen containsObject:key]) [_chosen removeObject:key];
         else [_chosen addObject:key];
         [self updateControls];
-        [table reloadRowsAtIndexPaths:@[path] withRowAnimation:UITableViewRowAnimationNone];
+        [table reloadData];
         return;
     }
     if (path.section == 0) {
-        NSDictionary *item = _remote[path.row];
-        [self setBusyTitle:@"正在取回并校验"];
-        dispatch_async(libraryIO(),^{
-            NSError *error = nil;
-            NSURL *url = [EPClient retrieve:item error:&error];
-            dispatch_async(dispatch_get_main_queue(),^{
-                [self setBusyTitle:nil];
-                if (self.navigationController.topViewController != self) return;
-                if (!url) { alert(self,error.localizedDescription); return; }
-                [self open:url importing:NO];
-            });
-        });
+        [self retrieve:_remote[path.row]];
         return;
     }
     EPLibraryFile *file = _shown[path.row];
     [self open:file.url importing:NO expectedRevision:file.revision];
+}
+- (void)retrieve:(NSDictionary *)item {
+    [self setBusyTitle:@"正在取回并校验"];
+    dispatch_async(libraryIO(),^{
+        NSError *error = nil;
+        NSURL *url = [EPClient retrieve:item error:&error];
+        dispatch_async(dispatch_get_main_queue(),^{
+            [self setBusyTitle:nil];
+            if (self.navigationController.topViewController != self) return;
+            if (!url) { alert(self,error.localizedDescription); return; }
+            [self open:url importing:NO];
+        });
+    });
 }
 - (void)pick {
     UTType *type = [UTType typeWithIdentifier:@"local.elish.performance.recording"];
@@ -1345,7 +1592,7 @@ static const unsigned long long libraryBatchBytes = 128ULL*1024*1024;
 - (void)open:(NSURL *)url importing:(BOOL)importing expectedRevision:(NSString *)revision {
     if (_busy) return;
     if (!url.isFileURL || ![url.pathExtension.lowercaseString isEqual:EPRecordFileExtension] ||
-        [url.lastPathComponent isEqual:self.active] || [url.lastPathComponent.stringByDeletingPathExtension isEqual:self.active]) {
+        [url.lastPathComponent isEqual:_active] || [url.lastPathComponent.stringByDeletingPathExtension isEqual:_active]) {
         alert(self,@"请选择已结束的 .elishperf 文件"); return;
     }
     [self setBusyTitle:@"正在校验记录"];
@@ -1545,10 +1792,6 @@ static NSDictionary *homeActions(void) {
     _trends = group(@[card(@"最近一分钟",@[group(@[self.metric,_resume],YES),self.chart,_caption]),_graphs,
                       card(@"触摸与帧间隔",@[_touch,label(EPRule,14,EPTheme.subtext)])],NO);
     _processPage = [[EPProcessList alloc] initWithFrame:self.view.bounds];
-    _processPage.scrolling = ^(BOOL active){
-        [weak setScrolling:active];
-        if (!active) [weak applyDeferred];
-    };
     _processPage.presentDetail = ^(UIViewController *detail){ [weak presentViewController:detail animated:YES completion:nil]; };
     _processPage.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     _processPage.hidden = YES;
@@ -1672,7 +1915,7 @@ static NSDictionary *homeActions(void) {
 }
 - (BOOL)liveViewVisible {
     UIViewController *visible = self.navigationController.topViewController;
-    return visible == self || visible == _power || visible == _resources || visible == _hudSettings;
+    return visible == self || visible == _power || visible == _resources || visible == _hudSettings || visible == _library;
 }
 - (void)viewDidDisappear:(BOOL)animated {
     [super viewDidDisappear:animated];
@@ -1740,7 +1983,7 @@ static NSDictionary *homeActions(void) {
     NSDictionary *options = _state[@"hud"][@"options"];
     __weak EPDashboard *weak = self;
     for (NSArray *mode in @[@[@"fps",@"精简帧率",@"speedometer"],@[@"dashboard",@"完整仪表",@"gauge.with.dots.needle.50percent"],
-                            @[@"threads",@"前台线程",@"list.bullet.rectangle"]]) {
+                            @[@"threads",@"前台线程",@"list.bullet.rectangle"],@[@"thermal",@"温度监测",@"thermometer.medium"]]) {
         UIAction *item = [UIAction actionWithTitle:mode[1] image:[UIImage systemImageNamed:mode[2]] identifier:nil handler:^(UIAction *action) {
             (void)action;
             EPDashboard *owner = weak;
@@ -1795,20 +2038,13 @@ static NSDictionary *homeActions(void) {
         [weak showHUDSettings];
     }];
     [self updateHUDMenu:hud];
-    NSMutableArray *timers = [NSMutableArray array];
-    for (NSNumber *minutes in @[@0,@1,@5,@10,@15,@30]) {
-        NSString *title = minutes.integerValue ? [NSString stringWithFormat:@"%@ 分钟",minutes] : @"手动停止";
-        UIAction *item = [UIAction actionWithTitle:title image:nil identifier:nil handler:^(UIAction *action) {
-            (void)action;
-            EPDashboard *owner = weak;
-            if (!owner) return;
-            owner->_minutes = minutes.integerValue;
-            [owner interval];
-            [owner refresh:owner->_state];
-        }];
-        if (minutes.integerValue == _minutes) item.state = UIMenuElementStateOn;
-        [timers addObject:item];
-    }
+    NSArray *timers = durationActions(_minutes, ^(NSInteger minutes) {
+        EPDashboard *owner = weak;
+        if (!owner) return;
+        owner->_minutes = minutes;
+        [owner interval];
+        [owner refresh:owner->_state];
+    });
     UIMenu *duration = [UIMenu menuWithTitle:@"录制时长" image:[UIImage systemImageNamed:@"timer"] identifier:nil options:0 children:timers];
     _record.menu = [_state[@"recording"] boolValue] ? nil : [UIMenu menuWithChildren:timers];
     UIMenu *menu = [UIMenu menuWithTitle:@"界面刷新间隔" image:[UIImage systemImageNamed:@"clock"] identifier:nil options:0 children:options];
@@ -1823,7 +2059,17 @@ static NSDictionary *homeActions(void) {
     text.font = [EPTheme mono:16 weight:UIFontWeightRegular];
     text.editable = NO;
     text.textContainerInset = UIEdgeInsetsMake(20,20,20,20);
-    text.text = EPLiveDetails(_state[@"sample"]);
+    NSMutableString *report = [EPLiveDetails(_state[@"sample"]) mutableCopy];
+    NSArray *series = _state[@"series"];
+    if (series.count) [report appendString:@"\n最近一分钟的前台记录    按开机时间显示\n"];
+    NSDictionary *previous = nil;
+    for (NSDictionary *point in series) {
+        NSString *change = EPForegroundChange(previous,point);
+        if (change) [report appendFormat:@"%@    %@    %@    PID %@    %@ / %@\n",when(point),change,point[@"target"],
+                     point[@"pid"] ?: @"—",point[@"foreground_source"] ?: @"—",point[@"pid_source"] ?: @"—"];
+        previous = point;
+    }
+    text.text = report;
     details.view = text;
     [self.navigationController pushViewController:details animated:YES];
 }
@@ -1845,16 +2091,15 @@ static NSDictionary *homeActions(void) {
     [self.navigationController popToRootViewControllerAnimated:NO];
     EPLibrary *vc = [[EPLibrary alloc] initWithStyle:UITableViewStyleInsetGrouped];
     _library = vc;
-    vc.active = _state[@"file"];
+    vc.client = _client;
+    [vc updateRecording:_state];
     [self.navigationController pushViewController:vc animated:url == nil];
     if (url) [vc open:url importing:YES];
 }
 - (void)refresh:(NSDictionary *)state {
     if (!state) return;
     BOOL rec = [state[@"recording"] boolValue], online = [state[@"online"] boolValue];
-    BOOL saved = [state[@"saved"] length] && ![state[@"saved"] isEqual:_state[@"saved"]];
-    _library.active = state[@"file"];
-    if (saved && _library.viewIfLoaded.window) [_library reload];
+    if (self.navigationController.topViewController == _library) [_library updateRecording:state];
     if (!_foreground || self.navigationController.topViewController != self) return;
     BOOL recordChanged = ![state[@"recording"] isEqual:_state[@"recording"]];
     NSDictionary *hud = state[@"hud"];

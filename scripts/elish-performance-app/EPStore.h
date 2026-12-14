@@ -8,6 +8,7 @@ extern NSString *const EPRule;
 uint64_t EPUptime(void);
 BOOL EPValidSample(id row);
 NSString *EPSource(NSDictionary *row);
+NSString *EPForegroundChange(NSDictionary *previous, NSDictionary *point);
 BOOL EPSplit(NSDictionary *previous, NSDictionary *row);
 NSNumber *EPGPULoad(uint64_t ticks, uint64_t span);
 NSArray *EPFramePairs(NSDictionary *row, NSString *source);
@@ -35,6 +36,7 @@ NSDictionary *EPPoint(NSDictionary *row, NSDictionary *previous, uint64_t start,
 @property (nonatomic, readonly) NSString *failure;
 @property (nonatomic, readonly) NSUInteger pages, page;
 @property (nonatomic, readonly) NSArray<NSDictionary *> *points, *events, *targetEvents, *recoveries, *targets;
+@property (nonatomic, readonly) NSArray<NSDictionary *> *foregroundEvents;
 - (instancetype)initWithURL:(NSURL *)url;
 - (instancetype)initWithURL:(NSURL *)url selection:(NSDictionary *)selection;
 - (EPRecording *)readPage:(NSUInteger)page;

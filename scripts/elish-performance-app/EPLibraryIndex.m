@@ -2,6 +2,21 @@
 #import "EP.h"
 #import <sys/stat.h>
 
+NSString *EPLibraryDateSearchText(NSDate *date) {
+    if (!date) return @"";
+    NSCalendar *calendar = [NSCalendar calendarWithIdentifier:NSCalendarIdentifierGregorian];
+    NSDateComponents *parts = [calendar components:NSCalendarUnitYear|NSCalendarUnitMonth|NSCalendarUnitDay fromDate:date];
+    long year = parts.year, month = parts.month, day = parts.day;
+    NSString *local = [NSDateFormatter localizedStringFromDate:date dateStyle:NSDateFormatterMediumStyle timeStyle:NSDateFormatterMediumStyle];
+    NSString *padded = [NSString stringWithFormat:@"%04ld-%02ld-%02ld",year,month,day];
+    NSString *shortDate = [NSString stringWithFormat:@"%ld-%ld-%ld",year,month,day];
+    NSString *chinese = [NSString stringWithFormat:@"%ld年%ld月%ld日",year,month,day];
+    return [@[local,padded,shortDate,chinese,
+              [padded stringByReplacingOccurrencesOfString:@"-" withString:@"/"],
+              [shortDate stringByReplacingOccurrencesOfString:@"-" withString:@"/"],
+              [padded stringByReplacingOccurrencesOfString:@"-" withString:@""]] componentsJoinedByString:@"\n"];
+}
+
 @implementation EPLibrarySummary
 - (instancetype)initWithRecording:(EPRecording *)recording error:(NSString *)error {
     if (!(self = [super init])) return nil;
@@ -9,7 +24,11 @@
     if (_failure) return self;
     NSDictionary *session = recording.header[@"session"];
     _startedUTC = session[@"started_utc"];
-    NSString *duration = EPDuration([recording.summary[@"duration_us"] doubleValue]/1e6);
+    NSISO8601DateFormatter *parser = [NSISO8601DateFormatter new];
+    if ([_startedUTC containsString:@"."]) parser.formatOptions |= NSISO8601DateFormatWithFractionalSeconds;
+    _started = [parser dateFromString:_startedUTC];
+    _durationUS = recording.summary[@"duration_us"];
+    NSString *duration = EPDuration(_durationUS.doubleValue/1e6);
     _duration = recording.footer ? duration : [@"中断 · 已记录 " stringByAppendingString:duration];
     NSMutableArray *device = [NSMutableArray array];
     for (NSString *key in @[@"machine",@"system_version"]) {
@@ -18,9 +37,12 @@
     }
     _device = [device componentsJoinedByString:@" · "];
     NSMutableDictionary *apps = [NSMutableDictionary dictionary];
+    NSMutableOrderedSet<NSString *> *terms = [NSMutableOrderedSet orderedSetWithObject:EPLibraryDateSearchText(_started)];
     NSString *firstApp = nil;
     for (NSDictionary *target in recording.targets) {
         NSString *bundle = target[@"bundle"], *process = target[@"process"];
+        if (bundle.length) [terms addObject:bundle];
+        if (process.length) [terms addObject:process];
         if (bundle.length) {
             NSString *key = [@"bundle:" stringByAppendingString:bundle];
             if (!firstApp) firstApp = key;
@@ -32,6 +54,8 @@
         }
     }
     _apps = apps.copy;
+    if (apps[@"unknown"]) [terms addObject:apps[@"unknown"]];
+    _searchText = [terms.array componentsJoinedByString:@"\n"];
     _appTitle = firstApp ? _apps[firstApp] : [_apps.allValues sortedArrayUsingSelector:@selector(localizedStandardCompare:)].firstObject;
     NSString *digest = recording.footer[@"sha256"];
     if (digest.length) _noteKey = [@"recording.note." stringByAppendingString:digest];
@@ -96,6 +120,26 @@ static NSCache<NSString *,EPLibrarySummary *> *summaryCache(void) {
 }
 - (NSString *)noteKey {
     return _summary.noteKey ?: [@"recording.file." stringByAppendingString:_revision];
+}
+- (BOOL)matchesQuery:(NSString *)query {
+    if (!query.length || [_summary.searchText localizedStandardContainsString:query]) return YES;
+    NSString *note = [NSUserDefaults.standardUserDefaults stringForKey:self.noteKey];
+    return [note localizedStandardContainsString:query];
+}
+- (NSComparisonResult)compareFile:(EPLibraryFile *)other by:(EPLibrarySort)sort ascending:(BOOL)ascending {
+    NSComparisonResult order;
+    if (sort == EPLibrarySortSize) {
+        order = _bytes == other.bytes ? NSOrderedSame : _bytes < other.bytes ? NSOrderedAscending : NSOrderedDescending;
+    } else {
+        id left = sort == EPLibrarySortStart ? (id)_summary.started : _summary.durationUS;
+        id right = sort == EPLibrarySortStart ? (id)other.summary.started : other.summary.durationUS;
+        if (!left && right) return NSOrderedDescending;
+        if (left && !right) return NSOrderedAscending;
+        order = left ? [left compare:right] : NSOrderedSame;
+    }
+    if (order != NSOrderedSame) return ascending ? order : (NSComparisonResult)-order;
+    order = [other.modified compare:_modified];
+    return order == NSOrderedSame ? [_url.lastPathComponent compare:other.url.lastPathComponent] : order;
 }
 - (EPLibrarySummary *)readSummary {
     EPLibrarySummary *cached = [summaryCache() objectForKey:_revision];

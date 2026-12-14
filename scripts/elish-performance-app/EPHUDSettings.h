@@ -19,7 +19,12 @@ NS_INLINE NSArray<NSString *> *EPHUDMetrics(void) {
 }
 
 NS_INLINE NSArray<NSString *> *EPHUDModes(void) {
-    return @[@"fps",@"dashboard",@"threads"];
+    return @[@"fps",@"dashboard",@"threads",@"thermal"];
+}
+
+NS_INLINE BOOL EPHUDUsesFrames(NSDictionary *options) {
+    NSString *mode = options[@"mode"];
+    return [mode isEqual:@"fps"] || [mode isEqual:@"dashboard"];
 }
 
 NS_INLINE NSArray<NSNumber *> *EPHUDScales(void) {
@@ -94,6 +99,8 @@ typedef struct {
     NSDictionary<NSString *,CATextLayer *> *fields;
     CALayer *threadTable;
     CATextLayer *names[EPHUDThreadCount], *loads[EPHUDThreadCount], *cycles[EPHUDThreadCount];
+    CALayer *thermalPanel;
+    CATextLayer *temperatures[3];
 } EPHUDPanel;
 
 NS_INLINE CATextLayer *EPHUDLabel(CALayer *parent, CGFloat size, CGColorRef color) {
@@ -212,11 +219,39 @@ NS_INLINE void EPHUDThreadLayout(EPHUDPanel *p, CGFloat spacing) {
     }
 }
 
+NS_INLINE void EPHUDThermalLayout(EPHUDPanel *p, CGFloat spacing, BOOL recording) {
+    if (!p->thermalPanel) {
+        p->thermalPanel = [CALayer layer];
+        p->thermalPanel.contentsScale = p->root.contentsScale;
+        [p->root addSublayer:p->thermalPanel];
+        NSArray *names = @[@"TSENS 0",@"TSENS 1",@"电池"];
+        for (NSUInteger i=0; i<names.count; ++i) {
+            CATextLayer *name = EPHUDLabel(p->thermalPanel,10.5,p->source.foregroundColor);
+            name.string = names[i];
+            name.frame = CGRectMake(i*74,0,74,14);
+            name.alignmentMode = kCAAlignmentCenter;
+            p->temperatures[i] = EPHUDLabel(p->thermalPanel,15,p->title.foregroundColor);
+            p->temperatures[i].alignmentMode = kCAAlignmentCenter;
+        }
+    }
+    CGFloat top = recording ? 22+spacing : 5;
+    p->root.bounds = CGRectMake(0,0,232,top+40+spacing);
+    p->thermalPanel.hidden = NO;
+    p->thermalPanel.frame = CGRectMake(5,top,222,35+spacing);
+    for (unsigned i=0; i<3; ++i) p->temperatures[i].frame = CGRectMake(i*74,15+spacing,74,20);
+    p->title.hidden = !recording;
+    p->title.frame = CGRectMake(12,5,110,15);
+    p->title.string = @"温度监测";
+    p->detail.frame = CGRectMake(128,5,92,15);
+    p->detail.alignmentMode = kCAAlignmentRight;
+}
+
 NS_INLINE void EPHUDLayout(EPHUDPanel *p, NSDictionary *options, BOOL recording) {
     BOOL compact = [options[@"mode"] isEqual:@"fps"];
     BOOL threads = [options[@"mode"] isEqual:@"threads"];
+    BOOL thermal = [options[@"mode"] isEqual:@"thermal"];
     CGFloat spacing = [options[@"line_spacing"] doubleValue];
-    NSArray *metrics = compact ? @[] : options[@"metrics"];
+    NSArray *metrics = compact || thermal ? @[] : options[@"metrics"];
     BOOL timing = !threads && [metrics containsObject:@"timing"];
     NSMutableArray<NSString *> *shown = [NSMutableArray array];
     for (NSString *key in EPHUDMetrics()) {
@@ -233,14 +268,19 @@ NS_INLINE void EPHUDLayout(EPHUDPanel *p, NSDictionary *options, BOOL recording)
     CGFloat width = compact ? (recording ? 84 : 70) : 304;
     p->root.bounds = CGRectMake(0,0,width,height);
     p->root.opacity = [options[@"opacity"] floatValue]/100.f;
-    p->divider.hidden = p->title.hidden = p->rate.hidden = compact;
+    p->divider.hidden = p->title.hidden = p->rate.hidden = compact || thermal;
     p->detail.hidden = !recording && !timing;
     p->divider.frame = CGRectMake(70,8,1/p->root.contentsScale,height-16);
     p->normalBars.hidden = p->slowBars.hidden = !timing;
-    p->source.hidden = p->fps.hidden = threads;
+    p->source.hidden = p->fps.hidden = threads || thermal;
     p->threadTable.hidden = !threads;
+    p->thermalPanel.hidden = !thermal;
     p->cpuBar.superlayer.hidden = p->fields[@"cpu"].hidden;
     p->gpuBar.superlayer.hidden = p->fields[@"gpu"].hidden;
+    if (thermal) {
+        EPHUDThermalLayout(p,spacing,recording);
+        return;
+    }
     if (threads) {
         EPHUDThreadLayout(p,spacing);
         CGFloat y = CGRectGetMaxY(p->threadTable.frame)+spacing;
@@ -390,9 +430,25 @@ NS_INLINE void EPHUDThreads(EPHUDPanel *p, NSArray<NSDictionary *> *threads) {
     }
 }
 
+NS_INLINE NSString *EPHUDTemperature(id value) {
+    if (![value isKindOfClass:NSNumber.class] || CFGetTypeID((__bridge CFTypeRef)value)==CFBooleanGetTypeID() ||
+        !isfinite([value doubleValue])) return @"缺测";
+    return [NSString stringWithFormat:@"%.1f °C",[value doubleValue]];
+}
+
 NS_INLINE void EPHUDRender(EPHUDPanel *p, NSDictionary *sample, EPHUDWindow window,
                            const double *history, BOOL recording, uint64_t elapsed, uint64_t stop) {
     if (recording) EPHUDClock(p,[sample[@"t_us"] unsignedLongLongValue],stop,elapsed);
+    if (p->thermalPanel && !p->thermalPanel.hidden) {
+        NSArray *sensors = sample[@"thermal_c"];
+        if (![sensors isKindOfClass:NSArray.class]) sensors = nil;
+        for (NSUInteger i=0; i<2; ++i) {
+            id value = i<sensors.count ? sensors[i] : nil;
+            EPHUDSetText(p->temperatures[i],EPHUDTemperature(value));
+        }
+        EPHUDSetText(p->temperatures[2],EPHUDTemperature(sample[@"battery_temp_c"]));
+        return;
+    }
     NSDictionary<NSString *,CATextLayer *> *fields = p->fields;
     if (!p->title.hidden) EPHUDSetText(p->title,sample[@"process"] ?: sample[@"bundle"] ?: @"前台不可用");
     if (!fields[@"temperature"].hidden)

@@ -629,72 +629,434 @@ static NSDictionary *powerWindow(NSArray *values, uint64_t start, uint64_t end) 
     return result;
 }
 
-static NSString *intervalText(NSDictionary *window) {
-    NSDictionary *stats = window[@"dispatch"];
-    NSString *heading = [NSString stringWithFormat:@"%@ 次按下    %@ 个触点样本",window[@"contacts"],window[@"samples"]];
-    if (![stats[@"count"] unsignedIntegerValue]) return heading;
-    return [heading stringByAppendingFormat:@"\n派发延时    平均 %.2f ms    P95 %.2f ms    P99 %.2f ms    最长 %.2f ms\n事件间隔达到 25 ms    %@ 次",
-         [stats[@"mean_us"] doubleValue]/1000.,[window[@"p95_us"] doubleValue]/1000.,[window[@"p99_us"] doubleValue]/1000.,
-         [stats[@"max_us"] doubleValue]/1000.,window[@"interval"][@"at_least_threshold"] ?: @0];
+static double historyNumber(NSDictionary *source, NSString *key) {
+    double value = EPNumber(source,key,NAN);
+    return isfinite(value) && value >= 0 ? value : NAN;
 }
 
-@interface EPBenchHistory : UITableViewController
+static id historyValue(double value) {
+    return isfinite(value) ? @(value) : NSNull.null;
+}
+
+static NSDictionary *historyTouch(NSDictionary *window) {
+    NSDictionary *dispatch = window[@"dispatch"], *interval = window[@"interval"];
+    double valid = historyNumber(dispatch,@"count"), intervals = historyNumber(interval,@"count");
+    double gaps = intervals > 0 ? historyNumber(interval,@"at_least_threshold") : NAN;
+    return @{@"contacts":historyValue(historyNumber(window,@"contacts")), @"samples":historyValue(historyNumber(window,@"samples")),
+             @"delay_samples":historyValue(valid), @"intervals":historyValue(intervals),
+             @"mean_ms":historyValue(valid > 0 ? historyNumber(dispatch,@"mean_us")/1000 : NAN),
+             @"p95_ms":historyValue(valid > 0 ? historyNumber(window,@"p95_us")/1000 : NAN),
+             @"p99_ms":historyValue(valid > 0 ? historyNumber(window,@"p99_us")/1000 : NAN),
+             @"max_ms":historyValue(valid > 0 ? historyNumber(dispatch,@"max_us")/1000 : NAN),
+             @"gaps":historyValue(gaps), @"gap_pct":historyValue(intervals > 0 ? 100*gaps/intervals : NAN)};
+}
+
+static double historyPower(NSDictionary *window) {
+    if (historyNumber(window,@"updates") >= 2 && historyNumber(window,@"coverage_us") > 0)
+        return historyNumber(window,@"mean_mw");
+    return NAN;
+}
+
+static NSDictionary *historyMetrics(NSDictionary *run) {
+    NSDictionary *final = run[@"final"], *before = run[@"before_power"], *during = run[@"load_power"];
+    double seconds = (historyNumber(run,@"stop_requested_us")-historyNumber(run,@"start_us"))/1e6;
+    if (seconds < 0) seconds = NAN;
+    double copies = historyNumber(run,@"gpu_copies_per_batch");
+    double batch = copies*historyNumber(run,@"gpu_copy_bytes")/1048576.;
+    double blocks = historyNumber(final,@"cpu_blocks"), completed = historyNumber(final,@"gpu_completed");
+    double submitted = historyNumber(final,@"gpu_submitted"), measured = historyNumber(final,@"gpu_measured_batches");
+    double idlePower = historyPower(before), loadPower = historyPower(during);
+    // 提交与回调累计所有已提交命令，执行时间仅累计带有效 GPU 时间戳的命令。
+    return @{
+        @"settings":@{@"seconds":historyValue(historyNumber(run,@"requested_seconds")),
+            @"workers":historyValue(historyNumber(run,@"cpu_workers")), @"duty_pct":historyValue(historyNumber(run,@"cpu_duty_pct")),
+            @"period_ms":historyValue(historyNumber(run,@"cpu_period_us")/1000),
+            @"block_kib":historyValue(historyNumber(run,@"sha256_block_bytes")/1024),
+            @"batch_mib":historyValue(batch), @"copies":historyValue(copies),
+            @"copy_mib":historyValue(historyNumber(run,@"gpu_copy_bytes")/1048576.),
+            @"target_batches_per_s":historyValue(historyNumber(run,@"gpu_target_batches_per_second"))},
+        @"before_touch":historyTouch(run[@"before_touch"]), @"load_touch":historyTouch(run[@"load_touch"]),
+        @"work":@{@"seconds":historyValue(seconds), @"cpu_blocks":historyValue(blocks),
+            @"blocks_per_s":historyValue(seconds > 0 ? blocks/seconds : NAN),
+            @"completed":historyValue(completed),
+            @"batches_per_s":historyValue(seconds > 0 ? completed/seconds : NAN),
+            @"copied_mib":historyValue(completed*batch), @"mib_per_s":historyValue(seconds > 0 ? completed*batch/seconds : NAN),
+            @"skipped":historyValue(historyNumber(final,@"gpu_skipped")),
+            @"late":historyValue(historyNumber(final,@"gpu_late_periods")),
+            @"timeouts":historyValue(historyNumber(final,@"gpu_queue_timeouts"))},
+        @"batch":@{@"submitted":historyValue(submitted),
+            @"commit_ms":historyValue(submitted > 0 ? historyNumber(final,@"gpu_commit_total_us")/submitted/1000 : NAN),
+            @"callback_ms":historyValue(submitted > 0 ? historyNumber(final,@"gpu_callback_total_us")/submitted/1000 : NAN),
+            @"execution_ms":historyValue(measured > 0 ? historyNumber(final,@"gpu_execution_total_ns")/measured/1e6 : NAN),
+            @"measured":historyValue(measured)},
+        @"power":@{@"before_mw":historyValue(idlePower), @"load_mw":historyValue(loadPower),
+            @"change_mw":historyValue(loadPower-idlePower),
+            @"before_s":historyValue(historyNumber(before,@"coverage_us")/1e6),
+            @"load_s":historyValue(historyNumber(during,@"coverage_us")/1e6),
+            @"before_updates":historyValue(historyNumber(before,@"updates")),
+            @"load_updates":historyValue(historyNumber(during,@"updates"))}
+    };
+}
+
+static NSString *historyMissing(NSDictionary *values, NSString *key) {
+    if ([key isEqual:@"change_mw"]) return @"缺少功率读数";
+    if ([key hasSuffix:@"_mw"]) {
+        BOOL before = [key isEqual:@"before_mw"];
+        if (historyNumber(values,before ? @"before_s" : @"load_s") == 0) return @"无放电覆盖";
+        if (historyNumber(values,before ? @"before_updates" : @"load_updates") < 2) return @"更新不足";
+    }
+    if ([key isEqual:@"gaps"] || [key isEqual:@"gap_pct"]) {
+        if (historyNumber(values,@"intervals") == 0) return @"无连续移动";
+    } else if ([key hasSuffix:@"_ms"] && historyNumber(values,@"delay_samples") == 0) return @"无有效触点";
+    if ([key hasSuffix:@"_ms"] && historyNumber(values,@"submitted") == 0) return @"未提交批次";
+    if ([key isEqual:@"execution_ms"] && historyNumber(values,@"measured") == 0) return @"无有效计时";
+    return @"缺少数据";
+}
+
+static NSString *historyText(NSDictionary *values, NSString *key, int digits, NSString *unit) {
+    return EPHas(values,key) ? EPMetric(values,key,digits,unit) : historyMissing(values,key);
+}
+
+static NSString *intervalText(NSDictionary *window) {
+    NSMutableString *text = [NSMutableString stringWithFormat:@"%@ 次按下    %@ 个触点样本",
+        EPMetricInt(window,@"contacts",@""),EPMetricInt(window,@"samples",@"")];
+    if (historyNumber(window,@"delay_samples") > 0) {
+        [text appendFormat:@"\n派发延时    平均 %@    P95 %@    P99 %@    最长 %@",
+            historyText(window,@"mean_ms",2,@" ms"),historyText(window,@"p95_ms",2,@" ms"),
+            historyText(window,@"p99_ms",2,@" ms"),historyText(window,@"max_ms",2,@" ms")];
+    } else [text appendFormat:@"\n派发延时    %@",historyMissing(window,@"mean_ms")];
+    [text appendFormat:@"\n事件间隔达到 %d ms    %@",EPGapUS/1000,historyText(window,@"gaps",0,@" 次")];
+    return text;
+}
+
+static NSString *historyTitle(NSDictionary *run) {
+    double stamp = historyNumber(run,@"date");
+    NSString *time = isfinite(stamp) ? [NSDateFormatter localizedStringFromDate:[NSDate dateWithTimeIntervalSince1970:stamp]
+        dateStyle:NSDateFormatterShortStyle timeStyle:NSDateFormatterMediumStyle] : @"时间未知";
+    return [NSString stringWithFormat:@"%@    ·    %@",time,run[@"stop_reason"] ?: @"停止原因未知"];
+}
+
+static NSArray *historyGroups(void) {
+    NSArray *touch = @[@[@"mean_ms",@"平均派发延时",@"ms",@2], @[@"p95_ms",@"派发延时 P95",@"ms",@2],
+        @[@"p99_ms",@"派发延时 P99",@"ms",@2], @[@"max_ms",@"最长派发延时",@"ms",@2],
+        @[@"gaps",@"长空档 ≥ 25 ms",@"次",@0], @[@"gap_pct",@"长空档占比",@"%",@2],
+        @[@"intervals",@"连续移动间隔",@"个",@0], @[@"contacts",@"按下次数",@"次",@0],
+        @[@"samples",@"触点样本",@"个",@0], @[@"delay_samples",@"有效延时样本",@"个",@0]];
+    return @[
+        @[@"settings",@"测试参数",@[@[@"seconds",@"设定时长",@"秒",@0], @[@"workers",@"CPU 工作线程",@"个",@0],
+            @[@"duty_pct",@"每线程占空比",@"%",@0], @[@"period_ms",@"CPU 周期",@"ms",@1],
+            @[@"block_kib",@"SHA-256 每次",@"KiB",@0], @[@"batch_mib",@"GPU 每批复制量",@"MiB",@1],
+            @[@"copies",@"每批复制次数",@"次",@0], @[@"copy_mib",@"每次复制量",@"MiB",@1],
+            @[@"target_batches_per_s",@"目标批次",@"批/秒",@0]]],
+        @[@"load_touch",@"负载期间的触控",touch],
+        @[@"batch",@"GPU 每批耗时",@[@[@"commit_ms",@"平均提交耗时",@"ms",@3],
+            @[@"callback_ms",@"提交至回调",@"ms",@3], @[@"execution_ms",@"平均执行耗时",@"ms",@3],
+            @[@"submitted",@"GPU 提交",@"批",@0], @[@"measured",@"有效执行计时",@"批",@0]]],
+        @[@"work",@"实际完成负载",@[@[@"seconds",@"实际时长",@"秒",@2], @[@"cpu_blocks",@"SHA-256 完成",@"次",@0],
+            @[@"blocks_per_s",@"CPU 计算速率",@"次/秒",@1],
+            @[@"completed",@"GPU 完成",@"批",@0], @[@"batches_per_s",@"完成速率",@"批/秒",@2],
+            @[@"copied_mib",@"实际复制量",@"MiB",@1], @[@"mib_per_s",@"复制速率",@"MiB/s",@2],
+            @[@"skipped",@"跳过",@"批",@0], @[@"late",@"调度迟到",@"批",@0], @[@"timeouts",@"队列等待超时",@"批",@0]]],
+        @[@"power",@"电池放电功率",@[@[@"before_mw",@"负载前",@"mW",@1], @[@"load_mw",@"负载期间",@"mW",@1],
+            @[@"change_mw",@"期间减负载前",@"mW",@1], @[@"before_s",@"负载前覆盖",@"秒",@2],
+            @[@"load_s",@"负载期间覆盖",@"秒",@2], @[@"before_updates",@"负载前电池更新",@"次",@0],
+            @[@"load_updates",@"期间电池更新",@"次",@0]]],
+        @[@"before_touch",@"负载前最多 30 秒的触控",touch]
+    ];
+}
+
+static NSString *historyParameters(NSDictionary *settings) {
+    NSString *cpu = historyNumber(settings,@"workers") == 0 ? @"CPU 关闭" :
+        [NSString stringWithFormat:@"CPU %@ × %@",EPMetricInt(settings,@"workers",@" 线程"),EPMetricInt(settings,@"duty_pct",@"%")];
+    NSString *gpu = historyNumber(settings,@"copies") == 0 ? @"GPU 关闭" :
+        [NSString stringWithFormat:@"GPU %@ · %@",EPMetric(settings,@"batch_mib",0,@" MiB/批"),EPMetricInt(settings,@"target_batches_per_s",@" 批/秒")];
+    return [NSString stringWithFormat:@"%@    %@    设定 %@",cpu,gpu,EPMetricInt(settings,@"seconds",@" 秒")];
+}
+
+static NSString *historyWork(NSDictionary *metrics) {
+    NSDictionary *work = metrics[@"work"], *batch = metrics[@"batch"], *settings = metrics[@"settings"];
+    NSMutableString *text = [NSMutableString stringWithFormat:@"持续 %@    CPU %@ × %@    SHA-256 %@",
+        EPMetric(work,@"seconds",2,@" 秒"),EPMetricInt(settings,@"workers",@" 线程"),
+        EPMetricInt(settings,@"duty_pct",@"%"),EPMetricInt(work,@"cpu_blocks",@" 次")];
+    if (historyNumber(settings,@"copies") == 0) return [text stringByAppendingString:@"\nGPU 关闭"];
+    [text appendFormat:@"\nGPU 每批 %@    完成 %@    跳过 %@",EPMetric(settings,@"batch_mib",0,@" MiB"),
+        EPMetricInt(work,@"completed",@" 批"),EPMetricInt(work,@"skipped",@" 批")];
+    [text appendFormat:@"\n调度迟到 %@    队列等待超时 %@",EPMetricInt(work,@"late",@" 批"),EPMetricInt(work,@"timeouts",@" 批")];
+    [text appendFormat:@"\n平均 %@    提交 %@    提交至回调 %@",historyText(work,@"batches_per_s",1,@" 批/秒"),
+        historyText(batch,@"commit_ms",2,@" ms"),historyText(batch,@"callback_ms",2,@" ms")];
+    [text appendFormat:@"\nGPU 平均执行 %@    有效 %@",historyText(batch,@"execution_ms",3,@" ms"),EPMetricInt(batch,@"measured",@" 批")];
+    return text;
+}
+
+static NSString *historyPowerText(NSDictionary *power) {
+    NSMutableString *text = [NSMutableString stringWithFormat:@"负载前 %@    负载期间 %@",
+        EPMetric(power,@"before_mw",0,@" mW"),EPMetric(power,@"load_mw",0,@" mW")];
+    if (EPHas(power,@"change_mw")) [text appendFormat:@"\n变化 %+.0f mW",[power[@"change_mw"] doubleValue]];
+    [text appendFormat:@"\n放电覆盖 %@ / %@    各需两次电池更新",EPMetric(power,@"before_s",1,@" 秒"),EPMetric(power,@"load_s",1,@" 秒")];
+    if (!EPHas(power,@"before_mw")) [text appendFormat:@"\n负载前%@",historyMissing(power,@"before_mw")];
+    if (!EPHas(power,@"load_mw")) [text appendFormat:@"\n负载期间%@",historyMissing(power,@"load_mw")];
+    return text;
+}
+
+@interface EPBenchComparisonCell : UITableViewCell
+- (void)showColumns:(NSArray<NSString *> *)columns heading:(BOOL)heading;
+@end
+
+@implementation EPBenchComparisonCell {
+    UILabel *_columns[4];
+}
+- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)identifier {
+    if ((self = [super initWithStyle:style reuseIdentifier:identifier])) {
+        for (NSUInteger i = 0; i < 4; i++) {
+            _columns[i] = benchNote(i == 1 ? EPTheme.accent : i == 2 ? EPTheme.good : EPTheme.text);
+            _columns[i].numberOfLines = 0;
+            _columns[i].textAlignment = i ? NSTextAlignmentRight : NSTextAlignmentLeft;
+        }
+        UIStackView *row = benchRow(@[_columns[0],_columns[1],_columns[2],_columns[3]]);
+        row.alignment = UIStackViewAlignmentCenter;
+        row.translatesAutoresizingMaskIntoConstraints = NO;
+        [self.contentView addSubview:row];
+        UILayoutGuide *margins = self.contentView.layoutMarginsGuide;
+        [NSLayoutConstraint activateConstraints:@[
+            [row.leadingAnchor constraintEqualToAnchor:margins.leadingAnchor],
+            [row.trailingAnchor constraintEqualToAnchor:margins.trailingAnchor],
+            [row.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:11],
+            [row.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-11]]];
+        self.selectionStyle = UITableViewCellSelectionStyleNone;
+        self.isAccessibilityElement = YES;
+    }
+    return self;
+}
+- (void)showColumns:(NSArray<NSString *> *)columns heading:(BOOL)heading {
+    self.backgroundColor = heading ? EPTheme.cardAlt : EPTheme.card;
+    _columns[0].font = [EPTheme font:15 weight:heading ? UIFontWeightSemibold : UIFontWeightRegular];
+    for (NSUInteger i = 0; i < 4; i++) _columns[i].text = columns[i];
+    self.accessibilityTraits = heading ? UIAccessibilityTraitHeader : UIAccessibilityTraitStaticText;
+    self.accessibilityLabel = heading ? [columns componentsJoinedByString:@"，"] :
+        [NSString stringWithFormat:@"%@，基准 %@，对照 %@，差值 %@",columns[0],columns[1],columns[2],columns[3]];
+}
+@end
+
+@interface EPBenchHistory : UITableViewController <UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate>
 @property(nonatomic,copy) NSArray<NSDictionary *> *records;
 @end
 
-@implementation EPBenchHistory
+@implementation EPBenchHistory {
+    NSArray<NSDictionary *> *_metrics;
+    NSInteger _baseline;
+    NSArray<NSArray *> *_groups;
+    NSDictionary *_comparison;
+    UIBarButtonItem *_export;
+    NSURL *_exportURL;
+}
+
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.tableView.backgroundColor = EPTheme.background;
-    self.title = @"负载记录";
+    self.tableView.separatorColor = EPTheme.divider;
+    self.tableView.rowHeight = UITableViewAutomaticDimension;
+    self.tableView.estimatedRowHeight = 72;
+    [self.tableView registerClass:UITableViewCell.class forCellReuseIdentifier:@"result"];
+    [self.tableView registerClass:EPBenchComparisonCell.class forCellReuseIdentifier:@"comparison"];
+    NSMutableArray *metrics = [NSMutableArray arrayWithCapacity:_records.count];
+    for (NSDictionary *run in _records) [metrics addObject:historyMetrics(run)];
+    _metrics = metrics.copy;
+    _export = [[UIBarButtonItem alloc] initWithTitle:@"导出 JSON" style:UIBarButtonItemStylePlain target:self action:@selector(exportHistory)];
+    self.navigationItem.rightBarButtonItem = _export;
+    if (_groups) {
+        self.title = @"负载对比";
+        self.navigationItem.prompt = @"差值为对照减基准，百分比差值以百分点表示";
+        [self prepareComparison];
+    } else {
+        self.title = @"负载记录";
+        [self selectBaseline:_records.count == 1 ? 0 : NSNotFound];
+    }
 }
+
+- (void)selectBaseline:(NSInteger)section {
+    _baseline = section;
+    _export.enabled = section != NSNotFound;
+    if (_records.count < 2) return;
+    self.navigationItem.prompt = section == NSNotFound ? @"点选一份记录作为基准，可导出或继续选择对照" :
+        @"点选另一份记录进行对比，再次点选基准可取消选择";
+    [self.tableView reloadData];
+}
+
+- (void)prepareComparison {
+    NSMutableDictionary *differences = [NSMutableDictionary dictionary];
+    NSMutableArray *changed = [NSMutableArray array], *missing = [NSMutableArray array];
+    NSMutableArray *parameterRows = [NSMutableArray array];
+    for (NSArray *group in _groups) {
+        NSString *name = group[0];
+        NSDictionary *base = _metrics[0][name], *other = _metrics[1][name];
+        NSMutableDictionary *delta = [NSMutableDictionary dictionary];
+        for (NSArray *field in group[2]) {
+            NSString *key = field[0];
+            double a = EPNumber(base,key,NAN), b = EPNumber(other,key,NAN);
+            delta[key] = historyValue(b-a);
+            if (![name isEqual:@"settings"] || a == b) continue;
+            if (isfinite(a) && isfinite(b)) [changed addObject:key];
+            else [missing addObject:key];
+            [parameterRows addObject:field];
+        }
+        differences[name] = delta;
+    }
+    _comparison = @{@"changed_parameters":changed, @"missing_parameters":missing,
+                    @"comparison_minus_baseline":differences, @"percentage_delta_unit":@"percentage_points"};
+    NSMutableArray *groups = _groups.mutableCopy;
+    groups[0] = @[@"settings",@"参数差异",parameterRows];
+    _groups = groups.copy;
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)path {
+    [tableView deselectRowAtIndexPath:path animated:YES];
+    if (_groups || _records.count < 2 || self.presentedViewController) return;
+    if (_baseline == NSNotFound || _baseline == path.section) {
+        [self selectBaseline:_baseline == path.section ? NSNotFound : path.section];
+        return;
+    }
+    EPBenchHistory *detail = [[EPBenchHistory alloc] initWithStyle:UITableViewStyleInsetGrouped];
+    detail.records = @[_records[_baseline],_records[path.section]];
+    detail->_groups = historyGroups();
+    [self.navigationController pushViewController:detail animated:YES];
+}
+
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
     (void)tableView;
-    return _records.count;
+    return _groups ? _groups.count : _records.count;
 }
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    (void)tableView; (void)section;
-    return 4;
+    (void)tableView;
+    if (!_groups) return 4;
+    NSArray *fields = _groups[section][2];
+    return (section == 0 ? 2 : 0) + (fields.count ? fields.count+1 : 0);
 }
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
     (void)tableView;
-    NSDictionary *run = _records[section];
-    NSDate *date = [NSDate dateWithTimeIntervalSince1970:[run[@"date"] doubleValue]];
-    return [NSString stringWithFormat:@"%@    ·    %@",[NSDateFormatter localizedStringFromDate:date dateStyle:NSDateFormatterShortStyle timeStyle:NSDateFormatterMediumStyle],run[@"stop_reason"]];
+    if (_groups) {
+        if (section) return nil;
+        NSUInteger changed = [_comparison[@"changed_parameters"] count], missing = [_comparison[@"missing_parameters"] count];
+        if (!changed && !missing) return @"已记录的测试参数一致";
+        return [NSString stringWithFormat:@"%lu 项参数不同    %lu 项参数缺失",(unsigned long)changed,(unsigned long)missing];
+    }
+    NSString *title = historyTitle(_records[section]);
+    return _records.count > 1 && section == _baseline ? [@"基准    " stringByAppendingString:title] : title;
 }
+- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
+    (void)tableView;
+    if (!_groups) return nil;
+    NSString *name = _groups[section][0];
+    if ([name isEqual:@"load_touch"]) return @"按同指连续移动统计长空档，手指停顿也会产生空档。";
+    if ([name isEqual:@"batch"]) return @"提交和回调按提交批数平均，GPU 执行仅统计有效计时批次。";
+    if ([name isEqual:@"power"]) return @"仅计算电池放电时段。每个时段至少需要两次电池更新和有效覆盖。";
+    return nil;
+}
+
+- (UITableViewCell *)comparisonCell:(UITableView *)tableView path:(NSIndexPath *)path {
+    if (path.section == 0 && path.row < 2) {
+        UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"result" forIndexPath:path];
+        UIListContentConfiguration *content = UIListContentConfiguration.subtitleCellConfiguration;
+        content.text = [NSString stringWithFormat:@"%@    %@",path.row ? @"对照" : @"基准",historyTitle(_records[path.row])];
+        content.textProperties.color = path.row ? EPTheme.good : EPTheme.accent;
+        content.textProperties.numberOfLines = 0;
+        content.secondaryText = historyParameters(_metrics[path.row][@"settings"]);
+        content.secondaryTextProperties.color = EPTheme.subtext;
+        content.secondaryTextProperties.numberOfLines = 0;
+        cell.contentConfiguration = content;
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+        cell.backgroundColor = EPTheme.card;
+        return cell;
+    }
+    EPBenchComparisonCell *cell = [tableView dequeueReusableCellWithIdentifier:@"comparison" forIndexPath:path];
+    NSArray *group = _groups[path.section];
+    NSInteger row = path.row - (path.section == 0 ? 2 : 0);
+    if (!row) {
+        [cell showColumns:@[group[1],@"基准",@"对照",@"差值"] heading:YES];
+        return cell;
+    }
+    NSArray *field = group[2][row-1];
+    NSString *name = group[0], *key = field[0], *unit = [@" " stringByAppendingString:field[2]];
+    int digits = [field[3] intValue];
+    NSDictionary *delta = _comparison[@"comparison_minus_baseline"][name];
+    NSString *change = @"—";
+    if (EPHas(delta,key)) {
+        NSString *suffix = [field[2] isEqual:@"%"] ? @" 个百分点" : unit;
+        double value = [delta[key] doubleValue];
+        change = value == 0 ? [@"0" stringByAppendingString:suffix] : [NSString stringWithFormat:@"%+.*f%@",digits,value,suffix];
+    }
+    [cell showColumns:@[field[1],historyText(_metrics[0][name],key,digits,unit),
+                        historyText(_metrics[1][name],key,digits,unit),change] heading:NO];
+    return cell;
+}
+
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)path {
-    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"result"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"result"];
-    NSDictionary *run = _records[path.section], *final = run[@"final"];
+    if (_groups) return [self comparisonCell:tableView path:path];
+    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"result" forIndexPath:path];
+    NSDictionary *metrics = _metrics[path.section];
+    BOOL selectable = _records.count > 1;
+    BOOL selected = selectable && _baseline == path.section;
     UIListContentConfiguration *content = UIListContentConfiguration.subtitleCellConfiguration;
     content.text = @[@"实际负载",@"负载前 30 秒",@"负载期间",@"整机放电功率"][path.row];
+    content.textProperties.color = selected ? EPTheme.accent : EPTheme.text;
     content.secondaryTextProperties.color = EPTheme.subtext;
     content.secondaryTextProperties.numberOfLines = 0;
-    if (path.row == 0) {
-        double seconds = ([run[@"stop_requested_us"] doubleValue]-[run[@"start_us"] doubleValue])/1e6;
-        NSMutableString *text = [NSMutableString stringWithFormat:@"持续 %.2f 秒    CPU %@ 线程 × %@%%    SHA-256 %@ 次",seconds,run[@"cpu_workers"],run[@"cpu_duty_pct"],final[@"cpu_blocks"]];
-        if ([run[@"gpu_copies_per_batch"] intValue]) {
-            double count = [final[@"gpu_completed"] doubleValue];
-            [text appendFormat:@"\nGPU 每批 %d MiB    完成 %@ 批    跳过 %@ 批",[run[@"gpu_copies_per_batch"] intValue]*4,final[@"gpu_completed"],final[@"gpu_skipped"]];
-            [text appendFormat:@"\n调度迟到 %@ 批    队列等待超时 %@ 批",final[@"gpu_late_periods"],final[@"gpu_queue_timeouts"]];
-            if (count && seconds > 0) [text appendFormat:@"\n平均 %.1f 批/秒    提交 %.2f ms    提交至回调 %.2f ms",count/seconds,
-                [final[@"gpu_commit_total_us"] doubleValue]/count/1000.,[final[@"gpu_callback_total_us"] doubleValue]/count/1000.];
-            double measured = [final[@"gpu_measured_batches"] doubleValue];
-            if (measured) [text appendFormat:@"\nGPU 平均执行 %.3f ms    有效 %.0f 批",[final[@"gpu_execution_total_ns"] doubleValue]/measured/1e6,measured];
-        }
-        content.secondaryText = text;
-    } else if (path.row < 3) {
-        content.secondaryText = intervalText(run[path.row==1 ? @"before_touch" : @"load_touch"]);
-    } else {
-        NSDictionary *before = run[@"before_power"], *during = run[@"load_power"];
-        NSMutableString *text = [NSMutableString stringWithFormat:@"负载前 %@    负载期间 %@",EPMetric(before,@"mean_mw",0,@" mW"),EPMetric(during,@"mean_mw",0,@" mW")];
-        if (before[@"mean_mw"] && during[@"mean_mw"]) [text appendFormat:@"\n变化 %+.0f mW",[during[@"mean_mw"] doubleValue]-[before[@"mean_mw"] doubleValue]];
-        [text appendFormat:@"\n放电覆盖 %.1f 秒 / %.1f 秒    各需两次电池更新",[before[@"coverage_us"] doubleValue]/1e6,[during[@"coverage_us"] doubleValue]/1e6];
-        content.secondaryText = text;
-    }
+    if (path.row == 0) content.secondaryText = historyWork(metrics);
+    else if (path.row < 3) content.secondaryText = intervalText(metrics[path.row == 1 ? @"before_touch" : @"load_touch"]);
+    else content.secondaryText = historyPowerText(metrics[@"power"]);
     cell.contentConfiguration = content;
-    cell.selectionStyle = UITableViewCellSelectionStyleNone;
-    cell.backgroundColor = EPTheme.card;
+    cell.selectionStyle = selectable ? UITableViewCellSelectionStyleDefault : UITableViewCellSelectionStyleNone;
+    cell.backgroundColor = selected ? EPTheme.cardAlt : EPTheme.card;
+    cell.accessoryType = selected && !path.row ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+    cell.accessibilityTraits = selectable ? UIAccessibilityTraitButton : UIAccessibilityTraitStaticText;
+    if (selected) cell.accessibilityTraits |= UIAccessibilityTraitSelected;
+    cell.accessibilityHint = !selectable ? nil : selected ? @"取消基准" : _baseline == NSNotFound ? @"选为基准" : @"与基准对比";
     return cell;
+}
+
+- (void)exportHistory {
+    if (!_export.enabled || _exportURL || self.presentedViewController || !self.view.window) return;
+    NSUInteger index = _groups ? 0 : _baseline;
+    NSMutableDictionary *document = [@{@"format":@"elish.performance.bench_history", @"format_version":@1,
+        @"gap_threshold_us":@(EPGapUS), @"baseline":_records[index], @"baseline_metrics":_metrics[index]} mutableCopy];
+    if (_groups) {
+        document[@"comparison"] = _records[1];
+        document[@"comparison_metrics"] = _metrics[1];
+        [document addEntriesFromDictionary:_comparison];
+    }
+    NSError *error = nil;
+    NSData *json = [NSJSONSerialization dataWithJSONObject:document options:NSJSONWritingPrettyPrinted|NSJSONWritingSortedKeys error:&error];
+    NSFileManager *files = NSFileManager.defaultManager;
+    NSURL *cache = json ? [files URLForDirectory:NSCachesDirectory inDomain:NSUserDomainMask appropriateForURL:nil create:YES error:&error] : nil;
+    NSString *name = [NSString stringWithFormat:@"%@-%@.json",self.title,NSUUID.UUID.UUIDString];
+    NSURL *url = [cache URLByAppendingPathComponent:name];
+    if (!url || ![json writeToURL:url options:NSDataWritingAtomic error:&error]) {
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"导出失败" message:error.localizedDescription
+            preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
+        [self presentViewController:alert animated:YES completion:nil];
+        return;
+    }
+    _exportURL = url;
+    UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc] initForExportingURLs:@[url] asCopy:YES];
+    picker.delegate = self;
+    picker.presentationController.delegate = self;
+    [self presentViewController:picker animated:YES completion:nil];
+}
+- (void)finishExport {
+    if (_exportURL) [NSFileManager.defaultManager removeItemAtURL:_exportURL error:NULL];
+    _exportURL = nil;
+}
+- (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)controller {
+    (void)controller;
+    [self finishExport];
+}
+- (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    (void)controller; (void)urls;
+    [self finishExport];
+}
+- (void)presentationControllerDidDismiss:(UIPresentationController *)presentationController {
+    (void)presentationController;
+    [self finishExport];
 }
 @end
 

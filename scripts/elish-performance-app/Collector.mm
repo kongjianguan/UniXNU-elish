@@ -8,6 +8,13 @@
 #import <unistd.h>
 #import <sys/resource.h>
 #import <sys/sysctl.h>
+#if TARGET_OS_IOS
+#import <sys/socket.h>
+#import <net/if.h>
+#import <net/if_dl.h>
+#import <net/if_types.h>
+#import <ifaddrs.h>
+#endif
 #include <algorithm>
 #include <cmath>
 #include <vector>
@@ -29,6 +36,7 @@ struct ThreadInfo {
 static_assert(sizeof(TaskInfo)==96 && sizeof(ThreadInfo)==112);
 constexpr int taskFlavor = 4, tidFlavor = 28, threadFlavor = 15;
 constexpr unsigned limit = 512;
+constexpr uint64_t maxCounterSpanUs = 500000;
 struct PreviousThread {
     uint64_t tid, ns, cycles;
     bool info, pmu;
@@ -42,6 +50,39 @@ struct FrameStream {
 struct Account {
     uint64_t user, system, seen;
 };
+
+static bool readUsage(pid_t pid, rusage_info_v4 &usage) {
+    int result;
+    do {
+        result = proc_pid_rusage(pid,RUSAGE_INFO_V4,reinterpret_cast<rusage_info_t *>(&usage));
+    } while (result < 0 && errno == EINTR);
+    return result == 0 && !usage.ri_proc_exit_abstime;
+}
+
+static void appendUsage(NSMutableDictionary *sample, const rusage_info_v4 &prior,
+                        const rusage_info_v4 &current, uint64_t span) {
+    if (current.ri_diskio_bytesread >= prior.ri_diskio_bytesread)
+        sample[@"app_disk_read_bps"] = @(double(current.ri_diskio_bytesread-prior.ri_diskio_bytesread)*1e6/span);
+    if (current.ri_diskio_byteswritten >= prior.ri_diskio_byteswritten)
+        sample[@"app_disk_write_bps"] = @(double(current.ri_diskio_byteswritten-prior.ri_diskio_byteswritten)*1e6/span);
+
+    // IPC 的分子、分母来自同一对进程快照，线程 PMU 的采样窗口另计。
+    if (!prior.ri_instructions || !prior.ri_cycles || current.ri_instructions <= prior.ri_instructions ||
+        current.ri_cycles <= prior.ri_cycles || current.ri_user_time < prior.ri_user_time ||
+        current.ri_system_time < prior.ri_system_time ||
+        (current.ri_user_time == prior.ri_user_time && current.ri_system_time == prior.ri_system_time)) return;
+    const uint64_t instructions = current.ri_instructions-prior.ri_instructions;
+    const uint64_t cycles = current.ri_cycles-prior.ri_cycles;
+    const double ipc = double(instructions)/cycles;
+#if TARGET_OS_IOS
+    // SM8250 八核合计按每核 4 GHz、每周期 8 条指令留出余量，排除计数跳变。
+    if (cycles > span*8*4000 || ipc > 8) return;
+#endif
+    sample[@"instructions"] = @(instructions);
+    sample[@"app_rusage_cycles"] = @(cycles);
+    sample[@"app_ipc"] = @(ipc);
+}
+
 static int processInfo(pid_t pid, int flavor, uint64_t tid, void *buffer, int size) {
     int result;
     do {
@@ -181,6 +222,51 @@ extern "C" int proc_listallpids(void *,int);
 extern "C" int proc_pidpath(int,void *,uint32_t);
 
 namespace {
+struct WifiCounters {
+    uint16_t index;
+    int32_t changedSeconds, changedMicros;
+    uint32_t rxBytes, txBytes, rxPackets, txPackets;
+};
+
+static WifiCounters wifiCounters() {
+    ifaddrs *list = nullptr;
+    if (getifaddrs(&list) != 0) return {};
+    WifiCounters result = {};
+    for (const ifaddrs *item = list; item; item = item->ifa_next) {
+        // T970WifiNet 将 QCA6390 注册成 en0，隧道流量已计入物理接口。
+        if (!item->ifa_name || strcmp(item->ifa_name,"en0") || !item->ifa_addr ||
+            item->ifa_addr->sa_family != AF_LINK || !item->ifa_data) continue;
+        constexpr unsigned required = IFF_UP | IFF_RUNNING;
+        if ((item->ifa_flags & required) != required || (item->ifa_flags & (IFF_LOOPBACK | IFF_POINTOPOINT))) continue;
+        const auto *link = reinterpret_cast<const sockaddr_dl *>(item->ifa_addr);
+        const auto *data = static_cast<const if_data *>(item->ifa_data);
+        if (link->sdl_len < offsetof(sockaddr_dl,sdl_data) || !link->sdl_index || data->ifi_type != IFT_ETHER) continue;
+        result = {link->sdl_index,data->ifi_lastchange.tv_sec,data->ifi_lastchange.tv_usec,
+                  data->ifi_ibytes,data->ifi_obytes,data->ifi_ipackets,data->ifi_opackets};
+        break;
+    }
+    freeifaddrs(list);
+    return result;
+}
+
+static NSNumber *wifiRate(uint32_t before, uint32_t after, uint32_t packets, uint64_t span) {
+    // Darwin if_data 只保留低 32 位。回绕时同时核对包数和字节增量。
+    const uint32_t bytes = after-before;
+    if (!bytes && packets) return nil;
+    if (after < before && (bytes < uint64_t(packets)*14 || bytes > uint64_t(packets)*2048)) return nil;
+    return @(double(bytes)*1e6/span);
+}
+
+static void appendWifi(NSMutableDictionary *sample, WifiCounters &previous, uint64_t span) {
+    const WifiCounters current = wifiCounters();
+    if (span && current.index && current.index == previous.index &&
+        current.changedSeconds == previous.changedSeconds && current.changedMicros == previous.changedMicros) {
+        sample[@"net_rx_bps"] = wifiRate(previous.rxBytes,current.rxBytes,current.rxPackets-previous.rxPackets,span);
+        sample[@"net_tx_bps"] = wifiRate(previous.txBytes,current.txBytes,current.txPackets-previous.txPackets,span);
+    }
+    previous = current;
+}
+
 // 21H461 的 PROC_PIDTASKALLINFO 使用 Darwin proc_bsdinfo 和 proc_taskinfo 的连续布局。
 struct ProcessInfo {
     uint32_t flags, status, exitStatus, pid, ppid, uid, gid, ruid, rgid, svuid, svgid, reserved;
@@ -381,6 +467,7 @@ static BOOL readProcess(pid_t pid, ProcessInfo &info) {
 #if TARGET_OS_IOS
     EPForegroundMonitor *_foreground;
     EPBatteryCache *_battery;
+    WifiCounters _wifi;
 #endif
     io_connect_t _port;
     kern_return_t _kr;
@@ -392,10 +479,11 @@ static BOOL readProcess(pid_t pid, ProcessInfo &info) {
     unsigned _count;
     unsigned _threadInfoCount, _deltaCount, _pmuCount;
     int _taskError, _listError, _threadError;
-    uint64_t _last, _selfCPU;
+    uint64_t _last, _lastBegin, _selfCPU;
     pid_t _pid;
     NSString *_bundle;
     Account _task;
+    rusage_info_v4 _usage;
     mach_timebase_info_data_t _timebase;
     BOOL _hadIO, _lastApp;
     uint64_t _pollCost;
@@ -482,11 +570,23 @@ static BOOL readProcess(pid_t pid, ProcessInfo &info) {
 - (void)process:(NSMutableDictionary *)s pid:(pid_t)pid span:(uint64_t)span valid:(BOOL)valid {
     TaskInfo task = {};
     const BOOL taskOK = processInfo(pid,taskFlavor,0,&task,sizeof(task)) == sizeof(task);
+    const int taskError = taskOK ? 0 : (errno ? errno : EIO);
+    rusage_info_v4 usage = {};
+    if (readUsage(pid,usage)) {
+        s[@"footprint_bytes"] = @(usage.ri_phys_footprint);
+        if (_usage.ri_proc_start_abstime && usage.ri_proc_start_abstime) {
+            if (usage.ri_proc_start_abstime != _usage.ri_proc_start_abstime ||
+                memcmp(usage.ri_uuid,_usage.ri_uuid,sizeof(usage.ri_uuid))) {
+                span = 0;
+                _count = 0;
+            } else if (span && span <= maxCounterSpanUs) {
+                appendUsage(s,_usage,usage,span);
+            }
+        }
+        _usage = usage;
+    } else _usage = {};
     if (taskOK) {
         s[@"rss_mb"] = @(task.resident/1048576.);
-        rusage_info_v0 usage = {};
-        if (proc_pid_rusage(pid,RUSAGE_INFO_V0,reinterpret_cast<rusage_info_t *>(&usage)) == 0)
-            s[@"footprint_bytes"] = @(usage.ri_phys_footprint);
         if (span && _task.seen && _timebase.denom && task.user >= _task.user && task.system >= _task.system) {
             // 21H461 的进程时间使用 Mach 时钟计数，线程时间已转换为纳秒。
             uint64_t ticks = (task.user-_task.user) + (task.system-_task.system);
@@ -495,7 +595,7 @@ static BOOL readProcess(pid_t pid, ProcessInfo &info) {
         }
         _task = {task.user,task.system,1};
     } else {
-        _taskError = errno ? errno : EIO;
+        _taskError = taskError;
         s[@"task_errno"] = @(_taskError);
         _task = {};
     }
@@ -600,9 +700,13 @@ static BOOL readProcess(pid_t pid, ProcessInfo &info) {
     BOOL contiguous = span && span < 1000000;
     BOOL same = contiguous && pid == _pid && (bundle == _bundle || [bundle isEqual:_bundle]);
     if (!same) { _count = 0; _task = {}; }
+    const bool countersContinuous = span && span <= maxCounterSpanUs && begin > _lastBegin && begin-_lastBegin <= maxCounterSpanUs;
+    _lastBegin = begin;
+    if (!same || !countersContinuous) _usage = {};
     s[@"t_us"] = @(now);
 #if TARGET_OS_IOS
     [_battery appendTo:s at:now];
+    appendWifi(s,_wifi,countersContinuous ? span : 0);
 #endif
     if (span) s[@"span_us"] = @(span);
     if (valid) {
