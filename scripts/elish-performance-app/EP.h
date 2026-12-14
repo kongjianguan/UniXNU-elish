@@ -41,20 +41,28 @@ NSString *EPForeground(NSDictionary *sample);
 @property (nonatomic, copy) void (^update)(NSDictionary *state);
 - (void)setInterval:(double)interval;
 - (void)setEnabled:(BOOL)enabled;
-- (void)record:(BOOL)record;
+- (void)setProcessesVisible:(BOOL)visible;
+- (void)record:(BOOL)record minutes:(NSInteger)minutes;
 - (void)setOverlayEnabled:(BOOL)enabled;
+- (void)configureHUD:(NSDictionary *)options;
++ (nullable NSDictionary *)processDetail:(NSDictionary *)row error:(NSError **)error;
 + (nullable NSArray *)catalog:(NSError **)error;
 + (NSURL * _Nullable)retrieve:(NSDictionary *)item error:(NSError **)error;
 @end
 
 @interface EPOverview : UIView
 @property(nonatomic, copy) void (^showMetric)(NSString *metric);
-@property(nonatomic, copy) void (^showThreads)(void);
-- (void)updateSample:(NSDictionary *)sample series:(NSArray *)series history:(NSArray *)history;
+@property(nonatomic, copy) void (^showProcesses)(NSDictionary * _Nullable row);
+- (void)updateSample:(NSDictionary *)sample series:(NSArray *)series history:(NSArray *)history processes:(NSArray *)processes;
 @end
 
-@interface EPThreadList : UITableView
-- (void)updateSample:(NSDictionary *)sample;
+UIImage *EPProcessIcon(NSDictionary *row);
+@interface EPProcessList : UIView
+@property(nonatomic, readonly) UITableView *table;
+@property(nonatomic, copy) void (^presentDetail)(UIViewController *detail);
+@property(nonatomic, copy) void (^scrolling)(BOOL active);
+- (void)updateProcesses:(NSArray *)rows error:(NSString *)error;
+- (void)focusProcess:(NSDictionary *)row;
 @end
 
 @interface EPLineChart : UIView

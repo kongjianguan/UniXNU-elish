@@ -14,9 +14,15 @@ BOOL EPApplicationRegistered(NSString *path);
 - (NSDictionary *)health;
 @end
 
+@interface EPProcessMonitor : NSObject
+- (NSDictionary *)snapshot;
+- (NSDictionary *)detail:(NSDictionary *)request;
+@end
+
 @interface EPOverlay : NSObject
 @property (nonatomic, readonly) BOOL enabled;
 - (NSDictionary *)status;
+- (BOOL)configure:(NSDictionary *)options;
 - (void)open;
 - (void)update:(NSDictionary *)sample recordingSince:(uint64_t)start;
 - (void)close;

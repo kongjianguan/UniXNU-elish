@@ -80,8 +80,8 @@
         _lens.layer.borderWidth = .75;
         _lens.userInteractionEnabled = NO;
         [self addSubview:_lens];
-        NSArray *names = @[@"概览",@"趋势",@"线程"];
-        NSArray *images = @[@"square.grid.2x2.fill",@"chart.xyaxis.line",@"list.bullet"];
+        NSArray *names = @[@"概览",@"趋势",@"进程"];
+        NSArray *images = @[@"square.grid.2x2.fill",@"chart.xyaxis.line",@"list.bullet.rectangle"];
         for (NSInteger i=0;i<3;i++) {
             UIButton *item = [UIButton buttonWithType:UIButtonTypeSystem];
             item.tag = i;

@@ -1,9 +1,9 @@
 #import "Monitor.h"
-#import <QuartzCore/QuartzCore.h>
-#import <CoreText/CoreText.h>
+#import "EPHUDSettings.h"
 #import <dlfcn.h>
 #import <notify.h>
 #import <objc/runtime.h>
+#import <string.h>
 
 extern "C" struct __SecTask *SecTaskCreateFromSelf(CFAllocatorRef);
 extern "C" CFTypeRef SecTaskCopyValueForEntitlement(struct __SecTask *, CFStringRef, CFErrorRef *);
@@ -45,27 +45,6 @@ static id displayGrant() {
     return [value isKindOfClass:NSNumber.class] ? value : @"missing";
 }
 
-static CATextLayer *textLayer(CALayer *parent, CGRect frame, CGFloat size, CGFloat scale, CGColorRef color) {
-    CATextLayer *text = [CATextLayer layer];
-    CTFontRef font = CTFontCreateUIFontForLanguage(kCTFontUIFontEmphasizedSystem,size,NULL);
-    if (font) {
-        text.font = font;
-        CFRelease(font);
-    }
-    text.fontSize = size;
-    text.contentsScale = scale;
-    text.foregroundColor = color;
-    text.frame = frame;
-    text.truncationMode = kCATruncationEnd;
-    [parent addSublayer:text];
-    return text;
-}
-
-static NSString *metric(NSDictionary *sample, NSString *key, NSString *suffix) {
-    NSNumber *value = sample[key];
-    return value ? [NSString stringWithFormat:@"%.0f%@",value.doubleValue,suffix] : @"--";
-}
-
 struct ContextState {
     unsigned int mainID, displayID, contextID, commitID;
     uint64_t elapsedMS;
@@ -75,11 +54,20 @@ struct ContextState {
 
 static constexpr uint64_t connectionTimeoutMS = 2000;
 
+static NSURL *settingsURL() {
+    return [[NSURL fileURLWithPath:@EP_DIRECTORY isDirectory:YES] URLByAppendingPathComponent:@"hud.plist"];
+}
+
 @implementation EPOverlay {
     id<EPMainDisplay> _display;
     id<EPDisplayContext> _context;
-    CALayer *_panel;
-    CATextLayer *_title, *_frames, *_loads;
+    EPHUDPanel _panel;
+    NSDictionary *_options;
+    BOOL _needsLayout;
+    NSDictionary *_previous;
+    EPHUDWindow _window;
+    double _periods[EPHUDHistoryCount];
+    uint64_t _boundary, _recordingStart;
     NSMutableDictionary *_diagnostics;
     ContextState _current;
     CGSize _screen;
@@ -90,9 +78,27 @@ static constexpr uint64_t connectionTimeoutMS = 2000;
     int _lockToken;
     BOOL _observingLock, _ready;
 }
+- (instancetype)init {
+    if (!(self = [super init])) return nil;
+    NSDictionary *saved = [NSDictionary dictionaryWithContentsOfURL:settingsURL() error:NULL];
+    _options = EPHUDValid(saved) ? saved : EPHUDDefaults();
+    return self;
+}
+- (BOOL)configure:(NSDictionary *)options {
+    if (!EPHUDValid(options)) return NO;
+    if ([_options isEqual:options]) return YES;
+    NSDictionary *settings = [[NSDictionary alloc] initWithDictionary:options copyItems:YES];
+    NSData *data = [NSPropertyListSerialization dataWithPropertyList:settings format:NSPropertyListBinaryFormat_v1_0
+                                                            options:0 error:NULL];
+    if (![data writeToURL:settingsURL() options:NSDataWritingAtomic error:NULL]) return NO;
+    _options = settings;
+    _needsLayout = YES;
+    return YES;
+}
 - (BOOL)enabled { return _context != nil; }
 - (NSDictionary *)status {
     NSMutableDictionary *state = [@{@"enabled":@(self.enabled),@"active":@(_ready),@"pending":@(self.enabled && !_ready),
+        @"options":_options,
         @"stage":@"off",@"error":@"",@"context_id":@(_current.contextID),@"display_id":@(_current.displayID),
         @"commit_id":@(_current.commitID),@"hidden":@(_current.hidden),@"orientation":@(_orientation)} mutableCopy];
     if (_diagnostics) [state addEntriesFromDictionary:_diagnostics];
@@ -112,8 +118,8 @@ static constexpr uint64_t connectionTimeoutMS = 2000;
     _current.contextID = _context.contextId;
     _current.commitID = _context.commitId;
     _current.level = _context.level;
-    _current.hidden = _panel.hidden;
-    CALayer *root = _panel.superlayer;
+    _current.hidden = _panel.root.hidden;
+    CALayer *root = _panel.root.superlayer;
     _current.attached = root && _context.layer == root;
     _current.elapsedMS = (EPUptime()-_opened)/1000;
 }
@@ -122,8 +128,8 @@ static constexpr uint64_t connectionTimeoutMS = 2000;
     _observingLock = NO;
     [_context invalidate];
     _context = nil;
-    _panel = nil;
-    _title = _frames = _loads = nil;
+    _panel = {};
+    _previous = nil;
     _display = nil;
     _ready = NO;
     _lastUpdate = 0;
@@ -191,7 +197,7 @@ static constexpr uint64_t connectionTimeoutMS = 2000;
     }
     id target = _targetID ? (id)@(_targetID) : name;
     NSDictionary *options = @{displayKey:target,displayable:@YES,ignoreTouches:@YES};
-    _diagnostics[@"options"] = options;
+    _diagnostics[@"context_options"] = options;
     _opened = EPUptime();
     _context = [contextClass remoteContextWithOptions:options];
     _diagnostics[@"created"] = @(_context != nil);
@@ -221,23 +227,10 @@ static constexpr uint64_t connectionTimeoutMS = 2000;
     _context.level = 1001.0f;
     CALayer *root = [CALayer layer];
     root.frame = bounds;
-    _panel = [CALayer layer];
-    _panel.hidden = YES;
-    _panel.bounds = CGRectMake(0,0,226,74);
-    _panel.cornerRadius = 12;
-    _panel.masksToBounds = YES;
-    [root addSublayer:_panel];
-    CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
-    const CGFloat base[] = {.035,.055,.09,.90}, white[] = {.96,.97,1,1}, blue[] = {.4,.8,1,1};
-    CGColorRef background = CGColorCreate(rgb,base), text = CGColorCreate(rgb,white), accent = CGColorCreate(rgb,blue);
-    _panel.backgroundColor = background;
-    _title = textLayer(_panel,CGRectMake(11,6,204,17),12,_scale,text);
-    _frames = textLayer(_panel,CGRectMake(10,22,206,28),20,_scale,accent);
-    _loads = textLayer(_panel,CGRectMake(11,51,204,20),13,_scale,text);
-    CGColorRelease(background);
-    CGColorRelease(text);
-    CGColorRelease(accent);
-    CGColorSpaceRelease(rgb);
+    EPHUDCreate(&_panel,_scale);
+    _panel.root.hidden = YES;
+    _needsLayout = YES;
+    [root addSublayer:_panel.root];
     _context.layer = root;
     [CATransaction commit];
     [CATransaction flush];
@@ -249,8 +242,13 @@ static constexpr uint64_t connectionTimeoutMS = 2000;
 - (void)position:(NSInteger)orientation {
     CGSize screen = _screen;
     CGFloat scale = _scale;
-    CGFloat dx = (_panel.bounds.size.width/2 + 12) * scale;
-    CGFloat dy = (_panel.bounds.size.height/2 + 72) * scale;
+    BOOL landscape = orientation == 3 || orientation == 4;
+    NSString *position = _options[@"position"];
+    BOOL bottom = [position hasPrefix:@"bottom_"];
+    CGFloat dx = (_panel.root.bounds.size.width/2 + (landscape ? 112 : 12)) * scale;
+    CGFloat dy = (_panel.root.bounds.size.height/2 + (bottom ? 40 : landscape ? 24 : 72)) * scale;
+    if ([position hasSuffix:@"_left"]) dx = (landscape ? screen.height : screen.width)-dx;
+    if (bottom) dy = (landscape ? screen.width : screen.height)-dy;
     CGPoint center = CGPointMake(screen.width-dx,dy);
     CGFloat angle = 0;
     switch (orientation) {
@@ -258,8 +256,8 @@ static constexpr uint64_t connectionTimeoutMS = 2000;
         case 3: angle = M_PI_2; center = CGPointMake(screen.width-dy,screen.height-dx); break;
         case 4: angle = -M_PI_2; center = CGPointMake(dy,dx); break;
     }
-    _panel.position = center;
-    _panel.affineTransform = CGAffineTransformScale(CGAffineTransformMakeRotation(angle),scale,scale);
+    _panel.root.position = center;
+    _panel.root.affineTransform = CGAffineTransformScale(CGAffineTransformMakeRotation(angle),scale,scale);
     _orientation = orientation;
 }
 - (BOOL)checkBinding {
@@ -281,6 +279,33 @@ static constexpr uint64_t connectionTimeoutMS = 2000;
         _diagnostics[@"displayable_entitlement"]]];
     return NO;
 }
+- (BOOL)collectFrames:(NSDictionary *)sample recordingSince:(uint64_t)start {
+    uint64_t now = [sample[@"t_us"] unsignedLongLongValue];
+    BOOL reset = EPSplit(_previous,sample) || start != _recordingStart;
+    if (reset) {
+        uint64_t span = [sample[@"span_us"] unsignedLongLongValue];
+        uint64_t last = [_previous[@"t_us"] unsignedLongLongValue];
+        _boundary = MAX(start,MAX(last,now-MIN(now,span)));
+        _recordingStart = start;
+        _window = {};
+        memset(_periods,0,sizeof(_periods));
+    }
+    _previous = sample;
+    double hz = [sample[@"hz"] doubleValue];
+    uint64_t peak = 0;
+    for (NSArray *pair in EPFramePairs(sample,sample[@"fps_source"])) {
+        if (!EPValidInterval(pair,_boundary,now)) continue;
+        uint64_t dt = [pair[1] unsignedLongLongValue];
+        ++_window.count;
+        _window.duration += dt;
+        if (dt*hz/1e6 > 1.5) ++_window.slow;
+        peak = MAX(peak,dt);
+    }
+    _window.peak = MAX(_window.peak,peak);
+    memmove(_periods,_periods+1,sizeof(_periods)-sizeof(_periods[0]));
+    _periods[EPHUDHistoryCount-1] = peak*hz/1e6;
+    return reset;
+}
 - (void)update:(NSDictionary *)sample recordingSince:(uint64_t)start {
     if (!self.enabled || ![self checkBinding]) return;
     uint64_t now = [sample[@"t_us"] unsignedLongLongValue];
@@ -294,25 +319,38 @@ static constexpr uint64_t connectionTimeoutMS = 2000;
         return;
     }
     BOOL hidden = locked != 0;
-    if (_ready && hidden == _panel.hidden && _orientation == orientation && now-_lastUpdate < 450000) return;
+    BOOL recording = start && now >= start;
+    uint64_t stop = [sample[@"stop_us"] unsignedLongLongValue];
+    uint64_t elapsed = recording ? (now-start)/1000000 : 0;
+    BOOL clockOnly = NO;
+    if (hidden) {
+        _previous = nil;
+        if (_ready && _panel.root.hidden) return;
+    } else {
+        uint64_t previous = [_previous[@"t_us"] unsignedLongLongValue];
+        if (!_previous || start != _recordingStart) _needsLayout = YES;
+        BOOL reset = [self collectFrames:sample recordingSince:start];
+        uint64_t interval = [_options[@"interval_ms"] unsignedLongLongValue]*1000;
+        if (_ready && !_needsLayout && !reset && _orientation == orientation && now-_lastUpdate+50000 < interval) {
+            if (!recording || !stop || EPHUDRemaining(previous,stop) == EPHUDRemaining(now,stop)) return;
+            clockOnly = YES;
+        }
+    }
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
-    _panel.hidden = hidden;
-    if (orientation != _orientation) [self position:orientation];
-    if (!hidden) {
-        NSString *target = sample[@"process"] ?: sample[@"bundle"] ?: @"前台不可用";
-        if (start && now >= start) {
-            unsigned seconds = unsigned((now-start)/1000000);
-            _title.string = [NSString stringWithFormat:@"录制 %02u:%02u   %@",seconds/60,seconds%60,target];
-        } else _title.string = target;
-        NSString *source = [sample[@"fps_source"] isEqual:@"app"] ? @"应用" : @"屏幕";
-        _frames.string = [NSString stringWithFormat:@"%@ FPS   %@  %@",metric(sample,@"fps",@""),source,metric(sample,@"hz",@"Hz")];
-        _loads.string = [NSString stringWithFormat:@"CPU %@   GPU %@   %@",metric(sample,@"cpu_pct",@"%"),
-                         metric(sample,@"gpu_pct",@"%"),metric(sample,@"temp_c",@"°C")];
+    _panel.root.hidden = hidden;
+    if (_needsLayout) EPHUDLayout(&_panel,_options,recording);
+    if (_needsLayout || orientation != _orientation) [self position:orientation];
+    _needsLayout = NO;
+    if (clockOnly) {
+        EPHUDClock(&_panel,now,stop,elapsed);
+    } else if (!hidden) {
+        EPHUDRender(&_panel,sample,_window,_periods,recording,elapsed,stop);
+        _window = {};
     }
     [CATransaction commit];
     [CATransaction flush];
-    _lastUpdate = now;
+    if (!clockOnly) _lastUpdate = now;
     if (![self checkBinding] || _ready) return;
     if (_current.commitID == _initialCommit) {
         _diagnostics[@"stage"] = @"wait_commit";

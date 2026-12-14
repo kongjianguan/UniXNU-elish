@@ -221,8 +221,11 @@ static UIColor *violet(void) {
 
 @implementation EPOverview {
     EPInstrument *_memory, *_gpu;
-    UIControl *_cpu, *_threads;
-    UILabel *_chip, *_cpuLoad, *_cpuMetrics, *_temperature, *_threadTitle;
+    UIControl *_cpu, *_processes;
+    UILabel *_chip, *_cpuLoad, *_cpuMetrics, *_temperature, *_processTitle;
+    UIImageView *_icons[4];
+    NSArray *_leaders;
+    NSDictionary *_pressed;
     UILabel *_names[4], *_loads[4];
     EPCoreReadout *_cores[8];
     UIView *_separator;
@@ -245,13 +248,18 @@ static UIColor *violet(void) {
         _cpuLoad = reading(_cpu,@"—",34,UIFontWeightMedium,EPTheme.accent);
         _temperature = reading(_cpu,@"—",16,UIFontWeightMedium,EPTheme.orange);
         _cpuMetrics = reading(_cpu,@"",13,UIFontWeightMedium,EPTheme.subtext);
-        _threads = [UIControl new];
-        [_threads addTarget:self action:@selector(openThreads) forControlEvents:UIControlEventTouchUpInside];
-        [_cpu addSubview:_threads];
-        _threadTitle = reading(_threads,@"前台线程",14,UIFontWeightSemibold,EPTheme.subtext);
+        _processes = [UIControl new];
+        [_processes addTarget:self action:@selector(pickProcess:event:) forControlEvents:UIControlEventTouchDown];
+        [_processes addTarget:self action:@selector(openProcesses) forControlEvents:UIControlEventTouchUpInside];
+        [_cpu addSubview:_processes];
+        _processTitle = reading(_processes,@"CPU 占用排行",14,UIFontWeightSemibold,EPTheme.subtext);
         for (NSUInteger j=0;j<4;j++) {
-            _names[j] = reading(_threads,@"",14,UIFontWeightMedium,EPTheme.text);
-            _loads[j] = reading(_threads,@"",14,UIFontWeightMedium,EPTheme.accent);
+            _icons[j] = [UIImageView new];
+            _icons[j].contentMode = UIViewContentModeScaleAspectFit;
+            _icons[j].tintColor = EPTheme.subtext;
+            [_processes addSubview:_icons[j]];
+            _names[j] = reading(_processes,@"",14,UIFontWeightMedium,EPTheme.text);
+            _loads[j] = reading(_processes,@"",14,UIFontWeightMedium,EPTheme.accent);
             _loads[j].textAlignment = NSTextAlignmentRight;
         }
         _separator = [UIView new];
@@ -269,7 +277,12 @@ static UIColor *violet(void) {
 - (void)openMemory { self.showMetric(@"memory_pct"); }
 - (void)openGPU { self.showMetric(@"gpu_pct"); }
 - (void)openCPU { self.showMetric(@"cpu_pct"); }
-- (void)openThreads { self.showThreads(); }
+- (void)pickProcess:(UIControl *)sender event:(UIEvent *)event {
+    CGFloat y = [event.allTouches.anyObject locationInView:sender].y;
+    NSInteger index = floor((y-24)/23);
+    _pressed = index >= 0 && index < MIN(4,(NSInteger)_leaders.count) ? _leaders[index] : nil;
+}
+- (void)openProcesses { self.showProcesses(_pressed); _pressed = nil; }
 - (CGSize)intrinsicContentSize {
     return CGSizeMake(UIViewNoIntrinsicMetric,_wide ? 427 : _narrow ? 1106 : 766);
 }
@@ -293,11 +306,12 @@ static UIColor *violet(void) {
     _temperature.frame = CGRectMake(split*.50,60,split*.50-pad,28);
     _cpuMetrics.frame = CGRectMake(pad,101,split-2*pad,21);
     CGFloat x = narrow ? pad : split + pad;
-    _threads.frame = CGRectMake(x,narrow ? 135 : 14,MAX(1,w-x-pad),121);
-    CGFloat right = _threads.bounds.size.width;
-    _threadTitle.frame = CGRectMake(0,0,right,22);
+    _processes.frame = CGRectMake(x,narrow ? 135 : 14,MAX(1,w-x-pad),121);
+    CGFloat right = _processes.bounds.size.width;
+    _processTitle.frame = CGRectMake(0,0,right,22);
     for (NSUInteger j=0;j<4;j++) {
-        _names[j].frame = CGRectMake(0,25+j*23,MAX(1,right-70),21);
+        _icons[j].frame = CGRectMake(0,27+j*23,17,17);
+        _names[j].frame = CGRectMake(24,25+j*23,MAX(1,right-94),21);
         _loads[j].frame = CGRectMake(right-68,25+j*23,68,21);
     }
     CGFloat dividerY = narrow ? 270 : wide ? 139 : 146;
@@ -310,7 +324,7 @@ static UIColor *violet(void) {
                                      MAX(cellWidth,1),wide ? 103 : narrow ? 108 : 117);
     }
 }
-- (void)updateSample:(NSDictionary *)s series:(NSArray *)series history:(NSArray *)history {
+- (void)updateSample:(NSDictionary *)s series:(NSArray *)series history:(NSArray *)history processes:(NSArray *)processes {
     NSDictionary *p = series.lastObject;
     uint64_t total = [s[@"physical_bytes"] unsignedLongLongValue], available = [s[@"free_bytes"] unsignedLongLongValue];
     BOOL valid = total && s[@"free_bytes"] && available <= total;
@@ -330,17 +344,19 @@ static UIColor *violet(void) {
     update(_cpuLoad,value(s,@"cpu_pct",1,@"%"));
     update(_temperature,value(s,@"temp_c",1,@" °C"));
     update(_cpuMetrics,[@"最高频率   " stringByAppendingString:value(p,@"core_mhz",0,@" MHz")]);
-    NSArray *threads = s[@"threads"];
-    update(_threadTitle,[NSString stringWithFormat:@"%@   ·   %lu 个线程",EPForeground(s),(unsigned long)threads.count]);
+    update(_processTitle,[NSString stringWithFormat:@"CPU 占用排行   ·   %lu 个进程",(unsigned long)processes.count]);
+    _leaders = processes;
     NSUInteger index = 0;
-    for (NSDictionary *thread in [threads sortedArrayUsingDescriptors:@[[NSSortDescriptor sortDescriptorWithKey:@"pct" ascending:NO]]]) {
-        if (!thread[@"pct"]) continue;
-        update(_names[index],thread[@"name"] ?: [NSString stringWithFormat:@"线程 %@",thread[@"tid"]]);
-        update(_loads[index],value(thread,@"pct",1,@"%"));
+    for (NSDictionary *row in processes) {
+        if (!row[@"pct"]) continue;
+        _icons[index].image = EPProcessIcon(row);
+        update(_names[index],row[@"name"]);
+        update(_loads[index],value(row,@"pct",1,@"%"));
         if (++index == 4) break;
     }
     for (;index<4;index++) {
-        update(_names[index],index==0 ? @"等待线程计数" : @"");
+        _icons[index].image = nil;
+        update(_names[index],index==0 ? @"等待连续采样" : @"");
         update(_loads[index],@"");
     }
     NSArray *cores = s[@"cores"];

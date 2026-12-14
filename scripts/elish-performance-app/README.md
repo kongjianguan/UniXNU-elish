@@ -3,17 +3,20 @@
 ## 日常使用与单文件导出
 
 1. 打开“帧率监测”，确认本机服务已连接。需要跨应用查看指标时，点击“开启悬浮窗”。
-2. 点击“开始录制”，确认样本数增长，再切换到游戏或其他应用。服务每 250 毫秒采集一次，独立于 USB、网络和前台界面。主界面的请求间隔只影响实时预览。
+2. 点击“开始录制”，确认样本数增长，再切换到游戏或其他应用。长按录制按钮或进入监测设置可选择手动停止或 1、5、10、15、30 分钟。服务按设备运行时间自动结束会话，每 250 毫秒采集一次，独立于 USB、网络和前台界面。主界面的请求间隔只影响实时预览。
 3. 回到“帧率监测”，点击“停止录制”。进入“录制记录”，在“本机服务”中点选记录。应用分块取回文件、校验内容并打开回放。已取回的文件可以直接从列表打开。
 4. 回放页默认显示“全部前台”和“录制主来源”。点击“全部前台”，选择应用下的“全部进程”或具体 PID。查看游戏自身帧时间时选“应用完成”，查看同一时段整个屏幕的更新时选“屏幕呈现”。查看桌面滑动时选 `com.apple.springboard` 和“屏幕呈现”。缺少应用标识的时段列在“前台未知”。
 5. 如果已知应用的目标帧率，点击“设置目标帧率”，选择常用值或自定义整数。列表和曲线可以切换物理刷新率、目标帧率和恢复间隔。选择“仅物理刷新”可清除目标。
 6. 在回放页点击“存到文件”或右上角的分享按钮，导出一个 `.elishperf` 文件。该文件包含整次录制的原始样本、各段前台进程、线程和帧时间，可通过“从文件导入”离线查看。点击“导出分析报告”可选择保存当前筛选条件与汇总 JSON 的位置。
+7. 录制记录支持按应用筛选、添加本地备注和多选分享。回看页可同步查看两条曲线，点击卡顿分布定位到该组最长间隔。拖动游标，依次点“设为起点”和“设为终点”即可选择时段。选区包含两端的样本，帧时间只统计完全位于范围内的间隔。整段统计按帧来源展示，图表摘要按每页最多 1200 个样本计算。
+8. “线程与对比”按筛选条件汇总各进程和线程的用时与周期，可选另一条本地录制对照。“导出数据”可将当前筛选的全部样本保存为 CSV，或保存当前图表长图。CSV 的 `elapsed_s` 从本次录制开始计时，`frame_ms` 是样本内最长有效帧间隔，空白字段表示缺测。
 
 ## 实时查看
 
-- “概览”显示慢帧、最长帧间隔、进程周期、内存压力、GPU、八个核心的负载与频率。点击内存或 GPU 卡片进入对应趋势。
-- “趋势”可以切换主曲线，查看最近一分钟的读数、CPU 和 GPU 负载，以及触摸上报情况。
-- “线程”按负载、周期、用时或编号排序。滑动列表和惯性滚动期间，界面延后绘制最新采样，停止滚动时更新。后台录制始终以 250 毫秒为采样周期。
+- “概览”显示慢帧、最长帧间隔、前台 CPU 占用、内存压力、GPU、八个核心的负载与频率。点击内存、GPU、CPU 卡片打开硬件监测，查看频率域采样分布、内存回收活动、绘制与等待时间及温度。电池卡进入充放电统计。
+- “趋势”可以切换主曲线，查看最近一分钟的读数、CPU 和 GPU 负载，以及触摸上报情况。横向拖动任意图表同时定位三图，点“返回实时”追踪新样本。
+- “进程”展示系统可读进程的名称、PID、常驻内存 RES、CPU。CPU 按单核 100% 计算，多个核心同时运行时可以超过 100%。列表支持名称、应用标识和 PID 搜索，按 CPU、内存、PID、UID 或默认顺序排列，可过滤应用和其他进程，按用户分组。点击进程查看快照和可展开的线程详情。滑动列表和惯性滚动期间，界面延后绘制最新采样，停止滚动时更新。系统进程列表仅在概览和进程页请求，录制文件只保存前台进程采样。
+- 监测设置中的“显示与触控测试”提供屏幕测试和触控测试。在触控区域可用单指或多指滑动，按需同时开启 CPU 计算和 Metal 复制负载，再导出触点与负载记录。事件时间戳到 UIKit 回调之间的延迟包含系统派发等待。连续移动的时间空档受手指停顿影响，无法单凭空档认定漏触。
 - 系统管理内存按 GiB 和 MiB 显示，已用量含缓存。查看压力等级、压缩量、换页变化和前台进程物理足迹，可以判断空闲空间下降时系统是否正在回收内存。
 
 ## 构建和镜像接入
@@ -53,7 +56,9 @@ tar -tvf .local/scene-app/ElishPerformance.tar
 
 应用通过系统域 XPC 服务 `local.elish.performanced` 访问采样进程。请求和响应各有一份 UTF-8 JSON 数据，请求最多 2048 字节，响应最多 512 KiB。客户端校验回复消息的 root 身份，服务按每条消息的 audit token、进程路径和 `csops_audittoken` 验证对端。应用必须为 uid 501 且路径完全匹配，两份可执行文件都必须与构建时写入服务的 SHA-256 相同。按 PID、设备、inode、大小、修改时间、状态变化时间缓存验证结果。命令行自检仅能调用 sample。
 
-- `{"op":"start"}` 开始录制，重复请求返回当前会话。服务生成 UUID，返回 session、started_us、recording、samples_written、bytes 和健康信息。客户端没有文件路径或目标进程参数。
+- `{"op":"start","minutes":5}` 开始定时录制，省略 `minutes` 或设为 0 表示手动结束。重复请求返回当前会话。服务生成 UUID，返回 session、started_us、stop_us、recording、samples_written、bytes 和健康信息。
+- `{"op":"processes"}` 返回系统可读进程。`process-detail` 使用列表中的 `id` 和 `pid`，读取前后均核对进程身份。两项查询在独立队列执行。
+- `configure-hud` 使用 `options` 字典保存悬浮窗样式、位置、透明度、更新间隔和显示项目。设置页提供实时预览和恢复默认值。
 - `{"op":"status"}` 读取当前状态。`{"op":"stop","id":"会话 UUID"}` 只结束指定录制。closed 为最近关闭的编号，failure 表示写入或空间异常。
 - `{"op":"sample","after":0}` 获取近期数据。后续携带上次 next 作为 after，并带上 epoch。服务更换 epoch、next 倒退、丢样时重新分段。实时预览最多保留 240 条且不超过 4 MiB，单次预览样本主体最多 384 KiB，lost 只表示预览跳过的样本。原始文件独立追加。录制和悬浮窗都关闭时，最后一次采样请求超过 60 秒后停止采样。
 - `{"op":"hud","enabled":true}` 开启悬浮窗，传入 `false` 关闭。服务返回 `hud` 状态。开关独立于录制会话。
@@ -62,13 +67,13 @@ tar -tvf .local/scene-app/ElishPerformance.tar
 
 ## 显示与音频
 
-在主界面进入“显示诊断”，横竖屏分别记录 UIScreen、UIWindowScene、window、safe area、图层像素比例和显示方向。应用声明单场景、四个方向、UILaunchScreen 和允许分屏。只有诊断页创建与窗口同大的 CAMetalLayer，直接读取 drawable.texture.width 和 height，并标明它的来源。诊断图层不提交显示帧。不能用这些值替代游戏内部渲染分辨率。
+从监测设置进入“显示与触控测试”，横竖屏分别记录 UIScreen、UIWindowScene、window、safe area、图层像素比例和显示方向。应用声明单场景、四个方向、UILaunchScreen 和允许分屏。诊断页创建与窗口同大的 CAMetalLayer，直接读取该图层的 drawable.texture.width 和 height。游戏内部渲染分辨率需从游戏自己的呈现数据读取。
 
-服务通过 `CADisplay` 获取主屏，在独立的 `CAContext` 上使用 `CATextLayer` 绘制数据。悬浮窗位于右上角，随主屏布局方向旋转，触摸穿透到下方应用，锁屏时隐藏。显示路径独立于音频会话。诊断页可读取当前音频类别、混音和其他音频播放状态。
+服务通过 `CADisplay` 获取主屏，在独立的 `CAContext` 上使用 `CATextLayer` 绘制数据。长按悬浮窗按钮或从监测设置进入“悬浮窗设置”，选择精简帧率或完整仪表，调整四角位置、透明度、刷新间隔和指标。悬浮窗随主屏布局方向旋转，触摸穿透到下方应用，锁屏时隐藏。诊断页可读取当前音频类别、混音和其他音频播放状态。
 
 点击“开启悬浮窗”后查看 `monitor-check` 的 `hud` 字段。`enabled` 表示开关状态，`pending` 表示正在等待主屏绑定或图层提交，此时仍可关闭。服务先提交隐藏图层，再随采样检查系统异步回传的显示器编号和 `commit_id` 变化，等待上限为 2 秒。`active=true` 和 `stage=submitted` 表示图层已提交。跨应用可见性以实际屏幕为准。
 
-- `target_display_id`、`main_display_id` 和 `display_id` 分别是创建时的目标、最近读取的主屏编号和上下文回传编号。主屏编号为零时使用 `displayName` 选屏。`options`、`bounds`、`point_scale`、`displayable_entitlement` 记录真实创建选项、尺寸、缩放和服务运行时显示授权。
+- `target_display_id`、`main_display_id` 和 `display_id` 分别是创建时的目标、最近读取的主屏编号和上下文回传编号。主屏编号为零时使用 `displayName` 选屏。`context_options`、`bounds`、`point_scale`、`displayable_entitlement` 记录真实创建选项、尺寸、缩放和服务运行时显示授权。`options` 记录当前悬浮窗偏好。
 - `initial_display_id`、`post_flush_display_id` 分别记录创建后和首次提交后的读数。对照 `initial_commit_id`、`post_flush_commit_id`、`commit_id` 和 `ready_ms` 可核对提交进度及首次就绪耗时。
 - 失败时 `stage` 和 `error` 保留失败步骤与原因。`create` 表示创建返回空值，`context` 表示有效性或编号异常，`layer` 表示图层连接失效，`display_binding` 表示主屏编号未匹配，`commit` 表示提交编号未增长。`lock_register` 和 `lock_read` 记录锁屏通知接口返回码。关闭或重新开启前可反复读取失败现场。
 
@@ -88,7 +93,7 @@ tar -tvf .local/scene-app/ElishPerformance.tar
 
 `seq` 和 `t_us` 为定位必需的整数。其他字段在不可用时省略。缺省与实测零值需要区分。样本时间、帧完成时间均为 CLOCK_UPTIME_RAW 微秒。时间差字段单位为微秒。
 
-- `span_us` 表示采样区间长度。`bundle`、`process`、`pid` 描述前台身份。`foreground_source` 和 `pid_source` 记录前台标识及 PID 来源。`thread_list_errno`、`thread_errno` 和 `task_errno` 记录对应的读取错误。线程页和单文件保留所有已采集线程。
+- `span_us` 表示采样区间长度。`bundle`、`process`、`pid` 描述前台身份。`foreground_source` 和 `pid_source` 记录前台标识及 PID 来源。`thread_list_errno`、`thread_errno` 和 `task_errno` 记录对应的读取错误。采样详情和单文件保留所有已采集线程。
 - `physical_bytes` 为内核管理总量，`free_bytes` 为空闲页，`wired_bytes` 为固定页。文件页 `file_backed_bytes` 和空闲页可能同时计入预读页 `speculative_bytes`，两者不能相加。`purgeable_bytes` 为可清除页，`compressor_bytes` 为压缩器占用。`memory_pressure` 取自 `kern.memorystatus_vm_pressure_level`，可能为 `normal`、`warning` 或 `critical`。`footprint_bytes` 是前台进程物理足迹。
 - `compressions`、`decompressions`、`pageins`、`pageouts`、`swapins`、`swapouts` 为开机以来的累计计数，分析时使用同次开机的差值。`page_bytes` 表示每页字节数。
 - `battery_power_mw` 为双芯电池电压与瞬时电流计算的电池端净功率，流入电池为正，流出为负。仅在断开外接电源且电流非正时提供放电功率 `power_mw`。

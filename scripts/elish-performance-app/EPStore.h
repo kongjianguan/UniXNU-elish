@@ -39,4 +39,5 @@ NSDictionary *EPPoint(NSDictionary *row, NSDictionary *previous, uint64_t start,
 - (instancetype)initWithURL:(NSURL *)url selection:(NSDictionary *)selection;
 - (EPRecording *)readPage:(NSUInteger)page;
 - (NSDictionary *)sampleAt:(NSDictionary *)point;
+- (NSURL *)exportCSV:(NSError **)error;
 @end

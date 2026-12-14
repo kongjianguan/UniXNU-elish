@@ -30,12 +30,30 @@ static BOOL validID(id key) {
     dispatch_source_t _timer;
     NSString *_message, *_failure, *_saved, *_session, *_epoch;
     NSDictionary *_last, *_status;
+    NSArray *_processes, *_leaders;
+    NSArray *_batch;
+    NSString *_processError;
+    uint64_t _lastProcesses;
     NSMutableArray *_history, *_coreHistory;
     uint64_t _next, _boundary;
     NSUInteger _segment;
-    BOOL _online, _enabled;
+    BOOL _online, _enabled, _processesVisible;
     NSString *_overlayError;
     double _interval;
+}
++ (NSDictionary *)processDetail:(NSDictionary *)row error:(NSError **)error {
+    return request(@{@"op":@"process-detail",@"pid":row[@"pid"],@"id":row[@"id"]},error);
+}
+- (void)pollProcesses {
+    uint64_t now = EPUptime();
+    if (_lastProcesses && now-_lastProcesses < 950000) return;
+    _lastProcesses = now;
+    NSError *error = nil;
+    NSArray *rows = request(@{@"op":@"processes"},&error)[@"rows"];
+    _processes = [rows isKindOfClass:NSArray.class] ? rows : @[];
+    _processError = _processes.count ? nil : error.localizedDescription ?: @"进程统计不可用";
+    _leaders = [_processes sortedArrayUsingDescriptors:@[[NSSortDescriptor sortDescriptorWithKey:@"pct" ascending:NO],
+        [NSSortDescriptor sortDescriptorWithKey:@"pid" ascending:YES]]];
 }
 + (NSArray *)catalog:(NSError **)error {
     NSMutableArray *all = [NSMutableArray array];
@@ -136,13 +154,22 @@ static BOOL validID(id key) {
     dispatch_async(_queue, ^{
         if (self->_enabled == enabled) return;
         self->_enabled = enabled;
+        self->_lastProcesses = 0;
         [self schedule];
     });
 }
-- (void)record:(BOOL)record {
+- (void)setProcessesVisible:(BOOL)visible {
+    dispatch_async(_queue, ^{
+        if (self->_processesVisible == visible) return;
+        self->_processesVisible = visible;
+        self->_lastProcesses = 0;
+        if (visible && self->_enabled) [self schedule];
+    });
+}
+- (void)record:(BOOL)record minutes:(NSInteger)minutes {
     dispatch_async(_queue, ^{
         NSError *error = nil;
-        NSDictionary *r = request(record ? @{@"op":@"start"} : @{@"op":@"stop",@"id":self->_session ?: @""},&error);
+        NSDictionary *r = request(record ? @{@"op":@"start",@"minutes":@(minutes)} : @{@"op":@"stop",@"id":self->_session ?: @""},&error);
         if (!r) {
             self->_failure = error.localizedDescription;
             [self publish];
@@ -154,9 +181,15 @@ static BOOL validID(id key) {
     });
 }
 - (void)setOverlayEnabled:(BOOL)enabled {
+    [self sendHUD:@{@"op":@"hud",@"enabled":@(enabled)}];
+}
+- (void)configureHUD:(NSDictionary *)options {
+    [self sendHUD:@{@"op":@"configure-hud",@"options":options.copy}];
+}
+- (void)sendHUD:(NSDictionary *)body {
     dispatch_async(_queue, ^{
         NSError *error = nil;
-        NSDictionary *reply = request(@{@"op":@"hud",@"enabled":@(enabled)},&error);
+        NSDictionary *reply = request(body,&error);
         if (reply) [self apply:reply];
         else self->_overlayError = error.localizedDescription;
         [self publish];
@@ -175,10 +208,14 @@ static BOOL validID(id key) {
        @"saved":_saved ?: @"",@"error":_failure ?: @"",@"message":_message ?: @"正在连接",
        @"online":@(_online),@"sample":_online && _last ? _last : @{},@"series":_history.copy,
        @"coreHistory":_online ? _coreHistory.copy : @[],
+       @"processes":_online ? _processes ?: @[] : @[],@"leaders":_online ? _leaders ?: @[] : @[],
+       @"processError":_online ? _processError ?: @"" : _message ?: @"正在连接",
        @"hud":_status[@"hud"] ?: @{},@"hud_error":_overlayError ?: @"",
+       @"batch":_batch ?: @[],@"stop_us":_status[@"stop_us"] ?: @0,
        @"elapsed":@(start && now >= start ? (now-start)/1e6 : 0),
        @"count":_status[@"samples_written"] ?: @0,@"bytes":_status[@"bytes"] ?: @0,
        @"lost":_status[@"lost_total"] ?: @0,@"health":_status[@"health"] ?: @{}};
+    _batch = nil;
     dispatch_async(dispatch_get_main_queue(),^{ if (self.update) self.update(state); });
 }
 - (void)poll {
@@ -208,6 +245,7 @@ static BOOL validID(id key) {
         seq = [s[@"seq"] unsignedLongLongValue];
     }
     [self apply:r];
+    _batch = r[@"samples"];
     if (reset) { _last = nil; [_history removeAllObjects]; [_coreHistory removeAllObjects]; }
     for (NSDictionary *s in r[@"samples"]) {
         uint64_t t = [s[@"t_us"] unsignedLongLongValue];
@@ -227,6 +265,7 @@ static BOOL validID(id key) {
     _next = next;
     _epoch = r[@"epoch"];
     _online = _last && EPUptime()-[_last[@"t_us"] unsignedLongLongValue] < 3000000;
+    if (_online && _processesVisible) [self pollProcesses];
     _message = !_online ? @"等待新样本" : ![r[@"health"][@"kernel"] boolValue] ? @"内核采集不可用" :
         ![r[@"health"][@"pid"] intValue] ? @"前台进程不可用" :
         ![r[@"health"][@"thread_info_count"] unsignedIntegerValue] ? @"线程详情不可用" : @"本机服务已连接";

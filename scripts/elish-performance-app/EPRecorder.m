@@ -418,6 +418,46 @@ static void addEvents(NSMutableArray *list, NSDictionary *point, NSString *key) 
     fclose(file);
     return EPValidSample(s) && [s[@"seq"] isEqual:point[@"seq"]] ? s : nil;
 }
+- (NSURL *)exportCSV:(NSError **)error {
+    NSFileManager *manager = NSFileManager.defaultManager;
+    NSURL *cache = [manager URLForDirectory:NSCachesDirectory inDomain:NSUserDomainMask appropriateForURL:nil create:YES error:error];
+    if (!cache) return nil;
+    NSURL *destination = [cache URLByAppendingPathComponent:[_url.URLByDeletingPathExtension.lastPathComponent stringByAppendingString:@"-samples.csv"]];
+    NSURL *partial = [cache URLByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    NSArray *columns = @[@"seq",@"x",@"pid",@"segment",@"source_id",@"hz",@"intervals",@"duration_us",@"fps",@"frame_ms",
+                         @"jank",@"missed",@"target_missed",@"cpu_pct",@"app_cpu_pct",@"cycles",@"core_mhz",@"gpu_pct",
+                         @"gpu_mhz",@"temp_c",@"power_mw",@"memory_pct",@"rss_mb",@"footprint_mib"];
+    NSMutableArray *header = columns.mutableCopy;
+    header[1] = @"elapsed_s";
+    NSString *line = [[header componentsJoinedByString:@","] stringByAppendingString:@"\r\n"];
+    if (![line writeToURL:partial atomically:NO encoding:NSUTF8StringEncoding error:error]) return nil;
+    NSFileHandle *file = [NSFileHandle fileHandleForWritingToURL:partial error:error];
+    BOOL ok = file && [file seekToEndReturningOffset:NULL error:error];
+    for (NSUInteger page=0; ok && page<_pages; ++page) @autoreleasepool {
+        EPRecording *section = page == _page ? self : [self readPage:page];
+        if (section.failure) {
+            *error = [NSError errorWithDomain:@"EPRecording" code:1 userInfo:@{NSLocalizedDescriptionKey:section.failure}];
+            ok = NO;
+            break;
+        }
+        NSMutableString *lines = [NSMutableString string];
+        for (NSDictionary *point in section.points) {
+            NSMutableArray *values = [NSMutableArray arrayWithCapacity:columns.count];
+            for (NSString *key in columns) {
+                id value = point[key];
+                BOOL source = [key isEqual:@"source_id"] && [@[@"screen",@"app",@"compositor"] containsObject:value];
+                [values addObject:source || [value isKindOfClass:NSNumber.class] ? [value description] : @""];
+            }
+            [lines appendFormat:@"%@\r\n",[values componentsJoinedByString:@","]];
+        }
+        ok = [file writeData:[lines dataUsingEncoding:NSUTF8StringEncoding] error:error];
+    }
+    if (![file closeAndReturnError:ok ? error : NULL]) ok = NO;
+    if (ok && !rename(partial.fileSystemRepresentation,destination.fileSystemRepresentation)) return destination;
+    if (ok) *error = [NSError errorWithDomain:NSPOSIXErrorDomain code:errno userInfo:nil];
+    [manager removeItemAtURL:partial error:NULL];
+    return nil;
+}
 - (void)scan:(NSUInteger)page indexing:(BOOL)indexing {
     _page = page;
     FILE *file = fopen(_url.fileSystemRepresentation, "rb");
@@ -432,6 +472,8 @@ static void addEvents(NSMutableArray *list, NSDictionary *point, NSString *key) 
     NSMutableDictionary<NSString *, EPFrameTotals *> *totals = [NSMutableDictionary dictionary];
     NSUInteger segment = 0, count = 0, selected = 0, slow = 0, measured = 0, adjusted = 0;
     uint64_t last = 0, boundary = 0, lost = 0, missed = 0;
+    uint64_t from = [_selection[@"from_us"] unsignedLongLongValue];
+    uint64_t through = _selection[@"through_us"] ? [_selection[@"through_us"] unsignedLongLongValue] : UINT64_MAX;
     off_t previousOffset = 0;
     NSUInteger gaps = 0;
     NSString *endReason = @"";
@@ -505,14 +547,14 @@ static void addEvents(NSMutableArray *list, NSDictionary *point, NSString *key) 
         uint64_t t = [s[@"t_us"] unsignedLongLongValue];
         if (t < MAX(_start,last)) { _failure = @"样本时间倒退"; break; }
         if (indexing) addTarget(catalog,s);
-        BOOL matches = matchesSelection(s,_selection);
+        BOOL matches = t-_start >= from && t-_start <= through && matchesSelection(s,_selection);
         NSString *source = _selection[@"source"];
         if ([source isEqual:@"primary"]) source = s[@"fps_source"];
         BOOL overrun = source && [@[@"app",@"screen",@"compositor"] containsObject:source] &&
                        [s[[source stringByAppendingString:@"_overrun"]] unsignedLongLongValue];
         if (matches && (indexing || count) && (!previousSelected || EPSplit(prev,s) || overrun)) {
             uint64_t span = [s[@"span_us"] unsignedLongLongValue];
-            boundary = MAX(MAX(last,_start), t - MIN(t,span));
+            boundary = MAX(MAX(last,_start+from), t - MIN(t,span));
             segment++;
         }
         if (indexing && matches && selected % pageSize == 0)

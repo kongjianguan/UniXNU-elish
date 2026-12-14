@@ -56,7 +56,7 @@ BOOL space(int fd) {
 #endif
     NSString *_session, *_closed, *_error, *_epoch;
     NSMutableArray<NSData *> *_ring;
-    uint64_t _next, _lastPoll, _lastTick, _ringBytes, _spaceCheck;
+    uint64_t _next, _lastPoll, _lastTick, _ringBytes, _spaceCheck, _stopTime;
 }
 - (instancetype)initAt:(NSURL *)directory {
     if (!(self = [super init])) return nil;
@@ -87,6 +87,7 @@ BOOL space(int fd) {
     _closed = _session;
     _session = nil;
     _writer = nil;
+    _stopTime = 0;
 }
 - (void)shutdown {
 #if TARGET_OS_IOS
@@ -96,6 +97,7 @@ BOOL space(int fd) {
 }
 - (void)tick {
     uint64_t now = EPUptime();
+    if (_stopTime && now >= _stopTime) [self closeRecording:nil];
     BOOL active = _writer != nil;
 #if TARGET_OS_IOS
     active = active || _overlay.enabled;
@@ -123,7 +125,11 @@ BOOL space(int fd) {
     [_writer append:sample];
     if (_writer.failure) [self closeRecording:nil];
 #if TARGET_OS_IOS
-    [_overlay update:sample recordingSince:_writer.started];
+    if (_stopTime && _overlay.enabled) {
+        NSMutableDictionary *display = [sample mutableCopy];
+        display[@"stop_us"] = @(_stopTime);
+        [_overlay update:display recordingSince:_writer.started];
+    } else [_overlay update:sample recordingSince:_writer.started];
 #endif
     NSData *data = [NSJSONSerialization dataWithJSONObject:sample options:0 error:NULL];
     if (!data || data.length > 256*1024) {
@@ -141,7 +147,7 @@ BOOL space(int fd) {
 - (NSMutableDictionary *)status {
     NSMutableDictionary *status = [@{@"ok":@YES,@"protocol":@2,@"epoch":_epoch,@"recording":@(_writer != nil),
               @"session":_session ?: @"",@"closed":_closed ?: @"",@"failure":_error ?: @"",
-              @"started_us":@(_writer.started),@"samples_written":@(_writer.count),
+              @"started_us":@(_writer.started),@"stop_us":@(_stopTime),@"samples_written":@(_writer.count),
               @"bytes":@(_writer.bytes),@"lost_total":@(_writer.lost),@"next":@(_next),
               @"health":_collector ? [_collector health] : @{}} mutableCopy];
 #if TARGET_OS_IOS
@@ -200,6 +206,11 @@ BOOL space(int fd) {
 - (NSDictionary *)request:(NSDictionary *)r {
     id op = r[@"op"];
 #if TARGET_OS_IOS
+    if ([op isEqual:@"configure-hud"]) {
+        if (![r[@"options"] isKindOfClass:NSDictionary.class] || ![_overlay configure:r[@"options"]])
+            return error(@"无法保存悬浮窗设置");
+        return [self status];
+    }
     if ([op isEqual:@"hud"]) {
         id enabled = r[@"enabled"];
         if (![enabled isKindOfClass:NSNumber.class] || CFGetTypeID((__bridge CFTypeRef)enabled) != CFBooleanGetTypeID())
@@ -221,6 +232,8 @@ BOOL space(int fd) {
     }
     if ([op isEqual:@"start"]) {
         if (_writer) return [self status];
+        NSNumber *minutes = r[@"minutes"] ?: @0;
+        if (!integer(minutes) || ![@[@0,@1,@5,@10,@15,@30] containsObject:minutes]) return error(@"无效的录制时长");
         if (!space(_fd)) return error(@"可用空间不足，需保留 128 MiB");
         struct utsname u = {};
         if (uname(&u)) return error(@"无法读取设备信息");
@@ -234,6 +247,7 @@ BOOL space(int fd) {
         _writer = [[EPRecorder alloc] initAt:_dir device:device];
         _session = _writer.url.lastPathComponent.stringByDeletingPathExtension;
         if (_writer.failure) { [self closeRecording:nil]; return error(_error); }
+        if (minutes.unsignedIntegerValue) _stopTime = _writer.started + minutes.unsignedLongLongValue*60000000;
         _collector = nil;
         _lastTick = 0;
         _spaceCheck = EPUptime();

@@ -146,6 +146,12 @@ static int authorize(xpc_object_t request, bool &cli) {
     return images(pid,application) ? 0 : 9;
 }
 
+static void respond(xpc_connection_t peer, xpc_object_t reply, NSDictionary *response) {
+    NSData *data = [NSJSONSerialization dataWithJSONObject:response options:0 error:NULL];
+    if (data.length && data.length <= 512*1024) xpc_dictionary_set_data(reply,"payload",data.bytes,data.length);
+    xpc_connection_send_message(peer,reply);
+}
+
 static void serve(EPSessions *service, xpc_object_t message) {
     if (xpc_get_type(message) != XPC_TYPE_DICTIONARY) return;
     xpc_connection_t peer = xpc_dictionary_get_remote_connection(message);
@@ -159,6 +165,15 @@ static void serve(EPSessions *service, xpc_object_t message) {
         previous = code;
     }
     NSDictionary *request = code ? nil : EPDecode(message,2048);
+    BOOL listing = [request[@"op"] isEqual:@"processes"];
+    if (!cli && (listing || [request[@"op"] isEqual:@"process-detail"])) {
+        static dispatch_queue_t queue = dispatch_queue_create("local.elish.monitor.processes",DISPATCH_QUEUE_SERIAL);
+        static EPProcessMonitor *monitor = [EPProcessMonitor new];
+        dispatch_async(queue,^{
+            @autoreleasepool { respond(peer,reply,listing ? [monitor snapshot] : [monitor detail:request]); }
+        });
+        return;
+    }
     NSDictionary *response;
     if (request && (!cli || [request[@"op"] isEqual:@"sample"])) {
         response = [service request:request];
@@ -170,9 +185,7 @@ static void serve(EPSessions *service, xpc_object_t message) {
     } else {
         response = @{@"ok":@NO,@"error":code ? [NSString stringWithFormat:@"无法验证客户端身份（%d）",code] : @"无效请求"};
     }
-    NSData *data = [NSJSONSerialization dataWithJSONObject:response options:0 error:NULL];
-    if (data.length && data.length <= 512*1024) xpc_dictionary_set_data(reply,"payload",data.bytes,data.length);
-    xpc_connection_send_message(peer,reply);
+    respond(peer,reply,response);
 }
 
 static int diagnostic() {

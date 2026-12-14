@@ -10,6 +10,7 @@
 #import <sys/sysctl.h>
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 extern "C" int proc_pidinfo(int,int,uint64_t,void *,int);
 extern "C" int proc_name(int,void *,uint32_t);
@@ -176,6 +177,120 @@ static void frames(NSMutableDictionary *s, const ElishPerformanceSnapshot &raw, 
 }
 
 #if TARGET_OS_IOS
+extern "C" int proc_listallpids(void *,int);
+extern "C" int proc_pidpath(int,void *,uint32_t);
+
+namespace {
+// 21H461 的 PROC_PIDTASKALLINFO 使用 Darwin proc_bsdinfo 和 proc_taskinfo 的连续布局。
+struct ProcessInfo {
+    uint32_t flags, status, exitStatus, pid, ppid, uid, gid, ruid, rgid, svuid, svgid, reserved;
+    char command[16], name[32];
+    uint32_t files, group, jobCount, terminal, terminalGroup;
+    int32_t nice;
+    uint64_t startSeconds, startMicros;
+    TaskInfo task;
+};
+static_assert(offsetof(ProcessInfo,task)==136 && sizeof(ProcessInfo)==232);
+
+static NSString *processKey(const ProcessInfo &info) {
+    NSString *name = text(info.name,sizeof(info.name));
+    if (!name.length) name = text(info.command,sizeof(info.command));
+    return [NSString stringWithFormat:@"%u-%llu-%llu-%@",info.pid,info.startSeconds,info.startMicros,name ?: @""];
+}
+static NSDictionary *identity(const ProcessInfo &info, NSString *key) {
+    char bytes[4096] = {};
+    NSString *path = proc_pidpath(info.pid,bytes,sizeof(bytes)) > 0 ? text(bytes,sizeof(bytes)) : nil;
+    NSString *command = path.lastPathComponent;
+    if (!command.length) command = text(info.name,sizeof(info.name));
+    if (!command.length) command = text(info.command,sizeof(info.command));
+    NSMutableDictionary *meta = [@{@"id":key,@"pid":@(info.pid),@"name":command ?: @"未知进程"} mutableCopy];
+    if (path.length) meta[@"path"] = path;
+    NSString *directory = path.stringByDeletingLastPathComponent;
+    if ([directory.pathExtension isEqual:@"app"]) {
+        NSBundle *app = [NSBundle bundleWithPath:directory];
+        if ([app.executablePath.lastPathComponent isEqual:command] && app.bundleIdentifier.length) {
+            meta[@"bundle"] = app.bundleIdentifier;
+            NSString *name = [app objectForInfoDictionaryKey:@"CFBundleDisplayName"] ?: [app objectForInfoDictionaryKey:@"CFBundleName"];
+            if ([name isKindOfClass:NSString.class] && name.length) meta[@"name"] = name;
+        }
+    }
+    return meta;
+}
+static BOOL readProcess(pid_t pid, ProcessInfo &info) {
+    return pid > 0 && processInfo(pid,2,0,&info,sizeof(info)) == sizeof(info) && info.pid == uint32_t(pid);
+}
+}
+
+@implementation EPProcessMonitor {
+    NSDictionary *_previous;
+    mach_timebase_info_data_t _clock;
+}
+- (instancetype)init {
+    if ((self = [super init])) mach_timebase_info(&_clock);
+    return self;
+}
+- (NSDictionary *)snapshot {
+    int count = proc_listallpids(nullptr,0);
+    if (count <= 0) return @{@"ok":@NO,@"error":@"无法读取系统进程列表"};
+    std::vector<pid_t> pids(count+32);
+    int received = proc_listallpids(pids.data(),int(pids.size()*sizeof(pid_t)));
+    if (received <= 0 || size_t(received) >= pids.size()) return @{@"ok":@NO,@"error":@"进程列表发生变化，正在重新采样"};
+    NSMutableDictionary *current = [NSMutableDictionary dictionaryWithCapacity:received];
+    NSMutableArray *rows = [NSMutableArray arrayWithCapacity:received];
+    for (int i = 0; i < received; ++i) {
+        ProcessInfo info = {};
+        if (!readProcess(pids[i],info)) continue;
+        uint64_t now = EPUptime();
+        NSString *key = processKey(info);
+        NSDictionary *last = _previous[key];
+        NSDictionary *meta = last[@"identity"] ?: identity(info,key);
+        NSMutableDictionary *row = [meta mutableCopy];
+        row[@"uid"] = @(info.uid);
+        row[@"resident"] = @(info.task.resident);
+        uint64_t ticks = info.task.user + info.task.system;
+        uint64_t prior = [last[@"ticks"] unsignedLongLongValue];
+        uint64_t start = [last[@"time"] unsignedLongLongValue];
+        if (start && now > start && now-start <= 3000000 && ticks >= prior && _clock.denom) {
+            double ns = double(ticks-prior)*_clock.numer/_clock.denom;
+            row[@"pct"] = @(ns/((now-start)*10.));
+        }
+        current[key] = @{@"identity":meta,@"ticks":@(ticks),@"time":@(now)};
+        [rows addObject:row];
+    }
+    _previous = current;
+    if (!rows.count) return @{@"ok":@NO,@"error":@"无法读取进程统计"};
+    return @{@"ok":@YES,@"rows":rows};
+}
+- (NSDictionary *)detail:(NSDictionary *)request {
+    NSDictionary *ended = @{@"ok":@NO,@"error":@"进程已退出或无法读取"};
+    if (![request[@"pid"] isKindOfClass:NSNumber.class] || ![request[@"id"] isKindOfClass:NSString.class]) return ended;
+    pid_t pid = [request[@"pid"] intValue];
+    ProcessInfo info = {};
+    if (!readProcess(pid,info) || ![processKey(info) isEqual:request[@"id"]]) return ended;
+    NSMutableDictionary *detail = [@{@"ok":@YES,@"ppid":@(info.ppid),@"status":@(info.status),@"gid":@(info.gid),
+        @"start":@(info.startSeconds),@"priority":@(info.task.priority),@"running":@(info.task.running),
+        @"threads":@(info.task.threads),@"faults":@(info.task.faults),@"pageins":@(info.task.pageins),
+        @"switches":@(info.task.switches),@"files":@(info.files)} mutableCopy];
+    rusage_info_v0 usage = {};
+    if (proc_pid_rusage(pid,RUSAGE_INFO_V0,reinterpret_cast<rusage_info_t *>(&usage)) == 0)
+        detail[@"footprint"] = @(usage.ri_phys_footprint);
+    uint64_t ids[limit+1] = {};
+    int size = processInfo(pid,tidFlavor,0,ids,sizeof(ids));
+    if (size > 0 && size%8 == 0 && size <= int(sizeof(ids))) {
+        NSMutableArray *threads = [NSMutableArray array];
+        for (unsigned i=0;i<std::min(limit,unsigned(size/8));++i) {
+            ThreadInfo thread = {};
+            if (processInfo(pid,threadFlavor,ids[i],&thread,sizeof(thread)) != sizeof(thread)) continue;
+            [threads addObject:@{@"tid":@(ids[i]),@"name":text(thread.name,sizeof(thread.name)) ?: @"",
+               @"state":@(thread.state),@"priority":@(thread.current),@"time":@(thread.user+thread.system)}];
+        }
+        detail[@"items"] = [threads sortedArrayUsingDescriptors:@[[NSSortDescriptor sortDescriptorWithKey:@"time" ascending:NO]]];
+    }
+    if (!readProcess(pid,info) || ![processKey(info) isEqual:request[@"id"]]) return ended;
+    return detail;
+}
+@end
+
 @interface EPBatteryCache : NSObject
 @property(atomic, copy) NSDictionary *snapshot;
 @property(atomic, copy) NSString *status;
