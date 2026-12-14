@@ -113,8 +113,12 @@ def packed(stage, work, receipt, kernel_tag, game, attended_no_watchdog):
     previous = addon['read'](bundle)
     content = {key: data for key, _, data in previous}
     check('unique addon files', len(previous) == len(content))
+    audio_hal = None
     if kernel_tag:
         perf.check_addon(content, identity)
+        audio, audio_hal, audio_inputs = perf.restore_audio(work, kernel_tag, previous, identity)
+        changes[perf.audio_executable] = audio
+        extras.update(audio_inputs)
     else:
         check('AX service', content['bin/adrenoprobed'] == (base / 'service/adrenoprobed').read_bytes())
     prefix = daily['METAL_BUNDLE']
@@ -184,13 +188,16 @@ def packed(stage, work, receipt, kernel_tag, game, attended_no_watchdog):
     new_modules, new_hashes = daily['trust_hashes'](readback / trust.name)
     check('trust readback', new_modules[:-1] == modules and new_hashes == hashes | added and
           daily['trust_module_hashes'](new_modules[-1]) == added)
-    actual = {key: data for key, _, data in addon['read'](readback / bundle.name)}
+    entries = addon['read'](readback / bundle.name)
+    actual = {key: data for key, _, data in entries}
     check('Metal readback', daily['verify_metal_bundle'](actual, expect_frontend_publish=False) == cdhash)
     check('Turnip readback', daily['executable_cdhash'](actual[prefix + turnip.name], expected_shift=12) == driver_hash)
     check('service readback', daily['executable_cdhash'](actual['bin/adrenoprobed'], expected_shift=12) == ax_cdhash)
     if kernel_tag:
         check('performance kernel', after[kernel] == digest(binary) and after[kernel] != before[kernel])
         check('performance boot', tomllib.loads((readback / Path(config).name).read_text()) == boot)
+        check('T970Audio bundle readback', perf.verify_audio(readback, entries, audio_hal))
+        check('T970Audio trust readback', daily['trust_module_hashes'](new_modules[-2]) == {audio_hal['cdhash']})
         perf.check_addon(actual, identity)
         monitor.verify(actual, monitoring)
         check('forecast readback', actual[forecast[0]] == forecast[2] and
@@ -210,7 +217,7 @@ def packed(stage, work, receipt, kernel_tag, game, attended_no_watchdog):
                 baseline=baseline.name, baseline_sha256=reference, boot_configuration=boot, args=tokens,
                 watchdog_image_suffix=not attended_no_watchdog, kernel_sha256=after[kernel],
                 before=before, payload=after, inputs=inputs,
-                metal=receipt, cdhash=cdhash, turnip_cdhash=driver_hash, media_probe=control,
+                metal=receipt, cdhash=cdhash, turnip_cdhash=driver_hash, media_probe=control, audio_hal=audio_hal,
                 monitor=monitoring, game=game_identity, forecast_cdhash=forecast_hash, addon_files=len(updated),
                 changed_addon_files=sorted(k for k, data in actual.items() if content.get(k) != data))
 
@@ -254,6 +261,8 @@ def verify(stage, manifest):
     packer = str(Path(__file__).resolve().relative_to(root))
     components = {kernel + '.trustcache': dict(path=kernel + '.trustcache', scripts=['baseline', packer])}
     if full:
+        components[kernel + '.trustcache']['scripts'].extend(
+            str(path.relative_to(root)) for path in (perf.p1_image, Path(perf.__file__), core / 'trust-append-module.py'))
         components[kernel + '.trustcache']['scripts'].extend(
             sorted(name for name in entries if name.startswith('scripts/elish-weather/') or name.endswith('/ElishForecast.dylib')))
     if manifest['game']:
@@ -313,7 +322,8 @@ def main():
     disk = root / 'scripts/elish_disk.py'
     with disk.open() as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        subprocess.run([sys.executable, '-B', disk, '--dry-run', '--peak-mib', str(peak_mib())], check=True)
+        peak = peak_mib() + (256 if args.kernel_tag else 0)
+        subprocess.run([sys.executable, '-B', disk, '--dry-run', '--peak-mib', str(peak)], check=True)
         if args.dry_run:
             return
         require(re.fullmatch(r'gfx-[a-z0-9-]{1,41}', args.tag), 'image tag')

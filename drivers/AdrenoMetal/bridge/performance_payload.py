@@ -7,10 +7,14 @@ import sys
 import tempfile
 import tomllib
 
-from hil_payload import config, daily, digest, kernel, require
+from hil_payload import addon, config, core, daily, digest, kernel, require, run, unpack
 from metal_bundle import root
 
 images = root / '.local/images'
+p1_image = images / 'p1-all-v7/p1-all-v7-debug-hil.img'
+audio_bundle = 'audio/T970Audio.driver'
+audio_executable = 'audio/T970Audio.driver/T970Audio'
+audio_sources = root / '.local/t970-hal-src'
 p2 = images / 'p2-v11'
 p2_image = p2 / 'p2-v11-debug-hil.img'
 p2_sha = 'ed1e6dca411beafe5d5252c00b1684cb8c05df3402eb5101801bb39ca89f2d42'
@@ -109,3 +113,70 @@ def check_addon(content, identity):
     for key, sha in identity['venus'].items():
         require(hashlib.sha256(content[key]).hexdigest() == sha, 'Venus ' + key)
     require('bin/adrenoprobed' in content and 'xpc/launchd.plist' in content, 'P2 services')
+
+
+def restore_audio(work, tag, previous, identity):
+    source_list = (images / tag / (tag + '.source.sha256')).read_text().splitlines()
+    inputs = [p1_image]
+    for name, sha in {
+        'hal/T970AudioPlugIn.c': '6eb5ba741277dc52d75bbc069730d0e36ccc6c741145d8b9b7f64083a15f485f',
+        'package/T970AudioAbi.h': '6f7e33aab4f740844877b05a21d0252e74348078f3bc80d79c4a844daf587a95',
+    }.items():
+        path = audio_sources / name
+        require(digest(path) == sha and f'{sha}  {name}' in source_list, name)
+        inputs.append(path)
+    image_sha = digest(p1_image)
+    require(image_sha == 'bb398412dd2ad4741927b016b3e8d23cdb6bc087109bed0c2f3adc664dfc3133', 'P1-v7 audio image')
+    with tempfile.TemporaryDirectory(dir=work) as folder:
+        source = Path(folder)
+        _, payload = unpack(p1_image, source)
+        components = {name: payload[kernel + '.' + name] for name in ('gpuaddon', 'trustcache')}
+        require(components == {
+            'gpuaddon': 'ba0d210147ae06455e88741afaf3aebe81b1eb89316b43d05e4d7f116fa5e652',
+            'trustcache': '05684ceff9a1487b702a96ce804d99410b98ddb9a853ec28326c02524dd82b7f',
+        }, 'P1-v7 audio components')
+        donor = addon['read'](source / 'kernel.macho.gpuaddon')
+        donor_modules, donor_hashes = daily['trust_hashes'](source / 'kernel.macho.trustcache')
+    old, = [data for key, mode, data in previous if key == audio_executable and mode == 0o755]
+    require(hashlib.sha256(old).hexdigest() == 'c34eb53ec20e3155aa4833673bc5de76750af2d78f1e0d14e7a95be38832f2e3',
+            'P2 audio HAL')
+    executable, = [data for key, mode, data in donor if key == audio_executable and mode == 0o755]
+    sha = hashlib.sha256(executable).hexdigest()
+    cdhash = daily['executable_cdhash'](executable, expected_shift=12)
+    require(sha == '935c0dac685b75978e88bba1bd02e6d8b20e91226c7257ffe95dcbd3b365e50d' and
+            cdhash == '4698331447b2768ed450ed7603e19c74239a3c86', 'P1-v7 audio HAL')
+    expected = [(key, mode, executable if key == audio_executable else data)
+                for key, mode, data in previous if key not in identity['venus']]
+    require(len(identity['venus']) == 13 and sorted(expected) == sorted(donor), 'P1-v7 addon inventory')
+
+    # P2 在共有模块后追加了 MediaProbe，保留其位置，再追加 P1 的独立音频模块。
+    trust = work / 'kernel.macho.trustcache'
+    modules, hashes = daily['trust_hashes'](trust)
+    media = identity['media_probe']['cdhash']
+    require(modules[:-1] == donor_modules[:-1] and daily['trust_module_hashes'](modules[-1]) == {media} and
+            daily['trust_module_hashes'](donor_modules[-1]) == {cdhash} and cdhash not in hashes and
+            donor_hashes | {media} == hashes | {cdhash}, 'P1-v7 audio trust inventory')
+    signed = work / 'audio.trustcache'
+    run(sys.executable, core / 'trust-append-module.py', trust, signed, cdhash)
+    merged, trusted = daily['trust_hashes'](signed)
+    require(merged == modules + [donor_modules[-1]] and trusted == hashes | {cdhash}, 'P1-v7 audio trust module')
+    signed.replace(trust)
+    receipt = dict(image_sha256=image_sha, components=components, sha256=sha, cdhash=cdhash)
+    return executable, receipt, record(inputs)
+
+
+def verify_audio(work, entries, receipt):
+    expected = {audio_executable: 0o755, audio_bundle + '/Info.plist': 0o644,
+                audio_bundle + '/_CodeSignature/CodeResources': 0o644}
+    for key, mode, data in entries:
+        if key.startswith(audio_bundle + '/'):
+            require(expected.pop(key) == mode, 'audio HAL permissions')
+            path = work / key
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+            path.chmod(mode)
+    require(not expected, 'audio HAL bundle inventory')
+    subprocess.run(['codesign', '--verify', '--strict', work / audio_bundle], check=True)
+    executable = work / audio_executable
+    return (digest(executable) == receipt['sha256'] and
+            daily['executable_cdhash'](executable.read_bytes(), expected_shift=12) == receipt['cdhash'])
