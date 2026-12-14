@@ -1,3 +1,5 @@
+extern "C" processor_t thread_bind(processor_t processor);
+
 struct ElishThreadCount {
     uint64_t tid;
     uint64_t cycles;
@@ -95,30 +97,26 @@ static inline void countSwitch(uint32_t cpu, uint64_t now, const perfcontrol_thr
     accountCycles(gCpuCounts[cpu], now, tid, next);
 }
 
-static void sampleActiveThread(void *context) {
-    auto &core = *static_cast<ElishCpuCount *>(context);
-    const uint64_t tid = __atomic_load_n(&core.lastThread, __ATOMIC_RELAXED);
-    if (tid && tid == thread_tid(current_thread())) accountCycles(core, mach_absolute_time(), tid, tid);
-}
-
 extern "C" void elish_performance_cpu(ElishPerformanceSnapshot *out) {
     if (gSampleInterval) {
         const uint64_t now = mach_absolute_time();
         __atomic_store_n(&gSampleThrough, now + 3 * gSampleInterval, __ATOMIC_RELEASE);
-        unsigned pending = 0;
+        processor_t original = nullptr;
+        bool bound = false;
         for (unsigned cpu = 0; cpu < 8; ++cpu) {
             auto &core = gCpuCounts[cpu];
             const uint64_t last = __atomic_load_n(&core.last, __ATOMIC_ACQUIRE);
-            if (!__atomic_load_n(&core.lastThread, __ATOMIC_RELAXED) || now <= last || now - last < gOneMs)
+            if (!__atomic_load_n(&core.lastThread, __ATOMIC_RELAXED) || now <= last || now - last < 20 * gOneMs)
                 continue;
-            if (unsigned(cpu_number()) == cpu) continue;
-            if (cpu_immediate_xcall(int(cpu), sampleActiveThread, &core) == KERN_SUCCESS) pending |= 1u << cpu;
+            processor_t processor = cpu_to_processor(int(cpu));
+            if (!processor || unsigned(cpu_number()) == cpu) continue;
+            // 连续占用核心的线程在切换时结算，短时间片由调度器自行结算。
+            processor_t previous = thread_bind(processor);
+            if (!bound) original = previous;
+            bound = true;
+            thread_block(THREAD_CONTINUE_NULL);
         }
-        // 回调只引用常驻的每核计数。线程已切换时，切换回调本身也会推进时间戳。
-        while (pending && mach_absolute_time() - now < gOneMs / 4) {
-            const unsigned cpu = unsigned(__builtin_ctz(pending));
-            if (__atomic_load_n(&gCpuCounts[cpu].last, __ATOMIC_ACQUIRE) >= now) pending &= ~(1u << cpu);
-        }
+        if (bound) thread_bind(original);
         for (unsigned cpu = 0; cpu < 8; ++cpu) {
             const auto &core = gCpuCounts[cpu];
             if (__atomic_load_n(&core.enabled, __ATOMIC_ACQUIRE) != 1) continue;

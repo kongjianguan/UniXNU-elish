@@ -154,7 +154,7 @@
      ) -> Result<Image, Error> {
          let facts = self
              .shared()
-@@ -328,7 +329,14 @@
+@@ -328,7 +329,15 @@
          let usage = texture_usage(descriptor.usage, descriptor.swizzle);
          let plan = plan_image(layout, usage, false, &facts)
              .map_err(|refusal| image_error(call, refusal))?;
@@ -166,6 +166,7 @@
 +            && plan.flags.contains(metal2vulkan::vk::ImageCreateFlags::MUTABLE_FORMAT)
 +        {
 +            plan.view_formats = vec![plan.format];
++            plan.usage = plan.usage.difference(ImageUsageFlags::STORAGE);
 +        }
          if !plan
              .usage
