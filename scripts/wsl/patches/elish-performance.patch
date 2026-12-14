@@ -1365,20 +1365,24 @@ diff --git a/package/T970Audio.cpp b/package/T970Audio.cpp
 -// after 1 s and corrected only past 20 periods (the plug-in writes about 600 ms ahead, so a 200 ms drift still finds written frames).
 -constexpr int64_t kDriftLimit = 20 * kOutFrames;
 -constexpr uint64_t kSettlePeriods = 100;
-+static_assert(kStreamInFlight < kOutSlots);
++static_assert(kStreamInFlight < kOutSlots && kStreamInFlight <= 32);
  IOBufferMemoryDescriptor *gControlMem, *gRingMem;
  T970AudioControl *gCtl;
  int16_t *gRingOut;
-@@ -887,7 +933,7 @@
+@@ -886,8 +932,10 @@
+ uint32_t gMicStopGeneration;
  uint64_t gNext, gDoneP, gFirst, gStopAsked;
  uint64_t gOutAnchor;
- uint32_t gStreamInFlight;
+-uint32_t gStreamInFlight;
 -int64_t gBaseLead;
++uint32_t gStreamInFlight, gReturnedMask;
++uint32_t gReordered, gSendBusy;
++uint64_t gMaxBehind;
 +bool gPrepared;
  AmpCfg gCfg;
 
  constexpr uint16_t kMicSession = 2, kMicStream = (kMicSession << 8) | 1, kMicPort = AFE_PORT_ID_TX_CODEC_DMA_TX_3;
-@@ -1118,7 +1164,7 @@
+@@ -1118,7 +1166,7 @@
      if (message == kIOMessageSystemWillSleep || message == kIOMessageSystemWillPowerOff ||
          message == kIOMessageSystemWillRestart) {
          gMicSuspended = true;
@@ -1387,7 +1391,7 @@ diff --git a/package/T970Audio.cpp b/package/T970Audio.cpp
          uint64_t deadline;
          clock_interval_to_deadline(2500, kMillisecondScale, &deadline);
          while (gMicBusy) {
-@@ -1129,7 +1175,7 @@
+@@ -1129,7 +1177,7 @@
          }
      } else if (message == kIOMessageSystemHasPoweredOn || message == kIOMessageSystemWillNotSleep) {
          gMicSuspended = false;
@@ -1396,7 +1400,7 @@ diff --git a/package/T970Audio.cpp b/package/T970Audio.cpp
      }
      IOLockUnlock(gLock);
      return kIOReturnSuccess;
-@@ -1192,29 +1238,132 @@
+@@ -1192,29 +1240,132 @@
      }
      t970_audio_stream[14] = t970_audio_stream[14] + 1;
  }
@@ -1552,7 +1556,7 @@ diff --git a/package/T970Audio.cpp b/package/T970Audio.cpp
  // Period n (timeline frames n * kOutFrames on) from the ring into DSP slot n % kOutSlots, the ring frames cleared once taken (a frame
  // the plug-in did not write in time plays as silence, not as what the ring held one turn earlier).
  // t970-audio bit 256, the kernel's own sine through device mode: 5 s after the service is up, the path starts as for the plug-in
-@@ -1318,9 +1467,8 @@
+@@ -1318,9 +1469,8 @@
      t970_audio_cap[5] = (uint32_t)(int32_t)((int64_t)c->t - (int64_t)(gNext * kOutFrames));
      gCapture = c;
  }
@@ -1563,7 +1567,7 @@ diff --git a/package/T970Audio.cpp b/package/T970Audio.cpp
      const uint32_t slot = (uint32_t)(n % kOutSlots);
      volatile uint32_t *dst = gBuf.va + slot * (kOutBytes / 4);
      uint32_t at = (uint32_t)((n * kOutFrames) % kRingFrames);
-@@ -1414,23 +1562,51 @@
+@@ -1414,23 +1564,70 @@
          if (ahead > t970_audio_timing[1]) t970_audio_timing[1] = (int32_t)(ahead > 0x7fffffff ? 0x7fffffff : ahead);
          if (ahead < 0) t970_audio_timing[2] = t970_audio_timing[2] + 1;
      }
@@ -1572,11 +1576,18 @@ diff --git a/package/T970Audio.cpp b/package/T970Audio.cpp
 -    gCtl->out_taken = (n + 1) * kOutFrames;   // the plug-in counts writes that start before this (t970_audio_timing[3])
 -    gStreamInFlight++;
 -    return true;
+-}
+-void streamDone(const AprAnswer &a) {
+-    t970_audio_stream[4] = t970_audio_stream[4] + 1;
+-    if (a.status) {t970_audio_stream[5] = t970_audio_stream[5] + 1; t970_audio_stats[1] = (int32_t)a.status;}
+-    if (gStreamInFlight) gStreamInFlight--;
 +}
 +
 +// WRITE_DONE 表示 DSP 接收了数据。按主机采样时钟限制提交位置，避免回复提前时持续增加排队长度。
 +uint64_t feedOutput() {
 +    const uint64_t now = framesNow();
++    const uint64_t pendingFrame = gDoneP * kOutFrames;
++    if (now > pendingFrame && now - pendingFrame > gMaxBehind) gMaxBehind = now - pendingFrame;
 +    const uint64_t limit = (now + kLeadFrames) / kOutFrames;
 +    while (gStreamInFlight < kStreamInFlight && gNext < limit) {
 +        if (!gPrepared) {
@@ -1587,7 +1598,10 @@ diff --git a/package/T970Audio.cpp b/package/T970Audio.cpp
 +        const uint64_t address = gDsp + (gNext % kOutSlots) * kOutBytes;
 +        const uint32_t length = apr_asm_write(packet, kSession, (uint32_t)gNext, address,
 +                                              gHandle, kOutBytes, (uint32_t)gNext);
-+        if (!length || sheng_adsp_send(gChannel, packet, length) != 0) return 1;
++        if (!length || sheng_adsp_send(gChannel, packet, length) != 0) {
++            ++gSendBusy;
++            return 1;
++        }
 +        t970_audio_stats[3] = t970_audio_stats[3] + 1;
 +        t970_audio_stream[3] = t970_audio_stream[3] + 1;
 +        gPrepared = false;
@@ -1599,16 +1613,8 @@ diff --git a/package/T970Audio.cpp b/package/T970Audio.cpp
 +    const uint64_t current = framesNow();
 +    if (next <= current) return 1;
 +    return ((next - current) * 1000 + kRate - 1) / kRate;
- }
- void streamDone(const AprAnswer &a) {
-+    if (!gStreamInFlight || a.token != uint32_t(gDoneP) || a.value != gHandle ||
-+        a.address != gDsp + (gDoneP % kOutSlots) * kOutBytes) {
-+        t970_audio_stream[5] = t970_audio_stream[5] + 1;
-+        return;
-+    }
-     t970_audio_stream[4] = t970_audio_stream[4] + 1;
-     if (a.status) {t970_audio_stream[5] = t970_audio_stream[5] + 1; t970_audio_stats[1] = (int32_t)a.status;}
--    if (gStreamInFlight) gStreamInFlight--;
++}
++void retirePeriod() {
 +    --gStreamInFlight;
      gDoneP++;
      gCtl->out_frames = (gDoneP - gFirst) * kOutFrames;
@@ -1622,10 +1628,31 @@ diff --git a/package/T970Audio.cpp b/package/T970Audio.cpp
 +        const int32_t lead = int32_t(int64_t(gNext * kOutFrames) - int64_t(framesNow()));
 +        t970_audio_stream[10] = uint32_t(lead);
 +        t970_audio_timing[5] = lead;
++    }
++}
++void streamDone(const AprAnswer &a) {
++    // token 为 32 位，按无符号差值判断回执是否仍在当前窗口内。
++    const uint32_t offset = a.token - uint32_t(gDoneP);
++    if (a.src_domain != APR_DOMAIN_ADSP || a.src_svc != APR_SVC_ASM || a.dest_port != ((kSession << 8) | 1) ||
++        offset >= gStreamInFlight || (gReturnedMask & (1u << offset)) || a.value != gHandle ||
++        a.address != gDsp + ((gDoneP + offset) % kOutSlots) * kOutBytes) {
++        t970_audio_stream[5] = t970_audio_stream[5] + 1;
++        return;
++    }
++    if (offset) ++gReordered;
++    t970_audio_stream[4] = t970_audio_stream[4] + 1;
++    if (a.status) {
++        t970_audio_stream[5] = t970_audio_stream[5] + 1;
++        t970_audio_stats[1] = (int32_t)a.status;
++    }
++    gReturnedMask |= 1u << offset;
++    while (gReturnedMask & 1u) {
++        gReturnedMask >>= 1;
++        retirePeriod();
      }
  }
  void startOutput() {
-@@ -1441,6 +1617,7 @@
+@@ -1441,6 +1638,7 @@
      bool ok = afeStart(gCfg.mode) && admOpen() && asmOpen();
      gServing = true;
      if (ok && !(gCfg.mode & 4)) {
@@ -1633,8 +1660,14 @@ diff --git a/package/T970Audio.cpp b/package/T970Audio.cpp
          for (unsigned i = 0; ok && i < 8; ++i) ok = ampPower(i, true);
          if (!ok) fail(9, -5);
      }
-@@ -1464,7 +1641,9 @@
-     gStreamInFlight = 0;
+@@ -1461,10 +1659,14 @@
+     gCtl->out_taken = gNext * kOutFrames;
+     t970_audio_timing[4] = t970_audio_timing[4] + 1;
+     gCtl->out_frames = 0;
+-    gStreamInFlight = 0;
++    gStreamInFlight = gReturnedMask = 0;
++    gReordered = gSendBusy = 0;
++    gMaxBehind = 0;
      gRunning = true;
      gAbSeg = 0xff;   // the A/B cycle sets its segment again (and announces it) on each run
 -    while (gStreamInFlight < kStreamInFlight && submit(gNext)) gNext++;
@@ -1644,7 +1677,7 @@ diff --git a/package/T970Audio.cpp b/package/T970Audio.cpp
      __atomic_or_fetch(&gCtl->state, T970AudioOutputRunning, __ATOMIC_ACQ_REL);
      t970_audio_stream[0] = t970_audio_stream[0] + 1;
      t970_audio_stream[13] = 0;
-@@ -1472,6 +1651,7 @@
+@@ -1472,43 +1674,16 @@
  void stopOutput() {
      if (!gRunning) return;
      gRunning = false;
@@ -1652,7 +1685,10 @@ diff --git a/package/T970Audio.cpp b/package/T970Audio.cpp
      readAmpStatus();
      closeSession(gCfg);
      // Whatever the plug-in wrote beyond the last period taken (the plug-in adds into the ring) must not play in the next run; it is
-@@ -1481,34 +1661,6 @@
+     // idle now (it stopped kKeepMs ago).
+     if (!(__atomic_load_n(&gWant, __ATOMIC_ACQUIRE) & T970AudioOutputRunning)) memset(gRingOut, 0, kRingFrames * kOutCh * 2);
+-    gStreamInFlight = 0;
++    gStreamInFlight = gReturnedMask = 0;
      __atomic_and_fetch(&gCtl->state, ~T970AudioOutputRunning, __ATOMIC_ACQ_REL);
      __atomic_and_fetch(&gCtl->test_flags, ~(1u << 8), __ATOMIC_ACQ_REL);
      t970_audio_stream[1] = t970_audio_stream[1] + 1;
@@ -1687,7 +1723,7 @@ diff --git a/package/T970Audio.cpp b/package/T970Audio.cpp
  }
  // t970-audio bit 524288, the A/B cycle: while the path plays, every 20 s the next of four amplifier set-ups, announced by 1..4 quiet
  // beeps (1 kHz, 60 ms, amplitude 1500, added to the sound) so the listener can say which segment sounded clean:
-@@ -1537,10 +1689,7 @@
+@@ -1537,10 +1712,7 @@
          else ok = ampUpdate(a, 0x3804, 0x3, 1) && ok;
      }
      gVolTrim = seg == 3 ? -6000 : 0;
@@ -1699,7 +1735,7 @@ diff --git a/package/T970Audio.cpp b/package/T970Audio.cpp
      t970_audio_ab[0] = seg + 1; t970_audio_ab[1] = t970_audio_ab[1] + 1; t970_audio_ab[2] = (uint32_t)(nowMs() - gAbStart);
      if (!ok) t970_audio_ab[3] = t970_audio_ab[3] + 1;
      gMarkAt = 0; gMarkLeft = (seg + 1) * (kRate * 15 / 100);
-@@ -1565,10 +1714,7 @@
+@@ -1565,10 +1737,7 @@
      }
      for (unsigned i = 0; i < 8; ++i) if (gAmpsFound & (1u << i)) ok = ampPower(i, true) && ok;
      gAmpMute = seg == 1 ? 0xcu : seg == 2 ? 0x3u : 0;
@@ -1711,7 +1747,7 @@ diff --git a/package/T970Audio.cpp b/package/T970Audio.cpp
      t970_audio_ab[0] = 0x10 | (seg + 1); t970_audio_ab[1] = t970_audio_ab[1] + 1; t970_audio_ab[2] = (uint32_t)(nowMs() - gAbStart);
      if (!ok) t970_audio_ab[3] = t970_audio_ab[3] + 1;
      gMarkAt = 0; gMarkLeft = (seg + 1) * (kRate * 15 / 100);
-@@ -1578,7 +1724,13 @@
+@@ -1578,7 +1747,13 @@
      if (!(gCfg.mode & (524288 | 1048576)) || (gCfg.mode & 4) || !gRunning) return;
      if (!gAbStart) gAbStart = nowMs();
      const uint32_t seg = fmt ? (uint32_t)((nowMs() - gAbStart) / 15000) % 6 : (uint32_t)((nowMs() - gAbStart) / 20000) % 4;
@@ -1726,7 +1762,17 @@ diff --git a/package/T970Audio.cpp b/package/T970Audio.cpp
  }
  // The marker beeps, added to the frame being sent: 150 ms per beep, 60 ms of tone with 5 ms ramps.
  int16_t markSample() {
-@@ -1623,6 +1775,13 @@
+@@ -1616,6 +1791,9 @@
+                  curStream3, t970_audio_stream[4], t970_audio_stream[6],
+                  t970_audio_stream[8], t970_audio_stream[13]);
+         elish_ramoops_log(line);
++        snprintf(line, sizeof(line), "[c3-audio-flow] behind_frames=%llu busy=%u reordered=%u pending=%u mask=%x",
++                 (unsigned long long)gMaxBehind, gSendBusy, gReordered, gStreamInFlight, gReturnedMask);
++        elish_ramoops_log(line);
+     }
+ }
+ bool publishService() {
+@@ -1623,6 +1801,13 @@
      if (!handle) return false;
      t970_audio_service_static_init();
      if (OSMetaClass::postModLoad(handle)) return false;
@@ -1740,7 +1786,7 @@ diff --git a/package/T970Audio.cpp b/package/T970Audio.cpp
      t970_audio_service_start();
      return true;
  }
-@@ -1691,12 +1850,13 @@
+@@ -1691,12 +1876,13 @@
          }
          AprAnswer a;
          int kind = 0;
@@ -1756,7 +1802,7 @@ diff --git a/package/T970Audio.cpp b/package/T970Audio.cpp
          abStep();
          if (nowMs() - noted >= 1000) {noted = nowMs(); noteHal();}
      }
-@@ -1713,14 +1873,17 @@
+@@ -1713,14 +1899,17 @@
 
      // 2: the DSP boots on its own thread (firmware from the Data volume, up to about two minutes); wait for the channel.
      const uint64_t upBy = nowMs() + 240000;
@@ -1781,7 +1827,7 @@ diff --git a/package/T970Audio.cpp b/package/T970Audio.cpp
      t970_audio_stats[8] = (int32_t)(nowMs() - began);
      stage(2);
      const uint64_t upAt = nowMs();
-@@ -1752,6 +1915,7 @@
+@@ -1752,6 +1941,7 @@
          elish_ramoops_log(line);
      }
      __atomic_store_n(&gAmpsFound, found, __ATOMIC_RELEASE);
@@ -1789,7 +1835,7 @@ diff --git a/package/T970Audio.cpp b/package/T970Audio.cpp
      if (!(mode & 4) && found != 0xffu) {fail(5, -5); unrouteStream(); return;}
      stage(5);
 
-@@ -1779,13 +1943,42 @@
+@@ -1779,13 +1969,42 @@
  }
  }  // namespace
 
@@ -1833,7 +1879,7 @@ diff --git a/package/T970Audio.cpp b/package/T970Audio.cpp
      if (!gLock || !gRingLock || !&sheng_adsp_channel || !&sheng_adsp_send) {fail(1, -7); return;}
      // Registered now, before the ADSP thread loads the firmware (see stage 1 above). 1 KiB receive intents: the framework version
      // answer lists every service.
-@@ -1821,6 +2014,6 @@
+@@ -1821,6 +2040,6 @@
          break;
      default: return -1;
      }
