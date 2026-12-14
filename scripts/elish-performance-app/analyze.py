@@ -12,12 +12,15 @@ from pathlib import Path
 from verify import verify
 
 
-def distribution(values):
+def distribution(values, *, pacing=False):
     if not values:
         return None
-    p99 = statistics.quantiles(values, n=100, method='inclusive')[98] if len(values) > 1 else values[0]
-    return dict(count=len(values), mean=round(statistics.fmean(values), 3),
-                median=statistics.median(values), p99=round(p99, 3), maximum=max(values))
+    cuts = statistics.quantiles(values, n=100, method='inclusive') if len(values) > 1 else values * 99
+    result = dict(count=len(values), mean=round(statistics.fmean(values), 3),
+                  median=statistics.median(values), p99=round(cuts[98], 3), maximum=max(values))
+    if pacing:
+        result.update(p01=round(cuts[0], 3), p95=round(cuts[94], 3))
+    return result
 
 
 def split(previous, sample):
@@ -71,7 +74,7 @@ def sample_windows(stream, origin, source):
                 if key == selected_source:
                     segment_start = True
             after_empty = not reset and previous_streams[key] == []
-            windows[key] = (pairs or [], boundaries[key], after_empty)
+            windows[key] = (pairs or [], boundaries[key], after_empty, reset)
         yield previous, sample, windows, segment_start
         previous, previous_streams, previous_time = sample, streams, sample['t_us']
 
@@ -128,11 +131,22 @@ def missed_periods(duration, rate):
 class FrameStats:
     def __init__(self):
         self.intervals = []
+        self.jitter = []
+        self.changes_2x = self.repeated_2x = 0
+        self.previous_change = False
         self.rated = self.slow = self.missed = 0
         self.target_slow = self.target_missed = 0
         self.recoveries = self.recovery_us = 0
 
-    def add(self, duration, hz, target_fps, recovery):
+    def add(self, duration, hz, target_fps, recovery, adjacent):
+        changed = False
+        if adjacent:
+            previous = self.intervals[-1]
+            self.jitter.append(abs(duration - previous))
+            changed = max(duration, previous) >= 2 * min(duration, previous)
+            self.changes_2x += changed
+            self.repeated_2x += changed and self.previous_change
+        self.previous_change = changed
         self.intervals.append(duration)
         if recovery:
             self.recoveries += 1
@@ -151,9 +165,12 @@ class FrameStats:
 
     def report(self, target_fps):
         count, duration = len(self.intervals), sum(self.intervals)
-        group = dict(interval_us=distribution(self.intervals), fps=math.floor(count * 1e9 / duration + 0.5) / 1000,
+        group = dict(interval_us=distribution(self.intervals, pacing=True), fps=math.floor(count * 1e9 / duration + 0.5) / 1000,
+                     jitter_us=distribution(self.jitter, pacing=True), changes_2x=self.changes_2x, repeated_2x=self.repeated_2x,
                      intervals=count, duration_us=duration, rated_intervals=self.rated,
                      recovery_intervals=self.recoveries, recovery_us=self.recovery_us)
+        for limit in (33_333, 50_000, 100_000):
+            group[f'over_{limit}_us'] = sum(interval > limit for interval in self.intervals)
         if self.rated:
             group.update(slow_frames=self.slow, missed_refreshes=self.missed)
         if target_fps:
@@ -165,6 +182,7 @@ class FrameStats:
 def analyze(path, bundle, start, end, csv_file, *, pid=None, source=None, target_fps=None):
     measurements = defaultdict(list)
     stats = defaultdict(FrameStats)
+    previous_ends = {}
     cycles_missing = Counter()
     gpu_adjusted = segments = 0
     coverage = Counter()
@@ -217,13 +235,18 @@ def analyze(path, bundle, start, end, csv_file, *, pid=None, source=None, target
                         if k in item:
                             measurements[k].append(item[k])
             hz = sample.get('hz')
-            for key, (pairs, boundary, after_empty) in windows.items():
+            for key, (pairs, boundary, after_empty, reset) in windows.items():
+                if reset or not pairs:
+                    previous_ends.pop(key, None)
                 for stamp, duration in pairs:
                     left = stamp - duration
                     if not max(first, boundary) <= left < stamp < last or stamp > sample['t_us']:
+                        previous_ends.pop(key, None)
                         continue
                     recovery = after_empty and recovered(prior, key, left, stamp)
-                    lost, target_lost = stats[key].add(duration, hz, target_fps, recovery)
+                    adjacent = not recovery and previous_ends.get(key) == left
+                    previous_ends[key] = None if recovery else stamp
+                    lost, target_lost = stats[key].add(duration, hz, target_fps, recovery, adjacent)
                     if csv_file and (lost or target_lost):
                         timing = present.get(stamp, {}) if key == 'app' else {}
                         writer.writerow([(stamp - origin) / 1e6, target, key, duration, hz, lost, sample['seq'],

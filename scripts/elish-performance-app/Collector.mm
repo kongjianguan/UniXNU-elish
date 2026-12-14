@@ -54,6 +54,43 @@ static NSString *text(const char *p, size_t size) {
 static uint64_t usec(timeval t) {
     return uint64_t(t.tv_sec)*1000000 + t.tv_usec;
 }
+static NSDictionary *touchSample(const ElishTouchStats &touch, uint64_t previous, bool reset) {
+    NSMutableDictionary *result = [@{@"sequence":@(touch.sequence), @"reports":@(touch.reports),
+        @"active":@(touch.active), @"irq":@(touch.irq), @"irq_gaps":@(touch.irqGaps),
+        @"read_errors":@(touch.readErrors), @"forced_releases":@(touch.forcedReleases),
+        @"firmware_resets":@(touch.resets), @"polling_reason":@(touch.pollingReason),
+        @"overflows":@(touch.overflows), @"hid_errors":@(touch.hidErrors)} mutableCopy];
+    if (reset || touch.sequence < previous) {
+        result[@"discontinuity"] = @YES;
+        return result;
+    }
+    if (touch.sequence - previous > ElishTouchSlots) {
+        result[@"overrun"] = @(touch.sequence - previous - ElishTouchSlots);
+        previous = touch.sequence - ElishTouchSlots;
+    }
+    NSMutableArray *changes = [NSMutableArray array];
+    for (uint64_t index = previous; index < touch.sequence; ++index) {
+        const auto &event = touch.changes[index % ElishTouchSlots];
+        NSMutableDictionary *entry = [@{@"t_us":@(event.deliveredUs), @"active":@(event.active),
+                                         @"began":@(event.began)} mutableCopy];
+        if (event.irqToHidUs != UINT32_MAX) entry[@"irq_to_hid_us"] = @(event.irqToHidUs);
+        [changes addObject:entry];
+    }
+    result[@"changes"] = changes;
+    return result;
+}
+
+static NSDictionary *audioSample(const ElishAudioStats &audio) {
+    NSMutableDictionary *result = [@{@"t_us":@(audio.sampledUs), @"rate":@(audio.rate),
+        @"state":@(audio.state), @"period_frames":@(audio.periodFrames), @"lead_frames":@(audio.leadFrames),
+        @"io_frames":@(audio.ioFrames), @"timeline":@(audio.timeline), @"written":@(audio.written),
+        @"taken":@(audio.taken), @"sent":@(audio.sent), @"returned":@(audio.returned),
+        @"errors":@(audio.errors), @"late":@(audio.late), @"resyncs":@(audio.resyncs),
+        @"holes":@(audio.holes)} mutableCopy];
+    if (audio.writeUs) result[@"write_us"] = @(audio.writeUs);
+    return result;
+}
+
 static void frames(NSMutableDictionary *s, const ElishPerformanceSnapshot &raw, bool app,
                    FrameStream &stream, bool reset, bool primary) {
     const uint64_t seq = app ? raw.appSequence : raw.screenSequence;
@@ -362,6 +399,8 @@ static void frames(NSMutableDictionary *s, const ElishPerformanceSnapshot &raw, 
         BOOL application = pid && ![bundle isEqual:@"com.apple.springboard"];
         BOOL app = application && r.appSequence;
         BOOL reset = !same || !_hadIO || r.hz != _raw.hz;
+        s[@"touch"] = touchSample(r.touch, _raw.touch.sequence, !same || !_hadIO);
+        if (r.audio.rate) s[@"audio"] = audioSample(r.audio);
         frames(s,r,false,_screen,reset || (_lastApp && !app),!app);
         if (application) frames(s,r,true,_app,reset,app);
         if (app && !_lastApp) s[@"frame_break"] = @1;

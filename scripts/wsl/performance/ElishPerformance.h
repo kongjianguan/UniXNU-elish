@@ -2,13 +2,14 @@
 #include <stdint.h>
 
 enum : uint32_t {
-    ElishPerformanceVersion = 1,
+    ElishPerformanceVersion = 2,
     ElishPerformanceMethod = 0x7110,
     ElishFrameNote = 0x45504631,
     ElishReadPerformance = 1,
     ElishReadThreads = 2,
     ElishFrameSlots = 64,
     ElishThreadSlots = 64,
+    ElishTouchSlots = 80,
 };
 
 struct ElishPerformanceRequest {
@@ -21,6 +22,25 @@ struct ElishApplicationFrame {
     uint32_t queueUs, gpuUs, draws, flags;
 };
 
+struct ElishTouchChange {
+    uint64_t deliveredUs;
+    uint32_t irqToHidUs;
+    uint16_t active, began;
+};
+
+struct ElishTouchStats {
+    uint64_t sequence, irqGaps, readErrors, overflows, hidErrors;
+    uint32_t irq, forcedReleases, resets, pollingReason, reports;
+    uint16_t active;
+    ElishTouchChange changes[ElishTouchSlots];
+};
+
+struct ElishAudioStats {
+    uint64_t sampledUs, written, taken, writeUs, timeline;
+    uint32_t rate, periodFrames, leadFrames, ioFrames, state;
+    uint32_t sent, returned, errors, late, resyncs, holes;
+};
+
 struct ElishPerformanceSnapshot {
     uint32_t version, hz, pid, cpuValid;
     uint64_t timestampUs, screenSequence, appSequence;
@@ -31,6 +51,8 @@ struct ElishPerformanceSnapshot {
     uint32_t gpuValid, thermalValid;
     uint64_t screenUs[ElishFrameSlots];
     ElishApplicationFrame frames[ElishFrameSlots];
+    ElishTouchStats touch;
+    ElishAudioStats audio;
 };
 
 struct ElishThreadSnapshot {

@@ -44,7 +44,7 @@ def kernel_inputs(tag, work):
             identity['kernel_bytes'] == binary.stat().st_size and
             set(debug_args.values()).issubset(identity['args']), 'kernel receipt')
     symbols = subprocess.check_output(['nm', binary], text=True)
-    for suffix in ('cpu', 'threads', 'gpu', 'display'):
+    for suffix in ('cpu', 'threads', 'gpu', 'display', 'touch', 'irq', 'audio'):
         require(' _elish_performance_' + suffix + '\n' in symbols, 'kernel sampling symbol ' + suffix)
     scripts = root / 'scripts'
     wsl = scripts / 'wsl'

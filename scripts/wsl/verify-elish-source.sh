@@ -46,7 +46,8 @@ done
 mode=${2:---verify}
 [[ $mode == --verify || $mode == --install ]]
 replaced=(package/{CpuFreqProbe,GpuProbe}.cpp drivers/Adreno650/NativeAdreno{Publish,Ring,Submit,UserClient,Vm}.cpp
-          drivers/ElishUfs/ElishUfs.cpp
+          drivers/ElishUfs/ElishUfs.cpp drivers/ShengHidInput/NativeHidInput.cpp
+          drivers/NovatekNT36523/TouchState.cpp package/T970Audio.cpp
           "$gop/NativeLegacyDisplay.cpp" build/prepare-kernel-offline.py)
 added=(package/{ElishPerformance.h,PerformanceCPU.inc,PerformanceGPU.inc}
        drivers/Adreno650/{ElishPerformance.h,PerformanceDriver.inc}

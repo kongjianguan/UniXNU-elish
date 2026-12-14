@@ -679,3 +679,173 @@ diff --git a/drivers/ElishUfs/ElishUfs.cpp b/drivers/ElishUfs/ElishUfs.cpp
          __atomic_store_n(&gUsbLogStop, 1, __ATOMIC_RELEASE);
          IOSleep(40);
        }
+@@ -1807,7 +1823,9 @@
+   return error;
+ }
+
++#include "../../package/ElishPerformance.h"
+ namespace {
++uint32_t gForcedReleases, gFirmwareResets;
+ constexpr unsigned kTouchIntid = 32 + 208;
+ constexpr unsigned kGpioControl = 0, kGpioInput = 4, kGpioIrqConfig = 8, kGpioIrqStatus = 12;
+ constexpr uint32_t kGpioIrqEnable = 1, kGpioRawRising = 0x16, kGpioAppsTarget = 3U << 5;
+@@ -2054,6 +2072,16 @@
+   return __atomic_load_n(&gTouchGeneration, __ATOMIC_ACQUIRE);
+ }
+
++extern "C" void elish_performance_irq(ElishTouchStats *out)
++{
++  out->irq = elishTouchIrqGeneration();
++  out->irqGaps = __atomic_load_n(&gTouchGaps, __ATOMIC_RELAXED);
++  out->readErrors = __atomic_load_n(&gTouchReadErrors, __ATOMIC_RELAXED);
++  out->pollingReason = __atomic_load_n(&gTouchFallbackReason, __ATOMIC_RELAXED);
++  out->forcedReleases = __atomic_load_n(&gForcedReleases, __ATOMIC_RELAXED);
++  out->resets = __atomic_load_n(&gFirmwareResets, __ATOMIC_RELAXED);
++}
++
+ static void elishTouchWorker(void *, wait_result_t)
+ {
+   gTouchIrqLock = IOSimpleLockAlloc();
+@@ -2149,9 +2177,13 @@
+           errorDeadline = 0;
+         } else {
+           if (!errorDeadline) clock_interval_to_deadline(kTouchErrorMs, NSEC_PER_MSEC, &errorDeadline);
+-          if (mach_absolute_time() >= errorDeadline) elishTouchReleaseContacts();
+-          else interval = kTouchQuietMs;
++          if (mach_absolute_time() >= errorDeadline) {
++            __atomic_fetch_add(&gForcedReleases, 1, __ATOMIC_RELAXED);
++            elishTouchReleaseContacts();
++          } else interval = kTouchQuietMs;
+         }
++        if (rc == kElishTouchFirmwareReset)
++          __atomic_fetch_add(&gFirmwareResets, 1, __ATOMIC_RELAXED);
+         consecutiveWdt = rc == kElishTouchFirmwareReset ? consecutiveWdt + 1 : 0;
+         if (consecutiveWdt == 10 && recoveries < 3) {
+           ++recoveries;
+diff --git a/drivers/ShengHidInput/NativeHidInput.cpp b/drivers/ShengHidInput/NativeHidInput.cpp
+--- a/drivers/ShengHidInput/NativeHidInput.cpp
++++ b/drivers/ShengHidInput/NativeHidInput.cpp
+@@ -300,6 +300,7 @@
+ }
+ }  // namespace pencil
+ #if defined(ELISH_DEBUG_HIL) && ELISH_DEBUG_HIL
++extern "C" void elish_performance_contacts(uint64_t, uint64_t, uint16_t, uint16_t);
+ class NativeHidInput;
+ static void elishDebugRegisterButtons(NativeHidInput *device);
+ static void elishDebugUnregisterButtons(NativeHidInput *device);
+@@ -459,6 +460,14 @@
+             elishTouchRecordFailure();
+             return false;
+         }
++        uint16_t active = 0, began = 0;
++        for (unsigned i = 0; i < downSet.count; ++i) {
++            const Finger &finger = downSet.fingers[i];
++            const uint16_t bit = uint16_t(1u << (finger.rawId - 1));
++            active |= bit;
++            if (!deliveredFingers.hasId(finger.hidId)) began |= bit;
++        }
++        elish_performance_contacts(sentAt, pendingTouch.irqTime, active, began);
+         native_touch_hid_reports = native_touch_hid_reports + 1;
+         edge::native_touch_hid_multi[2] = edge::native_touch_hid_multi[2] + lifts;
+         if (downSet.count >= 2)
+diff --git a/drivers/NovatekNT36523/TouchState.cpp b/drivers/NovatekNT36523/TouchState.cpp
+--- a/drivers/NovatekNT36523/TouchState.cpp
++++ b/drivers/NovatekNT36523/TouchState.cpp
+@@ -1,6 +1,7 @@
+ // SPDX-License-Identifier: BSD-2-Clause-Patent
+ #include "NovatekNT36523.h"
+
++#include "../../package/ElishPerformance.h"
+ #include <kern/clock.h>
+ #include <kern/locks.h>
+ #include <libkern/libkern.h>
+@@ -21,6 +22,7 @@
+ void *gContext;
+ uint64_t gOverflow, gHidErrors, gSamples, gMaxUs;
+ uint64_t gLatency[8];
++ElishTouchStats gHidStats;
+
+ void append(const ElishTouchFrame &frame)
+ {
+@@ -96,6 +98,34 @@
+     lck_mtx_unlock(&gQueueLock);
+ }
+
++extern "C" void elish_performance_contacts(uint64_t sentAt, uint64_t irqTime, uint16_t active, uint16_t began)
++{
++    lck_mtx_lock(&gQueueLock);
++    ++gHidStats.reports;
++    if (active != gHidStats.active || began) {
++        uint64_t ns;
++        absolutetime_to_nanoseconds(sentAt, &ns);
++        auto &change = gHidStats.changes[gHidStats.sequence % ElishTouchSlots];
++        change = {ns / 1000, UINT32_MAX, active, began};
++        if (irqTime && irqTime <= sentAt) {
++            absolutetime_to_nanoseconds(sentAt - irqTime, &ns);
++            if (ns / 1000 < UINT32_MAX) change.irqToHidUs = uint32_t(ns / 1000);
++        }
++        gHidStats.active = active;
++        ++gHidStats.sequence;
++    }
++    lck_mtx_unlock(&gQueueLock);
++}
++
++extern "C" void elish_performance_touch(ElishTouchStats *out)
++{
++    lck_mtx_lock(&gQueueLock);
++    *out = gHidStats;
++    out->overflows = gOverflow;
++    out->hidErrors = gHidErrors;
++    lck_mtx_unlock(&gQueueLock);
++}
++
+ void elishTouchRecordFailure()
+ {
+     lck_mtx_lock(&gQueueLock);
+diff --git a/package/T970Audio.cpp b/package/T970Audio.cpp
+--- a/package/T970Audio.cpp
++++ b/package/T970Audio.cpp
+@@ -35,6 +35,7 @@
+ // UniXNU-sheng's AudioProbe.cpp. Five seconds after the last stop request the session closes, the port stops and the amplifiers
+ // power down; the next start opens it again. The SMMU route and the amplifier configuration stay for the whole boot.
+ #include "ElishAppsSmmu.h"
++#include "ElishPerformance.h"
+ #include <IOKit/IOLib.h>
+ #include <IOKit/IOMemoryDescriptor.h>
+ #include <IOKit/IODeviceMemory.h>
+@@ -1779,6 +1780,35 @@
+ }
+ }  // namespace
+
++extern "C" void elish_performance_audio(ElishAudioStats *out) {
++    if (!__atomic_load_n(&gPublished, __ATOMIC_ACQUIRE)) return;
++    const auto *diag = reinterpret_cast<const T970AudioDiag *>(
++        reinterpret_cast<const uint8_t *>(gCtl) + T970_AUDIO_DIAG_OFFSET);
++    out->state = __atomic_load_n(&gCtl->state, __ATOMIC_ACQUIRE);
++    out->periodFrames = kOutFrames;
++    out->rate = kRate;
++    out->leadFrames = __atomic_load_n(&gCtl->lead_frames, __ATOMIC_RELAXED);
++    out->sent = t970_audio_stream[3];
++    out->returned = t970_audio_stream[4];
++    out->errors = t970_audio_stream[5];
++    out->resyncs = t970_audio_stream[9];
++    out->late = gCtl->out_late;
++    out->holes = gCtl->out_holes;
++    out->ioFrames = diag->io_frames;
++    const uint64_t host = gCtl->out_written_host;
++    out->written = gCtl->out_written;
++    out->taken = gCtl->out_taken;
++    const uint64_t now = mach_absolute_time();
++    uint64_t ns;
++    absolutetime_to_nanoseconds(now, &ns);
++    out->sampledUs = ns / 1000;
++    out->timeline = (now - gOutAnchor) / kHostTicksPerFrame;
++    if (host && host <= now && host == gCtl->out_written_host) {
++        absolutetime_to_nanoseconds(host, &ns);
++        out->writeUs = ns / 1000;
++    }
++}
++
+ extern "C" void t970_audio_start(void) {
+     unsigned mode = 0;
+     if (!PE_parse_boot_argn("t970-audio", &mode, sizeof mode) ||

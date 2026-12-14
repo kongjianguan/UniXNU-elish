@@ -1,6 +1,9 @@
 extern "C" void elish_performance_cpu(ElishPerformanceSnapshot *);
 extern "C" void elish_performance_gpu(ElishPerformanceSnapshot *);
 extern "C" void elish_performance_display(ElishPerformanceSnapshot *);
+extern "C" void elish_performance_touch(ElishTouchStats *);
+extern "C" void elish_performance_irq(ElishTouchStats *);
+extern "C" void elish_performance_audio(ElishAudioStats *);
 extern "C" void elish_performance_threads(const ElishPerformanceRequest *, ElishThreadSnapshot *);
 
 static IOLock *elishSampleLock;
@@ -59,6 +62,9 @@ static IOReturn elishReadPerformance(IOExternalMethodArguments *args) {
     elish_performance_cpu(out);
     elish_performance_gpu(out);
     elish_performance_display(out);
+    elish_performance_touch(&out->touch);
+    elish_performance_irq(&out->touch);
+    elish_performance_audio(&out->audio);
     IOLockLock(elishSampleLock);
     out->timestampUs = elishSampleTime();
     if (elishSamplePid != q.pid || out->timestampUs > elishSampleUntil) {
