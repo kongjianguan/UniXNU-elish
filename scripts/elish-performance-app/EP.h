@@ -49,7 +49,11 @@ NSString *EPForeground(NSDictionary *sample);
 @interface EPOverview : UIView
 @property(nonatomic, copy) void (^showMetric)(NSString *metric);
 @property(nonatomic, copy) void (^showThreads)(void);
-- (void)updateSample:(NSDictionary *)sample point:(nullable NSDictionary *)point history:(NSArray *)history;
+- (void)updateSample:(NSDictionary *)sample series:(NSArray *)series history:(NSArray *)history;
+@end
+
+@interface EPThreadList : UITableView
+- (void)updateSample:(NSDictionary *)sample;
 @end
 
 @interface EPLineChart : UIView

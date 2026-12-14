@@ -792,19 +792,21 @@ static void setButtonTitle(UIButton *button, NSString *title) {
 }
 @end
 
-@interface EPDashboard : EPPage <UIScrollViewDelegate>
+@interface EPDashboard : EPPage <UITableViewDelegate>
 @property(nonatomic,strong) EPClient *client;
 @property(nonatomic) BOOL foreground;
 - (void)openURL:(NSURL *)url;
 @end
 
 @implementation EPDashboard {
-    UILabel *_target,*_status,*_progress,*_detail,*_caption,*_battery,*_system,*_touch;
+    UILabel *_target,*_status,*_progress,*_caption,*_battery,*_system,*_touch;
     EPStatTile *_fps,*_slow,*_cycles,*_intervalTile;
     EPOverview *_overview;
     EPSectionPicker *_picker;
     EPGlass *_dock;
-    UIStackView *_summary,*_overviewPage,*_trends,*_threadPage,*_footer;
+    UIStackView *_summary,*_overviewPage,*_trends,*_footer,*_titleRow,*_graphs;
+    EPThreadList *_threadPage;
+    EPLineChart *_cpuChart,*_gpuChart;
     CAGradientLayer *_sky;
     UIButton *_record,*_floating;
     NSDictionary *_state,*_deferred;
@@ -848,7 +850,6 @@ static void setButtonTitle(UIButton *button, NSString *title) {
     _status.textAlignment = NSTextAlignmentRight;
     _caption = label(@"",15,EPTheme.subtext);
     _progress = label(@"",14,EPTheme.text);
-    _detail = label(@"采样数据不可用",15,EPTheme.text);
     _battery = label(@"等待电池读数",15,EPTheme.text);
     _system = label(@"",15,EPTheme.text);
     _touch = label(@"",15,EPTheme.subtext);
@@ -858,10 +859,10 @@ static void setButtonTitle(UIButton *button, NSString *title) {
         item.minimumScaleFactor = .68;
     }
     _progress.numberOfLines = 2;
-    UIStackView *titleRow = group(@[_target,_status],YES);
-    titleRow.alignment = UIStackViewAlignmentCenter;
-    [titleRow.heightAnchor constraintEqualToConstant:44].active = YES;
-    [self.body addArrangedSubview:titleRow];
+    _titleRow = group(@[_target,_status],YES);
+    _titleRow.alignment = UIStackViewAlignmentCenter;
+    [_titleRow.heightAnchor constraintEqualToConstant:44].active = YES;
+    [self.body addArrangedSubview:_titleRow];
     _record = button(@"开始录制",@"record.circle",self,@selector(toggleRecord),YES);
     _floating = button(@"开启悬浮窗",@"pip.enter",self,@selector(toggleHUD),NO);
     _record.enabled = _floating.enabled = NO;
@@ -898,17 +899,34 @@ static void setButtonTitle(UIButton *button, NSString *title) {
     _overview = [EPOverview new];
     _overview.showMetric = ^(NSString *key) { [weak selectMetric:key]; };
     _overview.showThreads = ^{ [weak showPage:2]; };
-    _footer = group(@[card(@"电池",@[_battery]),card(@"设备",@[_system])],YES);
+    _footer = group(@[card(@"电池   ·   净功率",@[_battery]),card(@"设备",@[_system])],YES);
     _overviewPage = group(@[_overview,_footer],NO);
     [_overviewPage setCustomSpacing:14 afterView:_overview];
-    _trends = group(@[card(@"最近一分钟",@[self.metric,self.chart,_caption]),
-                      card(@"帧间隔",@[_touch,label(EPRule,14,EPTheme.subtext)])],NO);
-    _threadPage = group(@[card(@"前台进程与线程",@[_detail])],NO);
+    _cpuChart = [EPLineChart new];
+    _cpuChart.metric = @"cpu_pct";
+    _gpuChart = [EPLineChart new];
+    _gpuChart.metric = @"gpu_pct";
+    _gpuChart.tint = EPTheme.good;
+    for (EPLineChart *chart in @[_cpuChart,_gpuChart]) {
+        chart.unit = @"%";
+        [chart.heightAnchor constraintEqualToConstant:183].active = YES;
+    }
+    _graphs = group(@[card(@"CPU 负载",@[_cpuChart]),card(@"GPU 负载",@[_gpuChart])],YES);
+    _trends = group(@[card(@"最近一分钟",@[self.metric,self.chart,_caption]),_graphs,
+                      card(@"触摸与帧间隔",@[_touch,label(EPRule,14,EPTheme.subtext)])],NO);
+    _threadPage = [[EPThreadList alloc] initWithFrame:self.view.bounds style:UITableViewStyleInsetGrouped];
+    _threadPage.delegate = self;
+    _threadPage.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    _threadPage.hidden = YES;
+    [self.view insertSubview:_threadPage belowSubview:_dock];
     [self.body addArrangedSubview:_overviewPage];
     for (NSNumber *direction in @[@(UISwipeGestureRecognizerDirectionLeft),@(UISwipeGestureRecognizerDirectionRight)]) {
         UISwipeGestureRecognizer *swipe = [[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(pageSwipe:)];
         swipe.direction = direction.unsignedIntegerValue;
         [self.scroll addGestureRecognizer:swipe];
+        UISwipeGestureRecognizer *listSwipe = [[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(pageSwipe:)];
+        listSwipe.direction = direction.unsignedIntegerValue;
+        [_threadPage addGestureRecognizer:listSwipe];
     }
     NSInteger selection = [NSUserDefaults.standardUserDefaults objectForKey:@"poll"] ?
         [NSUserDefaults.standardUserDefaults integerForKey:@"poll"] : 1;
@@ -920,10 +938,18 @@ static void setButtonTitle(UIButton *button, NSString *title) {
     [super viewDidLayoutSubviews];
     CGFloat width = self.view.bounds.size.width;
     _sky.frame = CGRectMake(0,0,width,380);
+    BOOL compact = width > 905 && self.view.bounds.size.height < 915;
+    _titleRow.hidden = compact;
+    if (compact) {
+        _battery.textAlignment = NSTextAlignmentLeft;
+        _system.textAlignment = NSTextAlignmentRight;
+    } else {
+        _battery.textAlignment = _system.textAlignment = NSTextAlignmentLeft;
+    }
     BOOL narrow = width < 550;
     UILayoutConstraintAxis axis = narrow ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
     if (_summary.axis != axis) {
-        _summary.axis = _footer.axis = axis;
+        _summary.axis = _footer.axis = _graphs.axis = axis;
         _progress.hidden = narrow;
     }
 }
@@ -948,16 +974,19 @@ static void setButtonTitle(UIButton *button, NSString *title) {
     NSInteger prior = _picker.selected;
     if (index==prior) return;
     NSArray *pages = @[_overviewPage,_trends,_threadPage];
-    [pages[prior] removeFromSuperview];
+    if (prior != 2) [pages[prior] removeFromSuperview];
     UIView *content = pages[index];
-    [self.body addArrangedSubview:content];
+    self.scroll.hidden = index == 2;
+    _threadPage.hidden = index != 2;
+    if (index != 2) [self.body addArrangedSubview:content];
     _picker.selected = index;
     _target.text = @[@"性能概览",@"实时趋势",@"线程详情"][index];
     _lastDetail = 0;
-    _scrolling = NO;
+    [self setScrolling:NO];
     [self refresh:_deferred ?: _state];
     [self.view layoutIfNeeded];
-    [self.scroll setContentOffset:CGPointMake(0,-self.scroll.adjustedContentInset.top) animated:NO];
+    UIScrollView *container = index == 2 ? _threadPage : self.scroll;
+    [container setContentOffset:CGPointMake(0,-container.adjustedContentInset.top) animated:NO];
     if (!UIAccessibilityIsReduceMotionEnabled()) {
         content.transform = CGAffineTransformMakeTranslation(index > prior ? 20 : -20,0);
         [UIView animateWithDuration:.25 delay:0 usingSpringWithDamping:.9 initialSpringVelocity:.2
@@ -970,21 +999,26 @@ static void setButtonTitle(UIButton *button, NSString *title) {
     [super viewDidAppear:animated];
     [_client setEnabled:_foreground];
 }
+- (void)setScrolling:(BOOL)scrolling {
+    _scrolling = scrolling;
+    [_dock setScrolling:scrolling];
+    [_picker setScrolling:scrolling];
+}
 - (void)scrollViewWillBeginDragging:(UIScrollView *)scrollView {
     (void)scrollView;
-    _scrolling = YES;
+    [self setScrolling:YES];
 }
 - (void)scrollViewDidEndDragging:(UIScrollView *)scrollView willDecelerate:(BOOL)decelerate {
     if (!decelerate) [self scrollViewDidEndDecelerating:scrollView];
 }
 - (void)scrollViewDidEndDecelerating:(UIScrollView *)scrollView {
     (void)scrollView;
-    _scrolling = NO;
+    [self setScrolling:NO];
     if (_deferred) [self refresh:_deferred];
 }
 - (void)viewDidDisappear:(BOOL)animated {
     [super viewDidDisappear:animated];
-    _scrolling = NO;
+    [self setScrolling:NO];
     _deferred = nil;
     [_client setEnabled:NO];
 }
@@ -1014,8 +1048,25 @@ static void setButtonTitle(UIButton *button, NSString *title) {
         (void)action;
         [weak diagnostics];
     }];
+    UIAction *details = [UIAction actionWithTitle:@"采样详情" image:[UIImage systemImageNamed:@"doc.text.magnifyingglass"] identifier:nil handler:^(UIAction *action) {
+        (void)action;
+        [weak sampleDetails];
+    }];
     UIMenu *menu = [UIMenu menuWithTitle:@"界面刷新间隔" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:options];
-    self.navigationItem.leftBarButtonItem.menu = [UIMenu menuWithChildren:@[menu,display]];
+    self.navigationItem.leftBarButtonItem.menu = [UIMenu menuWithChildren:@[menu,details,display]];
+}
+- (void)sampleDetails {
+    UIViewController *details = [UIViewController new];
+    details.title = @"采样详情";
+    UITextView *text = [UITextView new];
+    text.backgroundColor = EPTheme.background;
+    text.textColor = EPTheme.text;
+    text.font = [EPTheme mono:16 weight:UIFontWeightRegular];
+    text.editable = NO;
+    text.textContainerInset = UIEdgeInsetsMake(20,20,20,20);
+    text.text = EPLiveDetails(_state[@"sample"]);
+    details.view = text;
+    [self.navigationController pushViewController:details animated:YES];
 }
 - (void)diagnostics {
     [self.navigationController pushViewController:[EPDiagnostics new] animated:YES];
@@ -1096,7 +1147,7 @@ static void setButtonTitle(UIButton *button, NSString *title) {
     NSString *cycleDetail = s[@"cycles"] ? [@"进程负载  " stringByAppendingString:EPMetric(s,@"app_cpu_pct",1,@"%")] : EPCyclesReason(s,p[@"cycles_reason"]);
     [_cycles setValue:s[@"cycles"] ? EPMetricInt(s,@"cycles",@"") : @"—" detail:online ? cycleDetail : @"等待采样" tint:EPTheme.text];
     if (_picker.selected == 0) {
-        [_overview updateSample:s point:p history:state[@"coreHistory"]];
+        [_overview updateSample:s series:online ? state[@"series"] : @[] history:state[@"coreHistory"]];
         _system.text = [NSString stringWithFormat:@"iPadOS %@    ·    运行 %@",UIDevice.currentDevice.systemVersion,EPDuration(NSProcessInfo.processInfo.systemUptime)];
         if (s[@"battery_pct"]) {
             _battery.text = [NSString stringWithFormat:@"%@   ·   %.2f V   ·   %.1f °C   ·   %+.2f W",EPMetric(s,@"battery_pct",0,@"%"),
@@ -1104,11 +1155,12 @@ static void setButtonTitle(UIButton *button, NSString *title) {
         } else _battery.text = @"等待电池读数";
     } else if (_picker.selected == 1) {
         self.chart.points = online ? state[@"series"] : @[];
+        _cpuChart.points = _gpuChart.points = self.chart.points;
         [self metricChanged];
         _touch.text = [NSString stringWithFormat:@"触摸中断 %@ 次    触点上报失败 %@ 次",EPMetricInt(s[@"touch"],@"irq",@""),EPMetricInt(s[@"touch"],@"hid_errors",@"")];
     } else if (targetChanged || EPUptime()-_lastDetail >= 1000000) {
         _lastDetail = EPUptime();
-        _detail.text = EPLiveDetails(s);
+        [_threadPage updateSample:s];
     }
 }
 - (void)metricChanged {

@@ -1,6 +1,7 @@
 #import "EP.h"
 
 @interface EPGlass : UIView
+- (void)setScrolling:(BOOL)scrolling;
 @end
 
 @interface EPSectionPicker : EPGlass

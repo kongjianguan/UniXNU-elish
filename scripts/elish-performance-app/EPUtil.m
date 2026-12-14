@@ -107,8 +107,15 @@ static NSString *details(NSDictionary *s, NSDictionary *point, BOOL live) {
         @[@"进程 CPU",@"app_cpu_pct",@"%"],@[@"进程 CPU cycles",@"cycles",@""],@[@"指令",@"instructions",@""],
         @[@"常驻内存",@"rss_mb",@" MB"],@[@"全机 GPU 负载",@"gpu_pct",@"%"],@[@"全机 GPU 频率",@"gpu_mhz",@" MHz"],
         @[@"应用 GPU 平均执行",@"gpu_us",@" µs"],@[@"应用平均排队",@"queue_us",@" µs"],@[@"应用绘制次数",@"draws",@""],
-        @[@"芯片温度",@"temp_c",@" °C"],@[@"功耗",@"power_mw",@" mW"],@[@"电量",@"battery_pct",@"%"]
+        @[@"芯片温度",@"temp_c",@" °C"],@[@"电池放电功率",@"power_mw",@" mW"],@[@"电量",@"battery_pct",@"%"],
+        @[@"电压",@"battery_voltage_mv",@" mV"],@[@"电流",@"battery_current_ma",@" mA"],
+        @[@"电池净功率",@"battery_power_mw",@" mW"],@[@"电池温度",@"battery_temp_c",@" °C"]
     ];
+    if (s[@"physical_bytes"]) {
+        [out appendFormat:@"物理内存    %@\n空闲内存    %@\n固定内存    %@\n",
+            EPBytes([s[@"physical_bytes"] unsignedLongLongValue]),EPBytes([s[@"free_bytes"] unsignedLongLongValue]),
+            EPBytes([s[@"wired_bytes"] unsignedLongLongValue])];
+    }
     [out appendFormat:@"服务主来源    %@\n",EPSource(s)];
     for (NSArray *field in fields) {
         NSString *key = field[1];

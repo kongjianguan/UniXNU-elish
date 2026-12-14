@@ -4,6 +4,7 @@
     UIVisualEffectView *_material;
     CAGradientLayer *_reflection, *_edge;
     CAShapeLayer *_rim;
+    BOOL _scrolling;
 }
 - (instancetype)initWithFrame:(CGRect)frame {
     if ((self = [super initWithFrame:frame])) {
@@ -40,9 +41,20 @@
 - (void)adapt:(NSNotification *)notification {
     (void)notification;
     BOOL solid = UIAccessibilityIsReduceTransparencyEnabled() || UIAccessibilityDarkerSystemColorsEnabled();
+    if (_scrolling) {
+        _material.effect = nil;
+        _material.backgroundColor = [UIColor colorWithRed:.135 green:.185 blue:.255 alpha:1];
+        _reflection.hidden = solid;
+        return;
+    }
     _material.effect = solid ? nil : [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThinMaterialDark];
     _material.backgroundColor = solid ? EPTheme.cardAlt : [EPTheme.cardAlt colorWithAlphaComponent:.27];
     _reflection.hidden = solid;
+}
+- (void)setScrolling:(BOOL)scrolling {
+    if (_scrolling == scrolling) return;
+    _scrolling = scrolling;
+    [self adapt:nil];
 }
 - (void)layoutSubviews {
     [super layoutSubviews];
@@ -83,6 +95,7 @@
             [self addSubview:item];
             _sections[i] = item;
         }
+        [self addGestureRecognizer:[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(drag:)]];
         self.selected = 0;
     }
     return self;
@@ -97,6 +110,24 @@
     [UIView animateWithDuration:UIAccessibilityIsReduceMotionEnabled() ? 0 : .18 animations:^{ sender.transform = CGAffineTransformIdentity; }];
 }
 - (void)selectSection:(UIButton *)item { self.changed(item.tag); }
+- (void)drag:(UIPanGestureRecognizer *)pan {
+    CGPoint point = [pan locationInView:self];
+    CGFloat x = MAX(_sections[0].center.x, MIN(_sections[2].center.x,point.x));
+    CGFloat step = _sections[1].center.x-_sections[0].center.x;
+    if (step <= 0) return;
+    if (pan.state == UIGestureRecognizerStateChanged || pan.state == UIGestureRecognizerStateBegan) {
+        _lens.center = CGPointMake(x,_sections[0].center.y);
+        if (!UIAccessibilityIsReduceMotionEnabled()) {
+            CGFloat speed = MIN(1,fabs([pan velocityInView:self].x)/900);
+            _lens.transform = CGAffineTransformMakeScale(1+.11*speed,1-.05*speed);
+        }
+        return;
+    }
+    _lens.transform = CGAffineTransformIdentity;
+    NSInteger next = pan.state == UIGestureRecognizerStateEnded ? lround((x-_sections[0].center.x)/step) : _selected;
+    if (next == _selected) self.selected = next;
+    else self.changed(next);
+}
 - (void)setSelected:(NSInteger)selected {
     _selected = selected;
     for (NSInteger i=0;i<3;i++) {

@@ -30,12 +30,17 @@ static UIColor *violet(void) {
 @property(nonatomic,readonly) UILabel *heading, *number, *note, *secondary;
 - (instancetype)initWithName:(NSString *)name color:(UIColor *)color;
 - (void)setFraction:(CGFloat)fraction;
+- (void)showHistory:(NSArray *)series key:(NSString *)key;
 @end
 
 @implementation EPInstrument {
     CAShapeLayer *_track, *_fill;
     UILabel *_ratio;
     UIImageView *_arrow;
+    CAShapeLayer *_trend;
+    UILabel *_time;
+    NSArray *_series;
+    NSString *_key;
 }
 - (instancetype)initWithName:(NSString *)name color:(UIColor *)color {
     if ((self = [super initWithFrame:CGRectZero])) {
@@ -64,6 +69,15 @@ static UIColor *violet(void) {
         _arrow.tintColor = EPTheme.subtext;
         _arrow.contentMode = UIViewContentModeScaleAspectFit;
         [self addSubview:_arrow];
+        _trend = [CAShapeLayer layer];
+        _trend.strokeColor = color.CGColor;
+        _trend.fillColor = nil;
+        _trend.lineWidth = 1.8;
+        _trend.lineJoin = kCALineJoinRound;
+        _trend.lineCap = kCALineCapRound;
+        [self.layer addSublayer:_trend];
+        _time = reading(self,@"",12,UIFontWeightMedium,EPTheme.subtext);
+        _time.textAlignment = NSTextAlignmentRight;
     }
     return self;
 }
@@ -89,12 +103,45 @@ static UIColor *violet(void) {
     [CATransaction commit];
     _ratio.frame = CGRectMake(left + .14*diameter,center.y-18,.72*diameter,36);
     CGFloat x = diameter + 2*left, y = (height - 112) / 2;
-    CGFloat length = MAX(1,width-x-16);
+    BOOL compact = width < 535;
+    CGFloat historyWidth = compact ? 0 : MIN(width*.37,width-x-260);
+    CGFloat length = MAX(1,width-x-16-historyWidth);
     _heading.frame = CGRectMake(x,y,length-24,22);
     _arrow.frame = CGRectMake(width-31,y+3,11,16);
     _number.frame = CGRectMake(x,y+24,length,37);
     _note.frame = CGRectMake(x,y+66,length,22);
     _secondary.frame = CGRectMake(x,y+90,length,22);
+    _time.hidden = _trend.hidden = compact;
+    if (!compact) {
+        _time.frame = CGRectMake(width-historyWidth-26,y+91,historyWidth,20);
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        _trend.frame = CGRectMake(width-historyWidth-26,y+18,historyWidth,64);
+        [self drawHistory];
+        [CATransaction commit];
+    }
+}
+- (void)showHistory:(NSArray *)series key:(NSString *)key {
+    _series = series;
+    _key = key;
+    [self setNeedsLayout];
+}
+- (void)drawHistory {
+    UIBezierPath *line = [UIBezierPath bezierPath];
+    double start = [_series.firstObject[@"x"] doubleValue];
+    double span = [_series.lastObject[@"x"] doubleValue]-start;
+    NSNumber *prior = nil;
+    for (NSDictionary *point in _series) {
+        double fraction = EPNumber(point,_key,NAN)/100;
+        if (!isfinite(fraction) || span <= 0) { prior = nil; continue; }
+        CGFloat x = _trend.bounds.size.width * ([point[@"x"] doubleValue]-start)/span;
+        CGFloat y = _trend.bounds.size.height * (1-MIN(1,MAX(0,fraction)));
+        if ([prior isEqual:point[@"segment"]]) [line addLineToPoint:CGPointMake(x,y)];
+        else [line moveToPoint:CGPointMake(x,y)];
+        prior = point[@"segment"];
+    }
+    _trend.path = line.CGPath;
+    update(_time,line.empty ? @"" : [NSString stringWithFormat:@"最近 %.0f 秒",ceil(span)]);
 }
 - (void)setFraction:(CGFloat)fraction {
     CGFloat amount = isfinite(fraction) ? MAX(0, MIN(1, fraction)) : 0;
@@ -224,7 +271,7 @@ static UIColor *violet(void) {
 - (void)openCPU { self.showMetric(@"cpu_pct"); }
 - (void)openThreads { self.showThreads(); }
 - (CGSize)intrinsicContentSize {
-    return CGSizeMake(UIViewNoIntrinsicMetric,_wide ? 448 : _narrow ? 1106 : 766);
+    return CGSizeMake(UIViewNoIntrinsicMetric,_wide ? 427 : _narrow ? 1106 : 766);
 }
 - (void)layoutSubviews {
     [super layoutSubviews];
@@ -236,9 +283,9 @@ static UIColor *violet(void) {
         [self invalidateIntrinsicContentSize];
     }
     CGFloat instrumentWidth = wide ? (w-14)/2 : w;
-    _memory.frame = CGRectMake(0,0,instrumentWidth,150);
-    _gpu.frame = CGRectMake(wide ? instrumentWidth+14 : 0,wide ? 0 : 164,instrumentWidth,150);
-    CGFloat top = wide ? 164 : 328;
+    _memory.frame = CGRectMake(0,0,instrumentWidth,wide ? 139 : 150);
+    _gpu.frame = CGRectMake(wide ? instrumentWidth+14 : 0,wide ? 0 : 164,instrumentWidth,wide ? 139 : 150);
+    CGFloat top = wide ? 151 : 328;
     _cpu.frame = CGRectMake(0,top,w,self.intrinsicContentSize.height-top);
     CGFloat pad = narrow ? 16 : 24, split = narrow ? w : floor(w * .48);
     _chip.frame = CGRectMake(pad,22,split-2*pad,24);
@@ -253,7 +300,7 @@ static UIColor *violet(void) {
         _names[j].frame = CGRectMake(0,25+j*23,MAX(1,right-70),21);
         _loads[j].frame = CGRectMake(right-68,25+j*23,68,21);
     }
-    CGFloat dividerY = narrow ? 270 : 146;
+    CGFloat dividerY = narrow ? 270 : wide ? 139 : 146;
     _separator.frame = CGRectMake(pad,dividerY,MAX(1,w-2*pad),1);
     int columns = wide ? 8 : narrow ? 2 : 4;
     CGFloat gap = wide ? 24 : 32;
@@ -263,17 +310,20 @@ static UIColor *violet(void) {
                                      MAX(cellWidth,1),wide ? 103 : narrow ? 108 : 117);
     }
 }
-- (void)updateSample:(NSDictionary *)s point:(NSDictionary *)p history:(NSArray *)history {
+- (void)updateSample:(NSDictionary *)s series:(NSArray *)series history:(NSArray *)history {
+    NSDictionary *p = series.lastObject;
     uint64_t total = [s[@"physical_bytes"] unsignedLongLongValue], available = [s[@"free_bytes"] unsignedLongLongValue];
     BOOL valid = total && s[@"free_bytes"] && available <= total;
     update(_memory.number,valid ? [NSString stringWithFormat:@"%@ / %@",EPBytes(total-available),EPBytes(total)] : @"—");
     update(_memory.note,valid ? [NSString stringWithFormat:@"空闲 %@    固定 %@",EPBytes(available),EPBytes([s[@"wired_bytes"] unsignedLongLongValue])] : @"等待系统内存统计");
     update(_memory.secondary,[@"前台常驻   " stringByAppendingString:value(s,@"rss_mb",1,@" MB")]);
     [_memory setFraction:valid ? (double)(total-available)/total : NAN];
+    [_memory showHistory:series key:@"memory_pct"];
     update(_gpu.number,value(s,@"gpu_mhz",0,@" MHz"));
     update(_gpu.note,@"Qualcomm Adreno 650");
     update(_gpu.secondary,s[@"gpu_us"] ? [NSString stringWithFormat:@"应用绘制   %.2f ms",[s[@"gpu_us"] doubleValue]/1000] : @"Metal   ·   Turnip");
     [_gpu setFraction:EPNumber(p,@"gpu_pct",NAN)/100];
+    [_gpu showHistory:series key:@"gpu_pct"];
     update(_cpuLoad,value(s,@"cpu_pct",1,@"%"));
     update(_temperature,value(s,@"temp_c",1,@" °C"));
     update(_cpuMetrics,[@"最高频率   " stringByAppendingString:value(p,@"core_mhz",0,@" MHz")]);

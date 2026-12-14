@@ -199,7 +199,12 @@ static NSString *EPChartTick(double value) {
             lastMark = column;
         }
     }
-    if (_minimum == _maximum) _maximum = 1;
+    if ([_metric isEqual:@"fps"]) {
+        _maximum = MAX(30,ceil((_maximum-.5)/30)*30);
+        if (_maximum < EPNumber(_points.lastObject,@"hz",0)) _maximum = EPNumber(_points.lastObject,@"hz",0);
+    } else if ([_unit isEqual:@"%"] && _maximum <= 100) {
+        _maximum = 100;
+    } else if (_minimum == _maximum) _maximum = 1;
     NSUInteger i = 0;
     while (i < _points.count) {
         if (!isfinite(positions[i].y)) { i++; continue; }
@@ -234,11 +239,11 @@ static NSString *EPChartTick(double value) {
     [_unit drawAtPoint:CGPointMake(left,0) withAttributes:attrs];
     if (_hasValues) {
         NSUInteger steps = CGRectGetHeight(_plot) >= 110 ? 4 : 2;
-        [EPTheme.divider setFill];
         for (NSUInteger i = 0; i <= steps; i++) {
             CGFloat fraction = (CGFloat)i/steps;
             CGFloat y = CGRectGetMinY(_plot) + CGRectGetHeight(_plot)*fraction;
-            UIRectFill(CGRectMake(left,round(y*_scale)/_scale,CGRectGetWidth(_plot),1/_scale));
+            [EPTheme.divider setFill];
+            UIRectFill(CGRectMake(left,round(y),CGRectGetWidth(_plot),1));
             NSString *tick = EPChartTick(_maximum-(_maximum-_minimum)*fraction);
             CGSize size = [tick sizeWithAttributes:attrs];
             [tick drawAtPoint:CGPointMake(left-8-size.width,y-size.height/2) withAttributes:attrs];
