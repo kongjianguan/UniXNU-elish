@@ -13,7 +13,7 @@ import tomllib
 
 import tomli_w
 
-from metal_bundle import build, original, root
+from metal_bundle import build, original, root, sdk
 import turnip
 import rust_bridge as rust
 
@@ -52,6 +52,26 @@ def peak_mib():
 def check(rule, condition):
     require(condition, rule)
     checks.append(dict(rule=rule, verdict='PASS'))
+
+
+def build_forecast(stage):
+    source = root / 'scripts/elish-weather'
+    sources = [source / name for name in ('Forecast.m', 'Weather.m', 'Widget.m')]
+    library = stage / 'ElishForecast.dylib'
+    subprocess.run(['clang', '-target', 'arm64-apple-ios17.0', '-isysroot', sdk, '-dynamiclib',
+                    '-install_name', '/System/Library/Extensions/' + library.name, '-O2', '-fobjc-arc',
+                    '-fblocks', '-fstack-protector-strong', '-Wall', '-Wextra', '-Wno-unused-parameter', '-Werror',
+                    *sources, '-framework', 'UIKit', '-framework', 'QuartzCore', '-framework', 'Foundation',
+                    '-framework', 'CoreGraphics', '-o', library], check=True)
+    subprocess.run(['codesign', '--force', '-s', '-', '--identifier', 'local.elish.Forecast',
+                    '--pagesize', '4096', library], check=True)
+    subprocess.run(['codesign', '--verify', '--strict', library], check=True)
+    data = library.read_bytes()
+    cdhash = daily['executable_cdhash'](data, expected_shift=12)
+    signature = subprocess.check_output(['codesign', '-dvvv', library], text=True, stderr=subprocess.STDOUT)
+    check('forecast CDHash', 'CDHash=' + cdhash in signature.splitlines())
+    inputs = perf.record([source / 'Forecast.h', *sources, library])
+    return ('addons/' + library.name, 0o755, data), cdhash, inputs
 
 
 def packed(stage, work, receipt, kernel_tag, game):
@@ -131,10 +151,18 @@ def packed(stage, work, receipt, kernel_tag, game):
     check('unique trust changes', len(added) == 3 and added.isdisjoint(hashes))
     monitoring = None
     game_identity = None
+    forecast_hash = None
     if kernel_tag:
         updated, monitoring, signatures, resources = monitor.install(updated, hashes)
         check('monitor trust module', len(signatures | added) == 6)
         added.update(signatures)
+        extras.update(resources)
+        forecast, forecast_hash, resources = build_forecast(stage)
+        check('forecast payload', forecast_hash not in hashes | added and
+              all(name != forecast[0] for name, _, _ in updated) and
+              b'/System/Library/Extensions/ElishForecast.dylib' in changes[daily['METAL_ADDON_PATH']])
+        updated.append(forecast)
+        added.add(forecast_hash)
         extras.update(resources)
     if game:
         game_identity, signatures, resources = game
@@ -158,6 +186,8 @@ def packed(stage, work, receipt, kernel_tag, game):
         check('performance boot', tomllib.loads((readback / Path(config).name).read_text()) == boot)
         perf.check_addon(actual, identity)
         monitor.verify(actual, monitoring)
+        check('forecast readback', actual[forecast[0]] == forecast[2] and
+              daily['executable_cdhash'](actual[forecast[0]], expected_shift=12) == forecast_hash)
     else:
         check('kernel', after[kernel] == before[kernel] == '343d5bcafc26ce0d873f5461ea09b49928598e9c9166640db380130584f447a8')
     check('image size', 0 < pending.stat().st_size <= invariants['MAX_IMAGE_BYTES'])
@@ -172,7 +202,7 @@ def packed(stage, work, receipt, kernel_tag, game):
                 baseline=baseline.name, baseline_sha256=reference, boot_configuration=boot, args=flags.split(),
                 watchdog_image_suffix=True, kernel_sha256=after[kernel], before=before, payload=after, inputs=inputs,
                 metal=receipt, cdhash=cdhash, turnip_cdhash=driver_hash, media_probe=control,
-                monitor=monitoring, game=game_identity, addon_files=len(updated),
+                monitor=monitoring, game=game_identity, forecast_cdhash=forecast_hash, addon_files=len(updated),
                 changed_addon_files=sorted(k for k, data in actual.items() if content.get(k) != data))
 
 
@@ -209,6 +239,9 @@ def verify(stage, manifest):
     recipe['patches'] = dict(closed_inventory=patches)
     packer = str(Path(__file__).resolve().relative_to(root))
     components = {kernel + '.trustcache': dict(path=kernel + '.trustcache', scripts=['baseline', packer])}
+    if full:
+        components[kernel + '.trustcache']['scripts'].extend(
+            sorted(name for name in entries if name.startswith('scripts/elish-weather/') or name.endswith('/ElishForecast.dylib')))
     if manifest['game']:
         components[kernel + '.trustcache']['scripts'].extend(
             sorted(name for name in entries if name.startswith('.local/elish-ipa/') or name.endswith('/game_package.py')))

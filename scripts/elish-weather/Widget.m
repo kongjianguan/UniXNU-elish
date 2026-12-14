@@ -1,0 +1,193 @@
+#import "Forecast.h"
+#include <notify.h>
+#include <objc/runtime.h>
+
+@protocol ELWidget <NSObject>
+- (NSString *)extensionBundleIdentifier;
+- (NSString *)kind;
+@end
+
+@protocol ELWidgetHost <NSObject>
+- (id<ELWidget>)widget;
+@end
+
+@interface ELWeatherView : UIView
+- (void)display:(ELForecast *)forecast;
+@end
+
+@implementation ELWeatherView {
+    UILabel *_city;
+    UILabel *_temperature;
+    UILabel *_conditions;
+    UILabel *_range;
+    UILabel *_time;
+    NSArray<UILabel *> *_days;
+    NSArray<UILabel *> *_summaries;
+    CAGradientLayer *_light;
+}
+
+- (UILabel *)label:(CGFloat)size weight:(UIFontWeight)weight {
+    UILabel *label = [UILabel new];
+    label.font = [UIFont systemFontOfSize:size weight:weight];
+    label.textColor = UIColor.whiteColor;
+    label.adjustsFontSizeToFitWidth = YES;
+    label.minimumScaleFactor = .75;
+    [self addSubview:label];
+    return label;
+}
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (!self) return nil;
+    self.userInteractionEnabled = NO;
+    self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    self.isAccessibilityElement = YES;
+    self.accessibilityIdentifier = @"elish.weather.widget";
+    self.layer.zPosition = 1;
+    _light = [CAGradientLayer layer];
+    _light.colors = @[(id)[UIColor colorWithWhite:1 alpha:.13].CGColor, (id)UIColor.clearColor.CGColor,
+                      (id)[UIColor colorWithWhite:0 alpha:.18].CGColor];
+    [self.layer addSublayer:_light];
+    _city = [self label:17 weight:UIFontWeightSemibold];
+    _temperature = [self label:40 weight:UIFontWeightLight];
+    _conditions = [self label:15 weight:UIFontWeightMedium];
+    _range = [self label:13 weight:UIFontWeightRegular];
+    _time = [self label:11 weight:UIFontWeightRegular];
+    NSMutableArray *days = [NSMutableArray array], *descriptions = [NSMutableArray array];
+    for (int i = 0; i < 4; i++) {
+        [days addObject:[self label:13 weight:UIFontWeightRegular]];
+        UILabel *summary = [self label:13 weight:UIFontWeightMedium];
+        summary.textAlignment = NSTextAlignmentRight;
+        [descriptions addObject:summary];
+    }
+    _days = days;
+    _summaries = descriptions;
+    return self;
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGFloat w = CGRectGetWidth(self.bounds), h = CGRectGetHeight(self.bounds);
+    CGFloat pad = w < 180 ? 10 : 16;
+    CGFloat inner = MAX(0, w - 2 * pad);
+    _light.frame = self.bounds;
+    _city.frame = CGRectMake(pad, pad - 2, inner, 21);
+    _temperature.frame = CGRectMake(pad, pad + 18, inner, 45);
+    _conditions.frame = CGRectMake(pad, pad + 63, inner, 18);
+    _range.frame = CGRectMake(pad, pad + 81, inner, 16);
+    _time.frame = CGRectMake(pad, h - pad - 12, inner, 15);
+    _range.hidden = h < 2 * pad + 110;
+    _conditions.hidden = h < 2 * pad + 95;
+    CGFloat top = pad + 106;
+    CGFloat row = (h - top - pad - 20) / 4;
+    for (NSUInteger index = 0; index < _days.count; index++) {
+        _days[index].hidden = _summaries[index].hidden = row < 17 || inner < 174;
+        if (_days[index].hidden) continue;
+        _days[index].frame = CGRectMake(pad, top + index * row, inner * .41, row);
+        _summaries[index].frame = CGRectMake(pad + inner * .41, top + index * row, inner * .59, row);
+    }
+}
+
+- (void)display:(ELForecast *)forecast {
+    self.hidden = !forecast;
+    if (!forecast) return;
+    self.backgroundColor = forecast.sky;
+    _city.text = forecast.title;
+    _temperature.text = forecast.temperature;
+    _conditions.text = forecast.conditions;
+    _range.text = forecast.range;
+    NSString *flag = forecast.age > 3600 || forecast.age < -300 ? @"上次预报 " : @"";
+    _time.text = [NSString stringWithFormat:@"Open-Meteo  %@%@", flag, forecast.localTime];
+    self.accessibilityLabel = [NSString stringWithFormat:@"%@，%@，%@，%@，%@", forecast.title,
+        forecast.temperature, forecast.conditions, forecast.range, _time.text];
+    for (NSUInteger index = 0; index < _days.count; index++) {
+        _days[index].text = [forecast day:index + 1];
+        _summaries[index].text = [forecast descriptionForDay:index + 1];
+    }
+}
+@end
+
+static NSHashTable<ELWeatherView *> *views;
+static ELForecast *active;
+static NSURLSessionDataTask *pending;
+static int lockToken;
+static NSUInteger revision;
+
+static BOOL unlocked(void) {
+    uint64_t locked = 1;
+    return notify_get_state(lockToken, &locked) == NOTIFY_STATUS_OK && !locked;
+}
+
+static void refresh(void) {
+    if (!active || pending || active.age < 900 || !unlocked()) return;
+    BOOL onScreen = NO;
+    for (ELWeatherView *view in views) {
+        if (view.window && !view.window.hidden) onScreen = YES;
+    }
+    if (!onScreen) return;
+    NSUInteger token = revision;
+    pending = [ELForecast fetch:active.city completion:^(ELForecast *result, NSString *issue) {
+        if (token != revision) return;
+        pending = nil;
+        if (!unlocked()) return;
+        if (!issue) active = result;
+        for (ELWeatherView *view in views) [view display:active];
+    }];
+}
+
+static void reload(void) {
+    ++revision;
+    [pending cancel];
+    pending = nil;
+    active = unlocked() ? ELForecast.saved : nil;
+    for (ELWeatherView *view in views) [view display:active];
+    refresh();
+}
+
+static void attach(UIViewController<ELWidgetHost> *owner) {
+    static char key;
+    ELWeatherView *view = objc_getAssociatedObject(owner, &key);
+    id<ELWidget> widget = owner.widget;
+    if (![widget respondsToSelector:@selector(extensionBundleIdentifier)] ||
+        ![widget respondsToSelector:@selector(kind)] ||
+        ![widget.extensionBundleIdentifier isEqualToString:@"com.apple.weather.widget"] ||
+        ![widget.kind isEqualToString:@"com.apple.weather"]) {
+        if (view) {
+            [view removeFromSuperview];
+            objc_setAssociatedObject(owner, &key, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        return;
+    }
+    if (view && view.superview == owner.view) return;
+    view = [[ELWeatherView alloc] initWithFrame:owner.view.bounds];
+    objc_setAssociatedObject(owner, &key, view, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [owner.view addSubview:view];
+    [views addObject:view];
+    [view display:active];
+    refresh();
+}
+
+void ELInstallWeatherWidget(void) {
+    Class host = objc_lookUpClass("SBHWidgetViewController");
+    SEL layout = @selector(viewDidLayoutSubviews);
+    Method method = class_getInstanceMethod(host, layout);
+    if (!method || !class_getInstanceMethod(host, @selector(widget)) ||
+        ![host isSubclassOfClass:UIViewController.class]) return;
+    static int changed;
+    if (notify_register_dispatch("com.apple.springboard.lockstate", &lockToken, dispatch_get_main_queue(),
+            ^(int token) { reload(); }) != NOTIFY_STATUS_OK) return;
+    if (notify_register_dispatch(ELForecastChanged, &changed, dispatch_get_main_queue(),
+            ^(int token) { reload(); }) != NOTIFY_STATUS_OK) {
+        notify_cancel(lockToken);
+        return;
+    }
+    views = NSHashTable.weakObjectsHashTable;
+    reload();
+    void (*original)(id, SEL) = (void (*)(id, SEL))method_getImplementation(method);
+    IMP update = imp_implementationWithBlock(^(UIViewController<ELWidgetHost> *owner) {
+        original(owner, layout);
+        attach(owner);
+    });
+    class_replaceMethod(host, layout, update, method_getTypeEncoding(method));
+    [NSTimer scheduledTimerWithTimeInterval:300 repeats:YES block:^(NSTimer *timer) { refresh(); }];
+}

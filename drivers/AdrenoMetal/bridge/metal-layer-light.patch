@@ -412,11 +412,21 @@
 +     if(commandBuffer.measuredTarget)planeLight(commandBuffer.measuredTarget,2,commandBuffer->createdUs);
       out.tid2=r.work.draws;
       tracePush(out);
-@@ -5643,4 +5910,7 @@
+@@ -5643,4 +5910,17 @@
   const bool game=[NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.bilibili.star"];
   gRhythm.store(game);
 + WidgetImages::configure();
-+ if([NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.apple.springboard"])
-+  dispatch_async(dispatch_get_main_queue(), ^{ HomeWidgetViews::install(); });
++ NSString *bundleID=NSBundle.mainBundle.bundleIdentifier;
++ bool home=[bundleID isEqualToString:@"com.apple.springboard"];
++ if(home || [bundleID isEqualToString:@"com.apple.weather"]) {
++  static dispatch_once_t installed;
++  dispatch_once(&installed, ^{
++   dispatch_async(dispatch_get_main_queue(), ^{
++    if(home) HomeWidgetViews::install();
++    if(!dlopen("/System/Library/Extensions/ElishForecast.dylib",RTLD_LOCAL|RTLD_NOW))
++     os_log_error(OS_LOG_DEFAULT,"Elish forecast load failed: %{public}s",dlerror());
++   });
++  });
++ }
   const bool capture=(nativeIsRenderServer() || game) && !gCacheRoot.empty();
   if(capture)setenv("SHENG_DIAG","1",1);
