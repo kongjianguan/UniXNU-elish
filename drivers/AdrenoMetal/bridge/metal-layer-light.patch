@@ -6,7 +6,7 @@
 +#import <QuartzCore/CADisplayLink.h>
  #import <IOSurface/IOSurfaceRef.h>
  #import <objc/runtime.h>
-@@ -232,4 +233,75 @@
+@@ -232,4 +233,90 @@
  extern "C" void native_bridge_frame_report(const char *);
  static std::atomic<bool> gRhythm{false}, gBufferError{false};
 +static std::atomic<uint32_t> gAlphaSources{0},gAlphaWrites{0};
@@ -14,6 +14,21 @@
 +static std::atomic<uint32_t> gAlphaChecks{0},gAlphaEqual{0},gAlphaFailed{0};
 +static std::atomic<uint32_t> gAlphaSize{0},gAlphaCpu{0},gAlphaGpu{0},gAlphaBinding{0};
 +static std::atomic<uint32_t> gAlphaRange{0},gAlphaHash{0},gAlphaVariety{0};
++static std::atomic<uint32_t> gAlphaCd{0},gAlphaPartial{0},gAlphaBlits{0},gAlphaRejected{0};
++static std::atomic<uint32_t> gAlphaCaller[5];
++static void gameProblem(char *line,size_t capacity,int row);
++
++static void alphaUploadOrigin() {
++ void *frames[20];
++ const int count=backtrace(frames,20);
++ unsigned index=0;
++ for(int i=1;i<count && index<5;++i) {
++  Dl_info info{};
++  if(!dladdr(frames[i],&info) || !info.dli_fname || !info.dli_fbase)continue;
++  if(strcmp(strrchr(info.dli_fname,'/')?strrchr(info.dli_fname,'/')+1:info.dli_fname,"UnityFramework"))continue;
++  gAlphaCaller[index++]=(uint32_t)((uintptr_t)frames[i]-(uintptr_t)info.dli_fbase);
++ }
++}
 +static std::atomic<int> gLinkOriginal{-1},gLinkRequested{-1},gLinkMaximum{-1},gLinkStep{-1};
 +
 +static void gameDisplayLink() {
@@ -82,34 +97,48 @@
 +}
  static void bufferProblem(const char *stage, uint64_t bytes, uint64_t options) {
   if(!gRhythm.load(std::memory_order_relaxed) || gBufferError.exchange(true))return;
-@@ -270,5 +342,5 @@
+@@ -270,5 +357,5 @@
  static void tracePush(const TraceRec &rec) {
   if(!traceWanted())return;
 - if(rec.type!=0 && rec.type!=1 && rec.type!=7 && rec.type!=8 && rec.type!=13 && (rec.type<23 || rec.type>27))return;
 + if(rec.type!=0 && rec.type!=1 && rec.type!=7 && rec.type!=8 && rec.type!=13 && (rec.type<23 || rec.type>30))return;
   std::lock_guard<std::mutex> lock(gTraceLock);
   const uint32_t at=gTraceHead++;
-@@ -510,4 +582,12 @@
+@@ -510,4 +597,16 @@
       snprintf(line,sizeof line,"game %d %ux%u n%u f%u ms%u us%u d%u",getpid(),width,height,completed,failed,
                (uint32_t)((now-begin)/1000),completed?(uint32_t)(us/completed):0,draws);
 +     static uint32_t slot=0;
 +     gameDisplayLink();
-+     const uint32_t phase=slot++%6;
++     const uint32_t phase=slot++%12;
 +     if(phase==1)snprintf(line,sizeof line,"a8 %u %u %08x",gAlphaSources.load(),gAlphaWrites.load(),gAlphaMask.load());
 +     if(phase==2)snprintf(line,sizeof line,"dl %d %d %d %d",gLinkMaximum.load(),gLinkOriginal.load(),gLinkRequested.load(),gLinkStep.load());
 +     if(phase==3)snprintf(line,sizeof line,"ag %08x %08x %08x",gAlphaSize.load(),gAlphaCpu.load(),gAlphaGpu.load());
 +     if(phase==4)snprintf(line,sizeof line,"ah %08x %08x %u %u",gAlphaRange.load(),gAlphaHash.load(),gAlphaVariety.load(),gAlphaEqual.load());
 +     if(phase==5)snprintf(line,sizeof line,"ab %08x %u %u %u %u",gAlphaBinding.load(),gAlphaChecks.load(),gAlphaFailed.load(),(unsigned)gProblems.load(),(unsigned)gCommitFailures.load());
++     if(phase==6)snprintf(line,sizeof line,"ac %u %u %u %u",gAlphaCd.load(),gAlphaPartial.load(),gAlphaBlits.load(),gAlphaRejected.load());
++     if(phase==7)snprintf(line,sizeof line,"ao %x %x %x",gAlphaCaller[0].load(),gAlphaCaller[1].load(),gAlphaCaller[2].load());
++     if(phase==8)snprintf(line,sizeof line,"ap %x %x",gAlphaCaller[3].load(),gAlphaCaller[4].load());
++     if(phase>=9)gameProblem(line,sizeof line,phase-9);
       native_bridge_frame_report(line);
       begin=now;us=0;draws=completed=failed=0;
-@@ -1167,4 +1247,6 @@
+@@ -561,4 +660,9 @@
+ // The process's first problem, kept: a client process has no telemetry table, and its first refusal is usually the cause of the rest.
+ static char gFirstProblem[200];
++static void gameProblem(char *line,size_t capacity,int row) {
++ std::lock_guard<std::mutex> lock(gProblemLock);
++ const char *problem=row==0?gFirstProblem:gLastProblems[row-1];
++ snprintf(line,capacity,"er%d %.26s",row,problem);
++}
+ // Called once with the first problem, on the thread that hit it: a polling reader missed WidgetRenderer's, which crashed within its first second.
+ void (*native_bridge_metal_problem_hook)(const char *);
+@@ -1167,4 +1271,6 @@
  @end
  @interface NBTexture : NBObject
 +@property(atomic) AlphaSample alphaUpload;
 +@property(atomic) BOOL fullAlphaUpload;
  @property(nonatomic) NmbTexture *handle;
  @property(nonatomic) uint32_t pvrtc;   // the PVRTC format the texture was asked for, decoded into its RGBA8 (0: none)
-@@ -1586,5 +1668,19 @@
+@@ -1586,5 +1692,23 @@
    return;
   }
 - if(!nmb_texture_replace(_handle,region,level,slice,bytes,row,image,length))NBLOG(@"native-metal: replaceRegion refused: %@",lastError());
@@ -121,8 +150,12 @@
 +   self.fullAlphaUpload=bytes && row>=self.width && self.width && self.height &&
 +      r.size.width==self.width && r.size.height==self.height && !slice &&
 +      self.width<=length && self.height-1<=(length-self.width)/row;
-+   if(self.fullAlphaUpload)self.alphaUpload=measureAlpha((const uint8_t *)bytes,row,self.width,self.height);
++   if(self.fullAlphaUpload) {
++    self.alphaUpload=measureAlpha((const uint8_t *)bytes,row,self.width,self.height);
++    if(self.alphaUpload.range==0xcdcdcd64 && !gAlphaCd.fetch_add(1))alphaUploadOrigin();
++   } else ++gAlphaPartial;
 +  }
++  if(!replaced && self.pixelFormat==MTLPixelFormatA8Unorm)++gAlphaRejected;
 +  TraceRec upload{};upload.type=28;upload.t0=nowUs();upload.t1=(uintptr_t)_handle;
 +  upload.a=(uint32_t)self.pixelFormat;upload.b=replaced;upload.c=(uint32_t)self.width;upload.d=(uint32_t)self.height;
 +  upload.tid=(uint32_t)r.size.width;upload.tid2=(uint32_t)r.size.height;upload.cpu0=(uint32_t)row;
@@ -130,7 +163,7 @@
 + }
  }
  - (void)replacePvrtcRegion:(MTLRegion)r mipmapLevel:(NSUInteger)level slice:(NSUInteger)slice withBytes:(const void *)bytes length:(size_t)length {
-@@ -2229,4 +2325,24 @@
+@@ -2229,4 +2353,24 @@
   if(manifest)fclose(manifest);
  }
 +static void planeLight(NBTexture *texture,uint32_t phase,uint64_t command) {
@@ -155,14 +188,14 @@
 +
  @interface NBCommandBuffer : NBObject {
  @private
-@@ -2252,4 +2368,6 @@
+@@ -2252,4 +2396,6 @@
  @property(nonatomic) uint64_t committedUs;
  @property(nonatomic) uint32_t commitIndex;
 +@property(nonatomic,strong) NBTexture *measuredTarget;
 +@property(nonatomic,strong) NBTexture *alphaRead;
  @property(nonatomic,strong) NSMutableArray *scheduledHandlers,*completedHandlers;
  @property(nonatomic,strong) NSMutableSet *surfaces;
-@@ -2731,4 +2849,17 @@
+@@ -2731,4 +2877,17 @@
   if(texture && [(NBTexture *)texture surface])[_commandBuffer.surfaces addObject:texture];
   if(texture && gWatchSources)[_commandBuffer watchTexture:(NBTexture *)texture];
 + if(stage==2 && texture && gRhythm.load(std::memory_order_relaxed)) {
@@ -180,13 +213,25 @@
 +  planeLight((NBTexture *)texture,1,_commandBuffer->createdUs);
   ENCODE([self check:nmb_encoder_set_texture(self->_handle,stage,texture?[(NBTexture *)texture handle]:nullptr,(uint32_t)index) what:"setTexture"]);
  }
-@@ -3238,4 +3369,5 @@
+@@ -3145,4 +3304,5 @@
+  if(![self textures:NB_OBJECTS(s,d) count:2])return;
+  if(z.width && z.height && z.depth && [(NBTexture *)d isDrawable])self.commandBuffer->writesDrawable=true;
++ if(gRhythm.load() && d.pixelFormat==MTLPixelFormatA8Unorm)++gAlphaBlits;
+  const std::array<uint64_t,3> a={so.x,so.y,so.z},size={z.width,z.height,z.depth},b={dO.x,dO.y,dO.z};
+  ENCODE([self check:nmb_blit_copy_texture(self.handle,[(NBTexture *)s handle],ss,sl,a.data(),size.data(),[(NBTexture *)d handle],ds,dl,b.data())
+@@ -3175,4 +3335,5 @@
+      destinationOrigin:(MTLOrigin)dO {
+  if(![self buffers:NB_OBJECTS(s) count:1] || ![self textures:NB_OBJECTS(d) count:1])return;
++ if(gRhythm.load() && d.pixelFormat==MTLPixelFormatA8Unorm)++gAlphaBlits;
+  if(z.width && z.height && z.depth && [(NBTexture *)d isDrawable])self.commandBuffer->writesDrawable=true;
+  if(gLogTextures && textureLogTurn()) {
+@@ -3238,4 +3399,5 @@
   uint32_t v=0;
   switch(format) {
 +  case MTLPixelFormatA8Unorm:
    case MTLPixelFormatR8Unorm: case MTLPixelFormatR8Unorm_sRGB: *channels=1;c[0]=p[0]/255.f;return 1;
    case MTLPixelFormatR8Uint: *channels=1;c[0]=p[0];return 1;
-@@ -3453,4 +3585,32 @@
+@@ -3453,4 +3615,32 @@
 
  // Retain the surface's colour-space description and serialized-property hash with each sample.
 +static void checkAlphaRead(NBCommandBuffer *source) {
@@ -219,7 +264,7 @@
 +
  @implementation NBCommandBuffer
  // IOGPUMetalCommandBuffer's userDictionary: a mutable dictionary per command buffer, which MPS keeps its per-buffer state in (nil lost it).
-@@ -3664,6 +3824,8 @@
+@@ -3664,6 +3854,8 @@
       a.storeAction!=MTLStoreActionMultisampleResolve)writesDrawable=true;
    out.texture=texture.handle;out.level=a.level;out.slice=a.slice;out.depth_plane=a.depthPlane;out.load=a.loadAction;out.store=a.storeAction;
 -  if(attachmentIndex<8 && out.store==MTLStoreActionUnknown && texture.isDrawable && !a.resolveTexture &&
@@ -230,13 +275,15 @@
 +      ((texture.isDrawable || texture.surface) && !strcmp(getprogname(),"WidgetRenderer_Default"))))
     out.store=MTLStoreActionStore;
    if(a.resolveTexture) {
-@@ -3697,4 +3859,14 @@
+@@ -3697,4 +3889,16 @@
    if(attachmentIndex<8 && texture.surface && traceWanted() &&
       texture.width*texture.height >= (uint64_t)encodedWork.width*encodedWork.height) {
 +   if(texture.width*texture.height>=2000000)self.measuredTarget=texture;
 +   if(nativeIsRenderServer() && texture.width*texture.height>=2000000) {
 +    TraceRec attachment{};
 +    attachment.type=30;attachment.t0=nowUs();attachment.t1=createdUs;
++    attachment.t2=IOSurfaceGetPixelFormat(texture.surface);
++    attachment.t3=IOSurfaceGetBytesPerRow(texture.surface);
 +    attachment.a=(uint32_t)out.load;attachment.b=(uint32_t)out.store;
 +    attachment.c=IOSurfaceGetID(texture.surface);attachment.d=IOSurfaceGetSeed(texture.surface);
 +    attachment.tid=(uint32_t)texture.rotation;attachment.tid2=encodedWork.draws;
@@ -245,7 +292,7 @@
 +   }
     encodedWork.surface=IOSurfaceGetID(texture.surface);
     encodedWork.width=(uint32_t)texture.width;encodedWork.height=(uint32_t)texture.height;
-@@ -3786,4 +3958,9 @@
+@@ -3786,4 +3990,9 @@
    return function;
   }();
 + if(gRhythm.load()) {
@@ -255,15 +302,26 @@
 + }
   if(!note)return;
   uint32_t words[4]={0,0,encodedWork.draws,4};
-@@ -3973,4 +4150,5 @@
+@@ -3973,4 +4182,5 @@
     self.submitted=YES;
     if(capture && !dumpAtPassEnd())dumpReadback(self,appIndex);
 +   if(self.alphaRead)checkAlphaRead(self);
     [self fireEarly];return;
    }
-@@ -4084,4 +4262,5 @@
+@@ -4084,4 +4294,5 @@
       out.a=r.index;out.b=r.work.surface;out.c=r.work.width;out.d=r.work.height;
       out.tid=r.work.rotation;out.cpu0=r.work.drawable;out.cpu1=(uint32_t)nmb_command_buffer_status(commandBuffer.handle);
 +     if(commandBuffer.measuredTarget)planeLight(commandBuffer.measuredTarget,2,commandBuffer->createdUs);
       out.tid2=r.work.draws;
       tracePush(out);
+--- a/NativeAdrenoMetalPlugin.mm
++++ b/NativeAdrenoMetalPlugin.mm
+@@ -715,6 +715,7 @@
+         // (diag=1).
+         unsetenv("METAL2VULKAN_LOG_PIPELINES");
+-        CFPreferencesSetAppValue(CFSTR("CAEnableFramebufferCompression"), kCFBooleanFalse, kCFPreferencesCurrentApplication);
+         CFPreferencesSetAppValue(CFSTR("CAEnableIOSurfaceCompression"), kCFBooleanFalse, kCFPreferencesCurrentApplication);
++        // 21H461 的 MetalContext 按这个选项选择绘制方向，像素格式另由 IOSurface 选项决定。
++        CFPreferencesSetAppValue(CFSTR("CAEnableFramebufferCompression"), kCFBooleanTrue, kCFPreferencesCurrentApplication);
+         char candidates[7][512] = {};
+         if (!confstr(_CS_DARWIN_USER_CACHE_DIR, candidates[0], sizeof candidates[0] - 16)) candidates[0][0] = 0;
