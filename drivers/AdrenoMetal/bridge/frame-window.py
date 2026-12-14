@@ -20,6 +20,20 @@ def describe(samples):
                 p90=round(float(p90), 2), p99=round(float(p99), 2), max=int(values.max()))
 
 
+def render_modes(passes):
+    names = {0: 'gmem', 1: 'sysmem_autotune', 2: 'sysmem_other'}
+    modes = passes.b & 0xff
+    results = {}
+    for mode in np.unique(modes):
+        group = passes[modes == mode]
+        timed = group[(group.t2 > 0) & (group.t3 >= group.t2)]
+        flags = group.b >> 16
+        results[names.get(int(mode), f'unknown_{mode}')] = dict(
+            count=len(group), gpu_us=describe(timed.t3 - timed.t2),
+            ubwc=int(np.count_nonzero(flags & 64)), single_prim=int(np.count_nonzero(flags & 128)))
+    return results
+
+
 def wait_sites(rows, samples):
     symbols = {}
     for entry in rows[rows.type == 33].view(symbol_record):
@@ -101,7 +115,7 @@ def sample(rows, spec):
                 commit_to_schedule_us=describe(scheduled.t2 - scheduled.t1),
                 schedule_to_complete_us=describe(scheduled.t3 - scheduled.t2),
                 submission_sync_wait_us=describe(submits.b), submission_call_us=describe(submits.c),
-                submission_space_wait_us=describe(submits.d), matching_passes=len(passes),
+                submission_space_wait_us=describe(submits.d), matching_passes=len(passes), render_modes=render_modes(passes),
                 rotation_load_gpu_us=describe(load.t3 - load.t2), rotation_store_gpu_us=describe(store.t3 - store.t2),
                 matching_pass_gpu_us=describe(measured.t3 - measured.t2), draws=describe(frames.tid2))
 
