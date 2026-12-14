@@ -239,6 +239,7 @@ static void frames(NSMutableDictionary *s, const ElishPerformanceSnapshot &raw, 
     if (bytes <= 0 || bytes%8 || bytes > int(sizeof(ids))) {
         _listError = errno ? errno : EIO;
         s[@"thread_list_errno"] = @(_listError);
+        s[@"cycles_reason"] = @"thread_list_errno";
         _count = 0;
         return;
     }
@@ -248,7 +249,14 @@ static void frames(NSMutableDictionary *s, const ElishPerformanceSnapshot &raw, 
     NSMutableArray *threads = [NSMutableArray arrayWithCapacity:count];
     uint64_t sum = 0;
     unsigned matched = 0;
-    BOOL complete = span && count == _count && count < limit && taskOK && task.threads == int32_t(count);
+    NSString *reason = nil;
+    if (!taskOK) reason = @"task_errno";
+    else if (bytes/8 > int(limit) || task.threads > int(limit)) reason = @"threads_truncated";
+    else if (count == limit) reason = @"thread_limit";
+    else if (!span || !_count) reason = @"baseline";
+    else if (!valid) reason = @"io_return";
+    else if (count != _count) reason = @"threads_changed";
+    else if (task.threads != int32_t(count)) reason = @"thread_count_mismatch";
     BOOL canRead = valid;
     for (unsigned i=0;i<count;i+=ElishThreadSlots) {
         ElishPerformanceRequest q = {};
@@ -262,7 +270,7 @@ static void frames(NSMutableDictionary *s, const ElishPerformanceSnapshot &raw, 
         for (unsigned j=0;j<q.count;j++) {
             unsigned k = i+j;
             uint64_t tid = ids[k];
-            if (!tid || (k && ids[k-1] == tid)) { complete = NO; continue; }
+            if (!tid || (k && ids[k-1] == tid)) { reason = @"invalid_tid"; continue; }
             ThreadInfo info = {};
             BOOL ok = processInfo(pid,threadFlavor,tid,&info,sizeof(info)) == sizeof(info);
             if (!ok && !_threadError) _threadError = errno ? errno : EIO;
@@ -270,6 +278,7 @@ static void frames(NSMutableDictionary *s, const ElishPerformanceSnapshot &raw, 
             cur = {tid,info.user+info.system,pmu.cycles[j],bool(ok),bool(canRead && (pmu.mask & (1ull<<j)))};
             auto prior = std::lower_bound(_previous,_previous+_count,tid,[](const PreviousThread &a,uint64_t b){return a.tid<b;});
             BOOL same = span && prior != _previous+_count && prior->tid == tid;
+            if (!same && !reason) reason = @"threads_changed";
             NSMutableDictionary *row = [@{@"tid":@(tid)} mutableCopy];
             if (ok) {
                 ++_threadInfoCount;
@@ -291,7 +300,10 @@ static void frames(NSMutableDictionary *s, const ElishPerformanceSnapshot &raw, 
             [threads addObject:row];
         }
     }
-    if (complete && matched == count) s[@"cycles"] = @(sum);
+    if (!reason && !canRead) reason = @"pmu_read";
+    if (!reason && matched != count) reason = @"pmu_incomplete";
+    if (reason) s[@"cycles_reason"] = reason;
+    else s[@"cycles"] = @(sum);
     if (bytes/8 > int(limit) || (taskOK && task.threads > int(limit))) s[@"threads_truncated"] = @1;
     if (_threadError) s[@"thread_errno"] = @(_threadError);
     _pmuCount = matched;
@@ -339,8 +351,12 @@ static void frames(NSMutableDictionary *s, const ElishPerformanceSnapshot &raw, 
             for (auto value : r.submitPhases) [phases addObject:@(value)];
             s[@"submit_phases_ns"] = phases;
             if (contiguous && _hadIO && _raw.gpuValid && r.busyTicks >= _raw.busyTicks) {
-                double pct = 100.*(r.busyTicks-_raw.busyTicks)/(span*19.2);
-                if (pct <= 100) s[@"gpu_pct"] = @(pct);
+                uint64_t ticks = r.busyTicks-_raw.busyTicks;
+                NSNumber *load = EPGPULoad(ticks,span);
+                if (load) {
+                    s[@"gpu_pct"] = load;
+                    if (ticks/19.2 > span) s[@"gpu_pct_adjusted"] = @1;
+                }
             }
         }
         BOOL app = pid && r.appSequence;
@@ -364,7 +380,7 @@ static void frames(NSMutableDictionary *s, const ElishPerformanceSnapshot &raw, 
             if (process.length) s[@"process"] = process;
         }
         [self process:s pid:pid span:same ? span : 0 valid:valid];
-    }
+    } else s[@"cycles_reason"] = @"no_pid";
     _pid = pid;
     _bundle = bundle;
     _last = now;

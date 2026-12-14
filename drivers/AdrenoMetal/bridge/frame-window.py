@@ -42,6 +42,10 @@ def sample(rows, spec):
                       stores=int(counters.b[-1]) - int(counters.b[0]))
     passes = timed[(timed.type == 7) & (timed.a == (width | (height << 16)))]
     measured = passes[(passes.t2 > 0) & (passes.t3 >= passes.t2)]
+    moves = timed[(timed.type == 31) & (timed.a == (width | (height << 16))) &
+                  ((timed.b >> 24) == spec['rotation']) & (timed.t2 > 0) & (timed.t3 >= timed.t2)]
+    load = moves[(moves.b & 255) == 3]
+    store = moves[(moves.b & 255) == 4]
     return dict(window=spec, completions=len(frames), unsuccessful=len(targets) - len(frames), hardware_rotation=copies,
                 distinct_surfaces=len(np.unique(frames.b)), drawable=int(np.count_nonzero(frames.cpu0)),
                 completions_per_second=round(len(frames) * 1e6 / (end - start), 3),
@@ -51,6 +55,7 @@ def sample(rows, spec):
                 schedule_to_complete_us=describe(scheduled.t3 - scheduled.t2),
                 submission_sync_wait_us=describe(submits.b), submission_call_us=describe(submits.c),
                 submission_space_wait_us=describe(submits.d), matching_passes=len(passes),
+                rotation_load_gpu_us=describe(load.t3 - load.t2), rotation_store_gpu_us=describe(store.t3 - store.t2),
                 matching_pass_gpu_us=describe(measured.t3 - measured.t2), draws=describe(frames.tid2))
 
 

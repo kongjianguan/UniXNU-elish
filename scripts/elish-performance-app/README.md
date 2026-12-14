@@ -5,7 +5,9 @@
 1. 打开“帧率监测”，确认本机服务已连接。需要跨应用查看指标时，点击“开启悬浮窗”。
 2. 点击“开始录制”，确认样本数增长，再切换到游戏或其他应用。服务每 250 毫秒采集一次，独立于 USB、网络和前台界面。主界面的请求间隔只影响实时预览。
 3. 回到“帧率监测”，点击“停止录制”。进入“录制记录”，在“本机服务”中点选记录。应用分块取回文件、校验内容并打开回放。已取回的文件可以直接从列表打开。
-4. 在回放页点击“存到文件”或右上角的分享按钮，导出一个 `.elishperf` 文件。该文件包含原始样本、各段前台进程、线程和帧时间，可通过“从文件导入”离线查看。点击“导出分析报告”可选择保存汇总 JSON 的位置。
+4. 回放页默认显示“全部前台”和“录制主来源”。点击“全部前台”，选择应用下的“全部进程”或具体 PID。查看游戏自身帧时间时选“应用完成”，查看同一时段整个屏幕的更新时选“屏幕呈现”。桌面等缺少应用标识的时段列在“前台未知”。
+5. 如果已知应用的目标帧率，点击“设置目标帧率”，选择常用值或自定义整数。列表和曲线可以切换物理刷新率、目标帧率和恢复间隔。选择“仅物理刷新”可清除目标。
+6. 在回放页点击“存到文件”或右上角的分享按钮，导出一个 `.elishperf` 文件。该文件包含整次录制的原始样本、各段前台进程、线程和帧时间，可通过“从文件导入”离线查看。点击“导出分析报告”可选择保存当前筛选条件与汇总 JSON 的位置。
 
 ## 构建和镜像接入
 
@@ -79,34 +81,41 @@ tar -tvf .local/scene-app/ElishPerformance.tar
 `seq` 和 `t_us` 为定位必需的整数。其他字段在不可用时省略。缺省与实测零值需要区分。样本时间、帧完成时间均为 CLOCK_UPTIME_RAW 微秒。时间差字段单位为微秒。
 
 - `span_us` 表示采样区间长度。`bundle`、`process`、`pid` 描述前台身份。`foreground_source` 和 `pid_source` 记录前台标识及 PID 来源。`thread_list_errno`、`thread_errno` 和 `task_errno` 记录对应的读取错误。实时详情最多展示负载最高的 8 个线程，单文件保留所有已采集线程。
-- `hz` 为当时的物理刷新率。`fps` 的来源由 `fps_source` 区分，app 表示应用实际完成，screen 表示屏幕呈现，compositor 表示合成完成。缺少来源时单独显示。报告按来源计算有数据区间的 FPS 算术平均值。
+- `hz` 为当时的物理刷新率。`fps` 的来源由 `fps_source` 区分，app 表示应用实际完成，screen 表示屏幕呈现，compositor 表示合成完成。缺少来源时单独显示。回放和离线报告按来源分别计算有效间隔数除以有效间隔总秒数。
 - `jank`、`missed` 为服务区间计数。`frames` 每项为 `[完成时间_us, 间隔_us]`，包括超长间隔。
-- `cpu_pct` 为全机 0 到 100%。`app_cpu_pct` 以单个核心 100% 为基准，可超过 100%。`cycles`、`instructions` 为进程区间增量。`cores` 每项可含 `id, pct, mhz, cycles`。
-- `gpu_pct, gpu_mhz, gpu_us, queue_us, draws` 分别表示 GPU 负载百分比、频率、平均执行时间、等待时间和绘制次数。
+- `cpu_pct` 为全机 0 到 100%。`app_cpu_pct` 以单个核心 100% 为基准，可超过 100%。`cycles`、`instructions` 为进程区间增量。`cores` 每项可含 `id, pct, mhz, cycles`。核心 0–3、4–6、7 分属三个频率域，每个域内共用频率读数。
+- `gpu_pct` 和 `gpu_mhz` 为全机 GPU 负载和频率。`gpu_us, queue_us, draws` 分别表示应用完成记录的平均执行时间、平均等待时间和绘制次数。相邻 `busy_ticks` 差值除以 19.2 得到忙碌微秒数。超过采样时长的部分同时在 4 µs 和采样时长的 0.01% 以内时，按 100% 记录并标记 `gpu_pct_adjusted=1`。更大的偏差保留原始计数，负载缺省。回放与离线工具也可用连续样本的计数复算缺失负载。
 - `temp_c, battery_pct, power_mw, rss_mb` 分别表示芯片温度、电量百分比、功耗和进程常驻内存。
 - `threads` 每项可含 `tid, name, pct, cpu_us, cycles, state`。核心频率和线程负载的概览曲线取当前样本中有测量值的最大值，详情保留逐项数据。
 
 - `app_sequence`、`screen_sequence` 和 `app_frames`、`screen_frames` 分别来自应用成功完成记录和屏幕呈现记录。frames 选用当前来源。环形缓冲区被覆盖时使用 app_overrun 或 screen_overrun 标明数量。present 数组保留各次完成的 t_us、flags 和按有效位提供的 queue_us、gpu_us、draws。
 - `thermal_c` 保存两组温度，temp_c 取其最高值。busy_ticks 以 19.2 MHz 计数，submit_count、submit_phases_ns 为累计值。内核没有提供的能耗、电量和指令字段保持缺省。
-- `pmu_thread_count` 表示连续且掩码有效的线程数量。线程上限 512，每批 64。线程集合不完整或发生变化时省略进程 cycles。collector_cpu_pct、collector_us、collector_peak_bytes 分别记录采集进程单核占用、采样耗时和峰值内存。
+- `pmu_thread_count` 表示连续且掩码有效的线程数量。线程上限 512，每批 64。线程集合不完整或发生变化时省略进程 cycles。`cycles_reason` 记录原因，常见值有 `baseline`（缺少连续样本）、`threads_changed`（线程集合变化）、`pmu_incomplete`（PMU 匹配不完整）。已有录制缺少原因时，回放根据相邻样本、线程编号和 PMU 数量判断，证据不足时显示未知。进程有 CPU 用时或核心满载且计数为零时，详情标记计数未增长，保留实测值。collector_cpu_pct、collector_us、collector_peak_bytes 分别记录采集进程单核占用、采样耗时和峰值内存。
 
 ### 回看与报告
 
-切换前台、帧率来源或刷新率变化、序号不连续、时间断点、录制开始、服务丢样与重启均分段。时间差非正或超过 1 秒与双倍 span_us 中较大的值时切断曲线。每段只计算起点和终点都在段内的帧。当前刷新周期为 `1000000 / hz` 微秒，帧间隔严格超过 1.5 倍周期计慢帧。错过刷新数为四舍五入后的间隔所占周期数减 1。无刷新证据时不根据时间差制造帧。原始服务计数保留在样本详情。缺少逐帧数据时只能展示有效区间的服务计数。
+按原始样本顺序确定分段。录制起点、前台应用、PID、进程名称、主来源、物理刷新率变化、所选来源重新出现、缓冲区覆盖、序号不连续、采样断点均切段。时间差非正或超过 1 秒与双倍 `span_us` 中较大的值时切段。分段起点取录制起点、上一次采样时间和当前 `t_us - span_us` 的最大值。帧间隔必须为正，起点须在分段内，终点须在当前样本时刻及以前。样本详情同时列出服务原始读数和回放使用的来源、帧率，跨界间隔标记为“分段外”。
 
-每页最多 1200 个样本，页面之间沿用实际分段。拖动曲线读取对应原始样本，点击慢帧查看完成时间、间隔、错过刷新次数及同区间的核心和线程。右上角分享和“存到文件”导出原始记录。“导出分析报告”另存 `elish.performance.report` 格式的 JSON，包含 header、footer 和 summary。报告的 `measured` 是有慢帧判定依据的区间数。文件含前台应用及线程名称，分享前请注意接收范围。
+物理刷新周期为 `1000000 / hz` 微秒，帧间隔严格超过 1.5 倍周期计慢帧。错过刷新数为四舍五入后的间隔所占周期数减 1。120 Hz 下阈值为 12500 µs。用户指定目标帧率后，按目标周期独立使用相同规则，报告记录 `target_fps_source=user`。例如在 120 Hz 屏幕上指定 30 FPS，物理阈值仍为 12500 µs，目标阈值为 50000 µs。
+
+同一分段内，帧间隔跨过前一个完整且没有该来源更新的采样区间时，标记为恢复间隔。应用首帧已有 `present` 时视为发生过更新。恢复间隔全长计入帧率、最长间隔和慢帧判定。仅凭这一标记无法区分应用主动等待、加载或阻塞。
+
+每页最多 1200 个选中样本，页面之间沿用实际分段。帧列表每页最多 32 条，点击页码可跳转。拖动曲线读取对应原始样本，点击帧记录查看完成时间、完整间隔、错过次数及同区间的核心和线程。筛选和翻页都沿用录制起点计时。
+
+“导出分析报告”另存 `elish.performance.report` 格式的 JSON，包含 header、footer 和 summary。`samples` 是整份文件的样本数，`selected_samples` 是选中样本数，`selection` 记录筛选条件。`frames` 按来源列出平均帧率、物理慢帧、错过刷新次数、恢复次数和总时长，以及用户指定的 `target` 统计。`slow` 和 `measured` 分别是选中范围的物理慢帧合计和有物理慢帧判定依据的采样区间数。`cycles_missing` 按原因计数，`gpu_pct_adjusted` 统计修正或复算的样本数。文件含前台应用及线程名称，分享前请注意接收范围。
 
 ## 在电脑上分析录制文件
 
-使用 Python 3 从仓库根目录运行。`--start` 和 `--end` 使用相对录制开始的秒数，省略时间和应用标识时分析整份文件。
+使用 Python 3 从仓库根目录运行。`--start` 和 `--end` 使用相对录制开始的秒数，范围包含起点、排除终点。`--bundle` 和 `--pid` 可分别或组合使用，PID 0 表示前台 PID 不可用。`--source primary` 对应设备的“录制主来源”，`app`、`screen`、`compositor` 分别选择应用完成、屏幕呈现、合成完成。省略 `--source` 时分别统计每个来源的完整数据，包括同时采集的屏幕帧。
 
 ```sh
-python3 -B scripts/elish-performance-app/analyze.py 记录.elishperf --bundle com.bilibili.star --start 90 --end 91 --slow-frames 慢帧.csv
+python3 -B scripts/elish-performance-app/analyze.py 记录.elishperf --source primary
+python3 -B scripts/elish-performance-app/analyze.py 记录.elishperf --bundle com.bilibili.star --pid 307 --source app --target-fps 60 --start 90 --end 91 --slow-frames 慢帧.csv
 ```
 
 程序先校验文件，再按帧来源计算完整间隔、平均帧率、P99、慢帧和错过的刷新次数。平均帧率等于所选帧间隔的数量除以这些间隔的总秒数。只有间隔两端都在选定范围内时才计入。`rated_intervals` 给出具备刷新率读数的间隔数量。应用完成统计写入 drawable 或提交呈现的成功命令缓冲区，同一个缓冲区只计一次。
 
-可选的 CSV 每行对应一个慢帧。`gpu_us`、`queue_us` 和 `draws` 来自该次应用完成。CPU cycles、每个核心的频率、负载和线程状态来自包含这帧的采样区间。多个慢帧可以共享一个采样区间，汇总区间数据时按 `sample_seq` 去重。程序要求使用新的 CSV 文件名。
+可选的 CSV 每行对应一个达到物理或目标慢帧阈值的间隔，同时满足两项时只写一次。`missed` 记录错过的物理刷新数，`target_fps`、`target_missed` 记录指定值和错过的目标帧数，`recovery` 标记恢复间隔。`gpu_us`、`queue_us` 和 `draws` 来自该次应用完成。CPU cycles、每个核心的频率、负载和线程状态来自包含这帧的采样区间。多个慢帧可以共享一个采样区间，汇总区间数据时按 `sample_seq` 去重。程序要求使用新的 CSV 文件名。
 
 ## 真机复验
 

@@ -9,7 +9,11 @@ uint64_t EPUptime(void);
 BOOL EPValidSample(id row);
 NSString *EPSource(NSDictionary *row);
 BOOL EPSplit(NSDictionary *previous, NSDictionary *row);
-NSDictionary *EPPoint(NSDictionary *row, uint64_t start, uint64_t boundary, NSUInteger segment);
+NSNumber *EPGPULoad(uint64_t ticks, uint64_t span);
+NSArray *EPFramePairs(NSDictionary *row, NSString *source);
+BOOL EPValidInterval(NSArray *pair, uint64_t boundary, uint64_t time);
+NSDictionary *EPPoint(NSDictionary *row, NSDictionary *previous, uint64_t start,
+                      uint64_t boundary, NSUInteger segment, NSDictionary *selection);
 
 #ifdef __cplusplus
 }
@@ -27,11 +31,12 @@ NSDictionary *EPPoint(NSDictionary *row, uint64_t start, uint64_t boundary, NSUI
 
 @interface EPRecording : NSObject
 @property (nonatomic, readonly) NSURL *url;
-@property (nonatomic, readonly) NSDictionary *header, *footer, *summary;
+@property (nonatomic, readonly) NSDictionary *header, *footer, *summary, *selection;
 @property (nonatomic, readonly) NSString *failure;
 @property (nonatomic, readonly) NSUInteger pages, page;
-@property (nonatomic, readonly) NSArray<NSDictionary *> *points, *events;
+@property (nonatomic, readonly) NSArray<NSDictionary *> *points, *events, *targetEvents, *recoveries, *targets;
 - (instancetype)initWithURL:(NSURL *)url;
+- (instancetype)initWithURL:(NSURL *)url selection:(NSDictionary *)selection;
 - (EPRecording *)readPage:(NSUInteger)page;
 - (NSDictionary *)sampleAt:(NSDictionary *)point;
 @end

@@ -1,3 +1,5 @@
+extern "C" processor_t thread_bind(processor_t processor);
+
 struct ElishThreadCount {
     uint64_t tid;
     uint64_t cycles;
@@ -94,23 +96,26 @@ static inline void countSwitch(uint32_t cpu, uint64_t now, const perfcontrol_thr
     accountCycles(gCpuCounts[cpu], now, tid, next);
 }
 
-static void sampleRunningCycles(void *context) {
-    const unsigned cpu = unsigned(cpu_number());
-    if (cpu >= 8) return;
-    auto &core = gCpuCounts[cpu];
-    // 跨越采样边界的运行区间在本核结算，下一次切换沿用本次读数。
-    const uint64_t running = core.lastThread;
-    accountCycles(core, mach_absolute_time(), running ? thread_tid(current_thread()) : 0, running);
-    if (core.enabled != 1) return;
-    auto *out = static_cast<ElishPerformanceSnapshot *>(context);
-    out->cycles[cpu] = __atomic_load_n(&core.elapsed, __ATOMIC_ACQUIRE);
-    if (out->cycles[cpu]) __atomic_fetch_or(&out->cpuValid, 1u << cpu, __ATOMIC_RELEASE);
-}
-
 extern "C" void elish_performance_cpu(ElishPerformanceSnapshot *out) {
     if (gSampleInterval) {
         __atomic_store_n(&gSampleThrough, mach_absolute_time() + 3 * gSampleInterval, __ATOMIC_RELEASE);
-        cpu_broadcast_xcall_simple(TRUE, sampleRunningCycles, out);
+        processor_t original = nullptr;
+        bool bound = false;
+        for (unsigned cpu = 0; cpu < 8; ++cpu) {
+            processor_t processor = cpu_to_processor(int(cpu));
+            if (!processor) continue;
+            // 采集线程在每个核心得到调度时，perfSwitch 已结算被切换线程的周期。
+            processor_t previous = thread_bind(processor);
+            if (!bound) original = previous;
+            bound = true;
+            if (unsigned(cpu_number()) != cpu) thread_block(THREAD_CONTINUE_NULL);
+            if (unsigned(cpu_number()) != cpu) continue;
+            auto &core = gCpuCounts[cpu];
+            if (__atomic_load_n(&core.enabled, __ATOMIC_ACQUIRE) != 1) continue;
+            out->cycles[cpu] = __atomic_load_n(&core.elapsed, __ATOMIC_ACQUIRE);
+            if (out->cycles[cpu]) out->cpuValid |= 1u << cpu;
+        }
+        if (bound) thread_bind(original);
     }
     for (unsigned d = 0; d < 3; ++d)
         out->cpuMHz[d] = __atomic_load_n(&gPerfFrequency[d], __ATOMIC_ACQUIRE);

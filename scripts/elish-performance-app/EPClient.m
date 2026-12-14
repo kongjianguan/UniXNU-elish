@@ -213,7 +213,7 @@ static BOOL validID(id key) {
             _boundary = MAX([_last[@"t_us"] unsignedLongLongValue],t-MIN(t,[s[@"span_us"] unsignedLongLongValue]));
             _segment++;
         }
-        [_history addObject:EPPoint(s,0,_boundary,_segment)];
+        [_history addObject:EPPoint(s,_last,0,_boundary,_segment,nil)];
         while (_history.count > 240 || [_history.firstObject[@"x"] doubleValue] < t/1e6-60)
             [_history removeObjectAtIndex:0];
         _last = s;

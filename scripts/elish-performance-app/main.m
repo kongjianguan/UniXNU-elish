@@ -38,7 +38,7 @@ static UIButton *button(NSString *title, NSString *icon, id target, SEL action, 
     UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
     UIButtonConfiguration *config = filled ? UIButtonConfiguration.filledButtonConfiguration : UIButtonConfiguration.tintedButtonConfiguration;
     config.title = title;
-    config.image = [UIImage systemImageNamed:icon];
+    if (icon.length) config.image = [UIImage systemImageNamed:icon];
     config.imagePadding = 7;
     config.cornerStyle = UIButtonConfigurationCornerStyleLarge;
     config.baseBackgroundColor = EPTheme.accent;
@@ -54,8 +54,8 @@ static void alert(UIViewController *vc, NSString *text) {
     [vc presentViewController:a animated:YES completion:nil];
 }
 static NSString *when(NSDictionary *p) {
-    double t = [p[@"x"] doubleValue];
-    return [NSString stringWithFormat:@"%@.%03ld",EPDuration(floor(t)),(long)floor(fmod(t,1)*1000)];
+    uint64_t ms = (uint64_t)llround([p[@"x"] doubleValue]*1e6)/1000;
+    return [NSString stringWithFormat:@"%@.%03lu",EPDuration(ms/1000),(unsigned long)(ms%1000)];
 }
 static NSString *localDate(NSDate *date) {
     if (!date) return @"时间不可用";
@@ -78,9 +78,9 @@ static NSDate *downloadedRecordingStart(NSString *name) {
 }
 static NSArray *metrics(void) {
     return @[@[@"帧率",@"fps",@"FPS"],@[@"最长帧间隔",@"frame_ms",@"ms"],@[@"全机 CPU",@"cpu_pct",@"%"],
-             @[@"进程 CPU",@"app_cpu_pct",@"%"],@[@"CPU cycles",@"cycles",@"cycles"],
+             @[@"进程 CPU",@"app_cpu_pct",@"%"],@[@"进程 CPU cycles",@"cycles",@"cycles"],
              @[@"最高核心频率",@"core_mhz",@"MHz"],@[@"最高线程负载",@"thread_pct",@"%"],
-             @[@"GPU 负载",@"gpu_pct",@"%"],@[@"GPU 频率",@"gpu_mhz",@"MHz"],@[@"常驻内存",@"rss_mb",@"MB"],
+             @[@"全机 GPU 负载",@"gpu_pct",@"%"],@[@"全机 GPU 频率",@"gpu_mhz",@"MHz"],@[@"常驻内存",@"rss_mb",@"MB"],
              @[@"芯片温度",@"temp_c",@"°C"],@[@"功耗",@"power_mw",@"mW"]];
 }
 
@@ -145,14 +145,23 @@ static NSArray *metrics(void) {
 
 static const NSUInteger eventsPerPage = 32;
 
+static void setButtonTitle(UIButton *button, NSString *title) {
+    UIButtonConfiguration *config = button.configuration;
+    config.title = title;
+    config.titleLineBreakMode = NSLineBreakByTruncatingMiddle;
+    button.configuration = config;
+}
+
 @implementation EPReplay {
-    UILabel *_summary,*_readout,*_detail,*_range,*_slow;
-    UIButton *_back,*_next;
+    UILabel *_summary,*_readout,*_detail,*_range,*_slow,*_rule;
+    UIButton *_back,*_next,*_scope,*_source,*_targetRate,*_report;
     UIButton *_previousEvents,*_nextEvents,*_eventPageButton;
-    UIStackView *_eventPager,*_eventBody;
+    UIStackView *_eventPager,*_eventBody,*_filters;
+    UISegmentedControl *_eventMode;
     NSRange _eventRange;
     UITableView *_table;
     NSUInteger _requested;
+    BOOL _loading;
 }
 - (void)viewDidLoad {
     [super viewDidLoad];
@@ -166,14 +175,22 @@ static const NSUInteger eventsPerPage = 32;
     _range = label(@"",13,EPTheme.subtext);
     _range.textAlignment = NSTextAlignmentCenter;
     _slow = label(@"",14,EPTheme.subtext);
+    _scope = button(@"全部前台",nil,nil,NULL,NO);
+    _source = button(@"录制主来源",nil,nil,NULL,NO);
+    _targetRate = button(@"设置目标帧率",nil,nil,NULL,NO);
+    _scope.accessibilityLabel = @"选择应用和进程";
+    _source.accessibilityLabel = @"选择帧来源";
+    _targetRate.accessibilityLabel = @"设置目标帧率";
+    _scope.showsMenuAsPrimaryAction = _source.showsMenuAsPrimaryAction = _targetRate.showsMenuAsPrimaryAction = YES;
+    _filters = group(@[_scope,_source,_targetRate],YES);
+    _eventMode = [[UISegmentedControl alloc] initWithItems:@[@"物理刷新率",@"目标帧率",@"恢复间隔"]];
+    _eventMode.selectedSegmentIndex = 0;
+    [_eventMode addTarget:self action:@selector(eventModeChanged) forControlEvents:UIControlEventValueChanged];
     _back = button(@"上一段",@"chevron.left",self,@selector(change:),NO);
     _next = button(@"下一段",@"chevron.right",self,@selector(change:),NO);
     _previousEvents = button(@"上一页",@"chevron.left",self,@selector(changeEvents:),NO);
     _nextEvents = button(@"下一页",@"chevron.right",self,@selector(changeEvents:),NO);
     _eventPageButton = button(@"",@"number",self,@selector(jumpToEvents),NO);
-    _previousEvents.accessibilityLabel = @"卡顿帧上一页";
-    _nextEvents.accessibilityLabel = @"卡顿帧下一页";
-    _eventPageButton.accessibilityLabel = @"跳转到卡顿帧页码";
     _eventPager = group(@[_previousEvents,_eventPageButton,_nextEvents],YES);
     _table = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
     _table.delegate = self;
@@ -187,43 +204,182 @@ static const NSUInteger eventsPerPage = 32;
     __weak EPReplay *weak = self;
     self.chart.inspect = ^(NSUInteger i){ [weak inspect:i]; };
     [_table registerClass:UITableViewCell.class forCellReuseIdentifier:@"event"];
-    _eventBody = group(@[_slow,_table,label(EPRule,13,EPTheme.subtext)],NO);
+    _rule = label(EPRule,13,EPTheme.subtext);
+    _eventBody = group(@[_eventMode,_slow,_table,_rule],NO);
     self.columns = group(@[group(@[
         card(@"时间轴   /   拖动曲线查看样本",@[self.metric,self.chart,_readout,group(@[_back,_range,_next],YES)]),
-        card(@"卡顿帧   /   点击定位",@[_eventBody])],NO),
+        card(@"帧间隔   /   点击定位",@[_eventBody])],NO),
         card(@"所选样本   /   核心与线程",@[_detail])],NO);
-    UIButton *report = button(@"导出分析报告",@"doc.text",self,@selector(exportReport),NO);
-    [self.body addArrangedSubview:card(@"录制报告",@[_summary,report])];
+    _report = button(@"导出分析报告",@"doc.text",self,@selector(exportReport),NO);
+    [self.body addArrangedSubview:card(@"录制报告",@[_filters,_summary,_report])];
     [self.body addArrangedSubview:self.columns];
     [self refresh];
 }
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    UILayoutConstraintAxis axis = self.view.bounds.size.width < 600 ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
+    if (_filters.axis != axis) _filters.axis = axis;
+}
+- (UIAction *)choice:(NSString *)title selection:(NSDictionary *)selection {
+    NSDictionary *options = selection.copy;
+    __weak EPReplay *weak = self;
+    UIAction *item = [UIAction actionWithTitle:title image:nil identifier:nil handler:^(UIAction *action) {
+        (void)action;
+        [weak loadSelection:options page:0];
+    }];
+    if ([options isEqual:_recording.selection]) item.state = UIMenuElementStateOn;
+    return item;
+}
+- (NSDictionary *)selectionWithRate:(NSInteger)rate {
+    NSMutableDictionary *selection = _recording.selection.mutableCopy;
+    selection[@"target_fps"] = rate ? @(rate) : nil;
+    selection[@"target_fps_source"] = rate ? @"user" : nil;
+    return selection;
+}
+- (void)customRate {
+    UIAlertController *picker = [UIAlertController alertControllerWithTitle:@"指定目标帧率"
+        message:@"输入应用的目标 FPS（1 至 1000）。物理刷新统计始终保留。" preferredStyle:UIAlertControllerStyleAlert];
+    [picker addTextFieldWithConfigurationHandler:^(UITextField *field) {
+        field.keyboardType = UIKeyboardTypeNumberPad;
+        field.accessibilityLabel = @"目标 FPS";
+    }];
+    __block NSInteger rate = 0;
+    UIAlertAction *apply = [UIAlertAction actionWithTitle:@"应用" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        (void)action;
+        [self loadSelection:[self selectionWithRate:rate] page:0];
+    }];
+    apply.enabled = NO;
+    [picker.textFields.firstObject addAction:[UIAction actionWithHandler:^(UIAction *action) {
+        UITextField *field = action.sender;
+        rate = field.text.integerValue;
+        apply.enabled = rate > 0 && rate <= 1000 &&
+            [field.text rangeOfCharacterFromSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet].location == NSNotFound;
+    }] forControlEvents:UIControlEventEditingChanged];
+    [picker addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    [picker addAction:apply];
+    [self presentViewController:picker animated:YES completion:nil];
+}
+- (void)refreshMenus {
+    NSDictionary *selection = _recording.selection;
+    NSMutableDictionary *scope = selection.mutableCopy;
+    [scope removeObjectsForKeys:@[@"bundle",@"pid"]];
+    NSMutableArray *apps = [NSMutableArray arrayWithObject:[self choice:@"全部前台" selection:scope]];
+    NSMutableDictionary<NSString *,NSMutableArray *> *groups = [NSMutableDictionary dictionary];
+    NSMutableSet *sources = [NSMutableSet set];
+    NSString *scopeTitle = @"全部前台";
+    for (NSDictionary *entry in _recording.targets) {
+        NSString *bundle = entry[@"bundle"];
+        NSNumber *pid = entry[@"pid"];
+        if ((!selection[@"bundle"] || [selection[@"bundle"] isEqual:bundle]) &&
+            (!selection[@"pid"] || [selection[@"pid"] isEqual:pid])) [sources addObjectsFromArray:entry[@"sources"]];
+        scope[@"bundle"] = bundle;
+        [scope removeObjectForKey:@"pid"];
+        if (!groups[bundle]) {
+            NSString *title = bundle.length ? @"全部进程" : @"前台未知";
+            groups[bundle] = [NSMutableArray arrayWithObject:[self choice:title selection:scope]];
+            if ([scope isEqual:selection]) scopeTitle = bundle.length ? bundle : title;
+        }
+        if (!bundle.length && !pid.intValue) continue;
+        scope[@"pid"] = pid;
+        NSString *title = [NSString stringWithFormat:@"%@ · PID %@",entry[@"process"] ?: @"进程",pid.intValue ? pid.stringValue : @"不可用"];
+        [groups[bundle] addObject:[self choice:title selection:scope]];
+        if ([scope isEqual:selection]) scopeTitle = title;
+    }
+    for (NSString *bundle in [groups.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
+        NSArray *choices = groups[bundle];
+        if (choices.count == 1 && !bundle.length) [apps addObject:choices.firstObject];
+        else [apps addObject:[UIMenu menuWithTitle:bundle.length ? bundle : @"前台未知" children:choices]];
+    }
+    _scope.menu = [UIMenu menuWithTitle:@"应用与进程" children:apps];
+    setButtonTitle(_scope,scopeTitle);
+    _scope.accessibilityValue = scopeTitle;
+    NSMutableArray *streamItems = [NSMutableArray array];
+    for (NSString *source in @[@"primary",@"app",@"screen",@"compositor"]) {
+        if (![source isEqual:@"primary"] && ![sources containsObject:source] && ![source isEqual:selection[@"source"]]) continue;
+        NSString *title = [source isEqual:@"primary"] ? @"录制主来源" : EPSource(@{@"fps_source":source});
+        NSMutableDictionary *option = selection.mutableCopy;
+        option[@"source"] = source;
+        [streamItems addObject:[self choice:title selection:option]];
+        if ([source isEqual:selection[@"source"]]) {
+            setButtonTitle(_source,title);
+            _source.accessibilityValue = title;
+        }
+    }
+    _source.menu = [UIMenu menuWithTitle:@"帧来源" children:streamItems];
+    NSMutableArray *rates = [NSMutableArray arrayWithObject:[self choice:@"仅物理刷新" selection:[self selectionWithRate:0]]];
+    for (NSNumber *rate in @[@30,@60,@90,@120]) {
+        NSString *title = [NSString stringWithFormat:@"%@ FPS",rate];
+        [rates addObject:[self choice:title selection:[self selectionWithRate:rate.integerValue]]];
+    }
+    __weak EPReplay *weak = self;
+    [rates addObject:[UIAction actionWithTitle:@"自定义" image:nil identifier:nil handler:^(UIAction *action) {
+        (void)action;
+        [weak customRate];
+    }]];
+    _targetRate.menu = [UIMenu menuWithTitle:@"用户指定目标" children:rates];
+    NSNumber *rate = selection[@"target_fps"];
+    setButtonTitle(_targetRate,rate ? [NSString stringWithFormat:@"目标 %@ FPS",rate] : @"设置目标帧率");
+    _targetRate.accessibilityValue = rate ? [NSString stringWithFormat:@"用户指定 %@ FPS",rate] : @"仅物理刷新";
+    if (!rate && _eventMode.selectedSegmentIndex == 1) _eventMode.selectedSegmentIndex = 0;
+    [_eventMode setEnabled:rate != nil forSegmentAtIndex:1];
+}
 - (void)refresh {
+    [self refreshMenus];
     NSDictionary *s = _recording.summary;
-    NSMutableArray *averages = [NSMutableArray array];
-    for (NSString *source in s[@"mean_fps"]) [averages addObject:[NSString stringWithFormat:@"%@  %.1f FPS",source,
-        [s[@"mean_fps"][source] doubleValue]]];
     NSString *start = recordingTime(_recording.header[@"session"][@"started_utc"]);
     NSString *end = _recording.footer ? [@"    结束 " stringByAppendingString:recordingTime(_recording.footer[@"ended_utc"])] : @"";
-    _summary.text = [NSString stringWithFormat:@"开始 %@%@    时长 %@    %@\n%@ 个样本    %@ 个分段    丢失 %@    慢帧 %@    有效区间 %@\n%@",
+    NSMutableString *summary = [NSMutableString stringWithFormat:@"开始 %@%@    时长 %@    %@\n选中 %@ / %@ 个样本    %@ 个分段    录制丢失 %@    按刷新率计慢帧 %@",
         start,end,EPDuration([s[@"duration_us"] doubleValue]/1e6),
         _recording.footer ? @"SHA-256 校验通过" : @"录制中断 · 仅显示完整行",
-        s[@"samples"],s[@"segments"],s[@"lost"],EPMetricInt(s,@"slow",@""),s[@"measured"],
-        averages.count ? [@"平均帧率    " stringByAppendingString:[averages componentsJoinedByString:@"    "]] : @"平均帧率不可用"];
-    if ([s[@"gaps"] unsignedIntegerValue]) _summary.text = [_summary.text stringByAppendingFormat:@"\n采样中断 %@ 次",s[@"gaps"]];
-    if ([s[@"end_reason"] length]) _summary.text = [_summary.text stringByAppendingFormat:@"\n服务结束原因    %@",s[@"end_reason"]];
+        s[@"selected_samples"],s[@"samples"],s[@"segments"],s[@"lost"],EPMetricInt(s,@"slow",@"")];
+    for (NSString *key in [[s[@"frames"] allKeys] sortedArrayUsingSelector:@selector(compare:)]) {
+        NSDictionary *f = s[@"frames"][key], *target = f[@"target"];
+        [summary appendFormat:@"\n%@    %@    %@ 个间隔    慢帧 %@    错过刷新 %@    恢复 %@",
+            EPSource(@{@"fps_source":key}),EPReading(f,@"fps",@" FPS"),f[@"intervals"],
+            EPMetricInt(f,@"slow_frames",@""),EPMetricInt(f,@"missed_refreshes",@""),f[@"recovery_intervals"]];
+        if (target) [summary appendFormat:@"\n用户指定 %@ FPS    目标慢帧 %@    错过目标帧 %@",
+                     target[@"fps"],target[@"slow_frames"],target[@"missed_frames"]];
+    }
+    if (![s[@"frames"] count]) [summary appendString:@"\n当前选择没有有效帧间隔"];
+    if ([s[@"gaps"] unsignedIntegerValue]) [summary appendFormat:@"\n采样中断 %@ 次",s[@"gaps"]];
+    if ([s[@"end_reason"] length]) [summary appendFormat:@"\n服务结束原因    %@",s[@"end_reason"]];
+    _summary.text = summary;
     _range.text = _recording.pages ? [NSString stringWithFormat:@"%lu / %lu",(unsigned long)_recording.page+1,(unsigned long)_recording.pages] : @"无样本";
     _back.enabled = _recording.page > 0;
     _next.enabled = _recording.page+1 < _recording.pages;
     self.chart.points = _recording.points;
-    [self showEventPage:0];
+    [self eventModeChanged];
     if (_recording.points.count) [self inspect:0];
-    else _detail.text = @"没有完整样本";
+    else {
+        _requested++;
+        self.chart.cursor = -1;
+        _readout.text = @"请更换应用、进程或帧来源";
+        _detail.text = @"当前选择没有可用样本";
+    }
+}
+- (NSArray *)visibleEvents {
+    if (_eventMode.selectedSegmentIndex == 1) return _recording.targetEvents;
+    if (_eventMode.selectedSegmentIndex == 2) return _recording.recoveries;
+    return _recording.events;
+}
+- (void)eventModeChanged {
+    if (_eventMode.selectedSegmentIndex == UISegmentedControlNoSegment) _eventMode.selectedSegmentIndex = 0;
+    self.chart.eventKey = @[@"slow",@"target_slow",@"recoveries"][_eventMode.selectedSegmentIndex];
+    if (_eventMode.selectedSegmentIndex == 1) {
+        NSNumber *rate = _recording.selection[@"target_fps"];
+        _rule.text = [NSString stringWithFormat:@"用户指定 %@ FPS。间隔超过 %.3f ms（1.5 倍目标周期）计为目标慢帧。",
+                      rate,1500./rate.doubleValue];
+    } else if (_eventMode.selectedSegmentIndex == 2) {
+        _rule.text = @"跨过完整无刷新采样区间的间隔保留全部时长。主动等待、加载和阻塞都可能产生此类间隔。";
+    } else _rule.text = EPRule;
+    [self.chart setNeedsDisplay];
+    [self showEventPage:0];
 }
 - (NSUInteger)eventPageCount {
-    return (_recording.events.count + eventsPerPage - 1) / eventsPerPage;
+    return (self.visibleEvents.count + eventsPerPage - 1) / eventsPerPage;
 }
 - (void)showEventPage:(NSUInteger)page {
-    NSUInteger count = _recording.events.count;
+    NSUInteger count = self.visibleEvents.count;
     NSUInteger pages = self.eventPageCount;
     if (page && page >= pages) return;
     NSUInteger first = page * eventsPerPage;
@@ -231,14 +387,16 @@ static const NSUInteger eventsPerPage = 32;
     _table.hidden = count == 0;
     _previousEvents.enabled = page > 0;
     _nextEvents.enabled = page+1 < pages;
-    _slow.text = count ? [NSString stringWithFormat:@"本段第 %lu–%lu 条，共 %lu 条。时间从录制开始计算。",
+    NSString *kind = @[@"慢帧",@"目标慢帧",@"恢复间隔"][_eventMode.selectedSegmentIndex];
+    _slow.text = count ? [NSString stringWithFormat:@"本段%@ %lu–%lu / %lu    时间从录制开始计算",kind,
                           (unsigned long)first+1,(unsigned long)NSMaxRange(_eventRange),(unsigned long)count] :
-                          @"本段没有可定位的慢帧";
+                          [NSString stringWithFormat:@"本段没有可定位的%@",kind];
     if (pages > 1) {
-        if (!_eventPager.superview) [_eventBody insertArrangedSubview:_eventPager atIndex:1];
-        UIButtonConfiguration *config = _eventPageButton.configuration;
-        config.title = [NSString stringWithFormat:@"%lu / %lu",(unsigned long)page+1,(unsigned long)pages];
-        _eventPageButton.configuration = config;
+        if (!_eventPager.superview) [_eventBody insertArrangedSubview:_eventPager atIndex:2];
+        _previousEvents.accessibilityLabel = [kind stringByAppendingString:@"上一页"];
+        _nextEvents.accessibilityLabel = [kind stringByAppendingString:@"下一页"];
+        _eventPageButton.accessibilityLabel = [NSString stringWithFormat:@"跳转到%@页码",kind];
+        setButtonTitle(_eventPageButton,[NSString stringWithFormat:@"%lu / %lu",(unsigned long)page+1,(unsigned long)pages]);
         _eventPageButton.accessibilityValue = [NSString stringWithFormat:@"第 %lu 页，共 %lu 页",
                                                (unsigned long)page+1,(unsigned long)pages];
     } else [_eventPager removeFromSuperview];
@@ -254,11 +412,11 @@ static const NSUInteger eventsPerPage = 32;
 - (void)jumpToEvents {
     NSUInteger pages = self.eventPageCount;
     NSString *range = [NSString stringWithFormat:@"输入 1 至 %lu 之间的页码",(unsigned long)pages];
-    UIAlertController *picker = [UIAlertController alertControllerWithTitle:@"跳转到卡顿帧" message:range
+    UIAlertController *picker = [UIAlertController alertControllerWithTitle:_eventPageButton.accessibilityLabel message:range
                                                             preferredStyle:UIAlertControllerStyleAlert];
     [picker addTextFieldWithConfigurationHandler:^(UITextField *field) {
         field.keyboardType = UIKeyboardTypeNumberPad;
-        field.accessibilityLabel = @"卡顿帧页码";
+        field.accessibilityLabel = @"页码";
         field.placeholder = self->_eventPageButton.accessibilityValue;
     }];
     __block NSUInteger selectedPage = 0;
@@ -282,20 +440,34 @@ static const NSUInteger eventsPerPage = 32;
 }
 - (void)change:(UIButton *)sender {
     NSUInteger page = sender == _next ? _recording.page+1 : _recording.page-1;
+    [self loadSelection:_recording.selection page:page];
+}
+- (void)loadSelection:(NSDictionary *)selection page:(NSUInteger)page {
+    BOOL changed = ![selection isEqual:_recording.selection];
+    if (_loading || (!changed && page == _recording.page)) return;
     EPRecording *before = _recording;
-    _back.enabled = _next.enabled = _eventPageButton.enabled = NO;
+    _loading = YES;
+    _back.enabled = _next.enabled = _eventPageButton.enabled = _report.enabled = NO;
+    _scope.enabled = _source.enabled = _targetRate.enabled = NO;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
-        EPRecording *r = [before readPage:page];
+        EPRecording *r = changed ? [[EPRecording alloc] initWithURL:before.url selection:selection] : [before readPage:page];
         dispatch_async(dispatch_get_main_queue(),^{
-            self->_eventPageButton.enabled = YES;
+            self->_loading = NO;
+            self->_scope.enabled = self->_source.enabled = self->_targetRate.enabled = YES;
+            self->_eventPageButton.enabled = self->_report.enabled = YES;
             if (r.failure) {
                 self->_back.enabled = before.page > 0;
                 self->_next.enabled = before.page+1 < before.pages;
                 alert(self,r.failure);
                 return;
             }
+            if (selection[@"target_fps"] && ![selection[@"target_fps"] isEqual:before.selection[@"target_fps"]]) {
+                [self->_eventMode setEnabled:YES forSegmentAtIndex:1];
+                self->_eventMode.selectedSegmentIndex = 1;
+            }
             self.recording = r;
             [self refresh];
+            UIAccessibilityPostNotification(UIAccessibilityLayoutChangedNotification,self->_summary);
         });
     });
 }
@@ -305,10 +477,9 @@ static const NSUInteger eventsPerPage = 32;
 - (void)inspect:(NSUInteger)i {
     NSDictionary *p = _recording.points[i];
     self.chart.cursor = i;
-    id value = p[self.chart.metric];
-    _readout.text = [NSString stringWithFormat:@"%@    %@%@\n%@    %@    分段 %@",
-                     when(p), value ?: @"不可用",value ? [@" " stringByAppendingString:self.chart.unit] : @"",
-                     p[@"target"],p[@"source"],p[@"segment"]];
+    NSString *value = EPReading(p,self.chart.metric,[@" " stringByAppendingString:self.chart.unit]);
+    _readout.text = [NSString stringWithFormat:@"%@    %@\n%@    %@    分段 %@%@",
+                     when(p),value,p[@"target"],p[@"source"],p[@"segment"],[p[@"recoveries"] count] ? @"    恢复刷新" : @""];
     NSUInteger ticket = ++_requested;
     EPRecording *r = _recording;
     _detail.text = @"正在读取样本";
@@ -316,10 +487,17 @@ static const NSUInteger eventsPerPage = 32;
         if (ticket != self->_requested) return;
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
             NSDictionary *sample = [r sampleAt:p];
-            NSMutableString *text = [NSMutableString stringWithFormat:@"序号 %@    %@\n%@",p[@"seq"],when(p),EPDetails(sample)];
-            if ([sample[@"frames"] count]) {
-                [text appendString:@"\n逐帧完成时间  /  间隔（µs）\n"];
-                for (NSArray *f in sample[@"frames"]) [text appendFormat:@"%@  /  %@\n",f[0],f[1]];
+            NSMutableString *text = [NSMutableString stringWithFormat:@"序号 %@    %@\n%@",p[@"seq"],when(p),EPDetails(sample,p)];
+            NSArray *pairs = EPFramePairs(sample,p[@"source_id"]);
+            if (pairs.count) {
+                NSArray *resumed = [p[@"recoveries"] valueForKey:@"end_us"];
+                [text appendFormat:@"\n%@时间  /  间隔（µs）\n",p[@"source"]];
+                for (NSArray *f in pairs) {
+                    NSString *mark = [resumed containsObject:f[0]] ? @"    恢复刷新" : @"";
+                    if (!EPValidInterval(f,[p[@"boundary"] unsignedLongLongValue],[sample[@"t_us"] unsignedLongLongValue]))
+                        mark = @"    分段外";
+                    [text appendFormat:@"%@  /  %@%@\n",f[0],f[1],mark];
+                }
             }
             dispatch_async(dispatch_get_main_queue(),^{
                 if (ticket != self->_requested) return;
@@ -329,6 +507,13 @@ static const NSUInteger eventsPerPage = 32;
         });
     });
 }
+- (NSString *)frameText:(NSDictionary *)f {
+    NSMutableString *text = [NSMutableString stringWithFormat:@"%@    %.3f ms",when(f),[f[@"dt"] doubleValue]/1000];
+    if (f[@"recovery"]) [text appendString:@"    恢复刷新"];
+    if (f[@"missed"]) [text appendFormat:@"    错过刷新 %@",f[@"missed"]];
+    if (f[@"target_missed"]) [text appendFormat:@"    错过目标帧 %@",f[@"target_missed"]];
+    return text;
+}
 - (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section {
     (void)table; (void)section;
     return _eventRange.length;
@@ -336,27 +521,30 @@ static const NSUInteger eventsPerPage = 32;
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)path {
     UITableViewCell *cell = [table dequeueReusableCellWithIdentifier:@"event" forIndexPath:path];
     NSUInteger index = _eventRange.location + path.row;
-    NSDictionary *event = _recording.events[index], *p = event[@"point"], *f = event[@"frame"];
+    NSDictionary *event = self.visibleEvents[index], *p = event[@"point"], *f = event[@"frame"];
     UIListContentConfiguration *c = [UIListContentConfiguration subtitleCellConfiguration];
-    c.text = f ? [NSString stringWithFormat:@"%@    %.2f ms    错过 %@ 次",when(f),[f[@"dt"] doubleValue]/1000,f[@"missed"]] :
+    c.text = f ? [self frameText:f] :
                  [NSString stringWithFormat:@"%@    服务报告 %@ 个慢帧",when(p),p[@"reported"]];
     c.textProperties.color = EPTheme.orange;
-    c.secondaryText = [NSString stringWithFormat:@"%@    %@    %@",p[@"target"],p[@"source"],EPMetric(p,@"hz",0,@" Hz")];
+    c.textProperties.numberOfLines = 0;
+    c.secondaryText = [NSString stringWithFormat:@"%@    PID %@    %@    %@",p[@"target"],p[@"pid"] ?: @"不可用",
+                       p[@"source"],EPMetric(p,@"hz",0,@" Hz")];
     c.secondaryTextProperties.color = EPTheme.subtext;
     cell.contentConfiguration = c;
     cell.backgroundColor = UIColor.clearColor;
     cell.isAccessibilityElement = YES;
     cell.contentView.accessibilityElementsHidden = YES;
     cell.accessibilityTraits |= UIAccessibilityTraitButton;
-    cell.accessibilityLabel = [NSString stringWithFormat:@"卡顿记录 %lu，%@，%@",(unsigned long)index+1,c.text,c.secondaryText];
+    cell.accessibilityLabel = [NSString stringWithFormat:@"%@ %lu，%@，%@",[_eventMode titleForSegmentAtIndex:_eventMode.selectedSegmentIndex],
+                               (unsigned long)index+1,c.text,c.secondaryText];
     cell.accessibilityHint = [NSString stringWithFormat:@"定位到样本 %@",p[@"seq"]];
     return cell;
 }
 - (void)tableView:(UITableView *)table didSelectRowAtIndexPath:(NSIndexPath *)path {
     [table deselectRowAtIndexPath:path animated:YES];
-    NSDictionary *event = _recording.events[_eventRange.location + path.row], *f = event[@"frame"];
+    NSDictionary *event = self.visibleEvents[_eventRange.location + path.row], *f = event[@"frame"];
     [self inspect:[event[@"point"][@"index"] unsignedIntegerValue]];
-    if (f) _readout.text = [NSString stringWithFormat:@"%@\n慢帧 %@  ·  %@ µs  ·  错过 %@ 次",_readout.text,when(f),f[@"dt"],f[@"missed"]];
+    if (f) _readout.text = [NSString stringWithFormat:@"%@\n%@",_readout.text,[self frameText:f]];
     [self.view layoutIfNeeded];
     [self.scroll scrollRectToVisible:[self.chart convertRect:self.chart.bounds toView:self.scroll] animated:YES];
     UIAccessibilityPostNotification(UIAccessibilityLayoutChangedNotification,_readout);
@@ -642,9 +830,9 @@ static const NSUInteger eventsPerPage = 32;
     _fps = [[EPStatTile alloc] initWithCaption:@"帧率  /  FPS"];
     _slow = [[EPStatTile alloc] initWithCaption:@"区间慢帧"];
     _cycles = [[EPStatTile alloc] initWithCaption:@"进程 CPU cycles"];
-    _freq = [[EPStatTile alloc] initWithCaption:@"GPU 频率"];
+    _freq = [[EPStatTile alloc] initWithCaption:@"全机 GPU 频率"];
     _cpu = [EPRingGauge new]; _cpu.caption = @"全机 CPU";
-    _gpu = [EPRingGauge new]; _gpu.caption = @"GPU";
+    _gpu = [EPRingGauge new]; _gpu.caption = @"全机 GPU";
     _gpu.tint = EPTheme.good;
     _cores = [EPCoreGrid new];
     UIStackView *rings = group(@[_cpu,_gpu],YES);
@@ -753,7 +941,7 @@ static const NSUInteger eventsPerPage = 32;
         config.baseBackgroundColor = rec ? EPTheme.bad : EPTheme.accent;
         _record.configuration = config;
     }
-    NSDictionary *s = state[@"sample"], *p = [state[@"series"] lastObject];
+    NSDictionary *s = state[@"sample"], *p = online ? [state[@"series"] lastObject] : nil;
     BOOL idle = online && [p[@"idle"] boolValue];
     _target.text = online ? EPForeground(s) : @"等待前台样本";
     _status.text = [NSString stringWithFormat:@"%@    %@    %@",state[@"message"],EPSource(s),EPMetric(s,@"hz",0,@" Hz")];
@@ -763,15 +951,16 @@ static const NSUInteger eventsPerPage = 32;
     else if (rec) _progress.text = [NSString stringWithFormat:@"本机录制中    %@    %@ 个样本    %@    丢失 %@",
         EPDuration([state[@"elapsed"] doubleValue]),state[@"count"],EPBytes([state[@"bytes"] unsignedLongLongValue]),state[@"lost"]];
     else _progress.text = [state[@"saved"] length] ? @"已保存在本机服务，可在“录制记录”中取回和导出" : @"可直接切换到游戏，无需开启悬浮窗";
-    [_fps setValue:idle ? @"无持续刷新" : EPMetric(s,@"fps",1,@"") detail:EPSource(s) tint:EPTheme.text];
+    [_fps setValue:idle ? @"无持续刷新" : EPMetric(p,@"fps",2,@"") detail:EPSource(s) tint:EPTheme.text];
     [_slow setValue:online ? EPMetricInt(p,@"jank",@"") : @"不可用"
              detail:[@"错过刷新  " stringByAppendingString:online ? EPMetricInt(p,@"missed",@"") : @"不可用"] tint:EPTheme.orange];
-    [_cycles setValue:EPMetricInt(s,@"cycles",@"") detail:[@"指令  " stringByAppendingString:EPMetricInt(s,@"instructions",@"")] tint:EPTheme.text];
-    [_freq setValue:EPMetric(s,@"gpu_mhz",0,@" MHz") detail:[@"执行  " stringByAppendingString:EPMetric(s,@"gpu_us",0,@" µs")] tint:EPTheme.good];
-    _cpu.centerText = EPMetric(s,@"cpu_pct",0,@"%");
-    _gpu.centerText = EPMetric(s,@"gpu_pct",0,@"%");
+    NSString *cycleDetail = s[@"cycles"] ? [@"指令  " stringByAppendingString:EPMetricInt(s,@"instructions",@"")] : EPCyclesReason(s,p[@"cycles_reason"]);
+    [_cycles setValue:EPMetricInt(s,@"cycles",@"") detail:online ? cycleDetail : @"等待采样" tint:EPTheme.text];
+    [_freq setValue:EPMetric(s,@"gpu_mhz",0,@" MHz") detail:[@"应用执行  " stringByAppendingString:EPMetric(s,@"gpu_us",1,@" µs")] tint:EPTheme.good];
+    _cpu.centerText = EPMetric(s,@"cpu_pct",1,@"%");
+    _gpu.centerText = EPMetric(p,@"gpu_pct",1,@"%");
     _cpu.value = EPNumber(s,@"cpu_pct",NAN)/100;
-    _gpu.value = EPNumber(s,@"gpu_pct",NAN)/100;
+    _gpu.value = EPNumber(p,@"gpu_pct",NAN)/100;
     [_cores setCores:s[@"cores"] ?: @[]];
     uint64_t now = EPUptime();
     if ((targetChanged || now-_detailsUpdated >= 1000000) && [self detailsVisible]) {

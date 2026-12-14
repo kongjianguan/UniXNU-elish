@@ -49,6 +49,26 @@ NSString *EPMetricInt(NSDictionary *dict, NSString *key, NSString *unit) {
     return [NSString stringWithFormat:@"%lld%@", (long long)[value longLongValue], unit];
 }
 
+NSString *EPReading(NSDictionary *dict, NSString *key, NSString *unit) {
+    if ([key isEqual:@"fps"] || [key isEqual:@"frame_ms"] || [key isEqual:@"cpu_us"])
+        return EPMetric(dict,key,3,unit);
+    if ([key isEqual:@"temp_c"] || [key isEqual:@"battery_pct"]) return EPMetric(dict,key,1,unit);
+    if ([key hasSuffix:@"_pct"] || [key isEqual:@"gpu_us"] || [key isEqual:@"queue_us"] || [key isEqual:@"rss_mb"])
+        return EPMetric(dict,key,2,unit);
+    return EPMetricInt(dict,key,unit);
+}
+
+NSString *EPCyclesReason(NSDictionary *s, NSString *reason) {
+    if ([reason isEqual:@"pmu_incomplete"] && s[@"pmu_thread_count"] && s[@"threads"])
+        return [NSString stringWithFormat:@"PMU 匹配 %@/%lu 个线程",s[@"pmu_thread_count"],(unsigned long)[s[@"threads"] count]];
+    return @{@"no_pid":@"前台 PID 不可用", @"baseline":@"缺少同一进程的连续样本",
+             @"threads_changed":@"线程集合发生变化", @"pmu_incomplete":@"线程 PMU 计数不完整",
+             @"thread_list_errno":@"读取线程列表失败", @"task_errno":@"读取进程信息失败",
+             @"threads_truncated":@"线程列表超出采集上限", @"thread_limit":@"线程数达到采集上限",
+             @"thread_count_mismatch":@"进程与线程列表数量不一致", @"invalid_tid":@"线程编号无效或重复",
+             @"io_return":@"内核快照不可用", @"pmu_read":@"读取线程 PMU 失败"}[reason ?: @""] ?: @"缺少计数依据";
+}
+
 NSString *EPDuration(double seconds) {
     if (seconds < 0 || !isfinite(seconds)) return @"--:--";
     long total = (long)llround(seconds);
@@ -69,30 +89,51 @@ NSString *EPBytes(unsigned long long bytes) {
 
 NSString *EPForeground(NSDictionary *s) { return s[@"process"] ?: s[@"bundle"] ?: @"前台不可用"; }
 
-static NSString *details(NSDictionary *s, BOOL live) {
+static NSString *details(NSDictionary *s, NSDictionary *point, BOOL live) {
     if (!s.count) return @"采样数据不可用";
     NSMutableString *out = [NSMutableString stringWithFormat:@"%@    PID %@\n%@\n\n",
                             EPForeground(s),EPMetricInt(s,@"pid",@""),s[@"bundle"] ?: @"应用标识不可用"];
+    if (point) {
+        [out appendFormat:@"回放来源    %@    %@\n按刷新率计慢帧    %@    错过刷新 %@\n",point[@"source"],
+            EPReading(point,@"fps",@" FPS"),EPMetricInt(point,@"jank",@""),EPMetricInt(point,@"missed",@"")];
+        if (point[@"target_slow"]) [out appendFormat:@"目标慢帧    %lu    错过目标帧 %@\n",
+            (unsigned long)[point[@"target_slow"] count],point[@"target_missed"]];
+        if ([point[@"recoveries"] count]) [out appendFormat:@"恢复间隔    %@ µs\n",point[@"recovery_us"]];
+        [out appendString:@"\n"];
+    }
     NSArray *fields = @[
-        @[@"刷新率",@"hz",@" Hz"],@[@"帧率",@"fps",@" FPS"],@[@"区间时长",@"span_us",@" µs"],
-        @[@"服务慢帧",@"jank",@""],@[@"错过刷新",@"missed",@""],@[@"全机 CPU",@"cpu_pct",@"%"],
-        @[@"进程 CPU",@"app_cpu_pct",@"%"],@[@"CPU cycles",@"cycles",@""],@[@"指令",@"instructions",@""],
-        @[@"常驻内存",@"rss_mb",@" MB"],@[@"GPU 负载",@"gpu_pct",@"%"],@[@"GPU 频率",@"gpu_mhz",@" MHz"],
-        @[@"平均执行",@"gpu_us",@" µs"],@[@"排队等待",@"queue_us",@" µs"],@[@"绘制次数",@"draws",@""],
+        @[@"物理刷新率",@"hz",@" Hz"],@[@"服务帧率",@"fps",@" FPS"],@[@"采样时长",@"span_us",@" µs"],
+        @[@"服务慢帧",@"jank",@""],@[@"服务错过刷新",@"missed",@""],@[@"全机 CPU",@"cpu_pct",@"%"],
+        @[@"进程 CPU",@"app_cpu_pct",@"%"],@[@"进程 CPU cycles",@"cycles",@""],@[@"指令",@"instructions",@""],
+        @[@"常驻内存",@"rss_mb",@" MB"],@[@"全机 GPU 负载",@"gpu_pct",@"%"],@[@"全机 GPU 频率",@"gpu_mhz",@" MHz"],
+        @[@"应用 GPU 平均执行",@"gpu_us",@" µs"],@[@"应用平均排队",@"queue_us",@" µs"],@[@"应用绘制次数",@"draws",@""],
         @[@"芯片温度",@"temp_c",@" °C"],@[@"功耗",@"power_mw",@" mW"],@[@"电量",@"battery_pct",@"%"]
     ];
-    [out appendFormat:@"帧率来源    %@\n",EPSource(s)];
+    [out appendFormat:@"服务主来源    %@\n",EPSource(s)];
     for (NSArray *field in fields) {
-        NSNumber *v = s[field[1]];
-        [out appendFormat:@"%@    %@%@\n",field[0],v ?: @"不可用",v ? field[2] : @""];
+        NSString *key = field[1];
+        NSDictionary *values = [key isEqual:@"gpu_pct"] && point ? point : s;
+        [out appendFormat:@"%@    %@",field[0],EPReading(values,key,field[2])];
+        if ([key isEqual:@"gpu_pct"] && [values[@"gpu_pct_adjusted"] boolValue])
+            [out appendString:s[@"gpu_pct"] ? @"（计时偏差修正）" : @"（由忙碌计数复算）"];
+        if ([key isEqual:@"cycles"]) {
+            if (!s[key]) [out appendFormat:@"（%@）",EPCyclesReason(s,point[@"cycles_reason"] ?: s[@"cycles_reason"])];
+            else if (![s[key] unsignedLongLongValue] && [s[@"app_cpu_pct"] doubleValue] > 0)
+                [out appendString:@"（进程有 CPU 用时，计数未增长）"];
+        }
+        [out appendString:@"\n"];
     }
     [out appendFormat:@"\n采集服务 CPU    %@\n采集耗时    %@\n采集峰值内存    %@\n",
          EPMetric(s,@"collector_cpu_pct",2,@"%"),EPMetricInt(s,@"collector_us",@" µs"),
          [s[@"collector_peak_bytes"] isKindOfClass:NSNumber.class] ? EPBytes([s[@"collector_peak_bytes"] unsignedLongLongValue]) : @"不可用"];
-    [out appendString:@"\n核心    负载  /  频率  /  cycles\n"];
+    [out appendString:@"\n核心    负载  /  频率域  /  cycles\n"];
     if (![s[@"cores"] count]) [out appendString:@"不可用\n"];
-    for (NSDictionary *c in s[@"cores"]) [out appendFormat:@"%@    %@  /  %@  /  %@\n",
-        c[@"id"] ?: @"不可用",EPMetric(c,@"pct",1,@"%"),EPMetric(c,@"mhz",0,@" MHz"),c[@"cycles"] ?: @"不可用"];
+    for (NSDictionary *c in s[@"cores"]) {
+        BOOL stalled = [c[@"pct"] doubleValue] >= 100 && [c[@"cycles"] isEqual:@0];
+        [out appendFormat:@"%@    %@  /  %@  /  %@%@\n",c[@"id"] ?: @"不可用",
+            EPMetric(c,@"pct",1,@"%"),EPMetric(c,@"mhz",0,@" MHz"),c[@"cycles"] ?: @"不可用",
+            stalled ? @"（满载，计数未增长）" : @""];
+    }
     NSArray *threads = s[@"threads"];
     [out appendFormat:@"\n线程 %lu    负载  /  CPU 用时  /  cycles\n",(unsigned long)threads.count];
     if (s[@"thread_list_errno"]) [out appendFormat:@"读取线程列表失败，错误代码 %@\n",s[@"thread_list_errno"]];
@@ -104,11 +145,15 @@ static NSString *details(NSDictionary *s, BOOL live) {
         NSSortDescriptor *cpu = [NSSortDescriptor sortDescriptorWithKey:@"pct" ascending:NO];
         threads = [[threads sortedArrayUsingDescriptors:@[cpu]] subarrayWithRange:NSMakeRange(0,8)];
     }
-    for (NSDictionary *t in threads) [out appendFormat:@"%@   TID %@   %@\n%@  /  %@  /  %@\n\n",
-        t[@"name"] ?: @"名称不可用",t[@"tid"] ?: @"不可用",t[@"state"] ?: @"状态不可用",
-        EPMetric(t,@"pct",1,@"%"),EPMetricInt(t,@"cpu_us",@" µs"),t[@"cycles"] ?: @"不可用"];
+    for (NSDictionary *t in threads) {
+        BOOL stalled = [t[@"cpu_us"] doubleValue] > 0 && [t[@"cycles"] isEqual:@0];
+        [out appendFormat:@"%@   TID %@   %@\n%@  /  %@  /  %@%@\n\n",
+            t[@"name"] ?: @"名称不可用",t[@"tid"] ?: @"不可用",t[@"state"] ?: @"状态不可用",
+            EPMetric(t,@"pct",2,@"%"),EPReading(t,@"cpu_us",@" µs"),t[@"cycles"] ?: @"不可用",
+            stalled ? @"（计数未增长）" : @""];
+    }
     return out;
 }
 
-NSString *EPDetails(NSDictionary *s) { return details(s,NO); }
-NSString *EPLiveDetails(NSDictionary *s) { return details(s,YES); }
+NSString *EPDetails(NSDictionary *s, NSDictionary *point) { return details(s,point,NO); }
+NSString *EPLiveDetails(NSDictionary *s) { return details(s,nil,YES); }

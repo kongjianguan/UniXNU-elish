@@ -56,6 +56,7 @@
         self.contentMode = UIViewContentModeRedraw;
         _cursor = -1;
         _metric = @"fps";
+        _eventKey = @"slow";
         _unit = @"FPS";
         _points = @[];
         _emptyText = @"暂无可用数据";
@@ -114,7 +115,7 @@
     NSNumber *prior = nil;
     for (NSDictionary *p in _points) {
         CGFloat x = [self x:p];
-        if ([p[@"slow"] count] || [p[@"reported"] integerValue] > 0) {
+        if ([p[_eventKey] count] || ([_eventKey isEqual:@"slow"] && [p[@"reported"] integerValue] > 0)) {
             [[EPTheme.orange colorWithAlphaComponent:.55] setFill];
             UIRectFill(CGRectMake(x-1,14,2,h));
         }

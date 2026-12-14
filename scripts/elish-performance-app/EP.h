@@ -28,10 +28,12 @@ BOOL EPHas(NSDictionary *dict, NSString *key);
 double EPNumber(NSDictionary *dict, NSString *key, double fallback);
 NSString *EPMetric(NSDictionary *dict, NSString *key, int decimals, NSString *unit);
 NSString *EPMetricInt(NSDictionary *dict, NSString *key, NSString *unit);
+NSString *EPReading(NSDictionary *dict, NSString *key, NSString *unit);
+NSString *EPCyclesReason(NSDictionary *sample, NSString * _Nullable reason);
 NSString *EPDuration(double seconds);
 NSString *EPBytes(unsigned long long bytes);
 NSURL *EPDirectory(void);
-NSString *EPDetails(NSDictionary *sample);
+NSString *EPDetails(NSDictionary *sample, NSDictionary *point);
 NSString *EPLiveDetails(NSDictionary *sample);
 NSString *EPForeground(NSDictionary *sample);
 @interface EPClient : NSObject
@@ -57,6 +59,7 @@ NSString *EPForeground(NSDictionary *sample);
 @property (nonatomic, copy) NSString *unit;
 @property (nonatomic, copy) NSString *emptyText;
 @property (nonatomic, copy) NSString *metric;
+@property (nonatomic, copy) NSString *eventKey;
 @property (nonatomic) NSInteger cursor;
 @property (nonatomic, copy, nullable) void (^inspect)(NSUInteger index);
 @end
