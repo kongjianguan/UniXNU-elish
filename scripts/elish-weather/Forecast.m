@@ -154,8 +154,14 @@ static NSURLSessionDataTask *request(NSString *address, NSDictionary *parameters
 
 + (instancetype)saved {
     NSURL *url = archiveURL();
-    if (!url) return nil;
-    NSDictionary *data = [NSDictionary dictionaryWithContentsOfURL:url error:nil];
+    if (!url) {
+        os_log_error(OS_LOG_DEFAULT, "Weather group unavailable");
+        return nil;
+    }
+    NSError *error = nil;
+    NSDictionary *data = [NSDictionary dictionaryWithContentsOfURL:url error:&error];
+    if (error && error.code != NSFileReadNoSuchFileError)
+        os_log_error(OS_LOG_DEFAULT, "Weather group read error %{public}ld", (long)error.code);
     return [[self alloc] initWithCity:data[@"city"] data:data];
 }
 

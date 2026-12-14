@@ -2,6 +2,7 @@
 #include <objc/runtime.h>
 
 @interface ELWeatherController : UITableViewController <UITextFieldDelegate>
+@property(nonatomic, weak) UIButton *entry;
 @end
 
 @implementation ELWeatherController {
@@ -52,7 +53,7 @@
     _header.axis = UILayoutConstraintAxisVertical;
     _header.spacing = 10;
     _header.layoutMarginsRelativeArrangement = YES;
-    _header.layoutMargins = UIEdgeInsetsMake(12, 20, 0, 20);
+    _header.layoutMargins = UIEdgeInsetsMake(12, 20, 12, 20);
     self.tableView.tableHeaderView = _header;
     _forecast = ELForecast.saved;
     [self update:nil];
@@ -71,6 +72,7 @@
 
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
+    self.entry.hidden = YES;
     [self refreshIfNeeded];
     __weak ELWeatherController *weakSelf = self;
     _timer = [NSTimer scheduledTimerWithTimeInterval:60 repeats:YES block:^(NSTimer *timer) {
@@ -80,6 +82,7 @@
 
 - (void)viewDidDisappear:(BOOL)animated {
     [super viewDidDisappear:animated];
+    self.entry.hidden = NO;
     [_timer invalidate];
     [self cancel];
 }
@@ -97,7 +100,8 @@
 - (void)update:(NSString *)message {
     self.navigationItem.rightBarButtonItem.enabled = _forecast && !_task;
     _search.enabled = _name.text.length > 0 && !_task;
-    _message.text = message ?: @"搜索时向 Open-Meteo 发送城市名。选中后使用城市中心的预报，桌面天气组件同步显示。";
+    _message.text = message ?: (_forecast ? [ELForecast cityLabel:_forecast.city] :
+        @"搜索时向 Open-Meteo 发送城市名。选中后使用城市中心的预报，桌面天气组件同步显示。");
     [self.tableView reloadData];
     [self.view setNeedsLayout];
 }
@@ -226,6 +230,10 @@
         cell.selectionStyle = UITableViewCellSelectionStyleDefault;
     }
     cell.contentConfiguration = content;
+    cell.isAccessibilityElement = YES;
+    cell.accessibilityLabel = content.text;
+    cell.accessibilityValue = content.secondaryText;
+    if (_cities.count || path.section == 2) cell.accessibilityTraits = UIAccessibilityTraitButton;
     return cell;
 }
 
@@ -240,10 +248,11 @@
 }
 @end
 
-static void showForecast(UIWindow *window) {
-    UIViewController *root = window.rootViewController;
+static void showForecast(UIButton *entry) {
+    UIViewController *root = entry.window.rootViewController;
     if (!root.viewIfLoaded.window || root.presentedViewController) return;
     ELWeatherController *locations = [[ELWeatherController alloc] initWithStyle:UITableViewStyleInsetGrouped];
+    locations.entry = entry;
     UINavigationController *page = [[UINavigationController alloc] initWithRootViewController:locations];
     page.modalPresentationStyle = UIModalPresentationFormSheet;
     page.preferredContentSize = CGSizeMake(540, 740);
@@ -261,9 +270,8 @@ static void attach(UIWindow *window) {
     config.baseBackgroundColor = UIColor.systemBlueColor;
     config.background.backgroundColor = [UIColor colorWithRed:.04 green:.27 blue:.45 alpha:.97];
     config.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
-    __weak UIWindow *target = window;
     UIButton *entry = [UIButton buttonWithConfiguration:config primaryAction:[UIAction actionWithHandler:^(UIAction *action) {
-        showForecast(target);
+        showForecast(action.sender);
     }]];
     entry.accessibilityIdentifier = @"elish.weather.open";
     entry.translatesAutoresizingMaskIntoConstraints = NO;
@@ -274,7 +282,7 @@ static void attach(UIWindow *window) {
         [entry.heightAnchor constraintGreaterThanOrEqualToConstant:44]
     ]];
     objc_setAssociatedObject(window, &added, entry, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    if (ELForecast.saved) dispatch_async(dispatch_get_main_queue(), ^{ showForecast(target); });
+    if (ELForecast.saved) dispatch_async(dispatch_get_main_queue(), ^{ showForecast(entry); });
 }
 
 void ELInstallWeatherApp(void) {
