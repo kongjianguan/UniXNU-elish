@@ -17,6 +17,9 @@
 - (UIView *)widgetView;
 @end
 
+static os_log_t activity;
+static char forecastKey;
+
 @interface ELWeatherView : UIView
 @property(nonatomic) BOOL settled;
 - (void)display:(ELForecast *)forecast;
@@ -94,6 +97,19 @@
     }
 }
 
+- (void)didMoveToWindow {
+    [super didMoveToWindow];
+    if (!self.window) return;
+    __weak ELWeatherView *target = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        ELWeatherView *view = target;
+        if (!view.window) return;
+        CGRect frame = [view convertRect:view.bounds toView:view.window];
+        os_log(activity, "Forecast in window %{public}d %{public}d %{public}d %{public}d hidden=%{public}d",
+            (int)frame.origin.x, (int)frame.origin.y, (int)frame.size.width, (int)frame.size.height, view.hidden);
+    });
+}
+
 - (void)display:(ELForecast *)forecast {
     self.hidden = !forecast;
     if (!forecast) {
@@ -122,7 +138,6 @@ static ELForecast *active;
 static NSURLSessionDataTask *pending;
 static int lockToken;
 static NSUInteger revision;
-static os_log_t activity;
 
 static BOOL unlocked(void) {
     uint64_t locked = 1;
@@ -162,9 +177,20 @@ static void reload(void) {
     refresh();
 }
 
+static void position(UIView<ELWidgetSurface> *container, ELWeatherView *view) {
+    UIView *content = container.widgetView;
+    if (content.superview != container) {
+        [view removeFromSuperview];
+        return;
+    }
+    if (view.superview != container) [container insertSubview:view aboveSubview:content];
+    if (!CGRectEqualToRect(view.frame, container.bounds)) view.frame = container.bounds;
+}
+
 static void updateView(UIViewController<ELWidgetContainer> *owner) {
-    static char key;
-    ELWeatherView *view = objc_getAssociatedObject(owner, &key);
+    UIView<ELWidgetSurface> *container = (UIView<ELWidgetSurface> *)owner.viewIfLoaded;
+    if (![container respondsToSelector:@selector(widgetView)]) return;
+    ELWeatherView *view = objc_getAssociatedObject(container, &forecastKey);
     id<ELWidget> widget = [owner _avocadoWidget];
     if (![widget respondsToSelector:@selector(extensionBundleIdentifier)] ||
         ![widget respondsToSelector:@selector(kind)] ||
@@ -172,30 +198,18 @@ static void updateView(UIViewController<ELWidgetContainer> *owner) {
         ![widget.kind isEqualToString:@"com.apple.weather"]) {
         if (view) {
             [view removeFromSuperview];
-            objc_setAssociatedObject(owner, &key, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            objc_setAssociatedObject(container, &forecastKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
         return;
     }
-    UIView<ELWidgetSurface> *container = (UIView<ELWidgetSurface> *)owner.viewIfLoaded;
-    if (![container respondsToSelector:@selector(widgetView)]) return;
-    UIView *content = container.widgetView;
-    if (!content.superview) return;
-    if (!view || view.superview != content.superview) {
-        [view removeFromSuperview];
-        view = [[ELWeatherView alloc] initWithFrame:content.frame];
-        objc_setAssociatedObject(owner, &key, view, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        [content.superview insertSubview:view aboveSubview:content];
-        view.translatesAutoresizingMaskIntoConstraints = NO;
-        [NSLayoutConstraint activateConstraints:@[
-            [view.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
-            [view.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
-            [view.topAnchor constraintEqualToAnchor:content.topAnchor],
-            [view.bottomAnchor constraintEqualToAnchor:content.bottomAnchor]
-        ]];
+    if (!view) {
+        view = [[ELWeatherView alloc] initWithFrame:container.bounds];
+        objc_setAssociatedObject(container, &forecastKey, view, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         [views addObject:view];
         [view display:active];
         os_log(activity, "Attached forecast data=%{public}d", active != nil);
     }
+    position(container, view);
     BOOL settled = owner.userVisibilityStatus == 3;
     if (settled && !view.settled) dispatch_async(dispatch_get_main_queue(), ^{ reload(); });
     view.settled = settled;
@@ -204,9 +218,13 @@ static void updateView(UIViewController<ELWidgetContainer> *owner) {
 void ELInstallWeatherWidget(void) {
     activity = os_log_create("local.elish.weather", "widget");
     Class host = objc_lookUpClass("SBHWidgetContainerViewController");
+    Class surface = objc_lookUpClass("SBHWidgetContainerView");
+    SEL layout = @selector(layoutSubviews);
+    Method layoutMethod = class_getInstanceMethod(surface, layout);
     SEL visibility = sel_registerName("_updateWidgetVisibility");
     Method method = class_getInstanceMethod(host, visibility);
-    if (!method || strcmp(method_getTypeEncoding(method), "v16@0:8") ||
+    if (!method || strcmp(method_getTypeEncoding(method), "v16@0:8") || !layoutMethod ||
+        strcmp(method_getTypeEncoding(layoutMethod), "v16@0:8") || !class_getInstanceMethod(surface, @selector(widgetView)) ||
         !class_getInstanceMethod(host, @selector(_avocadoWidget)) ||
         !class_getInstanceMethod(host, @selector(userVisibilityStatus)) ||
         ![host isSubclassOfClass:UIViewController.class]) {
@@ -223,6 +241,13 @@ void ELInstallWeatherWidget(void) {
     }
     views = NSHashTable.weakObjectsHashTable;
     reload();
+    void (*originalLayout)(id, SEL) = (void (*)(id, SEL))method_getImplementation(layoutMethod);
+    IMP resize = imp_implementationWithBlock(^(UIView<ELWidgetSurface> *container) {
+        originalLayout(container, layout);
+        ELWeatherView *view = objc_getAssociatedObject(container, &forecastKey);
+        if (view) position(container, view);
+    });
+    class_replaceMethod(surface, layout, resize, method_getTypeEncoding(layoutMethod));
     void (*original)(id, SEL) = (void (*)(id, SEL))method_getImplementation(method);
     IMP update = imp_implementationWithBlock(^(UIViewController<ELWidgetContainer> *owner) {
         original(owner, visibility);
