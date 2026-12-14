@@ -49,12 +49,12 @@ def unpack(image, work):
             files[key] = hashlib.sha256(data).hexdigest()
             if key == kernel:
                 require(b'[elish-boot] wdt early arm' in data, 'early watchdog')
-            if key in (config, kernel + '.gpuaddon', kernel + '.trustcache'):
+            if key in (config, kernel + '.adt', kernel + '.gpuaddon', kernel + '.trustcache'):
                 (work / Path(key).name).write_bytes(data)
     return args, files
 
 
-def seal(work, candidate, args, before, updated, *, kernel_file=None):
+def seal(work, candidate, args, before, updated, *, kernel_file=None, device_tree=None):
     bundle = work / 'kernel.macho.gpuaddon'
     trust = work / 'kernel.macho.trustcache'
     expected = before.copy()
@@ -63,6 +63,8 @@ def seal(work, candidate, args, before, updated, *, kernel_file=None):
         if kernel_file:
             changed[kernel] = kernel_file
             changed[config] = work / Path(config).name
+        if device_tree:
+            changed[kernel + '.adt'] = device_tree
         for name, path in changed.items():
             fs.create(name, wipe=True)
             fs.writebytes(name, path.read_bytes())

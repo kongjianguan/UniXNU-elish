@@ -92,6 +92,7 @@ def build_forecast(stage):
 def packed(stage, work, receipt, kernel_tag, game, attended_no_watchdog):
     baseline, reference = (perf.p2_image, perf.p2_sha) if kernel_tag else (ax_image, ax_sha)
     binary = None
+    device_tree = None
     extras = {}
     changes = {}
     tag = stage.name
@@ -105,6 +106,9 @@ def packed(stage, work, receipt, kernel_tag, game, attended_no_watchdog):
     if kernel_tag:
         identity = json.loads((perf.p2 / 'p2-v11.manifest.json').read_text())
         binary, boot, extras, ax_cdhash, service = perf.prepare(work, kernel_tag, before, variant)
+        device_tree = work / 'kernel.macho.adt'
+        perf.memory_tree(device_tree)
+        extras.update(perf.record([perf.adt_tool]))
         changes['bin/adrenoprobed'] = service
     else:
         identity = json.loads((base / 'ax-08.manifest.json').read_text())
@@ -196,7 +200,7 @@ def packed(stage, work, receipt, kernel_tag, game, attended_no_watchdog):
     signed = work / 'trust.bundle'
     run(sys.executable, core / 'trust-append-module.py', trust, signed, *sorted(added))
     signed.replace(trust)
-    pending, readback, after = seal(work, image, args, before, updated, kernel_file=binary)
+    pending, readback, after = seal(work, image, args, before, updated, kernel_file=binary, device_tree=device_tree)
     new_modules, new_hashes = daily['trust_hashes'](readback / trust.name)
     check('trust readback', new_modules[:-1] == modules and new_hashes == hashes | added and
           daily['trust_module_hashes'](new_modules[-1]) == added)
@@ -207,6 +211,8 @@ def packed(stage, work, receipt, kernel_tag, game, attended_no_watchdog):
     check('service readback', daily['executable_cdhash'](actual['bin/adrenoprobed'], expected_shift=12) == ax_cdhash)
     if kernel_tag:
         check('performance kernel', after[kernel] == digest(binary) and after[kernel] != before[kernel])
+        perf.memory_tree(readback / device_tree.name, readback=True)
+        check('DarwinBoot RAM window and reservations', after[kernel + '.adt'] != before[kernel + '.adt'])
         check('performance boot', tomllib.loads((readback / Path(config).name).read_text()) == boot)
         check('T970Audio bundle readback', perf.verify_audio(readback, entries, audio_hal))
         check('T970Audio trust readback', daily['trust_module_hashes'](new_modules[-2]) == {audio_hal['cdhash']})
@@ -252,7 +258,7 @@ def verify(stage, manifest):
     changes = sorted(k for k in before if before[k] != after[k])
     expected = [kernel + '.gpuaddon', kernel + '.trustcache']
     if full:
-        expected += [kernel, config]
+        expected += [kernel, config, kernel + '.adt']
     check('payload changes', changes == sorted(expected))
     boot = manifest['boot_configuration']
     binary = image.read_bytes()
@@ -287,6 +293,9 @@ def verify(stage, manifest):
                    'sprints/20261211/fence-', 'sprints/20261212/p0-', 'sprints/20261212/p1-', 'scripts/build-performance-kernel'))]
         components[kernel] = dict(path=kernel, scripts=sorted(set(sources) - set(patches)),
                                   patches=sorted(set(sources) & set(patches)))
+        components[kernel + '.adt'] = dict(path=kernel + '.adt', scripts=['baseline', packer,
+            str(Path(perf.__file__).relative_to(root)), str(perf.adt_tool.relative_to(root)),
+            str((tools / 'hil_payload.py').relative_to(root))])
         components[config] = dict(path=config, scripts=['baseline', packer, str(Path(perf.__file__).relative_to(root)),
                                                        str(recipe_template.relative_to(root))])
     recipe['component'] = components
