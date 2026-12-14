@@ -99,7 +99,7 @@
   TraceRec rec{};rec.type=22;rec.t0=nowUs();rec.t1=id;rec.a=stage;rec.b=argument;tracePush(rec);
  }
 +#include "RenderWait.h"
-+#include "HomeScreenPages.h"
++#include "WidgetImages.h"
  static thread_local uint64_t tEncodeBatchId;
  static void traceThread(uint32_t role) {
 @@ -429,9 +509,15 @@
@@ -414,6 +414,6 @@
 @@ -5643,4 +5909,5 @@
   const bool game=[NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.bilibili.star"];
   gRhythm.store(game);
-+ configureHomeScreenPages();
++ WidgetImages::configure();
   const bool capture=(nativeIsRenderServer() || game) && !gCacheRoot.empty();
   if(capture)setenv("SHENG_DIAG","1",1);

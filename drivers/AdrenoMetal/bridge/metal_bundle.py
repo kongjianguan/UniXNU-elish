@@ -101,7 +101,7 @@ def build(output, *, drawable_store=False, surface_store=False, extra_patches=()
             '-DMTLMathFloatingPointFunctionsFast=0', '-DMTLMathFloatingPointFunctionsPrecise=1',
             f'-DNATIVE_METAL_BUILD_ID="{metadata["metal_source_sha256"]}"', *['-I' + str(p) for p in includes],
             work / plugin.name, work / frontend.name, obj, archive, '-framework', 'Foundation', '-framework', 'Metal',
-            '-framework', 'IOSurface', '-Wl,-dead_strip', '-o', executable)
+            '-framework', 'IOSurface', '-framework', 'CoreGraphics', '-Wl,-dead_strip', '-o', executable)
         run('strip', '-x', executable)
         if rust is not None and (b'tu_darwin_turn_plane' not in executable.read_bytes() or
                                  metadata['runtime'].encode() not in executable.read_bytes()):
