@@ -7,11 +7,13 @@
 #import <errno.h>
 #import <unistd.h>
 #import <sys/resource.h>
+#import <sys/sysctl.h>
 #include <algorithm>
 #include <cmath>
 
 extern "C" int proc_pidinfo(int,int,uint64_t,void *,int);
 extern "C" int proc_name(int,void *,uint32_t);
+extern "C" int proc_pid_rusage(int,int,rusage_info_t *);
 
 namespace {
 struct TaskInfo {
@@ -366,6 +368,9 @@ static void frames(NSMutableDictionary *s, const ElishPerformanceSnapshot &raw, 
     const BOOL taskOK = processInfo(pid,taskFlavor,0,&task,sizeof(task)) == sizeof(task);
     if (taskOK) {
         s[@"rss_mb"] = @(task.resident/1048576.);
+        rusage_info_v0 usage = {};
+        if (proc_pid_rusage(pid,RUSAGE_INFO_V0,reinterpret_cast<rusage_info_t *>(&usage)) == 0)
+            s[@"footprint_bytes"] = @(usage.ri_phys_footprint);
         if (span && _task.seen && _timebase.denom && task.user >= _task.user && task.system >= _task.system) {
             // 21H461 的进程时间使用 Mach 时钟计数，线程时间已转换为纳秒。
             uint64_t ticks = (task.user-_task.user) + (task.system-_task.system);
@@ -532,6 +537,26 @@ static void frames(NSMutableDictionary *s, const ElishPerformanceSnapshot &raw, 
             s[@"physical_bytes"] = @(total);
             s[@"free_bytes"] = @(freeBytes);
             s[@"wired_bytes"] = @(wired);
+            s[@"page_bytes"] = @(vm_kernel_page_size);
+            s[@"file_backed_bytes"] = @(uint64_t(memory.external_page_count) * vm_kernel_page_size);
+            s[@"purgeable_bytes"] = @(uint64_t(memory.purgeable_count) * vm_kernel_page_size);
+            s[@"speculative_bytes"] = @(uint64_t(memory.speculative_count) * vm_kernel_page_size);
+            s[@"compressor_bytes"] = @(uint64_t(memory.compressor_page_count) * vm_kernel_page_size);
+            s[@"compressions"] = @(memory.compressions);
+            s[@"decompressions"] = @(memory.decompressions);
+            s[@"pageins"] = @(memory.pageins);
+            s[@"pageouts"] = @(memory.pageouts);
+            s[@"swapins"] = @(memory.swapins);
+            s[@"swapouts"] = @(memory.swapouts);
+        }
+    }
+    uint32_t pressure = 0;
+    size_t length = sizeof(pressure);
+    if (sysctlbyname("kern.memorystatus_vm_pressure_level",&pressure,&length,nullptr,0) == 0 && length == sizeof(pressure)) {
+        switch (pressure) {
+            case DISPATCH_MEMORYPRESSURE_NORMAL: s[@"memory_pressure"] = @"normal"; break;
+            case DISPATCH_MEMORYPRESSURE_WARN: s[@"memory_pressure"] = @"warning"; break;
+            case DISPATCH_MEMORYPRESSURE_CRITICAL: s[@"memory_pressure"] = @"critical"; break;
         }
     }
     [self cores:s snapshot:r valid:valid contiguous:contiguous];

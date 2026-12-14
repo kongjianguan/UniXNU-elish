@@ -230,7 +230,7 @@ static UIColor *violet(void) {
 }
 - (instancetype)initWithFrame:(CGRect)frame {
     if ((self = [super initWithFrame:frame])) {
-        _memory = [[EPInstrument alloc] initWithName:@"系统管理内存" color:violet()];
+        _memory = [[EPInstrument alloc] initWithName:@"系统管理内存  ·  含缓存" color:violet()];
         _gpu = [[EPInstrument alloc] initWithName:@"GPU" color:EPTheme.good];
         [_memory addTarget:self action:@selector(openMemory) forControlEvents:UIControlEventTouchUpInside];
         [_gpu addTarget:self action:@selector(openGPU) forControlEvents:UIControlEventTouchUpInside];
@@ -315,8 +315,11 @@ static UIColor *violet(void) {
     uint64_t total = [s[@"physical_bytes"] unsignedLongLongValue], available = [s[@"free_bytes"] unsignedLongLongValue];
     BOOL valid = total && s[@"free_bytes"] && available <= total;
     update(_memory.number,valid ? [NSString stringWithFormat:@"%@ / %@",EPBytes(total-available),EPBytes(total)] : @"—");
-    update(_memory.note,valid ? [NSString stringWithFormat:@"空闲 %@    固定 %@",EPBytes(available),EPBytes([s[@"wired_bytes"] unsignedLongLongValue])] : @"等待系统内存统计");
-    update(_memory.secondary,[@"前台常驻   " stringByAppendingString:value(s,@"rss_mb",1,@" MiB")]);
+    update(_memory.note,valid ? [NSString stringWithFormat:@"压力%@    空闲 %@",EPMemoryPressure(s),EPBytes(available)] : @"等待系统内存统计");
+    _memory.note.textColor = [s[@"memory_pressure"] isEqual:@"critical"] ? EPTheme.bad :
+        [s[@"memory_pressure"] isEqual:@"warning"] ? EPTheme.orange : EPTheme.text;
+    update(_memory.secondary,s[@"file_backed_bytes"] && s[@"compressor_bytes"] ? [NSString stringWithFormat:@"文件页 %@    压缩 %@",
+        EPBytes([s[@"file_backed_bytes"] unsignedLongLongValue]),EPBytes([s[@"compressor_bytes"] unsignedLongLongValue])] : @"");
     [_memory setFraction:valid ? (double)(total-available)/total : NAN];
     [_memory showHistory:series key:@"memory_pct"];
     update(_gpu.number,value(s,@"gpu_mhz",0,@" MHz"));

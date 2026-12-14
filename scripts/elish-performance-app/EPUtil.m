@@ -52,7 +52,7 @@ NSString *EPMetricInt(NSDictionary *dict, NSString *key, NSString *unit) {
 NSString *EPReading(NSDictionary *dict, NSString *key, NSString *unit) {
     if ([key isEqual:@"fps"] || [key isEqual:@"frame_ms"] || [key isEqual:@"cpu_us"])
         return EPMetric(dict,key,3,unit);
-    if ([key isEqual:@"temp_c"] || [key isEqual:@"battery_pct"]) return EPMetric(dict,key,1,unit);
+    if ([key hasSuffix:@"_mib"] || [key isEqual:@"temp_c"] || [key isEqual:@"battery_pct"]) return EPMetric(dict,key,1,unit);
     if ([key hasSuffix:@"_pct"] || [key isEqual:@"gpu_us"] || [key isEqual:@"queue_us"] || [key isEqual:@"rss_mb"])
         return EPMetric(dict,key,2,unit);
     return EPMetricInt(dict,key,unit);
@@ -89,6 +89,10 @@ NSString *EPBytes(unsigned long long bytes) {
 
 NSString *EPForeground(NSDictionary *s) { return s[@"process"] ?: s[@"bundle"] ?: @"前台不可用"; }
 
+NSString *EPMemoryPressure(NSDictionary *s) {
+    return @{@"normal":@"正常",@"warning":@"偏高",@"critical":@"危急"}[s[@"memory_pressure"] ?: @""] ?: @"不可用";
+}
+
 static NSString *details(NSDictionary *s, NSDictionary *point, BOOL live) {
     if (!s.count) return @"采样数据不可用";
     NSMutableString *out = [NSMutableString stringWithFormat:@"%@    PID %@\n%@\n\n",
@@ -115,6 +119,17 @@ static NSString *details(NSDictionary *s, NSDictionary *point, BOOL live) {
         [out appendFormat:@"系统管理内存    %@\n空闲内存    %@\n固定内存    %@\n",
             EPBytes([s[@"physical_bytes"] unsignedLongLongValue]),EPBytes([s[@"free_bytes"] unsignedLongLongValue]),
             EPBytes([s[@"wired_bytes"] unsignedLongLongValue])];
+        [out appendFormat:@"内存压力    %@\n",EPMemoryPressure(s)];
+        for (NSArray *field in @[@[@"前台内存足迹",@"footprint_bytes"],@[@"文件页",@"file_backed_bytes"],
+                                 @[@"可清除内存",@"purgeable_bytes"],@[@"压缩器占用",@"compressor_bytes"],
+                                 @[@"空闲中的预读页",@"speculative_bytes"]]) {
+            if (s[field[1]]) [out appendFormat:@"%@    %@\n",field[0],EPBytes([s[field[1]] unsignedLongLongValue])];
+        }
+        if (s[@"page_bytes"]) {
+            [out appendFormat:@"开机累计页数    每页 %@\n压缩 / 解压    %@ / %@\n调入 / 调出    %@ / %@\n换入 / 换出    %@ / %@\n",
+                EPBytes([s[@"page_bytes"] unsignedLongLongValue]),s[@"compressions"],s[@"decompressions"],
+                s[@"pageins"],s[@"pageouts"],s[@"swapins"],s[@"swapouts"]];
+        }
     }
     [out appendFormat:@"服务主来源    %@\n",EPSource(s)];
     for (NSArray *field in fields) {

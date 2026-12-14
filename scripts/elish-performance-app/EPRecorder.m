@@ -142,6 +142,10 @@ NSDictionary *EPPoint(NSDictionary *s, NSDictionary *prev, uint64_t start, uint6
     double physical = [s[@"physical_bytes"] doubleValue], available = [s[@"free_bytes"] doubleValue];
     if (physical > 0 && s[@"free_bytes"] && available >= 0 && available <= physical)
         p[@"memory_pct"] = @(100 * (physical-available)/physical);
+    if (s[@"file_backed_bytes"]) p[@"file_backed_mib"] = @([s[@"file_backed_bytes"] doubleValue]/1048576.);
+    if (s[@"compressor_bytes"]) p[@"compressor_mib"] = @([s[@"compressor_bytes"] doubleValue]/1048576.);
+    if (s[@"footprint_bytes"]) p[@"footprint_mib"] = @([s[@"footprint_bytes"] doubleValue]/1048576.);
+    if (s[@"memory_pressure"]) p[@"memory_pressure"] = s[@"memory_pressure"];
     if (!s[@"cycles"]) p[@"cycles_reason"] = cyclesReason(prev,s);
     uint64_t span = [s[@"span_us"] unsignedLongLongValue], previousTime = [prev[@"t_us"] unsignedLongLongValue];
     if (!s[@"gpu_pct"] && prev[@"busy_ticks"] && s[@"busy_ticks"] && ![s[@"gap_us"] unsignedLongLongValue] &&

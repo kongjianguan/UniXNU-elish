@@ -32,6 +32,7 @@ NSString *EPReading(NSDictionary *dict, NSString *key, NSString *unit);
 NSString *EPCyclesReason(NSDictionary *sample, NSString * _Nullable reason);
 NSString *EPDuration(double seconds);
 NSString *EPBytes(unsigned long long bytes);
+NSString *EPMemoryPressure(NSDictionary *sample);
 NSURL *EPDirectory(void);
 NSString *EPDetails(NSDictionary *sample, NSDictionary *point);
 NSString *EPLiveDetails(NSDictionary *sample);

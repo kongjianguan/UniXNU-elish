@@ -82,7 +82,9 @@ static NSArray *metrics(void) {
              @[@"进程 CPU",@"app_cpu_pct",@"%"],@[@"进程 CPU cycles",@"cycles",@"cycles"],
              @[@"最高核心频率",@"core_mhz",@"MHz"],@[@"最高线程负载",@"thread_pct",@"%"],
              @[@"全机 GPU 负载",@"gpu_pct",@"%"],@[@"全机 GPU 频率",@"gpu_mhz",@"MHz"],@[@"常驻内存",@"rss_mb",@"MiB"],
-             @[@"系统内存占用",@"memory_pct",@"%"],@[@"芯片温度",@"temp_c",@"°C"],@[@"电池放电功率",@"power_mw",@"mW"]];
+             @[@"系统内存占用（含缓存）",@"memory_pct",@"%"],@[@"前台内存足迹",@"footprint_mib",@"MiB"],
+             @[@"文件页",@"file_backed_mib",@"MiB"],@[@"压缩器占用",@"compressor_mib",@"MiB"],
+             @[@"芯片温度",@"temp_c",@"°C"],@[@"电池放电功率",@"power_mw",@"mW"]];
 }
 
 @interface EPPage : UIViewController

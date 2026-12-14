@@ -200,7 +200,7 @@ static NSString *EPChartTick(double value) {
         }
     }
     if ([_metric isEqual:@"fps"]) {
-        _maximum = MAX(30,ceil((_maximum-.5)/30)*30);
+        _maximum = MAX(_maximum,MAX(30,ceil((_maximum-.5)/30)*30));
         if (_maximum < EPNumber(_points.lastObject,@"hz",0)) _maximum = EPNumber(_points.lastObject,@"hz",0);
     } else if ([_unit isEqual:@"%"] && _maximum <= 100) {
         _maximum = 100;
