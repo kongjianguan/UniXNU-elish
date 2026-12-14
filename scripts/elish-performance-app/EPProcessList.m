@@ -306,7 +306,9 @@ static NSString *stateName(NSNumber *state) {
         [_bar.bottomAnchor constraintEqualToAnchor:self.keyboardLayoutGuide.topAnchor constant:-10]]];
     _search = [UISearchTextField new];
     _search.placeholder = @"搜索进程名或 PID";
-    _search.accessibilityLabel = @"搜索进程";
+    _search.accessibilityLabel = _search.placeholder;
+    _search.accessibilityTraits |= UIAccessibilityTraitSearchField;
+    _search.accessibilityIdentifier = @"process.search";
     _search.autocapitalizationType = UITextAutocapitalizationTypeNone;
     _search.autocorrectionType = UITextAutocorrectionTypeNo;
     _search.returnKeyType = UIReturnKeySearch;
