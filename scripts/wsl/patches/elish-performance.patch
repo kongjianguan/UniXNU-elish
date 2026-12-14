@@ -291,17 +291,19 @@ diff --git a/drivers/Adreno650/NativeAdrenoPublish.cpp b/drivers/Adreno650/Nativ
 
  extern "C" void proc_selfname(char *, int);
  extern "C" volatile uint32_t native_adreno_table_switches[8];
-@@ -213,6 +214,9 @@
+@@ -213,6 +214,11 @@
      g.restart=restart;g.restart_cookie=cookie;
      if(g.lock)IOLockUnlock(g.lock);
  }
 +extern "C" volatile uint32_t native_t970_bo_kernel[4];
 +extern "C" volatile uint32_t native_t970_bo_budget[6];
 +extern "C" volatile uint32_t native_adreno_client_bytes[5][2];
++extern "C" volatile uint64_t native_adreno_maint_phase[8][2];
++extern "C" volatile uint64_t native_adreno_cache_stats[5];
  /* msm's hangcheck timer: every DRM_MSM_HANGCHECK_DEFAULT_PERIOD (500 ms, msm_gpu.h) the ring is checked for progress; a hang restarts the
   * GPU through the board's hook and replays the other submissions (recover_worker). Without a hook a hang is only counted. */
  static void nativeAdrenoHangcheck(void *,wait_result_t)
-@@ -226,6 +230,23 @@
+@@ -226,6 +232,31 @@
      for(;;) {
          IOSleep(500);
          ++sample;
@@ -320,6 +322,14 @@ diff --git a/drivers/Adreno650/NativeAdrenoPublish.cpp b/drivers/Adreno650/Nativ
 +                native_adreno_table_switches[0], native_adreno_table_switches[1],
 +                native_adreno_cp_check[0], native_adreno_cp_check[1], native_adreno_cp_check[2],
 +                native_adreno_cp_check[3], native_adreno_cp_check[4]);
++            elish_ramoops_log(memory);
++            snprintf(memory, sizeof(memory),
++                "[c3-gpu-cache] t=%u ticks=%llu passes=%llu map_kib=%llu submit_kib=%llu complete_kib=%llu",
++                sample / 2, (unsigned long long)native_adreno_cache_stats[0],
++                (unsigned long long)native_adreno_cache_stats[3],
++                (unsigned long long)native_adreno_maint_phase[NativeAdrenoPhaseMap][1],
++                (unsigned long long)native_adreno_maint_phase[NativeAdrenoPhaseSubmit][1],
++                (unsigned long long)native_adreno_maint_phase[NativeAdrenoPhaseComplete][1]);
 +            elish_ramoops_log(memory);
 +        }
          const uint32_t reads=native_adreno_fence_state[0],bad=native_adreno_fence_state[2];
