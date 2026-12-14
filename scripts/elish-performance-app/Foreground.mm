@@ -12,6 +12,7 @@ extern "C" int proc_pidpath(int,void *,uint32_t);
 - (BOOL)sb_isStashedPIP;
 - (BOOL)hasKeyboardFocus;
 - (BOOL)fillsDisplayBounds;
+- (NSString *)identifier;
 - (NSString *)bundleIdentifier;
 - (CGRect)frame;
 - (NSInteger)level;
@@ -70,15 +71,26 @@ static bool executableMatches(pid_t pid, NSString *executable) {
     return pid > 1 && proc_pidpath(pid,path,sizeof(path)) > 0 && !strcmp(path,executable.fileSystemRepresentation);
 }
 
+static NSString *applicationPath(NSString *bundle) {
+    if ([bundle isEqual:@"com.apple.springboard"])
+        return @"/System/Library/CoreServices/SpringBoard.app/SpringBoard";
+    Class<EPApplicationProxy> proxy = NSClassFromString(@"LSApplicationProxy");
+    if (!class_getClassMethod(proxy,@selector(applicationProxyForIdentifier:))) return nil;
+    id<EPApplicationProxy> app = [proxy applicationProxyForIdentifier:bundle];
+    if (![app respondsToSelector:@selector(canonicalExecutablePath)]) return nil;
+    return app.canonicalExecutablePath.stringByResolvingSymlinksInPath;
+}
+
 @implementation EPForegroundMonitor {
     id<EPLayoutMonitor> _monitor;
     id<EPSystemService> _system;
     CFStringRef (*_front)(void);
     NSString *_source, *_pidSource, *_lastBundle, *_executable;
+    NSString *_homeIdentifier;
     pid_t _lastPID;
     uint64_t _lastLookup;
     NSUInteger _elements;
-    BOOL _hasLayout;
+    BOOL _hasLayout, _homeVisible, _homeCovered;
 }
 - (instancetype)init {
     if (!(self = [super init])) return nil;
@@ -89,7 +101,11 @@ static bool executableMatches(pid_t pid, NSString *executable) {
         dlopen("/System/Library/PrivateFrameworks/FrontBoardServices.framework/FrontBoardServices",RTLD_LAZY|RTLD_LOCAL);
         dlopen("/System/Library/Frameworks/CoreServices.framework/CoreServices",RTLD_LAZY|RTLD_LOCAL);
     });
-    if (sbs) _front = reinterpret_cast<CFStringRef (*)(void)>(dlsym(sbs,"SBSCopyFrontmostApplicationDisplayIdentifier"));
+    if (sbs) {
+        _front = reinterpret_cast<CFStringRef (*)(void)>(dlsym(sbs,"SBSCopyFrontmostApplicationDisplayIdentifier"));
+        auto home = static_cast<NSString *__unsafe_unretained *>(dlsym(sbs,"SBSDisplayLayoutElementHomeScreenIdentifier"));
+        if (home) _homeIdentifier = *home;
+    }
     Class<EPLayoutConfiguration> configuration = NSClassFromString(@"FBSDisplayLayoutMonitorConfiguration");
     Class<EPLayoutMonitor> monitor = NSClassFromString(@"FBSDisplayLayoutMonitor");
     if (class_getClassMethod(configuration,@selector(configurationForDefaultMainDisplayMonitor)) &&
@@ -104,8 +120,19 @@ static bool executableMatches(pid_t pid, NSString *executable) {
     return self;
 }
 - (void)dealloc { [_monitor invalidate]; }
+- (void)readHomeScreen:(id<EPLayout>)layout {
+    _homeVisible = _homeCovered = NO;
+    if (!_homeIdentifier.length || CGRectIsEmpty(layout.bounds)) return;
+    for (id<EPLayoutElement> item in layout.elements) {
+        if ([item respondsToSelector:@selector(identifier)] && [item.identifier isEqual:_homeIdentifier]) {
+            _homeVisible |= item.fillsDisplayBounds || CGRectIntersectsRect(item.frame,layout.bounds);
+        } else if (item.fillsDisplayBounds || item.hasKeyboardFocus) {
+            _homeCovered = YES;
+        }
+    }
+}
 - (pid_t)applicationPID:(NSString *)bundle {
-    pid_t pid = [_system pidForApplication:bundle];
+    pid_t pid = [bundle isEqual:@"com.apple.springboard"] ? 0 : [_system pidForApplication:bundle];
     if (pid > 1) {
         _pidSource = @"frontboard";
         return pid;
@@ -120,11 +147,7 @@ static bool executableMatches(pid_t pid, NSString *executable) {
     _lastLookup = now;
     _lastBundle = [bundle copy];
     _lastPID = 0;
-    Class<EPApplicationProxy> proxy = NSClassFromString(@"LSApplicationProxy");
-    if (!class_getClassMethod(proxy,@selector(applicationProxyForIdentifier:))) return 0;
-    id<EPApplicationProxy> app = [proxy applicationProxyForIdentifier:bundle];
-    if (![app respondsToSelector:@selector(canonicalExecutablePath)]) return 0;
-    _executable = app.canonicalExecutablePath.stringByResolvingSymlinksInPath;
+    _executable = applicationPath(bundle);
     if (!_executable.isAbsolutePath) return 0;
     int count = proc_listallpids(nullptr,0);
     if (count <= 0) return 0;
@@ -153,6 +176,11 @@ static bool executableMatches(pid_t pid, NSString *executable) {
         bundle = CFBridgingRelease(_front());
         if (bundle.length) _source = @"sbs";
     }
+    [self readHomeScreen:layout];
+    if (!bundle.length && _homeVisible && !_homeCovered) {
+        bundle = @"com.apple.springboard";
+        _source = @"home_screen";
+    }
     sample[@"foreground_source"] = _source;
     _pidSource = @"none";
     if (!bundle.length) return 0;
@@ -163,6 +191,7 @@ static bool executableMatches(pid_t pid, NSString *executable) {
 }
 - (NSDictionary *)health {
     return @{@"monitor":@(_monitor != nil),@"layout":@(_hasLayout),@"layout_elements":@(_elements),
+             @"home_identifier":@(_homeIdentifier.length > 0),@"home_visible":@(_homeVisible),@"home_covered":@(_homeCovered),
              @"pid_service":@(_system != nil),@"pid_source":_pidSource ?: @"none",@"foreground_source":_source ?: @"none",
              @"sbs":@([_source isEqual:@"sbs"])};
 }

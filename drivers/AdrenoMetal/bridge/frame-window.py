@@ -7,6 +7,8 @@ import numpy as np
 
 fields = 'type idx t0 t1 t2 t3 a b c d tid cpu0 cpu1 tid2'.split()
 record = np.dtype([(name, '<u8' if name in ('t0', 't1', 't2', 't3') else '<u4') for name in fields])
+symbol_record = np.dtype([('type', '<u4'), ('idx', '<u4'), ('id', '<u4'), ('offset', '<u4'),
+                          ('image', 'S24'), ('symbol', 'S32')])
 
 
 def describe(samples):
@@ -16,6 +18,50 @@ def describe(samples):
     median, p90, p99 = np.percentile(values, [50, 90, 99])
     return dict(count=len(values), mean=round(float(values.mean()), 2), p50=float(median),
                 p90=round(float(p90), 2), p99=round(float(p99), 2), max=int(values.max()))
+
+
+def wait_sites(rows, samples):
+    symbols = {}
+    for entry in rows[rows.type == 33].view(symbol_record):
+        image = entry['image'].decode('utf-8', errors='replace')
+        name = entry['symbol'].decode('utf-8', errors='replace')
+        symbols[int(entry['id'])] = f"{image}+0x{entry['offset']:x} {name}".rstrip()
+    resolved = []
+    for point in samples:
+        ids = [int(point.t2) & 0xffffffff, int(point.t2) >> 32, int(point.t3) & 0xffffffff,
+               int(point.t3) >> 32, int(point.cpu0), int(point.cpu1), int(point.tid2)]
+        resolved.append(dict(time_us=int(point.t0), state=int(point.a), flags=int(point.b),
+                             state_result=int(point.c), cost_us=int(point.d),
+                             calls=[symbols[key] for key in ids if key]))
+    return resolved
+
+
+def longest_gap(rows, frames, delta):
+    index = int(np.argmax(delta))
+    previous, following = frames[index:index + 2]
+    result = dict(start_us=int(previous.t3), interval_us=int(delta[index]),
+                  next_created_us=int(following.t0), previous_commit_us=int(previous.t1),
+                  after_completion_us=int(following.t0) - int(previous.t3))
+    commands = rows[(rows.type == 1) & ((rows.idx == previous.a) | (rows.idx == following.a))]
+    first = commands[(commands.idx == previous.a) & (commands.t1 == previous.t1)]
+    second = commands[(commands.idx == following.a) & (commands.t0 == following.t0)]
+    if len(first) != 1 or len(second) != 1:
+        return result
+    last, current = first[0], second[0]
+    result.update(commit_tid=int(last.tid2), next_create_tid=int(current.tid))
+    if not last.tid2 or last.tid2 != current.tid or current.t0 < last.t1:
+        return result
+    result['commit_to_create_us'] = int(current.t0 - last.t1)
+    if last.cpu1 and current.cpu0:
+        result['thread_cpu_us'] = (int(current.cpu0) - int(last.cpu1)) % 2**32
+    probes = rows[(rows.type == 32) & (rows.tid == last.tid2) & (rows.t1 == last.t1) &
+                  (rows.t0 >= last.t1) & (rows.t0 < current.t0)]
+    result['thread_samples'] = wait_sites(rows, probes) if len(probes) else []
+    waits = rows[((rows.type == 2) | (rows.type == 3)) & (rows.tid == last.tid2) &
+                 (rows.t1 > last.t1) & (rows.t0 < current.t0)]
+    result['metal_waits'] = [dict(kind='completed' if w.type == 2 else 'scheduled',
+                                  start_us=int(w.t0), end_us=int(w.t1)) for w in waits]
+    return result
 
 
 def sample(rows, spec):
@@ -47,6 +93,7 @@ def sample(rows, spec):
     load = moves[(moves.b & 255) == 3]
     store = moves[(moves.b & 255) == 4]
     return dict(window=spec, completions=len(frames), unsuccessful=len(targets) - len(frames), hardware_rotation=copies,
+                longest_gap=longest_gap(rows, frames, delta),
                 distinct_surfaces=len(np.unique(frames.b)), drawable=int(np.count_nonzero(frames.cpu0)),
                 completions_per_second=round(len(frames) * 1e6 / (end - start), 3),
                 completed_span_us=int(frames.t3[-1] - frames.t3[0]), completion_interval_us=describe(delta),

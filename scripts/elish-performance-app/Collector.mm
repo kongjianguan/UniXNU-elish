@@ -359,10 +359,11 @@ static void frames(NSMutableDictionary *s, const ElishPerformanceSnapshot &raw, 
                 }
             }
         }
-        BOOL app = pid && r.appSequence;
+        BOOL application = pid && ![bundle isEqual:@"com.apple.springboard"];
+        BOOL app = application && r.appSequence;
         BOOL reset = !same || !_hadIO || r.hz != _raw.hz;
         frames(s,r,false,_screen,reset || (_lastApp && !app),!app);
-        if (pid) frames(s,r,true,_app,reset,app);
+        if (application) frames(s,r,true,_app,reset,app);
         if (app && !_lastApp) s[@"frame_break"] = @1;
         _lastApp = app;
     } else {
