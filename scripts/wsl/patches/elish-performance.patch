@@ -58,7 +58,64 @@ diff --git a/package/GpuProbe.cpp b/package/GpuProbe.cpp
  // Firmware-style device mapping (KMA_IO). Declared at file scope: inside the anonymous
  // namespace they would get internal linkage and never link.
  extern "C" vm_offset_t ml_io_map_unmappable(vm_offset_t, vm_size_t, uint32_t);
-@@ -1290,7 +1291,7 @@
+@@ -102,6 +103,7 @@
+ IOReturn native_adreno_publish(NativeAdrenoVm *, NativeAdrenoSubmit *, NativeAdrenoRing *, const NativeAdrenoRingClock *,
+                                const NativeAdrenoTimer *, const NativeAdrenoAbiDeviceInfo *, uint32_t, uint32_t);
+ uint32_t native_adreno_publish_stats(uint32_t *);
++extern volatile uint32_t native_adreno_cp_aperture[4];
+ IOService *native_adreno_published_service();
+ }
+ // gts7xlwifi: the per-process-VM driver (FFT-infra/Adreno650 a6xx-on-7fa13d4) has no BO pool and no import-ownership switches; these
+@@ -1034,14 +1036,14 @@
+ // across the call and its resumes (tb128fu-022: an unmasked init_image was interrupted 10000 times in a row).
+ struct ScmRes {int64_t a0; uint64_t a1;};
+ uint32_t gScmResumes;
+-ScmRes scmCall(uint64_t fn, uint64_t arginfo, uint64_t p0, uint64_t p1, uint64_t p2) {
++ScmRes scmCall(uint64_t fn, uint64_t arginfo, uint64_t p0, uint64_t p1, uint64_t p2, uint64_t p3 = 0) {
+     const boolean_t was = ml_set_interrupts_enabled(FALSE);
+     ScmRes out{-1000, 0};
+     uint64_t first = fn, a6 = 0;
+     gScmResumes = 0;
+     for (unsigned resume = 0, busy = 0; resume < 10000; gScmResumes = resume) {
+         register uint64_t x0 asm("x0") = first, x1 asm("x1") = arginfo, x2 asm("x2") = p0, x3 asm("x3") = p1;
+-        register uint64_t x4 asm("x4") = p2, x5 asm("x5") = 0, x6 asm("x6") = a6, x7 asm("x7") = 0;
++        register uint64_t x4 asm("x4") = p2, x5 asm("x5") = p3, x6 asm("x6") = a6, x7 asm("x7") = 0;
+         asm volatile("smc #0" : "+r"(x0), "+r"(x1), "+r"(x2), "+r"(x3), "+r"(x4), "+r"(x5), "+r"(x6), "+r"(x7)
+                      :: "x8", "x9", "x10", "x11", "x12", "x13", "x14", "x15", "x16", "x17", "memory");
+         if (x0 == 1) {first = 1; a6 = x6; ++resume; continue;}
+@@ -1246,6 +1248,23 @@
+ }
+
+ // The submission object on ring 0, the CP always-on counter as the GPU clock, and the published device for user clients.
++void configureGpuAperture() {
++    static_assert(kGpuBank == 0);
++    constexpr uint32_t isAvailable = 0x42000601;
++    constexpr uint32_t setAperture = 0x42000c1b;
++    const ScmRes available = scmCall(isAvailable, 1, setAperture & 0x3fffffffu, 0, 0);
++    native_adreno_cp_aperture[0] = available.a0 ? 0 : uint32_t(available.a1);
++    native_adreno_cp_aperture[1] = uint32_t(available.a0);
++    if (!available.a0 && available.a1) {
++        const ScmRes configured = scmCall(setAperture, 4, 0xffff0000u, UINT32_MAX, UINT32_MAX, UINT32_MAX);
++        native_adreno_cp_aperture[1] = uint32_t(configured.a0);
++    }
++    char line[96];
++    snprintf(line, sizeof(line), "[c3-gpu-aperture] available=%x status=%x",
++             native_adreno_cp_aperture[0], native_adreno_cp_aperture[1]);
++    elish_ramoops_log(line);
++}
++
+ bool publish() {
+     uint32_t *p = native_gpu_publish;
+     native_gpu_step = 150;
+@@ -1265,6 +1284,7 @@
+     if (vaBits < 32 || vaBits > 48) {publishRow("no client window"); return false;}
+     kDeviceInfo.va_start = GpuClientVaStart;
+     kDeviceInfo.va_size = (uint64_t(1) << vaBits) - kDeviceInfo.va_start;
++    configureGpuAperture();
+     p[0] = uint32_t(gSubmit->attach(vm, gRing));
+     p[1] = uint32_t(gTimer->attach(&gTimerIo, NativeAdrenoTimeCp));
+     p[2] = uint32_t(native_adreno_publish(vm, gSubmit, gRing, &gClock, p[1] ? nullptr : gTimer, &kDeviceInfo, vaBits,
+@@ -1290,7 +1310,7 @@
      a.structureOutputSize = uint32_t(os);
      return uc->externalMethod(method, &a, nullptr, nullptr, nullptr);
  }
@@ -67,7 +124,7 @@ diff --git a/package/GpuProbe.cpp b/package/GpuProbe.cpp
      uint32_t *p = native_gpu_publish;
      auto step = [&](IOReturn status) {
          const uint32_t at = p[4]++;
-@@ -1305,6 +1306,7 @@
+@@ -1305,6 +1325,7 @@
      step(svc->newUserClient(kernel_task, nullptr, kPluginOpenType, nullptr, &second) == kIOReturnBusy ? kIOReturnSuccess
                                                                                                        : kIOReturnError);
      if (second) second->release();
@@ -75,7 +132,7 @@ diff --git a/package/GpuProbe.cpp b/package/GpuProbe.cpp
      NativeAdrenoAbiParams params{};
      step(ucCall(uc, NativeAdrenoMethodQuery, nullptr, &params));
      NativeAdrenoAbiDeviceInfo info{};
-@@ -1352,7 +1354,6 @@
+@@ -1352,7 +1373,6 @@
                  }
                  for (unsigned i = 0; i < 12; ++i) iw[i] = words[i];
                  __asm__ volatile("dsb sy" ::: "memory");
@@ -83,7 +140,7 @@ diff --git a/package/GpuProbe.cpp b/package/GpuProbe.cpp
                  submit.buffer_count = 1;
                  submit.buffers[0] = {ib.handle, ibIova, sizeof words};
                  NativeAdrenoAbiSubmitReply sr{};
-@@ -1368,8 +1369,10 @@
+@@ -1368,8 +1388,10 @@
              }
          }
      }
@@ -94,7 +151,7 @@ diff --git a/package/GpuProbe.cpp b/package/GpuProbe.cpp
      step(uc->clientClose());
      uc->release();
      return matched;
-@@ -1382,9 +1385,14 @@
+@@ -1382,9 +1404,14 @@
      native_gpu_step = 155;
      IOService *svc = native_adreno_published_service();
      if (!svc) {publishRow("no service"); return false;}
@@ -111,7 +168,7 @@ diff --git a/package/GpuProbe.cpp b/package/GpuProbe.cpp
      const bool ok = native_gpu_publish[8] == 4 && native_gpu_publish[9] == 4;
      publishRow(ok ? "ok" : "self test failed");
      return ok;
-@@ -1739,7 +1747,7 @@
+@@ -1739,7 +1766,7 @@
 
  #endif
 
@@ -120,7 +177,7 @@ diff --git a/package/GpuProbe.cpp b/package/GpuProbe.cpp
      IOSleep(5000);
      char runId[17] = {};
      PE_parse_boot_argn("elish-hil-run", runId, sizeof runId);
-@@ -1758,7 +1766,7 @@
+@@ -1758,7 +1785,7 @@
      native_gpu_step = 10;
      A650GpuBringup(&io, gMode, have, &r);
      rowsBasic(r);
@@ -129,7 +186,7 @@ diff --git a/package/GpuProbe.cpp b/package/GpuProbe.cpp
      commandDb();
      uint32_t cx_gmu = r.cc_gmu, ahb = r.cc_ahb;
      if (gMode >= 6) {
-@@ -1778,12 +1786,23 @@
+@@ -1778,12 +1805,23 @@
      if (gMode >= 8 && gColdOk) gxOn();
      const bool cp = gMode >= 9 && native_gpu_gx.gx_on && gpuContext() && cpStart();
      const bool irq = gMode >= 10 && cp && leaveSecure() && gpuInterrupt();
@@ -234,13 +291,19 @@ diff --git a/drivers/Adreno650/NativeAdrenoPublish.cpp b/drivers/Adreno650/Nativ
 
  extern "C" void proc_selfname(char *, int);
  extern "C" volatile uint32_t native_adreno_table_switches[8];
-@@ -215,2 +216,5 @@
+@@ -213,6 +214,9 @@
+     g.restart=restart;g.restart_cookie=cookie;
+     if(g.lock)IOLockUnlock(g.lock);
  }
 +extern "C" volatile uint32_t native_t970_bo_kernel[4];
 +extern "C" volatile uint32_t native_t970_bo_budget[6];
 +extern "C" volatile uint32_t native_adreno_client_bytes[5][2];
  /* msm's hangcheck timer: every DRM_MSM_HANGCHECK_DEFAULT_PERIOD (500 ms, msm_gpu.h) the ring is checked for progress; a hang restarts the
-@@ -228,2 +232,12 @@
+  * GPU through the board's hook and replays the other submissions (recover_worker). Without a hook a hang is only counted. */
+ static void nativeAdrenoHangcheck(void *,wait_result_t)
+@@ -226,6 +230,23 @@
+     for(;;) {
+         IOSleep(500);
          ++sample;
 +        if ((sample & 3) == 0) {
 +            char memory[196];
@@ -251,9 +314,18 @@ diff --git a/drivers/Adreno650/NativeAdrenoPublish.cpp b/drivers/Adreno650/Nativ
 +                native_adreno_client_bytes[2][0], native_adreno_client_bytes[3][0],
 +                native_t970_bo_budget[3], native_t970_bo_budget[4], native_t970_bo_budget[5]);
 +            elish_ramoops_log(memory);
++            snprintf(memory, sizeof(memory),
++                "[c3-gpu-tables] mode=%u check=%x gpu=%u cpu=%u probe=%x/%x/%x/%x/%x",
++                native_adreno_cp_aperture[3], native_adreno_cp_aperture[2],
++                native_adreno_table_switches[0], native_adreno_table_switches[1],
++                native_adreno_cp_check[0], native_adreno_cp_check[1], native_adreno_cp_check[2],
++                native_adreno_cp_check[3], native_adreno_cp_check[4]);
++            elish_ramoops_log(memory);
 +        }
          const uint32_t reads=native_adreno_fence_state[0],bad=native_adreno_fence_state[2];
-@@ -880,6 +894,7 @@
+         if(sample==8 || sample==20 || bad!=last_bad) {
+             char line[144];
+@@ -880,6 +901,7 @@
      }
      return fresh;
  }
@@ -261,7 +333,7 @@ diff --git a/drivers/Adreno650/NativeAdrenoPublish.cpp b/drivers/Adreno650/Nativ
  IOReturn AGXDeviceUserClient::runTimed(uint32_t method,const void *input,size_t input_size,void *output,size_t output_size,uint64_t *lockWait)
  {
      if(method==NativeGpuTraceMethod) {
-@@ -911,6 +926,7 @@
+@@ -911,6 +933,7 @@
          if(!input || input_size!=sizeof(NativeAdrenoAbiNote) || output_size)return kIOReturnBadArgument;
          NativeAdrenoAbiNote note{};
          memcpy(&note,input,sizeof(note));
@@ -269,7 +341,7 @@ diff --git a/drivers/Adreno650/NativeAdrenoPublish.cpp b/drivers/Adreno650/Nativ
          if(note.kind==NativeAdrenoNoteBoPublish) {
              constexpr unsigned wordsPerRange=sizeof(NativeAdrenoAbiBoPublishRange)/sizeof(note.words[0]);
              if(!note.count || note.count>NativeAdrenoNoteWords || note.count%wordsPerRange)
-@@ -989,6 +1005,7 @@
+@@ -989,6 +1012,7 @@
  IOReturn AGXDeviceUserClient::externalMethod(uint32_t selector,IOExternalMethodArguments *arguments,
      IOExternalMethodDispatch *,OSObject *target,void *reference)
  {
@@ -277,7 +349,17 @@ diff --git a/drivers/Adreno650/NativeAdrenoPublish.cpp b/drivers/Adreno650/Nativ
      if(selector==NativeGpuTraceMethod && arguments)
          return run(selector,arguments->structureInput,arguments->structureInputSize,
                     arguments->structureOutput,arguments->structureOutputSize);
-@@ -1368,9 +1385,14 @@
+@@ -1253,8 +1277,7 @@
+             native_adreno_cp_image[18]=far[0];native_adreno_cp_image[19]=far[1];native_adreno_cp_image[20]=far[2];
+             const IOReturn again=g.context->observeContext(&kit,image);
+             native_adreno_cp_image[21]=kit|0x100;
+-            /* The GPU touched an address the probe's table does not map: the switch itself worked. */
+-            if(!again && !status && !freed)return kIOReturnSuccess;
++            if(!status)status=again?again:kIOReturnNotPermitted;
+         }
+     }
+     if(!status && !freed && observed)status=kIOReturnNotPermitted;
+@@ -1368,9 +1391,14 @@
      if(g.published || !vm || !submit || !ring || !clock || !clock->now_us)return kIOReturnBadArgument;
      gpuTraceInit();
      g.lock=IOLockAlloc();
@@ -293,6 +375,115 @@ diff --git a/drivers/Adreno650/NativeAdrenoPublish.cpp b/drivers/Adreno650/Nativ
          return kIOReturnNoMemory;
      }
      g.vm=vm;g.submit=submit;g.ring=ring;g.clock=*clock;g.timer=timer;g.info=info;g.input_bits=input_bits;g.output_bits=output_bits;
+@@ -1380,19 +1408,25 @@
+     if(!switching)switching=submit->setTableSwitching(tableMode(),
+         [](void *cookie,uint64_t ttbr0)->IOReturn {return static_cast<NativeAdrenoGpuContext *>(cookie)->writeTtbr0(ttbr0);},g.context);
+     native_adreno_table_switches[6]=uint32_t(switching);
+-    if(switching)g.context=nullptr;
+-    else if(submit->tableMode()==1) {
+-        /* gts7xlwifi: the same probe with the CPU's switch: a NOP job on a fresh address space proves the switch before any client
+-         * (v78: backboardd's first job after the switch hung the CP). Recorded only; the mode stays. */
+-        native_adreno_cp_aperture[2]=uint32_t(checkCpSwitch())|0x10000000u;
+-    }
+-    else if(submit->tableMode()==2) {
+-        /* The CP's switch must reach the bank: one NOP submission on a fresh address space, then the bank's TTBR0 is read back. A
+-         * switch that did not land falls back to the CPU's. */
+-        const IOReturn checked=checkCpSwitch();
+-        native_adreno_cp_aperture[2]=uint32_t(checked);
+-        if(checked && !submit->outstanding())(void)submit->setTableSwitching(1,
+-            [](void *cookie,uint64_t ttbr0)->IOReturn {return static_cast<NativeAdrenoGpuContext *>(cookie)->writeTtbr0(ttbr0);},g.context);
++    const IOReturn checked=switching?switching:checkCpSwitch();
++    native_adreno_cp_aperture[2]=uint32_t(checked);
++    if(checked) {
++        char line[144];
++        snprintf(line,sizeof(line),"[c3-gpu-tables] mode=%u check=%x probe=%x/%x/%x/%x/%x",
++            submit->tableMode(),uint32_t(checked),native_adreno_cp_check[0],native_adreno_cp_check[1],
++            native_adreno_cp_check[2],native_adreno_cp_check[3],native_adreno_cp_check[4]);
++        elish_ramoops_log(line);
++        service->detach(IOService::getPlatform());
++        service->release();
++        g.submit=nullptr;
++        g.vm=nullptr;
++        g.ring=nullptr;
++        g.context=nullptr;
++        IOLockFree(elishSampleLock);
++        elishSampleLock=nullptr;
++        IOLockFree(g.lock);
++        g.lock=nullptr;
++        return checked;
+     }
+     native_adreno_cp_aperture[3]=submit->tableMode();
+     g.service=service;g.published=true;
+diff --git a/drivers/Adreno650/NativeAdrenoRing.cpp b/drivers/Adreno650/NativeAdrenoRing.cpp
+--- a/drivers/Adreno650/NativeAdrenoRing.cpp
++++ b/drivers/Adreno650/NativeAdrenoRing.cpp
+@@ -101,6 +101,7 @@
+     RingA6xxCcuInvalidateColor = 0x19,
+     RingA6xxCacheInvalidate = 0x31,
+     RingA6xxPrologueWords = 6,
++    RingA6xxTableWords = 6,
+     RingNoUpdate = 1u << 27
+ };
+ static uint32_t ilog2(size_t value)
+@@ -220,9 +221,7 @@
+ /* Thread selection and IFPC disable before the user buffers, as a7xx_submit() does; the first submission after
+  * requestContextReset() also carries the context entry a6xx_set_pagetable() emits when a new context first submits.
+  * Every prologue ends its BR-only part with the GPU cache flush and invalidate described at RingCacheFlush7. */
+-/* a6xx_submit()'s prologue: an A6xx core has one CP thread and one page table, so there is no thread selection and no context entry.
+- * What it sends is the UCHE invalidate a6xx_set_pagetable() ends with (CACHE_INVALIDATE 0x31) and the two CCU invalidates
+- * a6xx_submit() puts before the IBs (PC_CCU_INVALIDATE_DEPTH 0x18, _COLOR 0x19), each as its own CP_EVENT_WRITE. Six words. */
++/* A6xx 只有一条命令流，页表更新放在缓存失效之前。 */
+ IOReturn NativeAdrenoRing::emitA6xxPrologue(uint32_t at,uint32_t *end)
+ {
+     const uint32_t mask=(uint32_t)(ring_bytes_/4-1);
+@@ -238,7 +237,22 @@
+ /* `number` is the fence this submission ends with: the start stamp goes to that fence's slot, which is not seqno_+1 once the two rings share one numbering. */
+ IOReturn NativeAdrenoRing::emitPrologue(uint32_t at,bool reset,bool table,uint32_t *end,uint32_t number)
+ {
+-    if(generation_==6)return emitA6xxPrologue(at,end);
++    if(generation_==6) {
++        if(table) {
++            if(!reset || !table_)return poison();
++            const uint32_t update[4]={(uint32_t)table_,(uint32_t)(table_>>32),0,0};
++            uint32_t words[RingA6xxTableWords]={};
++            size_t n=packet(words,0,RingWaitForIdle,nullptr,0);
++            if(n)n=packet(words,n,RingSmmuTableUpdate,update,4);
++            if(n!=RingA6xxTableWords)return poison();
++            const uint32_t mask=(uint32_t)(ring_bytes_/4-1);
++            for(uint32_t word:words) {
++                ring_[at]=word;
++                at=(at+1)&mask;
++            }
++        }
++        return emitA6xxPrologue(at,end);
++    }
+     const uint32_t mask=(uint32_t)(ring_bytes_/4-1);
+     uint32_t words[RingPrologueWords+RingResetWords+RingTableWords+RingTableSnapshotWords+RingStampWords+RingPseudoWords]={0};
+     const uint32_t br=RingSyncThreads|RingThreadBr,syncBoth=RingSyncThreads|RingThreadBoth,both=RingThreadBoth,marker=0x101;
+@@ -616,9 +630,8 @@
+     if(!words || !word_count || word_count>SIZE_MAX/sizeof(uint32_t))return kIOReturnBadArgument;
+     const uint32_t size_words=(uint32_t)(ring_bytes_/4),mask=size_words-1;
+     const bool reset=framed && reset_pending_,table=reset && table_pending_;
+-    /* A plain (kernel) submission cannot carry the switch: a pending table waits for the next framed one. An A6xx core takes
+-     * neither a context entry nor a BV fence, so its framed submission costs six prologue words and one plain fence. */
+-    const uint32_t extra=generation_==6?RingA6xxPrologueWords+RingFenceWords:
++    const uint32_t extra=generation_==6?
++        RingFenceWords+(framed?RingA6xxPrologueWords:0)+(table?RingA6xxTableWords:0):
+         framed?RingPrologueWords+(reset?RingResetWords:0)+(table?RingTableWords+(preempt_?RingTableSnapshotWords:0):0)+RingFramedFenceWords+
+         (stamps_?2*RingStampWords:0)+(preempt_?RingPseudoWords+RingYieldWords:0):RingFenceWords;
+     if(word_count>size_words-extra-8)return kIOReturnNoResources;
+diff --git a/drivers/Adreno650/NativeAdrenoSubmit.cpp b/drivers/Adreno650/NativeAdrenoSubmit.cpp
+--- a/drivers/Adreno650/NativeAdrenoSubmit.cpp
++++ b/drivers/Adreno650/NativeAdrenoSubmit.cpp
+@@ -557,7 +557,7 @@
+     for(const auto &earlier:jobs_)
+         if(earlier.active && earlier.queue==queue) {index=earlier.ring;break;}
+     NativeAdrenoRing *const target=ring(index);
+-    {
++    if(native_adreno_diag) {
+         const uint32_t slot=native_adreno_ib_log_count&3;uint32_t head[28];
+         (void)vm_->peekWords(buffers[0].iova,head,28);
+         native_adreno_ib_log[slot][0]=target->lastSubmitted()+1;native_adreno_ib_log[slot][1]=(uint32_t)buffers[0].iova;
 diff --git a/build/prepare-kernel-offline.py b/build/prepare-kernel-offline.py
 --- a/build/prepare-kernel-offline.py
 +++ b/build/prepare-kernel-offline.py

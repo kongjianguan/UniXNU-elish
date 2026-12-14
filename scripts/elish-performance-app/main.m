@@ -192,7 +192,7 @@ static const NSUInteger eventsPerPage = 32;
         card(@"时间轴   /   拖动曲线查看样本",@[self.metric,self.chart,_readout,group(@[_back,_range,_next],YES)]),
         card(@"卡顿帧   /   点击定位",@[_eventBody])],NO),
         card(@"所选样本   /   核心与线程",@[_detail])],NO);
-    UIButton *report = button(@"分享分析报告",@"doc.text",self,@selector(report:),NO);
+    UIButton *report = button(@"导出分析报告",@"doc.text",self,@selector(exportReport),NO);
     [self.body addArrangedSubview:card(@"录制报告",@[_summary,report])];
     [self.body addArrangedSubview:self.columns];
     [self refresh];
@@ -361,24 +361,19 @@ static const NSUInteger eventsPerPage = 32;
     [self.scroll scrollRectToVisible:[self.chart convertRect:self.chart.bounds toView:self.scroll] animated:YES];
     UIAccessibilityPostNotification(UIAccessibilityLayoutChangedNotification,_readout);
 }
-- (void)report:(UIButton *)sender {
+- (void)exportReport {
     NSDictionary *report = @{@"format":@"elish.performance.report",@"format_version":@1,
         @"header":_recording.header,@"footer":_recording.footer ?: NSNull.null,@"summary":_recording.summary};
     NSError *error = nil;
     NSData *json = [NSJSONSerialization dataWithJSONObject:report options:NSJSONWritingPrettyPrinted|NSJSONWritingSortedKeys error:&error];
     if (!json) { alert(self,error.localizedDescription); return; }
-    NSItemProvider *item = [NSItemProvider new];
-    item.suggestedName = [_recording.url.URLByDeletingPathExtension.lastPathComponent stringByAppendingString:@"-report.json"];
-    [item registerDataRepresentationForTypeIdentifier:UTTypeJSON.identifier visibility:NSItemProviderRepresentationVisibilityAll
-        loadHandler:^NSProgress *(void (^complete)(NSData *,NSError *)) {
-            complete(json,nil);
-            return nil;
-        }];
-    UIActivityItemsConfiguration *items = [[UIActivityItemsConfiguration alloc] initWithItemProviders:@[item]];
-    UIActivityViewController *a = [[UIActivityViewController alloc] initWithActivityItemsConfiguration:items];
-    a.popoverPresentationController.sourceView = sender;
-    a.popoverPresentationController.sourceRect = sender.bounds;
-    [self presentViewController:a animated:YES completion:nil];
+    NSFileManager *files = NSFileManager.defaultManager;
+    NSURL *cache = [files URLForDirectory:NSCachesDirectory inDomain:NSUserDomainMask appropriateForURL:nil create:YES error:&error];
+    if (!cache) { alert(self,error.localizedDescription); return; }
+    NSString *name = [_recording.url.URLByDeletingPathExtension.lastPathComponent stringByAppendingString:@"-report.json"];
+    NSURL *url = [cache URLByAppendingPathComponent:name];
+    if (![json writeToURL:url options:NSDataWritingAtomic error:&error]) { alert(self,error.localizedDescription); return; }
+    [self exportURL:url];
 }
 - (void)share:(UIBarButtonItem *)sender {
     UIActivityViewController *a = [[UIActivityViewController alloc] initWithActivityItems:@[_recording.url] applicationActivities:nil];
@@ -386,7 +381,10 @@ static const NSUInteger eventsPerPage = 32;
     [self presentViewController:a animated:YES completion:nil];
 }
 - (void)exportFile {
-    [self presentViewController:[[UIDocumentPickerViewController alloc] initForExportingURLs:@[_recording.url] asCopy:YES]
+    [self exportURL:_recording.url];
+}
+- (void)exportURL:(NSURL *)url {
+    [self presentViewController:[[UIDocumentPickerViewController alloc] initForExportingURLs:@[url] asCopy:YES]
                        animated:YES completion:nil];
 }
 @end

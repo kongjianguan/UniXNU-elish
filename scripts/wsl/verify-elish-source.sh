@@ -45,8 +45,8 @@ done
 }
 mode=${2:---verify}
 [[ $mode == --verify || $mode == --install ]]
-replaced=(package/{CpuFreqProbe,GpuProbe}.cpp drivers/Adreno650/NativeAdrenoPublish.cpp "$gop/NativeLegacyDisplay.cpp"
-          build/prepare-kernel-offline.py)
+replaced=(package/{CpuFreqProbe,GpuProbe}.cpp drivers/Adreno650/NativeAdreno{Publish,Ring,Submit}.cpp
+          "$gop/NativeLegacyDisplay.cpp" build/prepare-kernel-offline.py)
 added=(package/{ElishPerformance.h,PerformanceCPU.inc,PerformanceGPU.inc}
        drivers/Adreno650/{ElishPerformance.h,PerformanceDriver.inc}
        "$gop"/{ElishPerformance.h,PerformanceDisplay.inc})
@@ -54,9 +54,11 @@ stamp="$root/build/hil-pack/performance-inputs.sha256"
 if [[ $mode == --install ]]; then
     if [[ -f "$stamp" ]]; then
         (cd "$dev" && sha256sum --quiet -c "$stamp")
-        if ! grep -qF '  build/prepare-kernel-offline.py' "$stamp"; then
-            cmp build/prepare-kernel-offline.py "$dev/build/prepare-kernel-offline.py"
-        fi
+        for file in "${replaced[@]}"; do
+            if ! cut -c 67- "$stamp" | grep -Fx -- "$file" >/dev/null; then
+                cmp "$file" "$dev/$file"
+            fi
+        done
     else
         verify_tree
         for file in "${added[@]}"; do

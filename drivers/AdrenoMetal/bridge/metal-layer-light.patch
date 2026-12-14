@@ -204,7 +204,7 @@
 +   const uint32_t n=gAlphaSources.fetch_add(1);
 +   gAlphaMask=(uint32_t)alpha.descriptor.swizzle;
 +   gAlphaBinding=(uint32_t)(index<<24|alpha.storageMode<<16|alpha.usage);
-+   if(n%509==0 && n<4096 && alpha.width>=64 && alpha.height>=64 &&
++   if(n<1024 && n%509==0 && alpha.width>=64 && alpha.height>=64 &&
 +      alpha.textureType==MTLTextureType2D && alpha.storageMode!=MTLStorageModeMemoryless)
 +    _commandBuffer.alphaRead=alpha;
 +  }
@@ -314,14 +314,3 @@
 +     if(commandBuffer.measuredTarget)planeLight(commandBuffer.measuredTarget,2,commandBuffer->createdUs);
       out.tid2=r.work.draws;
       tracePush(out);
---- a/NativeAdrenoMetalPlugin.mm
-+++ b/NativeAdrenoMetalPlugin.mm
-@@ -715,6 +715,7 @@
-         // (diag=1).
-         unsetenv("METAL2VULKAN_LOG_PIPELINES");
--        CFPreferencesSetAppValue(CFSTR("CAEnableFramebufferCompression"), kCFBooleanFalse, kCFPreferencesCurrentApplication);
-         CFPreferencesSetAppValue(CFSTR("CAEnableIOSurfaceCompression"), kCFBooleanFalse, kCFPreferencesCurrentApplication);
-+        // 21H461 的 MetalContext 按这个选项选择绘制方向，像素格式另由 IOSurface 选项决定。
-+        CFPreferencesSetAppValue(CFSTR("CAEnableFramebufferCompression"), kCFBooleanTrue, kCFPreferencesCurrentApplication);
-         char candidates[7][512] = {};
-         if (!confstr(_CS_DARWIN_USER_CACHE_DIR, candidates[0], sizeof candidates[0] - 16)) candidates[0][0] = 0;
