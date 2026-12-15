@@ -25,11 +25,11 @@
     },
     {
       "id": "L3-CORE-POWER",
-      "title": "存储、内存、多核调度与电源温控"
+      "title": "存储、内存、多核调度、多协议快充与温控"
     },
     {
       "id": "L4-SENSORS-USB",
-      "title": "传感器、实体按键与 USB-C 外设"
+      "title": "传感器、GPS 卫星定位、实体按键与 USB-C 外设"
     },
     {
       "id": "L5-CAMERA-ENC",
@@ -166,29 +166,35 @@
     },
     {
       "id": "core-daily",
-      "title": "存储、处理器、电源、旋转、外设与多任务",
+      "title": "存储、处理器、电源与快充、旋转、GPS、外设与多任务",
       "lane": "L3-CORE-POWER",
       "nodes": [
         "STORAGE-FS-MEM",
         "CPU-IRQ-CLOCK",
         "POWER-CHARGE-THERMAL",
+        "POWER-FAST-CHARGE",
         "SENSORS-KEYS-ROTATE",
+        "LOCATION-GNSS",
         "USB-OTG-PERIPH",
         "APPS-MULTITASK"
       ],
       "image_profile": "debug-hil",
       "max_seconds": 600,
       "requires_human": true,
-      "prereq_summary": "按项目准备隔离测试卷、充电器、测温工具、USB-C 转接器、测试 U 盘、键鼠、声卡与本机录制空间。",
+      "prereq_summary": "按项目准备隔离测试卷、原装 67 W 充电器和线缆、PD/PPS、QC 与普通 5 V 电源、协议分析仪、功率表、测温工具、室外已知坐标点与参考轨迹、USB-C 转接器、测试 U 盘、键鼠、声卡及本机录制空间。",
       "human_steps": [
         "按音量键和电源键，再向四个方向旋转平板并点按屏幕四角。",
         "遮挡光线传感器再移开，按提示插拔充电器。",
+        "开启本机记录，按端口、线缆与协议逐组插拔，核对功率表，检查充电过程中锁屏、唤醒、断电和恢复供电。",
+        "在室外开阔处关闭网络，按指引进行 GPS 冷启动、热启动和步行定位。再联网验证辅助定位，测试遮挡恢复和定位授权变更。",
         "切换到本机记录后接入外设，用文件应用读写测试文件并安全弹出。",
         "切换分屏应用和桌面，检查输入法、天气数据、小组件、画中画和投屏。"
       ],
       "auto_probes": [
         "比对文件摘要、内存压力恢复、八核负载、调度与中断延迟、时钟和服务存活。",
         "记录充电协商、温度、频率、按键、传感器方向、亮度和触摸映射。",
+        "同步协议报文、VBUS 电压电流、双电芯读数、充电泵和温控状态，逐协议核对原厂曲线、功率和异常恢复。",
+        "关联卫星参与解算记录、定位时间、Core Location 回调、误差、轨迹连续性及授权状态。公共报告仅保留脱敏统计。",
         "收集 USB 模式切换和外设事件，核对多任务截图、状态保持及异常退出。"
       ],
       "report_dir_template": "sprints/{date}/live-{suite_id}-{run_id}/"
@@ -2033,6 +2039,119 @@
       }
     },
     {
+      "id": "POWER-FAST-CHARGE",
+      "title": "USB PD、QC、小米 67 W 秒充与 PPS 能力核验",
+      "lane": "L3-CORE-POWER",
+      "status": "pending",
+      "scope": "必需",
+      "test_mode": "hil_human",
+      "deps": [
+        "POWER-CHARGE-THERMAL",
+        "USB-OTG-PERIPH"
+      ],
+      "gate_tier": "tier_2",
+      "model_tier": "auto/gpt-6.3-astra",
+      "resource_locks": [
+        "board:551038f4",
+        "windows:hil"
+      ],
+      "inputs": [
+        "本机原厂充电曲线、板级限值、充电控制器与双电芯配置",
+        "原装 67 W 套装、PD 固定档和 PPS 电源、QC 电源、普通 5 V 电源、适配线缆及协议分析仪"
+      ],
+      "outputs": [
+        "充电协议与档位支持表、原厂同条件对照、握手报文和输入功率曲线",
+        "系统识别、充电泵、双电芯、温度保护、供电角色切换与异常恢复记录"
+      ],
+      "done_means": "USB PD 固定档、QC 及小米原装 67 W 秒充各完成真实快充协商。核验 PPS 的 APDO 与实际请求，原厂支持的 PPS 和其他快充档位全部适配。每种支持的快充协议插拔 ≥10 次，协商和系统识别正确率 100%。同电量、温度、负载及线缆下每种连续测量 ≥300 秒，输入平均功率 ≥原厂对应值的 90%。普通 5 V、能力不匹配、断电重连、锁屏唤醒、温控降档、USB 供电角色切换各 ≥3 次，恢复成功率 100%，误升压、反向供电异常、越限和异常重启均为 0",
+      "report": "sprints/<日期>/power-fast-charge/REPORT.md",
+      "evidence": [],
+      "suite": "core-daily",
+      "parallel_hint": "可并行核对原厂协议与硬件。每种电源单独测量，使用本机记录与外部协议分析仪同步取证",
+      "metric_rules": {
+        "pd_fixed_successes": {
+          "op": ">=",
+          "value": 10,
+          "unit": "count"
+        },
+        "qc_successes": {
+          "op": ">=",
+          "value": 10,
+          "unit": "count"
+        },
+        "xiaomi_67w_kit_successes": {
+          "op": ">=",
+          "value": 10,
+          "unit": "count"
+        },
+        "pps_capability_checks": {
+          "op": ">=",
+          "value": 1,
+          "unit": "count"
+        },
+        "stock_profiles_covered_pct": {
+          "op": "==",
+          "value": 100,
+          "unit": "%"
+        },
+        "min_cycles_per_protocol": {
+          "op": ">=",
+          "value": 10,
+          "unit": "count"
+        },
+        "negotiation_and_detection_pct": {
+          "op": "==",
+          "value": 100,
+          "unit": "%"
+        },
+        "min_seconds_per_protocol": {
+          "op": ">=",
+          "value": 300,
+          "unit": "s"
+        },
+        "min_mean_power_to_stock_ratio": {
+          "op": ">=",
+          "value": 0.9,
+          "unit": "ratio"
+        },
+        "recovery_scenarios": {
+          "op": ">=",
+          "value": 6,
+          "unit": "count"
+        },
+        "min_repetitions_per_scenario": {
+          "op": ">=",
+          "value": 3,
+          "unit": "count"
+        },
+        "recovery_pct": {
+          "op": "==",
+          "value": 100,
+          "unit": "%"
+        },
+        "unnegotiated_voltage_rises": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "reverse_power_errors": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "electrical_or_thermal_violations": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "unexpected_reboots": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        }
+      }
+    },
+    {
       "id": "SENSORS-KEYS-ROTATE",
       "title": "按键、加速度、陀螺仪、四向旋转与亮度",
       "lane": "L4-SENSORS-USB",
@@ -2154,6 +2273,130 @@
           "unit": "count"
         },
         "brightness_reversals": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        }
+      }
+    },
+    {
+      "id": "LOCATION-GNSS",
+      "title": "GPS 卫星定位、辅助定位与 Core Location",
+      "lane": "L4-SENSORS-USB",
+      "status": "ready",
+      "scope": "必需",
+      "test_mode": "hil_human",
+      "deps": [
+        "P1-WIFI-AUTOJOIN",
+        "P1-APP-INSTALL",
+        "P1-SLEEP-ALS"
+      ],
+      "gate_tier": "tier_1",
+      "model_tier": "auto/gpt-6.3-astra",
+      "resource_locks": [
+        "board:551038f4",
+        "windows:hil"
+      ],
+      "inputs": [
+        "elish Wi-Fi 机型 GNSS 接收通路、固件和原厂实测清单，核对 GPS L1、北斗 B1I、GLONASS G1、Galileo E1 与 QZSS L1",
+        "开阔天空下的已知坐标点、同一坐标系的参考轨迹、可控网络及 Core Location 测试应用"
+      ],
+      "outputs": [
+        "GPS 及本机支持星座的接收、参与解算、时间戳与精度记录，独立定位和 A-GNSS 首次定位耗时",
+        "locationd、Core Location、地图定位、遮挡恢复、睡眠唤醒与权限变更的脱敏验收报告"
+      ],
+      "done_means": "核对本机 GNSS 硬件与固件。关闭网络并排除缓存位置、模拟位置和外接接收器，室外 GPS 冷启动和热启动各 ≥5 次，均有 GPS 卫星参与解算且 Core Location 返回本次启动后的坐标，首次定位最慢分别 ≤120 秒和 ≤30 秒。联网 A-GNSS 辅助定位 ≥5 次全部成功。连续步行 ≥300 秒，逐秒核对新位置，有效定位秒数占比 ≥95%，水平误差 P95 ≤15 米，地图定位成功 ≥3 次。遮挡后恢复、睡眠唤醒各 ≥5 次，重新定位最慢 ≤30 秒。授权、拒绝和撤销各 ≥10 次，越权回调、服务崩溃和公开记录中的精确位置均为 0",
+      "report": "sprints/<日期>/location-gnss/REPORT.md",
+      "evidence": [],
+      "suite": "core-daily",
+      "parallel_hint": "接收通路和系统定位服务可与传感器、无线网络并行开发。现场分别测量独立卫星定位和联网辅助定位",
+      "metric_rules": {
+        "gps_offline_cold_fixes": {
+          "op": ">=",
+          "value": 5,
+          "unit": "count"
+        },
+        "gps_offline_hot_fixes": {
+          "op": ">=",
+          "value": 5,
+          "unit": "count"
+        },
+        "satellite_fix_and_callback_pct": {
+          "op": "==",
+          "value": 100,
+          "unit": "%"
+        },
+        "cold_ttff_max_s": {
+          "op": "<=",
+          "value": 120,
+          "unit": "s"
+        },
+        "hot_ttff_max_s": {
+          "op": "<=",
+          "value": 30,
+          "unit": "s"
+        },
+        "assisted_fixes": {
+          "op": ">=",
+          "value": 5,
+          "unit": "count"
+        },
+        "assisted_success_pct": {
+          "op": "==",
+          "value": 100,
+          "unit": "%"
+        },
+        "walk_seconds": {
+          "op": ">=",
+          "value": 300,
+          "unit": "s"
+        },
+        "valid_fix_seconds_pct": {
+          "op": ">=",
+          "value": 95,
+          "unit": "%"
+        },
+        "horizontal_error_p95_m": {
+          "op": "<=",
+          "value": 15,
+          "unit": "m"
+        },
+        "map_fixes": {
+          "op": ">=",
+          "value": 3,
+          "unit": "count"
+        },
+        "signal_recoveries": {
+          "op": ">=",
+          "value": 5,
+          "unit": "count"
+        },
+        "wake_recoveries": {
+          "op": ">=",
+          "value": 5,
+          "unit": "count"
+        },
+        "reacquisition_max_s": {
+          "op": "<=",
+          "value": 30,
+          "unit": "s"
+        },
+        "min_cycles_per_permission_state": {
+          "op": ">=",
+          "value": 10,
+          "unit": "count"
+        },
+        "unauthorized_callbacks": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "service_crashes": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "published_precise_locations": {
           "op": "==",
           "value": 0,
           "unit": "count"
@@ -2733,6 +2976,7 @@
       "test_mode": "hil_auto",
       "deps": [
         "APPS-MULTITASK",
+        "LOCATION-GNSS",
         "CACHE-PACK"
       ],
       "gate_tier": "tier_1",
@@ -2982,6 +3226,7 @@
         "BT-AUDIO-COEX",
         "AUDIO-SPEAKER-MIC",
         "POWER-CHARGE-THERMAL",
+        "POWER-FAST-CHARGE",
         "USB-OTG-PERIPH",
         "CAM-CAPTURE-PHOTO",
         "BOOT-STABILITY",

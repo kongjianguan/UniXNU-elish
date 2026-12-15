@@ -4,7 +4,7 @@
 
 让小米平板 5 Pro elish（551038f4，SM8250）运行 iPadOS 17.7.11（21H461），能使用全部机身硬件，以 120 FPS 游玩邦多利，并脱离电脑作为主力平板使用。
 
-共 44 个节点。必需项已通过 **9/40**，另有 4 个选配或机型限制项。当前有 9 项满足前置条件，现场操作见[实测与交接手册](docs/cookbook/dag-execution-handoffs.md)。
+共 46 个节点。必需项已通过 **9/42**，另有 4 个选配或机型限制项。当前有 10 项满足前置条件，现场操作见[实测与交接手册](docs/cookbook/dag-execution-handoffs.md)。
 
 ## 并行泳道与四个执行波次
 
@@ -13,8 +13,8 @@
 | `M0-BASE` | 基础功能与已验收的设备能力 | 9 / 9 | 无 | 无 |
 | `L1-GFX-GAME` | 120 Hz 显示、视频硬解与邦多利 | 0 / 8 | `P2-DISPLAY-120HZ`、`UNITY-DATA` | 无 |
 | `L2-WIRELESS-AUDIO` | 无线网络、蓝牙、八扬声器与麦克风 | 0 / 4 | `WIFI-PERF-ROAM` | `BT-STACK-HID` |
-| `L3-CORE-POWER` | 存储、内存、多核调度与电源温控 | 0 / 3 | `STORAGE-FS-MEM`、`CPU-IRQ-CLOCK` | 无 |
-| `L4-SENSORS-USB` | 传感器、实体按键与 USB-C 外设 | 0 / 2 | 无 | `SENSORS-KEYS-ROTATE`、`USB-OTG-PERIPH` |
+| `L3-CORE-POWER` | 存储、内存、多核调度、多协议快充与温控 | 0 / 4 | `STORAGE-FS-MEM`、`CPU-IRQ-CLOCK` | 无 |
+| `L4-SENSORS-USB` | 传感器、GPS 卫星定位、实体按键与 USB-C 外设 | 0 / 3 | 无 | `SENSORS-KEYS-ROTATE`、`LOCATION-GNSS`、`USB-OTG-PERIPH` |
 | `L5-CAMERA-ENC` | 硬件视频编码与前后置相机 | 0 / 4 | 无 | 无 |
 | `L6-APPS-GATE` | 日常应用、隐私安全与发布检查 | 0 / 4 | `CACHE-PACK` | 无 |
 | `M3-RELEASE` | 综合检查、恢复、安装、升级与七天脱机验收 | 0 / 6 | 无 | 无 |
@@ -37,7 +37,7 @@
 | `bangdream-120` | 邦多利主数据、登录与 120 FPS 游玩 | `UNITY-DATA`、`UNITY-BLACK`、`LOGIN`、`RHYTHM`、`REL-BANGDREAM-120` | 是 | 600 秒 |
 | `media-audio` | 视频硬解、八扬声器与麦克风 | `P2-VIDEO-HWDEC`、`AUDIO-SPEAKER-MIC` | 是 | 600 秒 |
 | `wireless-audio` | Wi-Fi 漫游、蓝牙外设与音频共存 | `WIFI-PERF-ROAM`、`BT-STACK-HID`、`BT-AUDIO-COEX` | 是 | 600 秒 |
-| `core-daily` | 存储、处理器、电源、旋转、外设与多任务 | `STORAGE-FS-MEM`、`CPU-IRQ-CLOCK`、`POWER-CHARGE-THERMAL`、`SENSORS-KEYS-ROTATE`、`USB-OTG-PERIPH`、`APPS-MULTITASK` | 是 | 600 秒 |
+| `core-daily` | 存储、处理器、电源与快充、旋转、GPS、外设与多任务 | `STORAGE-FS-MEM`、`CPU-IRQ-CLOCK`、`POWER-CHARGE-THERMAL`、`POWER-FAST-CHARGE`、`SENSORS-KEYS-ROTATE`、`LOCATION-GNSS`、`USB-OTG-PERIPH`、`APPS-MULTITASK` | 是 | 600 秒 |
 | `camera-enc` | 硬件编码、前后置相机与图库 | `VIDEO-HWENC`、`CAM-REAR`、`CAM-FRONT`、`CAM-CAPTURE-PHOTO` | 是 | 600 秒 |
 | `release-gate` | 可复现构建、启动可靠性、安全与发布预检 | `CACHE-PACK`、`BOOT-STABILITY`、`SECURITY-PRIVACY`、`AUDIT` | 否 | 600 秒 |
 
@@ -502,7 +502,7 @@
 - 输出为逐声道电平、同步误差、录音摘要与延迟。
 - 完成条件为八个单元各 3 轮响应正确，四声道随旋转切换，左右串音低于负 30 dB。麦克风以 48 kHz 录制 180 秒，缺样、爆音 0，信噪比 ≥40 dB。混音打断 50 次均在 1 秒内恢复，200 次触发到出声 P95 ≤45 ms，视频音画偏差 ≤80 ms。
 
-## L3-CORE-POWER · 存储、内存、多核调度与电源温控
+## L3-CORE-POWER · 存储、内存、多核调度、多协议快充与温控
 
 ### STORAGE-FS-MEM · UFS、低空间、内存映射与 Jetsam 恢复
 
@@ -534,7 +534,17 @@
 - 输出为电量、充电协商、温度、频率与恢复时间线。
 - 完成条件为核对电压和充放电方向，20% 至 90% 每 10 个百分点采样，电量误差 ≤5 个百分点。PD 插拔 10 次均正确识别。300 至 600 秒负载下传感器缺读和异常掉电 0，3 轮升温降温均按阈值调频，超限 0，冷却后性能恢复 ≥90%。低电告警 2 次均先于受控关机，恢复后文档丢失 0。唤醒 100 次均成功，亮屏 P95 ≤1 秒。
 
-## L4-SENSORS-USB · 传感器、实体按键与 USB-C 外设
+### POWER-FAST-CHARGE · USB PD、QC、小米 67 W 秒充与 PPS 能力核验
+
+- 状态 `pending`，依赖 `POWER-CHARGE-THERMAL`、`USB-OTG-PERIPH`。
+- 检查级别 `tier_2`，模型 `auto/gpt-6.3-astra`，资源锁 `board:551038f4`、`windows:hil`。
+- 必需项目，执行方式 `hil_human`，测试包 `core-daily`。报告路径为 `sprints/<日期>/power-fast-charge/REPORT.md`。
+- 可并行核对原厂协议与硬件。每种电源单独测量，使用本机记录与外部协议分析仪同步取证。
+- 输入为本机原厂充电曲线、板级限值、充电控制器与双电芯配置、原装 67 W 套装、PD 固定档和 PPS 电源、QC 电源、普通 5 V 电源、适配线缆及协议分析仪。
+- 输出为充电协议与档位支持表、原厂同条件对照、握手报文和输入功率曲线、系统识别、充电泵、双电芯、温度保护、供电角色切换与异常恢复记录。
+- 完成条件为USB PD 固定档、QC 及小米原装 67 W 秒充各完成真实快充协商。核验 PPS 的 APDO 与实际请求，原厂支持的 PPS 和其他快充档位全部适配。每种支持的快充协议插拔 ≥10 次，协商和系统识别正确率 100%。同电量、温度、负载及线缆下每种连续测量 ≥300 秒，输入平均功率 ≥原厂对应值的 90%。普通 5 V、能力不匹配、断电重连、锁屏唤醒、温控降档、USB 供电角色切换各 ≥3 次，恢复成功率 100%，误升压、反向供电异常、越限和异常重启均为 0。
+
+## L4-SENSORS-USB · 传感器、GPS 卫星定位、实体按键与 USB-C 外设
 
 ### SENSORS-KEYS-ROTATE · 按键、加速度、陀螺仪、四向旋转与亮度
 
@@ -552,6 +562,16 @@
 - [sprints/20261214/elish-weather-display/REPORT.md](sprints/20261214/elish-weather-display/REPORT.md)
 
 </details>
+
+### LOCATION-GNSS · GPS 卫星定位、辅助定位与 Core Location
+
+- 状态 `ready`，依赖 `P1-WIFI-AUTOJOIN`、`P1-APP-INSTALL`、`P1-SLEEP-ALS`。
+- 检查级别 `tier_1`，模型 `auto/gpt-6.3-astra`，资源锁 `board:551038f4`、`windows:hil`。
+- 必需项目，执行方式 `hil_human`，测试包 `core-daily`。报告路径为 `sprints/<日期>/location-gnss/REPORT.md`。
+- 接收通路和系统定位服务可与传感器、无线网络并行开发。现场分别测量独立卫星定位和联网辅助定位。
+- 输入为elish Wi-Fi 机型 GNSS 接收通路、固件和原厂实测清单，核对 GPS L1、北斗 B1I、GLONASS G1、Galileo E1 与 QZSS L1、开阔天空下的已知坐标点、同一坐标系的参考轨迹、可控网络及 Core Location 测试应用。
+- 输出为GPS 及本机支持星座的接收、参与解算、时间戳与精度记录，独立定位和 A-GNSS 首次定位耗时、locationd、Core Location、地图定位、遮挡恢复、睡眠唤醒与权限变更的脱敏验收报告。
+- 完成条件为核对本机 GNSS 硬件与固件。关闭网络并排除缓存位置、模拟位置和外接接收器，室外 GPS 冷启动和热启动各 ≥5 次，均有 GPS 卫星参与解算且 Core Location 返回本次启动后的坐标，首次定位最慢分别 ≤120 秒和 ≤30 秒。联网 A-GNSS 辅助定位 ≥5 次全部成功。连续步行 ≥300 秒，逐秒核对新位置，有效定位秒数占比 ≥95%，水平误差 P95 ≤15 米，地图定位成功 ≥3 次。遮挡后恢复、睡眠唤醒各 ≥5 次，重新定位最慢 ≤30 秒。授权、拒绝和撤销各 ≥10 次，越权回调、服务崩溃和公开记录中的精确位置均为 0。
 
 ### USB-OTG-PERIPH · USB-C 主从切换、存储、键鼠与声卡
 
@@ -627,7 +647,7 @@
 
 ### SECURITY-PRIVACY · 锁屏、加密、应用隔离、权限与日志脱敏
 
-- 状态 `pending`，依赖 `APPS-MULTITASK`、`CACHE-PACK`。
+- 状态 `pending`，依赖 `APPS-MULTITASK`、`LOCATION-GNSS`、`CACHE-PACK`。
 - 检查级别 `tier_1`，模型 `auto/gpt-6.3-astra`，资源锁 `board:551038f4`、`windows:hil`。
 - 必需项目，执行方式 `hil_auto`，测试包 `release-gate`。报告路径为 `sprints/<日期>/security-privacy/REPORT.md`。
 - 可与启动可靠性验证并行准备。
@@ -659,7 +679,7 @@
 
 ### AUDIT · 六条工作线与发布候选综合检查
 
-- 状态 `pending`，依赖 `REL-BANGDREAM-120`、`BT-AUDIO-COEX`、`AUDIO-SPEAKER-MIC`、`POWER-CHARGE-THERMAL`、`USB-OTG-PERIPH`、`CAM-CAPTURE-PHOTO`、`BOOT-STABILITY`、`SECURITY-PRIVACY`。
+- 状态 `pending`，依赖 `REL-BANGDREAM-120`、`BT-AUDIO-COEX`、`AUDIO-SPEAKER-MIC`、`POWER-CHARGE-THERMAL`、`POWER-FAST-CHARGE`、`USB-OTG-PERIPH`、`CAM-CAPTURE-PHOTO`、`BOOT-STABILITY`、`SECURITY-PRIVACY`。
 - 检查级别 `tier_2`，模型 `auto/gpt-6.3-astra`，资源锁 `build:wsl`。
 - 必需项目，执行方式 `offline`，测试包 `release-gate`。报告路径为 `sprints/<日期>/audit/REPORT.md`。
 - 汇总全部必需分支后进入人工发布。

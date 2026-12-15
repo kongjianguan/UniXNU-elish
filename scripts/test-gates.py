@@ -939,7 +939,7 @@ class Gates(unittest.TestCase):
             target = self.path / source.relative_to(ROOT)
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, target)
-        self.dag(text="DAG PASS (44 nodes, Markdown synchronized)")
+        self.dag(text="DAG PASS (46 nodes, Markdown synchronized)")
         return plan
 
     def test_daily_dag_topology_and_rendering(self):
@@ -947,7 +947,7 @@ class Gates(unittest.TestCase):
         nodes = plan["nodes"]
         lanes = {lane["id"] for lane in plan["lanes"]}
         suites = {suite["id"] for suite in plan["test_suites"]}
-        self.assertEqual(sum(node["scope"] == "必需" for node in nodes), 40)
+        self.assertEqual(sum(node["scope"] == "必需" for node in nodes), 42)
         self.assertEqual(len(lanes), 9)
         self.assertEqual({node["lane"] for node in nodes}, lanes)
         self.assertEqual({node["test_mode"] for node in nodes},
