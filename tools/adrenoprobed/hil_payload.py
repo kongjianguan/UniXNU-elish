@@ -1,3 +1,4 @@
+from datetime import timezone
 import hashlib
 from pathlib import Path
 import runpy
@@ -58,14 +59,19 @@ def seal(work, candidate, args, before, updated, *, kernel_file=None):
     bundle = work / 'kernel.macho.gpuaddon'
     trust = work / 'kernel.macho.trustcache'
     expected = before.copy()
-    with PyFatFS(str(work / 'ramdisk')) as fs:
+    with PyFatFS(str(work / 'ramdisk'), utc=True) as fs:
         changed = {kernel + '.gpuaddon': bundle, kernel + '.trustcache': trust}
         if kernel_file:
             changed[kernel] = kernel_file
             changed[config] = work / Path(config).name
         for name, path in changed.items():
+            # FAT 目录项会参与启动镜像摘要，沿用基准镜像的文件时间。
+            entry = fs.fs.root_dir.get_entry(name)
+            modified = entry.get_mtime().replace(tzinfo=timezone.utc).timestamp()
+            accessed = entry.get_atime().replace(tzinfo=timezone.utc).timestamp()
             fs.create(name, wipe=True)
             fs.writebytes(name, path.read_bytes())
+            fs.setinfo(name, {'details': {'modified': modified, 'accessed': accessed}})
             expected[name] = digest(path)
             if path.parent == work:
                 path.unlink()

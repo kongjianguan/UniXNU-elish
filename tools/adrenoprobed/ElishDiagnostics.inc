@@ -1,3 +1,112 @@
+static NSDictionary *volumeInfo(NSString *path)
+{
+    struct statfs fs{};
+    if (statfs(path.fileSystemRepresentation, &fs) != 0) return @{@"error":@(errno)};
+    NSMutableDictionary *item = [@{
+        @"filesystem":@(fs.f_fstypename), @"mount":@(fs.f_mntonname), @"device":@(fs.f_mntfromname),
+        @"block_size":@(fs.f_bsize), @"blocks":@(fs.f_blocks), @"free_blocks":@(fs.f_bfree),
+        @"available_blocks":@(fs.f_bavail), @"readonly":@((fs.f_flags & MNT_RDONLY) != 0)
+    } mutableCopy];
+    NSError *error = nil;
+    NSDictionary *attributes = [NSFileManager.defaultManager attributesOfFileSystemForPath:path error:&error];
+    if (attributes) {
+        item[@"size"] = attributes[NSFileSystemSize];
+        item[@"free"] = attributes[NSFileSystemFreeSize];
+    } else {
+        item[@"attributes_error"] = @(error.code);
+    }
+    NSURL *url = [NSURL fileURLWithPath:path isDirectory:YES];
+    for (NSURLResourceKey key in @[NSURLVolumeTotalCapacityKey, NSURLVolumeAvailableCapacityKey,
+                                   NSURLVolumeAvailableCapacityForImportantUsageKey,
+                                   NSURLVolumeAvailableCapacityForOpportunisticUsageKey]) {
+        NSNumber *value = nil;
+        if ([url getResourceValue:&value forKey:key error:&error] && value) item[key] = value;
+        else item[key] = NSNull.null;
+    }
+    return item;
+}
+
+static Result storageInfo()
+{
+    NSMutableDictionary *volumes = [NSMutableDictionary dictionary];
+    for (NSString *path in @[@"/", @"/private/var", @"/private/var/mobile", @"/private/var/mobile/Media",
+                             @"/private/var/containers", @"/private/var/db", @"/System/Volumes/Data"]) {
+        volumes[path] = volumeInfo(path);
+    }
+    NSMutableArray *media = [NSMutableArray array];
+    io_iterator_t iterator = IO_OBJECT_NULL;
+    const kern_return_t status = IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOMedia"), &iterator);
+    if (status == KERN_SUCCESS) {
+        while (io_object_t service = IOIteratorNext(iterator)) {
+            NSMutableDictionary *device = [NSMutableDictionary dictionary];
+            for (NSString *key in @[@"BSD Name", @"Size", @"Preferred Block Size", @"Whole", @"Writable", @"Leaf"]) {
+                id value = CFBridgingRelease(IORegistryEntryCreateCFProperty(service, (__bridge CFStringRef)key,
+                                                                            kCFAllocatorDefault, 0));
+                if ([value isKindOfClass:NSString.class] || [value isKindOfClass:NSNumber.class]) device[key] = value;
+            }
+            [media addObject:device];
+            IOObjectRelease(service);
+        }
+        IOObjectRelease(iterator);
+    }
+    NSDictionary *info = @{@"volumes":volumes, @"media":media, @"media_status":@(status),
+                            @"uptime_us":@(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1000)};
+    NSData *json = [NSJSONSerialization dataWithJSONObject:info options:NSJSONWritingSortedKeys error:nullptr];
+    if (!json) return failure(EIO, "storage information");
+    return {0, std::string(static_cast<const char *>(json.bytes), json.length)};
+}
+
+static Result storageCheck(std::string_view action)
+{
+    static std::mutex lock;
+    static int held = -1;
+    static uint64_t generation = 0;
+    std::lock_guard<std::mutex> guard(lock);
+    if (action == "release") {
+        if (held < 0) return failure(ENOENT, "storage check");
+        int fd = held;
+        held = -1;
+        if (close(fd)) return failure(errno, "storage release");
+        return {0, "released"};
+    }
+    if (action != "allocate") return failure(EINVAL, "storage-check allocate|release");
+    if (held >= 0) return failure(EBUSY, "storage check");
+    struct statfs volume{};
+    if (statfs("/private/var/db", &volume)) return failure(errno, "storage free space");
+    if (uint64_t(volume.f_bavail) * volume.f_bsize < (2ULL << 30)) return failure(ENOSPC, "storage check");
+    // 文件立即解除目录关联，最后一个描述符关闭时自动回收。
+    char name[] = "/private/var/db/elish-storage-XXXXXX";
+    Descriptor file(mkstemp(name));
+    if (!file) return failure(errno, "storage create");
+    if (unlink(name)) return failure(errno, "storage unlink");
+    constexpr size_t bytes = 256ULL << 20;
+    std::vector<unsigned char> buffer(1 << 20);
+    for (size_t written = 0; written < bytes; written += buffer.size()) {
+        arc4random_buf(buffer.data(), buffer.size());
+        size_t offset = 0;
+        while (offset < buffer.size()) {
+            const ssize_t n = write(file.get(), buffer.data() + offset, buffer.size() - offset);
+            if (n < 0 && errno == EINTR) continue;
+            if (n <= 0) return failure(n ? errno : EIO, "storage write");
+            offset += static_cast<size_t>(n);
+        }
+    }
+    struct stat info{};
+    if (fsync(file.get()) || fstat(file.get(), &info)) return failure(errno, "storage sync");
+    if (info.st_size != static_cast<off_t>(bytes)) return failure(EIO, "storage file size");
+    held = fcntl(file.get(), F_DUPFD_CLOEXEC, 0);
+    if (held < 0) return failure(errno, "storage hold");
+    const uint64_t serial = ++generation;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 180 * NSEC_PER_SEC), dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        std::lock_guard<std::mutex> cleanup(lock);
+        if (generation == serial && held >= 0) {
+            close(held);
+            held = -1;
+        }
+    });
+    return {0, "bytes=" + std::to_string(info.st_size) + " allocated=" + std::to_string(info.st_blocks * 512LL)};
+}
+
 Result applicationDetails(NSString *identifier)
 {
     if (!getLSWorkspace()) return failure(ENOENT, "LSApplicationWorkspace");

@@ -12,10 +12,11 @@
 +#include <mach/mach_time.h>
  #include <mach-o/getsect.h>
  #include <mach-o/ldsyms.h>
-@@ -22,4 +24,6 @@
+@@ -22,4 +24,7 @@
  #include <shared_mutex>
  #include <signal.h>
 +#include <spawn.h>
++#include <sys/mount.h>
 +#include <sys/wait.h>
  #include <stdlib.h>
  #include <string>
@@ -116,11 +117,13 @@
 +
  Result execute(NSArray<NSString *> *args, const Connection &connection, uint32_t sequence)
  {
-@@ -1456,4 +1491,12 @@
+@@ -1456,4 +1492,14 @@
      const NSUInteger count = args.count;
      const std::string arg1 = count > 1 ? utf8(args[1]) : "";
 +    if (command == "ls-info" && count == 2) return applicationDetails(args[1]);
 +    if (command == "sha256" && count == 2) return fileDigest(arg1.c_str());
++    if (command == "storage-info" && count == 1) return storageInfo();
++    if (command == "storage-check" && count == 2) return storageCheck(arg1);
 +#ifdef ELISH_MONITOR_SHA
 +    if (command == "game-display" && count == 2) return nativeGameDisplay(args[1]);
 +    if (command == "exchange-game" && count == 3) return exchangeGame(args[1], args[2]);

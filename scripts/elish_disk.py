@@ -39,14 +39,23 @@ def budget(key, used, peak, free, active=False):
 
 def select(rows, target, history, now):
     chosen, excluded = [], []
+    remaining = MAX_RECORDS - len(history)
+    if remaining < 0:
+        raise ValueError('history exceeds capacity')
     for row in sorted(rows, key=lambda r: (r['kind'] != 'log', r['mtime'], r['path'])):
         record = history.get(row['path'].casefold())
         if record and min(now, row['birth']) <= record['deleted'] + DAY:
             excluded.append(dict(path=row['path'], reason='rebuilt'))
         elif row['kind'] == 'log' and now - row['mtime'] < 7 * DAY:
             excluded.append(dict(path=row['path'], reason='recent'))
+        elif row['bytes'] <= 0:
+            excluded.append(dict(path=row['path'], reason='no allocated blocks'))
+        elif remaining == 0:
+            excluded.append(dict(path=row['path'], reason='history full'))
         elif target > 0:
             chosen.append(row)
+            if not record:
+                remaining -= 1
             target -= row['bytes']
     return chosen, excluded
 
@@ -62,6 +71,19 @@ def read_map(file):
     if not isinstance(data, dict) or len(data) > MAX_RECORDS:
         raise ValueError(f'invalid ledger: {file}')
     return data
+
+
+def checked_history(state):
+    history = state.get('history', {})
+    if (type(state.get('active', False)) is not bool or not isinstance(history, dict)
+            or len(history) > MAX_RECORDS or (state and set(state) != {'active', 'history'})):
+        raise ValueError('invalid disk history')
+    for name, record in history.items():
+        if (name != name.casefold() or not isinstance(record, dict)
+                or type(record.get('deleted')) is not int or record['deleted'] <= 0
+                or type(record.get('bytes')) is not int or record['bytes'] < 0):
+            raise ValueError(f'invalid history record: {name}')
+    return history
 
 
 def fingerprint(path):
@@ -203,15 +225,16 @@ def main():
         parser.error('invalid mode or peak')
     if LOCAL.is_symlink() or (LOCAL / '.git').exists():
         raise ValueError('unsafe .local')
-    if args.guard:
-        if not os.path.samestat(os.fstat(9), Path(__file__).stat()):
+    if args.guard or args.apply:
+        lock = 9 if args.guard else Path(__file__).open()
+        if args.guard and not os.path.samestat(os.fstat(lock), Path(__file__).stat()):
             raise ValueError('missing build reservation')
-        fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    if args.apply:
-        lock = Path(__file__).open()
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            sys.exit('disk reservation busy')
     state = read_map(STATE)
-    history = state.get('history', {})
+    history = checked_history(state)
     floor = {'local': 0, 'no-pull': 16, 'debug': 512, 'venus': 512}[args.profile]
     peak = max(args.peak_mib, floor) * MIB
     if building:
@@ -230,10 +253,11 @@ def main():
     blocked = {r['path'] for r in protected}
     planned = sum(r['bytes'] for r in plan)
     report = dict(mode='apply' if args.apply else 'guard' if args.guard else 'dry-run',
-                  quotas=checks, candidates=[r for r in rows if r['path'] not in blocked],
+                  profile=args.profile, history_slots=MAX_RECORDS - len(history), quotas=checks,
+                  candidates=[r for r in rows if r['path'] not in blocked],
                   excluded=excluded + protected, selected=[r['path'] for r in plan],
                   planned_bytes=planned, remaining_to_stop=max(0, needed - planned))
-    if args.apply and (needed or state.get('active')):
+    if args.apply and mac['status'] != 'UNAVAILABLE' and (needed or state.get('active')):
         report['after_bytes'] = reclaim(plan, history, now)
         checks['mac'] = budget('mac', report['after_bytes'], peak, shutil.disk_usage(ROOT).free, True)
     report['blocked_by'] = [key for key, row in checks.items() if not row['allowed']]

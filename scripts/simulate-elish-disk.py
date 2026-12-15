@@ -1,7 +1,21 @@
+import fcntl
 import json
 import subprocess
+import sys
 
-from elish_disk import DAY, GIB, MIB, ROOT, budget, select
+from elish_disk import DAY, GIB, MAX_RECORDS, MIB, ROOT, VHDX_PEAK, WSL_PEAK, budget, checked_history, select
+
+
+def reservation():
+    script = ROOT / 'scripts/elish_disk.py'
+    with script.open() as owner:
+        fcntl.flock(owner, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        attempt = subprocess.run(['bash', '-c', 'exec 9<"$1"; exec "$2" -B "$1" --guard --profile debug',
+                                  'reservation', script, sys.executable], capture_output=True, text=True)
+        if attempt.returncode != 1 or attempt.stderr.strip() != 'disk reservation busy':
+            raise ValueError('concurrent reservation was not refused by flock')
+    with script.open() as next_owner:
+        fcntl.flock(next_owner, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 
 def simulate():
@@ -50,6 +64,24 @@ def simulate():
     if shortage['allowed'] or available != [log] or shortage['deficit'] <= log['bytes']:
         raise ValueError('insufficient candidates')
 
+    full = {f'old-{i}.log': dict(deleted=DAY, bytes=1) for i in range(MAX_RECORDS)}
+    checked_history(dict(active=True, history=full))
+    selected, rejected = select([log, image], 40 * MIB, full, start)
+    if selected or [r['reason'] for r in rejected] != ['history full', 'history full']:
+        raise ValueError('full history')
+    full['copy.img'] = full.pop('old-0.log')
+    if select([dict(image, birth=start)], 1, full, start)[0]:
+        raise ValueError('full history permits a repeated path')
+    full.pop('copy.img')
+    selected, rejected = select([log, image], 40 * MIB, full, start)
+    if selected != [log] or rejected != [dict(path=image['path'], reason='history full')]:
+        raise ValueError('last history slot')
+    for key, peak in [('wsl_build', WSL_PEAK), ('vhdx', VHDX_PEAK)]:
+        used = timelines[key]['hard'] - peak
+        if (not budget(key, used, peak, peak)['allowed'] or budget(key, used + 1, peak, peak)['allowed']
+                or budget(key, used, peak, peak - 1)['allowed'] or budget(key, used, peak, -1)['allowed']):
+            raise ValueError(f'{key} reservation boundary')
+    reservation()
     for usage, code in ((66 * GIB, 0), (66 * GIB + 1, 1)):
         snapshot = dict(ssh=dict(win=False, wsl=False), quota_bytes=dict(mac=usage))
         gate = subprocess.run([ROOT / 'scripts/elish-status.sh', '--gate', '--allow-offline',
@@ -57,6 +89,7 @@ def simulate():
         if gate.returncode != code or (code and 'OVER mac' not in gate.stderr):
             raise ValueError(gate)
     return dict(simulation='PASS', timelines=timelines, peak_deficits=[r['deficit'] for r in reserve],
+                history_capacity=MAX_RECORDS, exclusive_reservation='PASS', remote_peak_boundaries='PASS',
                 rebuild_after_hours=2, avoided_rebuilds=3, estimated_bytes_avoided=avoided,
                 blocked_deficit=shortage['deficit'], candidate_bytes=log['bytes'])
 
