@@ -20,7 +20,7 @@ enum {
 };
 
 @interface EPBenchLoad : NSObject
-@property(nonatomic, readonly) uint64_t started, deadline;
+@property(atomic) uint64_t started;
 @property(nonatomic, readonly) NSUInteger workers, duty, copies, seconds;
 @property(nonatomic, readonly) BOOL stopping;
 - (instancetype)initWithWorkers:(NSUInteger)workers duty:(NSUInteger)duty copies:(NSUInteger)copies seconds:(NSUInteger)seconds;
@@ -34,7 +34,7 @@ enum {
     atomic_uint_fast64_t _blocks, _submitted, _completed, _skipped;
     atomic_uint_fast64_t _lateWakeups, _saturated, _completionUS, _commitUS;
     atomic_uint_fast64_t _measuredBatches, _executionNS;
-    uint64_t _stopped;
+    uint64_t _deadline, _stopped;
     NSString *_reason;
 }
 
@@ -93,8 +93,20 @@ enum {
     }
 }
 
+- (void)beginTimedLoad:(dispatch_group_t)group {
+    @synchronized (self) {
+        if (self.stopping) return;
+        self.started = EPUptime();
+        _deadline = _started + _seconds * 1000000;
+    }
+    dispatch_queue_t work = dispatch_get_global_queue(QOS_CLASS_UTILITY, 0);
+    for (NSUInteger i = 0; i < _workers; i++) {
+        dispatch_group_async(group, work, ^{ @autoreleasepool { [self cpuWork]; } });
+    }
+}
+
 - (void)gpuWork:(dispatch_group_t)group {
-    if (![self canContinue]) return;
+    if (self.stopping) return;
     id<MTLDevice> device = MTLCreateSystemDefaultDevice();
     id<MTLCommandQueue> queue = [device newCommandQueueWithMaxCommandBufferCount:EPInFlightLimit];
     id<MTLBuffer> sources[EPInFlightLimit], destinations[EPInFlightLimit];
@@ -113,6 +125,26 @@ enum {
         [self stop:@"GPU 负载时钟不可用"];
         return;
     }
+    id<MTLCommandBuffer> setup = [queue commandBuffer];
+    id<MTLBlitCommandEncoder> fill = [setup blitCommandEncoder];
+    if (!fill) { [self stop:@"Metal 无法初始化复制缓冲区"]; return; }
+    for (NSUInteger i=0; i<EPInFlightLimit; ++i) {
+        [fill fillBuffer:sources[i] range:NSMakeRange(0,EPCopyBytes) value:0x5a];
+        [fill copyFromBuffer:sources[i] sourceOffset:0 toBuffer:destinations[i] destinationOffset:0 size:EPCopyBytes];
+    }
+    [fill endEncoding];
+    dispatch_semaphore_t ready = dispatch_semaphore_create(0);
+    [setup addCompletedHandler:^(id<MTLCommandBuffer> command) {
+        (void)command;
+        dispatch_semaphore_signal(ready);
+    }];
+    [setup commit];
+    if (dispatch_semaphore_wait(ready,dispatch_time(DISPATCH_TIME_NOW,2*NSEC_PER_SEC)) ||
+        setup.status != MTLCommandBufferStatusCompleted) {
+        [self stop:@"Metal 复制缓冲区初始化失败"];
+        return;
+    }
+    [self beginTimedLoad:group];
     uint64_t index = 0;
     while ([self canContinue]) {
         uint64_t now = EPUptime();
@@ -149,7 +181,6 @@ enum {
                 return;
             }
             id<MTLBuffer> first = sources[position], second = destinations[position];
-            if (batch < EPInFlightLimit) [blit fillBuffer:first range:NSMakeRange(0, EPCopyBytes) value:0x5a];
             for (NSUInteger i = 0; i < _copies; i++) {
                 [blit copyFromBuffer:i%2 ? second : first sourceOffset:0
                             toBuffer:i%2 ? first : second destinationOffset:0 size:EPCopyBytes];
@@ -191,16 +222,11 @@ enum {
 }
 
 - (void)start:(void (^)(NSDictionary *result))completion {
-    _started = EPUptime();
-    _deadline = _started + _seconds * 1000000;
     dispatch_group_t group = dispatch_group_create();
-    dispatch_queue_t work = dispatch_get_global_queue(QOS_CLASS_UTILITY, 0);
     if (_copies) dispatch_group_async(group,dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{
         @autoreleasepool { [self gpuWork:group]; }
     });
-    for (NSUInteger i = 0; i < _workers; i++) {
-        dispatch_group_async(group, work, ^{ @autoreleasepool { [self cpuWork]; } });
-    }
+    else [self beginTimedLoad:group];
     dispatch_group_notify(group, dispatch_get_main_queue(), ^{
         NSDictionary *result;
         @synchronized (self) {
@@ -1261,7 +1287,7 @@ static NSString *historyPowerText(NSDictionary *power) {
     _sensors.text = [NSString stringWithFormat:@"全机 CPU %@    GPU %@    芯片 %@",
                      EPMetric(sample,@"cpu_pct",1,@"%"), EPMetric(sample,@"gpu_pct",1,@"%"),
                      EPMetric(sample,@"temp_c",1,@" °C")];
-    if (_load.stopping || !sample[@"t_us"]) return;
+    if (_load.stopping || (_load && !_load.started) || !sample[@"t_us"]) return;
     NSMutableDictionary *reading = _load ? [_load.counters mutableCopy] : [NSMutableDictionary dictionary];
     reading[@"thermal_state"] = @(NSProcessInfo.processInfo.thermalState);
     for (NSString *key in @[@"t_us", @"cpu_pct", @"gpu_pct", @"gpu_mhz", @"temp_c", @"battery_temp_c",@"power_mw",@"battery_external",@"battery_update_s"]) {
@@ -1299,9 +1325,14 @@ static NSString *historyPowerText(NSDictionary *power) {
         if (_toggle.enabled) [self refreshControls];
         return;
     }
+    uint64_t started = _load.started;
+    if (!started) {
+        _progress.text = @"正在准备 Metal 复制缓冲区";
+        return;
+    }
     NSDictionary *counters = _load.counters;
     uint64_t now = [counters[@"uptime_us"] unsignedLongLongValue];
-    double elapsed = MAX(1, now-_load.started)/1e6;
+    double elapsed = MAX(1, now-started)/1e6;
     double blocks = [counters[@"cpu_blocks"] doubleValue]/elapsed;
     double copied = [counters[@"gpu_completed"] doubleValue]*_load.copies*EPCopyBytes/(1024.0*1024*elapsed);
     _progress.text = [NSString stringWithFormat:@"剩余 %.0f 秒    平均 %.0f 次/s    复制 %.1f MiB/s",
@@ -1335,6 +1366,13 @@ static NSString *historyPowerText(NSDictionary *power) {
 - (void)finished:(NSDictionary *)result {
     NSMutableDictionary *run = [result mutableCopy];
     uint64_t begin = [run[@"start_us"] unsignedLongLongValue], end = [run[@"stop_requested_us"] unsignedLongLongValue];
+    if (!begin) {
+        _load = nil;
+        _observations = nil;
+        _progress.text = result[@"stop_reason"];
+        [self refreshControls];
+        return;
+    }
     run[@"date"] = @(NSDate.date.timeIntervalSince1970);
     run[@"before_touch"] = _beforeTouch;
     run[@"before_power"] = _beforePower;

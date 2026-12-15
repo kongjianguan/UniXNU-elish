@@ -150,6 +150,7 @@ def touch_frames(matches):
 
 class TouchStats:
     movement_sources = ('irq', 'controller', 'injected')
+    injected_bit = 1 << (12 - 1)
     counters = ('reports', 'forced_releases', 'irq_gaps', 'read_errors', 'firmware_resets', 'overflows', 'hid_errors',
                 'idle_read_errors', 'signal_read_errors', 'retries', 'recovered_reads', 'bad_reports', 'out_of_range',
                 'limit_clamps', 'reenters', 'continuous_reenters', 'coalesced_moves', 'injected_reports')
@@ -158,9 +159,9 @@ class TouchStats:
         self.samples = self.changes = self.max_active = 0
         self.deltas = Counter()
         self.sources = defaultdict(Counter)
-        self.previous = None
-        self.last_move = None
-        self.released = {}
+        self.previous = {}
+        self.last_move = {}
+        self.released = defaultdict(dict)
         self.retouch_gaps = defaultdict(list)
         self.move_intervals = defaultdict(list)
         self.delays = defaultdict(list)
@@ -172,13 +173,25 @@ class TouchStats:
         if source not in self.movement_sources and source != 'release':
             source = 'unknown'
         stamp, active, began = event['t_us'], event['active'], event['began']
-        previous = self.previous
+        # 调试触点 12 独立于控制器的十个触点。旧录制中的调试触点共用控制器编号。
+        injected = source == 'injected' and (active & self.injected_bit or 'injected' in self.previous)
+        channel = 'injected' if injected else 'panel'
+        mask = self.injected_bit if injected else ~self.injected_bit
+        active &= mask
+        began &= mask
+        if source != 'injected' and not (event['active'] & self.injected_bit):
+            other = self.previous.get('injected')
+            if other and other['active']:
+                self.sources['injected']['lifts'] += 1
+                self.previous.pop('injected')
+        previous = self.previous.get(channel)
+        released = self.released[channel]
         if not previous or previous.get('source') != event.get('source') or previous['t_us'] >= stamp:
-            self.released.clear()
-            self.last_move = None
+            released.clear()
+            self.last_move.pop(channel, None)
             previous = None
         before = previous['active'] if previous else 0
-        self.previous = event
+        self.previous[channel] = dict(event, active=active)
         counts = self.sources[source]
         counts['reports'] += 1
         counts['began'] += began.bit_count()
@@ -194,16 +207,16 @@ class TouchStats:
         moving = source in self.movement_sources and active and active == before and not began
         if moving:
             counts['move_reports'] += 1
-            if self.last_move is not None:
-                self.move_intervals[source].append(stamp - self.last_move)
-        self.last_move = stamp if moving else None
+            if self.last_move.get(channel) is not None:
+                self.move_intervals[source].append(stamp - self.last_move[channel])
+        self.last_move[channel] = stamp if moving else None
         lifted = before & ~active
         counts['lifts'] += lifted.bit_count()
         for slot in range((lifted | began).bit_length()):
             if lifted & (1 << slot):
-                self.released[slot] = stamp
-            if began & (1 << slot) and slot in self.released:
-                self.retouch_gaps[source].append(stamp - self.released.pop(slot))
+                released[slot] = stamp
+            if began & (1 << slot) and slot in released:
+                self.retouch_gaps[source].append(stamp - released.pop(slot))
         return stamp, source
 
     def add(self, previous, sample, windows, first, last):
@@ -219,7 +232,7 @@ class TouchStats:
                 delta = counter_deltas(before, touch, self.counters)
         if not delta or delta.get('firmware_resets') or touch.get('overrun'):
             self.pending.clear()
-            self.previous = None
+            self.previous.clear()
         if not touch:
             return
         now = sample['t_us']
