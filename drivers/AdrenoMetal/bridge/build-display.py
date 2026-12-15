@@ -42,8 +42,7 @@ def peak_mib():
         key = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
         return (rust.work / (prefix + key[:16]) / filename).is_file()
 
-    code = dict(sources=perf.record(rust.sources().values()), inputs=perf.record([Path(rust.__file__), *rust.patches]),
-                rustc=run('rustc', '+stable', '-Vv'), target=rust.target)
+    code = rust.build_inputs(rust.sources())
     if not cached('rust-', code, rust.library):
         return 1792
     if not cached('turnip-', turnip.inputs()[1], turnip.name):

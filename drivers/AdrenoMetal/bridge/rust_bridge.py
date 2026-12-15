@@ -14,7 +14,8 @@ here = Path(__file__).resolve().parent
 work = local / 'gfx-work'
 translator = cache / 'run32-bridge-work/translator'
 patches = [here / 'translator-turn-plane.patch', here / 'translator-elish-resources.patch',
-           here / 'translator-display-pass.patch', here / 'translator-encoding.patch']
+           here / 'translator-display-pass.patch', here / 'translator-encoding.patch',
+           here / 'translator-adreno-upstream.patch']
 library = 'libadreno_metal_bridge.a'
 target = 'aarch64-apple-ios'
 
@@ -45,12 +46,16 @@ def compile_rust(output, files, identity, manifest):
             shutil.copyfile(path, dest)
             if digest(dest) != manifest['sources'][str(path.relative_to(root))]:
                 raise ValueError(path)
-        subprocess.run(['git', 'apply', '--directory=' + str(src.relative_to(root)), *patches], cwd=root, check=True)
+        subprocess.run(['env', 'DEVELOPER_DIR=/Library/Developer/CommandLineTools', 'git', 'apply',
+                        '--directory=' + str(src.relative_to(root)), *patches], cwd=root, check=True)
         air = src / 'build/adreno-metal-bridge'
         linker = src / 'link-macos'
         linker.write_text('#!/bin/sh\nexec env -u SDKROOT /usr/bin/cc "$@"\n')
         linker.chmod(0o700)
-        env = os.environ | dict(TMPDIR=str(src), CARGO_TARGET_DIR=str(src / 'target'), SDKROOT=str(sdk),
+        target_dir = work / 'cargo-ios'
+        if target_dir.is_symlink():
+            raise ValueError(target_dir)
+        env = os.environ | dict(TMPDIR=str(src), CARGO_TARGET_DIR=str(target_dir), SDKROOT=str(sdk),
                                 CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER=str(linker),
                                 CARGO_PROFILE_RELEASE_CODEGEN_UNITS='8', CARGO_PROFILE_RELEASE_LTO='thin',
                                 CARGO_PROFILE_RELEASE_DEBUG='0', IPHONEOS_DEPLOYMENT_TARGET='17.0',
@@ -63,19 +68,28 @@ def compile_rust(output, files, identity, manifest):
         dest = src / 'result'
         dest.mkdir()
         archive = dest / library
-        shutil.move(src / 'target' / target / 'release' / library, archive)
+        shutil.copyfile(target_dir / target / 'release' / library, archive)
         (dest / 'sources.json').write_text(json.dumps(manifest, indent=2, sort_keys=True) + '\n')
         (dest / 'sha256').write_text(digest(archive) + '\n')
         dest.rename(output)
 
 
+def build_inputs(files):
+    paths = [Path(__file__).resolve(), *patches]
+    flags = ('RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS', 'CARGO_BUILD_RUSTFLAGS', 'CC', 'CFLAGS', 'AR',
+             'CARGO_TARGET_AARCH64_APPLE_IOS_RUSTFLAGS', 'CARGO_TARGET_AARCH64_APPLE_IOS_LINKER')
+    return dict(sources={str(p.relative_to(root)): digest(p) for p in files.values()},
+                inputs={str(p.relative_to(root)): digest(p) for p in paths},
+                rustc=subprocess.check_output(['rustc', '+stable', '-Vv'], text=True),
+                cargo=subprocess.check_output(['cargo', '+stable', '-Vv'], text=True),
+                sdk=digest(sdk / 'SDKSettings.plist'), target=target,
+                env={name: os.environ[name] for name in flags if name in os.environ})
+
+
 def rust_bridge():
     work.mkdir(parents=True, exist_ok=True)
     files = sources()
-    paths = [Path(__file__).resolve(), *patches]
-    manifest = dict(sources={str(p.relative_to(root)): digest(p) for p in files.values()},
-                    inputs={str(p.relative_to(root)): digest(p) for p in paths},
-                    rustc=subprocess.check_output(['rustc', '+stable', '-Vv'], text=True), target=target)
+    manifest = build_inputs(files)
     key = hashlib.sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
     dest = work / ('rust-' + key[:16])
     if not dest.exists():
@@ -87,7 +101,7 @@ def rust_bridge():
     symbols = subprocess.check_output(['/opt/homebrew/opt/llvm/bin/llvm-nm', '-u', archive], text=True)
     if '_nmb_turn_plane_region' not in symbols.split():
         raise ValueError('Missing rotation command')
-    return archive, key, [*paths, receipt]
+    return archive, key, [Path(__file__).resolve(), *patches, receipt]
 
 
 if __name__ == '__main__':

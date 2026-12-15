@@ -1,0 +1,227 @@
+--- a/drivers/AdrenoMetal/bridge/NativeMetalObjects.rs
++++ b/drivers/AdrenoMetal/bridge/NativeMetalObjects.rs
+@@ -985,9 +985,9 @@
+     ("supportsTextureSampleCount:", 3),
+     ("supportsVertexAmplificationCount:", 3),
+     ("supportsRasterizationRateMapWithLayerCount:", 3),
+-    ("supportsFamily:", 3),
++    ("supportsFamily:", 4),
+     ("supportsPrimitiveType:", 3),
+-    ("supportsTextureWriteRoundingMode:", 3),
++    ("supportsTextureWriteRoundingMode:", 4),
+ ];
+
+ /// Every selector `nmb_device_answer` takes, with its kind, as C strings.
+@@ -1957,8 +1957,8 @@
+         }
+         if zero_rest {
+             let generic = get(library)?.0.new_function_with_name(name).map_err(e("function"))?;
+-            for (key, constant) in generic.function_constants_dictionary().map_err(e("function constants"))? {
+-                if values.by_name.contains_key(&key) || values.by_index.contains_key(&constant.index()) {
++            for (key, constant) in generic.function_constants_slice().map_err(e("function constants"))? {
++                if values.by_name.contains_key(key) || values.by_index.contains_key(&constant.index()) {
+                     continue;
+                 }
+                 let ty = constant.data_type();
+@@ -2012,7 +2012,7 @@
+         let library = &get(library)?.0;
+         let generic = library.new_function_with_name(name).map_err(e("function"))?;
+         let mut values = FunctionConstantValues::defaults();
+-        for (key, constant) in generic.function_constants_dictionary().map_err(e("function constants"))? {
++        for (key, constant) in generic.function_constants_slice().map_err(e("function constants"))? {
+             let ty = constant.data_type();
+             let bytes = constant_bytes(ty.as_raw());
+             if bytes == 0 {
+@@ -3692,15 +3692,15 @@
+
+ #[unsafe(no_mangle)]
+ pub extern "C" fn nmb_function_constant_count(function: *const NmbFunction) -> u32 {
+-    guard(0, || Ok(get(function)?.0.function_constants_dictionary().map_err(e("function constants"))?.len() as u32))
++    guard(0, || Ok(get(function)?.0.function_constants_slice().map_err(e("function constants"))?.len() as u32))
+ }
+
+ #[unsafe(no_mangle)]
+ pub extern "C" fn nmb_function_constant_at(function: *const NmbFunction, at: u32, name: *mut c_char, capacity: usize, index: *mut u64,
+                                            data_type: *mut u64, required: *mut bool) -> bool {
+     guard(false, || {
+-        let constants = get(function)?.0.function_constants_dictionary().map_err(e("function constants"))?;
+-        let (key, constant) = constants.iter().nth(at as usize).ok_or("no such constant")?;
++        let constants = get(function)?.0.function_constants_slice().map_err(e("function constants"))?;
++        let (key, constant) = constants.get(at as usize).ok_or("no such constant")?;
+         if name.is_null() || capacity == 0 || index.is_null() || data_type.is_null() || required.is_null() {
+             return Err("null out".into());
+         }
+@@ -3721,8 +3721,8 @@
+ #[unsafe(no_mangle)]
+ pub extern "C" fn nmb_function_constant_name_size(function: *const NmbFunction, at: u32) -> usize {
+     guard(0, || {
+-        let constants = get(function)?.0.function_constants_dictionary().map_err(e("function constants"))?;
+-        Ok(constants.iter().nth(at as usize).ok_or("no such constant")?.0.len() + 1)
++        let constants = get(function)?.0.function_constants_slice().map_err(e("function constants"))?;
++        Ok(constants.get(at as usize).ok_or("no such constant")?.0.len() + 1)
+     })
+ }
+ #[unsafe(no_mangle)]
+--- a/drivers/AdrenoMetal/bridge/NativeMetalPurge.rs
++++ b/drivers/AdrenoMetal/bridge/NativeMetalPurge.rs
+@@ -210,7 +210,7 @@
+ }
+
+ /// A kind of resource the bridge can make again from its description.
+-pub trait Kind: Clone + Send + Sync + 'static {
++pub trait Kind: Sized + Send + Sync + 'static {
+     /// What the resource was made of.
+     type Recipe: Send + Sync + 'static;
+     fn make(device: &Device, recipe: &Self::Recipe) -> Result<Self, String>;
+@@ -275,7 +275,7 @@
+
+ struct Slot<T> {
+     /// The runtime object; `None` while the resource is discarded.
+-    object: Option<T>,
++    object: Option<Arc<T>>,
+     /// The state Metal answers: the runtime's own, but Empty while `lost`.
+     state: PurgeableState,
+     /// When the state last changed, or the resource was last placed again by a use.
+@@ -318,7 +318,7 @@
+     }
+
+     /// The object, placed again where it was discarded: the use of a resource whose caller did not set NonVolatile first.
+-    fn live(&self) -> Result<T, String> {
++    fn live(&self) -> Result<Arc<T>, String> {
+         if let Some(object) = &lock(&self.slot).object {
+             return Ok(object.clone());
+         }
+@@ -327,7 +327,7 @@
+     }
+
+     /// The object where the resource has one, placing nothing.
+-    fn peek(&self) -> Option<T> {
++    fn peek(&self) -> Option<Arc<T>> {
+         lock(&self.slot).object.clone()
+     }
+
+@@ -353,7 +353,7 @@
+                 counts.again[how].fetch_add(1, Relaxed);
+                 counts.again_bytes[how].fetch_add(self.bytes, Relaxed);
+                 counts.out_bytes.fetch_sub(self.bytes, Relaxed);
+-                slot.object = Some(made);
++                slot.object = Some(Arc::new(made));
+                 slot.since = Instant::now();
+                 self.out.store(false, SeqCst);
+                 self.list();
+@@ -394,7 +394,7 @@
+             }
+         }
+         // Not lost: the resource has its object, and its state is the runtime's.
+-        let object = slot.object.clone().expect("a resource whose contents were not discarded has its object");
++        let object = slot.object.as_ref().expect("a resource whose contents were not discarded has its object");
+         let answer = object.state(requested)?;
+         // What the runtime keeps: Volatile asked of an Empty object stays Empty.
+         let now = match requested {
+@@ -513,7 +513,7 @@
+ /// retain, so a discard made while the call runs leaves the call's object whole).
+ pub enum Live<'a, T> {
+     Fixed(&'a T),
+-    Placed(T),
++    Placed(Arc<T>),
+ }
+
+ impl<T> std::ops::Deref for Live<'_, T> {
+@@ -531,7 +531,7 @@
+ /// object, which every call uses from then on; an encoder or a batch that bound the light one keeps it until it is done.
+ pub struct Forms<T: Kind> {
+     /// The object in use and whether it is the whole one.
+-    now: Mutex<(T, bool)>,
++    now: Mutex<(Arc<T>, bool)>,
+     whole: Box<dyn Fn() -> Result<T, String> + Send + Sync>,
+     tie: Option<Tie>,
+ }
+@@ -546,17 +546,17 @@
+
+ impl<T: Kind> Forms<T> {
+     /// The whole object, made at the first call that asks for it.
+-    fn whole(&self) -> Result<T, String> {
++    fn whole(&self) -> Result<Arc<T>, String> {
+         let mut now = lock(&self.now);
+         if !now.1 {
+-            *now = ((self.whole)()?, true);
++            *now = (Arc::new((self.whole)()?), true);
+             MADE_WHOLE.fetch_add(1, Relaxed);
+         }
+         Ok(now.0.clone())
+     }
+
+     /// The object in use: the light one until a call made it whole.
+-    fn any(&self) -> T {
++    fn any(&self) -> Arc<T> {
+         lock(&self.now).0.clone()
+     }
+ }
+@@ -590,7 +590,7 @@
+             return Resource::Fixed(object, None);
+         }
+         let bytes = object.bytes();
+-        let slot = Slot { object: Some(object), state: PurgeableState::NonVolatile, since: Instant::now(), lost: false };
++        let slot = Slot { object: Some(Arc::new(object)), state: PurgeableState::NonVolatile, since: Instant::now(), lost: false };
+         Resource::Kept(Arc::new_cyclic(|me| Cell {
+             purge: Arc::clone(purge),
+             recipe,
+@@ -609,7 +609,7 @@
+     /// `light`, which serves slot bindings alone, made of the resource `tie` is on, and `whole`, which makes the object every
+     /// other call uses.
+     pub fn forms(light: T, tie: Option<Tie>, whole: impl Fn() -> Result<T, String> + Send + Sync + 'static) -> Resource<T> {
+-        Resource::Forms(Forms { now: Mutex::new((light, false)), whole: Box::new(whole), tie })
++        Resource::Forms(Forms { now: Mutex::new((Arc::new(light), false)), whole: Box::new(whole), tie })
+     }
+
+     /// The object for a call that uses the resource, placed again where it was discarded, and made whole where it was light.
+--- a/translator/crates/metal2vulkan-runtime/src/library.rs
++++ b/translator/crates/metal2vulkan-runtime/src/library.rs
+@@ -29,7 +29,7 @@
+ };
+ use metal2vulkan::Budget;
+ use std::collections::BTreeMap;
+-use std::sync::{Arc, Mutex};
++use std::sync::{Arc, Mutex, OnceLock};
+
+ /// A Metal library (`MTLLibrary`). Cheap to clone; `Send + Sync`.
+ #[derive(Clone, Debug)]
+@@ -90,7 +90,7 @@
+     /// reflection call made, beside the five the property getters made -- where Metal answers
+     /// from the `MTLFunction` it already made. Sound for the same reasons as `properties`: every
+     /// input is fixed when the function is made.
+-    constants_dictionary: Arc<Mutex<Derived<BTreeMap<String, FunctionConstant>>>>,
++    constants_dictionary: Arc<OnceLock<Result<Box<[(String, FunctionConstant)]>, Error>>>,
+     /// The options the function was made with (`newFunctionWithDescriptor:`); none for the
+     /// other forms.
+     options: FunctionOptions,
+@@ -548,14 +548,23 @@
+     pub fn function_constants_dictionary(
+         &self,
+     ) -> Result<BTreeMap<String, FunctionConstant>, Error> {
++        self.function_constants_slice().map(|entries| entries.iter().cloned().collect())
++    }
++
++    /// 按名称排序，同一函数的多次查询共用这些常量。
++    pub fn function_constants_slice(&self) -> Result<&[(String, FunctionConstant)], Error> {
+         if self.specialized {
+-            return Ok(BTreeMap::new());
++            return Ok(&[]);
+         }
+-        Derived::or_derive(&self.constants_dictionary, || {
+-            self.function
+-                .function_constants_dictionary()
+-                .map_err(device_error)
+-        })
++        self.constants_dictionary
++            .get_or_init(|| {
++                self.function
++                    .function_constants_dictionary()
++                    .map(|entries| entries.into_iter().collect())
++                    .map_err(device_error)
++            })
++            .as_deref()
++            .map_err(Clone::clone)
+     }
+
+     /// The compile layer's function.

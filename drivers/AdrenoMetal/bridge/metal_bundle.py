@@ -75,6 +75,13 @@ def build(output, *, drawable_store=False, surface_store=False, extra_patches=()
         for source, change in [(plugin, cache_patch), (frontend, patch)]:
             shutil.copyfile(source, work / source.name)
             run('patch', '-f', '-p1', '-F0', '-d', work, '-i', change)
+        if rust is not None:
+            (work / 'bridge').mkdir()
+            shutil.copyfile(header, work / 'bridge' / header.name)
+            # 引号包含优先查找当前头文件的目录，所有间接引用必须使用同一份缓存配置。
+            for source in (base / 'drivers/AdrenoMetal').glob('*.h'):
+                shutil.copyfile(source, work / source.name)
+            extra_patches = (Path(__file__).with_name('metal-adreno-upstream.patch'), *extra_patches)
         if surface_store:
             run('patch', '-f', '-p1', '-F0', '-d', work, '-i', store_patch)
         for extra in extra_patches:
@@ -94,7 +101,7 @@ def build(output, *, drawable_store=False, surface_store=False, extra_patches=()
         for directory in includes[1:]:
             inputs.extend(sorted(directory.glob('*.h')))
         hashes = {str(p.relative_to(root)): digest(p) for p in inputs}
-        sources = {p.name: digest(p) for p in work.glob('*.mm')}
+        sources = {str(p.relative_to(work)): digest(p) for p in sorted(work.rglob('*')) if p.suffix in ('.mm', '.h')}
         metadata = json.loads((original / 'gpu-build.json').read_text())
         if rust is not None:
             metadata.update(runtime=rust[1][:32], component=rust[1][:40], bridge_component=rust[1][:40],
