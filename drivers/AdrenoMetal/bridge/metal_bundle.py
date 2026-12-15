@@ -5,6 +5,9 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import time
+
+import component_cache as cache_store
 
 root = Path(__file__).resolve().parents[3]
 local = root / '.local'
@@ -34,6 +37,13 @@ def run(*args):
 
 
 def build(output, *, drawable_store=False, surface_store=False, extra_patches=(), vulkan=None, rust=None):
+    started = time.perf_counter_ns()
+    timings = {}
+
+    def mark(name, begin):
+        timings[name] = round((time.perf_counter_ns() - begin) / 1_000_000, 3)
+
+    input_check = time.perf_counter_ns()
     archive = original_archive if rust is None else rust[0]
     patch = drawable_patch if drawable_store else readback_patch
     out = output.resolve() / 'readback'
@@ -48,7 +58,14 @@ def build(output, *, drawable_store=False, surface_store=False, extra_patches=()
         if digest(path) != sha:
             raise ValueError(path)
     run('codesign', '--verify', '--strict', original)
+    mark('validate_inputs', input_check)
+    toolchain_start = time.perf_counter_ns()
+    toolchain, compiler = cache_store.toolchain_identity()
+    environment = cache_store.relevant_environment()
+    frameworks = ('Foundation', 'Metal', 'IOSurface', 'CoreGraphics')
+    mark('toolchain', toolchain_start)
     with tempfile.TemporaryDirectory(dir=out) as folder:
+        stage_start = time.perf_counter_ns()
         work = Path(folder)
         bundle = work / original.name
         bundle.mkdir()
@@ -64,7 +81,8 @@ def build(output, *, drawable_store=False, surface_store=False, extra_patches=()
             run('patch', '-f', '-p1', '-F0', '-d', work, '-i', extra)
         pm4 = base / 'kits/AdrenoPM4'
         includes = [header.parents[1], base / 'drivers/AdrenoMetal', base / 'drivers/Adreno740', pm4, base / 'include']
-        inputs = [Path(__file__).resolve(), frontend, plugin, cache_patch, patch, archive, header, pm4 / 'AdrenoPM4.c']
+        inputs = [Path(__file__).resolve(), Path(cache_store.__file__).resolve(), frontend, plugin, cache_patch,
+                  patch, archive, header, pm4 / 'AdrenoPM4.c']
         if surface_store:
             inputs.append(store_patch)
         inputs.extend(extra_patches)
@@ -90,34 +108,142 @@ def build(output, *, drawable_store=False, surface_store=False, extra_patches=()
             metadata['cache_build'] = metadata['runtime'] + '-' + metadata['turnip_uuid']
         metadata['metal_source_sha256'] = hashlib.sha256(json.dumps([sources, hashes], sort_keys=True).encode()).hexdigest()
         metadata['metal_patch_sha256'] = digest(store_patch if surface_store else patch)
-        (bundle / 'gpu-build.json').write_text(json.dumps(metadata, indent=2) + '\n')
+        metadata_bytes = (json.dumps(metadata, indent=2) + '\n').encode()
+        (bundle / 'gpu-build.json').write_bytes(metadata_bytes)
+        mark('stage_sources', stage_start)
         flags = ['-target', 'arm64-apple-ios17.0', '-isysroot', sdk, '-O2', '-Wall', '-Wextra', '-Werror',
                  '-fstack-protector-strong']
-        obj = work / 'pm4.o'
-        run('clang', *flags, '-c', pm4 / 'AdrenoPM4.c', '-o', obj)
         executable = bundle / 'NativeAdrenoMetal'
-        # 普通跳板和选择器跳板同时存在时，链接器会随机交换两个 objc_msgSend 槽位。
-        run('clang++', *flags, f'-ffile-prefix-map={work}=AdrenoMetal', '-std=c++17', '-fobjc-arc',
-            '-fno-objc-msgsend-selector-stubs', '-Wno-deprecated-declarations', '-bundle',
-            '-DMTLMathModeSafe=0', '-DMTLMathModeRelaxed=1', '-DMTLMathModeFast=2',
-            '-DMTLMathFloatingPointFunctionsFast=0', '-DMTLMathFloatingPointFunctionsPrecise=1',
-            f'-DNATIVE_METAL_BUILD_ID="{metadata["metal_source_sha256"]}"', *['-I' + str(p) for p in includes],
-            work / plugin.name, work / frontend.name, obj, archive, '-framework', 'Foundation', '-framework', 'Metal',
-            '-framework', 'IOSurface', '-framework', 'CoreGraphics', '-Wl,-dead_strip', '-o', executable)
-        run('strip', '-x', executable)
-        if rust is not None and (b'tu_darwin_turn_plane_region' not in executable.read_bytes() or
-                                 metadata['runtime'].encode() not in executable.read_bytes()):
+        obj_flags = [*flags, f'-ffile-prefix-map={work}=AdrenoMetal', '-std=c++17', '-fobjc-arc',
+                     '-fno-objc-msgsend-selector-stubs', '-Wno-deprecated-declarations',
+                     '-DMTLMathModeSafe=0', '-DMTLMathModeRelaxed=1', '-DMTLMathModeFast=2',
+                     '-DMTLMathFloatingPointFunctionsFast=0', '-DMTLMathFloatingPointFunctionsPrecise=1',
+                     f'-DNATIVE_METAL_BUILD_ID="{metadata["metal_source_sha256"]}"',
+                     *['-I' + str(p) for p in includes]]
+        dependency_start = time.perf_counter_ns()
+        object_specs = []
+        for name, compiler_name, compiler_flags, source in [
+            ('AdrenoPM4.o', 'clang', flags, pm4 / 'AdrenoPM4.c'),
+            (plugin.stem + '.o', 'clang++', obj_flags, work / plugin.name),
+            (frontend.stem + '.o', 'clang++', obj_flags, work / frontend.name),
+        ]:
+            dependencies, preprocessed_sha256 = cache_store.scan_dependencies(
+                toolchain['tools'][compiler_name]['invoked']['path'], compiler_flags,
+                source, work, name)
+            codegen_flags = [str(flag) for flag in compiler_flags
+                             if not str(flag).startswith(('-D', '-I'))]
+            compile_args = cache_store.normalize_arguments(
+                [compiler_name, *codegen_flags], work)
+            manifest = dict(format=cache_store.FORMAT, owner=cache_store.OWNER, artifact=name,
+                            source=cache_store.normalize_argument(source, work), source_sha256=digest(source),
+                            preprocessed_sha256=preprocessed_sha256,
+                            compile_args=compile_args, toolchain=toolchain, env=environment,
+                            dependencies=dependencies)
+            object_specs.append((name, compiler_name, compiler_flags, source, manifest))
+        mark('dependency_scan', dependency_start)
+        objects = []
+        object_records = []
+        for name, compiler_name, compiler_flags, source, manifest in object_specs:
+            obj_path = work / name
+            lookup_start = time.perf_counter_ns()
+            cached = cache_store.get_object(manifest, obj_path)
+            if cached is None:
+                compile_start = time.perf_counter_ns()
+                run(compiler_name, *compiler_flags, '-c', source, '-o', obj_path)
+                mark('compile_' + name, compile_start)
+                cache_store.verify_dependencies(manifest, work)
+                cached = cache_store.put_object(manifest, obj_path)
+                status = 'compiled'
+            else:
+                status = 'hit'
+                cache_store.verify_dependencies(manifest, work)
+            mark('object_' + name, lookup_start)
+            record = dict(name=name, key=cache_store.manifest_key(manifest), sha256=cached['sha256'])
+            objects.append(dict(status=status, **record))
+            object_records.append(record)
+        pm4_obj = work / 'AdrenoPM4.o'
+        plugin_obj = work / (plugin.stem + '.o')
+        frontend_obj = work / (frontend.stem + '.o')
+        link_args = ['clang++', '-target', 'arm64-apple-ios17.0', '-isysroot', sdk, '-bundle',
+                     '-o', str(executable), str(plugin_obj), str(frontend_obj), str(pm4_obj), str(archive),
+                     *[arg for framework in frameworks for arg in ('-framework', framework)], '-Wl,-dead_strip']
+        link_inputs_start = time.perf_counter_ns()
+        link_inputs = cache_store.link_dependencies(toolchain, sdk, frameworks)
+        mark('link_dependencies', link_inputs_start)
+        bundle_files = sorted(['Info.plist', 'NativeAdrenoMetal', '_CodeSignature/CodeResources',
+                               'gpu-build.json', driver.name])
+        bundle_manifest = dict(
+            format=cache_store.FORMAT, owner=cache_store.OWNER, kind='metal-bundle',
+            toolchain=toolchain, env=environment, objects=object_records,
+            link_command=cache_store.normalize_arguments(link_args, work), link_inputs=link_inputs,
+            bundle_files=bundle_files,
+            bundle_inputs={
+                'Info.plist': digest(original / 'Info.plist'),
+                'gpu-build.json': hashlib.sha256(metadata_bytes).hexdigest(),
+                driver.name: digest(driver),
+            },
+            capture=not drawable_store,
+        )
+        bundle_key = cache_store.manifest_key(bundle_manifest)
+        bundle_out = out / original.name
+        lookup_start = time.perf_counter_ns()
+        frozen = cache_store.get_bundle(bundle_manifest, bundle_out)
+        mark('bundle_lookup', lookup_start)
+        if frozen is None:
+            link_start = time.perf_counter_ns()
+            run(*link_args)
+            mark('link', link_start)
+            strip_start = time.perf_counter_ns()
+            run('strip', '-x', executable)
+            mark('strip', strip_start)
+            if rust is not None and (b'tu_darwin_turn_plane_region' not in executable.read_bytes() or
+                                     metadata['runtime'].encode() not in executable.read_bytes()):
+                raise ValueError('Missing hardware rotation or Rust runtime identity')
+            sign_start = time.perf_counter_ns()
+            run('codesign', '--force', '-s', '-', '--identifier', 'org.blu-sharky.NativeAdrenoMetal',
+                '--pagesize', '4096', bundle)
+            run('codesign', '--verify', '--strict', bundle)
+            mark('sign', sign_start)
+            data = executable.read_bytes()
+            if b'BanGDream' not in data or b'NativeAdrenoMetal CB dump' not in data:
+                raise ValueError('Missing Metal markers')
+            if (b'rgb_nonzero' in data) == drawable_store:
+                raise ValueError('Unexpected capture mode')
+            if not executable.stat().st_mode & 0o111:
+                raise ValueError('Metal executable lacks execute permission')
+            freeze_start = time.perf_counter_ns()
+            frozen = cache_store.put_bundle(bundle_manifest, bundle, bundle_out)
+            mark('cache_freeze', freeze_start)
+            status = 'miss'
+        else:
+            status = 'hit'
+        verify_start = time.perf_counter_ns()
+        if (bundle_out / 'gpu-build.json').read_bytes() != metadata_bytes:
+            raise ValueError('Cached Metal metadata mismatch')
+        if (bundle_out / 'Info.plist').read_bytes() != (original / 'Info.plist').read_bytes():
+            raise ValueError('Cached Metal Info.plist mismatch')
+        run('codesign', '--verify', '--strict', bundle_out)
+        data = (bundle_out / 'NativeAdrenoMetal').read_bytes()
+        if rust is not None and (b'tu_darwin_turn_plane_region' not in data or
+                                 metadata['runtime'].encode() not in data):
             raise ValueError('Missing hardware rotation or Rust runtime identity')
-        run('codesign', '--force', '-s', '-', '--identifier', 'org.blu-sharky.NativeAdrenoMetal', '--pagesize', '4096', bundle)
-        run('codesign', '--verify', '--strict', bundle)
-        data = executable.read_bytes()
         if b'BanGDream' not in data or b'NativeAdrenoMetal CB dump' not in data:
             raise ValueError('Missing Metal markers')
         if (b'rgb_nonzero' in data) == drawable_store:
             raise ValueError('Unexpected capture mode')
-        files = {str(p.relative_to(bundle)): digest(p) for p in bundle.rglob('*') if p.is_file()}
+        if not (bundle_out / 'NativeAdrenoMetal').stat().st_mode & 0o111:
+            raise ValueError('Cached Metal executable lacks execute permission')
+        files = {name: digest(bundle_out / name) for name in bundle_files}
+        expected = {name: record['sha256'] for name, record in frozen['files'].items()}
+        if files != expected:
+            raise ValueError('Metal cache output mismatch')
+        mark('verify', verify_start)
+        total_ms = round((time.perf_counter_ns() - started) / 1_000_000, 3)
+        timings['total'] = total_ms
+        cache_status = dict(status=status, key=bundle_key, objects=objects)
+        cache_store.record_timing(status, bundle_key, timings, objects,
+                                  'bundle-hit' if status == 'hit' else 'bundle-miss')
         receipt = dict(inputs=hashes, sources=sources, files=files, capture=not drawable_store,
-                       compiler=subprocess.check_output(['clang', '--version'], text=True).splitlines()[0])
-        shutil.copytree(bundle, out / bundle.name, dirs_exist_ok=True)
+                       compiler=compiler, component_cache=cache_status, timings_ms=timings)
         (out / 'build.json').write_text(json.dumps(receipt, indent=2, sort_keys=True) + '\n')
         return receipt

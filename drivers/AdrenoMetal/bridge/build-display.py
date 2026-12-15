@@ -61,7 +61,7 @@ def build_metal(stage, *, kernel_tag, keyboard_layout_diagnostics):
     patches = [here / 'frame-profile.patch', here / 'metal-turn-plane.patch', here / 'metal-game-metrics.patch']
     if kernel_tag:
         patches.extend([here / 'metal-app-frames.patch', here / 'metal-layer-light.patch',
-                        here / 'metal-display-pass.patch'])
+                        here / 'metal-display-pass.patch',here / 'metal-encoding.patch'])
     if keyboard_layout_diagnostics:
         patches.append(here / 'metal-keyboard-layout.patch')
     receipt = build(stage, drawable_store=True, vulkan=turnip.turnip(), rust=rust.rust_bridge(), extra_patches=patches)
@@ -90,7 +90,7 @@ def build_forecast(stage):
     return ('addons/' + library.name, 0o755, data), cdhash, inputs
 
 
-def packed(stage, work, receipt, kernel_tag, game, attended_no_watchdog):
+def packed(stage, work, receipt, kernel_tag, game, attended_no_watchdog,watchdog_seconds):
     baseline, reference = (perf.p2_image, perf.p2_sha) if kernel_tag else (ax_image, ax_sha)
     binary = None
     extras = {}
@@ -101,6 +101,8 @@ def packed(stage, work, receipt, kernel_tag, game, attended_no_watchdog):
     check('baseline digest', digest(baseline) == reference)
     args, before = unpack(baseline, work)
     variant = perf.game_args if game else perf.debug_args
+    if watchdog_seconds is not None:
+        variant=perf.watchdog_args(watchdog_seconds)
     if attended_no_watchdog:
         variant = perf.nodog_args
     if kernel_tag:
@@ -236,7 +238,7 @@ def packed(stage, work, receipt, kernel_tag, game, attended_no_watchdog):
                 changed_addon_files=sorted(k for k, data in actual.items() if content.get(k) != data))
 
 
-def verify(stage, manifest):
+def verify(stage, manifest,watchdog_seconds=None):
     full = bool(manifest['kernel_tag'])
     baseline, reference = (perf.p2_image, perf.p2_sha) if full else (ax_image, ax_sha)
     image = stage / manifest['image']
@@ -246,6 +248,8 @@ def verify(stage, manifest):
     check('reference watchdog', variants[debug_suffix] == perf.debug_args and variants[nodog_suffix] == perf.nodog_args)
     if manifest['game']:
         variants[debug_suffix] = perf.game_args
+    if watchdog_seconds is not None:
+        variants[debug_suffix]=perf.watchdog_args(watchdog_seconds)
     suffix = debug_suffix if manifest['watchdog_image_suffix'] else nodog_suffix
     check('image variant', image.name == stage.name + suffix and (full or suffix == debug_suffix))
     expected_flags = set(variants[suffix].values())
@@ -326,11 +330,15 @@ def main():
     mode.add_argument('--tag')
     parser.add_argument('--kernel-tag')
     parser.add_argument('--game-ipa', type=Path)
+    parser.add_argument('--watchdog-seconds',type=int,help='临时启动看门狗时长，100 至 600 秒')
     parser.add_argument('--keyboard-layout-diagnostics', action='store_true',
                         help='记录系统键盘布局和匿名面板切换计数，需指定 --kernel-tag')
     parser.add_argument('--attended-no-watchdog', action='store_true',
                         help='仅限真人在场测试，使用免看门狗配方并关闭 USB 日志，需指定 --kernel-tag')
     args = parser.parse_args()
+    if args.watchdog_seconds is not None:
+        if args.attended_no_watchdog or not args.kernel_tag or not 100<=args.watchdog_seconds<=600:
+            parser.error('--watchdog-seconds requires a debug kernel and 100..600 seconds')
     if args.game_ipa and not args.kernel_tag:
         parser.error('--game-ipa requires --kernel-tag')
     if args.keyboard_layout_diagnostics and not args.kernel_tag:
@@ -354,9 +362,9 @@ def main():
                               keyboard_layout_diagnostics=args.keyboard_layout_diagnostics)
         os.environ['TMPDIR'] = str(stage)
         with tempfile.TemporaryDirectory(dir=stage) as folder:
-            manifest = packed(stage, Path(folder), receipt, args.kernel_tag, game, args.attended_no_watchdog)
+            manifest = packed(stage, Path(folder), receipt, args.kernel_tag, game, args.attended_no_watchdog,args.watchdog_seconds)
         (stage / (args.tag + '.manifest.json')).write_text(json.dumps(manifest, indent=2, sort_keys=True) + '\n')
-        verify(stage, manifest)
+        verify(stage, manifest,args.watchdog_seconds)
 
 
 if __name__ == '__main__':

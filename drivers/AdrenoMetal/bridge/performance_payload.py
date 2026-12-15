@@ -74,8 +74,15 @@ def kernel_inputs(tag, work):
     return binary, record(files)
 
 
+def watchdog_args(seconds):
+    require(type(seconds)==int and 100<=seconds<=600,'P2 watchdog seconds')
+    return {**debug_args,'elish-gui-probe-seconds':f'elish-gui-probe-seconds={seconds}'}
+
+
 def prepare(work, tag, before, variant):
-    require(variant in (debug_args, game_args, nodog_args), 'P2 boot variant')
+    if variant!=nodog_args:
+        seconds=int(variant['elish-gui-probe-seconds'].split('=')[1])
+        require(variant==watchdog_args(seconds),'P2 boot variant')
     proof = p2 / 'p2-v11.manifest.json'
     identity = json.loads(proof.read_text())
     require(identity['image_sha256'] == p2_sha and identity['payload'] == before and

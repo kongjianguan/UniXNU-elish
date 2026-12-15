@@ -1,0 +1,65 @@
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -2928,8 +2928,14 @@
+  if(dumpMaybe(_commandBuffer))[self dumpBind:[NSData dataWithBytes:bytes length:length] index:index stage:stage];
+  if(gDrawStats)[self noteState:kDSBytes key:stage<<8|(uint32_t)index object:nullptr value:hashBytes(bytes,length)];
+  if(!gEncodeThread){[self check:nmb_encoder_set_bytes(_handle,stage,bytes,length,(uint32_t)index) what:"setBytes"];return;}
+- const std::vector<uint8_t> copy((const uint8_t *)bytes,(const uint8_t *)bytes+(bytes?length:0));   // the caller's bytes are its own again
+- ENCODE([self check:nmb_encoder_set_bytes(self->_handle,stage,copy.empty()?nullptr:copy.data(),length,(uint32_t)index) what:"setBytes"]);
++ std::vector<uint8_t> copy;
++ if(bytes && length) {
++  const auto *first=static_cast<const uint8_t *>(bytes);
++  copy.assign(first,first+length);
++ }
++ encodeLater([=,copy=std::move(copy)]{
++  [self check:nmb_encoder_set_bytes(self->_handle,stage,copy.empty()?nullptr:copy.data(),length,(uint32_t)index) what:"setBytes"];
++ },__func__,__LINE__,diagOn()?encodeCommandOf(self):0);
+ }
+ - (void)fence:(id<MTLFence>)fence stages:(uint64_t)stages update:(bool)update {
+  if(![(id)fence isKindOfClass:[NBFence class]]){[_commandBuffer refuse:@"foreign fence"];return;}
+@@ -3095,14 +3101,18 @@
+  if(!v || !count || count>16){[self.commandBuffer refuse:@"invalid viewport array"];return;}
+  std::vector<double> values;values.reserve(count*6);
+  for(NSUInteger i=0;i<count;i++)values.insert(values.end(),{v[i].originX,v[i].originY,v[i].width,v[i].height,v[i].znear,v[i].zfar});
+- ENCODE([self check:nmb_render_set_viewports(self.handle,values.data(),count) what:"setViewports"]);
++ encodeLater([=,values=std::move(values)]{
++  [self check:nmb_render_set_viewports(self.handle,values.data(),count) what:"setViewports"];
++ },__func__,__LINE__,diagOn()?encodeCommandOf(self):0);
+ }
+ - (void)setScissorRects:(const MTLScissorRect *)r count:(NSUInteger)count {
+  if(!r || !count || count>16){[self.commandBuffer refuse:@"invalid scissor array"];return;}
+  [self noteScissor:r count:count];
+  std::vector<uint64_t> values;values.reserve(count*4);
+  for(NSUInteger i=0;i<count;i++)values.insert(values.end(),{r[i].x,r[i].y,r[i].width,r[i].height});
+- ENCODE([self check:nmb_render_set_scissors(self.handle,values.data(),count) what:"setScissorRects"]);
++ encodeLater([=,values=std::move(values)]{
++  [self check:nmb_render_set_scissors(self.handle,values.data(),count) what:"setScissorRects"];
++ },__func__,__LINE__,diagOn()?encodeCommandOf(self):0);
+ }
+ - (void)setScissorRect:(MTLScissorRect)r {
+  const std::array<uint64_t,4> values={r.x,r.y,r.width,r.height};
+@@ -3892,9 +3902,9 @@
+  unsigned traceAttachment=0;
+  auto attachment=[&](MTLRenderPassAttachmentDescriptor *a,NmbPassAttachment &out)->bool {
+   const unsigned attachmentIndex=traceAttachment++;
+-  if(!a.texture)return true;
+-  if(![(id)a.texture isKindOfClass:[NBTexture class]])return false;
+   NBTexture *texture=(NBTexture *)a.texture;
++  if(!texture)return true;
++  if(![texture isKindOfClass:[NBTexture class]])return false;
+   if(gRhythm.load(std::memory_order_relaxed) && texture.pixelFormat==MTLPixelFormatRG11B10Float &&
+      texture.width*texture.height>=2000000) {
+    gHdrUsage=(uint32_t)texture.usage;
+@@ -3994,7 +4004,11 @@
+  for(unsigned i=0;i<8;i++) {
+   MTLRenderPassColorAttachmentDescriptor *c=d.colorAttachments[i];
+   if(!attachment(c,pass.colors[i])){[self refuse:@"foreign color attachment"];return nil;}
+-  pass.colors[i].clear[0]=c.clearColor.red;pass.colors[i].clear[1]=c.clearColor.green;pass.colors[i].clear[2]=c.clearColor.blue;pass.colors[i].clear[3]=c.clearColor.alpha;
++  const MTLClearColor clear=c.clearColor;
++  pass.colors[i].clear[0]=clear.red;
++  pass.colors[i].clear[1]=clear.green;
++  pass.colors[i].clear[2]=clear.blue;
++  pass.colors[i].clear[3]=clear.alpha;
+  }
+  if(!attachment(d.depthAttachment,pass.depth) || !attachment(d.stencilAttachment,pass.stencil)){[self refuse:@"foreign depth/stencil attachment"];return nil;}
+  pass.depth.clear[0]=d.depthAttachment.clearDepth;pass.stencil.clear[0]=d.stencilAttachment.clearStencil;

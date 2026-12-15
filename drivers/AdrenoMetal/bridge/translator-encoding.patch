@@ -1,0 +1,87 @@
+--- a/translator/crates/metal2vulkan-runtime/src/pipeline/render.rs
++++ b/translator/crates/metal2vulkan-runtime/src/pipeline/render.rs
+@@ -342,7 +342,7 @@
+     /// first, at most [`LAST_PIPELINES`] (`RenderVariant::begin_graphics_pipeline`).
+     last_pipelines: Mutex<VecDeque<LastPipeline>>,
+     /// Its routing into the pass colors it was last set in a pass of (`GraphicsState::routed`).
+-    routed: Mutex<Option<(PassColors, Result<Arc<Routing>, u32>)>>,
++    routed: Mutex<Option<(PassColors, RoutedPass)>>,
+     /// What its pool pieces hold (`piece_holds.rs`): its draws' makings, kept here so a pool
+     /// thread never holds the device's last reference.
+     pieces: Arc<PieceHolds<PieceHeld>>,
+@@ -385,6 +385,9 @@
+ /// A pass's color formats, by index: what a state's routing is found for
+ /// ([`GraphicsState::routed`]).
+ pub(crate) type PassColors = [Option<PixelFormat>; MAX_COLOR_ATTACHMENTS];
++
++// 每个管线程序只保留最近一组附件格式。颜色集合仅依赖程序与这组格式。
++pub(crate) type RoutedPass = Result<(Arc<Routing>, Arc<crate::render::RoutedColors>), u32>;
+
+ /// A `VkPipeline` a state's draw found made in its variant's memo: the variant (held weakly, so
+ /// the state holds it no longer than before, and its address stays its own while held), the key,
+@@ -2494,12 +2497,16 @@
+         &self,
+         pass: &PassColors,
+         route: impl FnOnce() -> Result<Routing, u32>,
+-    ) -> Result<Arc<Routing>, u32> {
++        colors: impl FnOnce(&Routing) -> crate::render::RoutedColors,
++    ) -> RoutedPass {
+         let mut routed = lock(&self.0.routed);
+         if let Some((_, routing)) = routed.as_ref().filter(|(colors, _)| colors == pass) {
+             return routing.clone();
+         }
+-        let routing = route().map(Arc::new);
++        let routing = route().map(|routing| {
++            let colors = Arc::new(colors(&routing));
++            (Arc::new(routing), colors)
++        });
+         *routed = Some((*pass, routing.clone()));
+         routing
+     }
+--- a/translator/crates/metal2vulkan-runtime/src/render.rs
++++ b/translator/crates/metal2vulkan-runtime/src/render.rs
+@@ -2172,7 +2172,7 @@
+ /// The pass colors a draw of a drawing state zeroes, and the state's colors it drops, by its
+ /// routing (`ShapeInputs::zeroed_colors`, `ShapeInputs::dropped_colors`).
+ #[derive(Clone, PartialEq)]
+-struct RoutedColors {
++pub(crate) struct RoutedColors {
+     zeroed: BTreeMap<u32, PixelFormat>,
+     dropped: BTreeSet<u32>,
+ }
+@@ -3218,11 +3218,14 @@
+         // Routed once here: the check and each draw read it (`routing`).
+         if let RenderStateKind::Graphics(graphics) = state.kind() {
+             let pass = self.layout.pass_formats();
+-            let routing = graphics.routed(&pass, || ShapeInputs::route(graphics, &pass));
+-            let colors = routing
+-                .as_ref()
+-                .ok()
+-                .map(|routing| Arc::new(self.shape_inputs().colors_by(graphics, routing)));
++            let (routing, colors) = match graphics.routed(
++                &pass,
++                || ShapeInputs::route(graphics, &pass),
++                |routing| self.shape_inputs().colors_by(graphics, routing),
++            ) {
++                Ok((routing, colors)) => (Ok(routing), Some(colors)),
++                Err(index) => (Err(index), None),
++            };
+             self.routed = Some(Routed {
+                 routing,
+                 colors,
+--- a/translator/crates/metal2vulkan-runtime/src/render/draw_shape.rs
++++ b/translator/crates/metal2vulkan-runtime/src/render/draw_shape.rs
+@@ -130,6 +130,12 @@
+             Some(routed) if routed.state.same(pipeline) && routed.pass == pass => {
+                 routed.routing.clone()
+             }
+-            _ => pipeline.routed(&pass, || Self::route(pipeline, &pass)),
++            _ => pipeline
++                .routed(
++                    &pass,
++                    || Self::route(pipeline, &pass),
++                    |routing| self.colors_by(pipeline, routing),
++                )
++                .map(|(routing, _)| routing),
+         }
+     }
