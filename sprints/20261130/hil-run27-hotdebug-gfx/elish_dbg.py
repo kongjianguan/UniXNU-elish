@@ -23,6 +23,7 @@ END = 0x1F
 MAGIC = b"EDBG "
 TCP_MAGIC = b"EDB2"
 MAX_REQUEST = 4096
+MAX_TCP_REQUEST = 65536
 MAX_RESPONSE = 96 * 1024
 VID = 0x1209
 PID = 0x0001
@@ -194,11 +195,11 @@ def repository():
     )
 
 
-def request_bytes(sequence, arguments):
+def request_bytes(sequence, arguments, limit=MAX_REQUEST):
     arguments = json.dumps(arguments, ensure_ascii=True, separators=(",", ":")).encode("ascii")
     body = b"REQ " + str(sequence).encode() + b" " + arguments
-    if len(body) + len(MAGIC) > MAX_REQUEST:
-        raise ValueError("Command exceeds 4096 bytes")
+    if len(body) + len(MAGIC) > limit:
+        raise ValueError(f"Command exceeds {limit} bytes")
     return body
 
 
@@ -243,6 +244,8 @@ def decode_escr_to_png(payload):
 def command_timeout(arguments):
     if not arguments:
         return 40.0
+    if arguments[0] in ('ls-install', 'sha256'):
+        return 180.0
     if arguments[0] == "oslog-query":
         return 30.0
     if arguments[0] == "oslog-stream" and len(arguments) >= 2:
@@ -488,7 +491,7 @@ class EncryptedTcpClient:
             raise
 
     def send_record(self, plaintext, deadline=None, limit=40.0):
-        if not 1 <= len(plaintext) <= MAX_REQUEST:
+        if not 1 <= len(plaintext) <= MAX_TCP_REQUEST:
             raise ValueError("TCP plaintext out of bounds")
         ciphertext = aes256_ctr(self.c2s_enc, self.tx_seq, plaintext)
         tag = record_mac(self.c2s_mac, self.tx_seq, ciphertext)

@@ -6,6 +6,7 @@ import hashlib
 import io
 import itertools
 import json
+import mmap
 from pathlib import Path, PurePosixPath
 import plistlib
 import re
@@ -37,17 +38,21 @@ class Device:
         self.ids = itertools.count(1)
         self.client = client
 
-    def call(self, *args):
+    def read(self, *args):
         data = bytearray()
-        for status, part in self.client.responses(next(self.ids), list(args), time.monotonic() + 75):
+        deadline = time.monotonic() + edb.command_timeout(args)
+        for status, part in self.client.responses(next(self.ids), list(args), deadline):
             data.extend(part)
             if status == b'ERR':
                 raise RuntimeError(args[0], data.decode(errors='replace'))
             if status == b'OK':
-                return data.decode()
+                return data
         raise OSError('Missing EDB2 response')
 
-    def size(self, name):
+    def call(self, *args):
+        return self.read(*args).decode()
+
+    def staging(self, name):
         try:
             info = self.call('stat', name)
         except RuntimeError as error:
@@ -55,18 +60,36 @@ class Device:
                 return None
             raise
         check(info.startswith('mode=0100') and ' uid=0 ' in info, 'staging file identity')
-        return int(re.search(r'\bsize=(\d+)', info)[1])
+        return {key: int(value) for key, value in re.findall(r'\b(size|inode|mtime)=(\d+)', info)}
+
+    def size(self, name):
+        current = self.staging(name)
+        return current['size'] if current else None
+
+    def check_archive(self, file, data, current):
+        length = current['size']
+        actual = self.call('sha256', file)
+        check(actual == digest(memoryview(data)[:length]), 'device digest')
+        check(current == self.staging(file), 'staging file changed during verification')
+        report('verified', method='sha256', bytes=length, sha256=actual)
 
     def upload(self, file, data):
         sha = digest(data)
-        size = self.size(file)
-        start = size or 0
+        current = self.staging(file)
+        start = current['size'] if current else 0
         check(start <= len(data), 'staging length')
-        if size is not None:
-            check(self.call('sha256', file) == digest(data[:start]), 'staging prefix')
+        if current:
+            self.check_archive(file, data, current)
+            if start == len(data):
+                return current
         report('transfer', offset=start, size=len(data), sha256=sha)
-        block = 2700
-        window = block * 24
+        block = 48000
+        window = block * 12
+        acknowledged = hashlib.sha256()
+        acknowledged.update(memoryview(data)[:start])
+        segment = hashlib.sha256()
+        segment_start = start
+        count = 0
         for offset in range(start, len(data), window):
             sent = []
             deadline = time.monotonic() + 30
@@ -74,15 +97,27 @@ class Device:
                 part = data[pos:pos + block]
                 seq = next(self.ids)
                 args = ['put-chunk', file, str(pos), base64.b64encode(part).decode()]
-                self.client.send_record(edb.request_bytes(seq, args), deadline)
-                sent.append((seq, f'wrote={len(part)} offset={pos}'.encode()))
-            for expected, result in sent:
+                self.client.send_record(edb.request_bytes(seq, args, edb.MAX_TCP_REQUEST), deadline)
+                sent.append((seq, pos, part))
+            for expected, pos, part in sent:
                 actual = edb.decode_response(self.client.recv_record(deadline))
-                check(actual == (expected, b'OK', result), f'upload confirmation at {offset}')
-            if (offset - start) % (window * 128) == 0:
-                report('progress', bytes=min(offset + window, len(data)))
-        check(self.size(file) == len(data) and self.call('sha256', file) == sha, 'device archive digest')
-        report('verified', sha256=sha)
+                result = f'wrote={len(part)} offset={pos}'.encode()
+                check(actual == (expected, b'OK', result), f'upload confirmation at {pos}')
+                acknowledged.update(part)
+                segment.update(part)
+                count += 1
+            end = min(offset + window, len(data))
+            if end - segment_start >= 32 * 1024**2 or end == len(data):
+                written = self.staging(file)
+                check(written and written['size'] == end, 'device archive length')
+                check(not current or current['inode'] == written['inode'], 'staging file replaced')
+                current = written
+                report('acknowledged', start=segment_start, end=end, chunks=count,
+                       sha256=segment.hexdigest(), stat=written)
+                segment_start, count, segment = end, 0, hashlib.sha256()
+        check(acknowledged.hexdigest() == sha == digest(data), 'source changed during upload')
+        self.check_archive(file, data, current)
+        return current
 
     def info(self, identifier):
         result = json.loads(self.call('ls-info', identifier))
@@ -100,16 +135,25 @@ class Device:
 
 
 def system_install(device, ipa, info, launch):
-    data = ipa.read_bytes()
-    remote = '/private/var/ngpu/install-' + digest(data) + '.ipa'
-    device.upload(remote, data)
+    identifier = info['CFBundleIdentifier']
     try:
-        report('installed', result=device.call('ls-install', remote, 'Developer', info['CFBundleIdentifier']))
-    finally:
-        if device.size(remote) is not None and device.call('sha256', remote) == digest(data):
-            device.call('rm-rf', remote)
-    current = device.info(info['CFBundleIdentifier'])
-    check(current['build'] == info['CFBundleVersion'], 'installed build')
+        current = device.info(identifier)
+    except RuntimeError as error:
+        if error.args[0] != 'ls-info' or error.args[1].strip() != 'application: No such file or directory':
+            raise
+        current = None
+    if current is None or current['build'] != info['CFBundleVersion']:
+        with ipa.open('rb') as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as data:
+            remote = '/private/var/ngpu/install-' + digest(data) + '.ipa'
+            staged = device.upload(remote, data)
+            report('installing', identifier=identifier, size=len(data))
+            result = device.call('ls-install', remote, 'Developer', identifier)
+            check(result.strip() == 'installed=1', result)
+            current = device.info(identifier)
+            check(current['build'] == info['CFBundleVersion'], 'installed build')
+            report('installed', result=result)
+            if device.staging(remote) == staged:
+                device.call('rm-rf', remote)
     if launch:
         device.launch(current)
 
