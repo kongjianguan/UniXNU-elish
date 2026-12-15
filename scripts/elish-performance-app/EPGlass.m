@@ -41,6 +41,16 @@
 - (void)adapt:(NSNotification *)notification {
     (void)notification;
     BOOL solid = UIAccessibilityIsReduceTransparencyEnabled() || UIAccessibilityDarkerSystemColorsEnabled();
+    _edge.hidden = _fixedBackground;
+    self.layer.borderWidth = _fixedBackground ? .75 : 0;
+    self.layer.borderColor = [UIColor colorWithWhite:1 alpha:solid ? .55 : .21].CGColor;
+    _material.hidden = _fixedBackground;
+    self.backgroundColor = _fixedBackground ? EPTheme.cardAlt : UIColor.clearColor;
+    if (_fixedBackground) {
+        _material.effect = nil;
+        _reflection.hidden = solid;
+        return;
+    }
     if (_scrolling) {
         _material.effect = nil;
         _material.backgroundColor = [UIColor colorWithRed:.135 green:.185 blue:.255 alpha:1];
@@ -50,6 +60,11 @@
     _material.effect = solid ? nil : [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThinMaterialDark];
     _material.backgroundColor = solid ? EPTheme.cardAlt : [EPTheme.cardAlt colorWithAlphaComponent:.27];
     _reflection.hidden = solid;
+}
+- (void)setFixedBackground:(BOOL)fixed {
+    if (_fixedBackground == fixed) return;
+    _fixedBackground = fixed;
+    [self adapt:nil];
 }
 - (void)setScrolling:(BOOL)scrolling {
     if (_scrolling == scrolling) return;
@@ -62,7 +77,7 @@
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     _material.frame = _reflection.frame = _edge.frame = _rim.frame = self.bounds;
-    _material.layer.cornerRadius = _reflection.cornerRadius = radius;
+    self.layer.cornerRadius = _material.layer.cornerRadius = _reflection.cornerRadius = radius;
     _rim.path = [UIBezierPath bezierPathWithRoundedRect:CGRectInset(self.bounds,.5,.5) cornerRadius:radius-.5].CGPath;
     [CATransaction commit];
 }

@@ -24,16 +24,58 @@ static NSString *scopeText(NSDictionary *selection) {
         relativeTime([selection[@"from_us"] unsignedLongLongValue]),end];
 }
 
+static const NSUInteger curveLimit = 160;
+
+typedef struct {
+    uint64_t time;
+    double load;
+    NSUInteger run;
+} EPThreadPeak;
+
 @interface EPUsage : NSObject
 @property(nonatomic,copy) NSString *name, *bundle;
 @property(nonatomic,strong) NSNumber *identifier;
 @property(nonatomic) double cpu;
 @property(nonatomic) uint64_t cycles;
 @property(nonatomic) NSUInteger samples, valid, times, counters, lastSample;
+@property(nonatomic) NSUInteger loadSamples;
+@property(nonatomic) double meanLoad, peakLoad;
 @property(nonatomic,strong) NSMutableDictionary<NSNumber *,EPUsage *> *threads;
+- (void)addLoad:(double)load time:(uint64_t)time segment:(NSUInteger)segment stride:(NSUInteger)stride;
+- (NSArray *)curve;
 @end
 
-@implementation EPUsage
+@implementation EPUsage {
+    NSMutableData *_peaks;
+    NSUInteger _previousLoadSample, _previousSegment, _run;
+}
+- (void)addLoad:(double)load time:(uint64_t)time segment:(NSUInteger)segment stride:(NSUInteger)stride {
+    if (!isfinite(load) || load < 0) return;
+    _loadSamples++;
+    _meanLoad += (load-_meanLoad)/_loadSamples;
+    _peakLoad = MAX(_peakLoad,load);
+    if (!_peaks) _peaks = [NSMutableData data];
+    if (_previousLoadSample+1 != _lastSample || segment != _previousSegment) _run++;
+    EPThreadPeak peak = {time,load,_run};
+    if (!_previousLoadSample || (_lastSample-1)/stride != (_previousLoadSample-1)/stride) {
+        [_peaks appendBytes:&peak length:sizeof(peak)];
+    } else {
+        EPThreadPeak *values = _peaks.mutableBytes;
+        EPThreadPeak *last = &values[_peaks.length/sizeof(peak)-1];
+        if (load > last->load) *last = peak;
+    }
+    _previousLoadSample = _lastSample;
+    _previousSegment = segment;
+}
+- (NSArray *)curve {
+    const EPThreadPeak *values = _peaks.bytes;
+    NSUInteger count = _peaks.length/sizeof(EPThreadPeak);
+    NSMutableArray *points = [NSMutableArray arrayWithCapacity:count];
+    for (NSUInteger i = 0; i < count; i++) {
+        [points addObject:@{@"x":@(values[i].time/1e6), @"segment":@(values[i].run), @"pct":@(values[i].load)}];
+    }
+    return points;
+}
 - (void)addTime:(double)cpu cycles:(uint64_t)cycles timed:(BOOL)timed counted:(BOOL)counted {
     self.samples++;
     self.valid += timed || counted;
@@ -44,12 +86,21 @@ static NSString *scopeText(NSDictionary *selection) {
     return _times ? [NSString stringWithFormat:@"%.3f ms",_cpu/1000] : @"—";
 }
 - (NSString *)details {
-    return [NSString stringWithFormat:@"用时有效样本 %@ / %@    CPU 周期 %@    周期有效样本 %@ / %@",
+    NSString *text = [NSString stringWithFormat:@"用时有效样本 %@ / %@    CPU 周期 %@    周期有效样本 %@ / %@",
         @(_times),@(_samples),_counters ? @(_cycles).stringValue : @"—",@(_counters),@(_samples)];
+    if (!_loadSamples) return text;
+    return [text stringByAppendingFormat:@"\n负载有效样本 %@ / %@ · 曲线按采样顺序分组取峰值，共 %@ 点 · 时间相对录制开始",
+            @(_loadSamples),@(_samples),@(_peaks.length/sizeof(EPThreadPeak))];
 }
 - (NSDictionary *)exportValues {
-    return @{@"samples":@(_samples), @"valid_samples":@(_valid), @"cpu_samples":@(_times), @"cycle_samples":@(_counters),
-             @"cpu_us":jsonValue(_times ? @(_cpu) : nil), @"cycles":jsonValue(_counters ? @(_cycles) : nil)};
+    NSMutableDictionary *values = [@{@"samples":@(_samples), @"valid_samples":@(_valid), @"cpu_samples":@(_times), @"cycle_samples":@(_counters),
+             @"cpu_us":jsonValue(_times ? @(_cpu) : nil), @"cycles":jsonValue(_counters ? @(_cycles) : nil)} mutableCopy];
+    if (_identifier && !_threads) {
+        values[@"load_samples"] = @(_loadSamples);
+        values[@"load_mean_pct"] = jsonValue(_loadSamples ? @(_meanLoad) : nil);
+        values[@"load_peak_pct"] = jsonValue(_loadSamples ? @(_peakLoad) : nil);
+    }
+    return values;
 }
 @end
 
@@ -72,7 +123,7 @@ static NSString *scopeText(NSDictionary *selection) {
     }
     return self;
 }
-- (void)consume:(NSDictionary *)sample relative:(uint64_t)time {
+- (void)consume:(NSDictionary *)sample relative:(uint64_t)time segment:(NSUInteger)segment stride:(NSUInteger)stride {
     if (!_total.samples) _first = time;
     _last = time;
     NSNumber *pid = sample[@"pid"];
@@ -106,6 +157,7 @@ static NSString *scopeText(NSDictionary *selection) {
         }
         if (thread.lastSample == _total.samples+1) continue;
         thread.lastSample = _total.samples+1;
+        [thread addLoad:EPNumber(entry,@"pct",NAN) time:time segment:segment stride:stride];
         if ([entry[@"name"] isKindOfClass:NSString.class] && [entry[@"name"] length]) thread.name = entry[@"name"];
         double us = EPNumber(entry,@"cpu_us",NAN);
         NSNumber *ticks = entry[@"cycles"];
@@ -130,6 +182,7 @@ static NSString *scopeText(NSDictionary *selection) {
     id identifier = recording.header[@"session"][@"id"];
     if ([identifier isKindOfClass:NSString.class] && [identifier length]) _sessionID = identifier;
     uint64_t origin = [recording.header[@"session"][@"started_us"] unsignedLongLongValue];
+    NSUInteger stride = MAX(1,([_summary[@"selected_samples"] unsignedIntegerValue]+curveLimit-1)/curveLimit);
     for (NSUInteger i = 0; i < recording.pages; i++) @autoreleasepool {
         if (task.cancelled) return;
         EPRecording *page = recording.page == i ? recording : [recording readPage:i];
@@ -138,7 +191,8 @@ static NSString *scopeText(NSDictionary *selection) {
             if (task.cancelled) return;
             NSDictionary *sample = [page sampleAt:point];
             if (!sample) { self.failure = @"读取线程样本失败，请重新打开录制"; return; }
-            [self consume:sample relative:[sample[@"t_us"] unsignedLongLongValue]-origin];
+            [self consume:sample relative:[sample[@"t_us"] unsignedLongLongValue]-origin
+                  segment:[point[@"segment"] unsignedIntegerValue] stride:stride];
             if (_failure) return;
         }
     }
@@ -226,10 +280,20 @@ static NSArray *comparisonGroups(EPComparisonReport *current, EPComparisonReport
     for (NSString *source in @[@"app",@"screen",@"compositor"]) {
         NSDictionary *x = current.summary[@"frames"][source], *y = other.summary[@"frames"][source];
         if (!x && !y) continue;
+        NSDictionary *leftStats = current.summary[@"stability"][source], *rightStats = other.summary[@"stability"][source];
         NSString *title = EPSource(@{@"fps_source":source});
         if (!x || !y) title = [title stringByAppendingString:x ? @" · 仅当前录制有数据" : @" · 仅对照录制有数据"];
         NSMutableArray *rows = [NSMutableArray arrayWithArray:@[title,
             comparisonRow(@"平均帧率（FPS）",x[@"fps"],y[@"fps"],3),
+            comparisonRow(@"最低 5% 均值（FPS）",leftStats[@"fps_low5"],rightStats[@"fps_low5"],3),
+            comparisonRow(@"最高帧率（FPS）",leftStats[@"fps_max"],rightStats[@"fps_max"],3),
+            comparisonRow(@"最低帧率（FPS）",leftStats[@"fps_min"],rightStats[@"fps_min"],3),
+            comparisonRow(@"帧率标准差（FPS）",leftStats[@"fps_sd"],rightStats[@"fps_sd"],3),
+            comparisonRow(@"变异系数（%）",leftStats[@"fps_cv_pct"],rightStats[@"fps_cv_pct"],3),
+            comparisonRow(@"最长帧间隔（ms）",leftStats[@"frame_ms"],rightStats[@"frame_ms"],3),
+            comparisonRow(@"帧率有效样本",leftStats[@"fps_samples"],rightStats[@"fps_samples"],0),
+            comparisonRow(@"来源样本",leftStats[@"samples"],rightStats[@"samples"],0),
+            comparisonRow(@"来源分段",leftStats[@"segments"],rightStats[@"segments"],0),
             comparisonRow(@"有效帧间隔",x[@"intervals"],y[@"intervals"],0),
             comparisonRow(@"间隔总时长（秒）",x ? @([x[@"duration_us"] doubleValue]/1e6) : nil,
                 y ? @([y[@"duration_us"] doubleValue]/1e6) : nil,3),
@@ -260,11 +324,13 @@ static NSString *columnText(NSDictionary *row, NSString *key) {
 @interface EPComparisonCell : UITableViewCell
 - (void)configure:(NSArray<NSString *> *)columns detail:(NSString *)detail tint:(UIColor *)tint
            header:(BOOL)header toggle:(BOOL)toggle expanded:(BOOL)expanded;
+- (void)showCurve:(EPUsage *)usage;
 @end
 
 @implementation EPComparisonCell {
     UILabel *_title, *_detail, *_values[3];
-    UIStackView *_line, *_numbers;
+    UIStackView *_line, *_numbers, *_body;
+    EPLineChart *_chart;
     UIImageView *_arrow;
     NSLayoutConstraint *_wideWidth;
 }
@@ -299,6 +365,7 @@ static NSString *columnText(NSDictionary *row, NSString *key) {
         _line.spacing = 8;
         _wideWidth = [_numbers.widthAnchor constraintEqualToAnchor:_line.widthAnchor multiplier:.63];
         UIStackView *body = [[UIStackView alloc] initWithArrangedSubviews:@[_line,_detail]];
+        _body = body;
         body.axis = UILayoutConstraintAxisVertical;
         body.spacing = 8;
         body.translatesAutoresizingMaskIntoConstraints = NO;
@@ -311,6 +378,22 @@ static NSString *columnText(NSDictionary *row, NSString *key) {
         self.isAccessibilityElement = YES;
     }
     return self;
+}
+- (void)showCurve:(EPUsage *)usage {
+    if (!_chart) {
+        _chart = [EPLineChart new];
+        _chart.userInteractionEnabled = NO;
+        _chart.tint = EPTheme.accent;
+        _chart.metric = @"pct";
+        _chart.unit = @"%";
+        _chart.cursor = NSNotFound;
+        NSLayoutConstraint *height = [_chart.heightAnchor constraintEqualToConstant:132];
+        height.priority = UILayoutPriorityDefaultHigh;
+        height.active = YES;
+        [_body addArrangedSubview:_chart];
+    }
+    _chart.points = usage.curve;
+    _chart.hidden = NO;
 }
 - (void)adaptToWidth:(CGFloat)width {
     BOOL wide = width >= 590;
@@ -332,6 +415,7 @@ static NSString *columnText(NSDictionary *row, NSString *key) {
 - (void)configure:(NSArray<NSString *> *)columns detail:(NSString *)detail tint:(UIColor *)tint
            header:(BOOL)header toggle:(BOOL)toggle expanded:(BOOL)expanded {
     BOOL comparing = columns.count == 4;
+    _chart.hidden = YES;
     self.backgroundColor = header ? EPTheme.cardAlt : EPTheme.card;
     _title.textColor = tint;
     _title.font = [EPTheme font:15 weight:header ? UIFontWeightSemibold : UIFontWeightMedium];
@@ -462,7 +546,7 @@ static EPComparisonReport *analyze(EPRecording *base, EPLibraryFile *selected, E
     EPComparisonReport *_current, *_other;
     NSOperationQueue *_queue;
     UITableView *_table;
-    UISegmentedControl *_mode, *_sort;
+    UISegmentedControl *_mode, *_sort, *_threadScope;
     UIBarButtonItem *_choose, *_export;
     NSURL *_exportURL;
     NSMutableSet<EPUsage *> *_expanded;
@@ -517,7 +601,12 @@ static EPComparisonReport *analyze(EPRecording *base, EPLibraryFile *selected, E
     _sort.accessibilityLabel = @"进程与线程排序";
     _sort.accessibilityIdentifier = @"comparison.sort";
     [_sort addTarget:self action:@selector(sortRows) forControlEvents:UIControlEventValueChanged];
-    for (UISegmentedControl *control in @[_sort,_mode]) control.selectedSegmentTintColor = [EPTheme.accent colorWithAlphaComponent:.35];
+    _threadScope = [[UISegmentedControl alloc] initWithItems:@[@"主要线程（每进程前 15）",@"全部线程"]];
+    _threadScope.selectedSegmentIndex = 0;
+    _threadScope.accessibilityIdentifier = @"comparison.threadScope";
+    _threadScope.accessibilityLabel = @"按当前排序显示线程";
+    [_threadScope addTarget:self action:@selector(changeThreadScope) forControlEvents:UIControlEventValueChanged];
+    for (UISegmentedControl *control in @[_sort,_mode,_threadScope]) control.selectedSegmentTintColor = [EPTheme.accent colorWithAlphaComponent:.35];
     _status = [UILabel new];
     _status.font = [EPTheme font:14 weight:UIFontWeightMedium];
     _status.textColor = EPTheme.subtext;
@@ -532,7 +621,7 @@ static EPComparisonReport *analyze(EPRecording *base, EPLibraryFile *selected, E
     _table.accessibilityIdentifier = @"comparison.results";
     [_table registerClass:UITableViewCell.class forCellReuseIdentifier:@"row"];
     [_table registerClass:EPComparisonCell.class forCellReuseIdentifier:@"values"];
-    UIStackView *controls = [[UIStackView alloc] initWithArrangedSubviews:@[_mode,_sort,_status]];
+    UIStackView *controls = [[UIStackView alloc] initWithArrangedSubviews:@[_mode,_sort,_threadScope,_status]];
     controls.axis = UILayoutConstraintAxisVertical;
     controls.spacing = 8;
     controls.translatesAutoresizingMaskIntoConstraints = _table.translatesAutoresizingMaskIntoConstraints = NO;
@@ -554,7 +643,7 @@ static EPComparisonReport *analyze(EPRecording *base, EPLibraryFile *selected, E
     BOOL idle = !message;
     _choose.enabled = idle && _current.total.samples && _current.digest.length;
     _export.enabled = idle && _current;
-    _mode.enabled = _sort.enabled = idle;
+    _mode.enabled = _sort.enabled = _threadScope.enabled = idle;
     _status.hidden = idle;
     _status.text = message;
     _status.textColor = EPTheme.subtext;
@@ -760,11 +849,15 @@ static EPComparisonReport *analyze(EPRecording *base, EPLibraryFile *selected, E
 
 - (void)changeMode {
     _generation++;
-    _sort.hidden = _mode.selectedSegmentIndex == 1;
+    _threadScope.hidden = _sort.hidden = _mode.selectedSegmentIndex == 1;
     _groups = nil;
     [_table reloadData];
     [_table setContentOffset:CGPointZero animated:NO];
     if (!_sort.hidden) [self sortRows];
+}
+- (void)changeThreadScope {
+    [_table reloadData];
+    [_table setContentOffset:CGPointZero animated:NO];
 }
 - (void)sortRows {
     EPComparisonReport *report = _mode.selectedSegmentIndex == 2 ? _other : _current;
@@ -792,7 +885,10 @@ static EPComparisonReport *analyze(EPRecording *base, EPLibraryFile *selected, E
     (void)table;
     BOOL comparing = _mode.selectedSegmentIndex == 1;
     if (!section) return comparing ? 3 : 2;
-    if (!comparing) return _groups[section-1].count;
+    if (!comparing) {
+        NSUInteger rows = _groups[section-1].count;
+        return _threadScope.selectedSegmentIndex ? rows : MIN(rows,16);
+    }
     if ([_expandedMetrics containsIndex:section-1]) return _comparison[section-1].count;
     return section == 1 ? 3 : 2;
 }
@@ -801,7 +897,9 @@ static EPComparisonReport *analyze(EPRecording *base, EPLibraryFile *selected, E
     if (!section) return @"筛选与覆盖";
     if (_mode.selectedSegmentIndex == 1) return nil;
     EPUsage *process = _groups[section-1][0];
-    return [NSString stringWithFormat:@"%@ · PID %@ · %@ 个线程",process.name,process.identifier,@(process.threads.count)];
+    NSUInteger count = process.threads.count;
+    return [NSString stringWithFormat:@"%@ · PID %@ · 显示 %@ / %@ 个线程",process.name,process.identifier,
+            @(_threadScope.selectedSegmentIndex ? count : MIN(count,15)),@(count)];
 }
 - (EPComparisonReport *)reportForRow:(NSInteger)row {
     return _mode.selectedSegmentIndex == 2 || row == 2 ? _other : _current;
@@ -849,6 +947,8 @@ static EPComparisonReport *analyze(EPRecording *base, EPLibraryFile *selected, E
     if (path.row) {
         title = usage.name.length ? [NSString stringWithFormat:@"%@ · TID %@",usage.name,usage.identifier] :
             [NSString stringWithFormat:@"TID %@",usage.identifier];
+        NSString *load = usage.loadSamples ? [NSString stringWithFormat:@"平均 %.1f%% · 峰值 %.1f%%",usage.meanLoad,usage.peakLoad] : @"负载缺测";
+        title = [title stringByAppendingFormat:@"\n%@",load];
         cell.accessibilityIdentifier = [NSString stringWithFormat:@"comparison.thread.%@.%@",group.firstObject.identifier,usage.identifier];
     } else {
         title = [NSString stringWithFormat:@"%@ · 合计",title];
@@ -858,6 +958,7 @@ static EPComparisonReport *analyze(EPRecording *base, EPLibraryFile *selected, E
     [cell configure:@[title,usage.timeText,[@"有效 " stringByAppendingString:valid]]
             detail:expanded ? usage.details : nil tint:path.row ? EPTheme.text : EPTheme.accent
             header:!path.row toggle:YES expanded:expanded];
+    if (expanded && path.row && usage.loadSamples) [cell showCurve:usage];
     return cell;
 }
 
@@ -877,8 +978,12 @@ static EPComparisonReport *analyze(EPRecording *base, EPLibraryFile *selected, E
         expanded = _scopeExpanded;
         content.text = scopeText(_current.summary[@"selection"]);
         NSString *status = _current.digest.length ? @"SHA-256 校验通过" : @"录制中断 · 仅统计完整样本";
-        if (_mode.selectedSegmentIndex == 1) status = [status stringByAppendingString:@" · 差值为对照减当前，占比差值以百分点表示"];
-        if (expanded) status = [status stringByAppendingString:@"\n有效样本包含有用时或周期读数的样本。时间相对于各自录制起点，分段之间可能存在中断。"];
+        if (_mode.selectedSegmentIndex == 1) {
+            status = [status stringByAppendingString:@" · 按帧来源跨页汇总 · 差值为对照减当前，百分比差值用百分点表示"];
+        } else {
+            status = [status stringByAppendingString:@" · 线程负载按单核计算，均值取有效样本 · 合计含全部线程"];
+        }
+        if (expanded) status = [status stringByAppendingString:@"\n有效样本含用时或周期读数。时间相对于各自录制起点，前台切换或中断时曲线分段。平均帧率按有效间隔时长计算，波动和最低 5% 按同来源帧率样本计算。"];
         content.secondaryText = status;
         cell.accessibilityIdentifier = @"comparison.scope";
     } else {

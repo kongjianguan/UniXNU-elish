@@ -18,6 +18,13 @@ NSString *EPLibraryDateSearchText(NSDate *date) {
 }
 
 @implementation EPLibrarySummary
++ (NSString *)noteKeyForRecording:(EPRecording *)recording {
+    NSString *digest = recording.footer[@"sha256"];
+    if (digest.length) return [@"recording.note." stringByAppendingString:digest];
+    NSDictionary *session = recording.header[@"session"];
+    if (![session[@"id"] isKindOfClass:NSString.class] || ![session[@"id"] length]) return nil;
+    return [NSString stringWithFormat:@"recording.interrupted.%@.%@",session[@"id"],session[@"started_utc"]];
+}
 - (instancetype)initWithRecording:(EPRecording *)recording error:(NSString *)error {
     if (!(self = [super init])) return nil;
     _failure = error ?: recording.failure;
@@ -56,11 +63,18 @@ NSString *EPLibraryDateSearchText(NSDate *date) {
     _apps = apps.copy;
     if (apps[@"unknown"]) [terms addObject:apps[@"unknown"]];
     _searchText = [terms.array componentsJoinedByString:@"\n"];
-    _appTitle = firstApp ? _apps[firstApp] : [_apps.allValues sortedArrayUsingSelector:@selector(localizedStandardCompare:)].firstObject;
-    NSString *digest = recording.footer[@"sha256"];
-    if (digest.length) _noteKey = [@"recording.note." stringByAppendingString:digest];
-    else if ([session[@"id"] isKindOfClass:NSString.class] && [session[@"id"] length])
-        _noteKey = [NSString stringWithFormat:@"recording.interrupted.%@.%@",session[@"id"],_startedUTC];
+    _appKey = firstApp ?: [_apps keysSortedByValueUsingSelector:@selector(localizedStandardCompare:)].firstObject;
+    if (_appKey) _appTitle = _apps[_appKey];
+    _noteKey = [EPLibrarySummary noteKeyForRecording:recording];
+    NSMutableArray *readings = [NSMutableArray array];
+    for (NSString *source in @[@"app",@"screen",@"compositor"]) {
+        NSDictionary *stat = recording.summary[@"frames"][source];
+        if (!EPHas(stat,@"fps")) continue;
+        [readings addObject:[NSString stringWithFormat:@"%@ %@",EPSource(@{@"fps_source":source}),EPMetric(stat,@"fps",1,@" FPS")]];
+    }
+    NSNumber *net = recording.summary[@"mean_battery_mw"];
+    if (net) [readings addObject:[NSString stringWithFormat:@"整机净功率 %+.2f W",net.doubleValue/1000]];
+    _readings = [readings componentsJoinedByString:@"    "];
     return self;
 }
 @end
@@ -84,9 +98,9 @@ static NSCache<NSString *,EPLibrarySummary *> *summaryCache(void) {
     _url = url;
     _bytes = info.st_size;
     _modified = [NSDate dateWithTimeIntervalSince1970:info.st_mtimespec.tv_sec + info.st_mtimespec.tv_nsec/1e9];
-    _revision = [NSString stringWithFormat:@"%@/%@/%@/%@/%@/%@/%@/%@",@(info.st_dev),@(info.st_ino),
-        @(info.st_size),@(info.st_mtimespec.tv_sec),@(info.st_mtimespec.tv_nsec),
-        @(info.st_ctimespec.tv_sec),@(info.st_ctimespec.tv_nsec),url.lastPathComponent];
+    // 文件提供程序更新元数据会改变 ctime。录制内容另外由结束行的 SHA-256 校验。
+    _revision = [NSString stringWithFormat:@"%@/%@/%@/%@/%@/%@",@(info.st_dev),@(info.st_ino),
+        @(info.st_size),@(info.st_mtimespec.tv_sec),@(info.st_mtimespec.tv_nsec),url.lastPathComponent];
     NSString *name = url.lastPathComponent.stringByDeletingPathExtension;
     if ([name hasPrefix:@"Performance-"] && name.length > 37 && [name characterAtIndex:name.length-37] == '-') {
         NSString *suffix = [name substringFromIndex:name.length-36];

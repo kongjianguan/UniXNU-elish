@@ -64,6 +64,10 @@ static NSURL *settingsURL() {
     EPHUDPanel _panel;
     NSDictionary *_options;
     BOOL _needsLayout;
+    dispatch_block_t _rankingWork;
+    NSDictionary *_ranking;
+    uint64_t _rankingRequested, _rankingGeneration;
+    BOOL _rankingChanged;
     NSDictionary *_previous;
     EPHUDWindow _window;
     double _periods[EPHUDHistoryCount];
@@ -84,6 +88,31 @@ static NSURL *settingsURL() {
     _options = EPHUDValid(saved) ? saved : EPHUDDefaults();
     return self;
 }
+- (void)resetRanking {
+    ++_rankingGeneration;
+    if (_rankingWork) dispatch_block_cancel(_rankingWork);
+    _rankingWork = nil;
+    _ranking = nil;
+    _rankingRequested = 0;
+    _rankingChanged = NO;
+}
+- (void)updateRanking:(uint64_t)now {
+    if (_ranking && now - [_ranking[@"t_us"] unsignedLongLongValue] > 2500000) {
+        _ranking = nil;
+        _rankingChanged = YES;
+    }
+    if (_rankingWork || (_rankingRequested && now-_rankingRequested < 950000)) return;
+    _rankingRequested = now;
+    uint64_t generation = _rankingGeneration;
+    __weak EPOverlay *weak = self;
+    _rankingWork = EPHUDRequestRanking(^(NSDictionary *ranking) {
+        EPOverlay *owner = weak;
+        if (!owner || owner->_rankingGeneration != generation) return;
+        owner->_rankingWork = nil;
+        owner->_ranking = ranking;
+        owner->_rankingChanged = YES;
+    });
+}
 - (BOOL)configure:(NSDictionary *)options {
     if (!EPHUDValid(options)) return NO;
     if ([_options isEqual:options]) return YES;
@@ -91,7 +120,10 @@ static NSURL *settingsURL() {
     NSData *data = [NSPropertyListSerialization dataWithPropertyList:settings format:NSPropertyListBinaryFormat_v1_0
                                                             options:0 error:NULL];
     if (![data writeToURL:settingsURL() options:NSDataWritingAtomic error:NULL]) return NO;
-    if (![_options[@"mode"] isEqual:settings[@"mode"]]) _previous = nil;
+    if (![_options[@"mode"] isEqual:settings[@"mode"]]) {
+        _previous = nil;
+        [self resetRanking];
+    }
     _options = settings;
     _needsLayout = YES;
     return YES;
@@ -103,6 +135,7 @@ static NSURL *settingsURL() {
         @"stage":@"off",@"error":@"",@"context_id":@(_current.contextID),@"display_id":@(_current.displayID),
         @"commit_id":@(_current.commitID),@"hidden":@(_current.hidden),@"orientation":@(_orientation)} mutableCopy];
     if (_diagnostics) [state addEntriesFromDictionary:_diagnostics];
+    if (_ranking && _ready && !_current.hidden) state[@"ranking"] = _ranking;
     if ([_diagnostics[@"created"] boolValue]) {
         state[@"valid"] = @(_current.valid);
         state[@"layer_attached"] = @(_current.attached);
@@ -125,6 +158,7 @@ static NSURL *settingsURL() {
     _current.elapsedMS = (EPUptime()-_opened)/1000;
 }
 - (void)disconnect {
+    [self resetRanking];
     if (_observingLock) notify_cancel(_lockToken);
     _observingLock = NO;
     [_context invalidate];
@@ -338,12 +372,16 @@ static NSURL *settingsURL() {
     if (hidden) {
         _previous = nil;
         if (_ready && _panel.root.hidden) return;
+        [self resetRanking];
     } else {
         uint64_t previous = [_previous[@"t_us"] unsignedLongLongValue];
         if (!_previous || start != _recordingStart) _needsLayout = YES;
         BOOL reset = [self collectFrames:sample recordingSince:start];
+        BOOL processes = [_options[@"mode"] isEqual:@"processes"];
+        if (processes && _ready && !_panel.root.hidden) [self updateRanking:now];
         uint64_t interval = [_options[@"interval_ms"] unsignedLongLongValue]*1000;
-        if (_ready && !_needsLayout && !reset && _orientation == orientation && now-_lastUpdate+50000 < interval) {
+        BOOL refresh = processes ? _rankingChanged || (recording && now-_lastUpdate >= 1000000) : now-_lastUpdate+50000 >= interval;
+        if (_ready && !_needsLayout && !reset && _orientation == orientation && !refresh) {
             if (!recording || !stop || EPHUDRemaining(previous,stop) == EPHUDRemaining(now,stop)) return;
             clockOnly = YES;
         }
@@ -357,7 +395,8 @@ static NSURL *settingsURL() {
     if (clockOnly) {
         EPHUDClock(&_panel,now,stop,elapsed);
     } else if (!hidden) {
-        EPHUDRender(&_panel,sample,_window,_periods,recording,elapsed,stop);
+        EPHUDRender(&_panel,sample,_window,_periods,recording,elapsed,stop,_ranking);
+        _rankingChanged = NO;
         _window = {};
     }
     [CATransaction commit];

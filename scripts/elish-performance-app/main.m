@@ -4,6 +4,8 @@
 #import "EPPower.h"
 #import "EPResources.h"
 #import "EPInputBench.h"
+#import "EPLibraryIndex.h"
+#import "EPCoreReplay.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 static UILabel *label(NSString *text, CGFloat size, UIColor *color) {
@@ -58,6 +60,27 @@ static void alert(UIViewController *vc, NSString *text) {
     [a addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
     [vc presentViewController:a animated:YES completion:nil];
 }
+static void editRecordingNote(UIViewController *owner, NSString *key, void (^saved)(void)) {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    UIAlertController *editor = [UIAlertController alertControllerWithTitle:@"录制备注" message:@"仅保存在本机，分享时只发送原始录制。"
+                                                             preferredStyle:UIAlertControllerStyleAlert];
+    [editor addTextFieldWithConfigurationHandler:^(UITextField *field) {
+        field.placeholder = @"填写备注，留空可清除";
+        field.text = [defaults stringForKey:key];
+        field.clearButtonMode = UITextFieldViewModeWhileEditing;
+        field.accessibilityIdentifier = @"library.note.text";
+    }];
+    [editor addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    __weak UIAlertController *weakEditor = editor;
+    [editor addAction:[UIAlertAction actionWithTitle:@"保存" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        (void)action;
+        NSString *text = [weakEditor.textFields.firstObject.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        if (text.length) [defaults setObject:text forKey:key];
+        else [defaults removeObjectForKey:key];
+        saved();
+    }]];
+    [owner presentViewController:editor animated:YES completion:nil];
+}
 static NSString *when(NSDictionary *p) {
     uint64_t ms = (uint64_t)llround([p[@"x"] doubleValue]*1e6)/1000;
     return [NSString stringWithFormat:@"%@.%03lu",EPDuration(ms/1000),(unsigned long)(ms%1000)];
@@ -82,7 +105,8 @@ static NSDate *downloadedRecordingStart(NSString *name) {
     return [parser dateFromString:name];
 }
 static NSArray *metrics(void) {
-    return @[@[@"帧率",@"fps",@"FPS"],@[@"最长帧间隔",@"frame_ms",@"ms"],@[@"全机 CPU",@"cpu_pct",@"%"],
+    return @[@[@"帧率",@"fps",@"FPS"],@[@"最长帧间隔",@"frame_ms",@"ms"],@[@"区间慢帧",@"jank",@"帧"],
+             @[@"目标慢帧",@"target_jank",@"帧"],@[@"错过刷新",@"missed",@"次"],@[@"全机 CPU",@"cpu_pct",@"%"],
              @[@"进程 CPU",@"app_cpu_pct",@"%"],@[@"进程 CPU cycles",@"cycles",@"cycles"],
              @[@"最高核心频率",@"core_mhz",@"MHz"],@[@"最高线程负载",@"thread_pct",@"%"],
              @[@"全机 GPU 负载",@"gpu_pct",@"%"],@[@"全机 GPU 频率",@"gpu_mhz",@"MHz"],@[@"常驻内存",@"rss_mb",@"MiB"],
@@ -90,7 +114,9 @@ static NSArray *metrics(void) {
              @[@"文件页",@"file_backed_mib",@"MiB"],@[@"压缩器占用",@"compressor_mib",@"MiB"],
              @[@"Wi-Fi 接收",@"net_rx_bps",@"B/s"],@[@"Wi-Fi 发送",@"net_tx_bps",@"B/s"],
              @[@"前台磁盘读取",@"app_disk_read_bps",@"B/s"],@[@"前台磁盘写入",@"app_disk_write_bps",@"B/s"],
-             @[@"芯片温度",@"temp_c",@"°C"],@[@"电池放电功率",@"power_mw",@"mW"]];
+             @[@"芯片温度",@"temp_c",@"°C"],@[@"电池放电功率",@"power_mw",@"mW"],
+             @[@"电池电流",@"battery_current_ma",@"mA"],@[@"电池电压",@"battery_voltage_mv",@"mV"],
+             @[@"整机净功率",@"battery_power_mw",@"mW"]];
 }
 
 @interface EPPage : UIViewController
@@ -170,7 +196,8 @@ static void setButtonTitle(UIButton *button, NSString *title) {
     EPReplayDistribution *_distribution;
     NSArray<NSDictionary *> *_visibleEvents;
     NSDictionary *_selectedFrame;
-    UISegmentedControl *_compareMode;
+    UIButton *_compareMode,*_cores;
+    NSString *_comparisonKey;
     EPLineChart *_comparison;
     EPGlass *_glass;
     UIButton *_minimum,*_maximum;
@@ -190,7 +217,11 @@ static void setButtonTitle(UIButton *button, NSString *title) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title = @"录制回看";
-    self.navigationItem.rightBarButtonItems = @[
+    UIBarButtonItem *note = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"square.and.pencil"]
+        style:UIBarButtonItemStylePlain target:self action:@selector(editNote)];
+    note.accessibilityLabel = @"编辑备注";
+    note.enabled = [EPLibrarySummary noteKeyForRecording:_recording].length > 0;
+    self.navigationItem.rightBarButtonItems = @[note,
         [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAction target:self action:@selector(share:)],
         [[UIBarButtonItem alloc] initWithTitle:@"存到文件" style:UIBarButtonItemStylePlain target:self action:@selector(exportFile)]];
     _summary = label(@"",14,EPTheme.subtext);
@@ -234,26 +265,34 @@ static void setButtonTitle(UIButton *button, NSString *title) {
     self.metric.accessibilityIdentifier = @"replay.metric";
     _stats = [EPReplayStats new];
     _stats.locate = ^(NSString *key, NSUInteger index) { [weak openMetric:key index:index]; };
+    _stats.locatePage = ^(NSString *key, NSUInteger page, NSUInteger index) {
+        [weak loadMetric:key page:page index:index];
+    };
     _minimum = button(@"最低值",@"arrow.down",self,@selector(locateExtreme:),NO);
     _maximum = button(@"最高值",@"arrow.up",self,@selector(locateExtreme:),NO);
     _minimum.accessibilityIdentifier = @"replay.minimum";
     _maximum.accessibilityIdentifier = @"replay.maximum";
-    _compareMode = [[UISegmentedControl alloc] initWithItems:@[@"单图",@"帧率",@"CPU",@"GPU",@"温度",@"功率"]];
+    _compareMode = button(@"添加对照曲线",@"chart.xyaxis.line",nil,NULL,NO);
     _compareMode.accessibilityIdentifier = @"replay.compare";
     _compareMode.accessibilityLabel = @"对照曲线";
-    _compareMode.selectedSegmentIndex = 0;
-    _compareMode.selectedSegmentTintColor = [EPTheme.accent colorWithAlphaComponent:.42];
-    [_compareMode addTarget:self action:@selector(compareChanged) forControlEvents:UIControlEventValueChanged];
+    _compareMode.showsMenuAsPrimaryAction = YES;
+    _comparisonKey = [NSUserDefaults.standardUserDefaults stringForKey:@"replay.secondary"] ?: @"";
+    UIDeferredMenuElement *curves = [UIDeferredMenuElement elementWithUncachedProvider:^(void (^completion)(NSArray<UIMenuElement *> *)) {
+        completion([weak comparisonOptions] ?: @[]);
+    }];
+    _compareMode.menu = [UIMenu menuWithChildren:@[curves]];
+    _cores = button(@"核心分析",@"cpu",self,@selector(showCores),NO);
     _glass = [EPGlass new];
     _glass.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(6,12,6,12);
-    _compareMode.translatesAutoresizingMaskIntoConstraints = NO;
-    [_glass addSubview:_compareMode];
+    UIStackView *chartTools = group(@[_compareMode,_cores],YES);
+    chartTools.translatesAutoresizingMaskIntoConstraints = NO;
+    [_glass addSubview:chartTools];
     UILayoutGuide *guide = _glass.layoutMarginsGuide;
     [NSLayoutConstraint activateConstraints:@[
-        [_compareMode.leadingAnchor constraintEqualToAnchor:guide.leadingAnchor],
-        [_compareMode.trailingAnchor constraintEqualToAnchor:guide.trailingAnchor],
-        [_compareMode.topAnchor constraintEqualToAnchor:guide.topAnchor],
-        [_compareMode.bottomAnchor constraintEqualToAnchor:guide.bottomAnchor]]];
+        [chartTools.leadingAnchor constraintEqualToAnchor:guide.leadingAnchor],
+        [chartTools.trailingAnchor constraintEqualToAnchor:guide.trailingAnchor],
+        [chartTools.topAnchor constraintEqualToAnchor:guide.topAnchor],
+        [chartTools.bottomAnchor constraintEqualToAnchor:guide.bottomAnchor]]];
     self.scroll.delegate = self;
     _comparison = [EPLineChart new];
     _comparison.inspect = self.chart.inspect;
@@ -297,7 +336,23 @@ static void setButtonTitle(UIButton *button, NSString *title) {
     _exports = group(@[group(@[_compare,_powerHistory],YES),group(@[_report,_data],YES)],YES);
     [self.body addArrangedSubview:_exports];
     [self.body addArrangedSubview:card(@"所选样本   /   核心与线程",@[_detail])];
+    NSString *primary = [NSUserDefaults.standardUserDefaults stringForKey:@"replay.primary"];
+    for (NSArray *m in metrics()) {
+        if (![m[1] isEqual:primary] || ([primary isEqual:@"target_jank"] && !_recording.selection[@"target_fps"])) continue;
+        self.chart.metric = primary;
+        self.chart.unit = m[2];
+        setButtonTitle(self.metric,m[0]);
+        break;
+    }
     [self refresh];
+}
+- (void)showCores {
+    if (!_loading && self.chart.cursor >= 0)
+        [self.navigationController pushViewController:EPCoreReplayController(_recording,self.cursorTime) animated:YES];
+}
+- (void)editNote {
+    NSString *key = [EPLibrarySummary noteKeyForRecording:_recording];
+    if (key.length) editRecordingNote(self,key,^{ [self updateSummary]; });
 }
 - (void)scrollViewWillBeginDragging:(UIScrollView *)scrollView {
     if (scrollView == self.scroll) [_glass setScrolling:YES];
@@ -419,6 +474,10 @@ static void setButtonTitle(UIButton *button, NSString *title) {
 }
 - (void)refresh {
     [self refreshMenus];
+    [self updateSummary];
+    [self updateCharts];
+}
+- (void)updateSummary {
     NSDictionary *s = _recording.summary;
     NSDictionary *device = _recording.header[@"device"];
     NSString *start = recordingTime(_recording.header[@"session"][@"started_utc"]);
@@ -450,12 +509,16 @@ static void setButtonTitle(UIButton *button, NSString *title) {
     }
     if ([s[@"gaps"] unsignedIntegerValue]) [summary appendFormat:@"\n采样中断 %@ 次",s[@"gaps"]];
     if ([s[@"end_reason"] length]) [summary appendFormat:@"\n服务结束原因    %@",s[@"end_reason"]];
-    _summary.text = summary;
+    NSString *key = [EPLibrarySummary noteKeyForRecording:_recording];
+    NSString *note = key.length ? [NSUserDefaults.standardUserDefaults stringForKey:key] : nil;
+    _summary.text = note.length ? [NSString stringWithFormat:@"%@\n%@",note,summary] : summary;
+}
+- (void)updateCharts {
     [_stats updateRecording:_recording];
     _range.text = _recording.pages ? [NSString stringWithFormat:@"%lu / %lu",(unsigned long)_recording.page+1,(unsigned long)_recording.pages] : @"无样本";
     _back.enabled = _recording.page > 0;
     _next.enabled = _recording.page+1 < _recording.pages;
-    _data.enabled = _compare.enabled = _powerHistory.enabled = _begin.enabled = _recording.points.count > 0;
+    _cores.enabled = _data.enabled = _compare.enabled = _powerHistory.enabled = _begin.enabled = _recording.points.count > 0;
     _end.enabled = _startMark && _begin.enabled;
     _all.enabled = _recording.selection[@"from_us"] || _startMark;
     self.chart.points = _recording.points;
@@ -577,6 +640,14 @@ static void setButtonTitle(UIButton *button, NSString *title) {
     [self loadSelection:_recording.selection page:page];
 }
 - (void)loadSelection:(NSDictionary *)selection page:(NSUInteger)page {
+    [self loadSelection:selection page:page metric:nil index:NSNotFound];
+}
+- (void)loadMetric:(NSString *)key page:(NSUInteger)page index:(NSUInteger)index {
+    if (_loading) return;
+    if (page == _recording.page) [self openMetric:key index:index];
+    else [self loadSelection:_recording.selection page:page metric:key index:index];
+}
+- (void)loadSelection:(NSDictionary *)selection page:(NSUInteger)page metric:(NSString *)metric index:(NSUInteger)index {
     BOOL changed = ![selection isEqual:_recording.selection];
     if (_loading || (!changed && page == _recording.page)) return;
     EPRecording *before = _recording;
@@ -602,6 +673,7 @@ static void setButtonTitle(UIButton *button, NSString *title) {
             self.recording = r;
             if (changed) [self clearMark];
             [self refresh];
+            if (metric && index < r.points.count) [self openMetric:metric index:index];
             UIAccessibilityPostNotification(UIAccessibilityLayoutChangedNotification,self->_summary);
         });
     });
@@ -631,6 +703,19 @@ static void setButtonTitle(UIButton *button, NSString *title) {
 }
 - (void)metricChanged {
     NSString *key = self.chart.metric;
+    if ([key isEqual:@"target_jank"] && !_recording.selection[@"target_fps"]) {
+        key = self.chart.metric = @"fps";
+        self.chart.unit = @"FPS";
+    }
+    [NSUserDefaults.standardUserDefaults setObject:key forKey:@"replay.primary"];
+    NSArray *items = metrics();
+    for (NSUInteger i=0; i<items.count; i++) {
+        UIAction *action = (UIAction *)self.metric.menu.children[i];
+        action.state = [items[i][1] isEqual:key] ? UIMenuElementStateOn : UIMenuElementStateOff;
+        if (action.state == UIMenuElementStateOn) setButtonTitle(self.metric,items[i][0]);
+        if ([items[i][1] isEqual:@"target_jank"])
+            action.attributes = _recording.selection[@"target_fps"] ? 0 : UIMenuElementAttributesDisabled;
+    }
     NSDictionary *minimum = nil, *maximum = nil;
     for (NSDictionary *point in _recording.points) {
         if (!point[key]) continue;
@@ -644,22 +729,40 @@ static void setButtonTitle(UIButton *button, NSString *title) {
     setButtonTitle(_maximum,[@"最高 " stringByAppendingString:EPReading(maximum,key,@"")]);
     [self compareChanged];
 }
-- (void)compareChanged {
-    NSArray *keys = @[@"",@"fps",@"cpu_pct",@"gpu_pct",@"temp_c",@"power_mw"];
-    for (NSUInteger i = 1; i < keys.count; i++) {
-        BOOL same = [keys[i] isEqual:self.chart.metric];
-        if (same && _compareMode.selectedSegmentIndex == (NSInteger)i) _compareMode.selectedSegmentIndex = 0;
-        [_compareMode setEnabled:!same forSegmentAtIndex:i];
+- (NSArray *)comparisonOptions {
+    NSMutableArray *options = [NSMutableArray array];
+    __weak EPReplay *weak = self;
+    for (NSArray *metric in [@[@[@"单图",@""]] arrayByAddingObjectsFromArray:metrics()]) {
+        NSString *key = metric[1];
+        if ([key isEqual:self.chart.metric] || ([key isEqual:@"target_jank"] && !_recording.selection[@"target_fps"])) continue;
+        UIAction *item = [UIAction actionWithTitle:metric[0] image:nil identifier:nil handler:^(UIAction *action) {
+            (void)action;
+            EPReplay *owner = weak;
+            if (!owner) return;
+            owner->_comparisonKey = key;
+            [NSUserDefaults.standardUserDefaults setObject:key forKey:@"replay.secondary"];
+            [owner compareChanged];
+        }];
+        if ([key isEqual:_comparison.hidden ? @"" : _comparisonKey]) item.state = UIMenuElementStateOn;
+        [options addObject:item];
     }
-    NSString *key = keys[_compareMode.selectedSegmentIndex];
-    _comparison.hidden = !key.length;
+    return options;
+}
+- (void)compareChanged {
+    NSString *key = _comparisonKey;
+    _comparison.hidden = YES;
     for (NSArray *metric in metrics()) {
         if ([metric[1] isEqual:self.chart.metric]) _metricName = metric[0];
-        if (![metric[1] isEqual:key]) continue;
+        if (![metric[1] isEqual:key] || [key isEqual:self.chart.metric]) continue;
+        if ([key isEqual:@"target_jank"] && !_recording.selection[@"target_fps"]) continue;
         _comparisonName = metric[0];
         _comparison.metric = key;
         _comparison.unit = metric[2];
+        _comparison.hidden = NO;
     }
+    NSString *title = _comparison.hidden ? @"添加对照曲线" : [@"对照 · " stringByAppendingString:_comparisonName];
+    setButtonTitle(_compareMode,title);
+    _compareMode.accessibilityValue = _comparison.hidden ? @"单图" : _comparisonName;
     [self updateLegend];
     [self updateReadout];
 }
@@ -895,8 +998,6 @@ static NSArray<UIAction *> *durationActions(NSInteger current, void (^select)(NS
     return actions;
 }
 
-#import "EPLibraryIndex.h"
-
 static dispatch_queue_t libraryIO(void) {
     static dispatch_queue_t queue;
     static dispatch_once_t once;
@@ -922,7 +1023,7 @@ static const unsigned long long libraryBatchBytes = 128ULL*1024*1024;
     UISearchTextField *_search;
     UIStackView *_tools, *_toolbar;
     NSLayoutConstraint *_searchWidth;
-    UIBarButtonItem *_shareButton, *_importButton, *_compareButton;
+    UIBarButtonItem *_shareButton, *_importButton, *_compareButton, *_removeButton;
     UIBarButtonItem *_startRecording, *_stopRecording;
     NSString *_active, *_reviewID;
     BOOL _recordPending, _online;
@@ -961,6 +1062,9 @@ static const unsigned long long libraryBatchBytes = 128ULL*1024*1024;
     _compareButton.accessibilityIdentifier = @"library.compare";
     _compareButton.accessibilityLabel = @"对比两份录制";
     _compareButton.accessibilityHint = @"先选择当前录制，再选择对照录制";
+    _removeButton = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemTrash
+            target:self action:@selector(removeSelected)];
+    _removeButton.accessibilityLabel = @"移除本地记录";
     __weak EPLibrary *weak = self;
     UIMenu *record = [UIMenu menuWithTitle:@"开始录制" children:durationActions(-1, ^(NSInteger minutes) {
         [weak startRecording:minutes];
@@ -1123,13 +1227,13 @@ static const unsigned long long libraryBatchBytes = 128ULL*1024*1024;
         else [_moreButton removeFromSuperview];
     }
     _importButton.enabled = !_busy;
-    _shareButton.enabled = !_busy && _chosen.count;
+    _removeButton.enabled = _shareButton.enabled = !_busy && _chosen.count;
     _shareButton.title = _chosen.count ? [NSString stringWithFormat:@"分享 (%lu)",(unsigned long)_chosen.count] : @"分享";
     _compareButton.enabled = !_busy && _chosen.count == 2;
     _startRecording.enabled = _online && !_busy && !_recordPending;
     _stopRecording.enabled = !_busy && !_recordPending;
     UIBarButtonItem *record = _active.length ? _stopRecording : _startRecording;
-    NSArray *items = _selecting ? @[_shareButton,_compareButton] : @[_importButton,record];
+    NSArray *items = _selecting ? @[_shareButton,_compareButton,_removeButton] : @[_importButton,record];
     if (![self.navigationItem.rightBarButtonItems isEqualToArray:items]) self.navigationItem.rightBarButtonItems = items;
     _table.refreshControl.enabled = !_busy;
 }
@@ -1355,26 +1459,7 @@ static const unsigned long long libraryBatchBytes = 128ULL*1024*1024;
 }
 - (void)editNote:(EPLibraryFile *)file {
     if (_busy || _selecting || self.presentedViewController) return;
-    NSString *key = file.noteKey;
-    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-    UIAlertController *editor = [UIAlertController alertControllerWithTitle:@"录制备注" message:@"仅保存在本机，分享时只发送原始录制。"
-                                                             preferredStyle:UIAlertControllerStyleAlert];
-    [editor addTextFieldWithConfigurationHandler:^(UITextField *field) {
-        field.placeholder = @"填写备注，留空可清除";
-        field.text = [defaults stringForKey:key];
-        field.clearButtonMode = UITextFieldViewModeWhileEditing;
-        field.accessibilityIdentifier = @"library.note.text";
-    }];
-    [editor addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-    __weak UIAlertController *weakEditor = editor;
-    [editor addAction:[UIAlertAction actionWithTitle:@"保存" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-        (void)action;
-        NSString *text = [weakEditor.textFields.firstObject.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-        if (text.length) [defaults setObject:text forKey:key];
-        else [defaults removeObjectForKey:key];
-        [self applyFilter];
-    }]];
-    [self presentViewController:editor animated:YES completion:nil];
+    editRecordingNote(self,file.noteKey,^{ [self applyFilter]; });
 }
 - (void)toggleSelection {
     [_search resignFirstResponder];
@@ -1406,11 +1491,80 @@ static const unsigned long long libraryBatchBytes = 128ULL*1024*1024;
     EPComparison *comparison = [[EPComparison alloc] initWithCurrentFile:first comparisonFile:second];
     [self.navigationController pushViewController:comparison animated:YES];
 }
+- (NSArray<EPLibraryFile *> *)selectedFiles {
+    NSMutableArray<EPLibraryFile *> *selection = [NSMutableArray array];
+    for (EPLibraryFile *file in _files) if ([_chosen containsObject:file.revision]) [selection addObject:file];
+    return selection.count == _chosen.count ? selection.copy : nil;
+}
+- (void)removeSelected {
+    NSArray *files = self.selectedFiles;
+    if (!files.count) { alert(self,@"记录列表已变化，请重新选择"); return; }
+    [self confirmRemoval:files];
+}
+- (void)confirmRemoval:(NSArray<EPLibraryFile *> *)files {
+    if (_busy || self.presentedViewController || !files.count) return;
+    [_search resignFirstResponder];
+    unsigned long long bytes = 0;
+    for (EPLibraryFile *file in files) bytes += file.bytes;
+    NSString *message = [NSString stringWithFormat:@"共 %lu 份，%@。移除后只能从原文件或本机服务中仍有的记录重新取回。",
+                         (unsigned long)files.count,EPBytes(bytes)];
+    UIAlertController *confirm = [UIAlertController alertControllerWithTitle:@"移除本地记录？" message:message
+                                                              preferredStyle:UIAlertControllerStyleAlert];
+    [confirm addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    [confirm addAction:[UIAlertAction actionWithTitle:@"移除" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
+        (void)action;
+        [self removeLocalFiles:files];
+    }]];
+    [self presentViewController:confirm animated:YES completion:nil];
+}
+- (void)removeLocalFiles:(NSArray<EPLibraryFile *> *)files {
+    [self setBusyTitle:@"正在移除本地记录"];
+    dispatch_async(libraryIO(),^{
+        NSFileCoordinator *coordinator = [[NSFileCoordinator alloc] initWithFilePresenter:nil];
+        __block NSUInteger removed = 0;
+        __block NSString *issue = nil;
+        for (EPLibraryFile *file in files) {
+            NSError *coordination = nil;
+            [coordinator coordinateWritingItemAtURL:file.url options:NSFileCoordinatorWritingForDeleting error:&coordination
+                byAccessor:^(NSURL *url) {
+                    EPLibraryFile *current = [[EPLibraryFile alloc] initWithURL:url];
+                    if (![current.revision isEqual:file.revision] || ![url isEqual:file.url]) {
+                        issue = @"记录已变化，请重新选择";
+                        return;
+                    }
+                    NSError *error = nil;
+                    if (![NSFileManager.defaultManager removeItemAtURL:url error:&error]) issue = error.localizedDescription;
+                    else removed++;
+                }];
+            if (coordination) issue = coordination.localizedDescription;
+            if (issue) break;
+        }
+        dispatch_async(dispatch_get_main_queue(),^{
+            [self setBusyTitle:nil];
+            if (self->_selecting && !issue) [self toggleSelection];
+            [self reload];
+            if (issue) alert(self,[NSString stringWithFormat:@"已移除 %lu 份。%@",(unsigned long)removed,issue]);
+        });
+    });
+}
+- (UISwipeActionsConfiguration *)tableView:(UITableView *)table trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)path {
+    (void)table;
+    if (_busy || _selecting || path.section != 1) return nil;
+    EPLibraryFile *file = _shown[path.row];
+    UIContextualAction *remove = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleDestructive
+        title:@"移除" handler:^(UIContextualAction *action, UIView *source, void (^complete)(BOOL)) {
+            (void)action; (void)source;
+            complete(NO);
+            [self confirmRemoval:@[file]];
+        }];
+    UISwipeActionsConfiguration *options = [UISwipeActionsConfiguration configurationWithActions:@[remove]];
+    options.performsFirstActionWithFullSwipe = NO;
+    return options;
+}
 - (void)shareSelected {
     if (_busy || !_chosen.count || self.presentedViewController) return;
     [_search resignFirstResponder];
-    NSMutableArray<EPLibraryFile *> *selection = [NSMutableArray array];
-    for (EPLibraryFile *file in _files) if ([_chosen containsObject:file.revision]) [selection addObject:file];
+    NSArray<EPLibraryFile *> *selection = self.selectedFiles;
     if (selection.count != _chosen.count) { alert(self,@"记录列表已变化，请重新选择"); return; }
     [self setBusyTitle:@"正在检查所选文件"];
     dispatch_async(libraryIO(),^{
@@ -1483,19 +1637,24 @@ static const unsigned long long libraryBatchBytes = 128ULL*1024*1024;
         if (!summary) [lines addObject:_indexing ? @"等待读取摘要" : @"摘要未读取"];
         else if (summary.failure) [lines addObject:summary.failure];
         else {
-            NSString *app = _filter ? summary.apps[_filter] : summary.appTitle;
+            NSString *appKey = _filter ?: summary.appKey;
             if (!_filter && _search.text.length) {
                 NSString *query = [_search.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
                 for (NSString *key in summary.apps) {
                     if ([summary.apps[key] localizedStandardContainsString:query] || [key localizedStandardContainsString:query]) {
-                        app = summary.apps[key];
+                        appKey = key;
                         break;
                     }
                 }
             }
-            if (!app.length) app = @"无前台样本";
+            NSString *app = appKey ? summary.apps[appKey] : @"无前台样本";
+            if (!_selecting && [appKey hasPrefix:@"bundle:"]) {
+                c.image = EPProcessIcon(@{@"bundle":[appKey substringFromIndex:7]});
+                c.imageProperties.maximumSize = CGSizeMake(38,38);
+            }
             if (summary.apps.count > 1) app = [NSString stringWithFormat:@"%@ 等 %lu 项",app,(unsigned long)summary.apps.count];
             c.text = [NSString stringWithFormat:@"%@    ·    %@",app,summary.duration];
+            if (summary.readings.length) [lines addObject:summary.readings];
             [lines addObject:localDate(summary.started)];
             if (summary.device.length) [lines addObject:summary.device];
             NSString *note = [NSUserDefaults.standardUserDefaults stringForKey:file.noteKey];
@@ -1802,10 +1961,10 @@ static NSDictionary *homeActions(void) {
         swipe.direction = direction.unsignedIntegerValue;
         swipe.delegate = self;
         [self.scroll addGestureRecognizer:swipe];
-        UISwipeGestureRecognizer *listSwipe = [[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(pageSwipe:)];
-        listSwipe.direction = direction.unsignedIntegerValue;
-        [_processPage.table addGestureRecognizer:listSwipe];
     }
+    UIPanGestureRecognizer *listSwipe = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(leaveProcessList:)];
+    listSwipe.delegate = self;
+    [_processPage.table addGestureRecognizer:listSwipe];
     NSInteger selection = [NSUserDefaults.standardUserDefaults objectForKey:@"poll"] ?
         [NSUserDefaults.standardUserDefaults integerForKey:@"poll"] : 1;
     _interval = MIN(3,MAX(0,selection));
@@ -1845,6 +2004,17 @@ static NSDictionary *homeActions(void) {
     NSInteger next = _picker.selected + (gesture.direction == UISwipeGestureRecognizerDirectionLeft ? 1 : -1);
     if (next >= 0 && next < 3) [self showPage:next];
 }
+- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gesture {
+    if (gesture.view != _processPage.table || ![gesture isKindOfClass:UIPanGestureRecognizer.class]) return YES;
+    CGPoint speed = [(UIPanGestureRecognizer *)gesture velocityInView:gesture.view];
+    return speed.x > fabs(speed.y)*1.4;
+}
+- (void)leaveProcessList:(UIPanGestureRecognizer *)gesture {
+    if (gesture.state != UIGestureRecognizerStateEnded) return;
+    CGFloat dx = [gesture translationInView:gesture.view].x;
+    CGFloat velocity = [gesture velocityInView:gesture.view].x;
+    if (dx > 64 || (dx > 20 && velocity > 450)) [self showPage:1];
+}
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gesture shouldReceiveTouch:(UITouch *)touch {
     (void)gesture;
     for (UIView *view = touch.view;view;view = view.superview) if ([view isKindOfClass:EPLineChart.class]) return NO;
@@ -1873,6 +2043,7 @@ static NSDictionary *homeActions(void) {
     _dock.hidden = index == 2;
     if (index != 2) [self.body addArrangedSubview:content];
     _picker.selected = index;
+    _picker.fixedBackground = index == 2;
     [_client setProcessesVisible:index != 1];
     _target.text = @[@"性能概览",@"实时趋势",@"进程"][index];
     [self setScrolling:NO];
@@ -1983,7 +2154,8 @@ static NSDictionary *homeActions(void) {
     NSDictionary *options = _state[@"hud"][@"options"];
     __weak EPDashboard *weak = self;
     for (NSArray *mode in @[@[@"fps",@"精简帧率",@"speedometer"],@[@"dashboard",@"完整仪表",@"gauge.with.dots.needle.50percent"],
-                            @[@"threads",@"前台线程",@"list.bullet.rectangle"],@[@"thermal",@"温度监测",@"thermometer.medium"]]) {
+                            @[@"threads",@"前台线程",@"list.bullet.rectangle"],@[@"thermal",@"温度监测",@"thermometer.medium"],
+                            @[@"processes",@"进程排行",@"list.number"]]) {
         UIAction *item = [UIAction actionWithTitle:mode[1] image:[UIImage systemImageNamed:mode[2]] identifier:nil handler:^(UIAction *action) {
             (void)action;
             EPDashboard *owner = weak;
@@ -2132,6 +2304,10 @@ static NSDictionary *homeActions(void) {
         config.baseBackgroundColor = rec ? [UIColor colorWithRed:.76 green:.17 blue:.23 alpha:1] : [UIColor colorWithRed:.06 green:.38 blue:.84 alpha:1];
         _record.configuration = config;
     }
+    if (_picker.selected == 2) {
+        [_processPage updateProcesses:state[@"processes"] error:state[@"processError"]];
+        return;
+    }
     NSDictionary *s = state[@"sample"], *p = online ? [state[@"series"] lastObject] : nil;
     BOOL idle = online && [p[@"idle"] boolValue];
     NSString *process = [s[@"bundle"] isEqual:@"local.elish.Performance"] ? @"帧率监测" : EPForeground(s);
@@ -2150,10 +2326,6 @@ static NSDictionary *homeActions(void) {
     else if (enabled && ([hud[@"pending"] boolValue] || [hud[@"hidden"] boolValue])) _progress.text = _floating.accessibilityValue;
     else if (_minutes && online) _progress.text = [NSString stringWithFormat:@"录制时长  %ld 分钟",(long)_minutes];
     else _progress.text = [state[@"saved"] length] ? @"已保存到录制记录" : state[@"message"];
-    if (_picker.selected == 2) {
-        [_processPage updateProcesses:state[@"processes"] error:state[@"processError"]];
-        return;
-    }
     [_fps setValue:p[@"fps"] ? EPMetric(p,@"fps",1,@"") : @"—" detail:idle ? @"画面静止" : EPSource(s) tint:EPTheme.good];
     [_slow setValue:p[@"jank"] ? EPMetricInt(p,@"jank",@"") : @"—"
              detail:p[@"missed"] ? [@"错过刷新  " stringByAppendingString:EPMetricInt(p,@"missed",@"")] : @"等待连续帧" tint:EPTheme.orange];

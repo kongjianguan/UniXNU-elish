@@ -4,6 +4,7 @@
 #import <unistd.h>
 #import <time.h>
 #import <math.h>
+#import <stdlib.h>
 
 NSString *const EPRecordFileExtension = @"elishperf";
 NSString *const EPRule = @"以屏幕当前刷新周期为基准，帧间隔超过 1.5 倍周期计为慢帧。错过刷新数为四舍五入后的周期数减 1。切换前台、录制断点分段。无持续刷新证据时不推算慢帧。";
@@ -153,6 +154,7 @@ NSDictionary *EPPoint(NSDictionary *s, NSDictionary *prev, uint64_t start, uint6
                                 @"target":s[@"process"] ?: s[@"bundle"] ?: @"前台不可用", @"seq":s[@"seq"]} mutableCopy];
     for (NSString *k in @[@"pid",@"bundle",@"hz",@"cpu_pct",@"app_cpu_pct",@"cycles",@"gpu_pct",@"gpu_mhz",@"temp_c",
                           @"power_mw",@"rss_mb",@"gpu_pct_adjusted",@"gap_us",@"foreground_source",@"pid_source",
+                          @"battery_current_ma",@"battery_voltage_mv",@"battery_power_mw",
                           @"net_rx_bps",@"net_tx_bps",@"app_disk_read_bps",@"app_disk_write_bps",
                           @"instructions",@"app_rusage_cycles",@"app_ipc"])
         if (s[k]) p[k] = s[k];
@@ -183,6 +185,14 @@ NSDictionary *EPPoint(NSDictionary *s, NSDictionary *prev, uint64_t start, uint6
     }
     double hz = [s[@"hz"] doubleValue], target = [selection[@"target_fps"] doubleValue];
     BOOL rated = hz > 0 && hz <= 10000;
+    double load = [p[@"gpu_pct"] doubleValue];
+    BOOL gpuInterval = p[@"gpu_pct"] && load >= 0 && load <= 100 && span && span < 1000000 &&
+        t > previousTime && t-previousTime == span && previousTime >= boundary && !EPSplit(prev,s);
+    if (gpuInterval) {
+        p[@"gpu_span_us"] = @(span);
+        p[@"gpu_end_us"] = @(t);
+    }
+    BOOL gpuRated = NO;
     NSArray *frames = EPFramePairs(s,source);
     BOOL app = [source isEqual:@"app"];
     if (frames && !frames.count && !(app && [s[@"present"] count])) p[@"idle"] = @YES;
@@ -200,6 +210,7 @@ NSDictionary *EPPoint(NSDictionary *s, NSDictionary *prev, uint64_t start, uint6
         count++;
         duration += dt;
         uint64_t lost = rated ? missedPeriods(dt,hz) : 0, targetLost = missedPeriods(dt,target);
+        if (gpuInterval && rated && end > previousTime) gpuRated = YES;
         BOOL recovery = afterEmpty && end-dt <= previousTime-priorSpan && previousTime < end;
         if (!lost && !targetLost && !recovery) continue;
         NSMutableDictionary *event = [@{@"x":@((end-start)/1e6),@"end_us":@(end),@"dt":@(dt)} mutableCopy];
@@ -213,6 +224,7 @@ NSDictionary *EPPoint(NSDictionary *s, NSDictionary *prev, uint64_t start, uint6
             [recoveries addObject:event];
         }
     }
+    if (gpuRated) p[@"gpu_rated"] = @YES;
     if (count) {
         p[@"intervals"] = @(count);
         p[@"duration_us"] = @(duration);
@@ -225,6 +237,7 @@ NSDictionary *EPPoint(NSDictionary *s, NSDictionary *prev, uint64_t start, uint6
         }
         if (target) {
             p[@"target_slow"] = targetSlow;
+            p[@"target_jank"] = @(targetSlow.count);
             p[@"target_missed"] = @(targetMissed);
         }
         if (recoveries.count) {
@@ -334,17 +347,147 @@ static NSDictionary *readRow(FILE *file, char *line, size_t *length) {
     return [row isKindOfClass:NSDictionary.class] ? row : nil;
 }
 
+static NSDictionary *location(NSDictionary *point, NSUInteger position) {
+    return @{@"x":point[@"x"], @"seq":point[@"seq"], @"page":@(position/pageSize), @"index":@(position%pageSize)};
+}
+
+typedef struct {
+    uint64_t start, end;
+} EPBusyRange;
+
+@interface EPGPUThreshold : NSObject
+- (void)addSpan:(uint64_t)span point:(NSDictionary *)point position:(NSUInteger)position continuous:(BOOL)continuous;
+- (NSDictionary *)report;
+@end
+
+@implementation EPGPUThreshold {
+    uint64_t _total, _current, _longest;
+    NSUInteger _runs, _samples, _rated, _slow;
+    NSDictionary *_start, *_longestStart;
+    NSMutableData *_ranges;
+}
+- (void)addSpan:(uint64_t)span point:(NSDictionary *)point position:(NSUInteger)position continuous:(BOOL)continuous {
+    if (!continuous) _ranges.length = 0;
+    if (!continuous || !span) _current = 0;
+    if (span) {
+        uint64_t end = [point[@"gpu_end_us"] unsignedLongLongValue];
+        if (!_current) {
+            _start = location(point,position);
+            _runs++;
+            if (!_ranges) _ranges = [NSMutableData data];
+            EPBusyRange range = {end-span,end};
+            [_ranges appendBytes:&range length:sizeof(range)];
+        } else {
+            EPBusyRange *ranges = _ranges.mutableBytes;
+            ranges[_ranges.length/sizeof(EPBusyRange)-1].end = end;
+        }
+        _samples++;
+        _current += span;
+        _total += span;
+        if (_current > _longest) {
+            _longest = _current;
+            _longestStart = _start;
+        }
+        if (point[@"gpu_rated"]) _rated++;
+    }
+    if (!_ranges.length) return;
+    const EPBusyRange *ranges = _ranges.bytes;
+    for (NSDictionary *event in point[@"slow"]) {
+        uint64_t end = [event[@"end_us"] unsignedLongLongValue];
+        uint64_t start = end-[event[@"dt"] unsignedLongLongValue];
+        NSUInteger left = 0, right = _ranges.length/sizeof(EPBusyRange);
+        while (left < right) {
+            NSUInteger mid = left+(right-left)/2;
+            if (ranges[mid].start < end) left = mid+1;
+            else right = mid;
+        }
+        if (left && ranges[left-1].end > start) _slow++;
+    }
+}
+- (NSDictionary *)report {
+    NSMutableDictionary *result = [@{@"duration_us":@(_total), @"longest_us":@(_longest), @"runs":@(_runs),
+                                      @"samples":@(_samples), @"rated_samples":@(_rated)} mutableCopy];
+    if (_rated || _slow) result[@"slow_frames"] = @(_slow);
+    if (_longestStart) result[@"longest_start"] = _longestStart;
+    return result;
+}
+@end
+
+static int compareRates(const void *left, const void *right) {
+    double a = *(const double *)left, b = *(const double *)right;
+    return (a > b) - (a < b);
+}
+
 @interface EPFrameTotals : NSObject
-- (void)addPoint:(NSDictionary *)point;
+- (void)addPoint:(NSDictionary *)point position:(NSUInteger)position;
+- (NSDictionary *)statistics;
 - (NSDictionary *)reportWithTarget:(NSNumber *)target;
 @end
 
 @implementation EPFrameTotals {
     uint64_t _intervals, _duration, _rated, _slow, _missed, _targetSlow, _targetMissed;
     uint64_t _recoveries, _recoveryTime;
+    NSMutableData *_rates;
+    NSUInteger _samples, _temperatures, _powers, _segments, _lastSegment, _lastPosition;
+    double _first, _last, _mean, _varianceSum, _minimum, _maximum, _peak, _temperature, _power;
+    NSDictionary *_minLocation, *_maxLocation, *_peakLocation;
+    EPGPUThreshold *_gpu96, *_gpu98;
+    uint64_t _gpuDuration;
+    double _gpuWeighted, _gpuPeak;
 }
-- (void)addPoint:(NSDictionary *)p {
+- (instancetype)init {
+    if ((self = [super init])) {
+        _rates = [NSMutableData data];
+        _gpu96 = [EPGPUThreshold new];
+        _gpu98 = [EPGPUThreshold new];
+    }
+    return self;
+}
+- (void)addPoint:(NSDictionary *)p position:(NSUInteger)position {
+    NSUInteger segment = [p[@"segment"] unsignedIntegerValue];
+    BOOL continuous = _samples && segment == _lastSegment && position == _lastPosition+1;
+    if (!continuous) _segments++;
+    _lastPosition = position;
+    _lastSegment = segment;
+    _last = [p[@"x"] doubleValue];
+    if (!_samples) _first = _last;
+    _samples++;
+    if (p[@"temp_c"]) {
+        _temperature += [p[@"temp_c"] doubleValue];
+        _temperatures++;
+    }
+    if (p[@"power_mw"]) {
+        _power += [p[@"power_mw"] doubleValue];
+        _powers++;
+    }
+    uint64_t span = [p[@"gpu_span_us"] unsignedLongLongValue];
+    double gpu = [p[@"gpu_pct"] doubleValue];
+    if (span) {
+        _gpuDuration += span;
+        _gpuWeighted += gpu*span;
+        _gpuPeak = MAX(_gpuPeak,gpu);
+    }
+    [_gpu96 addSpan:gpu >= 96 ? span : 0 point:p position:position continuous:continuous];
+    [_gpu98 addSpan:gpu >= 98 ? span : 0 point:p position:position continuous:continuous];
     uint64_t count = [p[@"intervals"] unsignedLongLongValue];
+    if (!count) return;
+    double fps = [p[@"fps"] doubleValue], frame = [p[@"frame_ms"] doubleValue];
+    [_rates appendBytes:&fps length:sizeof(fps)];
+    double delta = fps-_mean;
+    _mean += delta/(_rates.length/sizeof(fps));
+    _varianceSum += delta*(fps-_mean);
+    if (!_minLocation || fps < _minimum) {
+        _minimum = fps;
+        _minLocation = location(p,position);
+    }
+    if (!_maxLocation || fps > _maximum) {
+        _maximum = fps;
+        _maxLocation = location(p,position);
+    }
+    if (!_peakLocation || frame > _peak) {
+        _peak = frame;
+        _peakLocation = location(p,position);
+    }
     _intervals += count;
     _duration += [p[@"duration_us"] unsignedLongLongValue];
     if (p[@"slow"]) _rated += count;
@@ -354,6 +497,41 @@ static NSDictionary *readRow(FILE *file, char *line, size_t *length) {
     _targetMissed += [p[@"target_missed"] unsignedLongLongValue];
     _recoveries += [p[@"recoveries"] count];
     _recoveryTime += [p[@"recovery_us"] unsignedLongLongValue];
+}
+- (NSDictionary *)statistics {
+    NSUInteger n = _rates.length/sizeof(double);
+    NSMutableDictionary *result = [@{@"samples":@(_samples), @"fps_samples":@(n), @"segments":@(_segments),
+        @"first_s":@(_first), @"last_s":@(_last), @"temperature_samples":@(_temperatures), @"power_samples":@(_powers),
+        @"gpu_duration_us":@(_gpuDuration)} mutableCopy];
+    if (_temperatures) result[@"temp_c"] = @(_temperature/_temperatures);
+    if (_powers) result[@"power_w"] = @(_power/_powers/1000.);
+    if (_gpuDuration) {
+        result[@"gpu_mean_pct"] = @(_gpuWeighted/_gpuDuration);
+        result[@"gpu_peak_pct"] = @(_gpuPeak);
+        result[@"gpu_96"] = _gpu96.report;
+        result[@"gpu_98"] = _gpu98.report;
+    }
+    if (!n) return result;
+    double *rates = _rates.mutableBytes;
+    qsort(rates,n,sizeof(double),compareRates);
+    NSUInteger lowCount = (n+19)/20;
+    double sum = 0;
+    for (NSUInteger i = 0; i < lowCount; i++) sum += rates[i];
+    result[@"fps"] = @(_intervals*1e6/_duration);
+    result[@"fps_min"] = @(_minimum);
+    result[@"fps_max"] = @(_maximum);
+    result[@"fps_low5"] = @(sum/lowCount);
+    result[@"low5_samples"] = @(lowCount);
+    result[@"frame_ms"] = @(_peak);
+    result[@"min_location"] = _minLocation;
+    result[@"max_location"] = _maxLocation;
+    result[@"peak_location"] = _peakLocation;
+    if (n > 1) {
+        double deviation = sqrt(MAX(0.,_varianceSum/n));
+        result[@"fps_sd"] = @(deviation);
+        if (_mean > 0) result[@"fps_cv_pct"] = @(100*deviation/_mean);
+    }
+    return result;
 }
 - (NSDictionary *)reportWithTarget:(NSNumber *)target {
     NSMutableDictionary *result = [@{@"intervals":@(_intervals),@"duration_us":@(_duration),
@@ -368,6 +546,26 @@ static NSDictionary *readRow(FILE *file, char *line, size_t *length) {
     return result;
 }
 @end
+
+static void collectPoint(NSMutableDictionary<NSString *, EPFrameTotals *> *totals, NSDictionary *point, NSUInteger position) {
+    NSString *source = point[@"source_id"];
+    if (![@[@"app",@"screen",@"compositor"] containsObject:source]) source = @"unknown";
+    if (!totals[source]) totals[source] = [EPFrameTotals new];
+    [totals[source] addPoint:point position:position];
+}
+
+static NSDictionary *statisticsBySource(NSDictionary<NSString *, EPFrameTotals *> *totals) {
+    NSMutableDictionary *result = [NSMutableDictionary dictionary];
+    for (NSString *key in totals) result[key] = totals[key].statistics;
+    return result;
+}
+
+NSDictionary<NSString *, NSDictionary *> *EPReplayPageStatistics(EPRecording *recording) {
+    NSMutableDictionary *totals = [NSMutableDictionary dictionary];
+    NSUInteger position = recording.page*pageSize;
+    for (NSDictionary *point in recording.points) collectPoint(totals,point,position++);
+    return statisticsBySource(totals);
+}
 
 static BOOL matchesSelection(NSDictionary *s, NSDictionary *selection) {
     if (selection[@"bundle"] && ![selection[@"bundle"] isEqual:(s[@"bundle"] ?: @"")]) return NO;
@@ -394,6 +592,39 @@ static void addTarget(NSMutableDictionary *catalog, NSDictionary *s) {
 
 static void addEvents(NSMutableArray *list, NSDictionary *point, NSString *key) {
     for (NSDictionary *event in point[key]) [list addObject:@{@"point":point,@"frame":event}];
+}
+
+typedef struct {
+    uint64_t time, coverage;
+    double update, power, weighted;
+    BOOL valid;
+} EPBatteryMean;
+
+static void addBatteryReading(EPBatteryMean *mean, NSDictionary *sample, uint64_t time, uint64_t lowerBound) {
+    if (!sample[@"battery_power_mw"]) {
+        mean->valid = NO;
+        return;
+    }
+    NSNumber *stamp = sample[@"battery_update_s"];
+    uint64_t read = [sample[@"battery_read_us"] unsignedLongLongValue];
+    if (read > time) return;
+    if (read && (read < lowerBound || time-read > 25000000)) {
+        mean->valid = NO;
+        return;
+    }
+    if (!read) read = time;
+    double update = stamp ? stamp.doubleValue : (double)read;
+    if (mean->valid && update == mean->update) return;
+    double power = [sample[@"battery_power_mw"] doubleValue];
+    if (mean->valid && update > mean->update && read > mean->time && read-mean->time <= 25000000) {
+        uint64_t span = read-mean->time;
+        mean->weighted += (mean->power+power)*.5*span;
+        mean->coverage += span;
+    }
+    mean->valid = YES;
+    mean->time = read;
+    mean->update = update;
+    mean->power = power;
 }
 
 @implementation EPRecording {
@@ -498,6 +729,8 @@ static void addEvents(NSMutableArray *list, NSDictionary *point, NSString *key) 
     NSString *endReason = @"";
     NSDictionary *prev = nil;
     BOOL previousSelected = NO;
+    EPBatteryMean battery = {0};
+    uint64_t batteryStart = _start;
     if (!indexing) {
         NSDictionary *entry = _index[page];
         previousOffset = [entry[@"previous"] longLongValue];
@@ -568,6 +801,14 @@ static void addEvents(NSMutableArray *list, NSDictionary *point, NSString *key) 
         if (t < MAX(_start,last)) { _failure = @"样本时间倒退"; break; }
         if (indexing) addTarget(catalog,s);
         BOOL matches = t-_start >= from && t-_start <= through && matchesSelection(s,_selection);
+        if (indexing && matches) {
+            if (!previousSelected || [s[@"gap_us"] unsignedLongLongValue] || t <= last || t-last > 1000000 ||
+                [s[@"seq"] unsignedLongLongValue] != [prev[@"seq"] unsignedLongLongValue]+1) {
+                battery.valid = NO;
+                batteryStart = MAX(_start+from,t-MIN(t,[s[@"span_us"] unsignedLongLongValue]));
+            }
+            addBatteryReading(&battery,s,t,batteryStart);
+        }
         NSString *source = _selection[@"source"];
         if ([source isEqual:@"primary"]) source = s[@"fps_source"];
         BOOL overrun = source && [@[@"app",@"screen",@"compositor"] containsObject:source] &&
@@ -594,11 +835,7 @@ static void addEvents(NSMutableArray *list, NSDictionary *point, NSString *key) 
                 slow += [p[@"jank"] unsignedIntegerValue];
                 missed += [p[@"missed"] unsignedLongLongValue];
             }
-            if (p[@"intervals"]) {
-                NSString *key = p[@"source_id"];
-                if (!totals[key]) totals[key] = [EPFrameTotals new];
-                [totals[key] addPoint:p];
-            }
+            collectPoint(totals,p,selected-1);
             NSString *reason = p[@"cycles_reason"];
             if (reason) cyclesMissing[reason] = @([cyclesMissing[reason] unsignedIntegerValue]+1);
             if ([p[@"gpu_pct_adjusted"] boolValue]) adjusted++;
@@ -634,15 +871,21 @@ static void addEvents(NSMutableArray *list, NSDictionary *point, NSString *key) 
             [NSSortDescriptor sortDescriptorWithKey:@"pid" ascending:YES]]];
         NSMutableDictionary *frames = [NSMutableDictionary dictionary];
         NSMutableDictionary *means = [NSMutableDictionary dictionary];
+        NSDictionary *statistics = statisticsBySource(totals);
         for (NSString *key in totals) {
+            if (!statistics[key][@"fps"]) continue;
             frames[key] = [totals[key] reportWithTarget:_selection[@"target_fps"]];
             means[EPSource(@{@"fps_source":key})] = frames[key][@"fps"];
         }
-        _summary = @{@"samples":@(count),@"selected_samples":@(selected),@"selection":_selection,@"frames":frames,
+        NSMutableDictionary *summary = [@{@"samples":@(count),@"selected_samples":@(selected),@"selection":_selection,@"frames":frames,
+                     @"stability":statistics,
                      @"segments":@(segment),@"lost":@(lost),@"gaps":@(gaps),@"end_reason":endReason,@"mean_fps":means,
                      @"slow":measured ? @(slow) : NSNull.null,@"missed":measured ? @(missed) : NSNull.null,@"measured":@(measured),
                      @"cycles_missing":cyclesMissing,@"gpu_pct_adjusted":@(adjusted),
-                     @"duration_us":_footer[@"duration_us"] ?: @(last ? last-_start : 0)};
+                     @"duration_us":_footer[@"duration_us"] ?: @(last ? last-_start : 0)} mutableCopy];
+        summary[@"battery_coverage_us"] = @(battery.coverage);
+        if (battery.coverage && isfinite(battery.weighted)) summary[@"mean_battery_mw"] = @(battery.weighted/battery.coverage);
+        _summary = summary.copy;
     }
 }
 @end

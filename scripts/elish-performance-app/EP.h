@@ -37,6 +37,7 @@ NSURL *EPDirectory(void);
 NSString *EPDetails(NSDictionary *sample, NSDictionary *point);
 NSString *EPLiveDetails(NSDictionary *sample);
 NSString *EPForeground(NSDictionary *sample);
+NSDictionary<NSString *, NSDictionary *> *EPReplayPageStatistics(EPRecording *recording);
 @interface EPClient : NSObject
 @property (nonatomic, copy) void (^update)(NSDictionary *state);
 - (void)setInterval:(double)interval;

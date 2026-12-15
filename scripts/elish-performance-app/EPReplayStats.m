@@ -19,15 +19,30 @@ static void fill(UIView *child, UIView *parent) {
 }
 
 @implementation EPReplayStats {
-    UILabel *_heading;
-    UIStackView *_rates, *_extras;
+    UILabel *_heading, *_gpuHeading;
+    UIStackView *_rates, *_extras, *_gpuRows;
+    UISegmentedControl *_scope, *_source;
+    NSArray<NSString *> *_sources;
+    NSDictionary *_overall, *_pageStats;
+    NSUInteger _page, _pages;
     EPStatTile *_tiles[8];
-    UIButton *_buttons[8];
-    NSUInteger _indices[8];
+    UIButton *_buttons[10];
+    NSDictionary *_locations[10];
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
     if ((self = [super initWithFrame:frame])) {
+        _scope = [[UISegmentedControl alloc] initWithItems:@[@"整段录制",@"当前页"]];
+        _scope.selectedSegmentIndex = 0;
+        _scope.accessibilityLabel = @"统计范围";
+        _scope.accessibilityIdentifier = @"replay.stats.scope";
+        _source = [[UISegmentedControl alloc] initWithItems:@[]];
+        _source.accessibilityLabel = @"摘要帧来源";
+        _source.accessibilityIdentifier = @"replay.stats.source";
+        for (UISegmentedControl *control in @[_scope,_source]) {
+            control.selectedSegmentTintColor = [EPTheme.accent colorWithAlphaComponent:.35];
+            [control addTarget:self action:@selector(render) forControlEvents:UIControlEventValueChanged];
+        }
         _heading = [UILabel new];
         _heading.font = [EPTheme mono:13 weight:UIFontWeightMedium];
         _heading.textColor = EPTheme.subtext;
@@ -55,7 +70,21 @@ static void fill(UIView *child, UIView *parent) {
         }
         _rates = row(@[row(@[_buttons[0],_buttons[1]]),row(@[_buttons[2],_buttons[3]])]);
         _extras = row(@[row(@[_buttons[4],_buttons[5]]),row(@[_buttons[6],_buttons[7]])]);
-        UIStackView *content = [[UIStackView alloc] initWithArrangedSubviews:@[_heading,_rates,_extras]];
+        _gpuHeading = [UILabel new];
+        _gpuHeading.numberOfLines = 0;
+        _gpuHeading.font = [EPTheme font:13 weight:UIFontWeightMedium];
+        _gpuHeading.textColor = EPTheme.subtext;
+        _gpuHeading.accessibilityIdentifier = @"replay.gpu.coverage";
+        for (NSUInteger i = 8; i < 10; i++) {
+            UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+            button.tag = i;
+            button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeading;
+            button.accessibilityIdentifier = i == 8 ? @"replay.gpu.96" : @"replay.gpu.98";
+            [button addTarget:self action:@selector(openMetric:) forControlEvents:UIControlEventTouchUpInside];
+            _buttons[i] = button;
+        }
+        _gpuRows = row(@[_buttons[8],_buttons[9]]);
+        UIStackView *content = [[UIStackView alloc] initWithArrangedSubviews:@[_scope,_source,_heading,_rates,_extras,_gpuHeading,_gpuRows]];
         content.axis = UILayoutConstraintAxisVertical;
         content.spacing = 8;
         fill(content,self);
@@ -66,76 +95,109 @@ static void fill(UIView *child, UIView *parent) {
 - (void)layoutSubviews {
     [super layoutSubviews];
     UILayoutConstraintAxis axis = self.bounds.size.width < 530 ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
-    if (_rates.axis != axis) _rates.axis = _extras.axis = axis;
+    if (_rates.axis != axis) _rates.axis = _extras.axis = _gpuRows.axis = axis;
 }
 
 - (void)openMetric:(UIButton *)sender {
-    NSString *key = @[@"fps",@"fps",@"fps",@"fps",@"fps",@"frame_ms",@"temp_c",@"power_mw"][sender.tag];
-    if (self.locate) self.locate(key,_indices[sender.tag]);
+    NSString *key = @[@"fps",@"fps",@"fps",@"fps",@"fps",@"frame_ms",@"temp_c",@"power_mw",@"gpu_pct",@"gpu_pct"][sender.tag];
+    NSDictionary *point = _locations[sender.tag];
+    NSUInteger page = [point[@"page"] unsignedIntegerValue];
+    NSUInteger index = point ? [point[@"index"] unsignedIntegerValue] : NSNotFound;
+    if (point && page != _page) {
+        if (self.locatePage) self.locatePage(key,page,index);
+        return;
+    }
+    if (self.locate) self.locate(key,index);
 }
 
 - (void)tile:(NSUInteger)i value:(double)value unit:(NSString *)unit detail:(NSString *)detail
        point:(NSDictionary *)point color:(UIColor *)color {
     BOOL valid = isfinite(value);
     NSString *text = valid ? [NSString stringWithFormat:@"%.*f %@",i == 5 ? 3 : 2,value,unit] : @"不可用";
-    if (point) detail = [NSString stringWithFormat:@"%@ · 样本 %@",EPDuration([point[@"x"] doubleValue]),point[@"seq"]];
+    if (point) detail = [NSString stringWithFormat:@"%@ · 第 %@ 页",EPDuration([point[@"x"] doubleValue]),@([point[@"page"] unsignedIntegerValue]+1)];
     if (!valid) detail = @"缺少有效读数";
     [_tiles[i] setValue:text detail:detail tint:valid ? color : EPTheme.subtext];
-    _indices[i] = point ? [point[@"index"] unsignedIntegerValue] : NSNotFound;
-    _buttons[i].enabled = valid;
+    _locations[i] = point;
+    _buttons[i].enabled = valid && (!point || [point[@"page"] unsignedIntegerValue] == _page || self.locatePage);
     _buttons[i].accessibilityValue = [NSString stringWithFormat:@"%@，%@",text,detail];
-    _buttons[i].accessibilityHint = valid ? (point ? @"定位到样本" : @"查看曲线") : nil;
+    _buttons[i].accessibilityHint = _buttons[i].enabled ? (point ? @"定位到样本" : @"查看当前页曲线") : nil;
 }
 
 - (void)updateRecording:(EPRecording *)recording {
-    NSMutableArray<NSDictionary *> *rates = [NSMutableArray array];
-    NSDictionary *peak = nil, *maximum = nil;
-    double duration = 0, intervals = 0, mean = 0, varianceSum = 0, temperature = 0, power = 0;
-    NSUInteger temperatures = 0, powers = 0;
-    for (NSDictionary *point in recording.points) {
-        if (point[@"temp_c"]) {
-            temperature += [point[@"temp_c"] doubleValue];
-            temperatures++;
+    _page = recording.page;
+    _pages = recording.pages;
+    _overall = recording.summary[@"stability"];
+    _pageStats = _pages > 1 ? EPReplayPageStatistics(recording) : _overall;
+    BOOL filtered = recording.selection[@"from_us"] || recording.selection[@"through_us"] ||
+                    recording.selection[@"bundle"] || recording.selection[@"pid"];
+    [_scope setTitle:filtered ? @"整个选区" : @"整段录制" forSegmentAtIndex:0];
+    [_scope setTitle:_pages ? [NSString stringWithFormat:@"当前页（%@ / %@）",@(_page+1),@(_pages)] : @"当前页" forSegmentAtIndex:1];
+    NSString *selected = _source.selectedSegmentIndex >= 0 ? _sources[_source.selectedSegmentIndex] : nil;
+    BOOL preserve = selected && _overall[selected];
+    [_source removeAllSegments];
+    NSMutableArray *sources = [NSMutableArray array];
+    NSUInteger most = 0;
+    for (NSString *key in @[@"app",@"screen",@"compositor",@"unknown"]) {
+        if (!_overall[key]) continue;
+        [_source insertSegmentWithTitle:EPSource(@{@"fps_source":key}) atIndex:sources.count animated:NO];
+        [sources addObject:key];
+        if ([_overall[key][@"fps_samples"] unsignedIntegerValue] > most) {
+            most = [_overall[key][@"fps_samples"] unsignedIntegerValue];
+            if (!preserve) selected = key;
         }
-        if (point[@"power_mw"]) {
-            power += [point[@"power_mw"] doubleValue];
-            powers++;
-        }
-        if (!point[@"fps"]) continue;
-        [rates addObject:point];
-        duration += [point[@"duration_us"] doubleValue];
-        intervals += [point[@"intervals"] doubleValue];
-        double fps = [point[@"fps"] doubleValue];
-        double delta = fps - mean;
-        mean += delta / rates.count;
-        varianceSum += delta * (fps - mean);
-        if (!maximum || fps > [maximum[@"fps"] doubleValue]) maximum = point;
-        if (!peak || [point[@"frame_ms"] compare:peak[@"frame_ms"]] == NSOrderedDescending) peak = point;
     }
-    [rates sortWithOptions:NSSortStable usingComparator:^NSComparisonResult(NSDictionary *left, NSDictionary *right) {
-        return [left[@"fps"] compare:right[@"fps"]];
-    }];
-    NSUInteger lowCount = (rates.count + 19) / 20;
-    double lowSum = 0;
-    for (NSUInteger i = 0; i < lowCount; i++) lowSum += [rates[i][@"fps"] doubleValue];
-    _heading.text = recording.points.count ? [NSString stringWithFormat:@"第 %lu / %lu 页     %@ – %@     帧率有效样本 %lu / %lu",
-        (unsigned long)recording.page+1,(unsigned long)recording.pages,
-        EPDuration([recording.points.firstObject[@"x"] doubleValue]),EPDuration([recording.points.lastObject[@"x"] doubleValue]),
-        (unsigned long)rates.count,(unsigned long)recording.points.count] : @"当前筛选没有样本";
-    [self tile:0 value:duration ? intervals*1e6/duration : NAN unit:@"FPS" detail:@"按间隔总时长计算" point:nil color:EPTheme.accent];
-    [self tile:1 value:EPNumber(maximum,@"fps",NAN) unit:@"FPS" detail:@"" point:maximum color:EPTheme.good];
-    [self tile:2 value:EPNumber(rates.firstObject,@"fps",NAN) unit:@"FPS" detail:@"" point:rates.firstObject color:EPTheme.orange];
-    double deviation = rates.count > 1 ? sqrt(varianceSum/rates.count) : NAN;
-    NSString *variation = isfinite(deviation) && mean > 0 ?
-        [NSString stringWithFormat:@"标准差 · 变异系数 %.1f%%",100*deviation/mean] : @"样本帧率标准差";
-    [self tile:3 value:deviation unit:@"FPS" detail:variation point:nil color:EPTheme.text];
-    [self tile:4 value:lowCount ? lowSum/lowCount : NAN unit:@"FPS" detail:[NSString stringWithFormat:@"最低的 %lu 个样本",(unsigned long)lowCount]
+    _sources = sources;
+    _source.hidden = sources.count < 2;
+    if (sources.count) _source.selectedSegmentIndex = selected && [sources containsObject:selected] ? [sources indexOfObject:selected] : 0;
+    [self render];
+}
+
+- (void)gpuRow:(NSUInteger)i report:(NSDictionary *)report {
+    UIButton *button = _buttons[i];
+    NSDictionary *start = report[@"longest_start"];
+    _locations[i] = start;
+    NSString *slow = report[@"slow_frames"] ? [NSString stringWithFormat:@"重合慢帧 %@ · 有帧结束 %@ / %@ 个样本",
+        report[@"slow_frames"],report[@"rated_samples"],report[@"samples"]] : @"慢帧重合缺测";
+    UIButtonConfiguration *config = [UIButtonConfiguration tintedButtonConfiguration];
+    config.baseForegroundColor = start ? EPTheme.orange : EPTheme.subtext;
+    config.title = [NSString stringWithFormat:@"≥ %@%% · %.3f 秒 · %@ 段",i == 8 ? @96 : @98,
+                    [report[@"duration_us"] doubleValue]/1e6,report[@"runs"]];
+    config.subtitle = start ? [NSString stringWithFormat:@"最长 %.3f 秒 · 第 %@ 页\n%@",
+        [report[@"longest_us"] doubleValue]/1e6,@([start[@"page"] unsignedIntegerValue]+1),slow] : @"有效区间内未达到阈值";
+    config.titleAlignment = UIButtonConfigurationTitleAlignmentLeading;
+    config.subtitleLineBreakMode = NSLineBreakByWordWrapping;
+    button.configuration = config;
+    button.enabled = start && ([start[@"page"] unsignedIntegerValue] == _page || self.locatePage);
+    button.accessibilityHint = button.enabled ? @"定位最长连续区间的首个样本" : nil;
+}
+
+- (void)render {
+    NSString *source = _source.selectedSegmentIndex >= 0 ? _sources[_source.selectedSegmentIndex] : @"unknown";
+    NSDictionary *stats = (_scope.selectedSegmentIndex ? _pageStats : _overall)[source];
+    NSString *name = EPSource(@{@"fps_source":source});
+    _heading.text = stats ? [NSString stringWithFormat:@"%@ · %@ – %@ · %@ 段 · 帧率有效样本 %@ / %@",
+        name,EPDuration([stats[@"first_s"] doubleValue]),EPDuration([stats[@"last_s"] doubleValue]),
+        stats[@"segments"],stats[@"fps_samples"],stats[@"samples"]] : [NSString stringWithFormat:@"%@ · 当前范围没有样本",name];
+    [self tile:0 value:EPNumber(stats,@"fps",NAN) unit:@"FPS" detail:@"按间隔总时长计算" point:nil color:EPTheme.accent];
+    [self tile:1 value:EPNumber(stats,@"fps_max",NAN) unit:@"FPS" detail:@"" point:stats[@"max_location"] color:EPTheme.good];
+    [self tile:2 value:EPNumber(stats,@"fps_min",NAN) unit:@"FPS" detail:@"" point:stats[@"min_location"] color:EPTheme.orange];
+    NSString *variation = [NSString stringWithFormat:@"标准差 · 变异系数 %.1f%%",[stats[@"fps_cv_pct"] doubleValue]];
+    [self tile:3 value:EPNumber(stats,@"fps_sd",NAN) unit:@"FPS" detail:variation point:nil color:EPTheme.text];
+    [self tile:4 value:EPNumber(stats,@"fps_low5",NAN) unit:@"FPS" detail:[NSString stringWithFormat:@"最低的 %@ 个样本",stats[@"low5_samples"]]
           point:nil color:EPTheme.warn];
-    [self tile:5 value:EPNumber(peak,@"frame_ms",NAN) unit:@"ms" detail:@"" point:peak color:EPTheme.orange];
-    [self tile:6 value:temperatures ? temperature/temperatures : NAN unit:@"°C" detail:[NSString stringWithFormat:@"%lu 个样本",(unsigned long)temperatures]
+    [self tile:5 value:EPNumber(stats,@"frame_ms",NAN) unit:@"ms" detail:@"" point:stats[@"peak_location"] color:EPTheme.orange];
+    [self tile:6 value:EPNumber(stats,@"temp_c",NAN) unit:@"°C" detail:[NSString stringWithFormat:@"%@ 个样本",stats[@"temperature_samples"]]
           point:nil color:EPTheme.text];
-    [self tile:7 value:powers ? power/powers/1000 : NAN unit:@"W" detail:[NSString stringWithFormat:@"%lu 个样本",(unsigned long)powers]
+    [self tile:7 value:EPNumber(stats,@"power_w",NAN) unit:@"W" detail:[NSString stringWithFormat:@"%@ 个样本",stats[@"power_samples"]]
           point:nil color:EPTheme.text];
+    _gpuRows.hidden = !stats[@"gpu_96"];
+    _gpuHeading.text = _gpuRows.hidden ? @"全机 GPU · 缺少连续有效区间" : [NSString stringWithFormat:
+        @"全机 GPU · 有效 %.3f 秒 · 平均 %.1f%% · 峰值 %.1f%%\n分段或缺测时中断。物理慢帧与高负载时段重合即计入，每档每帧计一次。点击定位最长区间。",
+        [stats[@"gpu_duration_us"] doubleValue]/1e6,[stats[@"gpu_mean_pct"] doubleValue],[stats[@"gpu_peak_pct"] doubleValue]];
+    if (!_gpuRows.hidden) {
+        [self gpuRow:8 report:stats[@"gpu_96"]];
+        [self gpuRow:9 report:stats[@"gpu_98"]];
+    }
 }
 @end
 

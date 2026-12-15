@@ -375,6 +375,7 @@ static NSArray *processSections(NSArray *processes, NSString *query, NSUInteger 
     _table.accessibilityElementsHidden = YES;
     _table.dataSource = self;
     _table.delegate = self;
+    _table.delaysContentTouches = NO;
     _table.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
     _table.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
     _table.backgroundColor = EPTheme.card;
@@ -395,6 +396,7 @@ static NSArray *processSections(NSArray *processes, NSString *query, NSUInteger 
     [_group addTarget:self action:@selector(toggleGroup) forControlEvents:UIControlEventTouchUpInside];
     [self addSubview:_group];
     _bar = [EPGlass new];
+    _bar.fixedBackground = YES;
     _bar.translatesAutoresizingMaskIntoConstraints = NO;
     [self addSubview:_bar];
     NSLayoutConstraint *width = [_bar.widthAnchor constraintEqualToAnchor:self.safeAreaLayoutGuide.widthAnchor constant:-28];
@@ -507,7 +509,7 @@ static NSArray *processSections(NSArray *processes, NSString *query, NSUInteger 
     [self present:row];
 }
 - (void)updateProcesses:(NSArray *)rows error:(NSString *)error {
-    if (_processes == rows && [_error isEqual:error]) return;
+    if (_processes == rows && (_error == error || [_error isEqual:error])) return;
     _processes = rows;
     _error = error;
     [self render];

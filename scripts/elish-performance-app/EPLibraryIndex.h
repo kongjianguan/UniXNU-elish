@@ -14,6 +14,8 @@ NSString *EPLibraryDateSearchText(NSDate *date);
 @property(nonatomic,readonly) NSDate *started;
 @property(nonatomic,readonly) NSNumber *durationUS;
 @property(nonatomic,readonly) NSString *searchText;
+@property(nonatomic,readonly) NSString *appKey, *readings;
++ (NSString *)noteKeyForRecording:(EPRecording *)recording;
 @end
 
 @interface EPLibraryFile : NSObject

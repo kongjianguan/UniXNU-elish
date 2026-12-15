@@ -1,4 +1,5 @@
 #import "Monitor.h"
+#import "EPHUDSettings.h"
 #import "EPTransport.h"
 #import <mach/mach.h>
 #import <sys/stat.h>
@@ -152,6 +153,64 @@ static void respond(xpc_connection_t peer, xpc_object_t reply, NSDictionary *res
     xpc_connection_send_message(peer,reply);
 }
 
+static dispatch_queue_t sampleQueue;
+
+static dispatch_queue_t processQueue() {
+    static dispatch_queue_t queue = dispatch_queue_create("local.elish.monitor.processes",DISPATCH_QUEUE_SERIAL);
+    return queue;
+}
+
+static EPProcessMonitor *processMonitor() {
+    static EPProcessMonitor *monitor = [EPProcessMonitor new];
+    return monitor;
+}
+
+// 两个入口共用同一份 CPU 差值基准，仅在进程队列内访问。
+static NSDictionary *processSnapshot(uint64_t *timestamp = nullptr) {
+    static NSDictionary *snapshot;
+    static uint64_t taken;
+    uint64_t now = EPUptime();
+    if (!snapshot || now-taken >= 900000) {
+        taken = now;
+        snapshot = [processMonitor() snapshot];
+    }
+    if (timestamp) *timestamp = taken;
+    return snapshot;
+}
+
+dispatch_block_t EPHUDRequestRanking(void (^completion)(NSDictionary *ranking)) {
+    dispatch_block_t work = dispatch_block_create(DISPATCH_BLOCK_INHERIT_QOS_CLASS,^{
+        @autoreleasepool {
+            uint64_t taken;
+            NSDictionary *snapshot = processSnapshot(&taken);
+            NSMutableArray<NSDictionary *> *leaders = [NSMutableArray arrayWithCapacity:EPHUDRankCount];
+            for (NSDictionary *row in snapshot[@"rows"]) {
+                NSNumber *load = row[@"pct"];
+                if (!EPHUDNumber(load) || load.doubleValue < 0) continue;
+                NSUInteger index = 0;
+                for (NSDictionary *other in leaders) {
+                    if ([other[@"pid"] isEqual:row[@"pid"]]) { index = EPHUDRankCount; break; }
+                    NSComparisonResult order = [load compare:other[@"pct"]];
+                    if (order == NSOrderedAscending || (order == NSOrderedSame && [row[@"pid"] intValue] > [other[@"pid"] intValue])) ++index;
+                }
+                if (index >= EPHUDRankCount) continue;
+                [leaders insertObject:row atIndex:index];
+                if (leaders.count > EPHUDRankCount) [leaders removeLastObject];
+            }
+            NSMutableArray *rows = [NSMutableArray arrayWithCapacity:leaders.count];
+            for (NSDictionary *row in leaders) {
+                NSMutableDictionary *entry = [@{@"name":row[@"name"],@"pid":row[@"pid"],@"pct":row[@"pct"]} mutableCopy];
+                if (row[@"resident"]) entry[@"resident"] = row[@"resident"];
+                [rows addObject:entry];
+            }
+            NSDictionary *ranking = @{@"rows":rows,@"available":snapshot[@"ok"],@"t_us":@(taken)};
+            dispatch_async(sampleQueue,^{ completion(ranking); });
+        }
+    });
+    dispatch_async(processQueue(),work);
+    return work;
+}
+
 static void serve(EPSessions *service, xpc_object_t message) {
     if (xpc_get_type(message) != XPC_TYPE_DICTIONARY) return;
     xpc_connection_t peer = xpc_dictionary_get_remote_connection(message);
@@ -167,10 +226,8 @@ static void serve(EPSessions *service, xpc_object_t message) {
     NSDictionary *request = code ? nil : EPDecode(message,2048);
     BOOL listing = [request[@"op"] isEqual:@"processes"];
     if (!cli && (listing || [request[@"op"] isEqual:@"process-detail"])) {
-        static dispatch_queue_t queue = dispatch_queue_create("local.elish.monitor.processes",DISPATCH_QUEUE_SERIAL);
-        static EPProcessMonitor *monitor = [EPProcessMonitor new];
-        dispatch_async(queue,^{
-            @autoreleasepool { respond(peer,reply,listing ? [monitor snapshot] : [monitor detail:request]); }
+        dispatch_async(processQueue(),^{
+            @autoreleasepool { respond(peer,reply,listing ? processSnapshot() : [processMonitor() detail:request]); }
         });
         return;
     }
@@ -290,7 +347,8 @@ int main(int argc,char **argv) {
         state("start",0);
         EPSessions *service = [[EPSessions alloc] initAt:[NSURL fileURLWithPath:@EP_DIRECTORY isDirectory:YES]];
         if (!service) { state("storage",errno); return 73; }
-        dispatch_queue_t queue = dispatch_queue_create("local.elish.monitor.samples",DISPATCH_QUEUE_SERIAL);
+        sampleQueue = dispatch_queue_create("local.elish.monitor.samples",DISPATCH_QUEUE_SERIAL);
+        dispatch_queue_t queue = sampleQueue;
         __attribute__((objc_precise_lifetime)) dispatch_source_t timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER,0,0,queue);
         dispatch_source_set_timer(timer,DISPATCH_TIME_NOW,250*NSEC_PER_MSEC,10*NSEC_PER_MSEC);
         dispatch_source_set_event_handler(timer,^{ @autoreleasepool { [service tick]; } });

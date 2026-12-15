@@ -29,6 +29,13 @@ static NSInteger flag(NSDictionary *sample, NSString *key) {
     return [value isKindOfClass:NSNumber.class] ? [value boolValue] : -1;
 }
 
+@interface EPPowerChange : NSObject
+@property(nonatomic) uint64_t time;
+@property(nonatomic,copy) NSString *from, *to;
+@end
+@implementation EPPowerChange
+@end
+
 @interface EPBatteryReading : NSObject
 @property(nonatomic) uint64_t begin, end, read, update;
 @property(nonatomic) NSUInteger segment;
@@ -36,6 +43,8 @@ static NSInteger flag(NSDictionary *sample, NSString *key) {
 @property(nonatomic,copy) NSDictionary<NSString *,NSNumber *> *values;
 @property(nonatomic,copy) NSString *bundle, *process;
 @property(nonatomic) BOOL mixed, unknown;
+@property(nonatomic,strong) NSMutableArray<EPPowerChange *> *changes;
+@property(nonatomic) BOOL changesReduced;
 - (void)observe:(NSDictionary *)sample;
 @end
 
@@ -85,7 +94,9 @@ static EPBatteryReading *reading(NSDictionary *sample, uint64_t time, uint64_t r
 - (EPBatteryReading *)consume:(NSDictionary *)sample;
 @end
 
-@implementation EPPowerStream
+@implementation EPPowerStream {
+    NSString *_previousBundle;
+}
 - (EPBatteryReading *)consume:(NSDictionary *)sample {
     uint64_t time = counter(sample,@"t_us"), read = counter(sample,@"battery_read_us");
     uint64_t sequence = counter(sample,@"seq"), update = counter(sample,@"battery_update_s");
@@ -96,6 +107,29 @@ static EPBatteryReading *reading(NSDictionary *sample, uint64_t time, uint64_t r
         (!sample[@"span_us"] || counter(sample,@"span_us") == dt);
     _time = time;
     _sequence = sequence;
+    EPBatteryReading *completed = [self advance:sample read:read update:update valid:valid continuous:continuous];
+    NSString *bundle = sample[@"bundle"];
+    if (!_latest || !bundle.length || bundle.length > 512) bundle = nil;
+    // 在合并缓存读数后用原始采样时间记录切换，未知身份和采样断点两侧不推断切换。
+    if (continuous && bundle && _previousBundle && ![bundle isEqual:_previousBundle]) {
+        EPPowerChange *change = [EPPowerChange new];
+        change.time = time;
+        change.from = _previousBundle;
+        change.to = bundle;
+        if (!_latest.changes) _latest.changes = [NSMutableArray array];
+        if (_latest.changes.count >= 128) {
+            [_latest.changes removeLastObject];
+            _latest.changesReduced = YES;
+        }
+        [_latest.changes addObject:change];
+    }
+    _previousBundle = [bundle copy];
+    return completed;
+}
+
+- (EPBatteryReading *)advance:(NSDictionary *)sample read:(uint64_t)read update:(uint64_t)update
+                       valid:(BOOL)valid continuous:(BOOL)continuous {
+    uint64_t time = _time;
     if (continuous && read && read == _latest.read && sample[@"battery_pct"] && sample[@"battery_power_mw"] &&
         sample[@"battery_current_ma"] && sample[@"battery_voltage_mv"] && sample[@"battery_temp_c"] &&
         _latest.values.count == MetricCount && _latest.update == update) {
@@ -143,17 +177,33 @@ static void accumulate(MetricStats *stats, double value, double seconds) {
 static const NSUInteger intervalPageSize = 6;
 static const NSUInteger intervalBatchSize = 600;
 
-@interface EPPowerInterval : NSObject
+@interface EPPowerTotals : NSObject
+@property(nonatomic) double powerTime, wattSeconds, currentTime, milliampSeconds;
+- (void)include:(NSDictionary *)values seconds:(double)seconds;
+@end
+@implementation EPPowerTotals
+- (void)include:(NSDictionary *)values seconds:(double)seconds {
+    if (values[keys[Watts]]) {
+        _powerTime += seconds;
+        _wattSeconds += seconds * [values[keys[Watts]] doubleValue];
+    }
+    if (values[keys[Milliamps]]) {
+        _currentTime += seconds;
+        _milliampSeconds += seconds * [values[keys[Milliamps]] doubleValue];
+    }
+}
+@end
+
+@interface EPPowerInterval : EPPowerTotals
 @property(nonatomic) uint64_t begin, end;
-@property(nonatomic) double powerTime, wattSeconds;
 @property(nonatomic,strong) NSDictionary *anchor;
 @end
 @implementation EPPowerInterval
 @end
 
-@interface EPPowerGroup : NSObject
+@interface EPPowerGroup : EPPowerTotals
 @property(nonatomic,copy) NSString *key, *title;
-@property(nonatomic) double duration, powerTime, wattSeconds, temperatureTime, temperatureSeconds;
+@property(nonatomic) double duration, temperatureTime, temperatureSeconds;
 @property(nonatomic) NSUInteger intervalCount;
 @property(nonatomic,strong) NSMutableArray<EPPowerInterval *> *intervals;
 @end
@@ -169,6 +219,8 @@ static const NSUInteger intervalBatchSize = 600;
 @property(nonatomic) BOOL hasDelta, reduced;
 @property(nonatomic,strong) EPBatteryReading *last;
 @property(nonatomic,readonly) NSMutableArray<NSDictionary *> *points;
+@property(nonatomic,readonly) NSMutableArray<NSDictionary *> *markers;
+@property(nonatomic,readonly) BOOL markersReduced;
 @property(nonatomic,readonly) NSMutableDictionary<NSString *,EPPowerGroup *> *groups;
 @property(nonatomic,copy) NSString *detailKey;
 @property(nonatomic) NSUInteger detailOffset;
@@ -178,6 +230,7 @@ static const NSUInteger intervalBatchSize = 600;
 
 @implementation EPPowerReport {
     NSUInteger _stride, _count, _savedIntervals;
+    NSUInteger _markerStride, _markerCount;
     NSDictionary *_tail;
     EPPowerGroup *_previousGroup;
     EPPowerInterval *_interval;
@@ -185,10 +238,30 @@ static const NSUInteger intervalBatchSize = 600;
 - (instancetype)init {
     if ((self = [super init])) {
         _points = [NSMutableArray array];
+        _markers = [NSMutableArray array];
+        _markerStride = 1;
         _groups = [NSMutableDictionary dictionary];
         _stride = 1;
     }
     return self;
+}
+- (void)addMarkers:(EPBatteryReading *)point entry:(NSDictionary *)entry {
+    if (point.changesReduced) _markersReduced = YES;
+    for (EPPowerChange *change in point.changes) {
+        if (change.time < _start || change.time > _end) continue;
+        if (_markers.count == 2048) {
+            NSMutableArray *compact = [NSMutableArray arrayWithCapacity:1024];
+            for (NSUInteger i = 0; i < _markers.count; i += 2) [compact addObject:_markers[i]];
+            _markers = compact;
+            _markerStride *= 2;
+            _markersReduced = YES;
+        }
+        if (_markerCount++ % _markerStride) continue;
+        NSMutableDictionary *marker = entry.mutableCopy;
+        marker[@"x"] = @((change.time-_origin)/1e6);
+        marker[@"change"] = change;
+        [_markers addObject:marker];
+    }
 }
 - (void)add:(EPBatteryReading *)point {
     if (!point || point.end < _start || point.begin > _end) return;
@@ -251,13 +324,8 @@ static const NSUInteger intervalBatchSize = 600;
         _previousGroup = group;
         _interval.end = end;
         group.duration += elapsed;
-        if (point.values[keys[Watts]]) {
-            double energy = elapsed * [point.values[keys[Watts]] doubleValue];
-            group.powerTime += elapsed;
-            group.wattSeconds += energy;
-            _interval.powerTime += elapsed;
-            _interval.wattSeconds += energy;
-        }
+        [group include:point.values seconds:elapsed];
+        [_interval include:point.values seconds:elapsed];
         if (point.values[keys[Celsius]]) {
             group.temperatureTime += elapsed;
             group.temperatureSeconds += elapsed * [point.values[keys[Celsius]] doubleValue];
@@ -265,6 +333,7 @@ static const NSUInteger intervalBatchSize = 600;
     } else _previousGroup = nil;
     _last = point;
     if (_detailKey) return;
+    if (point.changes.count) [self addMarkers:point entry:entry];
     // 抽样只影响绘图，区间起止点成对保留。
     if (_points.count >= 4800) {
         NSMutableArray *compact = [NSMutableArray arrayWithCapacity:2400];
@@ -476,11 +545,132 @@ static NSString *netEnergy(double wattSeconds, double coverage) {
     return coverage > 0 ? [NSString stringWithFormat:@"%+.2f mWh",wattSeconds/3.6] : @"—";
 }
 
+static NSString *averageText(EPPowerTotals *totals, BOOL current) {
+    double seconds = current ? totals.currentTime : totals.powerTime;
+    NSString *value = @"缺测";
+    if (seconds > 0) {
+        value = current ? [NSString stringWithFormat:@"%+.1f mA",totals.milliampSeconds/seconds] :
+                          [NSString stringWithFormat:@"%+.3f W",totals.wattSeconds/seconds];
+    }
+    NSString *name = current ? @"电流" : @"功率";
+    return [NSString stringWithFormat:@"整机平均%@ %@    %@覆盖 %.2f 秒",name,value,name,seconds];
+}
+
+static NSString *energyText(EPPowerTotals *totals, BOOL current) {
+    NSString *energy = [@"整机净能量 " stringByAppendingString:netEnergy(totals.wattSeconds,totals.powerTime)];
+    if (current) return [energy stringByAppendingFormat:@"    功率覆盖 %.2f 秒",totals.powerTime];
+    return energy;
+}
+
+@interface EPLineChart (PowerPlot)
+- (CGRect)plotRect;
+- (void)track:(UIGestureRecognizer *)gesture;
+@end
+
+@interface EPPowerChart : EPLineChart
+@property(nonatomic,copy) NSArray<NSDictionary *> *markers;
+@property(nonatomic,copy) void (^chooseMarker)(NSUInteger);
+- (CGFloat)position:(NSDictionary *)marker;
+@end
+
+@implementation EPPowerChart
+- (void)track:(UIGestureRecognizer *)gesture {
+    if ([gesture isKindOfClass:UITapGestureRecognizer.class] && gesture.state == UIGestureRecognizerStateEnded && _markers.count) {
+        CGPoint tap = [gesture locationInView:self];
+        if (fabs(tap.y-CGRectGetMaxY([self plotRect])-5) <= 22) {
+            CGFloat nearest = 22;
+            NSUInteger index = NSNotFound;
+            for (NSUInteger i = 0; i < _markers.count; ++i) {
+                CGFloat distance = fabs(tap.x-[self position:_markers[i]]);
+                if (distance < nearest) { nearest = distance; index = i; }
+            }
+            if (index != NSNotFound && _chooseMarker) { _chooseMarker(index); return; }
+        }
+    }
+    [super track:gesture];
+}
+- (CGFloat)position:(NSDictionary *)marker {
+    CGRect plot = [self plotRect];
+    double first = [self.points.firstObject[@"x"] doubleValue];
+    double span = [self.points.lastObject[@"x"] doubleValue] - first;
+    if (span <= 0) return CGRectGetMidX(plot);
+    double fraction = ([marker[@"x"] doubleValue]-first)/span;
+    return CGRectGetMinX(plot)+fraction*CGRectGetWidth(plot);
+}
+- (void)drawRect:(CGRect)rect {
+    [super drawRect:rect];
+    CGRect plot = [self plotRect];
+    if (CGRectIsEmpty(plot)) return;
+    [EPTheme.orange setFill];
+    CGFloat last = -INFINITY;
+    for (NSDictionary *marker in _markers) {
+        CGFloat x = round([self position:marker]);
+        if (x-last < 2) continue;
+        UIRectFill(CGRectMake(x-1,CGRectGetMaxY(plot)+2,2,7));
+        last = x;
+    }
+}
+@end
+
+@interface EPPowerTimeline : UIView
+@property(nonatomic,weak) EPPowerChart *chart;
+@end
+
+@implementation EPPowerTimeline
+- (void)pick:(UIButton *)sender {
+    if (_chart.chooseMarker) _chart.chooseMarker(sender.tag);
+}
+- (CGSize)intrinsicContentSize {
+    return CGSizeMake(UIViewNoIntrinsicMetric,44);
+}
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    NSArray<NSDictionary *> *marks = _chart.markers;
+    CGFloat width = CGRectGetWidth(self.bounds);
+    if (width < 44 || self.hidden) return;
+    NSUInteger used = 0;
+    NSArray<UIView *> *buttons = self.subviews;
+    for (NSUInteger start = 0; start < marks.count;) {
+        CGFloat x = MIN(width-22,MAX(22,[_chart position:marks[start]]));
+        NSUInteger end = start+1;
+        while (end < marks.count && MIN(width-22,[_chart position:marks[end]])-x < 44) ++end;
+        UIButton *button;
+        if (used < buttons.count) button = (UIButton *)buttons[used];
+        else {
+            button = [UIButton buttonWithType:UIButtonTypeCustom];
+            button.imageView.contentMode = UIViewContentModeScaleAspectFit;
+            button.imageEdgeInsets = UIEdgeInsetsMake(7,7,7,7);
+            button.titleLabel.font = [EPTheme mono:14 weight:UIFontWeightSemibold];
+            [button setTitleColor:EPTheme.accent forState:UIControlStateNormal];
+            [button addTarget:self action:@selector(pick:) forControlEvents:UIControlEventTouchUpInside];
+            [self addSubview:button];
+        }
+        EPPowerChange *change = marks[start][@"change"];
+        BOOL dense = end-start > 1;
+        NSString *count = [NSString stringWithFormat:@"%lu",(unsigned long)(end-start)];
+        button.frame = CGRectMake(round(x)-22,0,44,44);
+        button.tag = start;
+        button.accessibilityIdentifier = [NSString stringWithFormat:@"power.marker.%lu",(unsigned long)start];
+        [button setImage:dense ? nil : EPProcessIcon(@{@"bundle":change.to}) forState:UIControlStateNormal];
+        [button setTitle:dense ? count : nil forState:UIControlStateNormal];
+        button.accessibilityLabel = dense ? [count stringByAppendingString:@" 个前台切换标记"] :
+            [NSString stringWithFormat:@"从 %@ 切换至 %@",change.from,change.to];
+        button.accessibilityValue = intervalTime((uint64_t)llround([marks[start][@"x"] doubleValue]*1e6));
+        button.accessibilityHint = dense ? @"定位首个标记，可逐个查看" : @"定位两条曲线并查看整机读数";
+        ++used;
+        start = end;
+    }
+    for (NSUInteger i = used; i < buttons.count; ++i) [buttons[i] removeFromSuperview];
+}
+@end
+
 static UIButton *powerButton(NSString *identifier, id target, SEL action) {
     UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
     button.accessibilityIdentifier = identifier;
     button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeading;
-    [button.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
+    NSLayoutConstraint *height = [button.heightAnchor constraintGreaterThanOrEqualToConstant:44];
+    height.priority = 999;
+    height.active = YES;
     [button addTarget:target action:action forControlEvents:UIControlEventTouchUpInside];
     return button;
 }
@@ -555,8 +745,15 @@ static void configureRow(UIButton *button, NSString *symbol, NSString *title, NS
     UIProgressView *_meter;
     EPStatTile *_live[4];
     UILabel *_cells[MetricCount][3];
-    UISegmentedControl *_mode, *_period, *_metric, *_secondMetric, *_sort;
-    EPLineChart *_chart, *_secondChart;
+    UISegmentedControl *_mode, *_period, *_metric, *_secondMetric, *_sort, *_average, *_shape;
+    EPPowerChart *_chart, *_secondChart;
+    EPPowerTimeline *_timeline;
+    UISwitch *_icons;
+    UIButton *_earlier, *_later;
+    UILabel *_markerLabel;
+    UIStackView *_markerControls;
+    NSArray<NSDictionary *> *_plotPoints;
+    NSUInteger _markerIndex;
     UIButton *_follow;
     NSOperationQueue *_catalogQueue;
     NSOperation *_readTask;
@@ -573,7 +770,7 @@ static void configureRow(UIButton *button, NSString *symbol, NSString *title, NS
     UIStackView *_intervalRows;
     UILabel *_intervalStatus;
     NSArray<EPPowerInterval *> *_batch;
-    NSUInteger _batchOffset;
+    NSUInteger _batchOffset, _intervalPage;
     EPPowerInterval *_located;
     NSUInteger _groupPage, _generation;
 }
@@ -703,15 +900,16 @@ static void configureRow(UIButton *button, NSString *symbol, NSString *title, NS
     _metric = picker(metrics,@"power.metric",self,@selector(changeMetric));
     _secondMetric = picker(metrics,@"power.secondary.metric",self,@selector(changeMetric));
     _secondMetric.selectedSegmentIndex = Celsius;
-    _chart = [EPLineChart new];
+    _chart = [EPPowerChart new];
     _chart.accessibilityIdentifier = @"power.chart";
-    _secondChart = [EPLineChart new];
+    _secondChart = [EPPowerChart new];
     _secondChart.accessibilityIdentifier = @"power.secondary.chart";
     __weak EPPowerController *weak = self;
-    for (EPLineChart *chart in @[_chart,_secondChart]) {
+    for (EPPowerChart *chart in @[_chart,_secondChart]) {
         chart.emptyText = @"当前时段没有有效读数";
         [chart.heightAnchor constraintEqualToConstant:175].active = YES;
         chart.inspect = ^(NSUInteger index) { [weak inspect:index]; };
+        chart.chooseMarker = ^(NSUInteger index) { [weak locateMarker:index]; };
     }
     _cursor = textLabel(14,EPTheme.text);
     _cursor.accessibilityIdentifier = @"power.cursor";
@@ -724,7 +922,36 @@ static void configureRow(UIButton *button, NSString *symbol, NSString *title, NS
     readout.distribution = UIStackViewDistributionFill;
     [_follow setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
     [_follow setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-    EPCard *trend = panel(@"电池趋势",@[_metric,_chart,readout,_secondMetric,_secondChart]);
+    _shape = picker(@[@"阶梯",@"折线"],@"power.shape",self,@selector(changePlot));
+    _shape.accessibilityLabel = @"电池曲线样式";
+    _icons = [UISwitch new];
+    _icons.accessibilityLabel = @"前台切换标记";
+    _icons.accessibilityIdentifier = @"power.icons";
+    _icons.on = ![NSUserDefaults.standardUserDefaults boolForKey:@"power.hideMarkers"];
+    [_icons addTarget:self action:@selector(changePlot) forControlEvents:UIControlEventValueChanged];
+    UILabel *iconsLabel = textLabel(14,EPTheme.text);
+    iconsLabel.text = @"前台切换";
+    UIStackView *options = stack(@[_shape,iconsLabel,_icons],YES);
+    options.distribution = UIStackViewDistributionFill;
+    options.alignment = UIStackViewAlignmentCenter;
+    [iconsLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    _timeline = [EPPowerTimeline new];
+    _timeline.chart = _chart;
+    _earlier = powerButton(@"power.marker.previous",self,@selector(stepMarker:));
+    _later = powerButton(@"power.marker.next",self,@selector(stepMarker:));
+    [_earlier setTitle:@"上一处" forState:UIControlStateNormal];
+    [_later setTitle:@"下一处" forState:UIControlStateNormal];
+    _markerLabel = textLabel(13,EPTheme.subtext);
+    _markerLabel.textAlignment = NSTextAlignmentCenter;
+    UIStackView *navigation = stack(@[_earlier,_markerLabel,_later],YES);
+    navigation.distribution = UIStackViewDistributionFill;
+    for (UIButton *button in @[_earlier,_later]) {
+        [button setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+        [button setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    }
+    _markerControls = stack(@[_timeline,navigation],NO);
+    _markerControls.spacing = 0;
+    EPCard *trend = panel(@"电池趋势",@[options,_metric,_chart,_markerControls,readout,_secondMetric,_secondChart]);
     _duration = textLabel(15,EPTheme.text);
     _duration.accessibilityIdentifier = @"power.duration";
     _energy = textLabel(15,EPTheme.accent);
@@ -751,8 +978,11 @@ static void configureRow(UIButton *button, NSString *symbol, NSString *title, NS
     _coverage = textLabel(14,EPTheme.subtext);
     _coverage.accessibilityIdentifier = @"power.coverage";
     _sort = picker(@[@"有效时长",@"净能量"],@"power.sort",self,@selector(changeSort));
+    _average = picker(@[@"平均功率",@"平均电流"],@"power.average",self,@selector(changeAverage));
+    _average.accessibilityLabel = @"整机电池分组均值";
+    _average.selectedSegmentIndex = [NSUserDefaults.standardUserDefaults boolForKey:@"power.showCurrent"] ? 1 : 0;
     UILabel *explanation = textLabel(13,EPTheme.subtext);
-    explanation.text = @"应用名称仅标记前台时段。功率和净能量均为整机电池端读数，包含后台活动。跨应用的读数单列为混合区间。";
+    explanation.text = @"应用名称仅标记前台时段。功率、电流和净能量均为整机电池端读数，包含后台活动。跨应用的读数单列为混合区间。";
     _groupRows = stack(@[],NO);
     _previous = [UIButton buttonWithType:UIButtonTypeSystem];
     _next = [UIButton buttonWithType:UIButtonTypeSystem];
@@ -764,7 +994,7 @@ static void configureRow(UIButton *button, NSString *symbol, NSString *title, NS
     _pageLabel.textAlignment = NSTextAlignmentCenter;
     _pager = stack(@[_previous,_pageLabel,_next],YES);
     _pager.hidden = YES;
-    EPCard *groups = panel(@"前台时段 · 整机电池统计",@[explanation,_coverage,_sort,_groupRows,_pager]);
+    EPCard *groups = panel(@"前台时段 · 整机电池统计",@[explanation,_average,_coverage,_sort,_groupRows,_pager]);
     _columns = stack(@[trend,stack(@[panel(@"时段统计",rows),groups],NO)],NO);
     UIStackView *body = stack(@[_source,battery,_filters,_columns],NO);
     body.spacing = 16;
@@ -902,10 +1132,76 @@ static void configureRow(UIButton *button, NSString *symbol, NSString *title, NS
 - (void)changeRange {
     [self collapseGroup];
     _groupPage = 0;
+    _markerIndex = NSNotFound;
     _located = nil;
     _chart.cursor = _secondChart.cursor = -1;
     _follow.enabled = NO;
     [self refresh];
+}
+
+- (void)updateMarkers {
+    NSUInteger count = _chart.markers.count;
+    BOOL selected = _markerIndex < count;
+    _earlier.enabled = count && (!selected || _markerIndex > 0);
+    _later.enabled = count && (!selected || _markerIndex+1 < count);
+    NSString *title = selected ? [NSString stringWithFormat:@"%lu / %lu",(unsigned long)_markerIndex+1,(unsigned long)count] :
+        [NSString stringWithFormat:@"%lu 处切换标记",(unsigned long)count];
+    _markerLabel.text = _report.markersReduced ? [title stringByAppendingString:@" · 已抽样"] : title;
+}
+
+- (void)changePlot {
+    [NSUserDefaults.standardUserDefaults setBool:!_icons.on forKey:@"power.hideMarkers"];
+    NSDictionary *selected = _chart.cursor >= 0 ? _chart.points[_chart.cursor] : nil;
+    if (!_icons.on && selected[@"change"]) {
+        _markerIndex = NSNotFound;
+        NSMutableDictionary *readingPoint = selected.mutableCopy;
+        [readingPoint removeObjectForKey:@"change"];
+        selected = readingPoint;
+    }
+    [self prepareCharts];
+    if (selected) [self locatePoint:selected];
+    else [self updateCursor];
+}
+
+- (void)prepareCharts {
+    NSArray<NSDictionary *> *points = _report.points;
+    if (_shape.selectedSegmentIndex == 1) {
+        NSMutableArray *line = [NSMutableArray arrayWithCapacity:points.count];
+        for (NSUInteger i = 0; i < points.count; ++i) {
+            NSDictionary *point = points[i];
+            // 仅移除与下一读数起点重合的阶梯终点，保留断点和每段的末次覆盖。
+            if (i%2 && i+1 < points.count && [point[@"segment"] isEqual:points[i+1][@"segment"]] &&
+                [point[@"x"] isEqual:points[i+1][@"x"]]) continue;
+            [line addObject:point];
+        }
+        points = line;
+    }
+    _plotPoints = points.copy;
+    _chart.markers = _secondChart.markers = _icons.on ? _report.markers.copy : @[];
+    _chart.points = _secondChart.points = _plotPoints;
+    _markerControls.hidden = !_chart.markers.count;
+    [_timeline setNeedsLayout];
+    [self updateMarkers];
+}
+
+- (void)locateMarker:(NSUInteger)index {
+    if (index >= _chart.markers.count) return;
+    _located = nil;
+    _markerIndex = index;
+    [self locatePoint:_chart.markers[index]];
+    [self.view layoutIfNeeded];
+    [_scroll scrollRectToVisible:[_cursor convertRect:_cursor.bounds toView:_scroll] animated:!UIAccessibilityIsReduceMotionEnabled()];
+    UIAccessibilityPostNotification(UIAccessibilityLayoutChangedNotification,_cursor);
+}
+
+- (void)stepMarker:(UIButton *)button {
+    NSUInteger count = _chart.markers.count;
+    if (!count || !button.enabled) return;
+    BOOL forward = button == _later;
+    NSUInteger index = _markerIndex;
+    if (index == NSNotFound) index = forward ? 0 : count-1;
+    else index = forward ? index+1 : index-1;
+    [self locateMarker:index];
 }
 
 - (void)changeMetric {
@@ -922,7 +1218,13 @@ static void configureRow(UIButton *button, NSString *symbol, NSString *title, NS
 
 - (void)inspect:(NSUInteger)index {
     if (index >= _chart.points.count) return;
-    if (_located && ![_chart.points[index] isEqual:_located.anchor]) _located = nil;
+    NSDictionary *point = _chart.points[index];
+    if (_located && ![point isEqual:_located.anchor]) _located = nil;
+    NSUInteger marker = point[@"change"] ? [_chart.markers indexOfObjectIdenticalTo:point] : NSNotFound;
+    if (marker != _markerIndex) {
+        _markerIndex = marker;
+        [self updateMarkers];
+    }
     _chart.cursor = _secondChart.cursor = index;
     _follow.enabled = YES;
     [self updateCursor];
@@ -936,9 +1238,16 @@ static void configureRow(UIButton *button, NSString *symbol, NSString *title, NS
     PowerMetric other = _secondMetric.selectedSegmentIndex;
     NSString *time = intervalTime((uint64_t)llround([point[@"x"] doubleValue]*1e6));
     if (_located) time = [NSString stringWithFormat:@"%@ 至 %@ · 起点",time,intervalTime(_located.end-_report.origin)];
-    _cursor.text = [NSString stringWithFormat:@"%@    %@ %@    %@ %@\n%@",time,
+    NSMutableString *text = [NSMutableString stringWithFormat:@"%@    %@ %@    %@ %@\n%@",time,
         [_metric titleForSegmentAtIndex:metric],valueText(metric,EPNumber(point,keys[metric],NAN),YES),
         [_secondMetric titleForSegmentAtIndex:other],valueText(other,EPNumber(point,keys[other],NAN),YES),point[@"foreground"]];
+    EPPowerChange *change = point[@"change"];
+    if (change) [text appendFormat:@"\n前台切换 %@ → %@\n整机读数沿用该时刻的电池采样",change.from,change.to];
+    if (_located) {
+        BOOL current = _average.selectedSegmentIndex == 1;
+        [text appendFormat:@"\n%@\n%@",averageText(_located,current),energyText(_located,current)];
+    }
+    _cursor.text = text;
 }
 
 - (void)showReading:(EPBatteryReading *)latest {
@@ -991,7 +1300,7 @@ static void configureRow(UIButton *button, NSString *symbol, NSString *title, NS
     if ([self historical]) [self showReading:_report.last];
     MetricStats *stats = _report->stats;
     double duration = _report.duration;
-    _chart.points = _secondChart.points = _report.points.copy;
+    [self prepareCharts];
     [self updateCursor];
     NSString *change = _report.hasDelta ? [NSString stringWithFormat:@"%+.0f 个百分点",_report.delta] : @"—";
     _duration.text = [NSString stringWithFormat:@"有效时间 %@    电量变化 %@",duration > 0 ? EPDuration(duration) : @"—",change];
@@ -1004,17 +1313,35 @@ static void configureRow(UIButton *button, NSString *symbol, NSString *title, NS
         _cells[i][1].text = metric.seconds > 0 ? [NSString stringWithFormat:@"%.*f",MAX(1,decimals[i]),metric.sum/metric.seconds] : @"—";
         _cells[i][2].text = valueText(i,metric.measured ? metric.maximum : NAN,NO);
     }
-    double span = (_report.end-_report.start)/1e6;
-    EPPowerReport *all = reports.firstObject;
-    double covered = all ? all->stats[Watts].seconds : stats[Watts].seconds;
-    NSString *scope = all || !_mode.selectedSegmentIndex ? @"时段功率覆盖" : @"所选流向占时段";
-    NSMutableString *coverage = [NSMutableString string];
-    if (span > 0) [coverage appendFormat:@"%@ %.2f / %.2f 秒（%.1f%%）",scope,covered,span,100*covered/span];
-    if (_mode.selectedSegmentIndex) [coverage appendFormat:@"\n%@功率有效 %.2f 秒",[_mode titleForSegmentAtIndex:_mode.selectedSegmentIndex],stats[Watts].seconds];
-    if (_report.reduced) [coverage appendString:@"\n曲线已抽样，统计使用全部有效区间"];
-    if (!duration) [coverage appendString:[self historical] ? @"\n没有连续的有效电池区间" : @"\n等待连续读数"];
-    _coverage.text = [coverage stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    [self updateCoverage];
     [self showGroups];
+}
+
+- (void)updateCoverage {
+    BOOL current = _average.selectedSegmentIndex == 1;
+    PowerMetric metric = current ? Milliamps : Watts;
+    NSString *name = current ? @"电流" : @"功率";
+    double span = (_report.end-_report.start)/1e6;
+    EPPowerReport *all = _period && !_period.selectedSegmentIndex && _archive.selected ? _archive.selected.firstObject : _archive.reports.firstObject;
+    double selected = _report->stats[metric].seconds;
+    double covered = all ? all->stats[metric].seconds : selected;
+    NSString *scope = all || !_mode.selectedSegmentIndex ? @"时段" : @"所选流向";
+    NSMutableString *coverage = [NSMutableString string];
+    if (span > 0) [coverage appendFormat:@"%@%@覆盖 %.2f / %.2f 秒（%.1f%%）",scope,name,covered,span,100*covered/span];
+    if (_mode.selectedSegmentIndex) [coverage appendFormat:@"\n%@%@有效 %.2f 秒",[_mode titleForSegmentAtIndex:_mode.selectedSegmentIndex],name,selected];
+    if (_report.reduced) [coverage appendString:@"\n曲线已抽样，统计使用全部有效区间"];
+    if (!_report.duration) [coverage appendString:[self historical] ? @"\n没有连续的有效电池区间" : @"\n等待连续读数"];
+    _coverage.text = [coverage stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+}
+
+- (void)changeAverage {
+    [NSUserDefaults.standardUserDefaults setBool:_average.selectedSegmentIndex == 1 forKey:@"power.showCurrent"];
+    if (!_report) return;
+    [self updateCoverage];
+    [self updateCursor];
+    [_intervalRows removeFromSuperview];
+    [self showGroups];
+    if (_expanded) [self showIntervalPage:_intervalPage];
 }
 
 - (void)changeSort {
@@ -1062,21 +1389,7 @@ static void configureRow(UIButton *button, NSString *symbol, NSString *title, NS
     NSUInteger index = button.tag;
     if (button.superview != _intervalRows || index >= _batch.count) return;
     _located = _batch[index];
-    NSArray<NSDictionary *> *points = _report.points;
-    NSUInteger cursor = [points indexOfObject:_located.anchor];
-    if (cursor == NSNotFound) {
-        // 抽样可能移除起点，同一时间还可能有上一段的终点。定位保留的原始读数。
-        NSMutableArray *restored = points.mutableCopy;
-        cursor = [points indexOfObject:_located.anchor inSortedRange:NSMakeRange(0,points.count)
-            options:NSBinarySearchingInsertionIndex | NSBinarySearchingLastEqual
-            usingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
-                return [a[@"x"] compare:b[@"x"]];
-            }];
-        [restored insertObject:_located.anchor atIndex:cursor];
-        points = restored.copy;
-    }
-    _chart.points = _secondChart.points = points;
-    [self inspect:cursor];
+    [self locatePoint:_located.anchor];
     [self.view layoutIfNeeded];
     CGRect rect = CGRectUnion([_chart convertRect:_chart.bounds toView:_scroll],
                               [_secondChart convertRect:_secondChart.bounds toView:_scroll]);
@@ -1085,6 +1398,25 @@ static void configureRow(UIButton *button, NSString *symbol, NSString *title, NS
         rect = [_cursor convertRect:_cursor.bounds toView:_scroll];
     [_scroll scrollRectToVisible:rect animated:!UIAccessibilityIsReduceMotionEnabled()];
     UIAccessibilityPostNotification(UIAccessibilityLayoutChangedNotification,_cursor);
+}
+
+- (void)locatePoint:(NSDictionary *)anchor {
+    NSArray<NSDictionary *> *points = _plotPoints;
+    NSUInteger cursor = [points indexOfObject:anchor];
+    if (cursor == NSNotFound) {
+        // 抽样可能移除起点，同一时间还可能有上一段的终点。定位保留的原始读数。
+        NSMutableArray *restored = points.mutableCopy;
+        cursor = [points indexOfObject:anchor inSortedRange:NSMakeRange(0,points.count)
+            options:NSBinarySearchingInsertionIndex | NSBinarySearchingLastEqual
+            usingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+                return [a[@"x"] compare:b[@"x"]];
+            }];
+        [restored insertObject:anchor atIndex:cursor];
+        points = restored.copy;
+    }
+    _chart.points = _secondChart.points = points;
+    [self inspect:cursor];
+    [self updateMarkers];
 }
 
 - (void)loadIntervalPage:(NSUInteger)page {
@@ -1133,6 +1465,7 @@ static void configureRow(UIButton *button, NSString *symbol, NSString *title, NS
         _batchOffset = 0;
     }
     [_intervalRows removeFromSuperview];
+    _intervalPage = page;
     _intervalStatus = textLabel(13,EPTheme.subtext);
     _intervalStatus.text = [NSString stringWithFormat:@"%@ · 第 %lu–%lu 段，共 %lu 段\n点击时段定位两条曲线的起点",
         [self historical] ? @"从录制起点计时" : @"从窗口起点计时，展开时暂停跟随",
@@ -1145,8 +1478,9 @@ static void configureRow(UIButton *button, NSString *symbol, NSString *title, NS
         UIButton *row = powerButton(identifier,self,@selector(locateInterval:));
         row.tag = i-_batchOffset;
         NSString *time = [NSString stringWithFormat:@"%@ 至 %@",intervalTime(interval.begin-_report.origin),intervalTime(interval.end-_report.origin)];
-        NSString *values = [NSString stringWithFormat:@"时长 %.2f 秒    功率覆盖 %.2f 秒\n整机净能量 %@",
-            (interval.end-interval.begin)/1e6,interval.powerTime,netEnergy(interval.wattSeconds,interval.powerTime)];
+        BOOL current = _average.selectedSegmentIndex == 1;
+        NSString *values = [NSString stringWithFormat:@"%@\n时长 %.2f 秒    %@",
+            averageText(interval,current),(interval.end-interval.begin)/1e6,energyText(interval,current)];
         configureRow(row,@"chart.xyaxis.line",time,values);
         row.accessibilityLabel = [NSString stringWithFormat:@"%@，第 %lu 段，%@",_expanded.title,(unsigned long)i+1,time];
         row.accessibilityHint = @"定位两条电池曲线并查看起点读数";
@@ -1202,10 +1536,10 @@ static void configureRow(UIButton *button, NSString *symbol, NSString *title, NS
             [_groupRows addArrangedSubview:row];
         }
         UIButton *row = (UIButton *)_groupRows.arrangedSubviews[i];
-        NSString *watts = group.powerTime > 0 ? [NSString stringWithFormat:@"%+.3f W",group.wattSeconds/group.powerTime] : @"—";
         NSString *temp = group.temperatureTime > 0 ? [NSString stringWithFormat:@"%.1f °C",group.temperatureSeconds/group.temperatureTime] : @"—";
-        NSString *values = [NSString stringWithFormat:@"%lu 段    有效 %.2f 秒    功率覆盖 %.2f 秒\n整机均值 %@    净能量 %@    平均温度 %@",
-            (unsigned long)group.intervalCount,group.duration,group.powerTime,watts,netEnergy(group.wattSeconds,group.powerTime),temp];
+        BOOL current = _average.selectedSegmentIndex == 1;
+        NSString *values = [NSString stringWithFormat:@"%lu 段    有效 %.2f 秒    平均温度 %@\n%@\n%@",
+            (unsigned long)group.intervalCount,group.duration,temp,averageText(group,current),energyText(group,current)];
         BOOL expanded = group == _expanded;
         configureRow(row,expanded ? @"chevron.down" : @"chevron.right",group.title,values);
         row.accessibilityValue = [NSString stringWithFormat:@"%@，%@",expanded ? @"已展开" : @"已收起",values];

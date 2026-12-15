@@ -33,15 +33,15 @@ static UIStackView *section(NSArray<UIView *> *views) {
     UISwitch *_enabled;
     UISlider *_opacity;
     UILabel *_amount, *_status;
-    UIStackView *_controls, *_charts, *_readings, *_sensors;
+    UIStackView *_controls, *_charts, *_readings, *_sensors, *_frequencies, *_io;
     NSLayoutConstraint *_previewTop, *_canvasHeight, *_scrollBottom;
     NSMutableArray<UIButton *> *_buttons;
     UIView *_canvas;
     CAGradientLayer *_backdrop;
     EPHUDPanel _panel;
-    uint64_t _lastPreview, _lastStop, _lastRemaining;
+    uint64_t _lastPreview, _lastStop, _lastRemaining, _lastRanking;
     NSNumber *_lastSegment;
-    BOOL _wasRecording;
+    BOOL _wasRecording, _rankingEnabled;
 }
 - (instancetype)initWithClient:(EPClient *)client {
     if (!(self = [super initWithNibName:nil bundle:nil])) return nil;
@@ -62,11 +62,15 @@ static UIStackView *section(NSArray<UIView *> *views) {
 - (UIStackView *)metricGroup:(NSString *)title keys:(NSArray<NSString *> *)keys {
     NSDictionary *titles = @{@"timing":@"帧间隔",@"cpu":@"CPU 负载",@"gpu":@"GPU 负载",@"slow":@"慢帧",
                              @"power":@"放电功率",@"memory":@"内存",@"temperature":@"芯片温度",
-                             @"battery":@"电池电量",@"battery_temp":@"电池温度"};
+                             @"battery":@"电池电量",@"battery_temp":@"电池温度",
+                             @"cpu_mhz":@"CPU 最高频率",@"gpu_mhz":@"GPU 频率",@"battery_voltage_mv":@"电池电压",
+                             @"net_rx_bps":@"Wi-Fi 接收",@"net_tx_bps":@"Wi-Fi 发送",
+                             @"app_disk_read_bps":@"前台磁盘读取",@"app_disk_write_bps":@"前台磁盘写入"};
     UIStackView *card = section(@[caption(title)]);
     UIStackView *row = nil;
+    NSUInteger columns = keys.count == 4 ? 2 : 3;
     for (NSUInteger i=0; i<keys.count; ++i) {
-        if (i%3 == 0) {
+        if (i%columns == 0) {
             row = group(@[],UILayoutConstraintAxisHorizontal,8);
             row.distribution = UIStackViewDistributionFillEqually;
             [card addArrangedSubview:row];
@@ -123,7 +127,7 @@ static UIStackView *section(NSArray<UIView *> *views) {
     preview.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:preview];
 
-    _mode = [self choices:@[@"精简帧率",@"完整仪表",@"前台线程",@"温度监测"] title:@"监视器"];
+    _mode = [self choices:@[@"精简帧率",@"完整仪表",@"前台线程",@"温度监测",@"进程排行"] title:@"监视器"];
     _position = [self choices:@[@"左上",@"右上",@"左下",@"右下"] title:@"位置"];
     _interval = [self choices:@[@"0.25 秒",@"0.5 秒",@"1 秒",@"2 秒"] title:@"刷新间隔"];
     _scale = [self choices:@[@"80%",@"100%",@"120%",@"140%"] title:@"缩放"];
@@ -145,10 +149,13 @@ static UIStackView *section(NSArray<UIView *> *views) {
     _charts = [self metricGroup:@"图表" keys:@[@"timing",@"cpu",@"gpu"]];
     _readings = [self metricGroup:@"文字读数" keys:@[@"slow",@"power",@"memory"]];
     _sensors = [self metricGroup:@"温度与电池" keys:@[@"temperature",@"battery",@"battery_temp"]];
+    NSArray<NSArray<NSString *> *> *extra = EPHUDExtraRows();
+    _frequencies = [self metricGroup:@"频率与电压" keys:extra[0]];
+    _io = [self metricGroup:@"网络与磁盘" keys:[extra[1] arrayByAddingObjectsFromArray:extra[2]]];
     _controls = group(@[section(@[caption(@"监视器"),_mode,caption(@"位置"),_position]),
                         section(@[caption(@"缩放"),_scale,caption(@"附加行距"),_spacing]),
                         section(@[caption(@"刷新间隔"),_interval,opacityRow,_opacity]),
-                        _charts,_readings,_sensors],UILayoutConstraintAxisVertical,12);
+                        _charts,_readings,_sensors,_frequencies,_io],UILayoutConstraintAxisVertical,12);
     UIScrollView *scroll = [UIScrollView new];
     scroll.translatesAutoresizingMaskIntoConstraints = NO;
     scroll.delaysContentTouches = NO;
@@ -242,15 +249,18 @@ static UIStackView *section(NSArray<UIView *> *views) {
 - (void)syncControls {
     BOOL threads = [_options[@"mode"] isEqual:@"threads"];
     BOOL dashboard = [_options[@"mode"] isEqual:@"dashboard"];
+    BOOL processes = [_options[@"mode"] isEqual:@"processes"];
+    _interval.enabled = !processes;
     _mode.selectedSegmentIndex = [EPHUDModes() indexOfObject:_options[@"mode"]];
     _position.selectedSegmentIndex = [EPHUDPositions() indexOfObject:_options[@"position"]];
-    _interval.selectedSegmentIndex = [EPHUDIntervals() indexOfObject:_options[@"interval_ms"]];
+    _interval.selectedSegmentIndex = [EPHUDIntervals() indexOfObject:processes ? @1000 : _options[@"interval_ms"]];
     _scale.selectedSegmentIndex = [EPHUDScales() indexOfObject:_options[@"scale_pct"] ?: @100];
     _spacing.selectedSegmentIndex = [EPHUDSpacings() indexOfObject:_options[@"line_spacing"] ?: @0];
     _opacity.value = [_options[@"opacity"] floatValue];
     _amount.text = [NSString stringWithFormat:@"%@%%",_options[@"opacity"]];
-    NSArray *sections = dashboard ? @[_charts,_readings,_sensors] : threads ? @[_sensors] : @[];
-    for (UIStackView *card in @[_charts,_readings,_sensors]) {
+    NSArray *cards = @[_charts,_readings,_sensors,_frequencies,_io];
+    NSArray *sections = dashboard ? cards : threads ? @[_sensors] : @[];
+    for (UIStackView *card in cards) {
         if (![sections containsObject:card]) [card removeFromSuperview];
     }
     for (NSUInteger i=0; i<sections.count; ++i) {
@@ -328,10 +338,17 @@ static UIStackView *section(NSArray<UIView *> *views) {
     uint64_t stop = [_state[@"stop_us"] unsignedLongLongValue];
     uint64_t remaining = EPHUDRemaining(now,stop);
     uint64_t interval = [_options[@"interval_ms"] unsignedLongLongValue]*1000;
+    BOOL processes = [_options[@"mode"] isEqual:@"processes"];
+    NSDictionary *hud = _state[@"hud"];
+    BOOL enabled = processes && [hud[@"enabled"] boolValue];
+    NSDictionary *ranking = enabled && [_state[@"online"] boolValue] ? hud[@"ranking"] : nil;
+    uint64_t ranked = [ranking[@"t_us"] unsignedLongLongValue];
     NSNumber *segment = series.lastObject[@"segment"];
     BOOL layout = force || recording != _wasRecording;
     BOOL changed = segment != _lastSegment && ![segment isEqual:_lastSegment];
-    BOOL refresh = layout || changed || stop != _lastStop || now < _lastPreview || now-_lastPreview+50000 >= interval;
+    BOOL due = processes ? enabled != _rankingEnabled || ranked != _lastRanking || (recording && now-_lastPreview >= 1000000)
+                         : now-_lastPreview+50000 >= interval;
+    BOOL refresh = layout || changed || stop != _lastStop || now < _lastPreview || due;
     if (!refresh && remaining == _lastRemaining) return;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
@@ -358,7 +375,10 @@ static UIStackView *section(NSArray<UIView *> *views) {
             window.slow += [point[@"jank"] unsignedLongLongValue];
             window.peak = MAX(window.peak,peak);
         }
-        EPHUDRender(&_panel,sample,window,periods,recording,elapsed,stop);
+        EPHUDRender(&_panel,sample,window,periods,recording,elapsed,stop,ranking);
+        if (processes && !enabled) EPHUDSetText(_panel.names[0],@"开启悬浮窗后采样");
+        _rankingEnabled = enabled;
+        _lastRanking = ranked;
         _lastPreview = now;
         _lastSegment = segment;
     } else if (recording) EPHUDClock(&_panel,now,stop,elapsed);
@@ -390,6 +410,7 @@ static UIStackView *section(NSArray<UIView *> *views) {
     else if (_pending) _status.text = @"正在保存";
     else if ([hud[@"pending"] boolValue]) _status.text = @"等待显示";
     else if ([hud[@"hidden"] boolValue]) _status.text = @"悬浮窗已隐藏";
+    else if (_rankingEnabled) _status.text = @"全机 CPU 前三名 · 约每秒刷新";
     else _status.text = [hud[@"enabled"] boolValue] ? @"悬浮窗已开启" : @"悬浮窗已关闭";
 }
 @end

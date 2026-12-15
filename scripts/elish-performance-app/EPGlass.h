@@ -1,6 +1,7 @@
 #import "EP.h"
 
 @interface EPGlass : UIView
+@property(nonatomic) BOOL fixedBackground;
 - (void)setScrolling:(BOOL)scrolling;
 @end
 
