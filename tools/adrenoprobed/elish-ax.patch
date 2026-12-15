@@ -6,17 +6,25 @@
 +#import <CoreGraphics/CGGeometry.h>
  #include <CommonCrypto/CommonCryptor.h>
  #include <CommonCrypto/CommonDigest.h>
-@@ -14,4 +15,5 @@
+@@ -7,3 +8,6 @@
+ #include <algorithm>
++#include <map>
++#include <notify.h>
++#include <set>
+ #include <arpa/inet.h>
+ #include <atomic>
+@@ -14,4 +18,5 @@
  #include <fcntl.h>
  #include <ifaddrs.h>
 +#include <mach/mach_time.h>
  #include <mach-o/getsect.h>
  #include <mach-o/ldsyms.h>
-@@ -22,4 +24,8 @@
+@@ -22,4 +26,9 @@
  #include <shared_mutex>
  #include <signal.h>
 +#include <spawn.h>
 +#include <sys/attr.h>
++#include <sys/clonefile.h>
 +#include <sys/mount.h>
 +#include <sys/wait.h>
  #include <stdlib.h>
@@ -112,18 +120,25 @@
 +    BOOL ok = [(id<ElishWorkspace>)ws installApplication:url withOptions:opts error:&err];
      std::string detail = ok ? "installed=1" : ("installed=0 err=" + utf8(err.description ?: @"nil"));
      return {ok ? 0 : EIO, detail};
-@@ -1453,2 +1485,5 @@
+@@ -1453,2 +1485,7 @@
++extern "C" NSDictionary *elishTextureResidency();
 +#include "ElishDiagnostics.inc"
 +#include "ElishAX.inc"
++#include "ElishHotUpdate.inc"
 +
  Result execute(NSArray<NSString *> *args, const Connection &connection, uint32_t sequence)
  {
-@@ -1456,4 +1492,14 @@
+@@ -1456,4 +1493,20 @@
      const NSUInteger count = args.count;
      const std::string arg1 = count > 1 ? utf8(args[1]) : "";
 +    if (command == "ls-info" && count == 2) return applicationDetails(args[1]);
 +    if (command == "sha256" && count == 2) return fileDigest(arg1.c_str());
 +    if (command == "storage-info" && count == 1) return storageInfo();
++    if (command == "texture-residency" && count == 1) {
++        NSDictionary *report = elishTextureResidency();
++        NSData *json = [NSJSONSerialization dataWithJSONObject:report options:0 error:nil];
++        return {report[@"error"] ? EIO : 0, std::string((const char *)json.bytes, json.length)};
++    }
 +    if (command == "storage-check" && count == 2) return storageCheck(arg1);
 +#ifdef ELISH_MONITOR_SHA
 +    if (command == "game-display" && count == 2) return nativeGameDisplay(args[1]);
@@ -131,6 +146,7 @@
 +    if (count == 1 && (command == "monitor-check" || command == "memory-check")) return monitorCheck(command == "memory-check");
 +#endif
 +    if (command == "ax") return ax::executeRequest(args, connection);
++    if (command.rfind("hotupdate-", 0) == 0) return hotupdate::executeRequest(args);
      if (command == "binmode" && count == 2) {
          connection.setBinary(arg1 == "1");
 @@ -1517,5 +1558,8 @@
@@ -166,3 +182,24 @@
 +        return lsInstall(args[1], count >= 3 ? args[2] : @"Developer", count == 4 ? args[3] : nil);
      }
      if (command == "open-app" && count == 2) return openApp(args[1]);
+@@ -1775,15 +1824,19 @@
+ extern "C" bool nativeElishDebugStart()
+ {
++    NSArray<NSString *> *arguments = NSProcessInfo.processInfo.arguments;
++    if (arguments.count >= 3 && [arguments[1] isEqual:@"--hotupdate-watch"])
++        _exit(hotupdate::watchdogMain(arguments[2].UTF8String));
+     signal(SIGPIPE, SIG_IGN);
+     if (!enabled()) return false;
+     static int lockFd = -1;
+     if (lockFd >= 0) return false;
+     const int fd = open("/private/var/tmp/elish-debug.lock", O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+     if (fd < 0 || flock(fd, LOCK_EX | LOCK_NB) != 0) {
+         if (fd >= 0) close(fd);
+         return false;
+     }
+     lockFd = fd;
++    hotupdate::recover();
+     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{ usbServer(); });
+     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{ tcpServer(); });
+     return true;
+ }

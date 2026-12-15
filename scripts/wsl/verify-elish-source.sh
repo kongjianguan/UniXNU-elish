@@ -70,6 +70,7 @@ if [[ $mode == --install ]]; then
 fi
 git apply --check "$inputs/elish-performance.patch"
 git apply "$inputs/elish-performance.patch"
+git apply "$inputs/elish-gpu-budget.patch"
 install -m 0644 "$inputs/elish-managed-ram.patch" patches/xnu/elish-managed-ram.patch
 printf '%s\n' elish-managed-ram.patch >>patches/xnu/series
 for file in "${added[@]}"; do

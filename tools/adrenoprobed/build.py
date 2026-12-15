@@ -1,4 +1,5 @@
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -18,6 +19,9 @@ pm4 = base / 'kits/AdrenoPM4'
 sdk, = (local / 'elish-display/mac-gpu-addon/sdks').glob('*.sdk')
 original = archive / 'staging/adrenoprobed'
 permissions = archive / 'adrenoprobed-entitlements.plist'
+hotupdate = Path(__file__).resolve().with_name('ElishHotUpdate.inc')
+hotupdate_policy = Path(__file__).resolve().with_name('hotupdate-policy.json')
+texture_residency = Path(__file__).resolve().with_name('TextureResidency.mm')
 
 
 def digest(path):
@@ -28,8 +32,32 @@ def entitlements(path):
     return plistlib.loads(subprocess.check_output(['codesign', '-d', '--entitlements', '-', '--xml', path]))
 
 
-def build(output, patch, markers, *, ax=False, monitor=None):
+def policy_source():
+    raw = hotupdate_policy.read_bytes()
+    document = json.loads(raw)
+    key = document['owner_key']
+    public = base64.b64decode(key['public_key'], validate=True)
+    if (document.get('format') != 'elish-hotupdate-policy/1' or key.get('algorithm') != 'ed25519' or
+            len(public) != 32 or hashlib.sha256(public).hexdigest() != key.get('key_id')):
+        raise ValueError('Invalid hot-update owner key policy')
+    ids = [component['id'] for component in document['components']]
+    if len(ids) != len(set(ids)):
+        raise ValueError('Duplicate hot-update component')
+    text = raw.decode('utf-8')
+    if ')ELISH_POLICY"' in text:
+        raise ValueError('Hot-update policy delimiter')
+    return '\n'.join((
+        '[[gnu::used]] constexpr char kHotUpdatePolicyJson[] = R"ELISH_POLICY(',
+        text.rstrip('\n'),
+        ')ELISH_POLICY";',
+        '',
+    ))
+
+
+def build(output, patch, markers, *, ax=False, monitor=None, build_id='0000'):
     output.mkdir(parents=True, exist_ok=True)
+    if not build_id or len(build_id) > 24 or any(ch not in 'abcdefghijklmnopqrstuvwxyz0123456789-' for ch in build_id):
+        raise ValueError('Invalid hot-update build id')
     os.environ['TMPDIR'] = str(output)
     executable = output / 'adrenoprobed'
     for path, expected in [(original, 'a8d47bfeb09fd2c24a1c200953dc339961353a180c96a8f96f0cc91984090969'),
@@ -59,6 +87,8 @@ def build(output, patch, markers, *, ax=False, monitor=None):
                 grants['com.apple.private.mobileinstall.allowedSPI'].append('InstallForLaunchServices')
             shutil.copyfile(Path(__file__).with_name('ElishAX.inc'), work / 'ElishAX.inc')
             shutil.copyfile(Path(__file__).with_name('ElishDiagnostics.inc'), work / 'ElishDiagnostics.inc')
+            shutil.copyfile(hotupdate, work / 'ElishHotUpdate.inc')
+            (work / 'ElishHotUpdatePolicy.inc').write_text(policy_source())
             signing = work / 'entitlements.plist'
             signing.write_bytes(plistlib.dumps(grants))
         flags = ['-target', 'arm64-apple-ios17.0', '-isysroot', sdk, '-O2', '-Wall', '-Wextra', '-Werror',
@@ -68,12 +98,17 @@ def build(output, patch, markers, *, ax=False, monitor=None):
             expected = digest(monitor)
             flags.append(f'-DELISH_MONITOR_SHA="{expected}"')
             markers = (*markers, expected.encode(), b'monitor identity', b'monitor diagnostic')
+        if ax:
+            flags.append(f'-DELISH_HOTUPDATE_BUILD_ID="{build_id}"')
+            markers = (*markers, b'elish-hotupdate-marker:' + build_id.encode())
         obj = work / 'AdrenoPM4.o'
         subprocess.run(['clang', *flags, '-c', pm4 / 'AdrenoPM4.c', '-o', obj], check=True)
         subprocess.run(['clang++', *flags, '-std=c++17', '-fobjc-arc', '-DELISH_DEBUG_HIL=1',
                         '-I', metal, '-I', base / 'drivers/Adreno740', '-I', base / 'include', '-I', pm4,
                         source / 'NativeAdrenoProbeDaemon.cpp', metal / 'NativeOsLogExport.mm', debug, obj,
-                        '-framework', 'Foundation', '-framework', 'CoreFoundation', '-framework', 'IOKit', '-lz',
+                        *([texture_residency, '-framework', 'Metal'] if ax else []),
+                        '-framework', 'Foundation', '-framework', 'CoreFoundation', '-framework', 'Security',
+                        '-framework', 'IOKit', '-lz', '-larchive',
                         '-Wl,-dead_strip', f'-Wl,-sectcreate,__TEXT,__elish_auth,{auth}', '-o', executable], check=True)
         subprocess.run(['codesign', '--force', '-s', '-', '--identifier', 'org.blu-sharky.adrenoprobed', '--pagesize', '4096',
                         '--entitlements', signing, '--timestamp=none', executable], check=True)
@@ -88,12 +123,14 @@ def build(output, patch, markers, *, ax=False, monitor=None):
                   metal / 'NativeOsLogExport.mm', metal / 'NativeAdrenoUserTest.h', pm4 / 'AdrenoPM4.c']
         if ax:
             inputs.extend(Path(__file__).resolve().with_name(name) for name in
-                          ('build.py', 'ElishAX.inc', 'ElishDiagnostics.inc'))
+                          ('build.py', 'ElishAX.inc', 'ElishDiagnostics.inc', 'hotupdate-policy.json'))
+            inputs.extend([hotupdate, texture_residency])
         if monitor:
             if digest(monitor) != expected:
                 raise ValueError('Monitor changed during build')
             inputs.append(monitor)
         receipt = dict(sha256=digest(executable), original=digest(original), patched_source=digest(debug),
+                       build_id=build_id,
                        inputs={str(p.relative_to(root)): digest(p) for p in inputs})
         (output / 'build.json').write_text(json.dumps(receipt, indent=2) + '\n')
         return receipt
@@ -103,9 +140,12 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(allow_abbrev=False)
     parser.add_argument('output', type=Path)
     parser.add_argument('--monitor', type=Path)
+    parser.add_argument('--build-id', default='0000')
     args = parser.parse_args()
     patch = Path(__file__).resolve().with_name('elish-ax.patch')
     receipt = build(args.output.resolve() / 'service', patch,
-                    (b'AXRuntime.framework', b'AX primaryApp', b'AX activate', b'AX scroll'), ax=True,
-                    monitor=args.monitor.resolve() if args.monitor else None)
+                    (b'AXRuntime.framework', b'AX primaryApp', b'AX activate', b'AX scroll', b'texture-residency',
+                     b'hotupdate-status', b'hotupdate-begin', b'hotupdate-prepare', b'hotupdate-activate',
+                     b'hotupdate-commit', b'hotupdate-rollback', b'hotupdate-clean'), ax=True,
+                    monitor=args.monitor.resolve() if args.monitor else None, build_id=args.build_id)
     print(receipt['sha256'])

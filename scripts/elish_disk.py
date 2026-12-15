@@ -168,7 +168,16 @@ def save(state):
 
 
 def local_usage():
-    return int(subprocess.check_output(['du', '-sk', ROOT], text=True).split()[0]) * 1024
+    transient = re.compile(r'du: ' + re.escape(str(LOCAL)) + r'/elish-status\.[A-Za-z0-9]{8}(?:/[^\n]*)?: No such file or directory')
+    for attempt in range(4):
+        result = subprocess.run(['du', '-sk', ROOT], text=True, capture_output=True, env={**os.environ,'LC_ALL':'C'})
+        if result.returncode == 0:
+            return int(result.stdout.split()[0]) * 1024
+        errors = result.stderr.splitlines()
+        if attempt==3 or not errors or not all(transient.fullmatch(line) for line in errors):
+            sys.stderr.write(result.stderr)
+            result.check_returncode()
+        time.sleep(.15 * (attempt + 1))
 
 
 def reclaim(rows, history, now):

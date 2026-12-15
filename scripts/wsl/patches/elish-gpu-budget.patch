@@ -1,0 +1,97 @@
+--- a/drivers/Adreno650/NativeAdrenoUserClient.cpp
++++ b/drivers/Adreno650/NativeAdrenoUserClient.cpp
+@@ -5,4 +5,5 @@
+ #include "NativeAdrenoUserClient.h"
+ #include <kern/task.h>
++#include <libkern/libkern.h>
+ #include <sys/resource_private.h>   /* PRIO_DARWIN_GPU_*: the process's GPU role, set by the system */
+ extern "C" volatile uint32_t native_adreno_trace_stage;
+@@ -244,9 +245,4 @@
+     return status;
+ }
+-/* gts7xlwifi: a budget for the kernel-mapped (wired) user BOs. They are allocated in kernel_task, so no task's footprint carries them and
+- * jetsam cannot tell which process to end: v87 and v91 ran out of memory with 2.0-2.3 GiB of them (v91: the render server about 1.2 GiB,
+- * Spotlight 0.7 GiB) and the tablet died. In MiB: [0] the render server's ceiling for all BOs together, [1] the ceiling for all BOs
+- * together that another process may still allocate under, [2] another process's own ceiling. Refusals: [3] count, [4] last slot, [5] last
+- * request MiB. A refused allocation fails the client's own Metal call; the system keeps running. */
+ extern "C" volatile uint32_t native_t970_bo_kernel[4];
+ extern "C" volatile uint32_t native_adreno_bo_memory[8];
+@@ -254,4 +250,12 @@
+ extern "C" {volatile uint32_t native_t970_bo_owner[2];}
+ extern "C" {volatile uint32_t native_t970_bo_budget[6]={1792,1280,512,0,0,0};}
++extern "C" void elish_ramoops_log(const char *text);
++static void reportBoBudget(const char *event,uint32_t slot,uint32_t owned,uint32_t want,uint32_t total,uint32_t limit)
++{
++    char message[160];
++    snprintf(message,sizeof(message),"[elish-gpu-budget] %s pid=%d slot=%u own=%u request=%u total=%u limit=%u refused=%u",
++        event,proc_selfpid(),slot,owned,want,total,limit,native_t970_bo_budget[3]);
++    elish_ramoops_log(message);
++}
+ IOReturn NativeAdrenoUserClient::allocBoInner(const NativeAdrenoAbiBoAlloc *request,
+     NativeAdrenoAbiBoAllocReply *reply)
+@@ -263,14 +267,25 @@
+         request->align_log2<12 || request->align_log2>24 || request->contiguous>1)
+         return kIOReturnBadArgument;
+-    {
+-        /* Kernel-mapped and pageable BOs together (native_adreno_bo_memory[4]: system BOs live, MiB). */
+-        const uint64_t want=(request->bytes+((1u<<20)-1))>>20,total=native_t970_bo_kernel[0]+native_adreno_bo_memory[4]+want,
+-            own=(owned_bytes_>>20)+want;
+-        const bool server=stats_slot_==0;
+-        if(server?total>native_t970_bo_budget[0]:(total>native_t970_bo_budget[1] || own>native_t970_bo_budget[2])) {
+-            native_t970_bo_budget[3]=native_t970_bo_budget[3]+1;native_t970_bo_budget[4]=stats_slot_;native_t970_bo_budget[5]=(uint32_t)want;
+-            return kIOReturnNoMemory;
+-        }
+-    }
++    const bool server=stats_slot_==0;
++    const bool wired=request->contiguous || native_t970_bo_wired;
++    const uint32_t want=(uint32_t)((request->bytes+((1u<<20)-1))>>20);
++    const uint32_t total=native_t970_bo_kernel[0]+native_adreno_bo_memory[4]+want;
++    const uint32_t owned=(uint32_t)(owned_bytes_>>20);
++    const uint32_t globalLimit=native_t970_bo_budget[server?0:1];
++    const uint32_t baseLimit=native_t970_bo_budget[2];
++    // 可分页且归属应用的内存最多占用 1024 MiB，给其他客户端和合成器分别预留 256 与 512 MiB。
++    const uint64_t projected=owned_bytes_+request->bytes;
++    const bool extended=!server && projected>((uint64_t)baseLimit<<20);
++    const uint32_t clientLimit=wired || NativeAdrenoMemory::memoryPressure()?baseLimit:1024u;
++    auto refuse=[&](const char *reason,uint32_t ceiling) {
++        const uint32_t count=native_t970_bo_budget[3]+1;
++        native_t970_bo_budget[3]=count;
++        native_t970_bo_budget[4]=stats_slot_;
++        native_t970_bo_budget[5]=want;
++        if(count<=8 || !(count&(count-1)))reportBoBudget(reason,stats_slot_,owned,want,total,ceiling);
++        return kIOReturnNoMemory;
++    };
++    if(total>globalLimit)return refuse("total",globalLimit);
++    if(!server && projected>((uint64_t)clientLimit<<20))return refuse("client",clientLimit);
+     Entry *entry=free();
+     if(!entry)return kIOReturnNoResources;
+@@ -280,5 +295,5 @@
+     const bool write_combined=systemWriteCombined();
+     IOReturn status;
+-    if(request->contiguous || native_t970_bo_wired) {
++    if(wired) {
+         /* Only a caller that needs one physical run gets the kernel's contiguous allocation (XNU scans physical memory for it). */
+         status=entry->memory.allocate((size_t)request->bytes,output_bits_,request->contiguous!=0,(size_t)request->bytes);
+@@ -287,9 +302,10 @@
+     else {
+         status=entry->memory.allocateSystem((size_t)request->bytes,output_bits_,(size_t)request->bytes,write_combined,offered_pages_);
+-        /* gts7xlwifi: the pages count against the process that asked (its graphics footprint), as the GPU porting guide says, so jetsam
+-         * sees who holds them; kernel_task otherwise. A refusal keeps the BO, it only stays unattributed: [bo kernel] counts them. */
+-        if(!status && entry->memory.descriptor()) {
+-            const bool charged=entry->memory.descriptor()->setOwnership(current_task(),4 /* kIOMemoryLedgerTagGraphics (VM_LEDGER_TAG_GRAPHICS), private in this SDK */,0)==kIOReturnSuccess;
+-            native_t970_bo_owner[charged?0:1]=native_t970_bo_owner[charged?0:1]+1;
++        if(!status) {
++            auto *descriptor=entry->memory.descriptor();
++            const bool charged=descriptor && descriptor->setOwnership(current_task(),4,0)==kIOReturnSuccess;
++            const unsigned index=charged?0:1;
++            native_t970_bo_owner[index]=native_t970_bo_owner[index]+1;
++            if(extended && !charged)status=refuse("ownership",baseLimit);
+         }
+     }
+@@ -305,4 +321,6 @@
+     entry->mapped=0;entry->iova=0;entry->mapped_state=false;
+     reply->handle=entry->handle;
++    if(extended && (owned_peak_<=((uint64_t)baseLimit<<20) || (owned_peak_>>26)<((owned_bytes_+entry->memory.bytes())>>26)))
++        reportBoBudget("granted",stats_slot_,owned,want,total,clientLimit);
+     owned_bytes_+=entry->memory.bytes();if(owned_bytes_>owned_peak_)owned_peak_=owned_bytes_;
+     {volatile uint32_t *b=native_adreno_client_bytes[stats_slot_<4?stats_slot_:4];b[0]=(uint32_t)(owned_bytes_>>20);b[1]=(uint32_t)(owned_peak_>>20);}

@@ -173,7 +173,13 @@ Result fileDigest(const char *path)
     if (!fd) return failure(errno, "digest open");
     struct stat before = {}, after = {};
     if (fstat(fd.get(), &before)) return failure(errno, "digest stat");
-    if (!S_ISREG(before.st_mode) || before.st_size > 1024LL * 1024 * 1024) return failure(EINVAL, "digest file");
+    const std::string_view name(path);
+    constexpr std::string_view prefix = "/private/var/ngpu/install-";
+    const bool package = name.size() == prefix.size() + 68 && name.substr(0, prefix.size()) == prefix &&
+        name.substr(name.size() - 4) == ".ipa" && name.substr(prefix.size(), 64).find_first_not_of("0123456789abcdef") == std::string_view::npos &&
+        before.st_uid == 0 && !(before.st_mode & 0022) && before.st_nlink == 1;
+    if (!S_ISREG(before.st_mode) || before.st_size > (package ? 8LL : 1LL) * 1024 * 1024 * 1024)
+        return failure(EINVAL, "digest file");
     CC_SHA256_CTX ctx;
     CC_SHA256_Init(&ctx);
     std::vector<unsigned char> bytes(65536);

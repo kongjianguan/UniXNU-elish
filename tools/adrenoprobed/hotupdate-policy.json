@@ -1,0 +1,206 @@
+{
+  "format": "elish-hotupdate-policy/1",
+  "owner_key": {
+    "algorithm": "ed25519",
+    "key_id": "28c5b6fe3e07af63f44a360dec6c4391eb401ebcb7efe838b97b5464e71f8c43",
+    "public_key": "cBy7M8UTBBUyfS6jn0PPhbn2YkY+i6Mc1qR8EbRq1cc="
+  },
+  "components": [
+    {
+      "id": "elish-performance-app",
+      "title": "Performance Monitor",
+      "kind": "application",
+      "identifier": "local.elish.Performance",
+      "target": "live_application",
+      "artifact_root": "ElishPerformance.app",
+      "files": [
+        {
+          "path": "ElishPerformance.app/ElishPerformance",
+          "mode": 493
+        },
+        {
+          "path": "ElishPerformance.app/Info.plist",
+          "mode": 420
+        },
+        {
+          "path": "ElishPerformance.app/_CodeSignature/CodeResources",
+          "mode": 420
+        },
+        {
+          "path": "ElishPerformance.app/Icon-76@2x~ipad.png",
+          "mode": 420
+        },
+        {
+          "path": "ElishPerformance.app/Icon-83.5@2x~ipad.png",
+          "mode": 420
+        }
+      ],
+      "code_objects": [
+        {
+          "path": "ElishPerformance.app",
+          "kind": "bundle",
+          "identifier": "local.elish.Performance"
+        }
+      ],
+      "requires_installed": [
+        "elish-performanced"
+      ],
+      "restart_modes": [
+        "app"
+      ],
+      "reload_scope": "Restart the performance application; data containers remain untouched."
+    },
+    {
+      "id": "elish-performanced",
+      "title": "Performance Collector Service",
+      "kind": "service",
+      "identifier": "local.elish.performanced",
+      "target": "/private/var/ngpu/bin/elish-performanced",
+      "artifact_root": "elish-performanced",
+      "files": [
+        {
+          "path": "elish-performanced",
+          "mode": 493
+        }
+      ],
+      "code_objects": [
+        {
+          "path": "elish-performanced",
+          "kind": "file",
+          "identifier": "local.elish.performanced"
+        }
+      ],
+      "requires_installed": [],
+      "restart_modes": [
+        "service"
+      ],
+      "reload_scope": "Restart local.elish.performanced and reconnect through XPC."
+    },
+    {
+      "id": "elish-forecast",
+      "title": "Weather and Widget Adapter",
+      "kind": "dylib",
+      "identifier": "local.elish.Forecast",
+      "target": "/private/var/ngpu/addons/ElishForecast.dylib",
+      "artifact_root": "ElishForecast.dylib",
+      "files": [
+        {
+          "path": "ElishForecast.dylib",
+          "mode": 493
+        }
+      ],
+      "code_objects": [
+        {
+          "path": "ElishForecast.dylib",
+          "kind": "file",
+          "identifier": "local.elish.Forecast"
+        }
+      ],
+      "requires_installed": [
+        "metal-bundle"
+      ],
+      "restart_modes": [
+        "weather"
+      ],
+      "reload_scope": "Restart Weather for its UI. Home Screen widgets only load the updated library after SpringBoard restarts."
+    },
+    {
+      "id": "metal-bundle",
+      "title": "Metal Frontend, Translator and Turnip",
+      "kind": "bundle",
+      "identifier": "org.blu-sharky.NativeAdrenoMetal",
+      "target": "/private/var/ngpu/addons/NativeAdrenoMetal.bundle",
+      "artifact_root": "NativeAdrenoMetal.bundle",
+      "files": [
+        {
+          "path": "NativeAdrenoMetal.bundle/Info.plist",
+          "mode": 420
+        },
+        {
+          "path": "NativeAdrenoMetal.bundle/NativeAdrenoMetal",
+          "mode": 493
+        },
+        {
+          "path": "NativeAdrenoMetal.bundle/gpu-build.json",
+          "mode": 420
+        },
+        {
+          "path": "NativeAdrenoMetal.bundle/libvulkan_freedreno.dylib",
+          "mode": 493
+        },
+        {
+          "path": "NativeAdrenoMetal.bundle/_CodeSignature/CodeResources",
+          "mode": 420
+        }
+      ],
+      "code_objects": [
+        {
+          "path": "NativeAdrenoMetal.bundle",
+          "kind": "bundle",
+          "identifier": "org.blu-sharky.NativeAdrenoMetal"
+        },
+        {
+          "path": "NativeAdrenoMetal.bundle/libvulkan_freedreno.dylib",
+          "kind": "file",
+          "identifier": "org.blu-sharky.turnip"
+        }
+      ],
+      "requires_installed": [],
+      "restart_modes": [
+        "preferences",
+        "game",
+        "weather",
+        "none"
+      ],
+      "reload_scope": "The signed bundle is the atomic unit. Restart Preferences for Settings, restart an application for game graphics, or restart SpringBoard for home-screen composition."
+    },
+    {
+      "id": "adrenoprobed",
+      "title": "Debug and Accessibility Service",
+      "kind": "self",
+      "identifier": "org.blu-sharky.adrenoprobed",
+      "target": "/private/var/ngpu/bin/adrenoprobed",
+      "artifact_root": "adrenoprobed",
+      "files": [
+        {
+          "path": "adrenoprobed",
+          "mode": 493
+        }
+      ],
+      "code_objects": [
+        {
+          "path": "adrenoprobed",
+          "kind": "file",
+          "identifier": "org.blu-sharky.adrenoprobed"
+        }
+      ],
+      "requires_installed": [],
+      "restart_modes": [
+        "self"
+      ],
+      "reload_scope": "Atomically replace the service binary, exit through launchd, reconnect after restart and commit within the watchdog window."
+    }
+  ],
+  "analysis_only": {
+    "settings-adapter": {
+      "implementation": "metal-bundle",
+      "reason": "Preferences adaptation is compiled into NativeAdrenoMetal and its bundled keyboard helpers."
+    },
+    "springboard-compositor": {
+      "implementation": "metal-bundle",
+      "reason": "Home-screen composition uses NativeAdrenoMetal in SpringBoard and backboardd."
+    },
+    "weather-and-widgets": {
+      "implementation": "elish-forecast",
+      "reason": "Weather and Widget UI hooks live in ElishForecast.dylib; the Weather container data is user data outside signed payloads."
+    },
+    "turnip-and-metal-translator": {
+      "implementation": "metal-bundle",
+      "reason": "libvulkan_freedreno.dylib is sealed inside NativeAdrenoMetal.bundle, so both are exchanged as one signed bundle."
+    },
+    "t970-audio": {
+      "implementation": "audio/T970Audio.driver",
+      "reason": "The audio HAL is a signed driver bundle consumed by system audio services and is not part of the initial hot-update set."
+    }
+  }
+}
