@@ -4,19 +4,19 @@
 
 让小米平板 5 Pro elish（551038f4，SM8250）运行 iPadOS 17.7.11（21H461），能使用全部机身硬件，以 120 FPS 游玩邦多利，并脱离电脑作为主力平板使用。
 
-共 46 个节点。必需项已通过 **10/42**，另有 4 个选配或机型限制项。当前有 10 项满足前置条件，现场操作见[实测与交接手册](docs/cookbook/dag-execution-handoffs.md)。
+共 50 个节点。必需项已通过 **10/46**，另有 4 个选配或机型限制项。当前有 14 项满足前置条件，现场操作见[实测与交接手册](docs/cookbook/dag-execution-handoffs.md)。
 
 ## 并行泳道与四个执行波次
 
 | 工作线 | 职责 | 已完成 / 总数 | 可自动执行 | 待真人操作 |
 |---|---|---:|---|---|
 | `M0-BASE` | 基础功能与已验收的设备能力 | 9 / 9 | 无 | 无 |
-| `L1-GFX-GAME` | 120 Hz 显示、视频硬解与邦多利 | 0 / 8 | `P2-DISPLAY-120HZ`、`UNITY-DATA` | 无 |
+| `L1-GFX-GAME` | 120 Hz 显示、视频硬解与邦多利 | 0 / 9 | `P0-UPSTREAM-GFX`、`P2-DISPLAY-120HZ`、`UNITY-DATA` | 无 |
 | `L2-WIRELESS-AUDIO` | 无线网络、蓝牙、八扬声器与麦克风 | 0 / 4 | `WIFI-PERF-ROAM` | `BT-STACK-HID` |
-| `L3-CORE-POWER` | 存储、内存、多核调度、多协议快充与温控 | 0 / 4 | `STORAGE-FS-MEM`、`CPU-IRQ-CLOCK` | 无 |
+| `L3-CORE-POWER` | 存储、内存、多核调度、多协议快充与温控 | 0 / 5 | `P0-UPSTREAM-CORE`、`STORAGE-FS-MEM`、`CPU-IRQ-CLOCK` | 无 |
 | `L4-SENSORS-USB` | 传感器、GPS 卫星定位、实体按键与 USB-C 外设 | 0 / 3 | 无 | `SENSORS-KEYS-ROTATE`、`LOCATION-GNSS`、`USB-OTG-PERIPH` |
 | `L5-CAMERA-ENC` | 硬件视频编码与前后置相机 | 0 / 4 | 无 | 无 |
-| `L6-APPS-GATE` | 日常应用、隐私安全与发布检查 | 1 / 4 | `BOOT-STABILITY` | 无 |
+| `L6-APPS-GATE` | 日常应用、隐私安全与发布检查 | 1 / 6 | `P0-UPSTREAM-SYNC`、`P0-HIL-PIPELINE`、`BOOT-STABILITY` | 无 |
 | `M3-RELEASE` | 综合检查、恢复、安装、升级与七天脱机验收 | 0 / 6 | 无 | 无 |
 | `OPT-LIMITS` | 选配外设、专项应用、云服务与硬件限制 | 0 / 4 | 无 | 无 |
 
@@ -40,6 +40,7 @@
 | `core-daily` | 存储、处理器、电源与快充、旋转、GPS、外设与多任务 | `STORAGE-FS-MEM`、`CPU-IRQ-CLOCK`、`POWER-CHARGE-THERMAL`、`POWER-FAST-CHARGE`、`SENSORS-KEYS-ROTATE`、`LOCATION-GNSS`、`USB-OTG-PERIPH`、`APPS-MULTITASK` | 是 | 600 秒 |
 | `camera-enc` | 硬件编码、前后置相机与图库 | `VIDEO-HWENC`、`CAM-REAR`、`CAM-FRONT`、`CAM-CAPTURE-PHOTO` | 是 | 600 秒 |
 | `release-gate` | 可复现构建、启动可靠性、安全与发布预检 | `CACHE-PACK`、`BOOT-STABILITY`、`SECURITY-PRIVACY`、`AUDIT` | 否 | 600 秒 |
+| `upstream` | 高优先级上游同步与并行真机验证 | `P0-UPSTREAM-GFX`、`P0-UPSTREAM-CORE`、`P0-HIL-PIPELINE` | 否 | 600 秒 |
 
 ## 执行与验收规则
 
@@ -255,6 +256,15 @@
 </details>
 
 ## L1-GFX-GAME · 120 Hz 显示、视频硬解与邦多利
+
+### P0-UPSTREAM-GFX · 同步 Metal、转译器、Mesa 与合成驱动
+
+- 状态 `ready`，依赖 `P1-FENCE-DISPLAY`、`CACHE-PACK`。
+- 检查级别 `tier_2`，模型 `auto/deepseek-v4.1-flash`，资源锁 `board:551038f4`、`windows:hil`。
+- 必需项目，执行方式 `hil_auto`，测试包 `upstream`。报告路径为 `sprints/<日期>/upstream-gfx/REPORT.md`。
+- 输入为实际使用的 AdrenoMetal、metal2vulkan、Turnip、Freedreno、IR3、NIR、Adreno 650 与显示驱动。
+- 输出为带看门狗的可复建镜像、上游修复逐项结论、同场景性能与画面对照。
+- 完成条件为核实 AdrenoMetal #87 至 #90 及后续变更，评估转译器完整升级与 Mesa 适配，验证全部引入项。实测邦多利透明贴图、字形、特效、弹窗、切换、登录和谱面，桌面横竖屏双向滑动、小组件、天气、输入法与应用启动。冷启动和热启动各自比较应用、合成和面板时间线，保留原始图像与计数，新增异常 0，原显示与游戏量化标准继续分别验收。
 
 ### P2-DISPLAY-120HZ · 面板刷新率、色彩与桌面滑动帧节奏
 
@@ -504,6 +514,15 @@
 
 ## L3-CORE-POWER · 存储、内存、多核调度、多协议快充与温控
 
+### P0-UPSTREAM-CORE · 同步核心框架与设备驱动
+
+- 状态 `ready`，依赖 `P0-WATCHDOG-AMFI`、`CACHE-PACK`。
+- 检查级别 `tier_2`，模型 `auto/deepseek-v4.1-flash`，资源锁 `board:551038f4`、`windows:hil`。
+- 必需项目，执行方式 `hil_auto`，测试包 `upstream`。报告路径为 `sprints/<日期>/upstream-core/REPORT.md`。
+- 输入为UniXNU、DarwinBoot、ArmCpu、GopFramebuffer、ShengUfs、组织驱动及同平台社区移植。
+- 输出为组件版本与本机差异、依赖、量化回归和硬件证据。
+- 完成条件为核对 CPU、内存、显示、触摸、音频、UFS 与 APFS、无线共存、睡眠唤醒、温控、定位、充电与系统服务。社区硬件参数逐项在 elish 核实，全部引入项附同条件实机前后结果，未核实的硬件参数和新增故障均为 0。
+
 ### STORAGE-FS-MEM · UFS、低空间、内存映射与 Jetsam 恢复
 
 - 状态 `ready`，依赖 `P1-APP-INSTALL`。
@@ -627,6 +646,24 @@
 
 ## L6-APPS-GATE · 日常应用、隐私安全与发布检查
 
+### P0-UPSTREAM-SYNC · 上游版本、依赖、补丁与每日检查
+
+- 状态 `ready`，依赖 `P0-REPO-UNIFY`。
+- 检查级别 `tier_0`，模型 `auto/deepseek-v4.1-flash`，资源锁 `build:wsl`。
+- 必需项目，执行方式 `offline`。报告路径为 `sprints/<日期>/upstream-sync/REPORT.md`。
+- 输入为上游调查记录、构建目录、编译命令、补丁顺序和最终镜像。
+- 输出为可复建的来源清单、依赖图、每日变更与冲突记录。
+- 完成条件为逐项验证实际构建输入的来源、固定提交、共同祖先、双向提交数量、独立补丁与散列，未知构建来源 0。从干净目录重新获取并复建，核对签名、产物和缓存失效。每日自动跟踪组织、社区、分支、提交、PR、Fork 与依赖变动，记录重复、失效、冲突、适用性、风险与实测状态，缺失的检查可续查。
+
+### P0-HIL-PIPELINE · 真机任务队列、组件热更新与性能分析
+
+- 状态 `ready`，依赖 `CACHE-PACK`、`P0-WATCHDOG-AMFI`。
+- 检查级别 `tier_2`，模型 `auto/deepseek-v4.1-flash`，资源锁 `board:551038f4`、`windows:hil`。
+- 必需项目，执行方式 `hil_auto`，测试包 `upstream`。报告路径为 `sprints/<日期>/hil-pipeline/REPORT.md`。
+- 输入为各模块实测任务、签名组件、设备时标和故障日志。
+- 输出为可恢复的排队、并行构建和分析、更新凭据与逐次耗时。
+- 完成条件为核实构建、机器检查、设备运行与分析并行，按完整排队区间统计真机利用率 ≥85%，保留有效测试和空闲耗时。验证受控提前重启、自动归还、连接恢复、支持更新组件的身份和签名检查、原子替换及失败恢复，列明需重启的组件。实测安全动态调参与冷、热启动性能分析，连续启动标准由 BOOT-STABILITY 验收。
+
 ### APPS-MULTITASK · 日常应用、多任务、辅助功能、小组件和投屏
 
 - 状态 `pending`，依赖 `P2-ZEROCOPY-SCANOUT`、`WIFI-PERF-ROAM`、`STORAGE-FS-MEM`、`SENSORS-KEYS-ROTATE`。
@@ -690,7 +727,7 @@
 
 ### AUDIT · 六条工作线与发布候选综合检查
 
-- 状态 `pending`，依赖 `REL-BANGDREAM-120`、`BT-AUDIO-COEX`、`AUDIO-SPEAKER-MIC`、`POWER-CHARGE-THERMAL`、`POWER-FAST-CHARGE`、`USB-OTG-PERIPH`、`CAM-CAPTURE-PHOTO`、`BOOT-STABILITY`、`SECURITY-PRIVACY`。
+- 状态 `pending`，依赖 `REL-BANGDREAM-120`、`BT-AUDIO-COEX`、`AUDIO-SPEAKER-MIC`、`POWER-CHARGE-THERMAL`、`POWER-FAST-CHARGE`、`USB-OTG-PERIPH`、`CAM-CAPTURE-PHOTO`、`BOOT-STABILITY`、`SECURITY-PRIVACY`、`P0-UPSTREAM-SYNC`、`P0-UPSTREAM-GFX`、`P0-UPSTREAM-CORE`、`P0-HIL-PIPELINE`。
 - 检查级别 `tier_2`，模型 `auto/gpt-6.3-astra`，资源锁 `build:wsl`。
 - 必需项目，执行方式 `offline`，测试包 `release-gate`。报告路径为 `sprints/<日期>/audit/REPORT.md`。
 - 汇总全部必需分支后进入人工发布。

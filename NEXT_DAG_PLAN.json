@@ -245,6 +245,27 @@
         "核对权限、受保护数据、签名、日志脱敏、发布配置和三个阶段的检查结果。"
       ],
       "report_dir_template": "sprints/{date}/live-{suite_id}-{run_id}/"
+    },
+    {
+      "id": "upstream",
+      "title": "高优先级上游同步与并行真机验证",
+      "lane": "L1-GFX-GAME",
+      "nodes": [
+        "P0-UPSTREAM-GFX",
+        "P0-UPSTREAM-CORE",
+        "P0-HIL-PIPELINE"
+      ],
+      "image_profile": "debug-hil",
+      "max_seconds": 600,
+      "requires_human": false,
+      "prereq_summary": "版本与设备标识可核验，测试条件、对照镜像和采集方式一致。",
+      "human_steps": [],
+      "auto_probes": [
+        "核对提交、补丁与实际产物，逐项检查变更证据。",
+        "保存同场景图像、应用帧、合成帧、刷新、输入、音频和资源时间线。",
+        "记录真实并发耗时、异常与设备返回身份。"
+      ],
+      "report_dir_template": "sprints/{date}/live-{suite_id}-{run_id}/"
     }
   ],
   "nodes": [
@@ -564,6 +585,196 @@
       "report": "sprints/20261214/client/REPORT.md",
       "lane": "M0-BASE",
       "test_mode": "hil_auto"
+    },
+    {
+      "id": "P0-UPSTREAM-SYNC",
+      "title": "上游版本、依赖、补丁与每日检查",
+      "lane": "L6-APPS-GATE",
+      "status": "ready",
+      "scope": "必需",
+      "test_mode": "offline",
+      "deps": [
+        "P0-REPO-UNIFY"
+      ],
+      "gate_tier": "tier_0",
+      "model_tier": "auto/deepseek-v4.1-flash",
+      "resource_locks": [
+        "build:wsl"
+      ],
+      "inputs": [
+        "上游调查记录、构建目录、编译命令、补丁顺序和最终镜像"
+      ],
+      "outputs": [
+        "可复建的来源清单、依赖图、每日变更与冲突记录"
+      ],
+      "done_means": "逐项验证实际构建输入的来源、固定提交、共同祖先、双向提交数量、独立补丁与散列，未知构建来源 0。从干净目录重新获取并复建，核对签名、产物和缓存失效。每日自动跟踪组织、社区、分支、提交、PR、Fork 与依赖变动，记录重复、失效、冲突、适用性、风险与实测状态，缺失的检查可续查",
+      "report": "sprints/<日期>/upstream-sync/REPORT.md",
+      "evidence": []
+    },
+    {
+      "id": "P0-UPSTREAM-GFX",
+      "title": "同步 Metal、转译器、Mesa 与合成驱动",
+      "lane": "L1-GFX-GAME",
+      "status": "ready",
+      "scope": "必需",
+      "test_mode": "hil_auto",
+      "deps": [
+        "P1-FENCE-DISPLAY",
+        "CACHE-PACK"
+      ],
+      "gate_tier": "tier_2",
+      "model_tier": "auto/deepseek-v4.1-flash",
+      "resource_locks": [
+        "board:551038f4",
+        "windows:hil"
+      ],
+      "inputs": [
+        "实际使用的 AdrenoMetal、metal2vulkan、Turnip、Freedreno、IR3、NIR、Adreno 650 与显示驱动"
+      ],
+      "outputs": [
+        "带看门狗的可复建镜像、上游修复逐项结论、同场景性能与画面对照"
+      ],
+      "done_means": "核实 AdrenoMetal #87 至 #90 及后续变更，评估转译器完整升级与 Mesa 适配，验证全部引入项。实测邦多利透明贴图、字形、特效、弹窗、切换、登录和谱面，桌面横竖屏双向滑动、小组件、天气、输入法与应用启动。冷启动和热启动各自比较应用、合成和面板时间线，保留原始图像与计数，新增异常 0，原显示与游戏量化标准继续分别验收",
+      "report": "sprints/<日期>/upstream-gfx/REPORT.md",
+      "evidence": [],
+      "suite": "upstream",
+      "metric_rules": {
+        "priority_pr_reviews": {
+          "op": "==",
+          "value": 4,
+          "unit": "count"
+        },
+        "unverified_changes": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "render_regressions": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "gpu_faults": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "smmu_faults": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "new_crashes": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        }
+      }
+    },
+    {
+      "id": "P0-UPSTREAM-CORE",
+      "title": "同步核心框架与设备驱动",
+      "lane": "L3-CORE-POWER",
+      "status": "ready",
+      "scope": "必需",
+      "test_mode": "hil_auto",
+      "deps": [
+        "P0-WATCHDOG-AMFI",
+        "CACHE-PACK"
+      ],
+      "gate_tier": "tier_2",
+      "model_tier": "auto/deepseek-v4.1-flash",
+      "resource_locks": [
+        "board:551038f4",
+        "windows:hil"
+      ],
+      "inputs": [
+        "UniXNU、DarwinBoot、ArmCpu、GopFramebuffer、ShengUfs、组织驱动及同平台社区移植"
+      ],
+      "outputs": [
+        "组件版本与本机差异、依赖、量化回归和硬件证据"
+      ],
+      "done_means": "核对 CPU、内存、显示、触摸、音频、UFS 与 APFS、无线共存、睡眠唤醒、温控、定位、充电与系统服务。社区硬件参数逐项在 elish 核实，全部引入项附同条件实机前后结果，未核实的硬件参数和新增故障均为 0",
+      "report": "sprints/<日期>/upstream-core/REPORT.md",
+      "evidence": [],
+      "suite": "upstream",
+      "metric_rules": {
+        "unverified_parameters": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "unverified_changes": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "gpu_faults": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "smmu_faults": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "new_crashes": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        }
+      }
+    },
+    {
+      "id": "P0-HIL-PIPELINE",
+      "title": "真机任务队列、组件热更新与性能分析",
+      "lane": "L6-APPS-GATE",
+      "status": "ready",
+      "scope": "必需",
+      "test_mode": "hil_auto",
+      "deps": [
+        "CACHE-PACK",
+        "P0-WATCHDOG-AMFI"
+      ],
+      "gate_tier": "tier_2",
+      "model_tier": "auto/deepseek-v4.1-flash",
+      "resource_locks": [
+        "board:551038f4",
+        "windows:hil"
+      ],
+      "inputs": [
+        "各模块实测任务、签名组件、设备时标和故障日志"
+      ],
+      "outputs": [
+        "可恢复的排队、并行构建和分析、更新凭据与逐次耗时"
+      ],
+      "done_means": "核实构建、机器检查、设备运行与分析并行，按完整排队区间统计真机利用率 ≥85%，保留有效测试和空闲耗时。验证受控提前重启、自动归还、连接恢复、支持更新组件的身份和签名检查、原子替换及失败恢复，列明需重启的组件。实测安全动态调参与冷、热启动性能分析，连续启动标准由 BOOT-STABILITY 验收",
+      "report": "sprints/<日期>/hil-pipeline/REPORT.md",
+      "evidence": [],
+      "suite": "upstream",
+      "metric_rules": {
+        "device_utilization": {
+          "op": ">=",
+          "value": 85,
+          "unit": "%"
+        },
+        "lost_runs": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "unsafe_updates": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        },
+        "return_failures": {
+          "op": "==",
+          "value": 0,
+          "unit": "count"
+        }
+      }
     },
     {
       "id": "P2-DISPLAY-120HZ",
@@ -3236,7 +3447,11 @@
         "USB-OTG-PERIPH",
         "CAM-CAPTURE-PHOTO",
         "BOOT-STABILITY",
-        "SECURITY-PRIVACY"
+        "SECURITY-PRIVACY",
+        "P0-UPSTREAM-SYNC",
+        "P0-UPSTREAM-GFX",
+        "P0-UPSTREAM-CORE",
+        "P0-HIL-PIPELINE"
       ],
       "gate_tier": "tier_2",
       "model_tier": "auto/gpt-6.3-astra",
