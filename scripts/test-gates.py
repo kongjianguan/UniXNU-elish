@@ -939,7 +939,7 @@ class Gates(unittest.TestCase):
             target = self.path / source.relative_to(ROOT)
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, target)
-        self.dag(text="DAG PASS (46 nodes, Markdown synchronized)")
+        self.dag(text="DAG PASS (50 nodes, Markdown synchronized)")
         return plan
 
     def test_daily_dag_topology_and_rendering(self):
@@ -947,17 +947,17 @@ class Gates(unittest.TestCase):
         nodes = plan["nodes"]
         lanes = {lane["id"] for lane in plan["lanes"]}
         suites = {suite["id"] for suite in plan["test_suites"]}
-        self.assertEqual(sum(node["scope"] == "必需" for node in nodes), 42)
+        self.assertEqual(sum(node["scope"] == "必需" for node in nodes), 46)
         self.assertEqual(len(lanes), 9)
         self.assertEqual({node["lane"] for node in nodes}, lanes)
         self.assertEqual({node["test_mode"] for node in nodes},
                          {"offline", "hil_auto", "hil_human", "manual_release"})
         self.assertEqual(suites, {
             "display-120", "bangdream-120", "media-audio", "wireless-audio",
-            "core-daily", "camera-enc", "release-gate",
+            "core-daily", "camera-enc", "release-gate", "upstream",
         })
         self.assertEqual({s["id"] for s in plan["test_suites"] if not s["requires_human"]},
-                         {"release-gate"})
+                         {"release-gate", "upstream"})
         self.assertEqual(len(plan["critical_path"]), 15)
         self.assertEqual(plan["critical_path"][-1], "DAILY")
         self.assertIn("REL-BANGDREAM-120", plan["critical_path"])
