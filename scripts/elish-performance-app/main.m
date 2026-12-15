@@ -875,7 +875,7 @@ static void setButtonTitle(UIButton *button, NSString *title) {
 }
 @end
 
-@interface EPLibrary : UITableViewController <UIDocumentPickerDelegate>
+@interface EPLibrary : UIViewController <UITableViewDataSource,UITableViewDelegate,UIDocumentPickerDelegate>
 @property(nonatomic,strong) EPClient *client;
 - (void)updateRecording:(NSDictionary *)state;
 - (void)open:(NSURL *)url importing:(BOOL)importing;
@@ -910,6 +910,7 @@ static dispatch_queue_t libraryIO(void) {
 static const unsigned long long libraryBatchBytes = 128ULL*1024*1024;
 
 @implementation EPLibrary {
+    UITableView *_table;
     NSArray<EPLibraryFile *> *_files, *_shown;
     NSArray<EPLibraryFile *> *_pendingFiles;
     NSArray<NSDictionary *> *_remote, *_catalog, *_unretrieved;
@@ -933,12 +934,18 @@ static const unsigned long long libraryBatchBytes = 128ULL*1024*1024;
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title = @"录制记录";
-    self.tableView.backgroundColor = EPTheme.background;
-    self.tableView.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
+    self.view.backgroundColor = EPTheme.background;
+    _table = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStyleInsetGrouped];
+    _table.translatesAutoresizingMaskIntoConstraints = NO;
+    _table.backgroundColor = EPTheme.background;
+    _table.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
+    _table.dataSource = self;
+    _table.delegate = self;
     _chosen = [NSMutableOrderedSet orderedSet];
     _search = [UISearchTextField new];
     _search.placeholder = @"搜索备注、应用或日期";
     _search.accessibilityLabel = @"搜索备注、应用或日期";
+    _search.accessibilityTraits |= UIAccessibilityTraitSearchField;
     _search.accessibilityIdentifier = @"library.search";
     _search.clearButtonMode = UITextFieldViewModeAlways;
     _search.returnKeyType = UIReturnKeySearch;
@@ -985,7 +992,6 @@ static const unsigned long long libraryBatchBytes = 128ULL*1024*1024;
     [_selectButton setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
     [_appButton setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
     [_sortButton setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-    UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0,0,self.tableView.bounds.size.width,120)];
     UIStackView *actions = group(@[_appButton,_sortButton,_selectButton],YES);
     actions.distribution = UIStackViewDistributionFill;
     actions.spacing = 8;
@@ -993,35 +999,30 @@ static const unsigned long long libraryBatchBytes = 128ULL*1024*1024;
     _searchWidth = [_search.widthAnchor constraintEqualToAnchor:_toolbar.widthAnchor multiplier:.4];
     _tools = group(@[_toolbar],NO);
     _tools.translatesAutoresizingMaskIntoConstraints = NO;
-    [header addSubview:_tools];
+    [self.view addSubview:_tools];
+    [self.view addSubview:_table];
+    UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[
-        [_tools.leadingAnchor constraintEqualToAnchor:header.layoutMarginsGuide.leadingAnchor],
-        [_tools.trailingAnchor constraintEqualToAnchor:header.layoutMarginsGuide.trailingAnchor],
-        [_tools.centerYAnchor constraintEqualToAnchor:header.centerYAnchor]]];
-    self.tableView.tableHeaderView = header;
-    self.refreshControl = [UIRefreshControl new];
-    [self.refreshControl addTarget:self action:@selector(reload) forControlEvents:UIControlEventValueChanged];
-    [self.tableView registerClass:UITableViewCell.class forCellReuseIdentifier:@"file"];
+        [_tools.topAnchor constraintEqualToAnchor:safe.topAnchor constant:8],
+        [_tools.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:20],
+        [_tools.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-20],
+        [_table.topAnchor constraintEqualToAnchor:_tools.bottomAnchor constant:8],
+        [_table.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
+        [_table.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
+        [_table.bottomAnchor constraintEqualToAnchor:self.view.keyboardLayoutGuide.topAnchor]]];
+    _table.refreshControl = [UIRefreshControl new];
+    [_table.refreshControl addTarget:self action:@selector(reload) forControlEvents:UIControlEventValueChanged];
+    [_table registerClass:UITableViewCell.class forCellReuseIdentifier:@"file"];
     [self updateControls];
 }
-- (void)viewDidLayoutSubviews {
-    [super viewDidLayoutSubviews];
-    [self layoutTools];
-}
-- (void)layoutTools {
-    UIView *header = self.tableView.tableHeaderView;
-    if (!header) return;
-    CGFloat width = header.layoutMarginsGuide.layoutFrame.size.width;
-    BOOL wide = width >= 710;
+- (void)viewWillLayoutSubviews {
+    [super viewWillLayoutSubviews];
+    BOOL wide = self.view.safeAreaLayoutGuide.layoutFrame.size.width >= 750;
     if (wide != _searchWidth.active) {
         if (!wide) _searchWidth.active = NO;
         _toolbar.axis = wide ? UILayoutConstraintAxisHorizontal : UILayoutConstraintAxisVertical;
         if (wide) _searchWidth.active = YES;
     }
-    CGFloat height = (wide ? 62 : 120) + (_moreButton.superview ? 58 : 0);
-    if (header.bounds.size.height == height) return;
-    header.frame = CGRectMake(0,0,header.bounds.size.width,height);
-    self.tableView.tableHeaderView = header;
 }
 - (void)searchChanged {
     if (_search.markedTextRange) return;
@@ -1120,7 +1121,6 @@ static const unsigned long long libraryBatchBytes = 128ULL*1024*1024;
     if ((_moreButton.superview != nil) != showMore) {
         if (showMore) [_tools addArrangedSubview:_moreButton];
         else [_moreButton removeFromSuperview];
-        [self layoutTools];
     }
     _importButton.enabled = !_busy;
     _shareButton.enabled = !_busy && _chosen.count;
@@ -1131,7 +1131,7 @@ static const unsigned long long libraryBatchBytes = 128ULL*1024*1024;
     UIBarButtonItem *record = _active.length ? _stopRecording : _startRecording;
     NSArray *items = _selecting ? @[_shareButton,_compareButton] : @[_importButton,record];
     if (![self.navigationItem.rightBarButtonItems isEqualToArray:items]) self.navigationItem.rightBarButtonItems = items;
-    self.refreshControl.enabled = !_busy;
+    _table.refreshControl.enabled = !_busy;
 }
 - (void)setBusyTitle:(NSString *)title {
     _busy = title != nil;
@@ -1200,15 +1200,15 @@ static const unsigned long long libraryBatchBytes = 128ULL*1024*1024;
     }
     UILabel *empty = message ? label(message,16,EPTheme.subtext) : nil;
     empty.textAlignment = NSTextAlignmentCenter;
-    self.tableView.backgroundView = empty;
+    _table.backgroundView = empty;
     self.navigationItem.prompt = _localError ?: (_remoteError ? @"服务目录暂时不可用，仍可打开已取回的记录" : nil);
-    [self.tableView reloadData];
+    [_table reloadData];
 }
 - (void)updateCatalog {
     if (_localGeneration != _generation) return;
     if (_catalog) {
         _refreshing = NO;
-        [self.refreshControl endRefreshing];
+        [_table.refreshControl endRefreshing];
         if (_reloadRequested && !_busy) { [self reload]; return; }
     }
     NSMutableSet *retrieved = [NSMutableSet set];
@@ -2089,7 +2089,7 @@ static NSDictionary *homeActions(void) {
 - (void)history { [self openURL:nil]; }
 - (void)openURL:(NSURL *)url {
     [self.navigationController popToRootViewControllerAnimated:NO];
-    EPLibrary *vc = [[EPLibrary alloc] initWithStyle:UITableViewStyleInsetGrouped];
+    EPLibrary *vc = [EPLibrary new];
     _library = vc;
     vc.client = _client;
     [vc updateRecording:_state];
