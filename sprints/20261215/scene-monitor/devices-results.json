@@ -1,0 +1,742 @@
+{
+  "run": "ui39-devices",
+  "gate": {
+    "image": "gfx-scene39-debug-hil.img",
+    "image_sha256": "44f7c3a6d252dc92266ea005e96c7f7e0dc25d88e5dfd1fe81214933906a47d9",
+    "image_bytes": 199303168,
+    "image_rehashed": true,
+    "signatures": {
+      "cdhash": {
+        "app": "d008d6a5bb1c9e0acbd865371a42758dc3cf0b87",
+        "daemon": "9c26a0ab3a644397b5ce80f9ba5d752f426bdcbc",
+        "cache": "e66d843102b31819d859aaeef8c5dc6e918a81e5",
+        "metal": "52cda7db8f91b8500809133707b33b6edf539224",
+        "turnip": "71ebc6bc2d6e0a9cc04a9271173731c7e9ce6199"
+      },
+      "trust_modules": 10,
+      "payload_files": 6,
+      "addon_files": 102,
+      "app_sha256": "026fc1b9b5fc65a3c4eba563ca9e9cfad332f08ba01cfb6cc4ae601beb85feca",
+      "service_sha256": "0b82140e6fc3467a5baedf7a4a5b320455592d1cea0ae5391a56b26008065202"
+    },
+    "kernel": "perf-k36",
+    "kernel_sha256": "4c6d1f25ff2c65333688d025e1bdd914b09ae36ad8fc267efa03c9e456cbab76",
+    "tier": "tier_2",
+    "phase": "pre_review",
+    "pregate": "PASS",
+    "stage3": "PASS",
+    "steps": [
+      "status_age",
+      "status_gate",
+      "verify_invariants",
+      "stage3",
+      "check_docs",
+      "validate_dag",
+      "test_gates"
+    ],
+    "build_checks": 292,
+    "invariant_checks": 79,
+    "patches": 54,
+    "inputs": 247,
+    "receipts": {
+      "gfx-scene39.manifest.json": "4e595e72335bd8cb11e2237e4fa34be56657d8fb759cc12b81e502c94e622ac6",
+      "build-receipt.json": "3c10f016b6e173570fe3db9b91604a4ca31e1f6d9736ce010d7df765a6742a00",
+      "invariants-receipt.json": "544a6533ee9eda686693def90064f438f65c2796272c10667596df86ddbfb44e",
+      "report.json": "3fc4cf1e4eb5f724990e7bb1218c0b6ca3a217b0faf8d82c528282a70026c9b3",
+      "ui39-devices/pregate.json": "573c7e6f0c7e5a1185f1bc1b10db9b4ea47c0c9960e3245479c59a091986f35d",
+      "ui39-devices/status.json": "9678ec8db3b4f5cfe95e5a7f2dd3142ee41e28ac1bb3f9a7790056c557521387",
+      "release-recipe.toml": "daa9214cd05b85d64c7963fc3b7b4ffa52f35cea6c595f43d7f16299d7708111"
+    },
+    "gate_log_sha256": "c70981a36d6d513cb6c686e7f16b71835a9da8ee3fed5ff6ccfe56b0cc78ccf8",
+    "watchdog_s": 480,
+    "elapsed_s": 527.2,
+    "fastboot_identity_verified_before_and_after": true,
+    "watchdog_deadline_line": 10711
+  },
+  "sha256": {
+    "console.log": "38dea23d1498f7048730a66789875520e1d6ad22305dc44deb112c6ce7c880a8",
+    "boot.log": "7dbb1379cc5fe27a8774b146b3b11d6a8555cb14c8bf319754360021fd80b79a",
+    "metrics.json": "151fee6e934a8ec45a792753db5895731fb8a651a0960baaf4382d4119aadfce",
+    "frames.jsonl": "137c52329a9b05575a90753a92ec5da48762e33e8fd7c7e566e52f4956e7303f",
+    "scene.json": "07788f05db0ad19a0e499eb6639ff4209103c7eda41987202d1b002aa4ada90f",
+    "step.json": "cf518a1d6274a30f14be532c1dcc3aed7603f3012a91957c4ae41025f4d8bede",
+    "ui39-devices.live.log": "9cab8b0f4ab13758a2afe19d73bdffd9c41ce5bb1127495d7fff1367a74f16b4"
+  },
+  "protocol": {
+    "requests_sha256": "e754ad2748de0e9052ebe04e0fa1863a37250331d8a26b46c6b0dc282308c245",
+    "verified_replies": 184,
+    "successful_requests": 184,
+    "transports": {
+      "usb": 4,
+      "tcp": 180
+    },
+    "ax_requests": 43,
+    "verified_button_taps": 31,
+    "screenshot_count": 34,
+    "screenshots": {
+      "5": "inspect",
+      "11": "settings",
+      "16": "duration",
+      "20": "timed",
+      "26": "overlay",
+      "31": "compact",
+      "35": "default",
+      "42": "hardware",
+      "45": "prime",
+      "48": "gpu",
+      "51": "memory",
+      "54": "thermal",
+      "59": "power",
+      "65": "diagnostics",
+      "68": "display",
+      "73": "touch",
+      "86": "idle-drag",
+      "99": "load-ready",
+      "103": "load",
+      "140": "load-drag",
+      "141": "load-finish",
+      "146": "processes",
+      "149": "filtered",
+      "151": "clear",
+      "155": "scope",
+      "158": "all",
+      "162": "library",
+      "165": "replay",
+      "167": "extras",
+      "170": "compare",
+      "173": "pick",
+      "176": "compared",
+      "180": "data",
+      "183": "csv"
+    },
+    "visual_method": "截图内容由本地人工读取，以固定清单逐份校验原图 SHA-256、尺寸和像素。",
+    "automation": {
+      "first_script_completed": false,
+      "stopped_after": 4,
+      "exit": "AssertionError",
+      "matches": [
+        "visible Button",
+        "hidden StaticText"
+      ],
+      "inspection": [
+        5,
+        7
+      ],
+      "same_boot": true,
+      "resumed_range": [
+        8,
+        160
+      ],
+      "resume_log_sha256": "39de72b2e42414b6e75e61d70a46228350ea0b09a2e42eda928f98b174aeb955",
+      "typed_button_matches": 1,
+      "resume_completed": true,
+      "replay_and_export_range": [
+        161,
+        184
+      ],
+      "evidence": "首次按标签返回两个结果后脚本退出。同一进程按 Button 查询返回一个结果。恢复日志截至 160。"
+    }
+  },
+  "monitor_checks": [
+    {
+      "request": 7,
+      "recording": false,
+      "hud_active": false,
+      "stage": "off",
+      "mode": "dashboard",
+      "position": "top_right",
+      "interval_ms": 500,
+      "pmu_threads": 14
+    },
+    {
+      "request": 32,
+      "recording": true,
+      "hud_active": true,
+      "stage": "submitted",
+      "mode": "fps",
+      "position": "bottom_left",
+      "interval_ms": 500,
+      "pmu_threads": 15
+    },
+    {
+      "request": 60,
+      "recording": false,
+      "hud_active": false,
+      "stage": "off",
+      "mode": "dashboard",
+      "position": "top_right",
+      "interval_ms": 500,
+      "pmu_threads": 15
+    }
+  ],
+  "recording": {
+    "file_sha256": "e281e552e0a7e2e92fb6636dc2adb099d07525a0c47ad9e09057589f729aae1c",
+    "file_bytes": 917079,
+    "body": {
+      "samples": 241,
+      "checkpoints": 51,
+      "breaks": 0,
+      "lost_total": 0,
+      "bytes": 916856,
+      "sha256": "3b5d4b1e3e5c7ca7657d7d7b4a1dc1863733cec933ee035916e72e17fa2949e9",
+      "duration_us": 60028981
+    },
+    "timer_s": 60,
+    "started_us": 448615682,
+    "ended_us": 508644663,
+    "injected_taps": 17,
+    "screen_report_sha256": "9bbffcbaecc130cb2143b9d4aeb5f69ae9e83d3c47288d4233460137cc1e8eb1",
+    "selected_screen_samples": 239,
+    "screen_metrics": {
+      "cpu_pct": {
+        "count": 239,
+        "mean": 13.022,
+        "maximum": 46.391752577319586
+      },
+      "app_cpu_pct": {
+        "count": 239,
+        "mean": 9.444,
+        "maximum": 83.61654376664407
+      },
+      "cycles": {
+        "count": 220,
+        "mean": 46810122.423,
+        "maximum": 485545279
+      },
+      "gpu_pct": {
+        "count": 239,
+        "mean": 6.131,
+        "maximum": 61.447322075416565
+      },
+      "gpu_mhz": {
+        "count": 239,
+        "mean": 670.0,
+        "maximum": 670
+      },
+      "temp_c": {
+        "count": 239,
+        "mean": 66.631,
+        "maximum": 72.4
+      },
+      "cpu0_mhz": {
+        "count": 239,
+        "mean": 1804.0,
+        "maximum": 1804
+      },
+      "cpu1_mhz": {
+        "count": 239,
+        "mean": 1804.0,
+        "maximum": 1804
+      },
+      "cpu2_mhz": {
+        "count": 239,
+        "mean": 1804.0,
+        "maximum": 1804
+      },
+      "cpu3_mhz": {
+        "count": 239,
+        "mean": 1804.0,
+        "maximum": 1804
+      },
+      "cpu4_mhz": {
+        "count": 239,
+        "mean": 2419.0,
+        "maximum": 2419
+      },
+      "cpu5_mhz": {
+        "count": 239,
+        "mean": 2419.0,
+        "maximum": 2419
+      },
+      "cpu6_mhz": {
+        "count": 239,
+        "mean": 2419.0,
+        "maximum": 2419
+      },
+      "cpu7_mhz": {
+        "count": 239,
+        "mean": 2832.644,
+        "maximum": 2841
+      }
+    },
+    "cycles_missing": {
+      "threads_changed": 13,
+      "pmu_incomplete": 6
+    },
+    "coverage": "定时录制仅覆盖监测应用操作，含静止画面。触控和负载测试均在录制结束之后。"
+  },
+  "hardware": {
+    "hud": [
+      {
+        "screenshot": 26,
+        "sequences": [
+          295,
+          296
+        ],
+        "screen_fps": 36.9,
+        "clock_sequence": 297,
+        "remaining_s": 53,
+        "cpu_pct": 18,
+        "gpu_pct": 4,
+        "temp_c": 68
+      },
+      {
+        "screenshot": 31,
+        "sequences": [
+          307,
+          308
+        ],
+        "screen_fps": 4.1,
+        "clock_sequence": 309,
+        "remaining_s": 50
+      },
+      {
+        "screenshot": 35,
+        "sequences": [
+          319,
+          320
+        ],
+        "screen_fps": 4.1,
+        "clock_sequence": 321,
+        "remaining_s": 47,
+        "cpu_pct": 23,
+        "gpu_pct": 1,
+        "temp_c": 67
+      }
+    ],
+    "cpu": [
+      {
+        "screenshot": 42,
+        "sequence": 340,
+        "core": 0,
+        "interval_ms": 249.7,
+        "system_pct": 3.5,
+        "core_pct": 3.8,
+        "mhz": 1804,
+        "cycles": 4556965
+      },
+      {
+        "screenshot": 45,
+        "sequence": 348,
+        "core": 7,
+        "interval_ms": 250.9,
+        "system_pct": 17.6,
+        "core_pct": 4,
+        "mhz": 2841,
+        "cycles": 14165806
+      }
+    ],
+    "gpu": {
+      "screenshot": 48,
+      "sequence": 356,
+      "mhz": 670,
+      "system_pct": 0.0,
+      "app_execution_samples_available": false
+    },
+    "memory": {
+      "screenshot": 51,
+      "sequence": 364,
+      "system_pct": 66.9,
+      "footprint_mib": 28.4
+    },
+    "thermal": {
+      "screenshot": 54,
+      "sequence": 372,
+      "sensors_c": [
+        66.6,
+        54.3
+      ]
+    },
+    "power": {
+      "screenshot": 59,
+      "voltage_mv": 4391,
+      "current_ma": -5,
+      "net_w": -0.022,
+      "temperature_c": 31.8
+    },
+    "method": "按读数匹配样本。悬浮窗按两个相邻样本的屏幕间隔复算，下一次采样单独更新倒计时。"
+  },
+  "load": {
+    "display": {
+      "screenshot": 68,
+      "callback_hz": 120.0,
+      "last_second_mean_ms": 8.33,
+      "scope": "屏幕测试页刷新回调的单次读数。"
+    },
+    "touch": {
+      "before_086": {
+        "samples": 264,
+        "interval_mean_ms": 8.52,
+        "interval_max_ms": 16.25,
+        "dispatch_mean_ms": 5.07,
+        "dispatch_max_ms": 9.54
+      },
+      "cumulative_142": {
+        "samples": 984,
+        "interval_mean_ms": 8.58,
+        "interval_max_ms": 17.69,
+        "dispatch_mean_ms": 5.29,
+        "dispatch_max_ms": 10.36
+      },
+      "added_samples": 720,
+      "peak_contacts": 1,
+      "gaps_ge_25ms": 0,
+      "coalesced_events": 0,
+      "scope": "系统注入单指滑动，最终平均值包含空闲阶段。未取得逐触点导出，无法据此判断硬件丢触。"
+    },
+    "duration_s": 15,
+    "cpu_threads": 2,
+    "target_duty_pct": 50,
+    "duty_period_ms": 20,
+    "sha256_kib": 64,
+    "gpu_mib_per_batch": 8,
+    "gpu_target_batches_s": 60,
+    "gpu_max_inflight": 1,
+    "finished_by_timer": true,
+    "cpu_blocks": 67814,
+    "gpu_completed": 458,
+    "gpu_skipped": 440,
+    "accounted_batches": 898,
+    "nominal_batches": 900,
+    "copied_mib": 3664,
+    "batches_per_configured_s": 30.533,
+    "mib_per_configured_s": 244.267,
+    "snapshots": [
+      {
+        "request": 99,
+        "cpu_pct": 29.0,
+        "gpu_pct": 4.0,
+        "chip_c": 70.1
+      },
+      {
+        "request": 103,
+        "cpu_pct": 20.9,
+        "gpu_pct": 1.3,
+        "chip_c": 67.4,
+        "remaining_s": 13,
+        "displayed_cpu_blocks_s": 3576,
+        "displayed_mib_s": 208.7
+      },
+      {
+        "request": 140,
+        "cpu_pct": 24.4,
+        "gpu_pct": 6.9,
+        "chip_c": 77.1,
+        "remaining_s": 5,
+        "displayed_cpu_blocks_s": 4911,
+        "displayed_mib_s": 262.7
+      },
+      {
+        "request": 141,
+        "cpu_pct": 16.8,
+        "gpu_pct": 0.0,
+        "chip_c": 73.2
+      },
+      {
+        "request": 142,
+        "cpu_pct": 29.0,
+        "gpu_pct": 0.2,
+        "chip_c": 74.8
+      }
+    ],
+    "scope": "百分比和温度为各次界面读数。吞吐量按设定 15 秒折算，跳过原因和实际 GPU 耗时无法拆分。"
+  },
+  "windows": {
+    "clock": "CLOCK_UPTIME_RAW",
+    "recording_end_to_idle_us": 18191129,
+    "recording_end_to_load_window_us": 31565042,
+    "method": "按各滑动的完整内核窗口独立计算，跨窗口不连帧。done 为显示提交完成时间，retire 来自内核窗口。Metal 统计使用合成命令 t3。三者均无法确认屏幕像素变化。",
+    "idle": {
+      "gestures": [
+        {
+          "request": 75,
+          "name": "idle0",
+          "start_us": 526835792,
+          "end_us": 527428722,
+          "retires": 64,
+          "missed_refreshes": 1,
+          "metal_completions": 64
+        },
+        {
+          "request": 78,
+          "name": "idle1",
+          "start_us": 527456529,
+          "end_us": 528051956,
+          "retires": 64,
+          "missed_refreshes": 8,
+          "metal_completions": 64
+        },
+        {
+          "request": 81,
+          "name": "idle2",
+          "start_us": 528076899,
+          "end_us": 528668829,
+          "retires": 65,
+          "missed_refreshes": 4,
+          "metal_completions": 65
+        },
+        {
+          "request": 84,
+          "name": "idle3",
+          "start_us": 528693144,
+          "end_us": 529308290,
+          "retires": 65,
+          "missed_refreshes": 3,
+          "metal_completions": 65
+        }
+      ],
+      "swipe_ms": 530,
+      "injected_moves": 256,
+      "retires": 258,
+      "intervals": 254,
+      "missed_refreshes": 16,
+      "on_time": 240,
+      "longest_retire_us": 30405,
+      "swap_done_fps": 115.862,
+      "swap_done_interval_us": {
+        "count": 254,
+        "mean": 8630.969,
+        "median": 8334.5,
+        "p99": 16357.91,
+        "maximum": 30401,
+        "p01": 2943.27,
+        "p95": 12680.2
+      },
+      "metal_commit_to_completed_us": {
+        "count": 258,
+        "mean": 3441.88,
+        "median": 2421.0,
+        "p99": 12077.54,
+        "maximum": 13548,
+        "p01": 1841.11,
+        "p95": 8873.45
+      }
+    },
+    "load": {
+      "gestures": [
+        {
+          "request": 105,
+          "name": "load0",
+          "start_us": 540209705,
+          "end_us": 540780410,
+          "retires": 55,
+          "missed_refreshes": 4,
+          "metal_completions": 61
+        },
+        {
+          "request": 108,
+          "name": "load1",
+          "start_us": 540807795,
+          "end_us": 541395010,
+          "retires": 55,
+          "missed_refreshes": 9,
+          "metal_completions": 64
+        },
+        {
+          "request": 111,
+          "name": "load2",
+          "start_us": 541420813,
+          "end_us": 541967150,
+          "retires": 58,
+          "missed_refreshes": 1,
+          "metal_completions": 67
+        },
+        {
+          "request": 114,
+          "name": "load3",
+          "start_us": 541998559,
+          "end_us": 542610573,
+          "retires": 53,
+          "missed_refreshes": 8,
+          "metal_completions": 65
+        },
+        {
+          "request": 117,
+          "name": "load4",
+          "start_us": 542634857,
+          "end_us": 543182751,
+          "retires": 59,
+          "missed_refreshes": 3,
+          "metal_completions": 68
+        },
+        {
+          "request": 120,
+          "name": "load5",
+          "start_us": 543211001,
+          "end_us": 543783686,
+          "retires": 54,
+          "missed_refreshes": 6,
+          "metal_completions": 66
+        },
+        {
+          "request": 123,
+          "name": "load6",
+          "start_us": 543811689,
+          "end_us": 544359337,
+          "retires": 56,
+          "missed_refreshes": 3,
+          "metal_completions": 65
+        },
+        {
+          "request": 126,
+          "name": "load7",
+          "start_us": 544388882,
+          "end_us": 544980245,
+          "retires": 51,
+          "missed_refreshes": 11,
+          "metal_completions": 62
+        },
+        {
+          "request": 129,
+          "name": "load8",
+          "start_us": 545007110,
+          "end_us": 545592566,
+          "retires": 53,
+          "missed_refreshes": 6,
+          "metal_completions": 62
+        },
+        {
+          "request": 132,
+          "name": "load9",
+          "start_us": 545616877,
+          "end_us": 546212465,
+          "retires": 53,
+          "missed_refreshes": 7,
+          "metal_completions": 63
+        },
+        {
+          "request": 135,
+          "name": "load10",
+          "start_us": 546242874,
+          "end_us": 546825971,
+          "retires": 56,
+          "missed_refreshes": 8,
+          "metal_completions": 65
+        },
+        {
+          "request": 138,
+          "name": "load11",
+          "start_us": 546853541,
+          "end_us": 547426569,
+          "retires": 57,
+          "missed_refreshes": 7,
+          "metal_completions": 69
+        }
+      ],
+      "swipe_ms": 480,
+      "injected_moves": 696,
+      "retires": 660,
+      "intervals": 648,
+      "missed_refreshes": 73,
+      "on_time": 581,
+      "longest_retire_us": 31519,
+      "swap_done_fps": 108.618,
+      "swap_done_interval_us": {
+        "count": 648,
+        "mean": 9206.54,
+        "median": 8382.0,
+        "p99": 19164.34,
+        "maximum": 31504,
+        "p01": 2518.4,
+        "p95": 16717.6
+      },
+      "metal_commit_to_completed_us": {
+        "count": 777,
+        "mean": 5094.696,
+        "median": 3183,
+        "p99": 13767.68,
+        "maximum": 15665,
+        "p01": 1932.28,
+        "p95": 11316.6
+      }
+    }
+  },
+  "graphics": {
+    "gpu": {
+      "stall_fence_max": 0,
+      "fsr_values": [
+        0
+      ],
+      "smmu_fault_samples": 0,
+      "vm_failures": 0,
+      "restarts": 0,
+      "faults": 0
+    },
+    "scanout": {
+      "hz": 120,
+      "direct_flips": 4551,
+      "gpu_frames": 0,
+      "gpu_failures": 0,
+      "cpu_frames": 0,
+      "cpu_failures": 0
+    },
+    "retirement_paths": {
+      "retired": 4554,
+      "direct": 4551,
+      "blank": 3,
+      "cpu": 0,
+      "gpu": 0
+    },
+    "metal": {
+      "bad": 0,
+      "inflight": 0,
+      "calls": 38456
+    },
+    "swaps": {
+      "accepted": 4554,
+      "retired": 4554,
+      "rejected": 0,
+      "copied": 0
+    },
+    "display_trace": {
+      "sha256": "1af5312cd8f20cb2966aca72ade6c6e6022e33c3cdae69afd20994d23a1db9b3",
+      "records": 65088,
+      "metal_completions": 3837,
+      "completion_status": 4
+    }
+  },
+  "search": {
+    "verified_input": 148,
+    "verified_clear": 150,
+    "same_search_field": true,
+    "all_processes_button": 156,
+    "scope_tap": 157,
+    "visual_counts": {
+      "initial_146": 18,
+      "filtered_149": 1,
+      "cleared_151": 19,
+      "all_158": 308
+    },
+    "method": "输入与清空由同一 SearchField 读回。列表数量按截图读取，筛选范围由按钮位置和标签变化核实。"
+  },
+  "replay": {
+    "replay_screenshot": 165,
+    "primary_samples": 241,
+    "segments": 3,
+    "valid_fps_samples": 125,
+    "screen": {
+      "fps": 13.465,
+      "intervals": 797,
+      "slow_frames": 288,
+      "missed_refreshes": 6306,
+      "recovery_intervals": 43
+    },
+    "library_row_ax_visible": false,
+    "comparison": {
+      "screenshot": 176,
+      "current_threads": 24,
+      "current_thread_samples": 239,
+      "current_thread_cpu_us": 5565012,
+      "current_thread_cycles": 13220889863,
+      "scope": "核实对照选择与当前录制的线程合计。线程合计按各线程可用字段累加，进程周期仅覆盖 220 个完整样本。"
+    },
+    "export": {
+      "menu": 180,
+      "sample_csv_button": 181,
+      "tap": 182,
+      "system_save_panel": 183,
+      "saved_file_verified": false,
+      "scope": "截图显示样本 CSV 菜单和系统存储面板。面板之后仅有 AX 关闭回执。"
+    }
+  }
+}

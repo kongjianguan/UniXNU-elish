@@ -1,0 +1,346 @@
+{
+  "tools_sha256": {
+    ".local/elish-display/venus-hwdec/apple-evidence/tools/ipsw": "29ec36460f704e0daab70564e5a292a5306fdd5853f4ea790393488af7feb210",
+    ".local/gfx-work/weather-trace/target/debug/bangdream-trace": "dab151253e68968d8a4d00096b5d5acc596e267990f264443c6b863442f5abf3"
+  },
+  "ui47": {
+    "directory": ".local/gfx-hil/ui47-flow",
+    "sha256": "961a2d364f9e0e9e7545a50f0149c42a4d9014b5b14bddefb376be02f3500415",
+    "proof": {
+      "samples": 514,
+      "checkpoints": 111,
+      "breaks": 0,
+      "lost_total": 0,
+      "bytes": 3014778,
+      "sha256": "e2dc084d2ed18a60a352ce2c5cef42fcde9d7e7659897e9a261b1049e4764646",
+      "duration_us": 128056817
+    },
+    "started_utc": "2026-12-15T07:00:34.261Z",
+    "screen_report_sha256": "bb226d516e72d552cf354c66ce9b730c246c89bd4628bd7294a5c9bac083bdae",
+    "ledger_sha256": "4874a1bce00bf372acb48a1ea52078ab92766bd70b5df9efb69a534434b81ac7",
+    "metrics_sha256": "abec53d58892dd642cbd4387ba5be6835990868c7b8859c33357daf2cde8bc33",
+    "check_064_sha256": "476775cbedaf382da84bcb43e452fa82deaaeaa51befb83c148f51238f048bc5",
+    "check_offset_us": 59063518,
+    "ranked_samples": 508,
+    "unique_snapshots": 127,
+    "sampled_game_overlap_dasd_us": 2776742,
+    "coreduetd_visible": {
+      "snapshots": 71,
+      "estimated_start_us": 21742,
+      "end_us": 71059032,
+      "span_us": 71037655,
+      "cpu_seconds": 67.604671,
+      "weighted_pct": 95.1674,
+      "peak_pct": 99.3069,
+      "max_timing_difference_us": 4264
+    },
+    "coreduetd_ge90": {
+      "snapshots": 68,
+      "estimated_start_us": 21742,
+      "end_us": 68046594,
+      "span_us": 68024077,
+      "cpu_seconds": 66.82012,
+      "weighted_pct": 98.2301,
+      "peak_pct": 99.3069,
+      "max_timing_difference_us": 4264
+    },
+    "coreduetd_rank1_ge90": 46,
+    "coreduetd_tail": [
+      {
+        "end_us": 69057008,
+        "pct": 37.113
+      },
+      {
+        "end_us": 70062292,
+        "pct": 30.526
+      },
+      {
+        "end_us": 71059032,
+        "pct": 10.269
+      }
+    ],
+    "missing_from_top_three": 56,
+    "dasd_ge75": {
+      "snapshots": 12,
+      "estimated_start_us": 68045804,
+      "end_us": 80071907,
+      "span_us": 12025737,
+      "cpu_seconds": 12.441536,
+      "weighted_pct": 103.4576,
+      "peak_pct": 129.1111,
+      "max_timing_difference_us": 419
+    },
+    "game_first_us": 77295165,
+    "game_last_us": 100293455,
+    "gestures": {
+      "process": {
+        "count": 6,
+        "start_us": 8459192,
+        "end_us": 18945716
+      },
+      "wide": {
+        "count": 6,
+        "start_us": 110220222,
+        "end_us": 120743715
+      }
+    }
+  },
+  "diagnostics": {
+    "directory": ".local/gfx-work/coreduet-ui47-flow",
+    "receipts_sha256": "e3b9009a7ee3d81027f04b1e3af3e893dcae2ff49427ef8f60b48a0da0c6b7af",
+    "total_bytes": 270514,
+    "system_build": "21H461",
+    "checked_libraries": [
+      "BiomePubSub",
+      "BiomeStreams",
+      "CoreDuet"
+    ],
+    "before_ui47": true,
+    "functions": {
+      "storage": {
+        "image": "CoreDuet",
+        "method": "-[_DKKnowledgeStorage executeQuery:error:]"
+      },
+      "prediction": {
+        "image": "CoreDuet",
+        "method": "-[_DKPredictionQuery executeUsingCoreDataStorage:error:]"
+      },
+      "event": {
+        "image": "CoreDuet",
+        "method": "-[_DKEventQuery executeUsingCoreDataStorage:error:]"
+      },
+      "biome": {
+        "image": "CoreDuet",
+        "method": "-[_DKBiomeQuery executeBiomeQueryError:]"
+      },
+      "subscription": {
+        "image": "BiomePubSub",
+        "method": "-[BPSPublisher(BPSSubscribers) sinkWithCompletion:shouldContinue:]"
+      },
+      "filter": {
+        "image": "BiomePubSub",
+        "method": "-[BPSFilter nextEvent]"
+      },
+      "decode": {
+        "image": "BiomeStreams",
+        "method": "-[BMDKEvent initWithData:dataVersion:decodeMetadata:]"
+      },
+      "protobuf": {
+        "image": "BiomeStreams",
+        "method": "-[_BMDKEventCodec_DKPREvent decodeWithProtoData:]"
+      }
+    },
+    "reports": [
+      {
+        "file": "coreduetd.cpu_resource-2026-12-13-051634.ips",
+        "sha256": "410289738f4911e22abd36143b0b96362768ad1d632636588b956ffa8ee09ec1",
+        "bytes": 102883,
+        "blocks": 2,
+        "report_utc": "2026-12-12T21:16:34+00:00",
+        "duration_ms": 96762,
+        "cpu_seconds": 90,
+        "reported_window_s": 97,
+        "reported_cpu_pct": 93,
+        "target_samples": 37,
+        "on_behalf_of": {
+          "dasd": 37
+        },
+        "primary": {
+          "samples": 37,
+          "requested": "Utility",
+          "effective": "Default",
+          "core": "p-core"
+        },
+        "source_lines": {
+          "origin": 15,
+          "samples": 98,
+          "primary": 100
+        },
+        "branch_samples": {
+          "storage": 37,
+          "prediction": 36,
+          "event": 36,
+          "biome": 36,
+          "subscription": 36,
+          "filter": 13,
+          "decode": 11,
+          "protobuf": 6
+        },
+        "libobjc_selector_warning": true
+      },
+      {
+        "file": "coreduetd.cpu_resource-2026-12-13-220622.ips",
+        "sha256": "4b78d24b55fe96b0cd5c6afc536e2e2dd3ef98914335329405253c9bc281c3dd",
+        "bytes": 86591,
+        "blocks": 2,
+        "report_utc": "2026-12-13T14:06:22+00:00",
+        "duration_ms": 119974,
+        "cpu_seconds": 90,
+        "reported_window_s": 120,
+        "reported_cpu_pct": 75,
+        "target_samples": 52,
+        "on_behalf_of": {
+          "dasd": 51,
+          "audiomxd": 1
+        },
+        "primary": {
+          "samples": 49,
+          "requested": "Utility",
+          "effective": "User Initiated",
+          "core": "p-core"
+        },
+        "source_lines": {
+          "origin": 15,
+          "samples": 117,
+          "primary": 119
+        },
+        "branch_samples": {
+          "storage": 51,
+          "prediction": 51,
+          "event": 51,
+          "biome": 50,
+          "subscription": 50,
+          "filter": 35,
+          "decode": 29,
+          "protobuf": 15
+        },
+        "libobjc_selector_warning": true
+      },
+      {
+        "file": "coreduetd.cpu_resource-2026-12-14-105235.ips",
+        "sha256": "241bfb4d6f6f6202703d7f283db6df9d17af56813b3470218a8efa37089233a8",
+        "bytes": 81040,
+        "blocks": 2,
+        "report_utc": "2026-12-14T02:52:35+00:00",
+        "duration_ms": 137042,
+        "cpu_seconds": 90,
+        "reported_window_s": 137,
+        "reported_cpu_pct": 66,
+        "target_samples": 15,
+        "on_behalf_of": {
+          "UNKNOWN": 15
+        },
+        "primary": {
+          "samples": 10,
+          "requested": "Utility",
+          "effective": "Utility",
+          "core": "e-core"
+        },
+        "source_lines": {
+          "origin": 15,
+          "samples": 113,
+          "primary": 115
+        },
+        "branch_samples": {
+          "storage": 15,
+          "prediction": 15,
+          "event": 15,
+          "biome": 15,
+          "subscription": 15,
+          "filter": 6,
+          "decode": 5,
+          "protobuf": 3
+        },
+        "libobjc_selector_warning": true
+      }
+    ],
+    "totals": {
+      "target_samples": 104,
+      "on_behalf_of": {
+        "dasd": 88,
+        "audiomxd": 1,
+        "UNKNOWN": 15
+      },
+      "branch_samples": {
+        "storage": 103,
+        "prediction": 102,
+        "event": 102,
+        "biome": 101,
+        "subscription": 101,
+        "filter": 54,
+        "decode": 45,
+        "protobuf": 24
+      }
+    }
+  },
+  "separate_history_boots": true,
+  "history": [
+    {
+      "directory": ".local/gfx-hil/owner-1412/current",
+      "inputs_sha256": {
+        "weather.logarchive/Info.plist": "5f3e7f14d2f58ca3d702cf5ed06ed1273a138f2fcfd2d9f04489bab903aaad13",
+        "../requests.jsonl": "d6690043a29bc27b4788f50bf23d287b3181bb433488ca822ab319e36f6e66f0",
+        "diagnostics/Persist/000000000000027e.tracev3": "4034f3c22ec1551e1aa063f6a3aa7fd6d54c02ca982b482b825f67fc64de6398",
+        "diagnostics/Persist/000000000000027f.tracev3": "52d1ec067e4f3cac2b949d197d8d341974f5b0bf8461313d59694b6a81fa215a",
+        "diagnostics/Persist/0000000000000280.tracev3": "4a1bef844870101e2baf219c511431974df663e945592fd282979e38adece49f",
+        "diagnostics/Special/00000000000002ba.tracev3": "28e6cff492e8e5e4b8e151b8dccad5dc8f79ecf1006edd659e5f561d5b85da1a",
+        "diagnostics/Special/00000000000002bb.tracev3": "dd1d2cc7bd58d1b31d34d746c9df85f7e959e08b40eb6ec91b9aa8c06063c31b",
+        "diagnostics/Special/00000000000002bc.tracev3": "2afb5ef5953ddf995e99e36d2e74a54891e71b5426152bcf837206651bf432eb",
+        "diagnostics/timesync/0000000000000002.timesync": "d1073c9e150808d1e933345876f78f4403fa7c50208aa5266f00ce90ee429b4c"
+      },
+      "process_receipts_sha256": {
+        "032.txt": "75478baea0bffea4b088ae8361855b4b70d73ea1b50a07637565adda01410962",
+        "036.txt": "05fd78780207c9725c10616e603b3a8ee0ffc69daeb3cbaf373f95a4579b7073",
+        "039.txt": "3e80764a5fb019b6f20cbbeb22416c7a4b0811716063d2d963edf4a3f9d33692",
+        "053.txt": "ef12d844e2ee018c4afe821f6b179b8c50f07165995a2ed98f8645ac4dd8954b",
+        "059.txt": "be74c748dba46b09520cb90f0574545212a0f7f5461946be7c37220c3016a0ca",
+        "072.txt": "89037bcc1e5a9276a8e79cc885bc13c3684c3052c5627b1470c65efc36d758ee",
+        "077.txt": "d658bf67c7b03b66d99a06aabf9bae1c4d68546b2089e81512092387b72fbecf",
+        "080.txt": "37d5fccd9a23bb4835fc52abf23860ecb340dacd045f352936abad89bb01ebab"
+      },
+      "ticks_per_ms": 19200,
+      "successful_queries": 204,
+      "overlapping_queries": 0,
+      "elapsed_s": 87.111072,
+      "median_ms": 378.265,
+      "budget": {
+        "events": 204,
+        "distinct_windows": 34,
+        "rounds": 6,
+        "window_hours": 2,
+        "step_hours": -2,
+        "hours_per_round": 68
+      },
+      "matched_before_next": 203,
+      "within_50_ms": 202,
+      "median_delay_ms": 2.103,
+      "maximum_delay_ms": 465.024
+    },
+    {
+      "directory": ".local/gfx-hil/sound-1412/live",
+      "inputs_sha256": {
+        "weather.logarchive/Info.plist": "d9be978e25a5c0e1bd603b0252e9342be14cbc9151976d356997f3cab1a3be41",
+        "../requests.jsonl": "1b74e38cccd9be67a66854df5ab6d80c20d40c9d20e7128d529a93ed5d9791f6",
+        "diagnostics/Persist/0000000000000282.tracev3": "62989ba848ecc66c7b1a6bae9293ce482b2a13997a12c6ea98a8d4ad1523aa09",
+        "diagnostics/Persist/0000000000000283.tracev3": "eae2d083274466826ef2b952fc47c780f3b9f0f98b0bfe2e2ffbea604bbbe55c",
+        "diagnostics/Persist/0000000000000284.tracev3": "872850f627acae0a6cd139678f9887af8b2213265dc3e647d58a9f7e38a38b45",
+        "diagnostics/Special/00000000000002bd.tracev3": "476ee9d76515f47c6dfe3722ba19cdcadc7083735914615d134d5a19251f8d61",
+        "diagnostics/Special/00000000000002be.tracev3": "00ab4f5cfe095eda3e10e9e9f9cb24b02db2b3d3d8a1617abb7bfb289062541c",
+        "diagnostics/Special/00000000000002bf.tracev3": "286b785331e89594cf0c673658330ebd80ea2f3386e195ab56ca1fc9f488ca0c",
+        "diagnostics/timesync/0000000000000002.timesync": "cc33e04852a7ceee3502dc9d3c83f51ea3c69c0a17431429e7a83cdd2e4fcd18"
+      },
+      "process_receipts_sha256": {
+        "036.txt": "d5c1df94479f220e7985eae079f3af1fd079fee75a2aa75f59664518e76f3453",
+        "038.txt": "4caafec78606334711f8d22e77673f080bc56b0499a8dfd652b166977ea47758",
+        "043.txt": "a556af4eb78cff09662efb8302cc719a0272bdc3cd39fd4da71597ca92ac2a0b"
+      },
+      "ticks_per_ms": 19200,
+      "successful_queries": 204,
+      "overlapping_queries": 0,
+      "elapsed_s": 85.253383,
+      "median_ms": 382.305,
+      "budget": {
+        "events": 204,
+        "distinct_windows": 34,
+        "rounds": 6,
+        "window_hours": 2,
+        "step_hours": -2,
+        "hours_per_round": 68
+      },
+      "matched_before_next": 203,
+      "within_50_ms": 203,
+      "median_delay_ms": 2.287,
+      "maximum_delay_ms": 102.0
+    }
+  ]
+}

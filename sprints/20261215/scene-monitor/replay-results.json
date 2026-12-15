@@ -1,0 +1,1279 @@
+{
+  "run": "ui45-library",
+  "gate": {
+    "image": "gfx-scene45-debug-hil.img",
+    "image_sha256": "223470952e3666648607d1542a0247dcb23c6a825ddee4358fdebbae42d41368",
+    "image_bytes": 199303168,
+    "image_rehashed": true,
+    "signatures": {
+      "cdhash": {
+        "app": "b82d727ae026dfb154441533fba7bb7954c4c9b0",
+        "daemon": "512fcfa88b2b532bcfd3e5c5a172c2f8d236f08b",
+        "cache": "e66d843102b31819d859aaeef8c5dc6e918a81e5",
+        "metal": "b5e45f64bd6c589e10e17bc5e6c37c688aafec67",
+        "turnip": "71ebc6bc2d6e0a9cc04a9271173731c7e9ce6199"
+      },
+      "trust_modules": 10,
+      "payload_files": 6,
+      "addon_files": 102,
+      "app_sha256": "cab006972de64aac1a81fb4bafdd51c815405bf23daa7a36584042e1f5ef9cdb",
+      "service_sha256": "8e5582009ec89f333980f270a23f4b4345ddf4da0da8abaa20f60da2f82da08a"
+    },
+    "kernel_sha256": "4c6d1f25ff2c65333688d025e1bdd914b09ae36ad8fc267efa03c9e456cbab76",
+    "kernel": "perf-k36",
+    "git_head": "fbe2b4e8a14cfa2a0d6ab7b0f80f7281f9ba2749",
+    "tier": "tier_2",
+    "phase": "pre_review",
+    "pregate": "PASS",
+    "stage3": "PASS",
+    "steps": [
+      "status_age",
+      "status_gate",
+      "verify_invariants",
+      "stage3",
+      "check_docs",
+      "validate_dag",
+      "test_gates"
+    ],
+    "build_checks": 294,
+    "invariant_checks": 79,
+    "patches": 54,
+    "inputs": 249,
+    "receipts": {
+      "gfx-scene45.manifest.json": "8ba2ce54123a247f166e4f069485466f822120b797a2c75d2ab0524e9864fc4b",
+      "build-receipt.json": "c3e34e1783047b78ba5db1569bf6b935dfd584d38881cf2d7f5243e22bd7adf2",
+      "invariants-receipt.json": "e1494b5f9e4efc14a25f0148b61fca542862e1b3d9e5a11a321c7ad803b656cd",
+      "report.json": "9d38db4957eda26aeb3fb970906d34dbb44eab8c895bbe57bdb6715ec4c27f39",
+      "ui45-library/pregate.json": "e6abe3af09cb46568642e42456efc112a6f21d4bac13263721ab6fe87fe4a574",
+      "ui45-library/status.json": "4d9281d57e3357c6d55dd7e208be967e1728a4dbfbdfdae1ff595a2acedce1c4",
+      "release-recipe.toml": "bb0dae032bd37839d01e689e4b45e83b3a1ba7aea33fe38e9395876becd3b675"
+    },
+    "gate_log_sha256": "40c677fe8342da8a5c816377f8352fd771f4a8ea74996942e6410667fe296c39",
+    "watchdog_s": 480,
+    "before": "14:17:21",
+    "usb_ready": "14:18:30",
+    "returned": "14:26:13",
+    "elapsed_s": 527.6,
+    "automatic_return": "fastboot",
+    "same_device": true,
+    "deadline_line": 11672,
+    "ui45_flow": {
+      "image_sha256": "223470952e3666648607d1542a0247dcb23c6a825ddee4358fdebbae42d41368",
+      "before": "14:06:03",
+      "returned": "14:14:54",
+      "gate_log_sha256": "970e8228dadffdd254fa1675b86190e31bc7c264b0976522bb904f9a84269f88",
+      "pregate": "PASS",
+      "stage3": "PASS"
+    },
+    "sources": {
+      "EPCoreReplay.m": "17013fd339f993a65264ada0b43398d853ee396136a159a08f251317afcfa3a1",
+      "EPRecorder.m": "f9dc26b44be1b9f5f3d48244da5ed83e3373d6dee83cdf0488d7f163eb611590",
+      "EPComparison.m": "4bbedf444a7d05832457bb633ca668419e1c4b5a86adc1cdef0655e6cc858e93",
+      "EPInputBench.m": "ebb0b17e4b8c8d2c055c59c585db38815af64152ed3cbcfaf1c16a407dc35987",
+      "main.m": "11a59603f944c00d8d64860acf7dace670b768c7e0c001febf76b0b7324b276e"
+    }
+  },
+  "sha256": {
+    "boot.log": "feb99b1e9388d05bd88cfc0308b9963232c077280d68c2614bdf596e149b5f71",
+    "console.log": "a1e1e249243a197ac74d27e9765263e4d92104eeaa63261f544cbb4e577ba143",
+    "metrics.json": "94ac389c54ac0e3871896b725c55913095362a983759d9b028c4ba7174dbc439",
+    "frames.jsonl": "b51dcf37afbfae54797006f26b4a76f83c217bba7044f2142c3cf9ee22c4b169",
+    "scene.json": "2d52989aabbfa99db3ec239640eda78ea70d6efd0b3c9dd5c426fdebb37be35d",
+    "active-name.txt": "d07a6c62fc1095eb95fe7abb71d20960bef2889157c0433c27e119a2a8bf177e",
+    "pid.txt": "d8d1790737d57ac4fe91a2c0a28087c0a97c81f5dc6b19d5e4aec20c08bb95ae"
+  },
+  "protocol": {
+    "count": 221,
+    "transports": {
+      "usb": 170,
+      "tcp": 51
+    },
+    "ledger_sha256": "a03edebcca6c7c1fd25f5213784ebbcb9bd29197d084a609e01c8b2a750ec190",
+    "screenshots_rgb_sha256": {
+      "026.png": "a410fdb37cea09f9984561f86c35453029a4fd083baae4d60fdabd5b96196633",
+      "042.png": "e5e159c18b8df444af9a4890a8957378105fb677dde785eb4c65400e290dedf1",
+      "079.png": "248e52c183be84dcfcd023c06f645039c4364f3c997a2b77476c71da98e7b745",
+      "088.png": "547eeccc0f90c77e1b357b9634f8e85eeb9465aa7f60c621cf84e1af1edf7c46",
+      "125.png": "b2e8d4a1740fb155184776f9342980f5fa5781a84f3fbd3a61a7c926bb3820ba",
+      "129.png": "619ee120fec15b738722e71c601dcd15a39f88e820b02217dde86d8f2caf5cc9",
+      "134.png": "e41f153072464641db6d27f4d0d3d50a6ff93d85e26b0254de5b567112ee4a4f",
+      "137.png": "80189ad436288c3241333a8c9b4dd7c615b52f8fe2d88fd08cccc19a6ce5d45d",
+      "140.png": "467581c0efba6f283a94a8db2df6ec029498f8ddcee9b374e03abedafd011992",
+      "142.png": "90d62914f59753efeb35cc3b3029f194931893b30492828d417dc73c179341ca",
+      "145.png": "4eeb2012fe61094483c03972668750334aaf8143571c8c8e2a5cd26c696857a5",
+      "153.png": "9a1d69d8e12bcbc1aafbb02b68e9c659adc814a15a4cdf86885d83130da30c8a",
+      "158.png": "03fb791ef42db24092a960347bed24a0f937ee7c6c8dc2512c82e6338201b205",
+      "161.png": "e1f47fd3dbbffea2c264bf4dca63376bf8ca8894b1c90be8272879a27f5abdfa",
+      "164.png": "19003be3b9cee65f4e3668b561d4aad3eee3da6b9ec90097f661f06bddb229cd",
+      "169.png": "edfe33ff3554d052fc802fa351d68a0150348557d7708dee2a27fb078311571f",
+      "171.png": "edfe33ff3554d052fc802fa351d68a0150348557d7708dee2a27fb078311571f",
+      "176.png": "da14f89f6c5e188911f56fdd2bf2ca72d958e54c470558f3371c0fe2eae25306",
+      "179.png": "522a427085259eb9d8d49e306ec78552a2037d5df0654708003df9d2db638f42",
+      "184.png": "f3497fdc4e02e8fa400de8c28eb88d21ecc67ef86efb99c9b7f37fc75c279777",
+      "187.png": "4a3397a1aca99d7d1a7658dd3c1f6e581385d9c88f968f1f4531563f504f8c38",
+      "190.png": "7bcddb2de7f6e2242a99e19292872547bfe5e9c85bc8d59c0ae94a62b2ef0d58",
+      "196.png": "7ad35c04eb0787450204b3dcf3930f8184ec7f6d42952da29fcdab28c2ebeee2",
+      "205.png": "5e31511cd08fcf07ceda45c16856186af38359a6c62320c139340a99b93cd055",
+      "209.png": "d70c6f22f060b462eed9174d05c5eb894756a2db1a862f2427bf8911e353f1b8",
+      "216.png": "acdb61e47538fe5b0fb313239672b3e592727d737067bf0bbff74caeea1ad3f3",
+      "219.png": "030b1dd12de64aa78869fcbdb30e46e6407b96d621049bcc73592a99796ec5ec"
+    },
+    "verified_reply_sha256": 221,
+    "ok": 221,
+    "closed": [
+      41,
+      87,
+      157,
+      221
+    ],
+    "controls": {
+      "开始录制": [
+        7
+      ],
+      "显示与触控测试": [
+        11
+      ],
+      "触控测试": [
+        13
+      ],
+      "CPU 工作线程": [
+        15,
+        82
+      ],
+      "CPU 2 线程": [
+        17
+      ],
+      "GPU 每批复制量": [
+        19
+      ],
+      "GPU 8 MiB": [
+        21
+      ],
+      "负载时长": [
+        23
+      ],
+      "15 秒": [
+        25
+      ],
+      "开始负载": [
+        40,
+        86
+      ],
+      "CPU 1 线程": [
+        84
+      ],
+      "负载记录": [
+        128
+      ],
+      "导出 JSON": [
+        139,
+        144
+      ],
+      "录制记录": [
+        152
+      ],
+      "停止并回看": [
+        155
+      ],
+      "核心分析": [
+        160
+      ],
+      "核心 7": [
+        163
+      ],
+      "核心 4–6": [
+        166
+      ],
+      "核心 5": [
+        168
+      ],
+      "对照曲线": [
+        175
+      ],
+      "区间慢帧": [
+        178
+      ],
+      "多选": [
+        183
+      ],
+      "记录排序": [
+        186,
+        193,
+        199
+      ],
+      "最长在前": [
+        189
+      ],
+      "最大在前": [
+        195
+      ],
+      "最新在前": [
+        201
+      ],
+      "搜索备注、应用或日期": [
+        203
+      ],
+      "对比两份录制": [
+        218
+      ]
+    },
+    "pages": {
+      "GPU 8 MiB-6": 20,
+      "ready": 26,
+      "active-0": 42,
+      "completed-0": 79,
+      "result-0": 80,
+      "active-1": 88,
+      "completed-1": 125,
+      "result-1": 126,
+      "history": 129,
+      "bench-0": 130,
+      "bench-1": 132,
+      "bench-compare": 134,
+      "bench-comparison": 135,
+      "bench-latency": 137,
+      "export-bench": 140,
+      "export-back": 142,
+      "export-confirm": 145,
+      "library": 153,
+      "stopped": 156,
+      "replay": 158,
+      "core-charts": 161,
+      "prime-core": 164,
+      "cpu-five": 169,
+      "frequency": 171,
+      "frequency-report": 172,
+      "chart-menu": 176,
+      "two-charts": 179,
+      "chart-values": 180,
+      "local-recordings": 184,
+      "menu": 187,
+      "duration": 190,
+      "longest": 191,
+      "sizes": 196,
+      "largest": 197,
+      "game-before": 202,
+      "game-input": 204,
+      "game": 205,
+      "game-results": 206,
+      "reset-before": 207,
+      "reset-input": 208,
+      "reset": 209,
+      "reset-results": 210,
+      "selection-0": 211,
+      "selection-1": 213,
+      "selection-complete": 215,
+      "selected": 216,
+      "compared": 219,
+      "comparison": 220
+    },
+    "monitor_stopped": 156,
+    "other_swipes": [
+      136,
+      170
+    ],
+    "automation_completed": true
+  },
+  "recording": {
+    "proof": {
+      "samples": 498,
+      "checkpoints": 109,
+      "breaks": 0,
+      "lost_total": 0,
+      "bytes": 2526151,
+      "sha256": "7812bd4767826a34f7256867084a3799924e9dd4b807d208f86365b39f9a9fc5",
+      "duration_us": 124314674
+    },
+    "sha256": "a1bbf43a03030972d2918509f61b7f449403e7ac1dd894199422d33f88c90e87",
+    "report_sha256": "8e01f1c52326c11144a2956e702ac00d2fe691afcc61233570d74f565d612bdb",
+    "screen_samples": 496,
+    "segments": 1,
+    "first_seq": 74,
+    "last_seq": 571,
+    "first_offset_us": 11545,
+    "last_offset_us": 124175605,
+    "file_bytes": 2526376,
+    "started_utc": "2026-12-15T06:19:12.231Z",
+    "ended_utc": "2026-12-15T06:21:16.541Z"
+  },
+  "graphics": {
+    "display_trace": {
+      "sha256": "ba4a69520a6931b8e0d6a0eba49c64cc3ea51b27377eb158b8940191e8e587d9",
+      "records": 63752,
+      "metal_completions": 4585
+    },
+    "gpu": {
+      "stall_fence_max": 0,
+      "fsr_values": [
+        0
+      ],
+      "smmu_fault_samples": 0,
+      "vm_failures": 0,
+      "restarts": 0,
+      "faults": 0
+    },
+    "metal": {
+      "opens": 25,
+      "closes": 19,
+      "bad": 0,
+      "grants": 23,
+      "calls": 46366,
+      "inflight": 0,
+      "report1": "P4 e0",
+      "report2": ""
+    },
+    "scanout": {
+      "hz": 120,
+      "direct_flips": 5579,
+      "gpu_frames": 0,
+      "gpu_failures": 0,
+      "cpu_frames": 0,
+      "cpu_failures": 0
+    },
+    "swaps": {
+      "t": 480,
+      "clients": 13,
+      "validation": 5581,
+      "accepted": 5581,
+      "rejected": 0,
+      "copied": 0,
+      "retired": 5581
+    }
+  },
+  "bench": {
+    "two_threads": {
+      "request": 80,
+      "seconds": 15,
+      "cpu_threads": 2,
+      "duty_pct": 50,
+      "cpu_sha256_blocks": 63390,
+      "gpu_copy_mib": 8,
+      "gpu_completed": 899,
+      "skipped": 1,
+      "late": 1,
+      "queue_timeouts": 0,
+      "batches_per_s": 59.9,
+      "commit_ms": 0.11,
+      "callback_ms": 1.52,
+      "metal_reported_ms": 0.607,
+      "discharge_coverage_s": 0,
+      "page_cumulative_samples": 960,
+      "dispatch": {
+        "idle": {
+          "contacts": 4,
+          "samples": 240,
+          "mean_ms": 4.57,
+          "p95_ms": 8.61,
+          "p99_ms": 9.16,
+          "maximum_ms": 9.53,
+          "gaps_ge_25ms": 0
+        },
+        "load": {
+          "contacts": 12,
+          "samples": 720,
+          "mean_ms": 4.82,
+          "p95_ms": 8.55,
+          "p99_ms": 9.31,
+          "maximum_ms": 10.1,
+          "gaps_ge_25ms": 0
+        }
+      }
+    },
+    "one_thread": {
+      "request": 126,
+      "seconds": 15,
+      "cpu_threads": 1,
+      "duty_pct": 50,
+      "cpu_sha256_blocks": 38047,
+      "gpu_copy_mib": 8,
+      "gpu_completed": 900,
+      "skipped": 0,
+      "late": 0,
+      "queue_timeouts": 0,
+      "batches_per_s": 60.0,
+      "commit_ms": 0.13,
+      "callback_ms": 1.86,
+      "metal_reported_ms": 0.637,
+      "discharge_coverage_s": 0,
+      "page_cumulative_samples": 2918,
+      "dispatch": {
+        "idle": {
+          "contacts": 0,
+          "samples": 0,
+          "mean_ms": null,
+          "p95_ms": null,
+          "p99_ms": null,
+          "maximum_ms": null,
+          "gaps_ge_25ms": null
+        },
+        "load": {
+          "contacts": 282,
+          "samples": 1727,
+          "mean_ms": 5.64,
+          "p95_ms": 8.51,
+          "p99_ms": 9.56,
+          "maximum_ms": 14.65,
+          "gaps_ge_25ms": 0
+        }
+      },
+      "input_scope": "实体与调试注入混合。按下及触点样本来自应用负载历史，派发延时仅覆盖其中有计时的样本。"
+    },
+    "comparison": {
+      "ax": 135,
+      "baseline": "one_thread",
+      "reference": "two_threads",
+      "timed_samples": [
+        1151,
+        683
+      ],
+      "displayed_reference_minus_baseline": {
+        "cpu_sha256_blocks": 25343,
+        "gpu_completed": -1,
+        "late": 1,
+        "skipped": 1,
+        "queue_timeouts": 0,
+        "mean_ms": -0.82,
+        "p95_ms": 0.03,
+        "p99_ms": -0.25,
+        "maximum_ms": -4.55
+      }
+    },
+    "export": {
+      "format": "JSON",
+      "picker": 140,
+      "save": 141,
+      "returned": 142,
+      "reopened": 145,
+      "cancelled": 146,
+      "evidence": "人工核对文件面板截图，目录由 8 项增至 9 项。新增负载对比文件显示 14:20、8 KB。",
+      "payload_verified": false
+    }
+  },
+  "swipes": {
+    "idle": {
+      "windows": [
+        {
+          "request": 28,
+          "name": "before0",
+          "start_us": 280878496,
+          "end_us": 281359815,
+          "updates": 54,
+          "first_wait_us": 38203,
+          "over_12500_us": 0,
+          "longest_us": 8431,
+          "window_retires": 59,
+          "metal_completions": 55
+        },
+        {
+          "request": 31,
+          "name": "before1",
+          "start_us": 281541338,
+          "end_us": 282022310,
+          "updates": 51,
+          "first_wait_us": 17025,
+          "over_12500_us": 5,
+          "longest_us": 16669,
+          "window_retires": 57,
+          "metal_completions": 53
+        },
+        {
+          "request": 34,
+          "name": "before2",
+          "start_us": 282165698,
+          "end_us": 282645763,
+          "updates": 55,
+          "first_wait_us": 990,
+          "over_12500_us": 2,
+          "longest_us": 24989,
+          "window_retires": 60,
+          "metal_completions": 55
+        },
+        {
+          "request": 37,
+          "name": "before3",
+          "start_us": 282816987,
+          "end_us": 283298415,
+          "updates": 54,
+          "first_wait_us": 16377,
+          "over_12500_us": 2,
+          "longest_us": 16722,
+          "window_retires": 60,
+          "metal_completions": 56
+        }
+      ],
+      "sources_across_window_group": [
+        "injected"
+      ],
+      "intervals": 210,
+      "over_12500_us": 9,
+      "over_12500_pct": 4.286,
+      "interval_us": {
+        "count": 210,
+        "mean": 8729.181,
+        "median": 8332.5,
+        "p99": 16667.47,
+        "maximum": 24989,
+        "p01": 8230.09,
+        "p95": 8443.0
+      },
+      "metal_commit_to_complete_us": {
+        "count": 219,
+        "mean": 3277.799,
+        "median": 2422,
+        "p99": 10598.8,
+        "maximum": 11664,
+        "p01": 1825.32,
+        "p95": 7931.4
+      }
+    },
+    "two_threads": {
+      "windows": [
+        {
+          "request": 44,
+          "name": "stress0drag0",
+          "start_us": 285913602,
+          "end_us": 286394885,
+          "updates": 54,
+          "first_wait_us": 28139,
+          "over_12500_us": 1,
+          "longest_us": 16705,
+          "window_retires": 59,
+          "metal_completions": 62
+        },
+        {
+          "request": 47,
+          "name": "stress0drag1",
+          "start_us": 286584390,
+          "end_us": 287064592,
+          "updates": 53,
+          "first_wait_us": 7319,
+          "over_12500_us": 2,
+          "longest_us": 33336,
+          "window_retires": 58,
+          "metal_completions": 61
+        },
+        {
+          "request": 50,
+          "name": "stress0drag2",
+          "start_us": 287230191,
+          "end_us": 287711940,
+          "updates": 53,
+          "first_wait_us": 28197,
+          "over_12500_us": 2,
+          "longest_us": 16691,
+          "window_retires": 59,
+          "metal_completions": 61
+        },
+        {
+          "request": 53,
+          "name": "stress0drag3",
+          "start_us": 287890062,
+          "end_us": 288370696,
+          "updates": 51,
+          "first_wait_us": 35077,
+          "over_12500_us": 3,
+          "longest_us": 16681,
+          "window_retires": 55,
+          "metal_completions": 62
+        },
+        {
+          "request": 56,
+          "name": "stress0drag4",
+          "start_us": 288566414,
+          "end_us": 289047071,
+          "updates": 54,
+          "first_wait_us": 8727,
+          "over_12500_us": 3,
+          "longest_us": 16661,
+          "window_retires": 58,
+          "metal_completions": 63
+        },
+        {
+          "request": 59,
+          "name": "stress0drag5",
+          "start_us": 289143689,
+          "end_us": 289624313,
+          "updates": 50,
+          "first_wait_us": 31477,
+          "over_12500_us": 4,
+          "longest_us": 16739,
+          "window_retires": 55,
+          "metal_completions": 63
+        },
+        {
+          "request": 62,
+          "name": "stress0drag6",
+          "start_us": 289839399,
+          "end_us": 290321030,
+          "updates": 52,
+          "first_wait_us": 27416,
+          "over_12500_us": 3,
+          "longest_us": 16696,
+          "window_retires": 57,
+          "metal_completions": 60
+        },
+        {
+          "request": 65,
+          "name": "stress0drag7",
+          "start_us": 290489640,
+          "end_us": 290969930,
+          "updates": 52,
+          "first_wait_us": 27196,
+          "over_12500_us": 3,
+          "longest_us": 16670,
+          "window_retires": 57,
+          "metal_completions": 62
+        },
+        {
+          "request": 68,
+          "name": "stress0drag8",
+          "start_us": 291164918,
+          "end_us": 291646082,
+          "updates": 53,
+          "first_wait_us": 10283,
+          "over_12500_us": 4,
+          "longest_us": 16756,
+          "window_retires": 58,
+          "metal_completions": 65
+        },
+        {
+          "request": 71,
+          "name": "stress0drag9",
+          "start_us": 291825645,
+          "end_us": 292307711,
+          "updates": 50,
+          "first_wait_us": 24495,
+          "over_12500_us": 4,
+          "longest_us": 24839,
+          "window_retires": 56,
+          "metal_completions": 62
+        },
+        {
+          "request": 74,
+          "name": "stress0drag10",
+          "start_us": 292485473,
+          "end_us": 292965594,
+          "updates": 52,
+          "first_wait_us": 31452,
+          "over_12500_us": 2,
+          "longest_us": 16693,
+          "window_retires": 56,
+          "metal_completions": 60
+        },
+        {
+          "request": 77,
+          "name": "stress0drag11",
+          "start_us": 293143428,
+          "end_us": 293625152,
+          "updates": 51,
+          "first_wait_us": 31815,
+          "over_12500_us": 3,
+          "longest_us": 16677,
+          "window_retires": 56,
+          "metal_completions": 64
+        }
+      ],
+      "sources_across_window_group": [
+        "injected"
+      ],
+      "intervals": 613,
+      "over_12500_us": 34,
+      "over_12500_pct": 5.546,
+      "interval_us": {
+        "count": 613,
+        "mean": 8835.843,
+        "median": 8336,
+        "p99": 16697.76,
+        "maximum": 33336,
+        "p01": 8221.0,
+        "p95": 16576.6
+      },
+      "metal_commit_to_complete_us": {
+        "count": 745,
+        "mean": 4929.133,
+        "median": 3025,
+        "p99": 13595.96,
+        "maximum": 18212,
+        "p01": 1983.76,
+        "p95": 10007.2
+      }
+    },
+    "one_thread": {
+      "windows": [
+        {
+          "request": 90,
+          "name": "stress1drag0",
+          "start_us": 309209464,
+          "end_us": 309689823,
+          "updates": 49,
+          "first_wait_us": 24345,
+          "over_12500_us": 6,
+          "longest_us": 16764,
+          "window_retires": 55,
+          "metal_completions": 58
+        },
+        {
+          "request": 93,
+          "name": "stress1drag1",
+          "start_us": 309885232,
+          "end_us": 310365948,
+          "updates": 51,
+          "first_wait_us": 31955,
+          "over_12500_us": 3,
+          "longest_us": 16670,
+          "window_retires": 54,
+          "metal_completions": 62
+        },
+        {
+          "request": 96,
+          "name": "stress1drag2",
+          "start_us": 310547574,
+          "end_us": 311027877,
+          "updates": 51,
+          "first_wait_us": 27961,
+          "over_12500_us": 4,
+          "longest_us": 16735,
+          "window_retires": 57,
+          "metal_completions": 61
+        },
+        {
+          "request": 99,
+          "name": "stress1drag3",
+          "start_us": 311218425,
+          "end_us": 311699490,
+          "updates": 53,
+          "first_wait_us": 32018,
+          "over_12500_us": 1,
+          "longest_us": 16678,
+          "window_retires": 58,
+          "metal_completions": 63
+        },
+        {
+          "request": 102,
+          "name": "stress1drag4",
+          "start_us": 311887802,
+          "end_us": 312369967,
+          "updates": 53,
+          "first_wait_us": 29319,
+          "over_12500_us": 1,
+          "longest_us": 24911,
+          "window_retires": 57,
+          "metal_completions": 61
+        },
+        {
+          "request": 105,
+          "name": "stress1drag5",
+          "start_us": 312569306,
+          "end_us": 313051014,
+          "updates": 52,
+          "first_wait_us": 6185,
+          "over_12500_us": 5,
+          "longest_us": 24994,
+          "window_retires": 57,
+          "metal_completions": 61
+        },
+        {
+          "request": 108,
+          "name": "stress1drag6",
+          "start_us": 313228521,
+          "end_us": 313710366,
+          "updates": 54,
+          "first_wait_us": 30290,
+          "over_12500_us": 1,
+          "longest_us": 16705,
+          "window_retires": 59,
+          "metal_completions": 62
+        },
+        {
+          "request": 111,
+          "name": "stress1drag7",
+          "start_us": 313885464,
+          "end_us": 314367285,
+          "updates": 52,
+          "first_wait_us": 31688,
+          "over_12500_us": 2,
+          "longest_us": 16750,
+          "window_retires": 56,
+          "metal_completions": 63
+        },
+        {
+          "request": 114,
+          "name": "stress1drag8",
+          "start_us": 314540299,
+          "end_us": 315021273,
+          "updates": 53,
+          "first_wait_us": 18622,
+          "over_12500_us": 3,
+          "longest_us": 16642,
+          "window_retires": 58,
+          "metal_completions": 61
+        },
+        {
+          "request": 117,
+          "name": "stress1drag9",
+          "start_us": 315168115,
+          "end_us": 315649915,
+          "updates": 45,
+          "first_wait_us": 32423,
+          "over_12500_us": 7,
+          "longest_us": 33431,
+          "window_retires": 51,
+          "metal_completions": 51
+        },
+        {
+          "request": 120,
+          "name": "stress1drag10",
+          "start_us": 315731325,
+          "end_us": 316212826,
+          "updates": 45,
+          "first_wait_us": 2617,
+          "over_12500_us": 9,
+          "longest_us": 24999,
+          "window_retires": 51,
+          "metal_completions": 45
+        },
+        {
+          "request": 123,
+          "name": "stress1drag11",
+          "start_us": 316306515,
+          "end_us": 316790489,
+          "updates": 43,
+          "first_wait_us": 2408,
+          "over_12500_us": 9,
+          "longest_us": 33398,
+          "window_retires": 50,
+          "metal_completions": 41
+        }
+      ],
+      "sources_across_window_group": [
+        "injected",
+        "irq"
+      ],
+      "intervals": 589,
+      "over_12500_us": 51,
+      "over_12500_pct": 8.659,
+      "interval_us": {
+        "count": 589,
+        "mean": 9196.71,
+        "median": 8338,
+        "p99": 24921.04,
+        "maximum": 33431,
+        "p01": 8223.52,
+        "p95": 16674.6
+      },
+      "metal_commit_to_complete_us": {
+        "count": 689,
+        "mean": 4960.099,
+        "median": 3224,
+        "p99": 14558.24,
+        "maximum": 18080,
+        "p01": 1978.0,
+        "p95": 11155.6
+      }
+    },
+    "scope": "每条调试滑动回执起止时间内相邻的屏幕更新，严格超过 12.5 毫秒计慢间隔。单线程负载期间存在实体与注入触控，窗口仅标记时间，无法据此分配触控来源或归因延迟。"
+  },
+  "cores": {
+    "samples": 498,
+    "valid_intervals": 495,
+    "continuous_us": 123748691,
+    "cursor_seq": 74,
+    "cursor_us": 11545,
+    "method": "逐核负载和周期取同段连续区间终点的计数。频率按起始读数加权，要求两端有效。",
+    "evidence": "161、164 的数值经人工读取。169、171 用 172 的无障碍树交叉核对。三个页面均核对曲线像素。",
+    "domain_0_3": {
+      "screenshot": 161,
+      "first_mhz": 1420,
+      "cycles": 259288662787,
+      "weighted_load_pct": 31.60158,
+      "load_20pct_bins_us": [
+        56232149,
+        35746130,
+        9028023,
+        5264860,
+        17477529
+      ],
+      "frequency": [
+        {
+          "mhz": 1804,
+          "us": 99493711,
+          "pct": 80.39981
+        },
+        {
+          "mhz": 1708,
+          "us": 5503074,
+          "pct": 4.44698
+        },
+        {
+          "mhz": 1612,
+          "us": 8253044,
+          "pct": 6.6692
+        },
+        {
+          "mhz": 1516,
+          "us": 2243716,
+          "pct": 1.81312
+        },
+        {
+          "mhz": 1420,
+          "us": 8255146,
+          "pct": 6.6709
+        }
+      ],
+      "plots": {
+        "load": {
+          "valid_points": 495,
+          "nearby_pixels": 495,
+          "radius_px": 3,
+          "color": "blue",
+          "plot": [
+            89,
+            238,
+            368,
+            334
+          ]
+        },
+        "mhz": {
+          "valid_points": 498,
+          "nearby_pixels": 498,
+          "radius_px": 3,
+          "color": "orange",
+          "plot": [
+            89,
+            466,
+            368,
+            562
+          ]
+        },
+        "cycles": {
+          "valid_points": 495,
+          "nearby_pixels": 495,
+          "radius_px": 3,
+          "color": "green",
+          "plot": [
+            89,
+            694,
+            368,
+            790
+          ]
+        }
+      }
+    },
+    "core_7": {
+      "screenshot": 164,
+      "first_mhz": 2553,
+      "cycles": 46638390963,
+      "weighted_load_pct": 14.020236,
+      "load_20pct_bins_us": [
+        92721631,
+        19264377,
+        5509499,
+        3762942,
+        2490242
+      ],
+      "frequency": [
+        {
+          "mhz": 2841,
+          "us": 104996785,
+          "pct": 84.84678
+        },
+        {
+          "mhz": 2745,
+          "us": 8253044,
+          "pct": 6.6692
+        },
+        {
+          "mhz": 2649,
+          "us": 2243716,
+          "pct": 1.81312
+        },
+        {
+          "mhz": 2553,
+          "us": 8255146,
+          "pct": 6.6709
+        }
+      ],
+      "plots": {
+        "load": {
+          "valid_points": 495,
+          "nearby_pixels": 495,
+          "radius_px": 3,
+          "color": "blue",
+          "plot": [
+            89,
+            238,
+            368,
+            334
+          ]
+        },
+        "mhz": {
+          "valid_points": 498,
+          "nearby_pixels": 498,
+          "radius_px": 3,
+          "color": "orange",
+          "plot": [
+            89,
+            466,
+            368,
+            562
+          ]
+        },
+        "cycles": {
+          "valid_points": 495,
+          "nearby_pixels": 495,
+          "radius_px": 3,
+          "color": "green",
+          "plot": [
+            89,
+            694,
+            368,
+            790
+          ]
+        }
+      }
+    },
+    "core_5": {
+      "screenshot": 169,
+      "first_mhz": 2054,
+      "cycles": 120588754574,
+      "weighted_load_pct": 42.490275,
+      "load_20pct_bins_us": [
+        26763424,
+        25197038,
+        47530452,
+        16762791,
+        7494986
+      ],
+      "frequency": [
+        {
+          "mhz": 2419,
+          "us": 99493711,
+          "pct": 80.39981
+        },
+        {
+          "mhz": 2342,
+          "us": 5503074,
+          "pct": 4.44698
+        },
+        {
+          "mhz": 2246,
+          "us": 8253044,
+          "pct": 6.6692
+        },
+        {
+          "mhz": 2150,
+          "us": 2243716,
+          "pct": 1.81312
+        },
+        {
+          "mhz": 2054,
+          "us": 8255146,
+          "pct": 6.6709
+        }
+      ],
+      "plots": {
+        "load": {
+          "valid_points": 495,
+          "nearby_pixels": 495,
+          "radius_px": 3,
+          "color": "blue",
+          "plot": [
+            89,
+            238,
+            368,
+            334
+          ]
+        },
+        "mhz": {
+          "valid_points": 498,
+          "nearby_pixels": 498,
+          "radius_px": 3,
+          "color": "orange",
+          "plot": [
+            89,
+            466,
+            368,
+            562
+          ]
+        },
+        "cycles": {
+          "valid_points": 495,
+          "nearby_pixels": 495,
+          "radius_px": 3,
+          "color": "green",
+          "plot": [
+            89,
+            694,
+            368,
+            790
+          ]
+        }
+      }
+    }
+  },
+  "replay": {
+    "summary_ax": 180,
+    "screenshot": 179,
+    "bins_upper_us": [
+      33333,
+      50000,
+      100000,
+      null
+    ],
+    "slow_counts": [
+      616,
+      34,
+      87,
+      178
+    ],
+    "peak_per_sample": 14,
+    "fps": {
+      "valid_points": 317,
+      "nearby_pixels": 317,
+      "radius_px": 3,
+      "color": "blue",
+      "plot": [
+        93,
+        900,
+        756,
+        1048
+      ]
+    },
+    "slow": {
+      "valid_points": 317,
+      "nearby_pixels": 317,
+      "radius_px": 3,
+      "color": "green",
+      "plot": [
+        93,
+        1118,
+        756,
+        1196
+      ]
+    },
+    "scope": "主来源全程，包含静止和恢复间隔。截图核对有效点邻域颜色，缺测点不参与。"
+  },
+  "library": {
+    "entries": 14,
+    "descending": {
+      "duration": 191,
+      "size": 197,
+      "date": 210,
+      "precision": "按页面显示精度核对"
+    },
+    "search": {
+      "field_count": 1,
+      "input": 204,
+      "result": 206,
+      "matches": 10,
+      "reference_included": true,
+      "current_included": false,
+      "clear": 208,
+      "reset": 210,
+      "restored": 14
+    },
+    "selection": {
+      "current_tap": 212,
+      "reference_tap": 214,
+      "confirmed": 215,
+      "compare": 218,
+      "comparison": 220
+    }
+  },
+  "comparison": {
+    "current_ui45": {
+      "samples": 498,
+      "segments": 3,
+      "processes": 1,
+      "threads": 42,
+      "valid_samples": 496,
+      "cpu_ms": 56828.573,
+      "app_fps": null,
+      "screen_fps": 32.32053108436183,
+      "intervals": 3993,
+      "duration_s": 123.543762,
+      "rated_intervals": 3993,
+      "slow_frames": 915,
+      "slow_pct": 22.915101427498122,
+      "missed_refreshes": 10832,
+      "recovery_intervals": 48,
+      "fps_samples": 317,
+      "screen_samples": 496,
+      "screen_segments": 1,
+      "fps_sd": 44.71585446511158,
+      "fps_cv_pct": 84.96920927642842,
+      "low5": 1.2576282739679665,
+      "highest": 120.08199885064373,
+      "lowest": 0.2414449417405428,
+      "longest_ms": 14416.975,
+      "slow_bins": [
+        616,
+        34,
+        87,
+        178
+      ],
+      "first_us": 11545,
+      "last_us": 124175605,
+      "started_utc": "2026-12-15T06:19:12.231Z"
+    },
+    "reference_ui43": {
+      "samples": 485,
+      "segments": 8,
+      "processes": 2,
+      "threads": 122,
+      "valid_samples": 481,
+      "cpu_ms": 66123.977,
+      "app_fps": 47.77,
+      "screen_fps": 38.198906226391024,
+      "intervals": 3734,
+      "duration_s": 97.75149,
+      "rated_intervals": 3734,
+      "slow_frames": 998,
+      "slow_pct": 26.727370112479914,
+      "missed_refreshes": 7996,
+      "recovery_intervals": 63,
+      "fps_samples": 299,
+      "screen_samples": 417,
+      "screen_segments": 3,
+      "fps_sd": 46.24266937781202,
+      "fps_cv_pct": 91.02551206557033,
+      "low5": 1.095711855945555,
+      "highest": 120.0936730649907,
+      "lowest": 0.88891575389834,
+      "longest_ms": 1124.966,
+      "slow_bins": [
+        720,
+        84,
+        53,
+        141
+      ],
+      "first_us": 20019,
+      "last_us": 120836815,
+      "started_utc": "2026-12-15T05:35:46.236Z"
+    },
+    "reference_sha256": "d5dcfc2d25ded38e08c6122cbea353f9fa5e360d96e6e85b799e9b20ccdc1e48",
+    "reference_minus_current": {
+      "valid_samples": -15,
+      "cpu_ms": 9295.404,
+      "screen_fps": 5.878,
+      "low5": -0.162,
+      "highest": 0.012,
+      "lowest": 0.647,
+      "fps_sd": 1.527,
+      "fps_cv_pct": 6.056,
+      "longest_ms": -13292.009,
+      "fps_samples": -18,
+      "screen_samples": -79,
+      "screen_segments": 2,
+      "intervals": -259,
+      "duration_s": -25.792,
+      "rated_intervals": -259,
+      "slow_frames": 83,
+      "slow_pct": 3.81,
+      "missed_refreshes": -2836,
+      "recovery_intervals": 15
+    },
+    "verified_rows": 20,
+    "ax": 220
+  }
+}

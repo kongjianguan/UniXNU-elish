@@ -1,0 +1,580 @@
+{
+  "run": "ui46-library",
+  "gate": {
+    "image": "gfx-scene46-debug-hil.img",
+    "image_sha256": "ba8b1f24719e2d1e96a04d8b04c2ed12c31adbd57aa9ae4ecd753596db17aded",
+    "image_bytes": 199303168,
+    "image_rehashed": true,
+    "signatures": {
+      "cdhash": {
+        "app": "ab859b97fa2da8bf9333665e8e52f54fcf49bfde",
+        "daemon": "65d534f35ac3aef4e8049d0e643d665397558458",
+        "cache": "e66d843102b31819d859aaeef8c5dc6e918a81e5",
+        "metal": "b5e45f64bd6c589e10e17bc5e6c37c688aafec67",
+        "turnip": "71ebc6bc2d6e0a9cc04a9271173731c7e9ce6199"
+      },
+      "trust_modules": 10,
+      "payload_files": 6,
+      "addon_files": 102,
+      "app_sha256": "976bdc6145f07f24a8b7986cd8187558da95d6680f1cbc599446b51c7734be97",
+      "service_sha256": "97ed94e55b2dbc32f90fdc7e6715f42c78e2adca6883be1436b8d0d4cbb10e51"
+    },
+    "kernel_sha256": "767b7eb151e08861437e39a61e42a98fff54d9cb85e7881bf423f2309a0cf0b6",
+    "kernel": "perf-k46",
+    "git_head": "9e9c6989d71d4ab03ef97a66cdc8607463af5e5a",
+    "tier": "tier_2",
+    "phase": "pre_review",
+    "pregate": "PASS",
+    "stage3": "PASS",
+    "steps": [
+      "status_age",
+      "status_gate",
+      "verify_invariants",
+      "stage3",
+      "check_docs",
+      "validate_dag",
+      "test_gates"
+    ],
+    "build_checks": 294,
+    "invariant_checks": 79,
+    "patches": 54,
+    "inputs": 249,
+    "receipts": {
+      "gfx-scene46.manifest.json": "952d5bdb5a409eb8474d8cbcc498575e542bb32f857511dff42b8096375334ae",
+      "build-receipt.json": "64e997e7e5470812079985517db1b2e44fd36d68791da16c0ee9e262f9af947d",
+      "invariants-receipt.json": "ea59898b0caf2cb1c8728cfb2511873af61e7b4aa6efa23a888345b69f8d8502",
+      "report.json": "44d48afda33c5ba6914c08b275139b330f06e64d0445eff663adaf852d0d2024",
+      "ui46-library/pregate.json": "a1c84c691b901254ddf11900adf51531927cb82ec714ea2b57a00967465cfa9b",
+      "ui46-library/status.json": "58b9f99639d7409c4c275257961879d1a94a6748dccbbf7d15051f955437b38b",
+      "release-recipe.toml": "318870009732be33699cd8296964c2510b9a88f2f86f6bebea0f88a381b19d17"
+    },
+    "gate_log_sha256": "0b25a87705009bcb9eb870bc245322c0ded385e50b4881ba524762a04550137e",
+    "watchdog_s": 480,
+    "before": "14:40:12",
+    "usb_ready": "14:41:22",
+    "returned": "14:49:04",
+    "elapsed_s": 526.7,
+    "same_device": true,
+    "automatic_return": "fastboot",
+    "bench_source_sha256": "9834bcc3e5e413d9d0a9f733a59e5f9566efdb2f6e48dbb87dc072dfc8ef362c",
+    "deadline_line": 10811
+  },
+  "sha256": {
+    "boot.log": "c61a21dc05854f1591dc4977d49e1dd584c311d8eb9b154aad4b57420c4d9d74",
+    "console.log": "567efb22729720a2e5b7bbdc43d727859c632e9e214495a3f50fc1b6e92b5dbb",
+    "metrics.json": "60341ecba91c30b4b856ec2db7e4c54ca2552f0a409bcf463ef54816d6bf74fc",
+    "frames.jsonl": "1d93c36a7f988db1ccfd03016790a343a02c2b009b57c7baea6996c105f7d83b",
+    "scene.json": "2d52989aabbfa99db3ec239640eda78ea70d6efd0b3c9dd5c426fdebb37be35d",
+    "active-name.txt": "865873753ebe11a61ad31e93437ab5e6197a59f3b3a8decff3b05a0336cf6708",
+    "pid.txt": "718127812c05853f0bec61582a4a3840b1c844fe11fe1a004b5b7eb8b8b59846"
+  },
+  "protocol": {
+    "count": 221,
+    "transports": {
+      "usb": 170,
+      "tcp": 51
+    },
+    "ledger_sha256": "52b59bc3250237b657e390b0f001bccd52e5b7cbf212f7b01e8cf0535b879fea",
+    "screenshots_rgb_sha256": {
+      "026.png": "9dcdbf7ee4e863e50c9445bd332a845f2a70707898422ad12b71df4209d6efbe",
+      "042.png": "b3e120bcb9f2d3de63c2495976414e0fdfb53277052963a228741d988d9e8950",
+      "079.png": "8551d51aaab52ea94078366e3788eb2f68a809af88e13e77f09c36f733490952",
+      "088.png": "37d8dd4717ea0502bcd7f330ffda3b3de7cd19902e17ec02a1af94a4d7c0bb13",
+      "125.png": "d1da84373cb918339bfcfd34650c83372be0b30cbdfe4766ee808dd97a98b558",
+      "129.png": "0f1ca629bb064fbb104877b2012735d50b80e5cbd5dab375f68bc451a1ec633e",
+      "134.png": "e55d95b26b4f6975572873a100d5f219a5909009aefaea885bbaf1419c6f05e1",
+      "137.png": "fef5de5115b5304a2faed26d16f4baf71531044afdef540d8dbd200624be1809",
+      "140.png": "2d779022e74e7c9dbc1a01afccd5aa985f1a5ff5f6dd88047c528dd1fa4a1570",
+      "142.png": "d9b40975051cba21cf89d465f54c09d451ffca5035f1a8f065e95f7af0f7367a",
+      "145.png": "71cb2a93cb6401ebc5b6abe26e8a1b43b69c2d0d9aea64207dee5ba401956ea8",
+      "153.png": "5497cab3e8bbc3df5a087912adcebec512bfc843dd3cf2efdfe5e3e1e3c472f4",
+      "158.png": "b940670aa1bac81316df143d8b2e3c92e0d5f2b934716ede496177460e8c96d7",
+      "161.png": "41fb4acea96307e734b2303d25dd5e72fcba8268ccae38adc6c51fa4b8873ed5",
+      "164.png": "fbb015764a807a9d207c205279cc4997e9f3179f601fb0c390ea61c7461b62c3",
+      "169.png": "22cbd096568aeb0f4c491197874224037c1d051375c0a2e851c3fb8f25cb4635",
+      "171.png": "22cbd096568aeb0f4c491197874224037c1d051375c0a2e851c3fb8f25cb4635",
+      "176.png": "1689117c7a21317812d7ef6a93f0e8ce01a446feeeaa5015011695b127448f65",
+      "179.png": "43935f7a5d2e98278ab30b63148855913b5496dd21c7e5863fb7df5cdf10026c",
+      "184.png": "f93c04772d5e08fa1a523c018fdb4973c2419a532756ae68e71d1ccf9b03f1ab",
+      "187.png": "c9c239a2d0d8f72fbdfa5d4f686a0b49f337b6ac2bdee108e2845add83e6a9c9",
+      "190.png": "73b6a7d72f09c3d728495e037f932d4aca5801cd8e802cf58cc86164190e797e",
+      "196.png": "c66b0c0cdb4c68c6ead49fcdb142aa3be340dd3752185ed438bc0b25fab5bb76",
+      "205.png": "86cc31089f252a859c78502bfde450d28eeda65070c049aaa665cf6f386badd4",
+      "209.png": "216d0392950ff1743188aeabd9370b64ac0024181622a5d994101d331079f981",
+      "216.png": "f0fe46348081c8e0cd5c62b57e8465ae1dcf515d17eea4703b916a71585dc147",
+      "219.png": "a2ae7327510f4d00f0896b9eca301d83487e08a961c58e7e4c0d0f6c2dc8b9ac"
+    },
+    "verified_reply_sha256": 221,
+    "ok": 221,
+    "controls": {
+      "开始录制": [
+        7
+      ],
+      "显示与触控测试": [
+        11
+      ],
+      "触控测试": [
+        13
+      ],
+      "CPU 工作线程": [
+        15,
+        82
+      ],
+      "CPU 2 线程": [
+        17
+      ],
+      "GPU 每批复制量": [
+        19
+      ],
+      "GPU 8 MiB": [
+        21
+      ],
+      "负载时长": [
+        23
+      ],
+      "15 秒": [
+        25
+      ],
+      "开始负载": [
+        40,
+        86
+      ],
+      "CPU 1 线程": [
+        84
+      ],
+      "负载记录": [
+        128
+      ],
+      "导出 JSON": [
+        139,
+        144
+      ],
+      "录制记录": [
+        152
+      ],
+      "停止并回看": [
+        155
+      ],
+      "核心分析": [
+        160
+      ],
+      "核心 7": [
+        163
+      ],
+      "核心 4–6": [
+        166
+      ],
+      "核心 5": [
+        168
+      ],
+      "对照曲线": [
+        175
+      ],
+      "区间慢帧": [
+        178
+      ],
+      "多选": [
+        183
+      ],
+      "记录排序": [
+        186,
+        193,
+        199
+      ],
+      "最长在前": [
+        189
+      ],
+      "最大在前": [
+        195
+      ],
+      "最新在前": [
+        201
+      ],
+      "搜索备注、应用或日期": [
+        203
+      ],
+      "对比两份录制": [
+        218
+      ]
+    },
+    "closed": [
+      41,
+      87,
+      157,
+      221
+    ],
+    "stopped_check": 156,
+    "pages": {
+      "GPU 8 MiB-6": 20,
+      "ready": 26,
+      "active-0": 42,
+      "completed-0": 79,
+      "result-0": 80,
+      "active-1": 88,
+      "completed-1": 125,
+      "result-1": 126,
+      "history": 129,
+      "bench-0": 130,
+      "bench-1": 132,
+      "bench-compare": 134,
+      "bench-comparison": 135,
+      "bench-latency": 137,
+      "export-bench": 140,
+      "export-back": 142,
+      "export-confirm": 145,
+      "library": 153,
+      "stopped": 156,
+      "replay": 158,
+      "core-charts": 161,
+      "prime-core": 164,
+      "cpu-five": 169,
+      "frequency": 171,
+      "frequency-report": 172,
+      "chart-menu": 176,
+      "two-charts": 179,
+      "chart-values": 180,
+      "local-recordings": 184,
+      "menu": 187,
+      "duration": 190,
+      "longest": 191,
+      "sizes": 196,
+      "largest": 197,
+      "game-before": 202,
+      "game-input": 204,
+      "game": 205,
+      "game-results": 206,
+      "reset-before": 207,
+      "reset-input": 208,
+      "reset": 209,
+      "reset-results": 210,
+      "selection-0": 211,
+      "selection-1": 213,
+      "selection-complete": 215,
+      "selected": 216,
+      "compared": 219,
+      "comparison": 220
+    }
+  },
+  "recording": {
+    "proof": {
+      "samples": 517,
+      "checkpoints": 112,
+      "breaks": 0,
+      "lost_total": 0,
+      "bytes": 2464109,
+      "sha256": "288b70bca45645986e13d6dca4579c3ab17297b9b5a1f4b8900f2c3baf5c7a3d",
+      "duration_us": 129122069
+    },
+    "sha256": "3feefb90bd6fa3b8e0ae604e13b38644e703681b82bc1a0f772019cd44b62597",
+    "report_sha256": "9b43adb6b456719b869ebec90d1fa6364efef59ae1a095c5463f01c835bedf9b",
+    "screen_samples": 515,
+    "segments": 1,
+    "started_utc": "2026-12-15T06:42:04.578Z",
+    "ended_utc": "2026-12-15T06:44:13.695Z",
+    "file_bytes": 2464335,
+    "first_seq": 75,
+    "last_seq": 591,
+    "first_offset_us": 10741,
+    "last_offset_us": 128960812,
+    "replay_ax": 180,
+    "primary": {
+      "samples": 517,
+      "segments": 3,
+      "processes": 1,
+      "threads": 43,
+      "valid_samples": 515,
+      "cpu_ms": 54013.085,
+      "app_fps": null,
+      "screen_fps": 24.23490879955746,
+      "intervals": 3110,
+      "duration_s": 128.327283,
+      "rated_intervals": 3110,
+      "slow_frames": 857,
+      "slow_pct": 27.556270096463024,
+      "missed_refreshes": 12290,
+      "recovery_intervals": 61,
+      "fps_samples": 300,
+      "screen_samples": 515,
+      "screen_segments": 1,
+      "fps_sd": 43.456532956761386,
+      "fps_cv_pct": 99.11244018451949,
+      "low5": 1.1011410172568576,
+      "highest": 120.7852004309616,
+      "lowest": 0.17492468617636678,
+      "longest_ms": 16308.617,
+      "slow_bins": [
+        580,
+        28,
+        61,
+        188
+      ],
+      "first_us": 10741,
+      "last_us": 128960812,
+      "started_utc": "2026-12-15T06:42:04.578Z"
+    }
+  },
+  "bench": {
+    "comparison_ax": 135,
+    "history_ax": [
+      130,
+      132
+    ],
+    "comparison": {
+      "CPU 工作线程": {
+        "one_thread": 1.0,
+        "two_threads": 2.0,
+        "difference": 1.0,
+        "unit": "个"
+      },
+      "平均提交耗时": {
+        "one_thread": 0.143,
+        "two_threads": 0.153,
+        "difference": 0.01,
+        "unit": "ms"
+      },
+      "提交至回调": {
+        "one_thread": 1.582,
+        "two_threads": 1.709,
+        "difference": 0.127,
+        "unit": "ms"
+      },
+      "平均执行耗时": {
+        "one_thread": 0.6,
+        "two_threads": 0.597,
+        "difference": -0.003,
+        "unit": "ms"
+      },
+      "GPU 提交": {
+        "one_thread": 246.0,
+        "two_threads": 900.0,
+        "difference": 654.0,
+        "unit": "批"
+      },
+      "有效执行计时": {
+        "one_thread": 246.0,
+        "two_threads": 900.0,
+        "difference": 654.0,
+        "unit": "批"
+      },
+      "实际时长": {
+        "one_thread": 4.1,
+        "two_threads": 15.0,
+        "difference": 10.9,
+        "unit": "秒"
+      },
+      "SHA-256 完成": {
+        "one_thread": 9117.0,
+        "two_threads": 61515.0,
+        "difference": 52398.0,
+        "unit": "次"
+      },
+      "CPU 计算速率": {
+        "one_thread": 2225.1,
+        "two_threads": 4100.4,
+        "difference": 1875.3,
+        "unit": "次/秒"
+      },
+      "GPU 完成": {
+        "one_thread": 246.0,
+        "two_threads": 900.0,
+        "difference": 654.0,
+        "unit": "批"
+      },
+      "完成速率": {
+        "one_thread": 60.04,
+        "two_threads": 59.99,
+        "difference": -0.05,
+        "unit": "批/秒"
+      },
+      "实际复制量": {
+        "one_thread": 1968.0,
+        "two_threads": 7200.0,
+        "difference": 5232.0,
+        "unit": "MiB"
+      },
+      "复制速率": {
+        "one_thread": 480.32,
+        "two_threads": 479.93,
+        "difference": -0.39,
+        "unit": "MiB/s"
+      },
+      "跳过": {
+        "one_thread": 0.0,
+        "two_threads": 0.0,
+        "difference": 0.0,
+        "unit": "批"
+      },
+      "调度迟到": {
+        "one_thread": 0.0,
+        "two_threads": 0.0,
+        "difference": 0.0,
+        "unit": "批"
+      },
+      "队列等待超时": {
+        "one_thread": 0.0,
+        "two_threads": 0.0,
+        "difference": 0.0,
+        "unit": "批"
+      }
+    },
+    "start_rule": "镜像对应的 EPInputBench.m 使用 Metal 准备命令的完成回调，确认执行成功后建立共同起点和截止时间，再派发 CPU 工作并安排 GPU 批次。",
+    "timing_evidence": "实际时长范围由 CPU 计算速率、GPU 批速率、复制速率和时长的显示精度共同约束。录制未提供首个 CPU 计算与首批 GPU 执行的独立时戳。",
+    "progress_evidence": "运行及结束文字由人工逐张核对。另检查按钮颜色，将全机 CPU、GPU、芯片温度与录制中唯一匹配的样本关联。",
+    "two_threads": {
+      "requested_seconds": 15,
+      "duration_display_s": 15.0,
+      "duration_bounds_s": [
+        15.0020315,
+        15.0023441
+      ],
+      "completed_requested_duration": true,
+      "stop_reason": "已到设定时长",
+      "cpu_threads": 2,
+      "duty_pct": 50,
+      "cpu_sha256_blocks": 61515,
+      "batch_mib": 8,
+      "gpu_completed": 900,
+      "gpu_measured": 900,
+      "gpu_skipped": 0,
+      "copied_mib": 7200,
+      "ui": {
+        "active": 42,
+        "finished": 79,
+        "remaining_s": 14,
+        "cpu_blocks_per_s": 3551,
+        "copy_mib_per_s": 479.1,
+        "active_button": "停止负载",
+        "finished_button": "开始负载",
+        "active_sensor": {
+          "seq": 156,
+          "t_us": 978619003,
+          "system_cpu_pct": 22.1,
+          "system_gpu_pct": 3.5,
+          "chip_c": 75.2
+        },
+        "finished_sensor": {
+          "seq": 224,
+          "t_us": 995618690,
+          "system_cpu_pct": 16.6,
+          "system_gpu_pct": 0.0,
+          "chip_c": 74.8
+        },
+        "result_ax": 80,
+        "result_sensor": {
+          "seq": 230,
+          "t_us": 997120628,
+          "system_cpu_pct": 41.1,
+          "system_gpu_pct": 0.0,
+          "chip_c": 76.3
+        }
+      },
+      "history_end_local": "2026-12-15 14:42:38",
+      "nearby_peak_chip_c": 78.7,
+      "thermal_threshold_samples": []
+    },
+    "one_thread": {
+      "requested_seconds": 15,
+      "duration_display_s": 4.1,
+      "duration_bounds_s": [
+        4.0972519,
+        4.0973111
+      ],
+      "completed_requested_duration": false,
+      "stop_reason": "芯片温度达到 80 °C",
+      "cpu_threads": 1,
+      "duty_pct": 50,
+      "cpu_sha256_blocks": 9117,
+      "batch_mib": 8,
+      "gpu_completed": 246,
+      "gpu_measured": 246,
+      "gpu_skipped": 0,
+      "copied_mib": 1968,
+      "ui": {
+        "active": 88,
+        "finished": 125,
+        "remaining_s": 14,
+        "cpu_blocks_per_s": 1690,
+        "copy_mib_per_s": 480.5,
+        "active_button": "停止负载",
+        "finished_button": "开始负载",
+        "active_sensor": {
+          "seq": 250,
+          "t_us": 1002116617,
+          "system_cpu_pct": 30.6,
+          "system_gpu_pct": 3.7,
+          "chip_c": 76.3
+        },
+        "finished_sensor": {
+          "seq": 318,
+          "t_us": 1019124202,
+          "system_cpu_pct": 23.6,
+          "system_gpu_pct": 0.0,
+          "chip_c": 74.4
+        },
+        "result_ax": 126,
+        "result_sensor": {
+          "seq": 322,
+          "t_us": 1020121929,
+          "system_cpu_pct": 45.3,
+          "system_gpu_pct": 0.0,
+          "chip_c": 77.1
+        }
+      },
+      "history_end_local": "2026-12-15 14:42:51",
+      "nearby_peak_chip_c": 80.2,
+      "thermal_threshold_samples": [
+        {
+          "seq": 260,
+          "offset_us": 46212177,
+          "chip_c": 80.2,
+          "battery_c": 32.7
+        }
+      ]
+    },
+    "temperature_scope": "历史时间精确到秒，按录制起点换算。附近温度取结束秒起点向前覆盖实际时长、向后至该秒末的样本。"
+  },
+  "display_trace": {
+    "sha256": "7d5a38fefbc228d346ff4d8063e0a2bf9c47bb93b5c651f6b0047750bc72085c",
+    "records": 54881,
+    "metal_completions": 3515
+  },
+  "graphics": {
+    "gpu": {
+      "stall_fence_max": 0,
+      "fsr_values": [
+        0
+      ],
+      "smmu_fault_samples": 0,
+      "vm_failures": 0,
+      "restarts": 0,
+      "faults": 0
+    },
+    "metal": {
+      "opens": 25,
+      "closes": 19,
+      "bad": 0,
+      "grants": 23,
+      "calls": 37345,
+      "inflight": 0,
+      "report1": "P4 e0",
+      "report2": ""
+    },
+    "scanout": {
+      "hz": 120,
+      "direct_flips": 4682,
+      "gpu_frames": 0,
+      "gpu_failures": 0,
+      "cpu_frames": 0,
+      "cpu_failures": 0
+    },
+    "swaps": {
+      "t": 480,
+      "clients": 13,
+      "validation": 4685,
+      "accepted": 4685,
+      "rejected": 0,
+      "copied": 0,
+      "retired": 4685
+    }
+  }
+}

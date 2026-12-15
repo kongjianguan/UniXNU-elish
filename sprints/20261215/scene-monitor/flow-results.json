@@ -1,0 +1,5238 @@
+{
+  "run": "ui41-flow",
+  "gate": {
+    "image": "gfx-scene41-debug-hil.img",
+    "image_sha256": "215edff4f525599bf0797a6a53257698fc95f90f55f27f3e29d85d0f57b9d993",
+    "image_bytes": 199303168,
+    "image_rehashed": true,
+    "signatures": {
+      "cdhash": {
+        "app": "da36c88638c718b999bb31d7f0fd845fd81cc609",
+        "daemon": "041ae34f655e3ec0c5cb483bc4ff1489d35ad1e9",
+        "cache": "e66d843102b31819d859aaeef8c5dc6e918a81e5",
+        "metal": "b5e45f64bd6c589e10e17bc5e6c37c688aafec67",
+        "turnip": "71ebc6bc2d6e0a9cc04a9271173731c7e9ce6199"
+      },
+      "trust_modules": 10,
+      "payload_files": 6,
+      "addon_files": 102,
+      "app_sha256": "ba00ba60d1e160fb435667017cf1528a81ef9d292a634c9198ea02e7dcb92af1",
+      "service_sha256": "cda6990ef5c5f616d9e0aa078c11fe6d85d36a174a5e681958991375fff76793"
+    },
+    "kernel_sha256": "4c6d1f25ff2c65333688d025e1bdd914b09ae36ad8fc267efa03c9e456cbab76",
+    "kernel": "perf-k36",
+    "git_head": "1a04b506ae4af30e6204aa947c1b470403fecee4",
+    "tier": "tier_2",
+    "phase": "pre_review",
+    "pregate": "PASS",
+    "stage3": "PASS",
+    "steps": [
+      "status_age",
+      "status_gate",
+      "verify_invariants",
+      "stage3",
+      "check_docs",
+      "validate_dag",
+      "test_gates"
+    ],
+    "build_checks": 292,
+    "invariant_checks": 79,
+    "patches": 54,
+    "inputs": 247,
+    "receipts": {
+      "gfx-scene41.manifest.json": "163258c16b64f0e5f3b995cb02a6bb37d117f6fb2913886cb0837695ace10843",
+      "build-receipt.json": "0ed08056f69cf443e7ab3f2e6cf42a2c96fe6c8a4f00469df423596f89e6d549",
+      "invariants-receipt.json": "6d4491b287f3aeb8821a2d0e31f4ed9dbebead2d13bbc84785e844d3ed67ebb9",
+      "report.json": "136cf955f21597cb36744c39c3443fd5492a4d3e860bd0033cdaed685ee9e64a",
+      "ui41-flow/pregate.json": "01dad4f613a9998a7d6bce6f49fabf8e9a33107d94278d09c81a0e6a20a59fd7",
+      "ui41-flow/status.json": "30c07ed977eeea39504973c82c1f7b71ebdff5c086c67d752179c6e66bd6f686",
+      "release-recipe.toml": "c0c03e6927bb8091b93855f9918720fffc501265777d950e277ca7a336d85c19"
+    },
+    "gate_log_sha256": "f8205f15af6421d48da64451a434257def35aa94fcf234341ee5c4adf0fbf421",
+    "watchdog_s": 480,
+    "fastboot": "551038f4 elish 18d1:d00d",
+    "before": "06:22:46",
+    "usb_ready": "06:23:56",
+    "returned": "06:31:38",
+    "elapsed_s": 526.9,
+    "watchdog_deadline_line": 12241,
+    "process_source_sha256": "81474f55e19f6693ddd3bfc7c835121fcce1ec6a8b4ca1be870348e17535ee88"
+  },
+  "baseline": {
+    "sha256": "44d7015dc62c38137d02833f77890b2858247518994426d4eb85b724de7a732d",
+    "run": "ui38-scene",
+    "image_sha256": "92a4e5869b5f1e33e56107469cb12567fe3e6566e0158d097f9795d0fc218a23",
+    "recording_sha256": "7719f88ecdc8d678bf7d4c27f1da521ef2bca0723b3f9cafd1de4a597286b559",
+    "graphics": {
+      "gpu": {
+        "stall_fence_max": 0,
+        "fsr_values": [
+          0
+        ],
+        "smmu_fault_samples": 0,
+        "vm_failures": 0,
+        "restarts": 0,
+        "faults": 0
+      },
+      "metal": {
+        "opens": 24,
+        "closes": 17,
+        "bad": 0,
+        "grants": 22,
+        "calls": 46129,
+        "inflight": 0,
+        "report1": "ah 00000000 00000000 0 0",
+        "report2": ""
+      },
+      "scanout": {
+        "hz": 120,
+        "direct_flips": 5986,
+        "gpu_frames": 0,
+        "gpu_failures": 0,
+        "cpu_frames": 0,
+        "cpu_failures": 0
+      },
+      "swaps": {
+        "t": 480,
+        "clients": 12,
+        "validation": 5989,
+        "accepted": 5989,
+        "rejected": 0,
+        "copied": 0,
+        "retired": 5989
+      },
+      "display_trace": {
+        "sha256": "00f653f501e0a460b3ca46333dce0b74860c679248b30843f8a49c72e5eba82f",
+        "records": 107677,
+        "metal_completions": 5953,
+        "completion_status": 4
+      }
+    }
+  },
+  "sha256": {
+    "boot.log": "8abc597a6df6c358cfadfb2061b26b71e21408c31eb138b1ad46a9ea56adf734",
+    "console.log": "8ad9e4aedc4bad9a397dfaaf980285dd76b89a40289cfc39b2a29d386f070336",
+    "metrics.json": "4f033106cd12b7dffd8262502f39e3736769f71dbcf6ca6e18c114bb69636972",
+    "frames.jsonl": "e8c281f5d020164ede20b7d0c7b9e9f8304a10d93c406bb8457307d3a954d08e",
+    "scene.json": "48d27995e5bc8f28ecab3766077ff21e188729e0704a13e3bb671639e128d3f9",
+    "step.json": "f2aac40d85eaa8ea361312e5afed09b0e127ab6662391061ef12f8d148e5ef33",
+    "pid.txt": "3a1dfb05d7257530e6349233688c3e121945c5de50f1273a7620537755d61e45",
+    "active-name.txt": "ff128ecb0a58d534b56aab3734fcfcc6d279cc46ecff8d6e0c875788e8e426c6"
+  },
+  "protocol": {
+    "count": 125,
+    "transports": {
+      "usb": 38,
+      "tcp": 87
+    },
+    "ledger_sha256": "9323ed038e12dd4e48fd5ba45643298b9d5110f3868076bba96ef94219a3aa9e",
+    "screenshots_rgb_sha256": {
+      "007.png": "29bcdf2f09252f69fb0e1c4390cbed8bf6d00986b2a4bc8a358f0ecef88fd8a4",
+      "010.png": "1c1c1e431d679f4a3bbdb25ee8330737bce4360e7ca05ab59552ce1839543179",
+      "013.png": "c3ea8480cd36c608edc5bfe35966046193f73ff0278829ba74fe0b671e9a93a7",
+      "016.png": "082ee84229bc4faa4c9a2b90ceef223faea732224d3ec9f6d3f230612bc9620c",
+      "019.png": "3ff8b35343df26dd80792d4d6936ebb919209dc4753c50c7da679a93a612861c",
+      "023.png": "b990b1a78c8526a0641041355881c62f2f7fe9e1e0a93d5f8e7394b61741c05e",
+      "027.png": "4124e31c4780e7d9f41072db08c2f11ea7b84a19df82bebbb0fcc7ff4c34be73",
+      "043.png": "c7e2480f04d48b48124847db8fcc729b4e21b3831d366987eff645deff53c48c",
+      "046.png": "8253dc43b70dff64c97cee82961d8bb6ba631dcf01b1f585f5490ae6a4c17c03",
+      "058.png": "cd79f99557e2ea99e629c7d16da6489712860bcdf1c95d57aeff5a2dae6156a1",
+      "062.png": "20d001416ef4fdfe6b9cf14b7812a845e5c49d004f3d441ddf5e399422fae9cf",
+      "074.png": "de3c7e011874ba737141b841da9fa6f41251f3ce81f522fe3d2c163b5b958a84",
+      "080.png": "c26a778e7fda12d91cee75cc2d9da3cdcd92e2cac674aa39a2c0d9d00b4317a9",
+      "083.png": "6c600f43922eb67d94b22aeefadd9fff4fbdb7bf79bab6862404bfdecddfd30a",
+      "104.png": "45b5cde8c8aa62af25f4607aca20580281dec5e0b70270c327a9d610f0ecdad6",
+      "107.png": "fe7f8825541d6108c76bc10481564843a675a168f8d0881ae9b355998b3a4daf",
+      "111.png": "bdea98a2be24ea1833e82b8aae429606e05338ba7370d3420cc21e32e402f7cf",
+      "113.png": "98872294eb000ece142a3b152574dded3756008799890c1646851e3b55485a9b",
+      "116.png": "6787b858365ae05df76a98f1018c33acf663ea1c3021f28b808c754f86792d44",
+      "118.png": "6787b858365ae05df76a98f1018c33acf663ea1c3021f28b808c754f86792d44",
+      "121.png": "5219ef6359ca900df0e7c945a1563d0b7e6b81f8229d035f5de0f199c9235575",
+      "124.png": "6a6aa4d23300669b04129a72e0e89b5342f4deaf4e0ceea818c26c51942f52a1"
+    },
+    "verified_reply_sha256": 125,
+    "failed_requests": []
+  },
+  "controls": {
+    "page_requests": {
+      "library": 7,
+      "duration": 10,
+      "running": 13,
+      "overview": 16,
+      "processes": 19,
+      "processup0": 23,
+      "processdown0": 27,
+      "process-list": 40,
+      "filtered": 43,
+      "process-search": 44,
+      "detail": 46,
+      "details": 47,
+      "hud": 58,
+      "hud-view": 59,
+      "thermal": 62,
+      "monitor-check": 63,
+      "io": 74,
+      "io-values": 75,
+      "wide-overview": 80,
+      "wide-list": 83,
+      "wide-library": 104,
+      "replay": 107,
+      "report": 108,
+      "foreground": 111,
+      "lower": 113,
+      "power": 116,
+      "power-lower": 118,
+      "power-tree": 119,
+      "groups": 121,
+      "group-buttons": 122,
+      "expanded": 124,
+      "expanded-ax": 125
+    },
+    "activated_by_tap": {
+      "5": "录制记录",
+      "8": "新建录制",
+      "11": "手动停止",
+      "52": "开启悬浮窗",
+      "55": "悬浮窗设置",
+      "60": "温度监测",
+      "64": "恢复默认",
+      "67": "关闭悬浮窗",
+      "70": "硬件监测",
+      "72": "I/O",
+      "109": "前台变化",
+      "114": "电池统计"
+    },
+    "dispatched": {
+      "48": "完成",
+      "81": "进程",
+      "102": "概览",
+      "103": "录制记录",
+      "105": "停止并回看"
+    },
+    "detail": {
+      "PID": "275",
+      "应用标识": "local.elish.Performance",
+      "常驻内存": "99.5 MiB",
+      "物理内存足迹": "56.5 MiB",
+      "全部线程": "22"
+    },
+    "thermal_mode": "thermal",
+    "thermal_state": "submitted",
+    "identical_power_shots": true,
+    "automation_completed": false,
+    "failure_after": 44,
+    "failure": "PID 匹配 2 个按钮，唯一匹配断言中止",
+    "resumed_edb2_range": [
+      45,
+      125
+    ],
+    "visible_target_tap": 45,
+    "empty_find": 57,
+    "retry_find": 60,
+    "outside_recording_swipes": [
+      112,
+      117,
+      120
+    ],
+    "landscape_visual": {
+      "ui38": {
+        "request": 80,
+        "filter": "应用进程",
+        "count": 20,
+        "hud": true
+      },
+      "ui41": {
+        "request": 83,
+        "filter": "所有进程",
+        "count": 308,
+        "hud": false
+      }
+    }
+  },
+  "recording": {
+    "proof": {
+      "samples": 838,
+      "checkpoints": 183,
+      "breaks": 0,
+      "lost_total": 0,
+      "bytes": 4251910,
+      "sha256": "df18b9512b56ada217f7ed65b042c1cfaf22721d905e9b2fff8eeb15b9117797",
+      "duration_us": 209341211
+    },
+    "sha256": "e97def9c1c6f85736d52818c02d5d49add995041c40bddf15040192b6d1145c0",
+    "report_sha256": "b7fbdbf647e1f28022d0fbd5b3fe4c90687e1cd087cb395b4c6557b1e28ff5f5",
+    "pid": 275,
+    "screen_samples": 742,
+    "segments": 2,
+    "started_utc": "2026-12-14T22:24:50.146Z",
+    "ended_utc": "2026-12-14T22:28:19.483Z",
+    "started_us": 1422998187,
+    "ended_us": 1632339398,
+    "first_seq": 116,
+    "last_seq": 953,
+    "game": {
+      "samples": 93,
+      "first_us": 1581424330,
+      "last_us": 1604430848,
+      "orientation": 3
+    },
+    "io": {
+      "net_rx_bps": {
+        "count": 709,
+        "mean": 3860.016,
+        "median": 0,
+        "p99": 166692.513,
+        "maximum": 210834.11388908903,
+        "p01": 0.0,
+        "p95": 8031.113
+      },
+      "net_tx_bps": {
+        "count": 709,
+        "mean": 12695.816,
+        "median": 0,
+        "p99": 41516.125,
+        "maximum": 2685893.8642658726,
+        "p01": 0.0,
+        "p95": 7039.783
+      },
+      "app_disk_read_bps": {
+        "count": 834,
+        "mean": 1595947.353,
+        "median": 0.0,
+        "p99": 37924016.37,
+        "maximum": 288458286.2728509,
+        "p01": 0.0,
+        "p95": 675043.4
+      },
+      "app_disk_write_bps": {
+        "count": 834,
+        "mean": 14702.096,
+        "median": 0.0,
+        "p99": 474602.817,
+        "maximum": 2793007.0037831217,
+        "p01": 0.0,
+        "p95": 0.0
+      },
+      "page_075": "Wi-Fi 收发缺测，前台磁盘读写均为 0 B/s。"
+    }
+  },
+  "replay": {
+    "samples": 838,
+    "segments": 8,
+    "slow_frames": 1498,
+    "app": {
+      "fps": 48.777,
+      "intervals": 797,
+      "slow_frames": 92,
+      "missed_refreshes": 1141,
+      "recovery_intervals": 2
+    },
+    "screen": {
+      "fps": 22.323,
+      "intervals": 4132,
+      "slow_frames": 1406,
+      "missed_refreshes": 18080,
+      "recovery_intervals": 200
+    },
+    "power_coverage_s": 207.41,
+    "game_group_s": 19.75,
+    "game_group_expanded": true
+  },
+  "ax": {
+    "ui38": {
+      "list": {
+        "request": 35,
+        "title_count": 282,
+        "all": {
+          "rows": 282,
+          "unique_pids": 254,
+          "excess_rows": 28,
+          "duplicate_pids": 27,
+          "unique": false
+        },
+        "visible": {
+          "rows": 18,
+          "unique_pids": 14,
+          "excess_rows": 4,
+          "duplicate_pids": 4,
+          "unique": false
+        },
+        "hidden": {
+          "rows": 264,
+          "unique_pids": 242,
+          "excess_rows": 22,
+          "duplicate_pids": 22,
+          "unique": false
+        },
+        "indexed": {
+          "rows": 282,
+          "unique_pids": 254,
+          "excess_rows": 28,
+          "duplicate_pids": 27,
+          "unique": false
+        },
+        "visible_indexed": 18,
+        "pids_in_both": 2,
+        "same_pid_and_frame_pairs": 0,
+        "target_rows": 0,
+        "target_visible": 0
+      },
+      "search": {
+        "request": 39,
+        "title_count": 1,
+        "all": {
+          "rows": 1,
+          "unique_pids": 1,
+          "excess_rows": 0,
+          "duplicate_pids": 0,
+          "unique": true
+        },
+        "visible": {
+          "rows": 1,
+          "unique_pids": 1,
+          "excess_rows": 0,
+          "duplicate_pids": 0,
+          "unique": true
+        },
+        "hidden": {
+          "rows": 0,
+          "unique_pids": 0,
+          "excess_rows": 0,
+          "duplicate_pids": 0,
+          "unique": true
+        },
+        "indexed": {
+          "rows": 1,
+          "unique_pids": 1,
+          "excess_rows": 0,
+          "duplicate_pids": 0,
+          "unique": true
+        },
+        "visible_indexed": 1,
+        "pids_in_both": 0,
+        "same_pid_and_frame_pairs": 0,
+        "target_rows": 1,
+        "target_visible": 1
+      },
+      "traversal_ms": 17095,
+      "bands_y_half_open": {
+        "14": [],
+        "18": [
+          [
+            388,
+            412
+          ],
+          [
+            694,
+            723
+          ],
+          [
+            1048,
+            1080
+          ]
+        ],
+        "22": [
+          [
+            282,
+            306
+          ],
+          [
+            498,
+            528
+          ],
+          [
+            926,
+            1037
+          ],
+          [
+            1227,
+            1262
+          ]
+        ]
+      }
+    },
+    "ui41": {
+      "list": {
+        "request": 40,
+        "title_count": 282,
+        "all": {
+          "rows": 300,
+          "unique_pids": 282,
+          "excess_rows": 18,
+          "duplicate_pids": 16,
+          "unique": false
+        },
+        "visible": {
+          "rows": 18,
+          "unique_pids": 16,
+          "excess_rows": 2,
+          "duplicate_pids": 2,
+          "unique": false
+        },
+        "hidden": {
+          "rows": 282,
+          "unique_pids": 282,
+          "excess_rows": 0,
+          "duplicate_pids": 0,
+          "unique": true
+        },
+        "indexed": {
+          "rows": 282,
+          "unique_pids": 282,
+          "excess_rows": 0,
+          "duplicate_pids": 0,
+          "unique": true
+        },
+        "visible_indexed": 0,
+        "pids_in_both": 16,
+        "same_pid_and_frame_pairs": 5,
+        "target_rows": 2,
+        "target_visible": 1
+      },
+      "search": {
+        "request": 44,
+        "title_count": 1,
+        "all": {
+          "rows": 2,
+          "unique_pids": 1,
+          "excess_rows": 1,
+          "duplicate_pids": 1,
+          "unique": false
+        },
+        "visible": {
+          "rows": 1,
+          "unique_pids": 1,
+          "excess_rows": 0,
+          "duplicate_pids": 0,
+          "unique": true
+        },
+        "hidden": {
+          "rows": 1,
+          "unique_pids": 1,
+          "excess_rows": 0,
+          "duplicate_pids": 0,
+          "unique": true
+        },
+        "indexed": {
+          "rows": 1,
+          "unique_pids": 1,
+          "excess_rows": 0,
+          "duplicate_pids": 0,
+          "unique": true
+        },
+        "visible_indexed": 0,
+        "pids_in_both": 1,
+        "same_pid_and_frame_pairs": 1,
+        "target_rows": 2,
+        "target_visible": 1
+      },
+      "traversal_ms": 7326,
+      "bands_y_half_open": {
+        "19": [],
+        "23": [
+          [
+            257,
+            308
+          ]
+        ],
+        "27": [
+          [
+            735,
+            764
+          ]
+        ]
+      }
+    },
+    "interpretation": "040 中的带行号节点全部隐藏，另有可见的按钮。044 中两个同一 PID 的按钮具有相同父节点和位置。AX 读取跨越多次更新，无法由同次遍历推断单帧存在重复进程。"
+  },
+  "graphics": {
+    "display_trace": {
+      "sha256": "b0eb5072434850f4e06fdc189287dff3c5497b2c5ac40f9d8f35a5f2a56980a5",
+      "records": 86932,
+      "metal_completions": 5414
+    },
+    "gpu": {
+      "stall_fence_max": 0,
+      "fsr_values": [
+        0
+      ],
+      "smmu_fault_samples": 0,
+      "vm_failures": 0,
+      "restarts": 0,
+      "faults": 0
+    },
+    "metal": {
+      "opens": 22,
+      "closes": 16,
+      "bad": 0,
+      "grants": 20,
+      "calls": 48187,
+      "inflight": 0,
+      "report1": "ah 00000000 00000000 0 0",
+      "report2": ""
+    },
+    "scanout": {
+      "hz": 120,
+      "direct_flips": 5844,
+      "gpu_frames": 0,
+      "gpu_failures": 0,
+      "cpu_frames": 0,
+      "cpu_failures": 0
+    },
+    "swaps": {
+      "t": 480,
+      "clients": 14,
+      "validation": 5847,
+      "accepted": 5847,
+      "rejected": 0,
+      "copied": 0,
+      "retired": 5847
+    }
+  },
+  "rules": {
+    "intervals": "同次拖动回执 start_us 至 end_us 的相邻屏幕更新。严格超过 12500 微秒计慢帧，分位数用 inclusive。",
+    "timing": "按间隔起点相对 swipe 起点分段。松手后 250 毫秒另计，两个端点均在该时段。首帧等待单列。",
+    "association": "按时间重叠最大的一对 Metal 完成事件核对长间隔。CPU 及 GPU 百分比覆盖完整采样周期。注入至更新只表示时序。",
+    "draws": "按拖动内完成的 type 23 命令统计 tid2。横屏筛选和悬浮窗状态不同，不能单独归因于绘制改动。",
+    "cadence": "每个方向从首次拖动开始至末次拖动结束，以创建时间统计包含手势间隙的命令。超过 25 毫秒相当于三个 120 Hz 刷新周期。",
+    "bands": "竖屏横坐标 [24,776) 亮度均低于 25 且连续至少 10 行的区间，仅代表截图。"
+  },
+  "swipes": {
+    "hid": {
+      "reports": 910,
+      "polling_reason": 0,
+      "bad_reports": 406,
+      "retries": 0,
+      "reenters": 0,
+      "coalesced_moves": 0,
+      "forced_releases": 0,
+      "irq_gaps": 0,
+      "overflows": 0,
+      "recovered_reads": 0,
+      "injected_reports": 910,
+      "irq": 0,
+      "limit_clamps": 0,
+      "signal_read_errors": 0,
+      "out_of_range": 0,
+      "continuous_reenters": 0,
+      "firmware_resets": 0,
+      "sequence": 910,
+      "read_errors": 406,
+      "hid_errors": 0,
+      "idle_read_errors": 406
+    },
+    "taps": 17,
+    "gestures": [
+      {
+        "name": "processup0",
+        "request": 21,
+        "direction": "up",
+        "start_us": 1431594238,
+        "end_us": 1432184532,
+        "down_us": 1431594399,
+        "lift_us": 1432194277,
+        "moves": 71,
+        "worst_step_us": 10320,
+        "updates": 41,
+        "first_wait_us": 80301,
+        "tail_us": 9903,
+        "adjacent_us": [
+          8338,
+          8417,
+          8309,
+          8277,
+          8349,
+          16725,
+          16615,
+          8388,
+          8271,
+          8304,
+          8385,
+          8323,
+          8391,
+          16666,
+          16588,
+          8305,
+          8339,
+          16765,
+          116624,
+          16635,
+          8359,
+          8375,
+          16608,
+          8293,
+          8421,
+          8368,
+          8302,
+          8284,
+          8377,
+          8245,
+          8444,
+          8313,
+          8312,
+          8379,
+          8336,
+          8319,
+          8243,
+          8324,
+          8433,
+          8341
+        ],
+        "intervals": 40,
+        "over_12500_us": 8,
+        "over_12500_pct": 20.0,
+        "interval_us": {
+          "count": 40,
+          "mean": 12502.25,
+          "median": 8354.0,
+          "p99": 77678.99,
+          "maximum": 116624,
+          "p01": 8243.78,
+          "p95": 16727.0
+        },
+        "hid_contact": {
+          "updates": 41,
+          "intervals": 40,
+          "over_12500_us": 8,
+          "over_12500_pct": 20.0,
+          "interval_us": {
+            "count": 40,
+            "mean": 12502.25,
+            "median": 8354.0,
+            "p99": 77678.99,
+            "maximum": 116624,
+            "p01": 8243.78,
+            "p95": 16727.0
+          }
+        },
+        "window": {
+          "start_us": 1431531695,
+          "end_us": 1432225915,
+          "retires": 45,
+          "intervals": 44,
+          "longest_us": 120713,
+          "recorded_updates": 45,
+          "recorded_minus_retires": 0,
+          "retirement_gaps": [
+            {
+              "line": 2654,
+              "start_us": 1431861143,
+              "end_us": 1431981856,
+              "duration_us": 120713
+            }
+          ]
+        },
+        "down_to_next_update_us": 80140,
+        "initial_inject_to_next_update_us": 80275,
+        "inject_to_hid_us": {
+          "count": 73,
+          "mean": 176.041,
+          "median": 152,
+          "p99": 556.2,
+          "maximum": 639,
+          "p01": 103.04,
+          "p95": 323.4
+        },
+        "hid_to_next_update_us": {
+          "count": 73,
+          "mean": 21341.507,
+          "median": 6047,
+          "p99": 106728.76,
+          "maximum": 112843,
+          "p01": 3315.96,
+          "p95": 83141.2
+        },
+        "inject_to_next_update_us": {
+          "count": 73,
+          "mean": 21517.548,
+          "median": 6210,
+          "p99": 106870.6,
+          "maximum": 112987,
+          "p01": 3540.68,
+          "p95": 83278.2
+        },
+        "metal_commit_to_complete_us": {
+          "count": 41,
+          "mean": 13230.146,
+          "median": 12666,
+          "p99": 17942.4,
+          "maximum": 18114,
+          "p01": 10302.6,
+          "p95": 17313.0
+        },
+        "draws_per_command": {
+          "count": 41,
+          "mean": 49.902,
+          "median": 49,
+          "p99": 66.6,
+          "maximum": 75,
+          "p01": 48.0,
+          "p95": 54.0
+        }
+      },
+      {
+        "name": "processdown0",
+        "request": 25,
+        "direction": "down",
+        "start_us": 1433790383,
+        "end_us": 1434381484,
+        "down_us": 1433790522,
+        "lift_us": 1434391542,
+        "moves": 71,
+        "worst_step_us": 10274,
+        "updates": 46,
+        "first_wait_us": 937,
+        "tail_us": 6809,
+        "adjacent_us": [
+          16575,
+          141722,
+          8364,
+          8348,
+          8281,
+          8373,
+          8320,
+          16663,
+          16671,
+          8320,
+          8358,
+          16680,
+          16576,
+          8351,
+          8360,
+          8310,
+          8366,
+          8327,
+          8355,
+          16594,
+          8368,
+          8342,
+          8367,
+          8317,
+          8336,
+          8274,
+          8392,
+          8334,
+          8290,
+          8358,
+          16638,
+          8398,
+          8336,
+          8267,
+          8395,
+          8407,
+          8239,
+          8307,
+          8293,
+          16736,
+          8322,
+          8370,
+          8355,
+          8328,
+          16672
+        ],
+        "intervals": 45,
+        "over_12500_us": 10,
+        "over_12500_pct": 22.222,
+        "interval_us": {
+          "count": 45,
+          "mean": 12963.444,
+          "median": 8358,
+          "p99": 86728.16,
+          "maximum": 141722,
+          "p01": 8251.32,
+          "p95": 16678.4
+        },
+        "hid_contact": {
+          "updates": 48,
+          "intervals": 47,
+          "over_12500_us": 10,
+          "over_12500_pct": 21.277,
+          "interval_us": {
+            "count": 47,
+            "mean": 12763.979,
+            "median": 8355,
+            "p99": 84228.44,
+            "maximum": 141722,
+            "p01": 8231.44,
+            "p95": 16677.6
+          }
+        },
+        "window": {
+          "start_us": 1433774063,
+          "end_us": 1434432390,
+          "retires": 52,
+          "intervals": 51,
+          "longest_us": 138825,
+          "recorded_updates": 52,
+          "recorded_minus_retires": 0,
+          "retirement_gaps": [
+            {
+              "line": 2845,
+              "start_us": 1433803876,
+              "end_us": 1433942701,
+              "duration_us": 138825
+            }
+          ]
+        },
+        "down_to_next_update_us": 798,
+        "initial_inject_to_next_update_us": 915,
+        "inject_to_hid_us": {
+          "count": 73,
+          "mean": 159.11,
+          "median": 146,
+          "p99": 337.04,
+          "maximum": 386,
+          "p01": 94.88,
+          "p95": 288.6
+        },
+        "hid_to_next_update_us": {
+          "count": 73,
+          "mean": 21195.959,
+          "median": 7847,
+          "p99": 135055.52,
+          "maximum": 141092,
+          "p01": 30.76,
+          "p95": 111728.2
+        },
+        "inject_to_next_update_us": {
+          "count": 73,
+          "mean": 21355.068,
+          "median": 8026,
+          "p99": 135174.36,
+          "maximum": 141231,
+          "p01": 193.56,
+          "p95": 111856.4
+        },
+        "metal_commit_to_complete_us": {
+          "count": 46,
+          "mean": 12586.717,
+          "median": 12161.0,
+          "p99": 16539.1,
+          "maximum": 16639,
+          "p01": 10305.2,
+          "p95": 16122.75
+        },
+        "draws_per_command": {
+          "count": 46,
+          "mean": 48.913,
+          "median": 49.0,
+          "p99": 49.0,
+          "maximum": 49,
+          "p01": 48.0,
+          "p95": 49.0
+        }
+      },
+      {
+        "name": "processup1",
+        "request": 29,
+        "direction": "up",
+        "start_us": 1436040624,
+        "end_us": 1436631451,
+        "down_us": 1436040780,
+        "lift_us": 1436640653,
+        "moves": 71,
+        "worst_step_us": 11053,
+        "updates": 57,
+        "first_wait_us": 662,
+        "tail_us": 6735,
+        "adjacent_us": [
+          16651,
+          41667,
+          8377,
+          8287,
+          8336,
+          8379,
+          8284,
+          16747,
+          8284,
+          8378,
+          8352,
+          8344,
+          8266,
+          16667,
+          8296,
+          8380,
+          8316,
+          8313,
+          16661,
+          8443,
+          8274,
+          8339,
+          16678,
+          8325,
+          8376,
+          8312,
+          8319,
+          8373,
+          8350,
+          8281,
+          16675,
+          8337,
+          8262,
+          8359,
+          16715,
+          8305,
+          8352,
+          8326,
+          8331,
+          8372,
+          8230,
+          8355,
+          8404,
+          8313,
+          16666,
+          8284,
+          8376,
+          8303,
+          8314,
+          8400,
+          8354,
+          16769,
+          16475,
+          8348,
+          8331,
+          8419
+        ],
+        "intervals": 56,
+        "over_12500_us": 11,
+        "over_12500_pct": 19.643,
+        "interval_us": {
+          "count": 56,
+          "mean": 10418.393,
+          "median": 8351.0,
+          "p99": 27973.1,
+          "maximum": 41667,
+          "p01": 8247.6,
+          "p95": 16723.0
+        },
+        "hid_contact": {
+          "updates": 58,
+          "intervals": 57,
+          "over_12500_us": 11,
+          "over_12500_pct": 19.298,
+          "interval_us": {
+            "count": 57,
+            "mean": 10381.789,
+            "median": 8350,
+            "p99": 27724.12,
+            "maximum": 41667,
+            "p01": 8247.92,
+            "p95": 16721.4
+          }
+        },
+        "window": {
+          "start_us": 1436016948,
+          "end_us": 1436675183,
+          "retires": 63,
+          "intervals": 62,
+          "longest_us": 43609,
+          "recorded_updates": 63,
+          "recorded_minus_retires": 0,
+          "retirement_gaps": []
+        },
+        "down_to_next_update_us": 506,
+        "initial_inject_to_next_update_us": 637,
+        "inject_to_hid_us": {
+          "count": 73,
+          "mean": 151.521,
+          "median": 140,
+          "p99": 356.64,
+          "maximum": 366,
+          "p01": 86.88,
+          "p95": 243.6
+        },
+        "hid_to_next_update_us": {
+          "count": 73,
+          "mean": 5425.74,
+          "median": 1893,
+          "p99": 26699.2,
+          "maximum": 31930,
+          "p01": 44.32,
+          "p95": 16330.6
+        },
+        "inject_to_next_update_us": {
+          "count": 73,
+          "mean": 5577.26,
+          "median": 2047,
+          "p99": 26803.84,
+          "maximum": 32044,
+          "p01": 177.6,
+          "p95": 16435.6
+        },
+        "metal_commit_to_complete_us": {
+          "count": 57,
+          "mean": 12677.965,
+          "median": 12730,
+          "p99": 17127.6,
+          "maximum": 17192,
+          "p01": 10299.64,
+          "p95": 16598.0
+        },
+        "draws_per_command": {
+          "count": 57,
+          "mean": 48.895,
+          "median": 49,
+          "p99": 49.0,
+          "maximum": 49,
+          "p01": 48.0,
+          "p95": 49.0
+        }
+      },
+      {
+        "name": "processdown1",
+        "request": 32,
+        "direction": "down",
+        "start_us": 1437839035,
+        "end_us": 1438431095,
+        "down_us": 1437839201,
+        "lift_us": 1438441687,
+        "moves": 71,
+        "worst_step_us": 10278,
+        "updates": 50,
+        "first_wait_us": 2276,
+        "tail_us": 14683,
+        "adjacent_us": [
+          8349,
+          8361,
+          141668,
+          8314,
+          8376,
+          8242,
+          8357,
+          8337,
+          16658,
+          16675,
+          8361,
+          8333,
+          8399,
+          8266,
+          8391,
+          8229,
+          8399,
+          8358,
+          8409,
+          8196,
+          8340,
+          8453,
+          8236,
+          8338,
+          8383,
+          8244,
+          8435,
+          8276,
+          8322,
+          8286,
+          8407,
+          8325,
+          8262,
+          8410,
+          8286,
+          8348,
+          8401,
+          8321,
+          8278,
+          8355,
+          8351,
+          16697,
+          16569,
+          8350,
+          8383,
+          8253,
+          8342,
+          8402,
+          8370
+        ],
+        "intervals": 49,
+        "over_12500_us": 5,
+        "over_12500_pct": 10.204,
+        "interval_us": {
+          "count": 49,
+          "mean": 11736.755,
+          "median": 8351,
+          "p99": 81681.92,
+          "maximum": 141668,
+          "p01": 8211.84,
+          "p95": 16668.2
+        },
+        "hid_contact": {
+          "updates": 51,
+          "intervals": 50,
+          "over_12500_us": 6,
+          "over_12500_pct": 12.0,
+          "interval_us": {
+            "count": 50,
+            "mean": 11835.22,
+            "median": 8353.0,
+            "p99": 80432.21,
+            "maximum": 141668,
+            "p01": 8212.17,
+            "p95": 16668.25
+          }
+        },
+        "window": {
+          "start_us": 1437805205,
+          "end_us": 1438466216,
+          "retires": 56,
+          "intervals": 55,
+          "longest_us": 137492,
+          "recorded_updates": 56,
+          "recorded_minus_retires": 0,
+          "retirement_gaps": [
+            {
+              "line": 3309,
+              "start_us": 1437855662,
+              "end_us": 1437993154,
+              "duration_us": 137492
+            }
+          ]
+        },
+        "down_to_next_update_us": 2110,
+        "initial_inject_to_next_update_us": 2259,
+        "inject_to_hid_us": {
+          "count": 73,
+          "mean": 168.712,
+          "median": 144,
+          "p99": 630.24,
+          "maximum": 762,
+          "p01": 107.72,
+          "p95": 246.2
+        },
+        "hid_to_next_update_us": {
+          "count": 73,
+          "mean": 17977.479,
+          "median": 2581,
+          "p99": 128102.68,
+          "maximum": 134497,
+          "p01": 483.52,
+          "p95": 104366.0
+        },
+        "inject_to_next_update_us": {
+          "count": 73,
+          "mean": 18146.192,
+          "median": 2720,
+          "p99": 128242.72,
+          "maximum": 134614,
+          "p01": 608.12,
+          "p95": 104487.0
+        },
+        "metal_commit_to_complete_us": {
+          "count": 50,
+          "mean": 12448.2,
+          "median": 12440.0,
+          "p99": 16359.05,
+          "maximum": 16435,
+          "p01": 10205.03,
+          "p95": 14279.05
+        },
+        "draws_per_command": {
+          "count": 50,
+          "mean": 48.9,
+          "median": 49.0,
+          "p99": 49.0,
+          "maximum": 49,
+          "p01": 48.0,
+          "p95": 49.0
+        }
+      },
+      {
+        "name": "processup2",
+        "request": 35,
+        "direction": "up",
+        "start_us": 1439630851,
+        "end_us": 1440222287,
+        "down_us": 1439631016,
+        "lift_us": 1440232862,
+        "moves": 71,
+        "worst_step_us": 10441,
+        "updates": 47,
+        "first_wait_us": 2135,
+        "tail_us": 5917,
+        "adjacent_us": [
+          33449,
+          16611,
+          8310,
+          8500,
+          8202,
+          16628,
+          16740,
+          8279,
+          8374,
+          8359,
+          8264,
+          8285,
+          8331,
+          8406,
+          8333,
+          8333,
+          8369,
+          8283,
+          8419,
+          16579,
+          9078,
+          7624,
+          116623,
+          16672,
+          8363,
+          8331,
+          8259,
+          16772,
+          8244,
+          8361,
+          8382,
+          8262,
+          16700,
+          8299,
+          8325,
+          8329,
+          8386,
+          8374,
+          8254,
+          8347,
+          8399,
+          8299,
+          16601,
+          8416,
+          8252,
+          8378
+        ],
+        "intervals": 46,
+        "over_12500_us": 10,
+        "over_12500_pct": 21.739,
+        "interval_us": {
+          "count": 46,
+          "mean": 12682.261,
+          "median": 8362.0,
+          "p99": 79194.7,
+          "maximum": 116623,
+          "p01": 7884.1,
+          "p95": 16764.0
+        },
+        "hid_contact": {
+          "updates": 48,
+          "intervals": 47,
+          "over_12500_us": 10,
+          "over_12500_pct": 21.277,
+          "interval_us": {
+            "count": 47,
+            "mean": 12590.277,
+            "median": 8361,
+            "p99": 78362.96,
+            "maximum": 116623,
+            "p01": 7889.88,
+            "p95": 16762.4
+          }
+        },
+        "window": {
+          "start_us": 1439596254,
+          "end_us": 1440268154,
+          "retires": 54,
+          "intervals": 53,
+          "longest_us": 116257,
+          "recorded_updates": 54,
+          "recorded_minus_retires": 0,
+          "retirement_gaps": [
+            {
+              "line": 3515,
+              "start_us": 1439874377,
+              "end_us": 1439990634,
+              "duration_us": 116257
+            }
+          ]
+        },
+        "down_to_next_update_us": 1970,
+        "initial_inject_to_next_update_us": 2102,
+        "inject_to_hid_us": {
+          "count": 73,
+          "mean": 155.411,
+          "median": 138,
+          "p99": 377.48,
+          "maximum": 515,
+          "p01": 91.16,
+          "p95": 242.6
+        },
+        "hid_to_next_update_us": {
+          "count": 73,
+          "mean": 13696.027,
+          "median": 2289,
+          "p99": 103492.0,
+          "maximum": 109954,
+          "p01": 149.16,
+          "p95": 79835.2
+        },
+        "inject_to_next_update_us": {
+          "count": 73,
+          "mean": 13851.438,
+          "median": 2450,
+          "p99": 103622.52,
+          "maximum": 110055,
+          "p01": 299.48,
+          "p95": 79980.4
+        },
+        "metal_commit_to_complete_us": {
+          "count": 47,
+          "mean": 13418.915,
+          "median": 12816,
+          "p99": 22367.12,
+          "maximum": 24956,
+          "p01": 8801.06,
+          "p95": 18571.8
+        },
+        "draws_per_command": {
+          "count": 47,
+          "mean": 48.851,
+          "median": 49,
+          "p99": 55.48,
+          "maximum": 61,
+          "p01": 40.44,
+          "p95": 49.0
+        }
+      },
+      {
+        "name": "processdown2",
+        "request": 38,
+        "direction": "down",
+        "start_us": 1441421486,
+        "end_us": 1442011756,
+        "down_us": 1441421677,
+        "lift_us": 1442020509,
+        "moves": 71,
+        "worst_step_us": 10015,
+        "updates": 48,
+        "first_wait_us": 11608,
+        "tail_us": 11972,
+        "adjacent_us": [
+          49995,
+          8411,
+          8282,
+          8325,
+          8278,
+          8397,
+          8304,
+          8281,
+          16745,
+          16599,
+          8385,
+          8321,
+          8348,
+          8332,
+          8365,
+          8340,
+          8280,
+          8322,
+          8327,
+          8381,
+          16662,
+          8323,
+          8273,
+          8316,
+          8451,
+          8301,
+          16683,
+          8333,
+          8240,
+          8381,
+          8350,
+          8295,
+          8313,
+          8425,
+          8336,
+          8271,
+          8298,
+          8427,
+          8314,
+          8257,
+          8387,
+          16695,
+          8279,
+          8410,
+          99960,
+          8390,
+          8302
+        ],
+        "intervals": 47,
+        "over_12500_us": 7,
+        "over_12500_pct": 14.894,
+        "interval_us": {
+          "count": 47,
+          "mean": 12057.234,
+          "median": 8333,
+          "p99": 76976.1,
+          "maximum": 99960,
+          "p01": 8247.82,
+          "p95": 16730.0
+        },
+        "hid_contact": {
+          "updates": 49,
+          "intervals": 48,
+          "over_12500_us": 8,
+          "over_12500_pct": 16.667,
+          "interval_us": {
+            "count": 48,
+            "mean": 12153.125,
+            "median": 8334.5,
+            "p99": 76476.45,
+            "maximum": 99960,
+            "p01": 8247.99,
+            "p95": 16727.5
+          }
+        },
+        "window": {
+          "start_us": 1441387505,
+          "end_us": 1442058413,
+          "retires": 57,
+          "intervals": 56,
+          "longest_us": 101409,
+          "recorded_updates": 58,
+          "recorded_minus_retires": 1,
+          "retirement_gaps": [
+            {
+              "line": 3676,
+              "start_us": 1441429043,
+              "end_us": 1441479146,
+              "duration_us": 50103
+            },
+            {
+              "line": 3727,
+              "start_us": 1441880320,
+              "end_us": 1441981729,
+              "duration_us": 101409
+            }
+          ]
+        },
+        "down_to_next_update_us": 11417,
+        "initial_inject_to_next_update_us": 11588,
+        "inject_to_hid_us": {
+          "count": 73,
+          "mean": 178.082,
+          "median": 146,
+          "p99": 513.92,
+          "maximum": 524,
+          "p01": 103.24,
+          "p95": 407.0
+        },
+        "hid_to_next_update_us": {
+          "count": 73,
+          "mean": 12706.301,
+          "median": 3103,
+          "p99": 88426.76,
+          "maximum": 94325,
+          "p01": 1420.24,
+          "p95": 64603.0
+        },
+        "inject_to_next_update_us": {
+          "count": 73,
+          "mean": 12884.384,
+          "median": 3260,
+          "p99": 88554.84,
+          "maximum": 94461,
+          "p01": 1698.0,
+          "p95": 64721.8
+        },
+        "metal_commit_to_complete_us": {
+          "count": 49,
+          "mean": 12967.245,
+          "median": 12750,
+          "p99": 18991.12,
+          "maximum": 19102,
+          "p01": 10121.24,
+          "p95": 15862.4
+        },
+        "draws_per_command": {
+          "count": 49,
+          "mean": 48.857,
+          "median": 49,
+          "p99": 49.0,
+          "maximum": 49,
+          "p01": 48.0,
+          "p95": 49.0
+        }
+      },
+      {
+        "name": "wideup0",
+        "request": 85,
+        "direction": "up",
+        "start_us": 1614409144,
+        "end_us": 1615000086,
+        "down_us": 1614409285,
+        "lift_us": 1615010412,
+        "moves": 71,
+        "worst_step_us": 10458,
+        "updates": 50,
+        "first_wait_us": 68621,
+        "tail_us": 5631,
+        "adjacent_us": [
+          16575,
+          8395,
+          8343,
+          8309,
+          8322,
+          8382,
+          8237,
+          8474,
+          8229,
+          8341,
+          8393,
+          8304,
+          8380,
+          8297,
+          8276,
+          16738,
+          8314,
+          16621,
+          8471,
+          8176,
+          8393,
+          8297,
+          8378,
+          8288,
+          16729,
+          8271,
+          8396,
+          8284,
+          8355,
+          67263,
+          7686,
+          8351,
+          8358,
+          8391,
+          8381,
+          8270,
+          8347,
+          8322,
+          8335,
+          16627,
+          8381,
+          8401,
+          8270,
+          8321,
+          8342,
+          8261,
+          8364,
+          8358,
+          16693
+        ],
+        "intervals": 49,
+        "over_12500_us": 7,
+        "over_12500_pct": 14.286,
+        "interval_us": {
+          "count": 49,
+          "mean": 10544.694,
+          "median": 8351,
+          "p99": 43011.0,
+          "maximum": 67263,
+          "p01": 7921.2,
+          "p95": 16714.6
+        },
+        "hid_contact": {
+          "updates": 51,
+          "intervals": 50,
+          "over_12500_us": 7,
+          "over_12500_pct": 14.0,
+          "interval_us": {
+            "count": 50,
+            "mean": 10500.12,
+            "median": 8349.0,
+            "p99": 42505.75,
+            "maximum": 67263,
+            "p01": 7926.1,
+            "p95": 16712.8
+          }
+        },
+        "window": {
+          "start_us": 1614384998,
+          "end_us": 1615048212,
+          "retires": 56,
+          "intervals": 55,
+          "longest_us": 68341,
+          "recorded_updates": 55,
+          "recorded_minus_retires": -1,
+          "retirement_gaps": [
+            {
+              "line": 8651,
+              "start_us": 1614744465,
+              "end_us": 1614812806,
+              "duration_us": 68341
+            }
+          ]
+        },
+        "down_to_next_update_us": 68480,
+        "initial_inject_to_next_update_us": 68594,
+        "inject_to_hid_us": {
+          "count": 73,
+          "mean": 196.205,
+          "median": 138,
+          "p99": 475.56,
+          "maximum": 495,
+          "p01": 92.44,
+          "p95": 393.4
+        },
+        "hid_to_next_update_us": {
+          "count": 73,
+          "mean": 9329.808,
+          "median": 1698,
+          "p99": 62548.64,
+          "maximum": 68480,
+          "p01": 204.32,
+          "p95": 50846.8
+        },
+        "inject_to_next_update_us": {
+          "count": 73,
+          "mean": 9526.014,
+          "median": 2014,
+          "p99": 62675.6,
+          "maximum": 68594,
+          "p01": 333.72,
+          "p95": 50970.4
+        },
+        "metal_commit_to_complete_us": {
+          "count": 51,
+          "mean": 9083.137,
+          "median": 8426,
+          "p99": 13702.5,
+          "maximum": 14074,
+          "p01": 7312.5,
+          "p95": 12880.0
+        },
+        "draws_per_command": {
+          "count": 51,
+          "mean": 49.098,
+          "median": 49,
+          "p99": 64.0,
+          "maximum": 79,
+          "p01": 48.0,
+          "p95": 49.0
+        }
+      },
+      {
+        "name": "widedown0",
+        "request": 88,
+        "direction": "down",
+        "start_us": 1616319875,
+        "end_us": 1616910046,
+        "down_us": 1616320036,
+        "lift_us": 1616920593,
+        "moves": 71,
+        "worst_step_us": 10375,
+        "updates": 58,
+        "first_wait_us": 16198,
+        "tail_us": 7344,
+        "adjacent_us": [
+          41674,
+          8363,
+          8333,
+          8335,
+          8298,
+          8289,
+          16755,
+          8297,
+          8321,
+          8296,
+          8362,
+          8348,
+          8359,
+          8352,
+          8258,
+          8365,
+          8352,
+          8296,
+          8371,
+          8319,
+          8290,
+          8419,
+          8251,
+          8412,
+          8355,
+          8269,
+          8348,
+          8360,
+          8296,
+          8331,
+          8377,
+          8250,
+          8361,
+          8329,
+          8376,
+          8263,
+          8350,
+          8357,
+          8321,
+          8400,
+          8276,
+          8354,
+          8310,
+          8336,
+          8363,
+          8334,
+          8303,
+          58298,
+          8367,
+          8309,
+          8348,
+          8465,
+          8259,
+          8312,
+          8352,
+          8273,
+          8312
+        ],
+        "intervals": 57,
+        "over_12500_us": 3,
+        "over_12500_pct": 5.263,
+        "interval_us": {
+          "count": 57,
+          "mean": 9940.86,
+          "median": 8336,
+          "p99": 48988.56,
+          "maximum": 58298,
+          "p01": 8250.56,
+          "p95": 10123.0
+        },
+        "hid_contact": {
+          "updates": 60,
+          "intervals": 59,
+          "over_12500_us": 3,
+          "over_12500_pct": 5.085,
+          "interval_us": {
+            "count": 59,
+            "mean": 9887.39,
+            "median": 8336,
+            "p99": 48656.08,
+            "maximum": 58298,
+            "p01": 8250.58,
+            "p95": 9294.0
+          }
+        },
+        "window": {
+          "start_us": 1616288977,
+          "end_us": 1617012100,
+          "retires": 74,
+          "intervals": 73,
+          "longest_us": 56638,
+          "recorded_updates": 73,
+          "recorded_minus_retires": -1,
+          "retirement_gaps": [
+            {
+              "line": 8897,
+              "start_us": 1616764192,
+              "end_us": 1616820830,
+              "duration_us": 56638
+            }
+          ]
+        },
+        "down_to_next_update_us": 16037,
+        "initial_inject_to_next_update_us": 16161,
+        "inject_to_hid_us": {
+          "count": 73,
+          "mean": 135.753,
+          "median": 121,
+          "p99": 430.04,
+          "maximum": 605,
+          "p01": 87.24,
+          "p95": 161.8
+        },
+        "hid_to_next_update_us": {
+          "count": 73,
+          "mean": 9719.178,
+          "median": 7059,
+          "p99": 52223.68,
+          "maximum": 57412,
+          "p01": 108.2,
+          "p95": 35275.2
+        },
+        "inject_to_next_update_us": {
+          "count": 73,
+          "mean": 9854.932,
+          "median": 7195,
+          "p99": 52339.16,
+          "maximum": 57539,
+          "p01": 244.12,
+          "p95": 35403.8
+        },
+        "metal_commit_to_complete_us": {
+          "count": 60,
+          "mean": 8784.117,
+          "median": 8484.5,
+          "p99": 12683.17,
+          "maximum": 12764,
+          "p01": 7591.67,
+          "p95": 12223.8
+        },
+        "draws_per_command": {
+          "count": 60,
+          "mean": 48.55,
+          "median": 49.0,
+          "p99": 49.0,
+          "maximum": 49,
+          "p01": 48.0,
+          "p95": 49.0
+        }
+      },
+      {
+        "name": "wideup1",
+        "request": 91,
+        "direction": "up",
+        "start_us": 1618280595,
+        "end_us": 1618871269,
+        "down_us": 1618280804,
+        "lift_us": 1618879730,
+        "moves": 71,
+        "worst_step_us": 10318,
+        "updates": 59,
+        "first_wait_us": 5535,
+        "tail_us": 1822,
+        "adjacent_us": [
+          8315,
+          41698,
+          8363,
+          8268,
+          8377,
+          8350,
+          8332,
+          8296,
+          8339,
+          8359,
+          8244,
+          8347,
+          8349,
+          8329,
+          8373,
+          8286,
+          8420,
+          16668,
+          8331,
+          8286,
+          8355,
+          8286,
+          8321,
+          8353,
+          8319,
+          8347,
+          8379,
+          8255,
+          8364,
+          8334,
+          8399,
+          8268,
+          8305,
+          8358,
+          8366,
+          8306,
+          8306,
+          8333,
+          8423,
+          8317,
+          8350,
+          8346,
+          8330,
+          8248,
+          8351,
+          8291,
+          8364,
+          8302,
+          8458,
+          8281,
+          8306,
+          8380,
+          58254,
+          8441,
+          8284,
+          8287,
+          16655,
+          8365
+        ],
+        "intervals": 58,
+        "over_12500_us": 4,
+        "over_12500_pct": 6.897,
+        "interval_us": {
+          "count": 58,
+          "mean": 10057.19,
+          "median": 8342.5,
+          "p99": 48817.08,
+          "maximum": 58254,
+          "p01": 8246.28,
+          "p95": 16656.95
+        },
+        "hid_contact": {
+          "updates": 60,
+          "intervals": 59,
+          "over_12500_us": 4,
+          "over_12500_pct": 6.78,
+          "interval_us": {
+            "count": 59,
+            "mean": 10028.525,
+            "median": 8346,
+            "p99": 48651.52,
+            "maximum": 58254,
+            "p01": 8246.32,
+            "p95": 16656.3
+          }
+        },
+        "window": {
+          "start_us": 1618250249,
+          "end_us": 1618913820,
+          "retires": 68,
+          "intervals": 67,
+          "longest_us": 64183,
+          "recorded_updates": 68,
+          "recorded_minus_retires": 0,
+          "retirement_gaps": [
+            {
+              "line": 9145,
+              "start_us": 1618752872,
+              "end_us": 1618817055,
+              "duration_us": 64183
+            }
+          ]
+        },
+        "down_to_next_update_us": 5326,
+        "initial_inject_to_next_update_us": 5501,
+        "inject_to_hid_us": {
+          "count": 73,
+          "mean": 135.603,
+          "median": 130,
+          "p99": 334.08,
+          "maximum": 396,
+          "p01": 97.0,
+          "p95": 161.8
+        },
+        "hid_to_next_update_us": {
+          "count": 73,
+          "mean": 9037.63,
+          "median": 5587,
+          "p99": 49122.88,
+          "maximum": 55726,
+          "p01": 3651.28,
+          "p95": 33332.4
+        },
+        "inject_to_next_update_us": {
+          "count": 73,
+          "mean": 9173.233,
+          "median": 5726,
+          "p99": 49239.6,
+          "maximum": 55842,
+          "p01": 3766.84,
+          "p95": 33461.8
+        },
+        "metal_commit_to_complete_us": {
+          "count": 60,
+          "mean": 8342.017,
+          "median": 8289.0,
+          "p99": 9790.96,
+          "maximum": 10473,
+          "p01": 7525.88,
+          "p95": 9207.0
+        },
+        "draws_per_command": {
+          "count": 60,
+          "mean": 48.467,
+          "median": 48.0,
+          "p99": 49.0,
+          "maximum": 49,
+          "p01": 48.0,
+          "p95": 49.0
+        }
+      },
+      {
+        "name": "widedown1",
+        "request": 94,
+        "direction": "down",
+        "start_us": 1620192437,
+        "end_us": 1620783466,
+        "down_us": 1620192593,
+        "lift_us": 1620793804,
+        "moves": 71,
+        "worst_step_us": 10103,
+        "updates": 57,
+        "first_wait_us": 2023,
+        "tail_us": 30610,
+        "adjacent_us": [
+          8329,
+          8422,
+          41559,
+          16734,
+          8372,
+          8270,
+          8374,
+          8266,
+          8349,
+          8327,
+          8411,
+          8281,
+          8306,
+          8420,
+          8303,
+          8365,
+          8317,
+          8282,
+          8387,
+          8304,
+          8267,
+          8344,
+          8397,
+          8337,
+          8285,
+          8299,
+          8392,
+          8350,
+          8264,
+          8368,
+          8358,
+          8339,
+          8372,
+          8287,
+          8378,
+          8352,
+          8254,
+          8363,
+          8261,
+          16750,
+          8362,
+          8288,
+          8262,
+          16685,
+          8318,
+          8404,
+          8260,
+          8350,
+          16649,
+          16670,
+          8361,
+          8313,
+          16741,
+          8317,
+          8374,
+          16647
+        ],
+        "intervals": 56,
+        "over_12500_us": 8,
+        "over_12500_pct": 14.286,
+        "interval_us": {
+          "count": 56,
+          "mean": 9971.357,
+          "median": 8350.0,
+          "p99": 27914.05,
+          "maximum": 41559,
+          "p01": 8257.3,
+          "p95": 16735.75
+        },
+        "hid_contact": {
+          "updates": 57,
+          "intervals": 56,
+          "over_12500_us": 8,
+          "over_12500_pct": 14.286,
+          "interval_us": {
+            "count": 56,
+            "mean": 9971.357,
+            "median": 8350.0,
+            "p99": 27914.05,
+            "maximum": 41559,
+            "p01": 8257.3,
+            "p95": 16735.75
+          }
+        },
+        "window": {
+          "start_us": 1620161357,
+          "end_us": 1620822825,
+          "retires": 63,
+          "intervals": 62,
+          "longest_us": 45670,
+          "recorded_updates": 62,
+          "recorded_minus_retires": -1,
+          "retirement_gaps": []
+        },
+        "down_to_next_update_us": 1867,
+        "initial_inject_to_next_update_us": 1992,
+        "inject_to_hid_us": {
+          "count": 73,
+          "mean": 179.548,
+          "median": 130,
+          "p99": 383.28,
+          "maximum": 384,
+          "p01": 100.88,
+          "p95": 364.6
+        },
+        "hid_to_next_update_us": {
+          "count": 73,
+          "mean": 4507.411,
+          "median": 1515,
+          "p99": 34116.6,
+          "maximum": 35175,
+          "p01": 211.0,
+          "p95": 22010.2
+        },
+        "inject_to_next_update_us": {
+          "count": 73,
+          "mean": 4686.959,
+          "median": 1695,
+          "p99": 34232.56,
+          "maximum": 35314,
+          "p01": 420.36,
+          "p95": 22211.4
+        },
+        "metal_commit_to_complete_us": {
+          "count": 56,
+          "mean": 8993.018,
+          "median": 8514.5,
+          "p99": 13300.3,
+          "maximum": 13561,
+          "p01": 7583.15,
+          "p95": 12281.5
+        },
+        "draws_per_command": {
+          "count": 56,
+          "mean": 48.536,
+          "median": 49.0,
+          "p99": 49.0,
+          "maximum": 49,
+          "p01": 48.0,
+          "p95": 49.0
+        }
+      },
+      {
+        "name": "wideup2",
+        "request": 97,
+        "direction": "up",
+        "start_us": 1622094346,
+        "end_us": 1622685219,
+        "down_us": 1622094493,
+        "lift_us": 1622693970,
+        "moves": 71,
+        "worst_step_us": 10305,
+        "updates": 64,
+        "first_wait_us": 115,
+        "tail_us": 7381,
+        "adjacent_us": [
+          8431,
+          8267,
+          41704,
+          8338,
+          8379,
+          8239,
+          16729,
+          8313,
+          8330,
+          16626,
+          8346,
+          8315,
+          8426,
+          8351,
+          8301,
+          8267,
+          8383,
+          8258,
+          8341,
+          8455,
+          8263,
+          8363,
+          8327,
+          8303,
+          8347,
+          8354,
+          8301,
+          8382,
+          8345,
+          8309,
+          8256,
+          8347,
+          8308,
+          8494,
+          8228,
+          8305,
+          8375,
+          8326,
+          8315,
+          16680,
+          8374,
+          8313,
+          8363,
+          8246,
+          8325,
+          8416,
+          8342,
+          8351,
+          8283,
+          8370,
+          8270,
+          8326,
+          8330,
+          8321,
+          8368,
+          8331,
+          8361,
+          8272,
+          8339,
+          8361,
+          8291,
+          8436,
+          8261
+        ],
+        "intervals": 63,
+        "over_12500_us": 4,
+        "over_12500_pct": 6.349,
+        "interval_us": {
+          "count": 63,
+          "mean": 9259.952,
+          "median": 8338,
+          "p99": 26219.5,
+          "maximum": 41704,
+          "p01": 8234.82,
+          "p95": 15812.8
+        },
+        "hid_contact": {
+          "updates": 64,
+          "intervals": 63,
+          "over_12500_us": 4,
+          "over_12500_pct": 6.349,
+          "interval_us": {
+            "count": 63,
+            "mean": 9258.27,
+            "median": 8331,
+            "p99": 26219.5,
+            "maximum": 41704,
+            "p01": 8234.82,
+            "p95": 15812.8
+          }
+        },
+        "window": {
+          "start_us": 1622062533,
+          "end_us": 1622753541,
+          "retires": 76,
+          "intervals": 75,
+          "longest_us": 40573,
+          "recorded_updates": 76,
+          "recorded_minus_retires": 0,
+          "retirement_gaps": []
+        },
+        "down_to_next_update_us": 8399,
+        "initial_inject_to_next_update_us": 8517,
+        "inject_to_hid_us": {
+          "count": 73,
+          "mean": 148.205,
+          "median": 122,
+          "p99": 455.48,
+          "maximum": 485,
+          "p01": 96.76,
+          "p95": 308.2
+        },
+        "hid_to_next_update_us": {
+          "count": 73,
+          "mean": 6676.507,
+          "median": 7330,
+          "p99": 34168.84,
+          "maximum": 40651,
+          "p01": 69.84,
+          "p95": 16280.2
+        },
+        "inject_to_next_update_us": {
+          "count": 73,
+          "mean": 6824.712,
+          "median": 7442,
+          "p99": 34278.56,
+          "maximum": 40760,
+          "p01": 188.56,
+          "p95": 16400.2
+        },
+        "metal_commit_to_complete_us": {
+          "count": 64,
+          "mean": 8743.094,
+          "median": 8473.0,
+          "p99": 13298.01,
+          "maximum": 13596,
+          "p01": 7679.74,
+          "p95": 11888.65
+        },
+        "draws_per_command": {
+          "count": 64,
+          "mean": 48.469,
+          "median": 48.0,
+          "p99": 49.0,
+          "maximum": 49,
+          "p01": 48.0,
+          "p95": 49.0
+        }
+      },
+      {
+        "name": "widedown2",
+        "request": 100,
+        "direction": "down",
+        "start_us": 1624021831,
+        "end_us": 1624612494,
+        "down_us": 1624021995,
+        "lift_us": 1624622278,
+        "moves": 71,
+        "worst_step_us": 10293,
+        "updates": 65,
+        "first_wait_us": 6026,
+        "tail_us": 1185,
+        "adjacent_us": [
+          8332,
+          41689,
+          16719,
+          8322,
+          8325,
+          8286,
+          8381,
+          8347,
+          16585,
+          8426,
+          8252,
+          8354,
+          8347,
+          8316,
+          8305,
+          8432,
+          8300,
+          8253,
+          8348,
+          8413,
+          8279,
+          8308,
+          8331,
+          8414,
+          8296,
+          8393,
+          8279,
+          8379,
+          8259,
+          8395,
+          8285,
+          8333,
+          8405,
+          8268,
+          8380,
+          8305,
+          8318,
+          8297,
+          8406,
+          8350,
+          8263,
+          8342,
+          8328,
+          8355,
+          8389,
+          8328,
+          8328,
+          8316,
+          8271,
+          8427,
+          8267,
+          8294,
+          8331,
+          8393,
+          8297,
+          8358,
+          8365,
+          8356,
+          8272,
+          8296,
+          8412,
+          8258,
+          8346,
+          8448
+        ],
+        "intervals": 64,
+        "over_12500_us": 3,
+        "over_12500_pct": 4.688,
+        "interval_us": {
+          "count": 64,
+          "mean": 9116.438,
+          "median": 8331.5,
+          "p99": 25957.9,
+          "maximum": 41689,
+          "p01": 8252.63,
+          "p95": 8445.6
+        },
+        "hid_contact": {
+          "updates": 66,
+          "intervals": 65,
+          "over_12500_us": 3,
+          "over_12500_pct": 4.615,
+          "interval_us": {
+            "count": 65,
+            "mean": 9102.2,
+            "median": 8331,
+            "p99": 25708.2,
+            "maximum": 41689,
+            "p01": 8230.04,
+            "p95": 8444.8
+          }
+        },
+        "window": {
+          "start_us": 1623990918,
+          "end_us": 1624696181,
+          "retires": 79,
+          "intervals": 78,
+          "longest_us": 40337,
+          "recorded_updates": 79,
+          "recorded_minus_retires": 0,
+          "retirement_gaps": []
+        },
+        "down_to_next_update_us": 5862,
+        "initial_inject_to_next_update_us": 5991,
+        "inject_to_hid_us": {
+          "count": 73,
+          "mean": 150.219,
+          "median": 129,
+          "p99": 673.2,
+          "maximum": 720,
+          "p01": 95.16,
+          "p95": 247.2
+        },
+        "hid_to_next_update_us": {
+          "count": 73,
+          "mean": 6942.671,
+          "median": 5742,
+          "p99": 32062.84,
+          "maximum": 37537,
+          "p01": 4453.44,
+          "p95": 12861.2
+        },
+        "inject_to_next_update_us": {
+          "count": 73,
+          "mean": 7092.89,
+          "median": 5972,
+          "p99": 32166.68,
+          "maximum": 37661,
+          "p01": 4585.4,
+          "p95": 12972.4
+        },
+        "metal_commit_to_complete_us": {
+          "count": 66,
+          "mean": 8567.955,
+          "median": 8423.5,
+          "p99": 12102.85,
+          "maximum": 12344,
+          "p01": 7743.45,
+          "p95": 9099.25
+        },
+        "draws_per_command": {
+          "count": 66,
+          "mean": 48.5,
+          "median": 48.5,
+          "p99": 49.0,
+          "maximum": 49,
+          "p01": 48.0,
+          "p95": 49.0
+        }
+      }
+    ],
+    "all": {
+      "gestures": 12,
+      "updates": 642,
+      "intervals": 630,
+      "over_12500_us": 80,
+      "over_12500_pct": 12.698,
+      "interval_us": {
+        "count": 630,
+        "mean": 10768.113,
+        "median": 8347.0,
+        "p99": 58285.24,
+        "maximum": 141722,
+        "p01": 8229.0,
+        "p95": 16717.2
+      },
+      "hid_contact": {
+        "updates": 653,
+        "intervals": 641,
+        "over_12500_us": 82,
+        "over_12500_pct": 12.793,
+        "interval_us": {
+          "count": 641,
+          "mean": 10751.9,
+          "median": 8347,
+          "p99": 58280.4,
+          "maximum": 141722,
+          "p01": 8226.2,
+          "p95": 16715.0
+        }
+      },
+      "initial_inject_to_next_update_us": {
+        "count": 12,
+        "mean": 17044.333,
+        "median": 5746.0,
+        "p99": 78990.09,
+        "maximum": 80275,
+        "p01": 667.58,
+        "p95": 73850.45
+      },
+      "down_to_next_update_us": {
+        "count": 12,
+        "mean": 16909.333,
+        "median": 5594.0,
+        "p99": 78857.4,
+        "maximum": 80140,
+        "p01": 538.12,
+        "p95": 73727.0
+      },
+      "inject_to_hid_us": {
+        "count": 876,
+        "mean": 161.201,
+        "median": 135.0,
+        "p99": 511.25,
+        "maximum": 762,
+        "p01": 92.0,
+        "p95": 323.25
+      },
+      "hid_to_next_update_us": {
+        "count": 876,
+        "mean": 11546.352,
+        "median": 5206.5,
+        "p99": 108915.25,
+        "maximum": 141092,
+        "p01": 86.75,
+        "p95": 58221.25
+      },
+      "inject_to_next_update_us": {
+        "count": 876,
+        "mean": 11707.553,
+        "median": 5347.0,
+        "p99": 109029.0,
+        "maximum": 141231,
+        "p01": 208.75,
+        "p95": 58346.75
+      },
+      "metal_commit_to_complete_us": {
+        "count": 647,
+        "mean": 10590.453,
+        "median": 9391,
+        "p99": 17882.64,
+        "maximum": 24956,
+        "p01": 7639.86,
+        "p95": 14912.0
+      }
+    },
+    "portrait": {
+      "gestures": 6,
+      "updates": 289,
+      "intervals": 283,
+      "over_12500_us": 51,
+      "over_12500_pct": 18.021,
+      "interval_us": {
+        "count": 283,
+        "mean": 11986.042,
+        "median": 8351,
+        "p99": 116623.18,
+        "maximum": 141722,
+        "p01": 8224.14,
+        "p95": 16734.9
+      },
+      "hid_contact": {
+        "updates": 295,
+        "intervals": 289,
+        "over_12500_us": 53,
+        "over_12500_pct": 18.339,
+        "interval_us": {
+          "count": 289,
+          "mean": 11967.519,
+          "median": 8351,
+          "p99": 116623.12,
+          "maximum": 141722,
+          "p01": 8222.24,
+          "p95": 16731.6
+        }
+      },
+      "initial_inject_to_next_update_us": {
+        "count": 6,
+        "mean": 16296.0,
+        "median": 2180.5,
+        "p99": 76840.65,
+        "maximum": 80275,
+        "p01": 650.9,
+        "p95": 63103.25
+      },
+      "down_to_next_update_us": {
+        "count": 6,
+        "mean": 16156.833,
+        "median": 2040.0,
+        "p99": 76703.85,
+        "maximum": 80140,
+        "p01": 520.6,
+        "p95": 62959.25
+      },
+      "inject_to_hid_us": {
+        "count": 438,
+        "mean": 164.813,
+        "median": 143.5,
+        "p99": 520.67,
+        "maximum": 762,
+        "p01": 91.37,
+        "p95": 308.45
+      },
+      "hid_to_next_update_us": {
+        "count": 438,
+        "mean": 15390.502,
+        "median": 3815.0,
+        "p99": 122171.3,
+        "maximum": 141092,
+        "p01": 55.22,
+        "p95": 86029.3
+      },
+      "inject_to_next_update_us": {
+        "count": 438,
+        "mean": 15555.315,
+        "median": 3969.0,
+        "p99": 122279.88,
+        "maximum": 141231,
+        "p01": 195.59,
+        "p95": 86170.45
+      },
+      "metal_commit_to_complete_us": {
+        "count": 290,
+        "mean": 12870.907,
+        "median": 12610.0,
+        "p99": 18896.41,
+        "maximum": 24956,
+        "p01": 10131.68,
+        "p95": 16471.2
+      },
+      "directions": {
+        "up": {
+          "gestures": 3,
+          "updates": 145,
+          "intervals": 142,
+          "over_12500_us": 29,
+          "over_12500_pct": 20.423,
+          "interval_us": {
+            "count": 142,
+            "mean": 11738.761,
+            "median": 8353.0,
+            "p99": 85891.04,
+            "maximum": 116624,
+            "p01": 8213.48,
+            "p95": 16746.65
+          },
+          "hid_contact": {
+            "updates": 147,
+            "intervals": 144,
+            "over_12500_us": 29,
+            "over_12500_pct": 20.139,
+            "interval_us": {
+              "count": 144,
+              "mean": 11691.632,
+              "median": 8353.0,
+              "p99": 84391.92,
+              "maximum": 116624,
+              "p01": 8214.04,
+              "p95": 16745.95
+            }
+          },
+          "initial_inject_to_next_update_us": {
+            "count": 3,
+            "mean": 27671.333,
+            "median": 2102,
+            "p99": 78711.54,
+            "maximum": 80275,
+            "p01": 666.3,
+            "p95": 72457.7
+          },
+          "down_to_next_update_us": {
+            "count": 3,
+            "mean": 27538.667,
+            "median": 1970,
+            "p99": 78576.6,
+            "maximum": 80140,
+            "p01": 535.28,
+            "p95": 72323.0
+          },
+          "inject_to_hid_us": {
+            "count": 219,
+            "mean": 160.991,
+            "median": 143,
+            "p99": 501.5,
+            "maximum": 639,
+            "p01": 89.36,
+            "p95": 308.3
+          },
+          "hid_to_next_update_us": {
+            "count": 219,
+            "mean": 13487.758,
+            "median": 4927,
+            "p99": 103744.04,
+            "maximum": 112843,
+            "p01": 72.9,
+            "p95": 71612.2
+          },
+          "inject_to_next_update_us": {
+            "count": 219,
+            "mean": 13648.749,
+            "median": 5079,
+            "p99": 103885.22,
+            "maximum": 112987,
+            "p01": 188.9,
+            "p95": 71741.1
+          },
+          "metal_commit_to_complete_us": {
+            "count": 145,
+            "mean": 13074.269,
+            "median": 12730,
+            "p99": 19093.48,
+            "maximum": 24956,
+            "p01": 10182.6,
+            "p95": 17169.0
+          }
+        },
+        "down": {
+          "gestures": 3,
+          "updates": 144,
+          "intervals": 141,
+          "over_12500_us": 22,
+          "over_12500_pct": 15.603,
+          "interval_us": {
+            "count": 141,
+            "mean": 12235.078,
+            "median": 8350,
+            "p99": 124984.8,
+            "maximum": 141722,
+            "p01": 8231.8,
+            "p95": 16695.0
+          },
+          "hid_contact": {
+            "updates": 148,
+            "intervals": 145,
+            "over_12500_us": 24,
+            "over_12500_pct": 16.552,
+            "interval_us": {
+              "count": 145,
+              "mean": 12241.503,
+              "median": 8350,
+              "p99": 123316.48,
+              "maximum": 141722,
+              "p01": 8226.76,
+              "p95": 16692.6
+            }
+          },
+          "initial_inject_to_next_update_us": {
+            "count": 3,
+            "mean": 4920.667,
+            "median": 2259,
+            "p99": 11401.42,
+            "maximum": 11588,
+            "p01": 941.88,
+            "p95": 10655.1
+          },
+          "down_to_next_update_us": {
+            "count": 3,
+            "mean": 4775.0,
+            "median": 2110,
+            "p99": 11230.86,
+            "maximum": 11417,
+            "p01": 824.24,
+            "p95": 10486.3
+          },
+          "inject_to_hid_us": {
+            "count": 219,
+            "mean": 168.635,
+            "median": 145,
+            "p99": 521.48,
+            "maximum": 762,
+            "p01": 97.98,
+            "p95": 304.9
+          },
+          "hid_to_next_update_us": {
+            "count": 219,
+            "mean": 17293.247,
+            "median": 2903,
+            "p99": 131431.44,
+            "maximum": 141092,
+            "p01": 46.7,
+            "p95": 94788.7
+          },
+          "inject_to_next_update_us": {
+            "count": 219,
+            "mean": 17461.881,
+            "median": 3050,
+            "p99": 131549.28,
+            "maximum": 141231,
+            "p01": 203.52,
+            "p95": 94925.9
+          },
+          "metal_commit_to_complete_us": {
+            "count": 145,
+            "mean": 12667.545,
+            "median": 12372,
+            "p99": 17888.92,
+            "maximum": 19102,
+            "p01": 10150.16,
+            "p95": 16114.6
+          }
+        }
+      }
+    },
+    "landscape": {
+      "gestures": 6,
+      "updates": 353,
+      "intervals": 347,
+      "over_12500_us": 29,
+      "over_12500_pct": 8.357,
+      "interval_us": {
+        "count": 347,
+        "mean": 9774.816,
+        "median": 8342,
+        "p99": 41701.24,
+        "maximum": 67263,
+        "p01": 8232.68,
+        "p95": 16683.5
+      },
+      "hid_contact": {
+        "updates": 358,
+        "intervals": 352,
+        "over_12500_us": 29,
+        "over_12500_pct": 8.239,
+        "interval_us": {
+          "count": 352,
+          "mean": 9753.849,
+          "median": 8341.5,
+          "p99": 41700.94,
+          "maximum": 67263,
+          "p01": 8228.51,
+          "p95": 16682.25
+        }
+      },
+      "initial_inject_to_next_update_us": {
+        "count": 6,
+        "mean": 17792.667,
+        "median": 7254.0,
+        "p99": 65972.35,
+        "maximum": 68594,
+        "p01": 2167.45,
+        "p95": 55485.75
+      },
+      "down_to_next_update_us": {
+        "count": 6,
+        "mean": 17661.833,
+        "median": 7130.5,
+        "p99": 65857.85,
+        "maximum": 68480,
+        "p01": 2039.95,
+        "p95": 55369.25
+      },
+      "inject_to_hid_us": {
+        "count": 438,
+        "mean": 157.589,
+        "median": 126.0,
+        "p99": 478.71,
+        "maximum": 720,
+        "p01": 93.0,
+        "p95": 345.3
+      },
+      "hid_to_next_update_us": {
+        "count": 438,
+        "mean": 7702.201,
+        "median": 5596.5,
+        "p99": 54210.85,
+        "maximum": 68480,
+        "p01": 125.43,
+        "p95": 31780.5
+      },
+      "inject_to_next_update_us": {
+        "count": 438,
+        "mean": 7859.79,
+        "median": 5748.0,
+        "p99": 54336.1,
+        "maximum": 68594,
+        "p01": 262.55,
+        "p95": 31878.15
+      },
+      "metal_commit_to_complete_us": {
+        "count": 357,
+        "mean": 8737.983,
+        "median": 8429,
+        "p99": 13263.24,
+        "maximum": 14074,
+        "p01": 7525.16,
+        "p95": 12105.8
+      },
+      "directions": {
+        "up": {
+          "gestures": 3,
+          "updates": 173,
+          "intervals": 170,
+          "over_12500_us": 15,
+          "over_12500_pct": 8.824,
+          "interval_us": {
+            "count": 170,
+            "mean": 9902.259,
+            "median": 8342.0,
+            "p99": 46834.5,
+            "maximum": 67263,
+            "p01": 8211.88,
+            "p95": 16674.6
+          },
+          "hid_contact": {
+            "updates": 175,
+            "intervals": 172,
+            "over_12500_us": 15,
+            "over_12500_pct": 8.721,
+            "interval_us": {
+              "count": 172,
+              "mean": 9883.488,
+              "median": 8341.5,
+              "p99": 46503.5,
+              "maximum": 67263,
+              "p01": 8212.92,
+              "p95": 16673.4
+            }
+          },
+          "initial_inject_to_next_update_us": {
+            "count": 3,
+            "mean": 27537.333,
+            "median": 8517,
+            "p99": 67392.46,
+            "maximum": 68594,
+            "p01": 5561.32,
+            "p95": 62586.3
+          },
+          "down_to_next_update_us": {
+            "count": 3,
+            "mean": 27401.667,
+            "median": 8399,
+            "p99": 67278.38,
+            "maximum": 68480,
+            "p01": 5387.46,
+            "p95": 62471.9
+          },
+          "inject_to_hid_us": {
+            "count": 219,
+            "mean": 160.005,
+            "median": 128,
+            "p99": 463.68,
+            "maximum": 495,
+            "p01": 97.0,
+            "p95": 350.1
+          },
+          "hid_to_next_update_us": {
+            "count": 219,
+            "mean": 8347.982,
+            "median": 5514,
+            "p99": 57607.08,
+            "maximum": 68480,
+            "p01": 201.08,
+            "p95": 37314.8
+          },
+          "inject_to_next_update_us": {
+            "count": 219,
+            "mean": 8507.986,
+            "median": 5647,
+            "p99": 57723.9,
+            "maximum": 68594,
+            "p01": 333.18,
+            "p95": 37434.9
+          },
+          "metal_commit_to_complete_us": {
+            "count": 175,
+            "mean": 8704.68,
+            "median": 8383,
+            "p99": 13399.9,
+            "maximum": 14074,
+            "p01": 7543.12,
+            "p95": 11759.7
+          }
+        },
+        "down": {
+          "gestures": 3,
+          "updates": 180,
+          "intervals": 177,
+          "over_12500_us": 14,
+          "over_12500_pct": 7.91,
+          "interval_us": {
+            "count": 177,
+            "mean": 9652.412,
+            "median": 8342,
+            "p99": 41677.6,
+            "maximum": 58298,
+            "p01": 8251.76,
+            "p95": 16691.8
+          },
+          "hid_contact": {
+            "updates": 183,
+            "intervals": 180,
+            "over_12500_us": 14,
+            "over_12500_pct": 7.778,
+            "interval_us": {
+              "count": 180,
+              "mean": 9629.972,
+              "median": 8340.5,
+              "p99": 41677.15,
+              "maximum": 58298,
+              "p01": 8250.79,
+              "p95": 16686.7
+            }
+          },
+          "initial_inject_to_next_update_us": {
+            "count": 3,
+            "mean": 8048.0,
+            "median": 5991,
+            "p99": 15957.6,
+            "maximum": 16161,
+            "p01": 2071.98,
+            "p95": 15144.0
+          },
+          "down_to_next_update_us": {
+            "count": 3,
+            "mean": 7922.0,
+            "median": 5862,
+            "p99": 15833.5,
+            "maximum": 16037,
+            "p01": 1946.9,
+            "p95": 15019.5
+          },
+          "inject_to_hid_us": {
+            "count": 219,
+            "mean": 155.174,
+            "median": 125,
+            "p99": 566.66,
+            "maximum": 720,
+            "p01": 93.0,
+            "p95": 328.0
+          },
+          "hid_to_next_update_us": {
+            "count": 219,
+            "mean": 7056.42,
+            "median": 5752,
+            "p99": 40187.48,
+            "maximum": 57412,
+            "p01": 118.02,
+            "p95": 26597.5
+          },
+          "inject_to_next_update_us": {
+            "count": 219,
+            "mean": 7211.594,
+            "median": 5983,
+            "p99": 40326.18,
+            "maximum": 57539,
+            "p01": 259.7,
+            "p95": 26892.3
+          },
+          "metal_commit_to_complete_us": {
+            "count": 182,
+            "mean": 8770.005,
+            "median": 8468.5,
+            "p99": 12825.37,
+            "maximum": 13561,
+            "p01": 7630.56,
+            "p95": 12101.45
+          }
+        }
+      }
+    }
+  },
+  "comparison": {
+    "portrait": {
+      "ui38": {
+        "gestures": 6,
+        "updates": 307,
+        "intervals": 301,
+        "over_12500_us": 92,
+        "over_12500_pct": 30.565,
+        "interval_us": {
+          "count": 301,
+          "mean": 11324.691,
+          "median": 8369,
+          "p99": 41688.0,
+          "maximum": 50050,
+          "p01": 7962.0,
+          "p95": 16747.0
+        },
+        "metal_commit_to_complete_us": {
+          "count": 306,
+          "mean": 16097.879,
+          "median": 15622.5,
+          "p99": 22221.15,
+          "maximum": 22733,
+          "p01": 13304.15,
+          "p95": 21525.75
+        },
+        "inject_to_hid_us": {
+          "count": 438,
+          "mean": 196.591,
+          "median": 160.0,
+          "p99": 588.26,
+          "maximum": 1182,
+          "p01": 99.0,
+          "p95": 441.9
+        },
+        "inject_to_next_update_us": {
+          "count": 438,
+          "mean": 7639.158,
+          "median": 6005.0,
+          "p99": 44531.62,
+          "maximum": 71273,
+          "p01": 331.03,
+          "p95": 17621.2
+        },
+        "draws_per_command": {
+          "count": 306,
+          "mean": 160.17,
+          "median": 159.0,
+          "p99": 164.0,
+          "maximum": 193,
+          "p01": 157.0,
+          "p95": 164.0
+        },
+        "draws_total": 49012,
+        "commit_to_schedule_us": {
+          "count": 306,
+          "mean": 7307.745,
+          "median": 6897.0,
+          "p99": 13539.15,
+          "maximum": 14368,
+          "p01": 4563.0,
+          "p95": 12880.0
+        },
+        "schedule_to_complete_us": {
+          "count": 306,
+          "mean": 8790.134,
+          "median": 8738.0,
+          "p99": 9532.15,
+          "maximum": 15661,
+          "p01": 8146.35,
+          "p95": 9250.0
+        },
+        "first_wait_us": {
+          "count": 6,
+          "mean": 15519.0,
+          "median": 2839.0,
+          "p99": 68493.65,
+          "maximum": 71308,
+          "p01": 473.85,
+          "p95": 57236.25
+        },
+        "early_peak_us": {
+          "count": 6,
+          "mean": 48043.333,
+          "median": 45885.5,
+          "p99": 70245.1,
+          "maximum": 71308,
+          "p01": 33855.25,
+          "p95": 65993.5
+        },
+        "after_first_four": {
+          "intervals": 277,
+          "over_12500_us": 78,
+          "over_12500_pct": 28.159,
+          "interval_us": {
+            "count": 277,
+            "mean": 10680.44,
+            "median": 8366,
+            "p99": 16789.68,
+            "maximum": 17076,
+            "p01": 7940.64,
+            "p95": 16735.4
+          }
+        },
+        "over_100ms": 0
+      },
+      "ui41": {
+        "gestures": 6,
+        "updates": 289,
+        "intervals": 283,
+        "over_12500_us": 51,
+        "over_12500_pct": 18.021,
+        "interval_us": {
+          "count": 283,
+          "mean": 11986.042,
+          "median": 8351,
+          "p99": 116623.18,
+          "maximum": 141722,
+          "p01": 8224.14,
+          "p95": 16734.9
+        },
+        "metal_commit_to_complete_us": {
+          "count": 290,
+          "mean": 12870.907,
+          "median": 12610.0,
+          "p99": 18896.41,
+          "maximum": 24956,
+          "p01": 10131.68,
+          "p95": 16471.2
+        },
+        "inject_to_hid_us": {
+          "count": 438,
+          "mean": 164.813,
+          "median": 143.5,
+          "p99": 520.67,
+          "maximum": 762,
+          "p01": 91.37,
+          "p95": 308.45
+        },
+        "inject_to_next_update_us": {
+          "count": 438,
+          "mean": 15555.315,
+          "median": 3969.0,
+          "p99": 122279.88,
+          "maximum": 141231,
+          "p01": 195.59,
+          "p95": 86170.45
+        },
+        "draws_per_command": {
+          "count": 290,
+          "mean": 49.028,
+          "median": 49.0,
+          "p99": 54.0,
+          "maximum": 75,
+          "p01": 48.0,
+          "p95": 49.0
+        },
+        "draws_total": 14218,
+        "commit_to_schedule_us": {
+          "count": 290,
+          "mean": 3520.314,
+          "median": 2983.5,
+          "p99": 9556.07,
+          "maximum": 10706,
+          "p01": 1779.23,
+          "p95": 7970.4
+        },
+        "schedule_to_complete_us": {
+          "count": 290,
+          "mean": 9350.593,
+          "median": 8878.0,
+          "p99": 11764.72,
+          "maximum": 20512,
+          "p01": 8015.98,
+          "p95": 11394.55
+        },
+        "first_wait_us": {
+          "count": 6,
+          "mean": 16319.833,
+          "median": 2205.5,
+          "p99": 76866.35,
+          "maximum": 80301,
+          "p01": 675.75,
+          "p95": 63127.75
+        },
+        "early_peak_us": {
+          "count": 6,
+          "mean": 81467.0,
+          "median": 65148.0,
+          "p99": 141719.3,
+          "maximum": 141722,
+          "p01": 33859.9,
+          "p95": 141708.5
+        },
+        "after_first_four": {
+          "intervals": 259,
+          "over_12500_us": 43,
+          "over_12500_pct": 16.602,
+          "interval_us": {
+            "count": 259,
+            "mean": 10811.363,
+            "median": 8350,
+            "p99": 51710.96,
+            "maximum": 116624,
+            "p01": 8217.66,
+            "p95": 16697.3
+          }
+        },
+        "over_100ms": 4
+      },
+      "ui41_minus_ui38": {
+        "slow_percentage_points": -12.544,
+        "p99_us": 74935.18,
+        "max_us": 91672,
+        "over_100ms": 4,
+        "median_draws": -110.0,
+        "mean_draws": -111.142
+      }
+    },
+    "landscape": {
+      "ui38": {
+        "gestures": 6,
+        "updates": 371,
+        "intervals": 365,
+        "over_12500_us": 32,
+        "over_12500_pct": 8.767,
+        "interval_us": {
+          "count": 365,
+          "mean": 9405.959,
+          "median": 8338,
+          "p99": 41592.12,
+          "maximum": 41709,
+          "p01": 8224.64,
+          "p95": 16652.8
+        },
+        "metal_commit_to_complete_us": {
+          "count": 372,
+          "mean": 12460.339,
+          "median": 12156.0,
+          "p99": 18012.61,
+          "maximum": 29763,
+          "p01": 10266.69,
+          "p95": 14706.55
+        },
+        "inject_to_hid_us": {
+          "count": 438,
+          "mean": 163.066,
+          "median": 128.0,
+          "p99": 500.05,
+          "maximum": 1195,
+          "p01": 89.74,
+          "p95": 363.3
+        },
+        "inject_to_next_update_us": {
+          "count": 438,
+          "mean": 6122.37,
+          "median": 4621.5,
+          "p99": 37657.38,
+          "maximum": 57660,
+          "p01": 204.99,
+          "p95": 16546.2
+        },
+        "draws_per_command": {
+          "count": 372,
+          "mean": 138.14,
+          "median": 134.0,
+          "p99": 198.0,
+          "maximum": 209,
+          "p01": 126.0,
+          "p95": 190.45
+        },
+        "draws_total": 51388,
+        "commit_to_schedule_us": {
+          "count": 372,
+          "mean": 5661.637,
+          "median": 5482.0,
+          "p99": 9333.52,
+          "maximum": 11888,
+          "p01": 3662.58,
+          "p95": 7554.7
+        },
+        "schedule_to_complete_us": {
+          "count": 372,
+          "mean": 6798.702,
+          "median": 6619.0,
+          "p99": 8730.46,
+          "maximum": 24538,
+          "p01": 6465.71,
+          "p95": 7296.2
+        },
+        "first_wait_us": {
+          "count": 6,
+          "mean": 14882.5,
+          "median": 7333.5,
+          "p99": 55315.95,
+          "maximum": 57688,
+          "p01": 3217.35,
+          "p95": 45827.75
+        },
+        "early_peak_us": {
+          "count": 6,
+          "mean": 44318.833,
+          "median": 41660.0,
+          "p99": 56889.05,
+          "maximum": 57688,
+          "p01": 41579.1,
+          "p95": 53693.25
+        },
+        "after_first_four": {
+          "intervals": 341,
+          "over_12500_us": 20,
+          "over_12500_pct": 5.865,
+          "interval_us": {
+            "count": 341,
+            "mean": 8821.894,
+            "median": 8335,
+            "p99": 16688.6,
+            "maximum": 16761,
+            "p01": 8224.4,
+            "p95": 16591.0
+          }
+        },
+        "over_100ms": 0
+      },
+      "ui41": {
+        "gestures": 6,
+        "updates": 353,
+        "intervals": 347,
+        "over_12500_us": 29,
+        "over_12500_pct": 8.357,
+        "interval_us": {
+          "count": 347,
+          "mean": 9774.816,
+          "median": 8342,
+          "p99": 41701.24,
+          "maximum": 67263,
+          "p01": 8232.68,
+          "p95": 16683.5
+        },
+        "metal_commit_to_complete_us": {
+          "count": 357,
+          "mean": 8737.983,
+          "median": 8429,
+          "p99": 13263.24,
+          "maximum": 14074,
+          "p01": 7525.16,
+          "p95": 12105.8
+        },
+        "inject_to_hid_us": {
+          "count": 438,
+          "mean": 157.589,
+          "median": 126.0,
+          "p99": 478.71,
+          "maximum": 720,
+          "p01": 93.0,
+          "p95": 345.3
+        },
+        "inject_to_next_update_us": {
+          "count": 438,
+          "mean": 7859.79,
+          "median": 5748.0,
+          "p99": 54336.1,
+          "maximum": 68594,
+          "p01": 262.55,
+          "p95": 31878.15
+        },
+        "draws_per_command": {
+          "count": 357,
+          "mean": 48.588,
+          "median": 49,
+          "p99": 49.0,
+          "maximum": 79,
+          "p01": 48.0,
+          "p95": 49.0
+        },
+        "draws_total": 17346,
+        "commit_to_schedule_us": {
+          "count": 357,
+          "mean": 3164.37,
+          "median": 2869,
+          "p99": 7216.36,
+          "maximum": 7965,
+          "p01": 2018.2,
+          "p95": 6418.2
+        },
+        "schedule_to_complete_us": {
+          "count": 357,
+          "mean": 5573.613,
+          "median": 5504,
+          "p99": 6707.4,
+          "maximum": 10967,
+          "p01": 5281.0,
+          "p95": 5913.6
+        },
+        "first_wait_us": {
+          "count": 6,
+          "mean": 16419.667,
+          "median": 5780.5,
+          "p99": 65999.85,
+          "maximum": 68621,
+          "p01": 210.4,
+          "p95": 55515.25
+        },
+        "early_peak_us": {
+          "count": 6,
+          "mean": 46157.5,
+          "median": 41693.5,
+          "p99": 67275.15,
+          "maximum": 68621,
+          "p01": 41564.75,
+          "p95": 61891.75
+        },
+        "after_first_four": {
+          "intervals": 323,
+          "over_12500_us": 21,
+          "over_12500_pct": 6.502,
+          "interval_us": {
+            "count": 323,
+            "mean": 9288.062,
+            "median": 8341,
+            "p99": 16753.9,
+            "maximum": 67263,
+            "p01": 8230.76,
+            "p95": 16645.0
+          }
+        },
+        "over_100ms": 0
+      },
+      "ui41_minus_ui38": {
+        "slow_percentage_points": -0.41,
+        "p99_us": 109.12,
+        "max_us": 25554,
+        "over_100ms": 0,
+        "median_draws": -85.0,
+        "mean_draws": -89.552
+      }
+    },
+    "all": {
+      "ui38": {
+        "gestures": 12,
+        "updates": 678,
+        "intervals": 666,
+        "over_12500_us": 124,
+        "over_12500_pct": 18.619,
+        "interval_us": {
+          "count": 666,
+          "mean": 10273.134,
+          "median": 8349.0,
+          "p99": 41628.45,
+          "maximum": 50050,
+          "p01": 8171.9,
+          "p95": 16720.5
+        },
+        "metal_commit_to_complete_us": {
+          "count": 678,
+          "mean": 14102.06,
+          "median": 13467.5,
+          "p99": 22198.07,
+          "maximum": 29763,
+          "p01": 10524.17,
+          "p95": 19687.7
+        },
+        "inject_to_hid_us": {
+          "count": 876,
+          "mean": 179.829,
+          "median": 141.0,
+          "p99": 573.5,
+          "maximum": 1195,
+          "p01": 92.0,
+          "p95": 396.75
+        },
+        "inject_to_next_update_us": {
+          "count": 876,
+          "mean": 6880.764,
+          "median": 5287.0,
+          "p99": 41151.5,
+          "maximum": 71273,
+          "p01": 274.0,
+          "p95": 16652.5
+        },
+        "draws_per_command": {
+          "count": 678,
+          "mean": 148.083,
+          "median": 136.0,
+          "p99": 198.0,
+          "maximum": 209,
+          "p01": 127.0,
+          "p95": 164.0
+        },
+        "draws_total": 100400,
+        "commit_to_schedule_us": {
+          "count": 678,
+          "mean": 6404.571,
+          "median": 6033.5,
+          "p99": 13270.4,
+          "maximum": 14368,
+          "p01": 3871.66,
+          "p95": 9815.65
+        },
+        "schedule_to_complete_us": {
+          "count": 678,
+          "mean": 7697.49,
+          "median": 6975.5,
+          "p99": 9569.96,
+          "maximum": 24538,
+          "p01": 6475.54,
+          "p95": 9129.05
+        },
+        "first_wait_us": {
+          "count": 12,
+          "mean": 15200.75,
+          "median": 4698.5,
+          "p99": 69809.8,
+          "maximum": 71308,
+          "p01": 484.47,
+          "p95": 63817.0
+        },
+        "early_peak_us": {
+          "count": 12,
+          "mean": 46181.083,
+          "median": 41698.5,
+          "p99": 69809.8,
+          "maximum": 71308,
+          "p01": 34337.74,
+          "p95": 63817.0
+        },
+        "after_first_four": {
+          "intervals": 618,
+          "over_12500_us": 98,
+          "over_12500_pct": 15.858,
+          "interval_us": {
+            "count": 618,
+            "mean": 9654.932,
+            "median": 8345.0,
+            "p99": 16751.49,
+            "maximum": 17076,
+            "p01": 8149.82,
+            "p95": 16691.75
+          }
+        },
+        "over_100ms": 0
+      },
+      "ui41": {
+        "gestures": 12,
+        "updates": 642,
+        "intervals": 630,
+        "over_12500_us": 80,
+        "over_12500_pct": 12.698,
+        "interval_us": {
+          "count": 630,
+          "mean": 10768.113,
+          "median": 8347.0,
+          "p99": 58285.24,
+          "maximum": 141722,
+          "p01": 8229.0,
+          "p95": 16717.2
+        },
+        "metal_commit_to_complete_us": {
+          "count": 647,
+          "mean": 10590.453,
+          "median": 9391,
+          "p99": 17882.64,
+          "maximum": 24956,
+          "p01": 7639.86,
+          "p95": 14912.0
+        },
+        "inject_to_hid_us": {
+          "count": 876,
+          "mean": 161.201,
+          "median": 135.0,
+          "p99": 511.25,
+          "maximum": 762,
+          "p01": 92.0,
+          "p95": 323.25
+        },
+        "inject_to_next_update_us": {
+          "count": 876,
+          "mean": 11707.553,
+          "median": 5347.0,
+          "p99": 109029.0,
+          "maximum": 141231,
+          "p01": 208.75,
+          "p95": 58346.75
+        },
+        "draws_per_command": {
+          "count": 647,
+          "mean": 48.785,
+          "median": 49,
+          "p99": 49.0,
+          "maximum": 79,
+          "p01": 48.0,
+          "p95": 49.0
+        },
+        "draws_total": 31564,
+        "commit_to_schedule_us": {
+          "count": 647,
+          "mean": 3323.912,
+          "median": 2904,
+          "p99": 8548.86,
+          "maximum": 10706,
+          "p01": 1826.06,
+          "p95": 6865.3
+        },
+        "schedule_to_complete_us": {
+          "count": 647,
+          "mean": 7266.541,
+          "median": 5795,
+          "p99": 11560.18,
+          "maximum": 20512,
+          "p01": 5287.92,
+          "p95": 11048.3
+        },
+        "first_wait_us": {
+          "count": 12,
+          "mean": 16369.75,
+          "median": 3905.5,
+          "p99": 79016.2,
+          "maximum": 80301,
+          "p01": 175.17,
+          "p95": 73877.0
+        },
+        "early_peak_us": {
+          "count": 12,
+          "mean": 63812.25,
+          "median": 41701.0,
+          "p99": 141716.06,
+          "maximum": 141722,
+          "p01": 34341.1,
+          "p95": 141692.3
+        },
+        "after_first_four": {
+          "intervals": 582,
+          "over_12500_us": 64,
+          "over_12500_pct": 10.997,
+          "interval_us": {
+            "count": 582,
+            "mean": 9965.957,
+            "median": 8346.0,
+            "p99": 24653.58,
+            "maximum": 116624,
+            "p01": 8228.81,
+            "p95": 16677.85
+          }
+        },
+        "over_100ms": 4
+      },
+      "ui41_minus_ui38": {
+        "slow_percentage_points": -5.92,
+        "p99_us": 16656.79,
+        "max_us": 91672,
+        "over_100ms": 4,
+        "median_draws": -87.0,
+        "mean_draws": -99.298
+      }
+    }
+  },
+  "timeline": {
+    "ui38": {
+      "portrait": {
+        "phases": {
+          "start_0_100ms": {
+            "intervals": 32,
+            "over_12500_us": 16,
+            "over_12500_pct": 50.0,
+            "interval_us": {
+              "count": 32,
+              "mean": 16671.75,
+              "median": 12478.0,
+              "p99": 50034.19,
+              "maximum": 50050,
+              "p01": 8247.17,
+              "p95": 45474.15
+            },
+            "over_100ms": 0
+          },
+          "middle_100_300ms": {
+            "intervals": 115,
+            "over_12500_us": 31,
+            "over_12500_pct": 26.957,
+            "interval_us": {
+              "count": 115,
+              "mean": 10579.791,
+              "median": 8370,
+              "p99": 16761.9,
+              "maximum": 17076,
+              "p01": 8074.48,
+              "p95": 16719.2
+            },
+            "over_100ms": 0
+          },
+          "late_300ms_end": {
+            "intervals": 154,
+            "over_12500_us": 45,
+            "over_12500_pct": 29.221,
+            "interval_us": {
+              "count": 154,
+              "mean": 10769.87,
+              "median": 8360.5,
+              "p99": 16808.99,
+              "maximum": 16911,
+              "p01": 7914.06,
+              "p95": 16739.35
+            },
+            "over_100ms": 0
+          },
+          "after_lift_250ms": {
+            "intervals": 143,
+            "over_12500_us": 29,
+            "over_12500_pct": 20.28,
+            "interval_us": {
+              "count": 143,
+              "mean": 10019.888,
+              "median": 8360,
+              "p99": 16773.74,
+              "maximum": 16780,
+              "p01": 7917.6,
+              "p95": 16714.6
+            },
+            "over_100ms": 0
+          }
+        },
+        "gaps_over_33333_us": [
+          {
+            "name": "processdown0",
+            "phase": "start_0_100ms",
+            "interval_index": 1,
+            "start_us": 2124027753,
+            "end_us": 2124077752,
+            "offset_us": 17097,
+            "duration_us": 49999,
+            "hid_reports": 6,
+            "max_inject_to_hid_us": 145,
+            "samples": [
+              {
+                "seq": 112,
+                "app_cpu_pct": 34.05,
+                "gpu_pct": 67.21
+              }
+            ],
+            "metal": {
+              "start_us": 2124023809,
+              "end_us": 2124073542,
+              "overlap_us": 45789,
+              "gap_us": 49733,
+              "previous_completion_to_create_us": 35327,
+              "previous_commit_to_create_us": 49090,
+              "previous_commit_to_create_cpu_us": 1713,
+              "create_to_commit_us": 912,
+              "create_to_commit_cpu_us": 920,
+              "commit_to_schedule_us": 4767,
+              "schedule_to_complete_us": 8727,
+              "draws": 159,
+              "wait_samples": 0,
+              "mach_message_samples": 0,
+              "metal_waits": 0
+            }
+          },
+          {
+            "name": "processup1",
+            "phase": "start_0_100ms",
+            "interval_index": 1,
+            "start_us": 2126302748,
+            "end_us": 2126344436,
+            "offset_us": 23350,
+            "duration_us": 41688,
+            "hid_reports": 5,
+            "max_inject_to_hid_us": 179,
+            "samples": [
+              {
+                "seq": 121,
+                "app_cpu_pct": 33.81,
+                "gpu_pct": 62.68
+              }
+            ],
+            "metal": {
+              "start_us": 2126298651,
+              "end_us": 2126342037,
+              "overlap_us": 39289,
+              "gap_us": 43386,
+              "previous_completion_to_create_us": 27180,
+              "previous_commit_to_create_us": 43942,
+              "previous_commit_to_create_cpu_us": 2574,
+              "create_to_commit_us": 989,
+              "create_to_commit_cpu_us": 998,
+              "commit_to_schedule_us": 6535,
+              "schedule_to_complete_us": 8682,
+              "draws": 159,
+              "wait_samples": 0,
+              "mach_message_samples": 0,
+              "metal_waits": 0
+            }
+          },
+          {
+            "name": "processdown1",
+            "phase": "start_0_100ms",
+            "interval_index": 3,
+            "start_us": 2128119420,
+            "end_us": 2128152863,
+            "offset_us": 33952,
+            "duration_us": 33443,
+            "hid_reports": 5,
+            "max_inject_to_hid_us": 405,
+            "samples": [
+              {
+                "seq": 128,
+                "app_cpu_pct": 30.89,
+                "gpu_pct": 70.77
+              }
+            ],
+            "metal": {
+              "start_us": 2128114651,
+              "end_us": 2128150578,
+              "overlap_us": 31158,
+              "gap_us": 35927,
+              "previous_completion_to_create_us": 19468,
+              "previous_commit_to_create_us": 40674,
+              "previous_commit_to_create_cpu_us": 1698,
+              "create_to_commit_us": 819,
+              "create_to_commit_cpu_us": 827,
+              "commit_to_schedule_us": 6980,
+              "schedule_to_complete_us": 8660,
+              "draws": 157,
+              "wait_samples": 0,
+              "mach_message_samples": 0,
+              "metal_waits": 0
+            }
+          },
+          {
+            "name": "processup2",
+            "phase": "start_0_100ms",
+            "interval_index": 3,
+            "start_us": 2129902820,
+            "end_us": 2129952870,
+            "offset_us": 27181,
+            "duration_us": 50050,
+            "hid_reports": 6,
+            "max_inject_to_hid_us": 283,
+            "samples": [
+              {
+                "seq": 135,
+                "app_cpu_pct": 25.55,
+                "gpu_pct": 68.53
+              }
+            ],
+            "metal": {
+              "start_us": 2129899715,
+              "end_us": 2129948220,
+              "overlap_us": 45400,
+              "gap_us": 48505,
+              "previous_completion_to_create_us": 26117,
+              "previous_commit_to_create_us": 40622,
+              "previous_commit_to_create_cpu_us": 1723,
+              "create_to_commit_us": 958,
+              "create_to_commit_cpu_us": 969,
+              "commit_to_schedule_us": 12710,
+              "schedule_to_complete_us": 8720,
+              "draws": 159,
+              "wait_samples": 0,
+              "mach_message_samples": 0,
+              "metal_waits": 0
+            }
+          },
+          {
+            "name": "processdown2",
+            "phase": "start_0_100ms",
+            "interval_index": 2,
+            "start_us": 2131711191,
+            "end_us": 2131752963,
+            "offset_us": 20136,
+            "duration_us": 41772,
+            "hid_reports": 5,
+            "max_inject_to_hid_us": 383,
+            "samples": [
+              {
+                "seq": 142,
+                "app_cpu_pct": 18.81,
+                "gpu_pct": 71.51
+              }
+            ],
+            "metal": {
+              "start_us": 2131708379,
+              "end_us": 2131752202,
+              "overlap_us": 41011,
+              "gap_us": 43823,
+              "previous_completion_to_create_us": 25702,
+              "previous_commit_to_create_us": 42193,
+              "previous_commit_to_create_cpu_us": 1740,
+              "create_to_commit_us": 864,
+              "create_to_commit_cpu_us": 873,
+              "commit_to_schedule_us": 8089,
+              "schedule_to_complete_us": 9168,
+              "draws": 164,
+              "wait_samples": 0,
+              "mach_message_samples": 0,
+              "metal_waits": 0
+            }
+          }
+        ],
+        "cadence": {
+          "first_us": 2121764680,
+          "last_us": 2132282933,
+          "commands": 977,
+          "threshold_us": 25000,
+          "count": 0,
+          "during_drag": 0,
+          "between_drags": 0,
+          "create_to_commit_us": {
+            "count": 977,
+            "mean": 1210.03,
+            "median": 1059,
+            "p99": 3100.88,
+            "maximum": 3813,
+            "p01": 799.28,
+            "p95": 2241.0
+          },
+          "long_command_spacing_us": null,
+          "long_commands": []
+        }
+      },
+      "landscape": {
+        "phases": {
+          "start_0_100ms": {
+            "intervals": 36,
+            "over_12500_us": 13,
+            "over_12500_pct": 36.111,
+            "interval_us": {
+              "count": 36,
+              "mean": 14803.722,
+              "median": 8378.0,
+              "p99": 41696.75,
+              "maximum": 41709,
+              "p01": 8234.8,
+              "p95": 41653.0
+            },
+            "over_100ms": 0
+          },
+          "middle_100_300ms": {
+            "intervals": 138,
+            "over_12500_us": 8,
+            "over_12500_pct": 5.797,
+            "interval_us": {
+              "count": 138,
+              "mean": 8817.109,
+              "median": 8332.5,
+              "p99": 16688.78,
+              "maximum": 16709,
+              "p01": 8223.44,
+              "p95": 16617.8
+            },
+            "over_100ms": 0
+          },
+          "late_300ms_end": {
+            "intervals": 191,
+            "over_12500_us": 11,
+            "over_12500_pct": 5.759,
+            "interval_us": {
+              "count": 191,
+              "mean": 8814.031,
+              "median": 8336,
+              "p99": 16680.6,
+              "maximum": 16761,
+              "p01": 8225.8,
+              "p95": 16570.0
+            },
+            "over_100ms": 0
+          },
+          "after_lift_250ms": {
+            "intervals": 159,
+            "over_12500_us": 15,
+            "over_12500_pct": 9.434,
+            "interval_us": {
+              "count": 159,
+              "mean": 9119.245,
+              "median": 8337,
+              "p99": 16731.38,
+              "maximum": 16810,
+              "p01": 8216.48,
+              "p95": 16624.1
+            },
+            "over_100ms": 0
+          }
+        },
+        "gaps_over_33333_us": [
+          {
+            "name": "widedown0",
+            "phase": "start_0_100ms",
+            "interval_index": 1,
+            "start_us": 2344639883,
+            "end_us": 2344681557,
+            "offset_us": 20162,
+            "duration_us": 41674,
+            "hid_reports": 5,
+            "max_inject_to_hid_us": 125,
+            "samples": [
+              {
+                "seq": 994,
+                "app_cpu_pct": 19.11,
+                "gpu_pct": 43.28
+              }
+            ],
+            "metal": {
+              "start_us": 2344637315,
+              "end_us": 2344680398,
+              "overlap_us": 40515,
+              "gap_us": 43083,
+              "previous_completion_to_create_us": 30126,
+              "previous_commit_to_create_us": 40824,
+              "previous_commit_to_create_cpu_us": 1647,
+              "create_to_commit_us": 816,
+              "create_to_commit_cpu_us": 825,
+              "commit_to_schedule_us": 5606,
+              "schedule_to_complete_us": 6535,
+              "draws": 127,
+              "wait_samples": 7,
+              "mach_message_samples": 7,
+              "metal_waits": 0
+            }
+          },
+          {
+            "name": "wideup1",
+            "phase": "start_0_100ms",
+            "interval_index": 1,
+            "start_us": 2346539898,
+            "end_us": 2346581544,
+            "offset_us": 17135,
+            "duration_us": 41646,
+            "hid_reports": 4,
+            "max_inject_to_hid_us": 152,
+            "samples": [
+              {
+                "seq": 1002,
+                "app_cpu_pct": 23.98,
+                "gpu_pct": 55.46
+              }
+            ],
+            "metal": {
+              "start_us": 2346539671,
+              "end_us": 2346580044,
+              "overlap_us": 40146,
+              "gap_us": 40373,
+              "previous_completion_to_create_us": 27772,
+              "previous_commit_to_create_us": 39671,
+              "previous_commit_to_create_cpu_us": 1666,
+              "create_to_commit_us": 858,
+              "create_to_commit_cpu_us": 866,
+              "commit_to_schedule_us": 5139,
+              "schedule_to_complete_us": 6604,
+              "draws": 134,
+              "wait_samples": 7,
+              "mach_message_samples": 7,
+              "metal_waits": 0
+            }
+          },
+          {
+            "name": "widedown1",
+            "phase": "start_0_100ms",
+            "interval_index": 2,
+            "start_us": 2348431560,
+            "end_us": 2348473269,
+            "offset_us": 19835,
+            "duration_us": 41709,
+            "hid_reports": 5,
+            "max_inject_to_hid_us": 114,
+            "samples": [
+              {
+                "seq": 1009,
+                "app_cpu_pct": 20.55,
+                "gpu_pct": 57.72
+              }
+            ],
+            "metal": {
+              "start_us": 2348429395,
+              "end_us": 2348489823,
+              "overlap_us": 41709,
+              "gap_us": 60428,
+              "previous_completion_to_create_us": 29727,
+              "previous_commit_to_create_us": 41369,
+              "previous_commit_to_create_cpu_us": 1647,
+              "create_to_commit_us": 938,
+              "create_to_commit_cpu_us": 947,
+              "commit_to_schedule_us": 5225,
+              "schedule_to_complete_us": 24538,
+              "draws": 127,
+              "wait_samples": 7,
+              "mach_message_samples": 7,
+              "metal_waits": 0
+            }
+          },
+          {
+            "name": "wideup2",
+            "phase": "start_0_100ms",
+            "interval_index": 1,
+            "start_us": 2350356683,
+            "end_us": 2350398302,
+            "offset_us": 22646,
+            "duration_us": 41619,
+            "hid_reports": 5,
+            "max_inject_to_hid_us": 317,
+            "samples": [
+              {
+                "seq": 1017,
+                "app_cpu_pct": 22.26,
+                "gpu_pct": 53.85
+              }
+            ],
+            "metal": {
+              "start_us": 2350353940,
+              "end_us": 2350396864,
+              "overlap_us": 40181,
+              "gap_us": 42924,
+              "previous_completion_to_create_us": 30174,
+              "previous_commit_to_create_us": 40806,
+              "previous_commit_to_create_cpu_us": 1698,
+              "create_to_commit_us": 847,
+              "create_to_commit_cpu_us": 854,
+              "commit_to_schedule_us": 5217,
+              "schedule_to_complete_us": 6686,
+              "draws": 134,
+              "wait_samples": 7,
+              "mach_message_samples": 7,
+              "metal_waits": 0
+            }
+          },
+          {
+            "name": "widedown2",
+            "phase": "start_0_100ms",
+            "interval_index": 1,
+            "start_us": 2352290027,
+            "end_us": 2352331604,
+            "offset_us": 26583,
+            "duration_us": 41577,
+            "hid_reports": 5,
+            "max_inject_to_hid_us": 197,
+            "samples": [
+              {
+                "seq": 1025,
+                "app_cpu_pct": 33.59,
+                "gpu_pct": 65.1
+              }
+            ],
+            "metal": {
+              "start_us": 2352286634,
+              "end_us": 2352326034,
+              "overlap_us": 36007,
+              "gap_us": 39400,
+              "previous_completion_to_create_us": 6018,
+              "previous_commit_to_create_us": 22384,
+              "previous_commit_to_create_cpu_us": 1884,
+              "create_to_commit_us": 4584,
+              "create_to_commit_cpu_us": 4631,
+              "commit_to_schedule_us": 11638,
+              "schedule_to_complete_us": 17160,
+              "draws": 209,
+              "wait_samples": 2,
+              "mach_message_samples": 2,
+              "metal_waits": 0
+            }
+          }
+        ],
+        "cadence": {
+          "first_us": 2342715437,
+          "last_us": 2352855471,
+          "commands": 1099,
+          "threshold_us": 25000,
+          "count": 0,
+          "during_drag": 0,
+          "between_drags": 0,
+          "create_to_commit_us": {
+            "count": 1099,
+            "mean": 993.246,
+            "median": 893,
+            "p99": 2374.54,
+            "maximum": 4903,
+            "p01": 732.9,
+            "p95": 1544.8
+          },
+          "long_command_spacing_us": null,
+          "long_commands": []
+        }
+      }
+    },
+    "ui41": {
+      "portrait": {
+        "phases": {
+          "start_0_100ms": {
+            "intervals": 28,
+            "over_12500_us": 10,
+            "over_12500_pct": 35.714,
+            "interval_us": {
+              "count": 28,
+              "mean": 22923.143,
+              "median": 8388.0,
+              "p99": 141707.42,
+              "maximum": 141722,
+              "p01": 8222.52,
+              "p95": 109582.45
+            },
+            "over_100ms": 2
+          },
+          "middle_100_300ms": {
+            "intervals": 101,
+            "over_12500_us": 22,
+            "over_12500_pct": 21.782,
+            "interval_us": {
+              "count": 101,
+              "mean": 12128.941,
+              "median": 8352,
+              "p99": 116623.0,
+              "maximum": 116624,
+              "p01": 8229.0,
+              "p95": 16725.0
+            },
+            "over_100ms": 2
+          },
+          "late_300ms_end": {
+            "intervals": 154,
+            "over_12500_us": 19,
+            "over_12500_pct": 12.338,
+            "interval_us": {
+              "count": 154,
+              "mean": 9903.76,
+              "median": 8349.0,
+              "p99": 16770.41,
+              "maximum": 99960,
+              "p01": 8233.18,
+              "p95": 16682.0
+            },
+            "over_100ms": 0
+          },
+          "after_lift_250ms": {
+            "intervals": 154,
+            "over_12500_us": 19,
+            "over_12500_pct": 12.338,
+            "interval_us": {
+              "count": 154,
+              "mean": 9361.364,
+              "median": 8343.5,
+              "p99": 16710.69,
+              "maximum": 16756,
+              "p01": 8238.0,
+              "p95": 16657.35
+            },
+            "over_100ms": 0
+          }
+        },
+        "gaps_over_33333_us": [
+          {
+            "name": "processup0",
+            "phase": "middle_100_300ms",
+            "interval_index": 18,
+            "start_us": 1431866294,
+            "end_us": 1431982918,
+            "offset_us": 272056,
+            "duration_us": 116624,
+            "hid_reports": 14,
+            "max_inject_to_hid_us": 169,
+            "samples": [
+              {
+                "seq": 152,
+                "app_cpu_pct": 59.36,
+                "gpu_pct": 58.07
+              },
+              {
+                "seq": 153,
+                "app_cpu_pct": 43.48,
+                "gpu_pct": 67.98
+              }
+            ],
+            "metal": {
+              "start_us": 1431861357,
+              "end_us": 1431981907,
+              "overlap_us": 115613,
+              "gap_us": 120550,
+              "previous_completion_to_create_us": 22787,
+              "previous_commit_to_create_us": 40901,
+              "previous_commit_to_create_cpu_us": 1663,
+              "create_to_commit_us": 85785,
+              "create_to_commit_cpu_us": 80789,
+              "commit_to_schedule_us": 3171,
+              "schedule_to_complete_us": 8807,
+              "draws": 54,
+              "wait_samples": 0,
+              "mach_message_samples": 0,
+              "metal_waits": 0
+            }
+          },
+          {
+            "name": "processdown0",
+            "phase": "start_0_100ms",
+            "interval_index": 1,
+            "start_us": 1433807895,
+            "end_us": 1433949617,
+            "offset_us": 17512,
+            "duration_us": 141722,
+            "hid_reports": 17,
+            "max_inject_to_hid_us": 177,
+            "samples": [
+              {
+                "seq": 160,
+                "app_cpu_pct": 39.32,
+                "gpu_pct": 24.16
+              },
+              {
+                "seq": 161,
+                "app_cpu_pct": 30.87,
+                "gpu_pct": 74.99
+              }
+            ],
+            "metal": {
+              "start_us": 1433804036,
+              "end_us": 1433942790,
+              "overlap_us": 134895,
+              "gap_us": 138754,
+              "previous_completion_to_create_us": 55022,
+              "previous_commit_to_create_us": 66162,
+              "previous_commit_to_create_cpu_us": 1433,
+              "create_to_commit_us": 73100,
+              "create_to_commit_cpu_us": 70494,
+              "commit_to_schedule_us": 1832,
+              "schedule_to_complete_us": 8800,
+              "draws": 49,
+              "wait_samples": 0,
+              "mach_message_samples": 0,
+              "metal_waits": 0
+            }
+          },
+          {
+            "name": "processup1",
+            "phase": "start_0_100ms",
+            "interval_index": 1,
+            "start_us": 1436057937,
+            "end_us": 1436099604,
+            "offset_us": 17313,
+            "duration_us": 41667,
+            "hid_reports": 4,
+            "max_inject_to_hid_us": 136,
+            "samples": [
+              {
+                "seq": 169,
+                "app_cpu_pct": 23.12,
+                "gpu_pct": 49.55
+              }
+            ],
+            "metal": {
+              "start_us": 1436053408,
+              "end_us": 1436097059,
+              "overlap_us": 39122,
+              "gap_us": 43651,
+              "previous_completion_to_create_us": 31915,
+              "previous_commit_to_create_us": 42489,
+              "previous_commit_to_create_cpu_us": 2777,
+              "create_to_commit_us": 544,
+              "create_to_commit_cpu_us": 550,
+              "commit_to_schedule_us": 2771,
+              "schedule_to_complete_us": 8421,
+              "draws": 49,
+              "wait_samples": 0,
+              "mach_message_samples": 0,
+              "metal_waits": 0
+            }
+          },
+          {
+            "name": "processdown1",
+            "phase": "start_0_100ms",
+            "interval_index": 2,
+            "start_us": 1437858021,
+            "end_us": 1437999689,
+            "offset_us": 18986,
+            "duration_us": 141668,
+            "hid_reports": 17,
+            "max_inject_to_hid_us": 288,
+            "samples": [
+              {
+                "seq": 176,
+                "app_cpu_pct": 45.5,
+                "gpu_pct": 60.75
+              },
+              {
+                "seq": 177,
+                "app_cpu_pct": 34.97,
+                "gpu_pct": 63.39
+              }
+            ],
+            "metal": {
+              "start_us": 1437855739,
+              "end_us": 1437993126,
+              "overlap_us": 135105,
+              "gap_us": 137387,
+              "previous_completion_to_create_us": 44910,
+              "previous_commit_to_create_us": 57764,
+              "previous_commit_to_create_cpu_us": 2300,
+              "create_to_commit_us": 81378,
+              "create_to_commit_cpu_us": 75461,
+              "commit_to_schedule_us": 1903,
+              "schedule_to_complete_us": 9196,
+              "draws": 49,
+              "wait_samples": 0,
+              "mach_message_samples": 0,
+              "metal_waits": 0
+            }
+          },
+          {
+            "name": "processup2",
+            "phase": "start_0_100ms",
+            "interval_index": 0,
+            "start_us": 1439632986,
+            "end_us": 1439666435,
+            "offset_us": 2135,
+            "duration_us": 33449,
+            "hid_reports": 4,
+            "max_inject_to_hid_us": 158,
+            "samples": [
+              {
+                "seq": 183,
+                "app_cpu_pct": 19.87,
+                "gpu_pct": 67.8
+              }
+            ],
+            "metal": {
+              "start_us": 1439628215,
+              "end_us": 1439673319,
+              "overlap_us": 33449,
+              "gap_us": 45104,
+              "previous_completion_to_create_us": 14111,
+              "previous_commit_to_create_us": 24565,
+              "previous_commit_to_create_cpu_us": 1156,
+              "create_to_commit_us": 6037,
+              "create_to_commit_cpu_us": 6100,
+              "commit_to_schedule_us": 4444,
+              "schedule_to_complete_us": 20512,
+              "draws": 61,
+              "wait_samples": 0,
+              "mach_message_samples": 0,
+              "metal_waits": 0
+            }
+          },
+          {
+            "name": "processup2",
+            "phase": "middle_100_300ms",
+            "interval_index": 22,
+            "start_us": 1439874742,
+            "end_us": 1439991365,
+            "offset_us": 243891,
+            "duration_us": 116623,
+            "hid_reports": 14,
+            "max_inject_to_hid_us": 148,
+            "samples": [
+              {
+                "seq": 184,
+                "app_cpu_pct": 52.62,
+                "gpu_pct": 64.16
+              },
+              {
+                "seq": 185,
+                "app_cpu_pct": 30.58,
+                "gpu_pct": 63.9
+              }
+            ],
+            "metal": {
+              "start_us": 1439874745,
+              "end_us": 1439990800,
+              "overlap_us": 116055,
+              "gap_us": 116055,
+              "previous_completion_to_create_us": 25936,
+              "previous_commit_to_create_us": 40926,
+              "previous_commit_to_create_cpu_us": 1527,
+              "create_to_commit_us": 79017,
+              "create_to_commit_cpu_us": 73059,
+              "commit_to_schedule_us": 1773,
+              "schedule_to_complete_us": 9329,
+              "draws": 49,
+              "wait_samples": 0,
+              "mach_message_samples": 0,
+              "metal_waits": 0
+            }
+          },
+          {
+            "name": "processdown2",
+            "phase": "start_0_100ms",
+            "interval_index": 0,
+            "start_us": 1441433094,
+            "end_us": 1441483089,
+            "offset_us": 11608,
+            "duration_us": 49995,
+            "hid_reports": 6,
+            "max_inject_to_hid_us": 137,
+            "samples": [
+              {
+                "seq": 191,
+                "app_cpu_pct": 34.48,
+                "gpu_pct": 71.45
+              }
+            ],
+            "metal": {
+              "start_us": 1441429164,
+              "end_us": 1441479285,
+              "overlap_us": 46191,
+              "gap_us": 50121,
+              "previous_completion_to_create_us": 38136,
+              "previous_commit_to_create_us": 49284,
+              "previous_commit_to_create_cpu_us": 1426,
+              "create_to_commit_us": 490,
+              "create_to_commit_cpu_us": 495,
+              "commit_to_schedule_us": 2804,
+              "schedule_to_complete_us": 8691,
+              "draws": 49,
+              "wait_samples": 0,
+              "mach_message_samples": 0,
+              "metal_waits": 0
+            }
+          },
+          {
+            "name": "processdown2",
+            "phase": "late_300ms_end",
+            "interval_index": 44,
+            "start_us": 1441883132,
+            "end_us": 1441983092,
+            "offset_us": 461646,
+            "duration_us": 99960,
+            "hid_reports": 12,
+            "max_inject_to_hid_us": 509,
+            "samples": [
+              {
+                "seq": 192,
+                "app_cpu_pct": 58.36,
+                "gpu_pct": 71.7
+              },
+              {
+                "seq": 193,
+                "app_cpu_pct": 28.79,
+                "gpu_pct": 69.54
+              }
+            ],
+            "metal": {
+              "start_us": 1441880415,
+              "end_us": 1441981857,
+              "overlap_us": 98725,
+              "gap_us": 101442,
+              "previous_completion_to_create_us": 20210,
+              "previous_commit_to_create_us": 34199,
+              "previous_commit_to_create_cpu_us": 1378,
+              "create_to_commit_us": 70699,
+              "create_to_commit_cpu_us": 65076,
+              "commit_to_schedule_us": 1623,
+              "schedule_to_complete_us": 8910,
+              "draws": 49,
+              "wait_samples": 0,
+              "mach_message_samples": 0,
+              "metal_waits": 0
+            }
+          }
+        ],
+        "cadence": {
+          "first_us": 1431594238,
+          "last_us": 1442011756,
+          "commands": 941,
+          "threshold_us": 25000,
+          "count": 11,
+          "during_drag": 5,
+          "between_drags": 6,
+          "create_to_commit_us": {
+            "count": 941,
+            "mean": 1804.878,
+            "median": 593,
+            "p99": 66988.2,
+            "maximum": 85785,
+            "p01": 466.4,
+            "p95": 4874.0
+          },
+          "long_command_spacing_us": {
+            "count": 10,
+            "mean": 1001648.1,
+            "median": 1008301.5,
+            "p99": 1039400.71,
+            "maximum": 1041649,
+            "p01": 959015.07,
+            "p95": 1030407.55
+          },
+          "long_commands": [
+            {
+              "created_us": 1431884144,
+              "gesture": "processup0",
+              "sample_seq": 152,
+              "draws": 54,
+              "create_to_commit_us": 85785,
+              "cpu_us": 80789
+            },
+            {
+              "created_us": 1432893652,
+              "gesture": null,
+              "sample_seq": 156,
+              "draws": 85,
+              "create_to_commit_us": 71142,
+              "cpu_us": 68855
+            },
+            {
+              "created_us": 1433859058,
+              "gesture": "processdown0",
+              "sample_seq": 160,
+              "draws": 49,
+              "create_to_commit_us": 73100,
+              "cpu_us": 70494
+            },
+            {
+              "created_us": 1434867369,
+              "gesture": null,
+              "sample_seq": 164,
+              "draws": 49,
+              "create_to_commit_us": 74052,
+              "cpu_us": 68037
+            },
+            {
+              "created_us": 1435883949,
+              "gesture": null,
+              "sample_seq": 168,
+              "draws": 49,
+              "create_to_commit_us": 81336,
+              "cpu_us": 75719
+            },
+            {
+              "created_us": 1436900617,
+              "gesture": null,
+              "sample_seq": 172,
+              "draws": 49,
+              "create_to_commit_us": 67255,
+              "cpu_us": 61549
+            },
+            {
+              "created_us": 1437900649,
+              "gesture": "processdown1",
+              "sample_seq": 176,
+              "draws": 49,
+              "create_to_commit_us": 81378,
+              "cpu_us": 75461
+            },
+            {
+              "created_us": 1438859032,
+              "gesture": null,
+              "sample_seq": 180,
+              "draws": 49,
+              "create_to_commit_us": 66588,
+              "cpu_us": 63901
+            },
+            {
+              "created_us": 1439900681,
+              "gesture": "processup2",
+              "sample_seq": 184,
+              "draws": 49,
+              "create_to_commit_us": 79017,
+              "cpu_us": 73059
+            },
+            {
+              "created_us": 1440892333,
+              "gesture": null,
+              "sample_seq": 188,
+              "draws": 49,
+              "create_to_commit_us": 73788,
+              "cpu_us": 68271
+            },
+            {
+              "created_us": 1441900625,
+              "gesture": "processdown2",
+              "sample_seq": 192,
+              "draws": 49,
+              "create_to_commit_us": 70699,
+              "cpu_us": 65076
+            }
+          ]
+        }
+      },
+      "landscape": {
+        "phases": {
+          "start_0_100ms": {
+            "intervals": 39,
+            "over_12500_us": 10,
+            "over_12500_pct": 25.641,
+            "interval_us": {
+              "count": 39,
+              "mean": 13681.026,
+              "median": 8363,
+              "p99": 41701.72,
+              "maximum": 41704,
+              "p01": 8249.64,
+              "p95": 41689.9
+            },
+            "over_100ms": 0
+          },
+          "middle_100_300ms": {
+            "intervals": 138,
+            "over_12500_us": 6,
+            "over_12500_pct": 4.348,
+            "interval_us": {
+              "count": 138,
+              "mean": 8695.761,
+              "median": 8341.0,
+              "p99": 16706.43,
+              "maximum": 16738,
+              "p01": 8231.96,
+              "p95": 8471.45
+            },
+            "over_100ms": 0
+          },
+          "late_300ms_end": {
+            "intervals": 170,
+            "over_12500_us": 13,
+            "over_12500_pct": 7.647,
+            "interval_us": {
+              "count": 170,
+              "mean": 9754.624,
+              "median": 8340.5,
+              "p99": 58267.64,
+              "maximum": 67263,
+              "p01": 8240.42,
+              "p95": 16663.25
+            },
+            "over_100ms": 0
+          },
+          "after_lift_250ms": {
+            "intervals": 160,
+            "over_12500_us": 6,
+            "over_12500_pct": 3.75,
+            "interval_us": {
+              "count": 160,
+              "mean": 9063.294,
+              "median": 8341.0,
+              "p99": 26897.11,
+              "maximum": 58220,
+              "p01": 8235.77,
+              "p95": 8430.25
+            },
+            "over_100ms": 0
+          }
+        },
+        "gaps_over_33333_us": [
+          {
+            "name": "wideup0",
+            "phase": "late_300ms_end",
+            "interval_index": 29,
+            "start_us": 1614752733,
+            "end_us": 1614819996,
+            "offset_us": 343589,
+            "duration_us": 67263,
+            "hid_reports": 8,
+            "max_inject_to_hid_us": 333,
+            "samples": [
+              {
+                "seq": 884,
+                "app_cpu_pct": 41.89,
+                "gpu_pct": 43.56
+              }
+            ],
+            "metal": {
+              "start_us": 1614743244,
+              "end_us": 1614812834,
+              "overlap_us": 60101,
+              "gap_us": 69590,
+              "previous_completion_to_create_us": 24123,
+              "previous_commit_to_create_us": 32835,
+              "previous_commit_to_create_cpu_us": 1414,
+              "create_to_commit_us": 37623,
+              "create_to_commit_cpu_us": 37993,
+              "commit_to_schedule_us": 2087,
+              "schedule_to_complete_us": 5757,
+              "draws": 48,
+              "wait_samples": 5,
+              "mach_message_samples": 5,
+              "metal_waits": 0
+            }
+          },
+          {
+            "name": "widedown0",
+            "phase": "start_0_100ms",
+            "interval_index": 0,
+            "start_us": 1616336073,
+            "end_us": 1616377747,
+            "offset_us": 16198,
+            "duration_us": 41674,
+            "hid_reports": 5,
+            "max_inject_to_hid_us": 135,
+            "samples": [
+              {
+                "seq": 890,
+                "app_cpu_pct": 20.36,
+                "gpu_pct": 32.1
+              }
+            ],
+            "metal": {
+              "start_us": 1616334416,
+              "end_us": 1616376727,
+              "overlap_us": 40654,
+              "gap_us": 42311,
+              "previous_completion_to_create_us": 32902,
+              "previous_commit_to_create_us": 41165,
+              "previous_commit_to_create_cpu_us": 1389,
+              "create_to_commit_us": 617,
+              "create_to_commit_cpu_us": 624,
+              "commit_to_schedule_us": 3211,
+              "schedule_to_complete_us": 5581,
+              "draws": 49,
+              "wait_samples": 7,
+              "mach_message_samples": 7,
+              "metal_waits": 0
+            }
+          },
+          {
+            "name": "widedown0",
+            "phase": "late_300ms_end",
+            "interval_index": 47,
+            "start_us": 1616769407,
+            "end_us": 1616827705,
+            "offset_us": 449532,
+            "duration_us": 58298,
+            "hid_reports": 7,
+            "max_inject_to_hid_us": 145,
+            "samples": [
+              {
+                "seq": 892,
+                "app_cpu_pct": 49.16,
+                "gpu_pct": 47.51
+              }
+            ],
+            "metal": {
+              "start_us": 1616764354,
+              "end_us": 1616820872,
+              "overlap_us": 51465,
+              "gap_us": 56518,
+              "previous_completion_to_create_us": 11280,
+              "previous_commit_to_create_us": 21524,
+              "previous_commit_to_create_cpu_us": 1388,
+              "create_to_commit_us": 37831,
+              "create_to_commit_cpu_us": 34839,
+              "commit_to_schedule_us": 1973,
+              "schedule_to_complete_us": 5434,
+              "draws": 49,
+              "wait_samples": 2,
+              "mach_message_samples": 2,
+              "metal_waits": 0
+            }
+          },
+          {
+            "name": "wideup1",
+            "phase": "start_0_100ms",
+            "interval_index": 1,
+            "start_us": 1618294445,
+            "end_us": 1618336143,
+            "offset_us": 13850,
+            "duration_us": 41698,
+            "hid_reports": 5,
+            "max_inject_to_hid_us": 129,
+            "samples": [
+              {
+                "seq": 898,
+                "app_cpu_pct": 28.14,
+                "gpu_pct": 46.9
+              }
+            ],
+            "metal": {
+              "start_us": 1618293894,
+              "end_us": 1618334542,
+              "overlap_us": 40097,
+              "gap_us": 40648,
+              "previous_completion_to_create_us": 31765,
+              "previous_commit_to_create_us": 40107,
+              "previous_commit_to_create_cpu_us": 1282,
+              "create_to_commit_us": 667,
+              "create_to_commit_cpu_us": 675,
+              "commit_to_schedule_us": 2808,
+              "schedule_to_complete_us": 5408,
+              "draws": 48,
+              "wait_samples": 7,
+              "mach_message_samples": 7,
+              "metal_waits": 0
+            }
+          },
+          {
+            "name": "wideup1",
+            "phase": "late_300ms_end",
+            "interval_index": 52,
+            "start_us": 1618761161,
+            "end_us": 1618819415,
+            "offset_us": 480566,
+            "duration_us": 58254,
+            "hid_reports": 7,
+            "max_inject_to_hid_us": 148,
+            "samples": [
+              {
+                "seq": 900,
+                "app_cpu_pct": 39.6,
+                "gpu_pct": 45.21
+              }
+            ],
+            "metal": {
+              "start_us": 1618751812,
+              "end_us": 1618817096,
+              "overlap_us": 55935,
+              "gap_us": 65284,
+              "previous_completion_to_create_us": 23857,
+              "previous_commit_to_create_us": 32796,
+              "previous_commit_to_create_cpu_us": 1322,
+              "create_to_commit_us": 30954,
+              "create_to_commit_cpu_us": 27886,
+              "commit_to_schedule_us": 5074,
+              "schedule_to_complete_us": 5399,
+              "draws": 49,
+              "wait_samples": 5,
+              "mach_message_samples": 5,
+              "metal_waits": 0
+            }
+          },
+          {
+            "name": "widedown1",
+            "phase": "start_0_100ms",
+            "interval_index": 2,
+            "start_us": 1620211211,
+            "end_us": 1620252770,
+            "offset_us": 18774,
+            "duration_us": 41559,
+            "hid_reports": 5,
+            "max_inject_to_hid_us": 271,
+            "samples": [
+              {
+                "seq": 906,
+                "app_cpu_pct": 39.37,
+                "gpu_pct": 49.17
+              }
+            ],
+            "metal": {
+              "start_us": 1620205876,
+              "end_us": 1620251442,
+              "overlap_us": 40231,
+              "gap_us": 45566,
+              "previous_completion_to_create_us": 36410,
+              "previous_commit_to_create_us": 45478,
+              "previous_commit_to_create_cpu_us": 2110,
+              "create_to_commit_us": 648,
+              "create_to_commit_cpu_us": 654,
+              "commit_to_schedule_us": 3010,
+              "schedule_to_complete_us": 5498,
+              "draws": 49,
+              "wait_samples": 9,
+              "mach_message_samples": 9,
+              "metal_waits": 0
+            }
+          },
+          {
+            "name": "wideup2",
+            "phase": "start_0_100ms",
+            "interval_index": 2,
+            "start_us": 1622111159,
+            "end_us": 1622152863,
+            "offset_us": 16813,
+            "duration_us": 41704,
+            "hid_reports": 5,
+            "max_inject_to_hid_us": 115,
+            "samples": [
+              {
+                "seq": 913,
+                "app_cpu_pct": 24.08,
+                "gpu_pct": 49.74
+              }
+            ],
+            "metal": {
+              "start_us": 1622110466,
+              "end_us": 1622151104,
+              "overlap_us": 39945,
+              "gap_us": 40638,
+              "previous_completion_to_create_us": 31878,
+              "previous_commit_to_create_us": 41017,
+              "previous_commit_to_create_cpu_us": 1283,
+              "create_to_commit_us": 588,
+              "create_to_commit_cpu_us": 594,
+              "commit_to_schedule_us": 2759,
+              "schedule_to_complete_us": 5413,
+              "draws": 48,
+              "wait_samples": 7,
+              "mach_message_samples": 7,
+              "metal_waits": 0
+            }
+          },
+          {
+            "name": "widedown2",
+            "phase": "start_0_100ms",
+            "interval_index": 1,
+            "start_us": 1624036189,
+            "end_us": 1624077878,
+            "offset_us": 14358,
+            "duration_us": 41689,
+            "hid_reports": 5,
+            "max_inject_to_hid_us": 124,
+            "samples": [
+              {
+                "seq": 921,
+                "app_cpu_pct": 27.84,
+                "gpu_pct": 47.51
+              }
+            ],
+            "metal": {
+              "start_us": 1624035942,
+              "end_us": 1624076249,
+              "overlap_us": 40060,
+              "gap_us": 40307,
+              "previous_completion_to_create_us": 31450,
+              "previous_commit_to_create_us": 40288,
+              "previous_commit_to_create_cpu_us": 1446,
+              "create_to_commit_us": 604,
+              "create_to_commit_cpu_us": 610,
+              "commit_to_schedule_us": 2895,
+              "schedule_to_complete_us": 5358,
+              "draws": 49,
+              "wait_samples": 7,
+              "mach_message_samples": 6,
+              "metal_waits": 0
+            }
+          }
+        ],
+        "cadence": {
+          "first_us": 1614409144,
+          "last_us": 1624612494,
+          "commands": 1087,
+          "threshold_us": 25000,
+          "count": 9,
+          "during_drag": 3,
+          "between_drags": 6,
+          "create_to_commit_us": {
+            "count": 1087,
+            "mean": 1224.989,
+            "median": 638,
+            "p99": 5434.66,
+            "maximum": 44752,
+            "p01": 499.58,
+            "p95": 1621.7
+          },
+          "long_command_spacing_us": {
+            "count": 8,
+            "mean": 1126040.125,
+            "median": 1004179.0,
+            "p99": 1908008.74,
+            "maximum": 1975098,
+            "p01": 992172.9,
+            "p95": 1639651.7
+          },
+          "long_commands": [
+            {
+              "created_us": 1614767367,
+              "gesture": "wideup0",
+              "sample_seq": 884,
+              "draws": 48,
+              "create_to_commit_us": 37623,
+              "cpu_us": 37993
+            },
+            {
+              "created_us": 1615784047,
+              "gesture": null,
+              "sample_seq": 888,
+              "draws": 48,
+              "create_to_commit_us": 33223,
+              "cpu_us": 33566
+            },
+            {
+              "created_us": 1616775634,
+              "gesture": "widedown0",
+              "sample_seq": 892,
+              "draws": 49,
+              "create_to_commit_us": 37831,
+              "cpu_us": 34839
+            },
+            {
+              "created_us": 1617775626,
+              "gesture": null,
+              "sample_seq": 896,
+              "draws": 49,
+              "create_to_commit_us": 40310,
+              "cpu_us": 37489
+            },
+            {
+              "created_us": 1618775669,
+              "gesture": "wideup1",
+              "sample_seq": 900,
+              "draws": 49,
+              "create_to_commit_us": 30954,
+              "cpu_us": 27886
+            },
+            {
+              "created_us": 1619775626,
+              "gesture": null,
+              "sample_seq": 904,
+              "draws": 48,
+              "create_to_commit_us": 37766,
+              "cpu_us": 38163
+            },
+            {
+              "created_us": 1621750724,
+              "gesture": null,
+              "sample_seq": 912,
+              "draws": 49,
+              "create_to_commit_us": 44752,
+              "cpu_us": 42316
+            },
+            {
+              "created_us": 1622767373,
+              "gesture": null,
+              "sample_seq": 916,
+              "draws": 49,
+              "create_to_commit_us": 25122,
+              "cpu_us": 25385
+            },
+            {
+              "created_us": 1623775688,
+              "gesture": null,
+              "sample_seq": 920,
+              "draws": 48,
+              "create_to_commit_us": 42461,
+              "cpu_us": 39473
+            }
+          ]
+        }
+      }
+    }
+  }
+}
