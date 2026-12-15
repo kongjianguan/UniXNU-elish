@@ -22,6 +22,7 @@ ROOT=${UNIXNU_BUILD_ROOT:-/home/misaka/workspace/unixnu-elish-build}
 DEV=${UNIXNU_DEVICE:-$ROOT/wifi-ajfix/wt}
 PATCH=${UNIXNU_FENCE_PATCH:-$ROOT/wsl-patches/wsl-patches/fence-tri-state.patch}
 EARLY_WDT_PATCH=${UNIXNU_EARLY_WATCHDOG_PATCH:-$ROOT/wsl-patches/wsl-patches/early-watchdog.patch}
+APPSYNC_PATCH=${UNIXNU_APPSYNC_PATCH:-}
 BASE=${UNIXNU_BASE_IMG:-$ROOT/wifi-ajfix/usb-edb25-188m-boot-watchdog-debug-hil.img}
 UNPACK=$ROOT/wifi-ajfix/unpack_bootimg.py
 PACKER=$ROOT/wifi-ajfix/mkbootimg.py
@@ -67,6 +68,10 @@ for path in "$DEV/build/uniXNU-core/unixnu" "$DEV/build/gop/b14/GopFramebuffer" 
     [ -e "$path" ] || die "missing input: $path"
     printf '  ok %s\n' "${path#$ROOT/}"
 done
+if [ -n "$APPSYNC_PATCH" ]; then
+    [ -f "$APPSYNC_PATCH" ] || die "missing input: $APPSYNC_PATCH"
+    printf '  ok %s\n' "$APPSYNC_PATCH"
+fi
 
 BASE_SHA=$(sha256sum <"$BASE" | awk '{print $1}')
 
@@ -87,6 +92,23 @@ fi
 if ! grep -Fxq early-watchdog.patch "$DEV/patches/xnu/series"; then
     [ "$(stat -c %h "$DEV/patches/xnu/series")" = 1 ] || die "shared series file"
     printf '%s\n' early-watchdog.patch >> "$DEV/patches/xnu/series"
+fi
+
+if [ -n "$APPSYNC_PATCH" ]; then
+    say "apply the AppSync kernel patch"
+    mkdir -p "$DEV/patches/xnu"
+    installed=$DEV/patches/xnu/elish-appsync.patch
+    if [ -e "$installed" ]; then
+        cmp -s "$APPSYNC_PATCH" "$installed" || die "installed AppSync patch differs from the tracked patch"
+    else
+        install -m 0644 "$APPSYNC_PATCH" "$installed"
+    fi
+    if ! grep -Fxq elish-appsync.patch "$DEV/patches/xnu/series"; then
+        [ "$(stat -c %h "$DEV/patches/xnu/series")" = 1 ] || die "shared series file"
+        printf '%s\n' elish-appsync.patch >> "$DEV/patches/xnu/series"
+    fi
+    python3 -B "$(dirname -- "$0")/update-appsync-stamp.py" --device "$DEV" \
+        --stamp "$OUT_DIR/performance-inputs.sha256"
 fi
 
 say "kernel build (jobs=$JOBS)"
@@ -127,6 +149,10 @@ grep -aq '\[c3-fence\]' "$KERNEL" || die "kernel.macho has no [c3-fence] probe; 
 grep -aq 'publishFenceProgress' "$KERNEL" || die "kernel.macho has no publishFenceProgress body"
 grep -aq '\[elish-boot\] wdt early arm' "$KERNEL" || die "kernel.macho has no [elish-boot] wdt early arm probe"
 grep -aq 'elish-early-hang-test' "$KERNEL" || die "kernel.macho has no elish-early-hang-test probe"
+if [ -n "$APPSYNC_PATCH" ]; then
+    grep -aqF -- '[appsync-runtime]' "$KERNEL" || die "kernel.macho has no AppSync runtime mount code"
+    grep -aqF -- '[appsync-trust]' "$KERNEL" || die "kernel.macho has no AppSync trust cache code"
+fi
 KERNEL_SHA=$(sha256sum <"$KERNEL" | awk '{print $1}')
 KERNEL_BYTES=$(stat -c %s "$KERNEL")
 printf '  magic=%s sha256=%s bytes=%s\n' "$magic" "$KERNEL_SHA" "$KERNEL_BYTES"

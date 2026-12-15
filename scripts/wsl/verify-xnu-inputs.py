@@ -35,8 +35,8 @@ def check(root, manifest_path):
     device = root / 'wifi-ajfix/wt'
     work = device / 'build/elish-v2/ipados-17.7.11-21H461/elish-v2'
     manifest = json.loads(manifest_path.read_text())
-    image = manifest_path.with_name(manifest_path.name.removesuffix('.manifest.json') + '-debug-hil.img')
-    if image.resolve() != Path(manifest['image']).resolve() or digest(image) != manifest['image_sha256']:
+    image = Path(manifest['image'])
+    if not image.is_file() or digest(image) != manifest['image_sha256']:
         raise ValueError('Image and manifest differ')
     kernel = digest(work / 'kernel/kernel.macho')
     if kernel != manifest['kernel_sha256']:
@@ -76,6 +76,17 @@ def check(root, manifest_path):
     debug_header = digest(source / 'bsd/kern/elish_debug_device.inc')
     if debug_header != digest(device / 'build/elish_debug_device.inc'):
         raise ValueError('XNU and device debug header differ')
+    if 'appsync' in manifest:
+        kernel_blob = (work / 'kernel/kernel.macho').read_bytes()
+        if b'[appsync-runtime]' not in kernel_blob or b'[appsync-trust]' not in kernel_blob:
+            raise ValueError('AppSync kernel probes missing from built kernel')
+        if 'appsync=1' not in manifest.get('args', []) or 'gpu-addon=1' not in manifest.get('args', []):
+            raise ValueError('AppSync boot arguments missing from manifest')
+        app = manifest['appsync']
+        if app.get('verification', {}).get('image_sha256') != manifest['image_sha256']:
+            raise ValueError('AppSync readback differs from final image')
+        if not app.get('trust_cdhashes') or not app.get('trust_original_module_sha256'):
+            raise ValueError('AppSync trust cache metadata is incomplete')
     return dict(scope='xnu_and_display', image_sha256=manifest['image_sha256'], kernel_sha256=kernel,
                 display=check_display(work / 'tree', device), debug_header_sha256=debug_header,
                 xnu_commit=head, stamp_sha256=digest(stamp), patches=patches,

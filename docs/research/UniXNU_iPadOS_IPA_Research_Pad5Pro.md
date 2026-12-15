@@ -1,6 +1,7 @@
 # UniXNU 移植版 iPadOS：IPA 安装机制与小米平板 5 Pro 调研汇总
 
 > 调研日期：2026-12-14\
+> 移植更新：2026-12-16\
 > 目标读者：维护 UniXNU 私有派生仓库的开发者\
 > 目标设备：小米平板 5 Pro（需进一步确认 Wi-Fi / 5G 型号）\
 > 目标：参考公开实现，评估 IPA 安装支持的架构、依赖、验证点与移植工作量。
@@ -11,7 +12,7 @@
 
 1. **先确认设备代号。** 小米平板 5 Pro Wi-Fi 对应 `elish`；小米平板 5 Pro 5G 对应 `enuma`。普通小米平板 5 是 `nabu`，不是 Pad 5 Pro。三者不可仅凭商品名互换设备树、UEFI、分区或内存参数。
 2. **最接近目标设备的公开参考是 `hpadmx/UniXNU-elish` 和 `wh1stl3/UniXNU-enuma`。** 两个仓库都以 Snapdragon 870 / SM8250-AC 为基础，但公开资料显示它们的硬件 bring-up 阶段、验证证据和缺项不同。
-3. **UniXNU 当前公开的 AppSync 方案落在 `sheng`（小米平板 6S Pro，SM8550）iPadOS 27.0.1 配置上。** 官方安全文档说明其将 AppSync Unified 的安装验证与 FrontBoard 启动处理机制应用于用户应用包，并配套 XNU 侧的运行时信任登记。没有证据表明这套适配已经被 `elish` 或 `enuma` 集成。
+3. **UniXNU 公开的 AppSync 参考实现来自 `sheng`（小米平板 6S Pro，SM8550）iPadOS 27.0.1。** 官方安全文档说明其将 AppSync Unified 的安装验证与 FrontBoard 启动处理机制应用于用户应用包，并配套 XNU 侧的运行时信任登记。截至 2026-12-16，本仓库已完成 `elish` 的 `21H461` 用户态组件、内核信任登记与调试镜像打包，宿主机测试、完整内核构建、镜像回读和 WSL 源码/XNU 输入校验均通过；真机启动、安装、应用启动和重启后的行为仍需通过 HIL 门禁验证。
 4. **AppSync 与 FairPlay 砸壳是两件事。** AppSync 处理安装/签名策略，不负责解密 FairPlay 加密的 App Store 可执行文件，也不提供 App Store 账户授权。加密 IPA 不能因为安装限制放宽就自动变成可运行的明文程序。
 5. **对私有派生仓库，建议把工作拆成独立层：** IPA 容器解析与 MobileInstallation 流程、安装时签名修复策略、FrontBoard 启动策略、XNU/AMFI 运行时信任登记、entitlements 与资源封套保留、Data 卷持久化、兼容性和回归测试。不要把 `sheng` 的设备补丁整包照搬到 SM8250 设备。
 
@@ -129,9 +130,30 @@ UniXNU 官方《完整性与启动策略》文档明确记录：在 **sheng 的 
 - https://unixnu.com/zh/concepts/security
 - https://github.com/akemin-dayo/AppSync （AppSync Unified 上游）
 
-**适用性警告：** 上述 AppSync 端到端实现是 sheng 的公开案例，不代表它已经支持 elish/enuma。需要核对目标分支的 XNU 版本、AMFI 调用路径、MobileInstallation/installd 版本、FrontBoard 实现、Data 卷路径、trust cache 接口、entitlements 与构建 profile。
+**适用范围：** 本节记录 sheng 的公开参考实现。`elish` 的移植内容、构建方式和当前验证状态见 3.4；`enuma` 尚未在本仓库范围内集成和验证。
 
-### 3.4 AppSync 配置字段的含义
+### 3.4 elish 21H461 移植实现与验证状态
+
+本仓库参考 sheng 与 UniXNU 公共 `scripts/appsync/`，已经完成以下接入：
+
+- 用户态运行组件位于 `scripts/appsync/`，包括 `UniXNUAppSync.dylib`、`libunixnu-ldid.dylib`、`unixnu-appinst`，以及从 `21H461` 原始文件重新签名并修改依赖的 `installd`、MobileInstallation helper 与 SpringBoard。安装校验与 FrontBoard 信任 hook 覆盖 `/private/var/` 和 `/var/` 下的用户 `.app` 树，排除 `/private/var/staged_system_apps`。签名修复保留 entitlements、重建资源封套、递归处理 `PlugIns`、`Extensions` 与嵌套 Framework，拒绝加密 Mach-O 与越界符号链接。
+- 内核补丁 `scripts/wsl/patches/elish-appsync.patch` 在 `ubc_cs_blob_add` 完成签名结构校验后，把用户代码的 CodeDirectory 哈希登记到 engineering trust cache；每次启动最多 65536 个条目，锁内去重，登记失败会拒绝映射。`load_machfile` 会清除用户 `.app` 主可执行文件的 platform 状态。启动参数 `appsync=1` 安装 `/private/var/ngpu/appsync` 并挂载 `/usr/lib`、`/usr/libexec`、MobileInstallation helper 与 CoreServices 四个联合视图；全部组件可见后才设置运行就绪状态。`native_gpu_addon_prepare` 在 `appsync=1` 时会单独安装 NGPUADD2 负载中的 AppSync 文件，不依赖 `gpu-addon=1`；`appsync=0` 或未设置时保持原始行为。
+- 构建脚本 `scripts/build-appsync-hil.sh` 与 `scripts/wsl/pack-appsync.py` 把 54 个 AppSync 运行文件合并进既有 NGPUADD2 addon，把最终 6 个签名文件的 CDHash 写成新的 version 2 trust cache 模块，并写入 `appsync=1`。打包器保持原有 81 个 addon 条目和原有 7 个 trust 模块字节不变，随后重新解包核对内核哈希、BootShim+UEFI、启动参数、addon、trust cache 与镜像大小。
+
+2026-12-16 的验证结果：
+
+- 宿主机集成测试 `python3 -B scripts/appsync/tests/run.py --output .local/appsync-test` 通过。测试覆盖 60 次 hook 选项切换、65536 条信任登记上限与并发去重、IPA ZIP 路径和大小限制，以及从真实源码构建的 ldid 对无签名包、嵌套组件、CMS 转 ad-hoc、entitlements、双架构 Mach-O、并发修复、越界符号链接和加密代码的处理。
+- 完整内核构建成功，内核 SHA-256 为 `566300f8f1a4d82dcaf0f128cb43881cb60618193090c1f69f2e3bf046ca340c`。最终调试镜像位于 `.local/images/as1/as1-appsync-debug-hil.img`，SHA-256 为 `6d4d613a374abf97944551d1ca504802e98351832cc3293485ba41d6df5358be`，大小 199,307,264 字节，不超过 195 MiB 上限。
+- WSL 上 `scripts/wsl/verify-elish-source.sh` 在更新后的源码树上通过，输出 337 行文件摘要；`scripts/wsl/verify-xnu-inputs.py` 对最终镜像清单通过，共记录 81 个 XNU 补丁，`elish-appsync` 位于额外输入列表，镜像 SHA-256 与内核 SHA-256 和清单一致。
+- 最终镜像回读确认 135 个 addon 条目，其中 54 个为 AppSync 文件；trust cache 从 7 个模块增加到 8 个模块，新增模块包含 6 个最终签名文件的 CDHash；`unixnu.toml` 的 xnu 启动参数包含且仅包含一个 `appsync=1`，同时保留原有 `gpu-addon=1`。Mac 本地 `scripts/appsync/verify_final.py` 校验镜像 SHA-256、大小、运行报告摘要、CDHash 列表和 addon 条目全部通过。
+
+尚未验证的部分：
+
+- 本任务没有执行真机临时启动。真机验证需要先取得对应镜像的 HIL `pre_boot` 放行，再检查 `[appsync-runtime] ready=1`、`[appsync-trust]` 登记日志、IPA 安装日志、SpringBoard 启动结果以及重启后的再次登记。当前不能声称真机安装与启动已经通过。
+- FairPlay 加密应用仍会被拒绝，App Store 账户授权与购买校验不由本功能提供。
+- 运行组件输入只固定到 iPadOS 17.7.11 `21H461`；其他 iPadOS 版本需要重新确认系统二进制摘要、符号和 ABI。
+
+### 3.5 AppSync 配置字段的含义
 
 UniXNU 设备配置文档说明，设备通过 `[payload.runtime] appsync = true` 和匹配的内核补丁启用 AppSync 适配层。配置只是选择开关，不是独立功能实现；若没有对应运行时组件、安装 hook、FrontBoard 逻辑和 XNU 补丁，单独添加 TOML 字段不会产生完整能力。
 
@@ -141,7 +163,7 @@ UniXNU 设备配置文档说明，设备通过 `[payload.runtime] appsync = true
 
 ## 4. 对私有派生仓库的实现拆分建议
 
-建议把研究结果整理成若干可独立 review、可单独回滚的模块，而不是一次性引入整套设备特定补丁。
+建议把研究结果整理成若干可独立 review、可单独回滚的模块，避免一次性引入整套设备特定补丁。
 
 ### 4.1 安装路径
 
@@ -169,9 +191,9 @@ UniXNU 设备配置文档说明，设备通过 `[payload.runtime] appsync = true
 - trust cache 登记时机是否晚于结构验证、早于代码映射/签名回调。
 - 登记是否有锁、去重、容量上限和错误回滚。
 - 用户应用进程是否仍按第三方应用身份运行，而非错误继承平台二进制身份。
-- 重启后是否按预期重新登记，而不是留下不一致的持久状态。
+- 重启后是否按预期重新登记，避免留下不一致的持久状态。
 
-**安全边界：** 不应为了“能启动”而跳过签名结构、资源封套、可执行页哈希或 entitlement 格式验证。研究目标应是可审计、最小范围、失败关闭的开发/测试安装机制，而不是把系统整体安全策略无差别关闭。
+**安全边界：** 不应为了“能启动”而跳过签名结构、资源封套、可执行页哈希或 entitlement 格式验证。研究目标应是可审计、最小范围、失败关闭的开发/测试安装机制，避免把系统整体安全策略无差别关闭。
 
 ### 4.3 测试矩阵
 
@@ -206,7 +228,7 @@ UniXNU 设备配置文档说明，设备通过 `[payload.runtime] appsync = true
 | Trust cache 实现差异 | 动态登记接口可能受平台/补丁约束 | 目标 XNU 的接口、锁与容量限制。 |
 | Data 容器路径差异 | 安装 hook 和 FrontBoard 需要覆盖正确的用户应用目录 | 实机目录、容器数据库、安装暂存路径。 |
 | CPU 架构 | 应用可能只有 arm64e 或包含目标不支持的二进制 | IPA 内 Mach-O slice、最低系统版本。 |
-| GPU/Metal/图形栈 | 安装成功不代表游戏/图形应用能运行 | Metal 能力、GPU 驱动、图形 API 兼容性。 |
+| GPU/Metal/图形能力 | 安装成功不代表游戏/图形应用能运行 | Metal 能力、GPU 驱动、图形 API 兼容性。 |
 | 网络/DRM/反作弊 | 联网游戏可能依赖设备身份、TLS、反作弊或服务端策略 | 应用自有测试、网络日志与服务端许可。 |
 | 设备树与内存 | 错误的 DRAM/分区参数可能导致启动或数据损坏 | 逐机测量，不复制其他设备 LBA/DRAM 值。 |
 
@@ -342,9 +364,9 @@ XNU source commit：
 ## 9. 本次调研中的更正与未确认事项
 
 - 早先对话曾把 `elish` 和 `enuma` 的型号对应关系说得不够严谨。当前 UniXNU 官方设备页将 **elish 列为 Pad 5 Pro Wi-Fi，enuma 列为 Pad 5 Pro 5G**；请以设备实际代号为准。
-- 早先对话曾将 `sheng` 的 AppSync 安装能力描述得像是 UniXNU 通用能力。更准确的说法是：官方文档目前给出的明确端到端案例是 **sheng + iPadOS 27.0.1（24A446）**；本次检查的 elish/enuma 设备记录没有显示它们已集成并实机验证同一 AppSync 适配层。
+- `sheng` 仍是公开的 AppSync 参考实现。本仓库已为 `elish` 的 iPadOS 17.7.11 `21H461` 移植 AppSync，并完成宿主机测试、完整内核构建、镜像回读与 WSL 源码/XNU 输入校验；截至 2026-12-16 尚无 `elish` 真机安装与启动证据，`enuma` 仍未集成该适配层。
 - 早先提到的部分工具版本、GUI 功能和兼容性没有在本次调研中逐项重新验证；请以项目当前 README/release 为准。
 - `elish` 的公开 README 仍标记为 pre-dump 阶段且不能直接构建可烧写产物；`enuma` 截至 2026-12-13 已报告首次到达锁屏，但触控仍未完成，其他系统区域也仍有 `planned` 状态。必须逐项区分 host 与 device 证据。
 - 任何 IPA 的安装成功都不能证明其 FairPlay 已解密；任何砸壳结果也不能证明其签名、entitlements、系统 API、GPU 或联网服务兼容。
 
-**结论：** 对 Pad 5 Pro 私有派生项目，最有价值的参考组合是：目标型号仓库（elish 或 enuma）+ UniXNU 主仓当前格式 2 文档 + sheng AppSync 的架构/测试作为“机制参考” + 同 SoC umi/cas 的硬件经验。先完成目标设备上的正常签名 IPA 安装基线，再独立移植和验证安装/启动信任适配层。
+**结论：** 本仓库已完成 `elish` 的 `21H461` AppSync 移植、运行组件构建、内核补丁集成与调试镜像打包校验。后续工作是通过 HIL 门禁完成真机启动、安装、启动应用与重启后的验证，并对正常签名 IPA 的原有安装路径执行回归测试。

@@ -19,12 +19,12 @@ work=$(mktemp -d "$PWD/.local/performance.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 inputs="$work/inputs"
 mkdir "$inputs"
-cp scripts/wsl/{verify-elish-source.sh,verify-xnu-inputs.py,debug-hil-build.sh} \
+cp scripts/wsl/{verify-elish-source.sh,verify-xnu-inputs.py,debug-hil-build.sh,update-appsync-stamp.py} \
    scripts/{elish_disk.py,elish_status_gate.py} \
    scripts/wsl/patches/{elish-c581af2,elish-ufs-input,elish-sensor-policy,t970-memory-outside-pages}.patch \
    sprints/20261211/fence-tri-state/fence-tri-state.patch \
    sprints/20261212/{p1-v3-probe/wifi-ajfix-p1-all-v3,p0-watchdog-amfi/early-watchdog}.patch \
-   scripts/wsl/patches/elish-{venus,display-pace,display-sync,performance,gpu-budget,p1-inputs,audio-hal,managed-ram}.patch "$inputs/"
+   scripts/wsl/patches/elish-{venus,display-pace,display-sync,performance,gpu-budget,p1-inputs,audio-hal,managed-ram,appsync}.patch "$inputs/"
 mkdir "$inputs/performance"
 cp scripts/wsl/performance/{ElishPerformance.h,Performance{CPU,Display,Driver,GPU}.inc} "$inputs/performance/"
 (cd "$inputs" && shasum -a 256 -- *.py *.sh *.patch performance/*) >"$out/inputs.sha256"
@@ -42,6 +42,7 @@ remote=scripts/elish-ssh.sh
     bash verify-elish-source.sh '$root' --install >'$pack/$tag.source.sha256'
     UNIXNU_BUILD_ROOT='$root' UNIXNU_FENCE_PATCH='$stage/inputs/fence-tri-state.patch' \
         UNIXNU_EARLY_WATCHDOG_PATCH='$stage/inputs/early-watchdog.patch' \
+        UNIXNU_APPSYNC_PATCH='$stage/inputs/elish-appsync.patch' \
         bash '$stage/inputs/debug-hil-build.sh' '$tag' '$jobs' 2>&1
     bash verify-elish-source.sh '$root' | cmp - '$pack/$tag.source.sha256'
     '$root/.venv312/bin/python' -B verify-xnu-inputs.py '$root' '$pack/$tag.manifest.json' >'$pack/$tag.xnu.json'

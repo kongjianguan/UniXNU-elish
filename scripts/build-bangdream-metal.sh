@@ -15,6 +15,8 @@ python3 -B scripts/elish_disk.py --guard --profile venus
 mkdir "$local_dir"
 python3 -B scripts/bangdream-readback-build.py "$local_dir" "${@:3}"
 "$remote" wsl-push scripts/wsl/pack-venus-hil.py "$stage"
+"$remote" wsl-push scripts/wsl/verify-elish-source.sh "$stage"
+"$remote" wsl-push scripts/wsl/patches/elish-appsync.patch "$stage"
 "$remote" wsl-push "$local_dir/readback" "$stage"
 "$remote" wsl-run "set -euo pipefail
     cd '$root'

@@ -73,13 +73,19 @@ git apply "$inputs/elish-performance.patch"
 git apply "$inputs/elish-gpu-budget.patch"
 install -m 0644 "$inputs/elish-managed-ram.patch" patches/xnu/elish-managed-ram.patch
 printf '%s\n' elish-managed-ram.patch >>patches/xnu/series
+install -m 0644 "$inputs/elish-appsync.patch" patches/xnu/elish-appsync.patch
+printf '%s\n' elish-appsync.patch >>patches/xnu/series
 for file in "${added[@]}"; do
     install -m 0644 "$inputs/performance/${file##*/}" "$file"
 done
-added+=(patches/xnu/elish-managed-ram.patch)
+added+=(patches/xnu/elish-managed-ram.patch patches/xnu/elish-appsync.patch)
 if [[ $mode == --install && -e $dev/patches/xnu/elish-managed-ram.patch ]] &&
    ! grep -Fq '  patches/xnu/elish-managed-ram.patch' "$stamp"; then
     cmp patches/xnu/elish-managed-ram.patch "$dev/patches/xnu/elish-managed-ram.patch"
+fi
+if [[ $mode == --install && -e $dev/patches/xnu/elish-appsync.patch ]] &&
+   ! grep -Fq '  patches/xnu/elish-appsync.patch' "$stamp"; then
+    cmp patches/xnu/elish-appsync.patch "$dev/patches/xnu/elish-appsync.patch"
 fi
 extra+=("$gop"/{ElishPerformance.h,PerformanceDisplay.inc})
 if [[ $mode == --install ]]; then
@@ -99,7 +105,7 @@ for file in "${replaced[@]}" "${added[@]}"; do
     [[ -f "$dev/$file" && ! -L "$dev/$file" && ! "$dev/$file" -ef "$base/$file" ]]
 done
 [[ ! $(git -C "$base" status --porcelain) ]]
-for file in drivers/ElishUfs/ElishUfs.cpp package/T970Adsp.cpp patches/xnu/{elish-launchd-policy.patch,elish-bluetooth-launchd.patch,series}; do
+for file in drivers/ElishUfs/ElishUfs.cpp package/T970Adsp.cpp patches/xnu/{elish-launchd-policy.patch,elish-bluetooth-launchd.patch,elish-appsync.patch,series}; do
     [[ ! -L "$dev/$file" && ! "$dev/$file" -ef "$base/$file" ]]
 done
 find "${tracked[@]}" build -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum

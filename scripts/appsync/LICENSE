@@ -1,0 +1,33 @@
+The Objective-C AppSync adaptation and IPA archive helper in this directory
+are licensed under GPL-3.0-or-later. The Python build tools adapted from
+UniXNU are licensed under BSD-2-Clause-Patent, Copyright (c) 2026, UniXNU
+contributors.
+
+Upstream AppSync Unified:
+Copyright (C) 2014-2024 Karen/あけみ, Linus Yang
+https://github.com/akemin-dayo/AppSync
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU General Public License for more details.
+
+The complete GNU General Public License is available at
+https://www.gnu.org/licenses/gpl-3.0.html
+
+The separately built libunixnu-ldid.dylib signer library uses Procursus ldid
+under AGPL-3.0-or-later, OpenSSL under Apache-2.0, and libplist under
+LGPL-2.1-or-later. Its wrapper includes the modified ldid source and is
+AGPL-3.0-or-later. Exact source archives and hashes are recorded in
+signer-sources.json; the change is ldid-adhoc.patch. The build cache retains
+ldid-library.o, libcrypto.a and libplist.a for relinking.
+
+unixnu-appinst statically includes minizip from zlib 1.3.1 under the zlib
+License. The source archive and hash are recorded in ipa-sources.json.
+
+Their full license files accompany the runtime in appsync/licenses.
