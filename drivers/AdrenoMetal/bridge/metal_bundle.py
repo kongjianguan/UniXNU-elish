@@ -96,7 +96,9 @@ def build(output, *, drawable_store=False, surface_store=False, extra_patches=()
         obj = work / 'pm4.o'
         run('clang', *flags, '-c', pm4 / 'AdrenoPM4.c', '-o', obj)
         executable = bundle / 'NativeAdrenoMetal'
-        run('clang++', *flags, f'-ffile-prefix-map={work}=AdrenoMetal', '-std=c++17', '-fobjc-arc', '-Wno-deprecated-declarations', '-bundle',
+        # 普通跳板和选择器跳板同时存在时，链接器会随机交换两个 objc_msgSend 槽位。
+        run('clang++', *flags, f'-ffile-prefix-map={work}=AdrenoMetal', '-std=c++17', '-fobjc-arc',
+            '-fno-objc-msgsend-selector-stubs', '-Wno-deprecated-declarations', '-bundle',
             '-DMTLMathModeSafe=0', '-DMTLMathModeRelaxed=1', '-DMTLMathModeFast=2',
             '-DMTLMathFloatingPointFunctionsFast=0', '-DMTLMathFloatingPointFunctionsPrecise=1',
             f'-DNATIVE_METAL_BUILD_ID="{metadata["metal_source_sha256"]}"', *['-I' + str(p) for p in includes],

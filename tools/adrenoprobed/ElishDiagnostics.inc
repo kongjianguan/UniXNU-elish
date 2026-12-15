@@ -7,6 +7,22 @@ static NSDictionary *volumeInfo(NSString *path)
         @"block_size":@(fs.f_bsize), @"blocks":@(fs.f_blocks), @"free_blocks":@(fs.f_bfree),
         @"available_blocks":@(fs.f_bavail), @"readonly":@((fs.f_flags & MNT_RDONLY) != 0)
     } mutableCopy];
+    struct attrlist query{};
+    query.bitmapcount = ATTR_BIT_MAP_COUNT;
+    query.volattr = ATTR_VOL_INFO | ATTR_VOL_SIZE | ATTR_VOL_SPACEAVAIL;
+    struct __attribute__((packed)) {
+        uint32_t length;
+        off_t size;
+        off_t available;
+    } attrs{};
+    if (getattrlist(path.fileSystemRepresentation, &query, &attrs, sizeof(attrs), 0)) {
+        item[@"volume_error"] = @(errno);
+    } else if (attrs.length == sizeof(attrs)) {
+        item[@"volume_size"] = @(attrs.size);
+        item[@"volume_available"] = @(attrs.available);
+    } else {
+        item[@"volume_error"] = @(EOVERFLOW);
+    }
     NSError *error = nil;
     NSDictionary *attributes = [NSFileManager.defaultManager attributesOfFileSystemForPath:path error:&error];
     if (attributes) {
@@ -30,7 +46,8 @@ static Result storageInfo()
 {
     NSMutableDictionary *volumes = [NSMutableDictionary dictionary];
     for (NSString *path in @[@"/", @"/private/var", @"/private/var/mobile", @"/private/var/mobile/Media",
-                             @"/private/var/containers", @"/private/var/db", @"/System/Volumes/Data"]) {
+                             @"/private/var/containers", @"/private/var/db", @"/System/Volumes/Data",
+                             @"/private/preboot", @"/System", @"/mnt4"]) {
         volumes[path] = volumeInfo(path);
     }
     NSMutableArray *media = [NSMutableArray array];
@@ -49,7 +66,16 @@ static Result storageInfo()
         }
         IOObjectRelease(iterator);
     }
+    NSDictionary *policy = [NSDictionary dictionaryWithContentsOfFile:@"/private/var/db/com.apple.xpc.launchd/disabled.plist"];
+    NSMutableDictionary *jobs = [NSMutableDictionary dictionary];
+    for (NSString *name in @[@"storagedatad", @"storagekitd"]) {
+        NSString *path = [@"/usr/libexec" stringByAppendingPathComponent:name];
+        NSString *label = [@"com.apple." stringByAppendingString:name];
+        int error = access(path.fileSystemRepresentation, X_OK) ? errno : 0;
+        jobs[name] = @{@"executable_error":@(error), @"disabled":policy[label] ?: NSNull.null};
+    }
     NSDictionary *info = @{@"volumes":volumes, @"media":media, @"media_status":@(status),
+                            @"service_policy_read":@(policy != nil), @"services":jobs,
                             @"uptime_us":@(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1000)};
     NSData *json = [NSJSONSerialization dataWithJSONObject:info options:NSJSONWritingSortedKeys error:nullptr];
     if (!json) return failure(EIO, "storage information");
