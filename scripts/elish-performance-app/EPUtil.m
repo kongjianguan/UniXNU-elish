@@ -111,6 +111,17 @@ static NSString *details(NSDictionary *s, NSDictionary *point, BOOL live) {
         if ([point[@"recoveries"] count]) [out appendFormat:@"恢复间隔    %@ µs\n",point[@"recovery_us"]];
         [out appendString:@"\n"];
     }
+    NSDictionary *ranking = s[@"cpu_ranking"];
+    if ([ranking[@"rows"] count]) {
+        double age = ([s[@"t_us"] doubleValue]-[ranking[@"t_us"] doubleValue])/1000.;
+        [out appendFormat:@"CPU 占用排行    单核 100%%    %.0f ms 前采集\n",age];
+        for (NSDictionary *entry in ranking[@"rows"]) {
+            [out appendFormat:@"%@    PID %@    %@    %@    %.2f 秒均值\n",entry[@"name"],entry[@"pid"],
+                EPBytes([entry[@"resident"] unsignedLongLongValue]),EPMetric(entry,@"pct",2,@"%"),
+                [entry[@"span_us"] doubleValue]/1e6];
+        }
+        [out appendString:@"\n"];
+    }
     NSArray *fields = @[
         @[@"物理刷新率",@"hz",@" Hz"],@[@"服务帧率",@"fps",@" FPS"],@[@"采样时长",@"span_us",@" µs"],
         @[@"服务慢帧",@"jank",@""],@[@"服务错过刷新",@"missed",@""],@[@"全机 CPU",@"cpu_pct",@"%"],

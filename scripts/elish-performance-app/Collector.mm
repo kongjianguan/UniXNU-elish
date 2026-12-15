@@ -339,6 +339,7 @@ static BOOL readProcess(pid_t pid, ProcessInfo &info) {
         if (start && now > start && now-start <= 3000000 && ticks >= prior && _clock.denom) {
             double ns = double(ticks-prior)*_clock.numer/_clock.denom;
             row[@"pct"] = @(ns/((now-start)*10.));
+            row[@"span_us"] = @(now-start);
         }
         current[key] = @{@"identity":meta,@"ticks":@(ticks),@"time":@(now)};
         [rows addObject:row];

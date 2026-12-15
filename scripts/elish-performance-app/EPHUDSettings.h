@@ -5,7 +5,6 @@
 
 #ifdef EP_DAEMON
 #import <CoreText/CoreText.h>
-dispatch_block_t EPHUDRequestRanking(void (^completion)(NSDictionary *ranking));
 #else
 #import <UIKit/UIKit.h>
 

@@ -388,7 +388,8 @@ def analyze(path, bundle, start, end, csv_file, *, pid=None, source=None, target
         writer = csv.writer(csv_file)
         writer.writerow(['seconds', 'bundle', 'source', 'dt_us', 'hz', 'missed', 'sample_seq', 'sample_span_us',
                          'gpu_us', 'queue_us', 'draws', *scalar_keys, 'cores_json', 'threads_json',
-                         'recovery', 'target_fps', 'target_missed', 'cycles_reason', 'gpu_pct_adjusted'])
+                         'recovery', 'target_fps', 'target_missed', 'cycles_reason', 'gpu_pct_adjusted',
+                         'cpu_ranking_json'])
     with path.open('rb') as stream:
         origin = json.loads(next(stream))['session']['started_us']
         first = origin + round(start * 1e6)
@@ -458,7 +459,8 @@ def analyze(path, bundle, start, end, csv_file, *, pid=None, source=None, target
                                          *(gpu if k == 'gpu_pct' else sample.get(k) for k in scalar_keys),
                                          json.dumps(sample.get('cores'), ensure_ascii=False),
                                          json.dumps(sample.get('threads'), ensure_ascii=False),
-                                         recovery, target_fps, target_lost, reason, adjusted])
+                                         recovery, target_fps, target_lost, reason, adjusted,
+                                         json.dumps(sample['cpu_ranking'], ensure_ascii=False) if 'cpu_ranking' in sample else ''])
     extra = {}
     if touch.samples or touch.changes:
         extra['touch'] = touch.report()

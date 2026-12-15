@@ -53,6 +53,9 @@ BOOL space(int fd) {
     EPCollector *_collector;
 #if TARGET_OS_IOS
     EPOverlay *_overlay;
+    dispatch_block_t _rankingWork;
+    NSDictionary *_ranking;
+    uint64_t _rankingRequested;
 #endif
     NSString *_session, *_closed, *_error, *_epoch;
     NSMutableArray<NSData *> *_ring;
@@ -92,14 +95,40 @@ BOOL space(int fd) {
 - (void)shutdown {
 #if TARGET_OS_IOS
     [_overlay close];
+    [self cancelRanking];
 #endif
     [self closeRecording:@"daemon_shutdown"];
 }
+#if TARGET_OS_IOS
+- (void)cancelRanking {
+    if (_rankingWork) dispatch_block_cancel(_rankingWork);
+    _rankingWork = nil;
+    _ranking = nil;
+    _rankingRequested = 0;
+}
+- (void)collectRanking:(NSMutableDictionary *)sample {
+    uint64_t now = [sample[@"t_us"] unsignedLongLongValue];
+    uint64_t taken = [_ranking[@"t_us"] unsignedLongLongValue];
+    if (taken > now || now-taken > 2000000) _ranking = nil;
+    if (_writer && taken >= _writer.started && [_ranking[@"rows"] count]) sample[@"cpu_ranking"] = _ranking;
+    if (_rankingWork || (_rankingRequested && now-_rankingRequested < 950000)) return;
+    _rankingRequested = now;
+    __weak EPSessions *weak = self;
+    _rankingWork = EPRequestRanking(^(NSDictionary *ranking) {
+        EPSessions *owner = weak;
+        if (!owner || owner->_rankingRequested != now) return;
+        owner->_rankingWork = nil;
+        owner->_ranking = ranking;
+    });
+}
+#endif
 - (void)tick {
     uint64_t now = EPUptime();
     if (_stopTime && now >= _stopTime) [self closeRecording:nil];
     BOOL active = _writer != nil;
 #if TARGET_OS_IOS
+    BOOL rank = active || _overlay.wantsRanking;
+    if (!rank && _rankingRequested) [self cancelRanking];
     active = active || _overlay.enabled;
 #endif
     if (!active && (!_lastPoll || now-_lastPoll > 60000000)) {
@@ -121,6 +150,9 @@ BOOL space(int fd) {
     }
     _lastTick = now;
     sample[@"seq"] = @(++_next);
+#if TARGET_OS_IOS
+    if (rank) [self collectRanking:sample];
+#endif
     if (!EPValidSample(sample)) { [self closeRecording:@"invalid_sample"]; return; }
     [_writer append:sample];
     if (_writer.failure) [self closeRecording:nil];
@@ -128,8 +160,8 @@ BOOL space(int fd) {
     if (_stopTime && _overlay.enabled) {
         NSMutableDictionary *display = [sample mutableCopy];
         display[@"stop_us"] = @(_stopTime);
-        [_overlay update:display recordingSince:_writer.started];
-    } else [_overlay update:sample recordingSince:_writer.started];
+        [_overlay update:display recordingSince:_writer.started ranking:_ranking];
+    } else [_overlay update:sample recordingSince:_writer.started ranking:_ranking];
 #endif
     NSData *data = [NSJSONSerialization dataWithJSONObject:sample options:0 error:NULL];
     if (!data || data.length > 256*1024) {

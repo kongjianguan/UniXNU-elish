@@ -1,5 +1,6 @@
 #import "EPComparison.h"
 #import "EP.h"
+#import "EPRecorder.h"
 #import "EPLibraryIndex.h"
 #import <math.h>
 
@@ -29,7 +30,7 @@ static const NSUInteger curveLimit = 160;
 typedef struct {
     uint64_t time;
     double load;
-    NSUInteger run;
+    NSUInteger run, sample;
 } EPThreadPeak;
 
 @interface EPUsage : NSObject
@@ -41,23 +42,41 @@ typedef struct {
 @property(nonatomic) NSUInteger loadSamples;
 @property(nonatomic) double meanLoad, peakLoad;
 @property(nonatomic,strong) NSMutableDictionary<NSNumber *,EPUsage *> *threads;
-- (void)addLoad:(double)load time:(uint64_t)time segment:(NSUInteger)segment stride:(NSUInteger)stride;
+- (void)addLoad:(double)load time:(uint64_t)time segment:(NSUInteger)segment;
 - (NSArray *)curve;
 @end
 
 @implementation EPUsage {
     NSMutableData *_peaks;
-    NSUInteger _previousLoadSample, _previousSegment, _run;
+    NSUInteger _previousLoadSample, _previousSegment, _run, _stride;
 }
-- (void)addLoad:(double)load time:(uint64_t)time segment:(NSUInteger)segment stride:(NSUInteger)stride {
+- (void)compactPeaks {
+    _stride *= 2;
+    EPThreadPeak *values = _peaks.mutableBytes;
+    NSUInteger count = _peaks.length/sizeof(EPThreadPeak), kept = 0;
+    for (NSUInteger i = 0; i < count; i++) {
+        if (!kept || values[kept-1].sample/_stride != values[i].sample/_stride) {
+            values[kept++] = values[i];
+        } else if (values[i].load > values[kept-1].load) {
+            values[kept-1] = values[i];
+        }
+    }
+    _peaks.length = kept*sizeof(EPThreadPeak);
+}
+- (void)addLoad:(double)load time:(uint64_t)time segment:(NSUInteger)segment {
     if (!isfinite(load) || load < 0) return;
     _loadSamples++;
     _meanLoad += (load-_meanLoad)/_loadSamples;
     _peakLoad = MAX(_peakLoad,load);
-    if (!_peaks) _peaks = [NSMutableData data];
+    if (!_peaks) {
+        _peaks = [NSMutableData data];
+        _stride = 1;
+    }
     if (_previousLoadSample+1 != _lastSample || segment != _previousSegment) _run++;
-    EPThreadPeak peak = {time,load,_run};
-    if (!_previousLoadSample || (_lastSample-1)/stride != (_previousLoadSample-1)/stride) {
+    EPThreadPeak peak = {time,load,_run,_lastSample-1};
+    while (_peaks.length == curveLimit*sizeof(peak) && peak.sample/_stride != (_previousLoadSample-1)/_stride)
+        [self compactPeaks];
+    if (!_previousLoadSample || peak.sample/_stride != (_previousLoadSample-1)/_stride) {
         [_peaks appendBytes:&peak length:sizeof(peak)];
     } else {
         EPThreadPeak *values = _peaks.mutableBytes;
@@ -123,7 +142,7 @@ typedef struct {
     }
     return self;
 }
-- (void)consume:(NSDictionary *)sample relative:(uint64_t)time segment:(NSUInteger)segment stride:(NSUInteger)stride {
+- (void)consume:(NSDictionary *)sample relative:(uint64_t)time segment:(NSUInteger)segment {
     if (!_total.samples) _first = time;
     _last = time;
     NSNumber *pid = sample[@"pid"];
@@ -157,7 +176,7 @@ typedef struct {
         }
         if (thread.lastSample == _total.samples+1) continue;
         thread.lastSample = _total.samples+1;
-        [thread addLoad:EPNumber(entry,@"pct",NAN) time:time segment:segment stride:stride];
+        [thread addLoad:EPNumber(entry,@"pct",NAN) time:time segment:segment];
         if ([entry[@"name"] isKindOfClass:NSString.class] && [entry[@"name"] length]) thread.name = entry[@"name"];
         double us = EPNumber(entry,@"cpu_us",NAN);
         NSNumber *ticks = entry[@"cycles"];
@@ -175,27 +194,12 @@ typedef struct {
     [process addTime:cpu cycles:cycles timed:timed counted:counted];
     [_total addTime:cpu cycles:cycles timed:timed counted:counted];
 }
-- (void)scan:(EPRecording *)recording task:(NSOperation *)task {
+- (void)finishRecording:(EPRecording *)recording {
     _summary = recording.summary;
     _date = recording.header[@"session"][@"started_utc"];
     _digest = recording.footer[@"sha256"];
     id identifier = recording.header[@"session"][@"id"];
     if ([identifier isKindOfClass:NSString.class] && [identifier length]) _sessionID = identifier;
-    uint64_t origin = [recording.header[@"session"][@"started_us"] unsignedLongLongValue];
-    NSUInteger stride = MAX(1,([_summary[@"selected_samples"] unsignedIntegerValue]+curveLimit-1)/curveLimit);
-    for (NSUInteger i = 0; i < recording.pages; i++) @autoreleasepool {
-        if (task.cancelled) return;
-        EPRecording *page = recording.page == i ? recording : [recording readPage:i];
-        if (page.failure) { self.failure = page.failure; return; }
-        for (NSDictionary *point in page.points) @autoreleasepool {
-            if (task.cancelled) return;
-            NSDictionary *sample = [page sampleAt:point];
-            if (!sample) { self.failure = @"读取线程样本失败，请重新打开录制"; return; }
-            [self consume:sample relative:[sample[@"t_us"] unsignedLongLongValue]-origin
-                  segment:[point[@"segment"] unsignedIntegerValue] stride:stride];
-            if (_failure) return;
-        }
-    }
     if (_total.samples != [_summary[@"selected_samples"] unsignedIntegerValue]) self.failure = @"样本覆盖不完整，请重新打开录制";
 }
 - (NSString *)coverage {
@@ -331,6 +335,7 @@ static NSString *columnText(NSDictionary *row, NSString *key) {
     UILabel *_title, *_detail, *_values[3];
     UIStackView *_line, *_numbers, *_body;
     EPLineChart *_chart;
+    UILabel *_reading;
     UIImageView *_arrow;
     NSLayoutConstraint *_wideWidth;
 }
@@ -379,21 +384,38 @@ static NSString *columnText(NSDictionary *row, NSString *key) {
     }
     return self;
 }
+- (void)inspectPeak:(NSUInteger)index {
+    if (index >= _chart.points.count) return;
+    NSDictionary *point = _chart.points[index];
+    _reading.text = [NSString stringWithFormat:@"录制起点后 %.3f 秒 · 负载 %.2f%%",
+                     [point[@"x"] doubleValue],[point[@"pct"] doubleValue]];
+}
 - (void)showCurve:(EPUsage *)usage {
     if (!_chart) {
         _chart = [EPLineChart new];
-        _chart.userInteractionEnabled = NO;
+        __weak EPComparisonCell *weak = self;
+        _chart.inspect = ^(NSUInteger index) { [weak inspectPeak:index]; };
         _chart.tint = EPTheme.accent;
         _chart.metric = @"pct";
         _chart.unit = @"%";
-        _chart.cursor = NSNotFound;
         NSLayoutConstraint *height = [_chart.heightAnchor constraintEqualToConstant:132];
         height.priority = UILayoutPriorityDefaultHigh;
         height.active = YES;
         [_body addArrangedSubview:_chart];
+        _reading = [UILabel new];
+        _reading.font = [EPTheme mono:13 weight:UIFontWeightMedium];
+        _reading.textColor = EPTheme.subtext;
+        _reading.numberOfLines = 0;
+        [_body addArrangedSubview:_reading];
     }
     _chart.points = usage.curve;
-    _chart.hidden = NO;
+    _chart.hidden = _reading.hidden = NO;
+    NSUInteger peak = 0;
+    for (NSUInteger i = 0; i < _chart.points.count; i++) {
+        if ([_chart.points[i][@"pct"] doubleValue] == usage.peakLoad) { peak = i; break; }
+    }
+    _chart.cursor = peak;
+    [self inspectPeak:peak];
 }
 - (void)adaptToWidth:(CGFloat)width {
     BOOL wide = width >= 590;
@@ -415,7 +437,7 @@ static NSString *columnText(NSDictionary *row, NSString *key) {
 - (void)configure:(NSArray<NSString *> *)columns detail:(NSString *)detail tint:(UIColor *)tint
            header:(BOOL)header toggle:(BOOL)toggle expanded:(BOOL)expanded {
     BOOL comparing = columns.count == 4;
-    _chart.hidden = YES;
+    _chart.hidden = _reading.hidden = YES;
     self.backgroundColor = header ? EPTheme.cardAlt : EPTheme.card;
     _title.textColor = tint;
     _title.font = [EPTheme font:15 weight:header ? UIFontWeightSemibold : UIFontWeightMedium];
@@ -501,14 +523,20 @@ static EPComparisonReport *analyze(EPRecording *base, EPLibraryFile *selected, E
     EPComparisonReport *report = [EPComparisonReport new];
     EPLibraryFile *file = selected ?: [[EPLibraryFile alloc] initWithURL:base.url];
     report.file = file;
-    NSDictionary *selection = current ? current.summary[@"selection"] : base.selection;
+    NSDictionary *whole = @{@"source":@"primary"};
+    NSDictionary *selection = current ? current.summary[@"selection"] : (base.selection ?: whole);
     if (!file.isCurrent) { report.failure = @"录制文件已变化，请重新选择"; return report; }
     NSFileCoordinator *coordinator = [[NSFileCoordinator alloc] initWithFilePresenter:nil];
     NSError *error = nil;
     [coordinator coordinateReadingItemAtURL:file.url options:0 error:&error byAccessor:^(NSURL *url) {
         if (task.cancelled) return;
         if (!file.isCurrent) { report.failure = @"录制文件已变化，请重新选择"; return; }
-        EPRecording *recording = selection ? [[EPRecording alloc] initWithURL:url selection:selection] : [[EPRecording alloc] initWithURL:url];
+        EPRecording *recording = [[EPRecording alloc] initWithURL:url selection:selection task:task
+            selectedSample:^BOOL(NSDictionary *sample, uint64_t time, NSUInteger segment) {
+                [report consume:sample relative:time segment:segment];
+                return !report.failure;
+            }];
+        if (task.cancelled || report.failure) return;
         if (recording.failure) { report.failure = recording.failure; return; }
         if (selected && !recording.footer) { report.failure = @"所选录制缺少完整的校验信息"; return; }
         if (current) {
@@ -521,17 +549,17 @@ static EPComparisonReport *analyze(EPRecording *base, EPLibraryFile *selected, E
                 report.failure = @"对照录制在相同筛选条件下没有匹配样本，请选择其他录制";
                 return;
             }
-        } else if (base && (![recording.header isEqual:base.header] || ![recording.summary isEqual:base.summary] ||
-                   (recording.footer != base.footer && ![recording.footer isEqual:base.footer]))) {
+        } else if (base && ![recording hasSameSourceAs:base]) {
             report.failure = @"当前录制已变化，请重新打开";
             return;
         } else if (selected && ![recording.summary[@"selected_samples"] unsignedIntegerValue]) {
             report.failure = @"当前录制没有可对比的样本";
             return;
         }
-        [report scan:recording task:task];
+        [report finishRecording:recording];
         if (!file.isCurrent || (current && !current.file.isCurrent)) report.failure = @"读取期间文件发生变化，请重新选择";
-        if (!report.failure && !task.cancelled) [EPLibraryFile cacheRecording:recording forFile:file];
+        if (!report.failure && !task.cancelled && [recording.selection isEqual:whole])
+            [EPLibraryFile cacheRecording:recording forFile:file];
     }];
     if (error) report.failure = error.localizedDescription;
     return report;

@@ -1,16 +1,19 @@
-#import "EPStore.h"
+#import "EPRecorder.h"
 #import <CommonCrypto/CommonDigest.h>
 #import <fcntl.h>
 #import <unistd.h>
 #import <time.h>
 #import <math.h>
 #import <stdlib.h>
+#import <sys/stat.h>
+#import <string.h>
 
 NSString *const EPRecordFileExtension = @"elishperf";
 NSString *const EPRule = @"以屏幕当前刷新周期为基准，帧间隔超过 1.5 倍周期计为慢帧。错过刷新数为四舍五入后的周期数减 1。切换前台、录制断点分段。无持续刷新证据时不推算慢帧。";
 static NSString *const format = @"elish.performance.recording";
 static const NSUInteger pageSize = 1200;
 static const NSUInteger lineLimit = 2 * 1024 * 1024;
+static NSString *const sourceChanged = @"录制文件已变化，请重新打开";
 
 uint64_t EPUptime(void) { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1000; }
 
@@ -38,8 +41,31 @@ static BOOL integer(id n) {
            [n doubleValue] == floor([n doubleValue]);
 }
 
+static BOOL validCPURanking(NSDictionary *ranking, uint64_t sampleTime) {
+    if (![ranking isKindOfClass:NSDictionary.class] || !integer(ranking[@"t_us"])) return NO;
+    uint64_t time = [ranking[@"t_us"] unsignedLongLongValue];
+    if (!time || time > sampleTime || sampleTime-time > 2000000) return NO;
+    NSArray *rows = ranking[@"rows"];
+    if (![rows isKindOfClass:NSArray.class] || !rows.count || rows.count > 3) return NO;
+    NSMutableSet *pids = [NSMutableSet setWithCapacity:rows.count];
+    double previous = INFINITY;
+    for (NSDictionary *entry in rows) {
+        if (![entry isKindOfClass:NSDictionary.class]) return NO;
+        NSString *name = entry[@"name"];
+        NSNumber *pid = entry[@"pid"], *pct = entry[@"pct"], *span = entry[@"span_us"];
+        if (![name isKindOfClass:NSString.class] || !name.length) return NO;
+        if (!integer(pid) || !pid.unsignedLongLongValue || [pids containsObject:pid]) return NO;
+        if (!numeric(pct) || pct.doubleValue < 0 || pct.doubleValue > previous) return NO;
+        if (!integer(entry[@"resident"]) || !integer(span) || !span.unsignedLongLongValue || span.unsignedLongLongValue > 3000000) return NO;
+        [pids addObject:pid];
+        previous = pct.doubleValue;
+    }
+    return YES;
+}
+
 BOOL EPValidSample(id row) {
     if (![row isKindOfClass:NSDictionary.class] || !integer(row[@"seq"]) || !integer(row[@"t_us"])) return NO;
+    if (row[@"cpu_ranking"] && !validCPURanking(row[@"cpu_ranking"],[row[@"t_us"] unsignedLongLongValue])) return NO;
     if (row[@"frame_break"] && ![row[@"frame_break"] isKindOfClass:NSNumber.class]) return NO;
     for (NSString *key in @[@"bundle",@"process",@"fps_source",@"foreground_source",@"pid_source",@"cycles_reason"])
         if (row[key] && ![row[key] isKindOfClass:NSString.class]) return NO;
@@ -336,6 +362,11 @@ NSDictionary *EPPoint(NSDictionary *s, NSDictionary *prev, uint64_t start, uint6
 - (void)dealloc { if (_fd >= 0) close(_fd); }
 @end
 
+static NSDictionary *decodeRow(NSData *data) {
+    id row = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+    return [row isKindOfClass:NSDictionary.class] ? row : nil;
+}
+
 static NSDictionary *readRow(FILE *file, char *line, size_t *length) {
     *length = 0;
     off_t offset = ftello(file);
@@ -343,8 +374,7 @@ static NSDictionary *readRow(FILE *file, char *line, size_t *length) {
     *length = (size_t)(ftello(file)-offset);
     if (!*length || line[*length-1] != '\n') return nil;
     NSData *data = [NSData dataWithBytesNoCopy:line length:*length freeWhenDone:NO];
-    id row = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
-    return [row isKindOfClass:NSDictionary.class] ? row : nil;
+    return decodeRow(data);
 }
 
 static NSDictionary *location(NSDictionary *point, NSUInteger position) {
@@ -627,19 +657,57 @@ static void addBatteryReading(EPBatteryMean *mean, NSDictionary *sample, uint64_
     mean->power = power;
 }
 
+static BOOL sameRevision(const struct stat *a, const struct stat *b) {
+    return a->st_dev == b->st_dev && a->st_ino == b->st_ino && a->st_size == b->st_size &&
+           a->st_mtimespec.tv_sec == b->st_mtimespec.tv_sec && a->st_mtimespec.tv_nsec == b->st_mtimespec.tv_nsec;
+}
+
+static BOOL matchesRowHash(NSData *hashes, NSUInteger ordinal, const void *bytes, size_t length) {
+    if (ordinal >= hashes.length/CC_SHA256_DIGEST_LENGTH) return NO;
+    unsigned char actual[CC_SHA256_DIGEST_LENGTH];
+    CC_SHA256(bytes,(CC_LONG)length,actual);
+    const unsigned char *expected = hashes.bytes;
+    return memcmp(actual,expected+ordinal*sizeof(actual),sizeof(actual)) == 0;
+}
+
 @implementation EPRecording {
     NSArray *_index;
     uint64_t _start;
+    struct stat _revision;
+    NSString *_sourceDigest;
+    NSData *_rowHashes;
+    FILE *_sampleFile;
 }
 - (instancetype)initWithURL:(NSURL *)url {
     return [self initWithURL:url selection:@{@"source":@"primary"}];
 }
 - (instancetype)initWithURL:(NSURL *)url selection:(NSDictionary *)selection {
+    return [self initWithURL:url selection:selection task:nil selectedSample:nil];
+}
+- (instancetype)initWithURL:(NSURL *)url selection:(NSDictionary *)selection task:(NSOperation *)task
+             selectedSample:(EPSelectedSampleHandler)handler {
     if (!(self = [super init])) return nil;
     _url = url;
     _selection = [selection copy];
-    [self scan:0 indexing:YES];
+    [self scan:0 indexing:YES task:task selectedSample:handler];
     return self;
+}
+- (void)dealloc {
+    if (_sampleFile) fclose(_sampleFile);
+}
+- (BOOL)sourceMatchesFile:(FILE *)file {
+    struct stat info;
+    if (file && (fstat(fileno(file),&info) || !sameRevision(&_revision,&info))) return NO;
+    return !lstat(_url.fileSystemRepresentation,&info) && sameRevision(&_revision,&info);
+}
+- (BOOL)hasSameSourceAs:(EPRecording *)recording {
+    return recording && !_failure && !recording.failure && sameRevision(&_revision,&recording->_revision) &&
+        [_sourceDigest isEqual:recording->_sourceDigest] && (_footer == recording.footer || [_footer isEqual:recording.footer]);
+}
+- (EPRecording *)recordingWithSelection:(NSDictionary *)selection {
+    EPRecording *result = [[EPRecording alloc] initWithURL:_url selection:selection];
+    if (!result.failure && ![self hasSameSourceAs:result]) result->_failure = sourceChanged;
+    return result;
 }
 - (EPRecording *)readPage:(NSUInteger)page {
     EPRecording *r = [EPRecording new];
@@ -648,25 +716,43 @@ static void addBatteryReading(EPBatteryMean *mean, NSDictionary *sample, uint64_
     r->_header = _header;
     r->_footer = _footer;
     r->_index = _index;
+    r->_revision = _revision;
+    r->_rowHashes = _rowHashes;
+    r->_sourceDigest = _sourceDigest;
     r->_pages = _pages;
     r->_summary = _summary;
     r->_selection = _selection;
     r->_targets = _targets;
     if (page >= _pages) { r->_failure = @"记录页码超出范围"; return r; }
-    [r scan:page indexing:NO];
+    [r scan:page indexing:NO task:nil selectedSample:nil];
     return r;
 }
 - (NSDictionary *)sampleAt:(NSDictionary *)point {
-    FILE *file = fopen(_url.fileSystemRepresentation,"rb");
-    if (!file) return nil;
-    char *line = malloc(lineLimit+1);
-    size_t n;
-    NSDictionary *s = line && !fseeko(file,[point[@"offset"] longLongValue],SEEK_SET) ? readRow(file,line,&n)[@"sample"] : nil;
-    free(line);
-    fclose(file);
-    return EPValidSample(s) && [s[@"seq"] isEqual:point[@"seq"]] ? s : nil;
+    NSUInteger length = [point[@"row_bytes"] unsignedIntegerValue];
+    if (_failure || !length || length > lineLimit || !point[@"ordinal"]) return nil;
+    FILE *file;
+    @synchronized (self) {
+        if (!_sampleFile) _sampleFile = fopen(_url.fileSystemRepresentation,"rb");
+        file = _sampleFile;
+    }
+    if (!file || ![self sourceMatchesFile:file]) return nil;
+    NSMutableData *data = [NSMutableData dataWithLength:length];
+    off_t offset = [point[@"offset"] longLongValue];
+    for (NSUInteger done = 0; done < length;) {
+        ssize_t n = pread(fileno(file),(char *)data.mutableBytes+done,length-done,offset+done);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) return nil;
+        done += n;
+    }
+    if (!matchesRowHash(_rowHashes,[point[@"ordinal"] unsignedIntegerValue],data.bytes,length)) return nil;
+    NSDictionary *sample = decodeRow(data)[@"sample"];
+    return EPValidSample(sample) && [sample[@"seq"] isEqual:point[@"seq"]] && [self sourceMatchesFile:file] ? sample : nil;
 }
 - (NSURL *)exportCSV:(NSError **)error {
+    if (_failure || ![self sourceMatchesFile:NULL]) {
+        if (error) *error = [NSError errorWithDomain:@"EPRecording" code:1 userInfo:@{NSLocalizedDescriptionKey:_failure ?: sourceChanged}];
+        return nil;
+    }
     NSFileManager *manager = NSFileManager.defaultManager;
     NSURL *cache = [manager URLForDirectory:NSCachesDirectory inDomain:NSUserDomainMask appropriateForURL:nil create:YES error:error];
     if (!cache) return nil;
@@ -679,43 +765,66 @@ static void addBatteryReading(EPBatteryMean *mean, NSDictionary *sample, uint64_
                          @"instructions",@"app_rusage_cycles",@"app_ipc"];
     NSMutableArray *header = columns.mutableCopy;
     header[1] = @"elapsed_s";
+    [header addObject:@"cpu_ranking_json"];
     NSString *line = [[header componentsJoinedByString:@","] stringByAppendingString:@"\r\n"];
     if (![line writeToURL:partial atomically:NO encoding:NSUTF8StringEncoding error:error]) return nil;
     NSFileHandle *file = [NSFileHandle fileHandleForWritingToURL:partial error:error];
     BOOL ok = file && [file seekToEndReturningOffset:NULL error:error];
+    NSError *pageError = nil;
     for (NSUInteger page=0; ok && page<_pages; ++page) @autoreleasepool {
-        EPRecording *section = page == _page ? self : [self readPage:page];
+        EPRecording *section = [self readPage:page];
         if (section.failure) {
-            *error = [NSError errorWithDomain:@"EPRecording" code:1 userInfo:@{NSLocalizedDescriptionKey:section.failure}];
+            pageError = [NSError errorWithDomain:@"EPRecording" code:1 userInfo:@{NSLocalizedDescriptionKey:section.failure}];
             ok = NO;
             break;
         }
         NSMutableString *lines = [NSMutableString string];
-        for (NSDictionary *point in section.points) {
-            NSMutableArray *values = [NSMutableArray arrayWithCapacity:columns.count];
+        for (NSDictionary *point in section.points) @autoreleasepool {
+            NSMutableArray *values = [NSMutableArray arrayWithCapacity:header.count];
             for (NSString *key in columns) {
                 id value = point[key];
                 BOOL source = [key isEqual:@"source_id"] && [@[@"screen",@"app",@"compositor"] containsObject:value];
                 [values addObject:source || [value isKindOfClass:NSNumber.class] ? [value description] : @""];
             }
+            NSString *field = @"";
+            if (point[@"cpu_ranking"]) {
+                NSData *data = [NSJSONSerialization dataWithJSONObject:point[@"cpu_ranking"] options:0 error:&pageError];
+                if (!data) { ok = NO; break; }
+                NSString *json = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+                NSString *escaped = [json stringByReplacingOccurrencesOfString:@"\"" withString:@"\"\""];
+                field = [NSString stringWithFormat:@"\"%@\"",escaped];
+            }
+            [values addObject:field];
             [lines appendFormat:@"%@\r\n",[values componentsJoinedByString:@","]];
         }
-        ok = [file writeData:[lines dataUsingEncoding:NSUTF8StringEncoding] error:error];
+        if (ok) ok = [file writeData:[lines dataUsingEncoding:NSUTF8StringEncoding] error:&pageError];
     }
+    if (!ok && pageError && error) *error = pageError;
     if (![file closeAndReturnError:ok ? error : NULL]) ok = NO;
+    if (ok && ![self sourceMatchesFile:NULL]) {
+        if (error) *error = [NSError errorWithDomain:@"EPRecording" code:1 userInfo:@{NSLocalizedDescriptionKey:sourceChanged}];
+        ok = NO;
+    }
     if (ok && !rename(partial.fileSystemRepresentation,destination.fileSystemRepresentation)) return destination;
-    if (ok) *error = [NSError errorWithDomain:NSPOSIXErrorDomain code:errno userInfo:nil];
+    if (ok && error) *error = [NSError errorWithDomain:NSPOSIXErrorDomain code:errno userInfo:nil];
     [manager removeItemAtURL:partial error:NULL];
     return nil;
 }
-- (void)scan:(NSUInteger)page indexing:(BOOL)indexing {
+- (void)scan:(NSUInteger)page indexing:(BOOL)indexing task:(NSOperation *)task selectedSample:(EPSelectedSampleHandler)handler {
     _page = page;
     FILE *file = fopen(_url.fileSystemRepresentation, "rb");
     if (!file) { _failure = @"无法打开记录"; return; }
+    if ((indexing && (fstat(fileno(file),&_revision) || !S_ISREG(_revision.st_mode))) || ![self sourceMatchesFile:file]) {
+        fclose(file);
+        _failure = sourceChanged;
+        return;
+    }
     char *line = malloc(lineLimit+1);
     if (!line) { fclose(file); _failure = @"可用内存不足"; return; }
     CC_SHA256_CTX sha;
     CC_SHA256_Init(&sha);
+    NSMutableData *hashes = indexing ? [NSMutableData data] : nil;
+    NSUInteger ordinal = 0, previousOrdinal = 0;
     NSMutableArray *index = [NSMutableArray array], *points = [NSMutableArray array], *events = [NSMutableArray array];
     NSMutableArray *targetEvents = [NSMutableArray array], *recoveries = [NSMutableArray array];
     NSMutableDictionary *catalog = [NSMutableDictionary dictionary], *cyclesMissing = [NSMutableDictionary dictionary];
@@ -733,11 +842,13 @@ static void addBatteryReading(EPBatteryMean *mean, NSDictionary *sample, uint64_
     uint64_t batteryStart = _start;
     if (!indexing) {
         NSDictionary *entry = _index[page];
+        ordinal = [entry[@"ordinal"] unsignedIntegerValue];
         previousOffset = [entry[@"previous"] longLongValue];
         if (previousOffset) {
             size_t n;
             if (!fseeko(file,previousOffset,SEEK_SET)) prev = readRow(file,line,&n)[@"sample"];
             if (!EPValidSample(prev)) _failure = @"无法读取前一个样本";
+            else if (!matchesRowHash(_rowHashes,[entry[@"previousOrdinal"] unsignedIntegerValue],line,n)) _failure = sourceChanged;
             else last = [prev[@"t_us"] unsignedLongLongValue];
         }
         if (fseeko(file,[entry[@"offset"] longLongValue],SEEK_SET)) _failure = @"记录定位失败";
@@ -747,6 +858,7 @@ static void addBatteryReading(EPBatteryMean *mean, NSDictionary *sample, uint64_
     NSMutableArray *foregroundEvents = [NSMutableArray array];
     NSUInteger requested = indexing ? 0 : MIN(pageSize, [_summary[@"selected_samples"] unsignedIntegerValue]-page*pageSize);
     while (!_failure && (indexing || points.count < requested)) @autoreleasepool {
+        if (task.cancelled) { _failure = @"已取消读取录制"; break; }
         off_t offset = ftello(file);
         size_t n;
         NSDictionary *row = readRow(file,line,&n);
@@ -754,6 +866,15 @@ static void addBatteryReading(EPBatteryMean *mean, NSDictionary *sample, uint64_
             if (!feof(file) || (n && line[n-1]=='\n') || ferror(file) || !_header || (_footer && n && indexing) ||
                 (!indexing && points.count != requested))
                 _failure = @"记录损坏或读取中断";
+            break;
+        }
+        NSUInteger rowIndex = ordinal++;
+        if (indexing) {
+            unsigned char hash[CC_SHA256_DIGEST_LENGTH];
+            CC_SHA256(line,(CC_LONG)n,hash);
+            [hashes appendBytes:hash length:sizeof(hash)];
+        } else if (!matchesRowHash(_rowHashes,rowIndex,line,n)) {
+            _failure = sourceChanged;
             break;
         }
         id kind = row[@"record"];
@@ -819,15 +940,18 @@ static void addBatteryReading(EPBatteryMean *mean, NSDictionary *sample, uint64_
             segment++;
         }
         if (indexing && matches && selected % pageSize == 0)
-            [index addObject:@{@"offset":@(offset),@"segment":@(segment),@"boundary":@(boundary),@"previous":@(previousOffset)}];
+            [index addObject:@{@"offset":@(offset),@"segment":@(segment),@"boundary":@(boundary),@"previous":@(previousOffset),
+                               @"ordinal":@(rowIndex),@"previousOrdinal":@(previousOrdinal)}];
         NSDictionary *prior = prev;
         last = t;
         prev = s;
         previousOffset = offset;
+        previousOrdinal = rowIndex;
         previousSelected = matches;
         count++;
         if (!matches) continue;
         selected++;
+        if (handler && !handler(s,t-_start,segment)) { _failure = @"已停止读取样本"; break; }
         NSDictionary *p = EPPoint(s,prior,_start,boundary,segment,_selection);
         if (indexing) {
             if (p[@"slow"] || p[@"reported"]) {
@@ -842,7 +966,10 @@ static void addBatteryReading(EPBatteryMean *mean, NSDictionary *sample, uint64_
         }
         if (points.count >= pageSize) continue;
         NSMutableDictionary *point = [p mutableCopy];
+        if (s[@"cpu_ranking"]) point[@"cpu_ranking"] = s[@"cpu_ranking"];
         point[@"offset"] = @(offset);
+        point[@"ordinal"] = @(rowIndex);
+        point[@"row_bytes"] = @(n);
         point[@"index"] = @(points.count);
         NSString *change = EPForegroundChange(points.lastObject,point);
         if (change) {
@@ -856,6 +983,7 @@ static void addBatteryReading(EPBatteryMean *mean, NSDictionary *sample, uint64_
         if ([p[@"reported"] integerValue] > 0) [events addObject:@{@"point":point}];
     }
     free(line);
+    if (!_failure && ![self sourceMatchesFile:file]) _failure = sourceChanged;
     fclose(file);
     if (_failure) return;
     _events = events;
@@ -864,6 +992,8 @@ static void addBatteryReading(EPBatteryMean *mean, NSDictionary *sample, uint64_
     _foregroundEvents = foregroundEvents;
     _points = points;
     if (indexing) {
+        _rowHashes = hashes;
+        _sourceDigest = _footer[@"sha256"] ?: digest(sha);
         _index = index;
         _pages = index.count;
         _targets = [catalog.allValues sortedArrayUsingDescriptors:@[

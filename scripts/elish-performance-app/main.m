@@ -5,6 +5,7 @@
 #import "EPResources.h"
 #import "EPInputBench.h"
 #import "EPLibraryIndex.h"
+#import "EPRecorder.h"
 #import "EPCoreReplay.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
@@ -656,7 +657,7 @@ static void setButtonTitle(UIButton *button, NSString *title) {
     _back.enabled = _next.enabled = _eventPageButton.enabled = _report.enabled = NO;
     _scope.enabled = _source.enabled = _targetRate.enabled = NO;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
-        EPRecording *r = changed ? [[EPRecording alloc] initWithURL:before.url selection:selection] : [before readPage:page];
+        EPRecording *r = changed ? [before recordingWithSelection:selection] : [before readPage:page];
         dispatch_async(dispatch_get_main_queue(),^{
             self->_loading = NO;
             self->_scope.enabled = self->_source.enabled = self->_targetRate.enabled = YES;

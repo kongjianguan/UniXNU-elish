@@ -165,20 +165,20 @@ static EPProcessMonitor *processMonitor() {
     return monitor;
 }
 
-// 两个入口共用同一份 CPU 差值基准，仅在进程队列内访问。
+// 进程列表和排行共用同一份 CPU 差值基准，仅在进程队列内访问。
 static NSDictionary *processSnapshot(uint64_t *timestamp = nullptr) {
     static NSDictionary *snapshot;
     static uint64_t taken;
     uint64_t now = EPUptime();
     if (!snapshot || now-taken >= 900000) {
-        taken = now;
         snapshot = [processMonitor() snapshot];
+        taken = EPUptime();
     }
     if (timestamp) *timestamp = taken;
     return snapshot;
 }
 
-dispatch_block_t EPHUDRequestRanking(void (^completion)(NSDictionary *ranking)) {
+dispatch_block_t EPRequestRanking(void (^completion)(NSDictionary *ranking)) {
     dispatch_block_t work = dispatch_block_create(DISPATCH_BLOCK_INHERIT_QOS_CLASS,^{
         @autoreleasepool {
             uint64_t taken;
@@ -186,7 +186,7 @@ dispatch_block_t EPHUDRequestRanking(void (^completion)(NSDictionary *ranking)) 
             NSMutableArray<NSDictionary *> *leaders = [NSMutableArray arrayWithCapacity:EPHUDRankCount];
             for (NSDictionary *row in snapshot[@"rows"]) {
                 NSNumber *load = row[@"pct"];
-                if (!EPHUDNumber(load) || load.doubleValue < 0) continue;
+                if (!EPHUDNumber(load) || load.doubleValue < 0 || ![row[@"name"] length]) continue;
                 NSUInteger index = 0;
                 for (NSDictionary *other in leaders) {
                     if ([other[@"pid"] isEqual:row[@"pid"]]) { index = EPHUDRankCount; break; }
@@ -199,9 +199,8 @@ dispatch_block_t EPHUDRequestRanking(void (^completion)(NSDictionary *ranking)) 
             }
             NSMutableArray *rows = [NSMutableArray arrayWithCapacity:leaders.count];
             for (NSDictionary *row in leaders) {
-                NSMutableDictionary *entry = [@{@"name":row[@"name"],@"pid":row[@"pid"],@"pct":row[@"pct"]} mutableCopy];
-                if (row[@"resident"]) entry[@"resident"] = row[@"resident"];
-                [rows addObject:entry];
+                [rows addObject:@{@"name":row[@"name"],@"pid":row[@"pid"],@"pct":row[@"pct"],
+                                  @"resident":row[@"resident"],@"span_us":row[@"span_us"]}];
             }
             NSDictionary *ranking = @{@"rows":rows,@"available":snapshot[@"ok"],@"t_us":@(taken)};
             dispatch_async(sampleQueue,^{ completion(ranking); });

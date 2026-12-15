@@ -19,12 +19,15 @@ BOOL EPApplicationRegistered(NSString *path);
 - (NSDictionary *)detail:(NSDictionary *)request;
 @end
 
+dispatch_block_t EPRequestRanking(void (^completion)(NSDictionary *ranking));
+
 @interface EPOverlay : NSObject
 @property (nonatomic, readonly) BOOL enabled;
+@property (nonatomic, readonly) BOOL wantsRanking;
 - (NSDictionary *)status;
 - (BOOL)configure:(NSDictionary *)options;
 - (void)open;
-- (void)update:(NSDictionary *)sample recordingSince:(uint64_t)start;
+- (void)update:(NSDictionary *)sample recordingSince:(uint64_t)start ranking:(NSDictionary *)ranking;
 - (void)close;
 @end
 #endif
