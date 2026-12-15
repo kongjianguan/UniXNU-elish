@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import posixpath
 import re
 import secrets
 import shutil
@@ -20,10 +21,23 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 POLICY_PATH = ROOT / "tools/adrenoprobed/hotupdate-policy.json"
 DEFAULT_KEY = ROOT / ".local/elish-hotupdate/owner-key.pem"
-WORK_ROOT = ROOT / ".local/hotupdate-work"
+WORK_ROOT = ROOT / ".local/elish-hotupdate/work"
 ED25519_SPKI_PREFIX = bytes.fromhex("302a300506032b6570032100")
 SAFE_NAME = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 SAFE_HEX = re.compile(r"^[0-9a-f]+$")
+MAX_MANIFEST_BYTES = 1024 * 1024
+MAX_ARCHIVE_BYTES = 256 * 1024 * 1024
+MAX_FILES = 64
+PENDING_COMMIT_SECONDS = 45
+LIVE_APP_PREFIX = "/private/var/containers/Bundle/Application/"
+ACTIVE_JOURNAL_STATES = frozenset({"activating", "pending_commit", "self_switching", "self_pending", "rollback_failed"})
+REQUIRED_COMMANDS = (
+    "hotupdate-status", "hotupdate-begin", "hotupdate-prepare", "hotupdate-activate",
+    "hotupdate-commit", "hotupdate-rollback", "hotupdate-clean",
+)
+PINNED_COMPANIONS = {
+    "elish-performance-app": "elish-performanced",
+}
 
 
 def sha256_bytes(data):
@@ -38,10 +52,44 @@ def sha256_file(path):
     return digest.hexdigest()
 
 
-def load_policy(path=POLICY_PATH):
-    document = json.loads(Path(path).read_text())
-    if document.get("format") != "elish-hotupdate-policy/1":
+def reload_scope_for(component):
+    if component["kind"] == "application" and component["target"] == "live_application":
+        return "application"
+    if component["kind"] in ("service", "self"):
+        return "daemon"
+    return "component"
+
+
+def restart_modes_for(component):
+    if component["kind"] == "application" and component["target"] == "live_application":
+        return ["app"]
+    if component["kind"] == "service":
+        return ["service"]
+    if component["kind"] == "self":
+        return ["self"]
+    return ["none"]
+
+
+def _normalize_policy(document):
+    if not isinstance(document, dict) or document.get("format") != "elish-hotupdate-policy/1":
         raise ValueError("unsupported hot-update policy format")
+    normalized = dict(document)
+    components = []
+    for row in document.get("components", []):
+        if not isinstance(row, dict):
+            components.append(row)
+            continue
+        component = dict(row)
+        if component.get("kind") in ("application", "service", "dylib", "bundle", "self") and isinstance(component.get("target"), str):
+            component.setdefault("restart_modes", restart_modes_for(component))
+            component.setdefault("reload_scope", reload_scope_for(component))
+        components.append(component)
+    normalized["components"] = components
+    return normalized
+
+
+def load_policy(path=POLICY_PATH):
+    document = _normalize_policy(json.loads(Path(path).read_text()))
     key = document.get("owner_key", {})
     public = base64.b64decode(key.get("public_key", ""), validate=True)
     if key.get("algorithm") != "ed25519" or len(public) != 32 or sha256_bytes(public) != key.get("key_id"):
@@ -82,27 +130,67 @@ def _directory_component(component):
 def validate_component(component, components=None):
     if not safe_name(component.get("id")) or not safe_name(component.get("artifact_root")):
         raise ValueError("invalid component name")
+    if component.get("kind") not in ("application", "service", "dylib", "bundle", "self"):
+        raise ValueError("invalid component kind")
+    identifier = component.get("identifier")
+    if not isinstance(identifier, str) or not 1 <= len(identifier) <= 128 or any(ord(ch) < 0x20 or ord(ch) == 0x7f for ch in identifier):
+        raise ValueError("invalid component identifier")
+    target = component.get("target")
+    if not isinstance(target, str) or not target or (target != "live_application" and not target.startswith("/")):
+        raise ValueError("invalid component target")
     files = component.get("files")
-    if not isinstance(files, list) or not 1 <= len(files) <= 64:
+    if not isinstance(files, list) or not 1 <= len(files) <= MAX_FILES:
         raise ValueError("invalid file inventory")
+    directory = _directory_component(component)
+    root = component["artifact_root"]
     paths = set()
     for row in files:
         if not isinstance(row, dict) or not safe_relative_path(row.get("path")) or row.get("path") in paths:
             raise ValueError("invalid policy file path")
+        if not directory and (len(files) != 1 or row["path"] != root):
+            raise ValueError("single-file policy path mismatch")
+        if directory and not row["path"].startswith(root + "/"):
+            raise ValueError("policy path outside artifact root")
         if type(row.get("mode")) is not int or row["mode"] < 0 or row["mode"] > 0o7777:
             raise ValueError("invalid policy file mode")
         paths.add(row["path"])
     objects = component.get("code_objects")
     if not isinstance(objects, list) or not objects:
         raise ValueError("invalid code object inventory")
+    object_paths = set()
     for row in objects:
-        if not isinstance(row, dict) or row.get("path") not in paths:
-            raise ValueError("code object outside inventory")
-        if row.get("kind") not in ("file", "bundle") or not isinstance(row.get("identifier"), str) or not row["identifier"]:
+        if not isinstance(row, dict):
             raise ValueError("invalid code object policy")
+        kind = row.get("kind")
+        path = row.get("path")
+        if not safe_relative_path(path) or path in object_paths:
+            raise ValueError("duplicate or invalid code object path")
+        object_paths.add(path)
+        if kind == "file":
+            if path not in paths:
+                raise ValueError("code object outside inventory")
+        elif kind == "bundle":
+            if path != root and not path.startswith(root + "/"):
+                raise ValueError("code object outside artifact root")
+        else:
+            raise ValueError("invalid code object policy")
+        if not isinstance(row.get("identifier"), str) or not row["identifier"]:
+            raise ValueError("invalid code object policy")
+    requires = component.get("requires_installed", [])
+    if not isinstance(requires, list) or any(not safe_name(item) for item in requires) or len(requires) != len(set(requires)):
+        raise ValueError("invalid required component inventory")
+    modes = component.get("restart_modes")
+    if modes is not None and (not isinstance(modes, list) or not modes or any(not isinstance(item, str) or not item for item in modes)):
+        raise ValueError("invalid restart modes")
+    if "reload_scope" in component and (not isinstance(component["reload_scope"], str) or not component["reload_scope"]):
+        raise ValueError("invalid reload scope")
+    if target == "live_application" and component.get("kind") != "application":
+        raise ValueError("live application target requires application kind")
+    if component.get("kind") == "application" and target != "live_application":
+        raise ValueError("application components require live_application target")
     if components is not None:
         identifiers = {item["id"] for item in components}
-        if any(item not in identifiers for item in component.get("requires_installed", [])):
+        if any(item not in identifiers for item in requires):
             raise ValueError("unknown required component")
     return True
 
@@ -111,6 +199,17 @@ def parse_version(value):
     if not isinstance(value, str) or not re.fullmatch(r"\d{1,9}(?:\.\d{1,9}){0,3}", value):
         raise ValueError("invalid version")
     return [int(part) for part in value.split(".")]
+
+
+def compare_versions(left, right):
+    a = parse_version(left)
+    b = parse_version(right)
+    for index in range(max(len(a), len(b))):
+        x = a[index] if index < len(a) else 0
+        y = b[index] if index < len(b) else 0
+        if x != y:
+            return -1 if x < y else 1
+    return 0
 
 
 def next_version(value, step=1):
@@ -191,21 +290,38 @@ def sign_manifest(manifest_path, signature_path, key_path, policy):
     verify_manifest_signature(manifest_path, signature_path, policy)
 
 
-def verify_manifest_signature(manifest_path, signature_path, policy):
+def verify_signature_bytes(manifest_bytes, signature_bytes, policy):
     public = base64.b64decode(policy["owner_key"]["public_key"], validate=True)
-    if Path(signature_path).stat().st_size != 64:
+    if len(public) != 32 or sha256_bytes(public) != policy["owner_key"]["key_id"]:
+        raise ValueError("invalid owner key policy")
+    if len(signature_bytes) != 64:
         raise ValueError("manifest signature length")
     WORK_ROOT.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=WORK_ROOT, prefix="sig-") as folder:
-        key_file = Path(folder) / "public.der"
+        root = Path(folder)
+        key_file = root / "public.der"
+        manifest_file = root / "manifest.json"
+        signature_file = root / "manifest.sig"
         key_file.write_bytes(ED25519_SPKI_PREFIX + public)
+        manifest_file.write_bytes(manifest_bytes)
+        signature_file.write_bytes(signature_bytes)
         result = subprocess.run(
             ["openssl", "pkeyutl", "-verify", "-pubin", "-inkey", str(key_file), "-keyform", "DER",
-             "-rawin", "-in", str(manifest_path), "-sigfile", str(signature_path)],
+             "-rawin", "-in", str(manifest_file), "-sigfile", str(signature_file)],
             capture_output=True, text=True)
     if result.returncode != 0:
         raise ValueError("manifest signature rejected")
     return True
+
+
+def verify_manifest_signature(manifest_path, signature_path, policy):
+    manifest_path = Path(manifest_path)
+    signature_path = Path(signature_path)
+    for path, maximum in ((manifest_path, MAX_MANIFEST_BYTES), (signature_path, 64)):
+        st = path.lstat()
+        if not stat.S_ISREG(st.st_mode) or stat.S_ISLNK(st.st_mode) or st.st_size > maximum:
+            raise ValueError(f"invalid signature input: {path.name}")
+    return verify_signature_bytes(manifest_path.read_bytes(), signature_path.read_bytes(), policy)
 
 
 def codesign_details(path, bundle):
@@ -228,10 +344,73 @@ def codesign_details(path, bundle):
     return {"identifier": identifier.group(1).strip(), "cdhash": cdhash.group(1)}
 
 
+def application_bundle_info(component, bundle, version, build, require_manifest_build=True):
+    bundle = Path(bundle)
+    if bundle.is_symlink() or not bundle.is_dir():
+        raise ValueError("application bundle missing")
+    info_path = bundle / "Info.plist"
+    st = info_path.lstat()
+    if not stat.S_ISREG(st.st_mode) or stat.S_ISLNK(st.st_mode):
+        raise ValueError("application Info.plist missing")
+    if st.st_size > 4 * 1024 * 1024:
+        raise ValueError("application Info.plist too large")
+    info = plistlib.loads(info_path.read_bytes())
+    if not isinstance(info, dict):
+        raise ValueError("application Info.plist invalid")
+    if info.get("CFBundleIdentifier") != component["identifier"]:
+        raise ValueError("application bundle identifier mismatch")
+    if info.get("CFBundleShortVersionString") != version:
+        raise ValueError("application version must match Info.plist")
+    info_build = info.get("CFBundleVersion")
+    if not isinstance(info_build, str) or not info_build or len(info_build) > 128 or any(ord(ch) < 0x20 or ord(ch) == 0x7f for ch in info_build):
+        raise ValueError("application CFBundleVersion missing")
+    if require_manifest_build and (not isinstance(build, str) or not build):
+        raise ValueError("application manifest build missing")
+    if build is not None and build != info_build:
+        raise ValueError("application build must match Info.plist")
+    executable = info.get("CFBundleExecutable")
+    if not isinstance(executable, str) or "/" in executable or not safe_relative_path(executable):
+        raise ValueError("application executable invalid")
+    policy_path = component["artifact_root"] + "/" + executable
+    policy_row = next((row for row in component["files"] if row["path"] == policy_path), None)
+    if policy_row is None or not (policy_row["mode"] & 0o111):
+        raise ValueError("application executable outside signed inventory")
+    return {
+        "identifier": component["identifier"],
+        "version": version,
+        "build": info_build,
+        "executable": executable,
+        "executable_path": policy_path,
+    }
+
+
+def validate_live_application_info(component, info):
+    if component.get("target") != "live_application":
+        return None
+    if not isinstance(info, dict) or info.get("identifier") != component["identifier"]:
+        raise ValueError("application metadata identity mismatch")
+    path = info.get("path")
+    if not isinstance(path, str) or posixpath.normpath(path) != path:
+        raise ValueError("invalid application container path")
+    prefix = LIVE_APP_PREFIX
+    suffix = "/" + component["artifact_root"]
+    if not path.startswith(prefix) or not path.endswith(suffix):
+        raise ValueError("application outside normal bundle container")
+    middle = path[len(prefix):len(path) - len(suffix)]
+    if len(middle) != 36 or "/" in middle or middle in (".", ".."):
+        raise ValueError("invalid application container identifier")
+    executable = info.get("executable")
+    if not isinstance(executable, str) or "/" in executable or not safe_relative_path(executable):
+        raise ValueError("invalid installed application executable")
+    parse_version(info.get("version"))
+    return {"path": path, "executable": executable, "version": info["version"]}
+
+
 def artifact_source_rows(component, artifact):
-    artifact = Path(artifact).resolve()
+    artifact = Path(artifact)
     if artifact.is_symlink():
         raise ValueError("artifact root cannot be a symlink")
+    artifact = artifact.resolve()
     directory = _directory_component(component)
     if directory != artifact.is_dir() or (not directory and not artifact.is_file()):
         raise ValueError("artifact type mismatch")
@@ -294,7 +473,7 @@ def transaction_name():
     return time.strftime("hu-%Y%m%d-%H%M%S-", time.gmtime()) + secrets.token_hex(4)
 
 
-def validate_dependencies(dependencies):
+def validate_dependencies(dependencies, policy=None, component_name=None):
     if dependencies is None:
         return []
     if not isinstance(dependencies, list):
@@ -318,6 +497,11 @@ def validate_dependencies(dependencies):
             item["sha256"] = row["sha256"]
         if len(item) == 1:
             raise ValueError("empty dependency constraint")
+        if policy is not None:
+            if not any(component["id"] == name for component in policy["components"]):
+                raise ValueError(f"unknown dependency component: {name}")
+            if name == component_name:
+                raise ValueError("component cannot depend on itself")
         result.append(item)
     return result
 
@@ -348,11 +532,7 @@ def pack_package(component_name, artifact, version, output, key_path=DEFAULT_KEY
     validate_component(component, policy["components"])
     verify_key_policy(key_path, policy)
     parse_version(version)
-    dependencies = validate_dependencies(dependencies)
-    if any(row["component"] == component_name for row in dependencies):
-        raise ValueError("component cannot depend on itself")
-    for row in dependencies:
-        component_policy(policy, row["component"])
+    dependencies = validate_dependencies(dependencies, policy, component_name)
     transaction = transaction or transaction_name()
     if not safe_name(transaction):
         raise ValueError("invalid transaction name")
@@ -360,18 +540,17 @@ def pack_package(component_name, artifact, version, output, key_path=DEFAULT_KEY
     if output.exists():
         raise ValueError("package output already exists")
     if component["kind"] == "application":
-        info = plistlib.loads((Path(artifact) / "Info.plist").read_bytes())
-        if info.get("CFBundleIdentifier") != component["identifier"]:
-            raise ValueError("application bundle identifier mismatch")
-        if info.get("CFBundleShortVersionString") != version:
-            raise ValueError("application version must match Info.plist")
+        raw_info = plistlib.loads((Path(artifact) / "Info.plist").read_bytes())
         if build is None:
-            build = info.get("CFBundleVersion")
-        if build != info.get("CFBundleVersion"):
-            raise ValueError("application build must match Info.plist")
+            build = raw_info.get("CFBundleVersion")
+        application_bundle_info(component, Path(artifact), version, build, require_manifest_build=True)
+    elif build is not None and (not isinstance(build, str) or not build or len(build) > 128):
+        raise ValueError("invalid manifest build")
     mapped = artifact_source_rows(component, artifact)
     total_bytes = sum(source.stat().st_size for source in mapped.values())
-    peak_mib = max(64, (total_bytes * 2 + 1024 * 1024 - 1) // (1024 * 1024) + 48)
+    if total_bytes > MAX_ARCHIVE_BYTES:
+        raise ValueError("payload exceeds archive limit")
+    peak_mib = max(8, (total_bytes * 2 + 1024 * 1024 - 1) // (1024 * 1024) + 8)
     with disk_reservation(peak_mib):
         output.mkdir(parents=True, mode=0o755)
         payload_root = output / ".payload"
@@ -393,14 +572,14 @@ def pack_package(component_name, artifact, version, output, key_path=DEFAULT_KEY
             code_rows = []
             for object_policy in component["code_objects"]:
                 path = payload_root / object_policy["path"]
-                info = codesign_details(path, object_policy["kind"] == "bundle")
-                if info["identifier"] != object_policy["identifier"]:
+                details = codesign_details(path, object_policy["kind"] == "bundle")
+                if details["identifier"] != object_policy["identifier"]:
                     raise ValueError(f"code identifier mismatch for {object_policy['path']}")
                 code_rows.append({
                     "path": object_policy["path"],
                     "kind": object_policy["kind"],
                     "identifier": object_policy["identifier"],
-                    "cdhash": info["cdhash"],
+                    "cdhash": details["cdhash"],
                 })
             identity = canonical_identity(code_rows)
             archive_path = output / "payload.tar.gz"
@@ -424,7 +603,7 @@ def pack_package(component_name, artifact, version, output, key_path=DEFAULT_KEY
                     "sha256": archive_sha,
                 },
             }
-            if build:
+            if build is not None:
                 manifest["build"] = build
             manifest_bytes = (json.dumps(manifest, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode()
             manifest_path = output / "manifest.json"
@@ -444,43 +623,82 @@ def pack_package(component_name, artifact, version, output, key_path=DEFAULT_KEY
                 "files": len(file_rows),
                 "code_objects": code_rows,
                 "dependencies": dependencies,
+                "target": component["target"],
             }
+            if build is not None:
+                receipt["build"] = build
             (output / "receipt.json").write_text(json.dumps(receipt, indent=2, sort_keys=True) + "\n")
             return receipt
         finally:
             shutil.rmtree(payload_root, ignore_errors=True)
 
 
-def _read_archive_members(archive_path, expected):
+def _extract_and_verify_archive(archive_path, destination, expected_files):
     seen = set()
-    actual = {}
+    total = 0
     with tarfile.open(archive_path, mode="r:gz") as archive:
         for member in archive:
             if not member.isreg() or not safe_relative_path(member.name) or member.name in seen:
                 raise ValueError("archive contains an invalid or duplicate member")
-            row = expected.get(member.name)
-            if row is None or member.mode & 0o7777 != row["mode"] or member.size != row["bytes"]:
+            row = expected_files.get(member.name)
+            if row is None:
+                raise ValueError(f"archive member outside inventory: {member.name}")
+            if member.mode & 0o7777 != row["mode"] or member.size != row["bytes"]:
                 raise ValueError(f"archive member metadata mismatch: {member.name}")
-            seen.add(member.name)
+            if row["bytes"] > MAX_ARCHIVE_BYTES - total:
+                raise ValueError("archive payload exceeds limit")
+            total += row["bytes"]
+            target = destination / member.name
+            target.parent.mkdir(parents=True, exist_ok=True, mode=0o755)
             stream = archive.extractfile(member)
             if stream is None:
-                raise ValueError("archive member missing data")
+                raise ValueError(f"archive member missing data: {member.name}")
             digest = hashlib.sha256()
-            total = 0
-            for block in iter(lambda: stream.read(65536), b""):
-                digest.update(block)
-                total += len(block)
-            if total != row["bytes"] or digest.hexdigest() != row["sha256"]:
+            written = 0
+            with target.open("xb") as output:
+                for block in iter(lambda: stream.read(65536), b""):
+                    written += len(block)
+                    if written > row["bytes"]:
+                        raise ValueError(f"archive member exceeds declared size: {member.name}")
+                    digest.update(block)
+                    output.write(block)
+            if written != row["bytes"] or digest.hexdigest() != row["sha256"]:
                 raise ValueError(f"archive member digest mismatch: {member.name}")
-            actual[member.name] = digest.hexdigest()
-    if seen != set(expected):
+            target.chmod(row["mode"])
+            seen.add(member.name)
+    if seen != set(expected_files):
         raise ValueError("archive file inventory incomplete")
-    return actual
+
+
+def _verify_receipt(package_dir, expected):
+    path = package_dir / "receipt.json"
+    if not os.path.lexists(path):
+        return "absent"
+    st = path.lstat()
+    if not stat.S_ISREG(st.st_mode) or stat.S_ISLNK(st.st_mode) or st.st_size > MAX_MANIFEST_BYTES:
+        raise ValueError("invalid package receipt file")
+    receipt = json.loads(path.read_bytes())
+    if not isinstance(receipt, dict) or receipt.get("format") != "elish-hotupdate-package/1":
+        raise ValueError("invalid package receipt format")
+    for key in (
+        "component", "transaction", "version", "identity_sha256", "manifest_sha256",
+        "signature_sha256", "archive_sha256", "archive_bytes", "files",
+    ):
+        if receipt.get(key) != expected[key]:
+            raise ValueError(f"package receipt mismatch: {key}")
+    if receipt.get("code_objects") != expected["code_objects"] or receipt.get("dependencies", []) != expected["dependencies"]:
+        raise ValueError("package receipt metadata mismatch")
+    if expected["build"] is not None and receipt.get("build") not in (None, expected["build"]):
+        raise ValueError("package receipt build mismatch")
+    return "PASS"
 
 
 def verify_package(package_dir, policy=None):
     policy = policy or load_policy()
-    package_dir = Path(package_dir).resolve()
+    package_dir = Path(package_dir)
+    if package_dir.is_symlink() or not package_dir.is_dir():
+        raise ValueError("invalid package directory")
+    package_dir = package_dir.resolve()
     manifest_path = package_dir / "manifest.json"
     signature_path = package_dir / "manifest.sig"
     archive_path = package_dir / "payload.tar.gz"
@@ -488,91 +706,417 @@ def verify_package(package_dir, policy=None):
         st = path.lstat()
         if not stat.S_ISREG(st.st_mode) or stat.S_ISLNK(st.st_mode):
             raise ValueError(f"invalid package file: {path.name}")
-    verify_manifest_signature(manifest_path, signature_path, policy)
+    if manifest_path.stat().st_size > MAX_MANIFEST_BYTES or signature_path.stat().st_size != 64:
+        raise ValueError("package metadata exceeds limit")
+    if archive_path.stat().st_size > MAX_ARCHIVE_BYTES:
+        raise ValueError("archive exceeds limit")
     manifest_bytes = manifest_path.read_bytes()
-    if len(manifest_bytes) > 1024 * 1024:
-        raise ValueError("manifest too large")
+    signature_bytes = signature_path.read_bytes()
+    verify_signature_bytes(manifest_bytes, signature_bytes, policy)
     manifest = json.loads(manifest_bytes)
-    if manifest.get("format") != "elish-hotupdate/1" or manifest.get("key_id") != policy["owner_key"]["key_id"]:
+    if not isinstance(manifest, dict) or manifest.get("format") != "elish-hotupdate/1" or manifest.get("key_id") != policy["owner_key"]["key_id"]:
         raise ValueError("manifest format or owner mismatch")
     component_name = manifest.get("component")
+    if not any(row["id"] == component_name for row in policy["components"]):
+        raise ValueError("unknown component")
     component = component_policy(policy, component_name)
     if manifest.get("artifact_root") != component["artifact_root"]:
         raise ValueError("artifact root mismatch")
     if not safe_name(manifest.get("transaction")):
         raise ValueError("invalid transaction")
-    parse_version(manifest.get("version"))
+    version = manifest.get("version")
+    parse_version(version)
+    build = manifest.get("build")
+    if "build" in manifest and (not isinstance(build, str) or not build or len(build) > 128 or any(ord(ch) < 0x20 or ord(ch) == 0x7f for ch in build)):
+        raise ValueError("invalid manifest build")
     policy_files = {row["path"]: row for row in component["files"]}
     manifest_files = manifest.get("files")
-    if not isinstance(manifest_files, list) or len(manifest_files) != len(policy_files):
+    if not isinstance(manifest_files, list) or len(manifest_files) != len(policy_files) or len(manifest_files) > MAX_FILES:
         raise ValueError("manifest file inventory mismatch")
     expected_files = {}
+    total_bytes = 0
     for row in manifest_files:
         if not isinstance(row, dict) or row.get("path") not in policy_files or row["path"] in expected_files:
             raise ValueError("manifest path mismatch")
         policy_row = policy_files[row["path"]]
-        if row.get("mode") != policy_row["mode"] or type(row.get("bytes")) is not int or row["bytes"] < 0:
+        if type(row.get("mode")) is not int or row["mode"] != policy_row["mode"] or type(row.get("bytes")) is not int or row["bytes"] < 0:
             raise ValueError("manifest file metadata mismatch")
         if not isinstance(row.get("sha256"), str) or not re.fullmatch(r"[0-9a-f]{64}", row["sha256"]):
             raise ValueError("manifest file digest invalid")
+        if row["bytes"] > MAX_ARCHIVE_BYTES - total_bytes:
+            raise ValueError("manifest payload exceeds limit")
+        total_bytes += row["bytes"]
         expected_files[row["path"]] = row
+    if len(expected_files) != len(policy_files):
+        raise ValueError("manifest file inventory incomplete")
     code_objects = manifest.get("code_objects")
-    if canonical_identity(code_objects) != manifest.get("identity_sha256"):
-        raise ValueError("manifest identity mismatch")
-    if len(code_objects) != len(component["code_objects"]):
+    if not isinstance(code_objects, list) or len(code_objects) != len(component["code_objects"]):
         raise ValueError("manifest code object inventory mismatch")
-    for row, expected in zip(code_objects, component["code_objects"]):
-        if row.get("path") != expected["path"] or row.get("kind") != expected["kind"] or row.get("identifier") != expected["identifier"]:
+    bound_objects = {}
+    for row in code_objects:
+        if not isinstance(row, dict):
+            raise ValueError("manifest code object invalid")
+        key = (row.get("path"), row.get("kind"), row.get("identifier"))
+        if key in bound_objects:
+            raise ValueError("manifest code object duplicate")
+        bound_objects[key] = row
+    for expected in component["code_objects"]:
+        key = (expected["path"], expected["kind"], expected["identifier"])
+        if key not in bound_objects:
             raise ValueError("manifest code object binding mismatch")
-    validate_dependencies(manifest.get("dependencies", []))
-    if any(row["component"] == component_name for row in manifest.get("dependencies", [])):
-        raise ValueError("component cannot depend on itself")
+    identity = manifest.get("identity_sha256")
+    if not isinstance(identity, str) or not re.fullmatch(r"[0-9a-f]{64}", identity) or canonical_identity(code_objects) != identity:
+        raise ValueError("manifest identity mismatch")
+    if "dependencies" in manifest and manifest["dependencies"] is None:
+        raise ValueError("manifest dependencies invalid")
+    dependencies = validate_dependencies(manifest.get("dependencies", []), policy, component_name)
     archive = manifest.get("archive", {})
-    if archive.get("file") != "payload.tar.gz" or archive.get("bytes") != archive_path.stat().st_size:
+    if (not isinstance(archive, dict) or archive.get("file") != "payload.tar.gz" or
+            type(archive.get("bytes")) is not int or archive["bytes"] != archive_path.stat().st_size):
         raise ValueError("archive metadata mismatch")
-    if archive.get("sha256") != sha256_file(archive_path):
+    if not isinstance(archive.get("sha256"), str) or not re.fullmatch(r"[0-9a-f]{64}", archive["sha256"]) or archive["sha256"] != sha256_file(archive_path):
         raise ValueError("archive digest mismatch")
-    _read_archive_members(archive_path, expected_files)
-    total_bytes = sum(row["bytes"] for row in manifest_files)
-    peak_mib = max(64, (total_bytes * 2 + 1024 * 1024 - 1) // (1024 * 1024) + 48)
+    peak_mib = (total_bytes + 1024 * 1024 - 1) // (1024 * 1024) + 8
+    app_info = None
     with disk_reservation(peak_mib):
         WORK_ROOT.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=WORK_ROOT, prefix="verify-") as folder:
             root = Path(folder)
-            with tarfile.open(archive_path, mode="r:gz") as tar:
-                for member in tar:
-                    destination = root / member.name
-                    destination.parent.mkdir(parents=True, exist_ok=True, mode=0o755)
-                    source = tar.extractfile(member)
-                    if source is None:
-                        raise ValueError("archive member unreadable")
-                    with destination.open("wb") as output:
-                        shutil.copyfileobj(source, output)
-                    destination.chmod(expected_files[member.name]["mode"])
+            _extract_and_verify_archive(archive_path, root, expected_files)
             for row in code_objects:
                 info = codesign_details(root / row["path"], row["kind"] == "bundle")
                 if info["identifier"] != row["identifier"] or info["cdhash"] != row["cdhash"]:
                     raise ValueError(f"code signature mismatch for {row['path']}")
             if component["kind"] == "application":
-                info = plistlib.loads((root / "ElishPerformance.app/Info.plist").read_bytes())
-                if (info.get("CFBundleIdentifier") != component["identifier"] or
-                        info.get("CFBundleShortVersionString") != manifest["version"] or
-                        (manifest.get("build") and info.get("CFBundleVersion") != manifest["build"])):
-                    raise ValueError("application metadata mismatch")
-    return {
-        "format": "elish-hotupdate-verification/1",
+                app_info = application_bundle_info(
+                    component, root / component["artifact_root"], version, build, require_manifest_build=True)
+    receipt_status = _verify_receipt(package_dir, {
         "component": component_name,
         "transaction": manifest["transaction"],
-        "version": manifest["version"],
-        "identity_sha256": manifest["identity_sha256"],
+        "version": version,
+        "identity_sha256": identity,
         "manifest_sha256": sha256_bytes(manifest_bytes),
-        "signature_sha256": sha256_file(signature_path),
+        "signature_sha256": sha256_bytes(signature_bytes),
         "archive_sha256": archive["sha256"],
         "archive_bytes": archive["bytes"],
         "files": len(manifest_files),
+        "build": build,
         "code_objects": code_objects,
-        "dependencies": manifest.get("dependencies", []),
-        "signature": "PASS",
-        "archive": "PASS",
-        "codesign": "PASS",
+        "dependencies": dependencies,
+    })
+    return {
+        "format": "elish-hotupdate-verification/1",
+        "component": component_name,
+        "kind": component["kind"],
+        "transaction": manifest["transaction"],
+        "version": version,
+        "build": build,
+        "artifact_root": component["artifact_root"],
+        "target": component["target"],
+        "identity_sha256": identity,
+        "manifest_sha256": sha256_bytes(manifest_bytes),
+        "signature_sha256": sha256_bytes(signature_bytes),
+        "archive_sha256": archive["sha256"],
+        "archive_bytes": archive["bytes"],
+        "files": len(manifest_files),
+        "file_hashes": {row["path"]: row["sha256"] for row in manifest_files},
+        "code_objects": code_objects,
+        "dependencies": dependencies,
+        "requires_installed": list(component.get("requires_installed", [])),
+        "application": app_info,
+        "receipt": receipt_status,
+        "checks": {
+            "policy": "PASS", "signature": "PASS", "manifest": "PASS", "paths": "PASS",
+            "hashes": "PASS", "codesign": "PASS", "version": "PASS",
+            "dependencies": "PASS", "application": "PASS" if component["kind"] == "application" else "not-app",
+        },
+    }
+
+
+def validate_status(status, policy, component_id=None):
+    if not isinstance(status, dict) or status.get("format") != "elish-hotupdate-status/1":
+        raise ValueError("invalid hot-update status format")
+    if status.get("owner_key_id") != policy["owner_key"]["key_id"]:
+        raise ValueError("status owner key mismatch")
+    commands = status.get("commands")
+    if not isinstance(commands, list) or any(not isinstance(item, str) for item in commands):
+        raise ValueError("invalid command inventory")
+    missing = [item for item in REQUIRED_COMMANDS if item not in commands]
+    if missing:
+        raise ValueError(f"daemon missing commands: {','.join(missing)}")
+    amfi = status.get("existing_amfi_allow_any_signature")
+    if amfi not in ("absent", "disabled", "enabled", "unknown"):
+        raise ValueError("invalid existing AMFI flag status")
+    components = status.get("components")
+    if not isinstance(components, dict):
+        raise ValueError("invalid component status")
+    if component_id is not None and not isinstance(components.get(component_id), dict):
+        raise ValueError(f"component status unavailable: {component_id}")
+    return True
+
+
+def component_state(status, component_id):
+    components = status.get("components", {})
+    row = components.get(component_id)
+    if not isinstance(row, dict) or row.get("id") != component_id:
+        raise ValueError(f"component status missing: {component_id}")
+    for key in ("installed", "managed", "state_match"):
+        if type(row.get(key)) is not bool:
+            raise ValueError(f"component status field invalid: {component_id}.{key}")
+    journal_state = row.get("journal_state")
+    if journal_state is not None and not isinstance(journal_state, str):
+        raise ValueError("component journal state invalid")
+    if not row["installed"]:
+        return {
+            "id": component_id, "installed": False, "managed": row["managed"],
+            "state_match": row["state_match"], "version": row.get("live_version"),
+            "live_version": row.get("live_version"), "identity_sha256": row.get("identity_sha256", ""),
+            "journal_state": journal_state, "journal_transaction": row.get("journal_transaction"),
+            "last_good_version": row.get("last_good_version"),
+            "last_good_identity_sha256": row.get("last_good_identity_sha256"),
+            "error": row.get("error"),
+        }
+    live_version = row.get("live_version")
+    parse_version(live_version)
+    identity = row.get("identity_sha256")
+    if not isinstance(identity, str) or not re.fullmatch(r"[0-9a-f]{64}", identity):
+        raise ValueError("component identity invalid")
+    recorded_version = row.get("version")
+    effective_version = recorded_version if row["managed"] and row["state_match"] else live_version
+    parse_version(effective_version)
+    if row["managed"]:
+        parse_version(recorded_version)
+    return {
+        "id": component_id, "installed": True, "managed": row["managed"],
+        "state_match": row["state_match"], "version": effective_version,
+        "live_version": live_version, "state_version": recorded_version,
+        "identity_sha256": identity, "journal_state": journal_state,
+        "journal_transaction": row.get("journal_transaction"),
+        "last_good_version": row.get("last_good_version"),
+        "last_good_identity_sha256": row.get("last_good_identity_sha256"),
+    }
+
+
+def check_dependencies(status, component, dependencies, policy):
+    checked = []
+    names = [(name, "requires_installed", None) for name in component.get("requires_installed", [])]
+    names.extend((item["component"], "manifest", item) for item in dependencies)
+    for name, source, constraint in names:
+        component_policy(policy, name)
+        state = component_state(status, name)
+        if not state["installed"]:
+            raise ValueError(f"required component {name}: {state.get('error') or 'identity unavailable'}")
+        if state["managed"] and not state["state_match"]:
+            raise ValueError(f"required component state mismatch: {name}")
+        if state["journal_state"] in ACTIVE_JOURNAL_STATES:
+            raise ValueError(f"required component transaction active: {name}")
+        effective_version = state["version"] if state["managed"] and state["state_match"] else state["live_version"]
+        row = {
+            "component": name, "source": source, "installed": True,
+            "version": effective_version, "identity_sha256": state["identity_sha256"],
+        }
+        if constraint is not None:
+            if "sha256" in constraint and state["identity_sha256"] != constraint["sha256"]:
+                raise ValueError(f"dependency digest mismatch: {name}")
+            if "version" in constraint and compare_versions(effective_version, constraint["version"]) < 0:
+                raise ValueError(f"dependency version too low: {name}")
+            row["constraint"] = constraint
+        checked.append(row)
+    return checked
+
+
+def check_companion_binding(verification, status, component_name, companion_build, companion_binary=None, policy=None):
+    policy = policy or load_policy()
+    companion_name = PINNED_COMPANIONS.get(component_name)
+    if companion_name is None:
+        return None
+    if not isinstance(companion_build, dict) or not isinstance(companion_build.get("sha256"), dict):
+        raise ValueError("companion build record required for pinned application")
+    component = component_policy(policy, component_name)
+    companion = component_policy(policy, companion_name)
+    app_info = verification.get("application")
+    if not isinstance(app_info, dict):
+        raise ValueError("application verification missing")
+    bundle_rows = [
+        row for row in verification["code_objects"]
+        if row["kind"] == "bundle" and row["path"] == component["artifact_root"]
+    ]
+    if len(bundle_rows) != 1:
+        raise ValueError("application bundle code object missing")
+    app_cdhash = companion_build.get("app_cdhash")
+    if app_cdhash != bundle_rows[0]["cdhash"]:
+        raise ValueError("companion service pins a different application CDHash")
+    executable_path = app_info["executable_path"]
+    pinned_sha = companion_build["sha256"].get(executable_path)
+    if not isinstance(pinned_sha, str) or not re.fullmatch(r"[0-9a-f]{64}", pinned_sha):
+        raise ValueError("companion build application digest missing")
+    if pinned_sha != verification["file_hashes"].get(executable_path):
+        raise ValueError("companion service pins a different application binary hash")
+    companion_state = component_state(status, companion_name)
+    if not companion_state["installed"]:
+        raise ValueError("companion service unavailable")
+    if companion_state["managed"] and not companion_state["state_match"]:
+        raise ValueError("companion service state mismatch")
+    service_sha = companion_build["sha256"].get(companion["artifact_root"])
+    if not isinstance(service_sha, str) or not re.fullmatch(r"[0-9a-f]{64}", service_sha):
+        raise ValueError("companion build service digest missing")
+    if companion_binary is None:
+        raise ValueError("companion binary required for pinned application")
+    binary = Path(companion_binary)
+    if binary.is_symlink() or not binary.is_file():
+        raise ValueError("companion binary invalid")
+    if sha256_file(binary) != service_sha:
+        raise ValueError("companion binary does not match build record")
+    rows = []
+    for policy_object in companion["code_objects"]:
+        if policy_object["kind"] != "file" or len(companion["code_objects"]) != 1:
+            raise ValueError("unsupported companion code object layout")
+        details = codesign_details(binary, False)
+        if details["identifier"] != policy_object["identifier"]:
+            raise ValueError("companion binary identifier mismatch")
+        rows.append({
+            "path": policy_object["path"], "kind": policy_object["kind"],
+            "identifier": details["identifier"], "cdhash": details["cdhash"],
+        })
+    if canonical_identity(rows) != companion_state["identity_sha256"]:
+        raise ValueError("companion binary identity does not match status")
+    return {
+        "component": companion_name,
+        "build_app_cdhash": app_cdhash,
+        "build_app_executable_sha256": pinned_sha,
+        "build_service_sha256": service_sha,
+        "service_identity_sha256": companion_state["identity_sha256"],
+        "service_binary_verified": True,
+        "package_matches_companion_pin": True,
+        "result": "PASS",
+    }
+
+
+def plan_update(package_dir, status, app_info=None, mode=None, policy=None, companion_build=None, companion_binary=None):
+    policy = policy or load_policy()
+    verification = verify_package(package_dir, policy)
+    return plan_verified_update(verification, status, policy, app_info, mode, companion_build, companion_binary)
+
+
+def plan_verified_update(verification, status, policy, app_info, mode, companion_build, companion_binary):
+    component_name = verification["component"]
+    component = component_policy(policy, component_name)
+    validate_status(status, policy, component_name)
+    state = component_state(status, component_name)
+    if not state["installed"]:
+        raise ValueError(f"{component_name}: {state.get('error') or 'installed identity unavailable'}")
+    if state["managed"] and not state["state_match"]:
+        raise ValueError("installed component state mismatch")
+    if state["journal_state"] in ACTIVE_JOURNAL_STATES:
+        raise ValueError(f"component transaction active: {state['journal_state']}")
+    if component["target"] == "live_application":
+        if app_info is None:
+            raise ValueError("application metadata required for path verification")
+        live_info = validate_live_application_info(component, app_info)
+        if live_info["version"] != state["live_version"]:
+            raise ValueError("application metadata version mismatch")
+    else:
+        live_info = None
+    dependencies_checked = check_dependencies(status, component, verification["dependencies"], policy)
+    companion_binding = check_companion_binding(
+        verification, status, component_name, companion_build, companion_binary=companion_binary, policy=policy)
+    restart_mode = mode or component["restart_modes"][0]
+    if restart_mode not in component["restart_modes"]:
+        raise ValueError("restart mode not allowed")
+    previous_version = state["version"] if state["managed"] and state["state_match"] else state["live_version"]
+    order = compare_versions(verification["version"], previous_version)
+    if order < 0:
+        raise ValueError("downgrade requires hotupdate-rollback")
+    if order == 0 and verification["identity_sha256"] != state["identity_sha256"]:
+        raise ValueError("same version with different content")
+    action = "noop" if order == 0 else "update"
+    return {
+        "format": "elish-hotupdate-plan/1",
+        "component": component_name,
+        "kind": component["kind"],
+        "action": action,
+        "state": "already-installed" if action == "noop" else "ready",
+        "previous_version": previous_version,
+        "previous_identity_sha256": state["identity_sha256"],
+        "target_version": verification["version"],
+        "target_identity_sha256": verification["identity_sha256"],
+        "build": verification.get("build"),
+        "artifact_root": component["artifact_root"],
+        "target": component["target"],
+        "restart": restart_mode,
+        "reload_scope": component.get("reload_scope"),
+        "application": live_info,
+        "companion_binding": companion_binding,
+        "dependencies_checked": dependencies_checked,
+        "sequence": [] if action == "noop" else [
+            "hotupdate-begin", "upload", "hotupdate-prepare", "hotupdate-activate", "hotupdate-commit",
+        ],
+        "commit_window_seconds": PENDING_COMMIT_SECONDS if action == "update" else 0,
+        "trust": {
+            "owner_signature": "ed25519-policy-key",
+            "code_signature": "strict-with-pinned-cdhash",
+            "existing_amfi_allow_any_signature": status["existing_amfi_allow_any_signature"],
+            "boot_arguments_modified": False,
+        },
+        "checks": {
+            "signature": "PASS", "hashes": "PASS", "version": "PASS",
+            "path": "PASS", "dependencies": "PASS", "codesign": "PASS",
+        },
+    }
+
+
+def plan_recovery(status, component_name, policy=None, expected_transaction=None):
+    policy = policy or load_policy()
+    component_policy(policy, component_name)
+    validate_status(status, policy, component_name)
+    state = component_state(status, component_name)
+    journal_state = state.get("journal_state")
+    transaction = state.get("journal_transaction")
+    if expected_transaction is not None and journal_state in ACTIVE_JOURNAL_STATES and transaction != expected_transaction:
+        raise ValueError("active journal transaction mismatch")
+    if journal_state == "rollback_failed":
+        return {
+            "format": "elish-hotupdate-recovery/1", "component": component_name,
+            "state": "manual_intervention_required", "journal_state": journal_state,
+            "journal_transaction": transaction, "actions": [],
+            "reason": "rollback failed; do not overwrite live component automatically",
+        }
+    if journal_state in ACTIVE_JOURNAL_STATES:
+        if journal_state in ("pending_commit", "self_pending") and state["managed"] and state["state_match"] and transaction:
+            return {
+                "format": "elish-hotupdate-recovery/1", "component": component_name,
+                "state": "complete_commit", "journal_state": journal_state,
+                "journal_transaction": transaction,
+                "actions": [{"argv": ["hotupdate-commit", component_name, transaction]}],
+                "reason": "state already matches pending live component; finish commit",
+            }
+        observe = {"self_switching": 40, "self_pending": 22}.get(journal_state, PENDING_COMMIT_SECONDS)
+        return {
+            "format": "elish-hotupdate-recovery/1", "component": component_name,
+            "state": "wait_automatic_rollback", "journal_state": journal_state,
+            "journal_transaction": transaction, "actions": [],
+            "observe_seconds": observe,
+            "reason": "pending transaction is restored by the daemon timeout, watchdog, or startup recovery",
+        }
+    if not state["installed"]:
+        return {
+            "format": "elish-hotupdate-recovery/1", "component": component_name,
+            "state": "identity_unavailable", "journal_state": journal_state, "actions": [],
+            "reason": state.get("error") or "installed identity unavailable",
+        }
+    if state["managed"] and not state["state_match"]:
+        return {
+            "format": "elish-hotupdate-recovery/1", "component": component_name,
+            "state": "state_mismatch", "journal_state": journal_state, "actions": [],
+            "reason": "live component identity differs from recorded state",
+        }
+    last_good_recorded = bool(state["managed"] and state["state_match"] and state["last_good_version"] and state["last_good_identity_sha256"])
+    return {
+        "format": "elish-hotupdate-recovery/1", "component": component_name,
+        "state": "healthy", "journal_state": journal_state, "journal_transaction": transaction,
+        "last_good_recorded": last_good_recorded,
+        "actions": [{"argv": ["hotupdate-rollback", component_name]}]
+                   if last_good_recorded and component_name != "adrenoprobed" else [],
+        "last_good_version": state["last_good_version"],
+        "last_good_identity_sha256": state["last_good_identity_sha256"],
     }

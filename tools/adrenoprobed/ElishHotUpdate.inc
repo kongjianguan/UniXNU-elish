@@ -470,6 +470,16 @@ Result loadJournal(NSString *component, NSDictionary **out)
     return loadJSONFile(path, 2 * 1024 * 1024, out);
 }
 
+Result requireIdleComponent(NSString *component)
+{
+    NSDictionary *journal = nil;
+    Result loaded = loadJournal(component, &journal);
+    if (loaded.error) return loaded;
+    if (journal && ![journal[@"state"] isEqual:@"committed"] && ![journal[@"state"] isEqual:@"rolled_back"])
+        return failure(EBUSY, "pending transaction for component");
+    return {0, {}};
+}
+
 Result manifestFiles(NSString *component, NSDictionary *manifest, std::map<std::string, NSDictionary *> &out)
 {
     NSDictionary *policy = componentPolicy(component);
@@ -999,6 +1009,8 @@ Result checkDependencies(NSString *component, NSDictionary *manifest, NSDictiona
     NSDictionary *policy = componentPolicy(component);
     for (NSString *required in policy[@"requires_installed"]) {
         if (!componentPolicy(required)) return failure(EINVAL, "unknown required component");
+        Result idle = requireIdleComponent(required);
+        if (idle.error) return idle;
         std::string identity, target;
         NSString *version = nil;
         Result installed = installedIdentity(required, identity, &version, target);
@@ -1025,6 +1037,8 @@ Result checkDependencies(NSString *component, NSDictionary *manifest, NSDictiona
             [seen containsObject:name])
             return failure(EINVAL, "unknown dependency");
         [seen addObject:name];
+        Result idle = requireIdleComponent(name);
+        if (idle.error) return idle;
         NSString *sha = entry[@"sha256"];
         NSString *minimum = entry[@"version"];
         if (sha && (![sha isKindOfClass:NSString.class] || !isHex(sha.UTF8String, 64)))
@@ -1093,7 +1107,6 @@ Result prepareInternal(NSString *component, NSString *transaction, bool extract,
     Result result = loadManifestForActivation(component, transaction, &manifest, incoming);
     if (result.error) return result;
     payloadOut = incoming + "/payload";
-    struct stat st = {};
     if (!fileExists(payloadOut)) {
         if (!extract) return failure(ENOENT, "payload not prepared");
         std::string archive = incoming + "/payload.tar.gz";
@@ -1102,9 +1115,9 @@ Result prepareInternal(NSString *component, NSString *transaction, bool extract,
             if (fileExists(payloadOut)) (void)removeTree(payloadOut);
             return unpack;
         }
-    } else if (!lstat(payloadOut.c_str(), &st) || !S_ISDIR(st.st_mode) || st.st_uid != 0) {
-        return failure(EPERM, "payload directory");
     }
+    result = ensureDirectory(payloadOut, 0755, false);
+    if (result.error) return result;
     result = verifyPayload(payloadOut, component, manifest);
     if (result.error) return result;
     *manifestOut = manifest;
@@ -1144,7 +1157,9 @@ Result begin(NSString *component, NSString *transaction)
     std::string path = std::string(kRoot) + "/incoming/" + transaction.UTF8String;
     NSString *marker = [NSString stringWithFormat:@"%@/committed/%@",
                         [NSString stringWithUTF8String:kRoot], transaction];
-    if (fileExists(path) || fileExists(journalPath(component)) || fileExists(marker.UTF8String))
+    Result idle = requireIdleComponent(component);
+    if (idle.error) return idle;
+    if (fileExists(path) || fileExists(marker.UTF8String))
         return failure(EEXIST, "transaction already exists");
     Result created = ensureDirectory(path, 0700, true);
     if (created.error) return created;
@@ -1627,12 +1642,8 @@ Result activate(NSString *component, NSString *transaction, NSString *requestedM
     Result lock = acquireLock(&fd);
     if (lock.error) return lock;
     LockGuard guard(fd);
-    NSDictionary *existingJournal = nil;
-    Result journalLoad = loadJournal(component, &existingJournal);
-    if (journalLoad.error) return journalLoad;
-    if (existingJournal && ![existingJournal[@"state"] isEqual:@"committed"] &&
-        ![existingJournal[@"state"] isEqual:@"rolled_back"])
-        return failure(EBUSY, "pending transaction for component");
+    Result idle = requireIdleComponent(component);
+    if (idle.error) return idle;
     NSDictionary *manifest = nil;
     std::string payload;
     Result prepared = prepareInternal(component, transaction, false, &manifest, payload);
@@ -1776,6 +1787,8 @@ Result commit(NSString *component, NSString *transaction)
     NSMutableDictionary *stateDoc = nil;
     Result stateResult = loadState(&stateDoc);
     if (stateResult.error) return stateResult;
+    Result dependencies = checkDependencies(component, manifest, stateDoc);
+    if (dependencies.error) return dependencies;
     NSMutableDictionary *components = stateDoc[@"components"];
     NSDictionary *oldEntry = [components[component] isKindOfClass:NSDictionary.class] ? components[component] : @{};
     NSDictionary *currentNew = @{
@@ -1986,6 +1999,8 @@ Result activateSelf(NSString *transaction)
     if (lock.error) return lock;
     LockGuard guard(fd);
     NSDictionary *policy = componentPolicy(@"adrenoprobed");
+    Result idle = requireIdleComponent(@"adrenoprobed");
+    if (idle.error) return idle;
     NSDictionary *manifest = nil;
     std::string payload;
     Result prepared = prepareInternal(@"adrenoprobed", transaction, false, &manifest, payload);
@@ -1993,6 +2008,8 @@ Result activateSelf(NSString *transaction)
     NSMutableDictionary *stateDoc = nil;
     Result stateResult = loadState(&stateDoc);
     if (stateResult.error) return stateResult;
+    Result dependencies = checkDependencies(@"adrenoprobed", manifest, stateDoc);
+    if (dependencies.error) return dependencies;
     std::string target = [policy[@"target"] UTF8String];
     std::string oldIdentity;
     NSString *inferred = nil;

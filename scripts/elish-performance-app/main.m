@@ -4,6 +4,7 @@
 #import "EPPower.h"
 #import "EPResources.h"
 #import "EPInputBench.h"
+#import "EPApplicationInstall.h"
 #import "EPLibraryIndex.h"
 #import "EPRecorder.h"
 #import "EPCoreReplay.h"
@@ -2194,6 +2195,10 @@ static NSDictionary *homeActions(void) {
         (void)action;
         [weak diagnostics];
     }];
+    UIAction *install = [UIAction actionWithTitle:@"安装 IPA" image:[UIImage systemImageNamed:@"square.and.arrow.down"] identifier:nil handler:^(UIAction *action) {
+        (void)action;
+        [weak.navigationController pushViewController:[EPApplicationInstallController new] animated:YES];
+    }];
     UIAction *details = [UIAction actionWithTitle:@"采样详情" image:[UIImage systemImageNamed:@"doc.text.magnifyingglass"] identifier:nil handler:^(UIAction *action) {
         (void)action;
         [weak sampleDetails];
@@ -2221,7 +2226,7 @@ static NSDictionary *homeActions(void) {
     UIMenu *duration = [UIMenu menuWithTitle:@"录制时长" image:[UIImage systemImageNamed:@"timer"] identifier:nil options:0 children:timers];
     _record.menu = [_state[@"recording"] boolValue] ? nil : [UIMenu menuWithChildren:timers];
     UIMenu *menu = [UIMenu menuWithTitle:@"界面刷新间隔" image:[UIImage systemImageNamed:@"clock"] identifier:nil options:0 children:options];
-    self.navigationItem.leftBarButtonItem.menu = [UIMenu menuWithChildren:@[hud,duration,menu,resources,power,display,details,[self shortcutMenu]]];
+    self.navigationItem.leftBarButtonItem.menu = [UIMenu menuWithChildren:@[hud,duration,menu,resources,power,display,details,install,[self shortcutMenu]]];
 }
 - (void)sampleDetails {
     UIViewController *details = [UIViewController new];

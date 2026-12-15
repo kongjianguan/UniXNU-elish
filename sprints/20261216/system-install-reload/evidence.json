@@ -1,0 +1,87 @@
+{
+  "install": {
+    "job": {
+      "name": "queue13-system-install",
+      "commit": "183a6c109271709629c5c59b5efae55f277d01c4",
+      "tag": "gfx-upstream01",
+      "sha256": "e7f8a82b5a5fecd7ff3b35a8de839a1a64a72d36af4887626a155514d21487bf",
+      "state": "failed",
+      "watchdog": 480,
+      "recovery": "watchdog",
+      "files": {
+        "install.log": "8034e4b2a0bb57cc5c38fd57b4e56595d6fdff025a0d6db0450f112b509774a1",
+        "console.log": "f40a633706fe4f28c1012ce2307c9e3f466216aa4b2615e4fea752e0278e6c30",
+        "boot.log": "df505a1a5c482ee67900f5df6fb5f1e32665be4362f2144e2c691173c6828972"
+      },
+      "installer_sha256": "42ff0d530a7b8062e3f7f41fc8ba0631fa7ec3ecb7db7adddbd4438461b9fb20"
+    },
+    "version": "7.2.0",
+    "build": "1257",
+    "ipa_bytes": 3151335076,
+    "ipa_sha256": "8ae0654fdb26a3abcbd5cf222fd60868c0598330fb1b1c2d78793fe20d1df738",
+    "crc_entries": 858,
+    "resume_offset": 1575552000,
+    "verified_segments": 47,
+    "device_sample_bytes": 12386304,
+    "device_sample_blocks": 189,
+    "frameworks": [
+      {
+        "name": "AstrolabeCommon.framework",
+        "bytes": 2285776,
+        "sha256": "3a7c3bd86c753d8d0f42350ecc78c7599a1b1a9eb495376e4ce59ce33e2f2e2e",
+        "files": 5,
+        "code": 1,
+        "message": "AstrolabeCommon.framework: invalid signature (code or signature have been modified)\nIn architecture: arm64"
+      },
+      {
+        "name": "Telemetry.framework",
+        "bytes": 2562496,
+        "sha256": "b219711b089c2886d078cd44faec77b514621a29f68ce02f4a91ffc8181cf055",
+        "files": 6,
+        "code": 1,
+        "message": "Telemetry.framework: invalid signature (code or signature have been modified)\nIn architecture: arm64"
+      }
+    ],
+    "response": [
+      "installed=0",
+      "MIInstallerErrorDomain Code=13",
+      "0xe8008019",
+      "ApplicationVerificationFailed"
+    ],
+    "launch_verified": false
+  },
+  "reload": {
+    "job": {
+      "name": "queue24-component-verify",
+      "commit": "64fa79f9a0ca8444a693c4ba390cc71b69563bde",
+      "tag": "gfx-budget03",
+      "sha256": "a7052e2c6db696bfa36e0cb398be02fc72de96c3f9ff1a77f9172fcafe557493",
+      "state": "failed",
+      "watchdog": 300,
+      "recovery": "returned",
+      "files": {
+        "transfer-initial.json": "3b1d3b6b03864d316848a8e8f51a2a8df4d670b9f2af7b31b958bf00045f4c11",
+        "transfer-final.json": "74a11f52a46f1e8afa0c64d9e43ca184931f951e42b67d1b0b01b3ec745050f3",
+        "hotupdate-status.json": "5770d83fe02d2e4a2d96fb1af98c968a55a17b363deff6c111b4418362d989e2",
+        "monitor-prepare.json": "ee80ca0ef781e7995697b58e79e0b73fcdf1d041d4f17be7f8b72c5717324faa",
+        "console.log": "ff173a159d470f9e62020283605cd41b472f4ce5724915d5dba312aea3af49a3",
+        "boot.log": "aba1e2306a09583902fac30063e4e701d1094d42900a8824316c04c79f5d29e8"
+      }
+    },
+    "component": "elish-performance-app",
+    "duration_s": 2.725,
+    "uploads": {
+      "manifest.json": "fba73f4e761450c5d9d8fad2e744fead62ff855198252e1cf7070f5a10feabd2",
+      "manifest.sig": "a5d9078225356de9492c01ae426f12031b0c0844f6502f0b6d190ecfd6a75801",
+      "payload.tar.gz": "46b1d35cec00b13ece76bfd30f72605f7c7ad05dc97adb433a0e5031f977e543"
+    },
+    "signer_errors": 5,
+    "metal_before": "signature validity status=-67054: Authentication error",
+    "metal_after": "signature validity status=-66996: Authentication error",
+    "sidecar_bytes": 163,
+    "sidecar_sha256": "ca0a71a9416eba1cf57c97a4ab047fc4c57eecce9a20a2393a023ffb94e293e7",
+    "prepare": "hotupdate-prepare rejected: signature validity status=-66996: Authentication error",
+    "cleanup": "cleaned",
+    "activated": false
+  }
+}

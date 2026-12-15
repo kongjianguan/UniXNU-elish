@@ -84,7 +84,7 @@ for icon, width in zip(icons, [152, 167], strict=True):
 frameworks = ['UIKit', 'QuartzCore', 'CoreGraphics', 'Metal', 'UniformTypeIdentifiers', 'AVFAudio']
 subprocess.run([*clang, '-target', 'arm64-apple-ios17.0', '-isysroot', sdk.resolve(),
                 *[arg for fw in frameworks for arg in ['-framework', fw]],
-                *sorted(src.glob('EP*.m')), src / 'main.m', '-o', app / name], check=True)
+                *sorted(src.glob('EP*.m')), src / 'main.m', '-larchive', '-o', app / name], check=True)
 (app / 'Info.plist').write_bytes(plistlib.dumps(info, fmt=plistlib.FMT_BINARY))
 def sign(path, identifier, grants):
     plist = out / (identifier + '.entitlements.plist')
