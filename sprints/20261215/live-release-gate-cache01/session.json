@@ -1,0 +1,85 @@
+{
+  "suite_id": "release-gate",
+  "date": "20261215",
+  "run_id": "cache01",
+  "created_at": "2026-12-15T09:07:46.745063+00:00",
+  "commit": "3516d0cb359721cedb207d78de08dc8c58a6c32e",
+  "plan_sha256": "1ca10b1936382d96743e92d1b1e11ccceb333765dd88fcd299d37e135de9b48b",
+  "image": null,
+  "canonical_sha256": "1ca10b1936382d96743e92d1b1e11ccceb333765dd88fcd299d37e135de9b48b",
+  "parallel_nodes": {
+    "P2-DISPLAY-120HZ": {
+      "status": "ready",
+      "report": "sprints/<日期>/p2-display-120hz/REPORT.md",
+      "evidence": [
+        "docs/subsystems/display.md",
+        "sprints/20261212/p2-elish/REPORT.md",
+        "sprints/20261214/elish-performance/REPORT.md",
+        "sprints/20261214/elish-performance/composition.json"
+      ]
+    },
+    "UNITY-DATA": {
+      "status": "ready",
+      "report": "sprints/<日期>/unity-data/REPORT.md",
+      "evidence": [
+        "sprints/20261212/rel-bangdream-120/prior/data.json",
+        "sprints/20261212/rel-bangdream-120/unity/pid-406.log",
+        "sprints/20261212/rel-bangdream-120/REPORT.md",
+        "sprints/20261214/elish-weather-display/REPORT.md"
+      ]
+    },
+    "WIFI-PERF-ROAM": {
+      "status": "ready",
+      "report": "sprints/<日期>/wifi-perf-roam/REPORT.md",
+      "evidence": []
+    },
+    "BT-STACK-HID": {
+      "status": "ready",
+      "report": "sprints/<日期>/bt-stack-hid/REPORT.md",
+      "evidence": []
+    },
+    "STORAGE-FS-MEM": {
+      "status": "ready",
+      "report": "sprints/<日期>/storage-fs-mem/REPORT.md",
+      "evidence": []
+    },
+    "CPU-IRQ-CLOCK": {
+      "status": "ready",
+      "report": "sprints/<日期>/cpu-irq-clock/REPORT.md",
+      "evidence": []
+    },
+    "SENSORS-KEYS-ROTATE": {
+      "status": "ready",
+      "report": "sprints/<日期>/sensors-keys-rotate/REPORT.md",
+      "evidence": [
+        "sprints/20261214/elish-weather-display/REPORT.md"
+      ]
+    },
+    "LOCATION-GNSS": {
+      "status": "ready",
+      "report": "sprints/<日期>/location-gnss/REPORT.md",
+      "evidence": []
+    },
+    "USB-OTG-PERIPH": {
+      "status": "ready",
+      "report": "sprints/<日期>/usb-otg-periph/REPORT.md",
+      "evidence": []
+    }
+  },
+  "attended_no_watchdog": false,
+  "nodes": [
+    "CACHE-PACK",
+    "BOOT-STABILITY",
+    "SECURITY-PRIVACY",
+    "AUDIT"
+  ],
+  "ready": [
+    "CACHE-PACK"
+  ],
+  "human_steps": [],
+  "auto_probes": [
+    "比对两次解包摘要、权限、缓存失效和磁盘预留。",
+    "逐轮记录 20 次冷启动的桌面时间、设备清单、自动返回 fastboot 及故障。",
+    "核对权限、受保护数据、签名、日志脱敏、发布配置和三个阶段的检查结果。"
+  ]
+}

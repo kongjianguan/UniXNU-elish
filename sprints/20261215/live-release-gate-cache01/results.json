@@ -1,0 +1,75 @@
+{
+  "session_sha256": "88cdbd56c250b079708c6c1c1a4520b40df63432705380d446e8fe4b07e9d80e",
+  "human_observation": "",
+  "recovery": "",
+  "nodes": {
+    "CACHE-PACK": {
+      "verdict": "FAIL",
+      "observation": "两个镜像的内容和权限一致，磁盘预检脚本与提交的摘要不同，整包存在 23 个字节的差异。",
+      "evidence": {
+        ".local/gfx-cache01a.build.log": "fcf3b9bca7f45d51b11df89637fa87ac24a96fa07659f91e9ec0762656dfc372",
+        ".local/gfx-cache01b.build.log": "4417ec1e0f7345c8c39973768c01aa06ed97dd8e92bcc3e5082d45310374d84a"
+      },
+      "metrics": {
+        "cache_hits": null,
+        "builds": 2,
+        "cache_invalidation_cases": null,
+        "reservation_pass_pct": null,
+        "artifact_differences": 0,
+        "stale_dependencies": 1,
+        "protected_deletions": null
+      }
+    },
+    "BOOT-STABILITY": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "consecutive_boots": null,
+        "automatic_returns": null,
+        "inventory_categories": null,
+        "desktop_p95_ms": null,
+        "boot_failures": null,
+        "false_capabilities": null
+      }
+    },
+    "SECURITY-PRIVACY": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "lock_cycles": null,
+        "credential_sets": null,
+        "protected_files": null,
+        "permission_types": null,
+        "rounds_per_action": null,
+        "isolation_checks": null,
+        "signature_cases_per_type": null,
+        "notifications": null,
+        "log_exports": null,
+        "notification_error_ms": null,
+        "unauthorized_access": null,
+        "recovery_errors": null,
+        "plaintext_copies": null,
+        "private_residue": null,
+        "policy_errors": null,
+        "debug_exceptions": null,
+        "exposed_debug_ports": null,
+        "leaked_secrets": null
+      }
+    },
+    "AUDIT": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "reviewed_checks": null,
+        "reviewed_lanes": null,
+        "applicable_pass_pct": null,
+        "blocks": null,
+        "unreviewed_changes": null,
+        "exposed_debug_ports": null
+      }
+    }
+  }
+}

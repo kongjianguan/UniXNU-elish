@@ -4,7 +4,7 @@
 
 让小米平板 5 Pro elish（551038f4，SM8250）运行 iPadOS 17.7.11（21H461），能使用全部机身硬件，以 120 FPS 游玩邦多利，并脱离电脑作为主力平板使用。
 
-共 46 个节点。必需项已通过 **9/42**，另有 4 个选配或机型限制项。当前有 10 项满足前置条件，现场操作见[实测与交接手册](docs/cookbook/dag-execution-handoffs.md)。
+共 46 个节点。必需项已通过 **10/42**，另有 4 个选配或机型限制项。当前有 10 项满足前置条件，现场操作见[实测与交接手册](docs/cookbook/dag-execution-handoffs.md)。
 
 ## 并行泳道与四个执行波次
 
@@ -16,7 +16,7 @@
 | `L3-CORE-POWER` | 存储、内存、多核调度、多协议快充与温控 | 0 / 4 | `STORAGE-FS-MEM`、`CPU-IRQ-CLOCK` | 无 |
 | `L4-SENSORS-USB` | 传感器、GPS 卫星定位、实体按键与 USB-C 外设 | 0 / 3 | 无 | `SENSORS-KEYS-ROTATE`、`LOCATION-GNSS`、`USB-OTG-PERIPH` |
 | `L5-CAMERA-ENC` | 硬件视频编码与前后置相机 | 0 / 4 | 无 | 无 |
-| `L6-APPS-GATE` | 日常应用、隐私安全与发布检查 | 0 / 4 | `CACHE-PACK` | 无 |
+| `L6-APPS-GATE` | 日常应用、隐私安全与发布检查 | 1 / 4 | `BOOT-STABILITY` | 无 |
 | `M3-RELEASE` | 综合检查、恢复、安装、升级与七天脱机验收 | 0 / 6 | 无 | 无 |
 | `OPT-LIMITS` | 选配外设、专项应用、云服务与硬件限制 | 0 / 4 | 无 | 无 |
 
@@ -657,13 +657,24 @@
 
 ### CACHE-PACK · 增量缓存与镜像配方可复现
 
-- 状态 `ready`，依赖 `P0-REPO-UNIFY`。
+- 状态 `done`，依赖 `P0-REPO-UNIFY`。
 - 检查级别 `tier_0`，模型 `auto/deepseek-v4.1-flash`，资源锁 `build:wsl`。
-- 必需项目，执行方式 `offline`，测试包 `release-gate`。报告路径为 `sprints/<日期>/cache-pack/REPORT.md`。
+- 必需项目，执行方式 `offline`，测试包 `release-gate`。报告路径为 `sprints/20261215/live-release-gate-cache03/REPORT.md`。
 - 仅占用 build:wsl，可与单项真机采集并行。
 - 输入为受控源码、依赖清单、构建配方与独占预留。
 - 输出为两次重建的解包比对、缓存与配额记录。
 - 完成条件为4 类变更逐项触发缓存失效，输入相同时连续 2 次命中。相同提交构建 2 次，解包权限、内容和隔离重建的段摘要差异 0，过期依赖及保护目录删除 0。缓存归属不明或依赖异常时停止构建，磁盘预留检查通过率 100%。
+
+<details>
+<summary>查看 5 份证据与参考文件</summary>
+
+- [sprints/20261215/live-release-gate-cache03/session.json](sprints/20261215/live-release-gate-cache03/session.json)
+- [sprints/20261215/live-release-gate-cache03/REPORT.md](sprints/20261215/live-release-gate-cache03/REPORT.md)
+- [sprints/20261215/live-release-gate-cache03/results.json](sprints/20261215/live-release-gate-cache03/results.json)
+- [sprints/20261215/live-release-gate-cache03/cache03.log](sprints/20261215/live-release-gate-cache03/cache03.log)
+- [sprints/20261215/live-release-gate-cache03/cache03.json](sprints/20261215/live-release-gate-cache03/cache03.json)
+
+</details>
 
 ### BOOT-STABILITY · 连续临时启动可靠性与硬件清单
 

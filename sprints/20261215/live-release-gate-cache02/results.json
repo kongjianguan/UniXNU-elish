@@ -1,0 +1,76 @@
+{
+  "session_sha256": "213b1637f7ac19bc2cae45cce2c21c7fd92211ca0337a74e5f0a8db406e52deb",
+  "human_observation": "",
+  "recovery": "",
+  "nodes": {
+    "CACHE-PACK": {
+      "verdict": "FAIL",
+      "observation": "两个独立镜像中的 NativeAdrenoMetal 各有不同的消息调用入口顺序，788 个字节包含指令、UUID 和代码签名差异。",
+      "evidence": {
+        ".local/gfx-cache02a.build.log": "c53dff32c7db9514a05c2b63649d83ea88072c43481fcd56a4880338172e2f57",
+        ".local/gfx-cache02b.build.log": "5eaa0c9eba0ae01a135fd8fd162495ba40c7add82be246582a0e90d44718f156",
+        ".local/cache02-diff.json": "3cddc8d533d6a8e148258225d4681a9b2de12fb8dbc1616518eb3da88d7b4d0b"
+      },
+      "metrics": {
+        "cache_hits": null,
+        "builds": 2,
+        "cache_invalidation_cases": null,
+        "reservation_pass_pct": null,
+        "artifact_differences": 4,
+        "stale_dependencies": null,
+        "protected_deletions": null
+      }
+    },
+    "BOOT-STABILITY": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "consecutive_boots": null,
+        "automatic_returns": null,
+        "inventory_categories": null,
+        "desktop_p95_ms": null,
+        "boot_failures": null,
+        "false_capabilities": null
+      }
+    },
+    "SECURITY-PRIVACY": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "lock_cycles": null,
+        "credential_sets": null,
+        "protected_files": null,
+        "permission_types": null,
+        "rounds_per_action": null,
+        "isolation_checks": null,
+        "signature_cases_per_type": null,
+        "notifications": null,
+        "log_exports": null,
+        "notification_error_ms": null,
+        "unauthorized_access": null,
+        "recovery_errors": null,
+        "plaintext_copies": null,
+        "private_residue": null,
+        "policy_errors": null,
+        "debug_exceptions": null,
+        "exposed_debug_ports": null,
+        "leaked_secrets": null
+      }
+    },
+    "AUDIT": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "reviewed_checks": null,
+        "reviewed_lanes": null,
+        "applicable_pass_pct": null,
+        "blocks": null,
+        "unreviewed_changes": null,
+        "exposed_debug_ports": null
+      }
+    }
+  }
+}

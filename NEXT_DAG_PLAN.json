@@ -3093,7 +3093,7 @@
       "id": "CACHE-PACK",
       "title": "增量缓存与镜像配方可复现",
       "lane": "L6-APPS-GATE",
-      "status": "ready",
+      "status": "done",
       "scope": "必需",
       "test_mode": "offline",
       "deps": [
@@ -3111,8 +3111,14 @@
         "两次重建的解包比对、缓存与配额记录"
       ],
       "done_means": "4 类变更逐项触发缓存失效，输入相同时连续 2 次命中。相同提交构建 2 次，解包权限、内容和隔离重建的段摘要差异 0，过期依赖及保护目录删除 0。缓存归属不明或依赖异常时停止构建，磁盘预留检查通过率 100%",
-      "report": "sprints/<日期>/cache-pack/REPORT.md",
-      "evidence": [],
+      "report": "sprints/20261215/live-release-gate-cache03/REPORT.md",
+      "evidence": [
+        "sprints/20261215/live-release-gate-cache03/session.json",
+        "sprints/20261215/live-release-gate-cache03/REPORT.md",
+        "sprints/20261215/live-release-gate-cache03/results.json",
+        "sprints/20261215/live-release-gate-cache03/cache03.log",
+        "sprints/20261215/live-release-gate-cache03/cache03.json"
+      ],
       "suite": "release-gate",
       "parallel_hint": "仅占用 build:wsl，可与单项真机采集并行",
       "metric_rules": {
