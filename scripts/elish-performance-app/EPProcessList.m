@@ -571,10 +571,10 @@ static NSArray *processSections(NSArray *processes, NSString *query, NSUInteger 
     }
 }
 - (NSArray *)accessibilityElements {
-    NSMutableArray *items = [NSMutableArray arrayWithObjects:_group,_header,nil];
+    // 搜索输入后进程数量立即变化，输入控件在无障碍树中的路径必须保持稳定。
+    NSMutableArray *items = [NSMutableArray arrayWithObjects:_group,_header,_bar,nil];
     if (!_empty.hidden) [items addObject:_empty];
     [items addObjectsFromArray:[self processElements]];
-    [items addObject:_bar];
     return items;
 }
 - (BOOL)accessibilityScroll:(UIAccessibilityScrollDirection)direction {
