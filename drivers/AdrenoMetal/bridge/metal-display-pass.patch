@@ -1,0 +1,60 @@
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -347,7 +347,7 @@
+ static bool traceWanted() {return gCaptureFrames.load(std::memory_order_acquire);}
+ static void tracePush(const TraceRec &rec) {
+  if(!traceWanted())return;
+- if(rec.type>3 && rec.type!=7 && rec.type!=8 && rec.type!=13 && (rec.type<23 || rec.type>33))return;
++ if(rec.type>3 && rec.type!=7 && rec.type!=8 && rec.type!=13 && rec.type!=35 && rec.type!=36 && (rec.type<23 || rec.type>33))return;
+  std::lock_guard<std::mutex> lock(gTraceLock);
+  const uint32_t at=gTraceHead++;
+  gTrace[at%16384]=rec;
+@@ -3940,6 +3940,21 @@
+     out.resolve_slice=a.resolveSlice;out.resolve_depth_plane=a.resolveDepthPlane;
+    }
+   }
++  if(attachmentIndex==1 && traceWanted() && nativeIsRenderServer() &&
++     texture.width*texture.height>=2000000) {
++   TraceRec color{};
++   color.type=36;
++   color.t0=nowUs();
++   color.t1=createdUs;
++   color.a=(uint32_t)out.load;
++   color.b=(uint32_t)out.store;
++   color.c=(uint32_t)texture.storageMode;
++   color.d=(uint32_t)texture.pixelFormat;
++   color.tid=(uint32_t)texture.rotation;
++   color.cpu0=(uint32_t)texture.width;
++   color.cpu1=(uint32_t)texture.height;
++   tracePush(color);
++  }
+   if(attachmentIndex<8 && texture.surface && traceWanted() &&
+      texture.width*texture.height >= (uint64_t)encodedWork.width*encodedWork.height) {
+    if(texture.width*texture.height>=2000000)self.measuredTarget=texture;
+@@ -4353,6 +4368,26 @@
+      if(commandBuffer.measuredTarget)planeLight(commandBuffer.measuredTarget,2,commandBuffer->createdUs);
+      out.tid2=r.work.draws;
+      tracePush(out);
++     if(traceWanted() && nativeIsRenderServer() && !(out.a & 15)) {
++      uint64_t counts[10]{};
++      if(nmb_device_pass_counts(gDevice,counts)) {
++       TraceRec sample{};
++       sample.type=35;
++       sample.t0=out.t3;
++       sample.t1=out.a;
++       sample.t2=counts[0];
++       sample.t3=counts[1];
++       sample.a=(uint32_t)counts[2];
++       sample.b=(uint32_t)counts[3];
++       sample.c=(uint32_t)counts[4];
++       sample.d=(uint32_t)counts[5];
++       sample.tid=(uint32_t)counts[6];
++       sample.cpu0=(uint32_t)counts[7];
++       sample.cpu1=(uint32_t)counts[8];
++       sample.tid2=(uint32_t)counts[9];
++       tracePush(sample);
++      }
++     }
+      if(out.tid==1 || out.tid==3) {
+       TraceRec plane{};plane.type=24;plane.t0=out.t3;plane.t1=out.a;
+       plane.a=gPlaneLoads.load(std::memory_order_relaxed);

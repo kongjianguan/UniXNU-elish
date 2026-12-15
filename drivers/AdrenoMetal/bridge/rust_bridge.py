@@ -13,7 +13,8 @@ from metal_bundle import bridge, cache, digest, local, root, run, sdk
 here = Path(__file__).resolve().parent
 work = local / 'gfx-work'
 translator = cache / 'run32-bridge-work/translator'
-patches = [here / 'translator-turn-plane.patch', here / 'translator-elish-resources.patch']
+patches = [here / 'translator-turn-plane.patch', here / 'translator-elish-resources.patch',
+           here / 'translator-display-pass.patch']
 library = 'libadreno_metal_bridge.a'
 target = 'aarch64-apple-ios'
 

@@ -1,0 +1,25 @@
+--- a/translator/crates/metal2vulkan-runtime/src/render/inline_first.rs
++++ b/translator/crates/metal2vulkan-runtime/src/render/inline_first.rs
+@@ -324,6 +324,22 @@
+             return Err(NotInline::Attachments);
+         }
+     }
++    // 线性显示表面后续写入临时颜色附件时，提前开始绘制会拆分整屏渲染。
++    if let [Some(display), Some(transient)] = layout.colors.as_slice() {
++        let texture = &display.target.texture;
++        if layout.depth_stencil.is_none()
++            && device.compile_device().policy().host_page_textures
++                == metal2vulkan::device::HostPageTexturePolicy::InPlace
++            && texture.image_over_buffer()
++            && texture.rotation() == 0
++            && texture.buffer_texels().is_some_and(|texels| {
++                matches!(texels.backing(), crate::shadow::Backing::Surface)
++            })
++            && (transient.memoryless || super::memoryless(&transient.target))
++        {
++            return Err(NotInline::Memoryless);
++        }
++    }
+     match &layout.depth_stencil {
+         Some(ds) => depth_stencil_opens(device, layout, ds, area),
+         None => Ok(()),

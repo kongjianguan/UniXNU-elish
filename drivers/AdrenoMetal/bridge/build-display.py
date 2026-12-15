@@ -60,7 +60,8 @@ def check(rule, condition):
 def build_metal(stage, *, kernel_tag, keyboard_layout_diagnostics):
     patches = [here / 'frame-profile.patch', here / 'metal-turn-plane.patch', here / 'metal-game-metrics.patch']
     if kernel_tag:
-        patches.extend([here / 'metal-app-frames.patch', here / 'metal-layer-light.patch'])
+        patches.extend([here / 'metal-app-frames.patch', here / 'metal-layer-light.patch',
+                        here / 'metal-display-pass.patch'])
     if keyboard_layout_diagnostics:
         patches.append(here / 'metal-keyboard-layout.patch')
     receipt = build(stage, drawable_store=True, vulkan=turnip.turnip(), rust=rust.rust_bridge(), extra_patches=patches)
