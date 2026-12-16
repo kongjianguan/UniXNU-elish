@@ -10,7 +10,7 @@
 #import <fcntl.h>
 #import <dispatch/dispatch.h>
 #import <errno.h>
-#import <CommonCrypto/CommonDigest.h>
+#import "PerformanceTrust.h"
 #include <atomic>
 
 extern "C" int proc_pidpath(int,void *,uint32_t);
@@ -18,8 +18,8 @@ extern "C" int csops_audittoken(pid_t,unsigned,void *,size_t,audit_token_t *);
 extern "C" int csops(pid_t,unsigned,void *,size_t);
 static constexpr uint32_t validPlatform = 0x04000001;
 static constexpr unsigned statusOp = 0, hashOp = 5;
+[[gnu::used]] static constexpr char authority[] = "elish-owner-receipt/1";
 
-static constexpr char bundled[] = "/private/var/ngpu/apps/ElishPerformance.app/ElishPerformance";
 static std::atomic<int> registration{-1};
 static void state(const char *phase, int code) {
     const int saved = errno;
@@ -52,77 +52,45 @@ static void bootstrap(dispatch_queue_t queue) {
 }
 #endif
 
-struct BinaryIdentity {
-    dev_t dev;
-    ino_t inode;
-    off_t size;
-    timespec modified, changed;
-    bool operator==(const BinaryIdentity &b) const {
-        return dev == b.dev && inode == b.inode && size == b.size &&
-            modified.tv_sec == b.modified.tv_sec && modified.tv_nsec == b.modified.tv_nsec &&
-            changed.tv_sec == b.changed.tv_sec && changed.tv_nsec == b.changed.tv_nsec;
-    }
-};
-static bool identity(int fd, BinaryIdentity &idn) {
-    struct stat st = {};
-    if (fstat(fd,&st) || st.st_uid != 0 || (st.st_mode & 07777) != 0755 || !S_ISREG(st.st_mode) ||
-        st.st_nlink != 1 || st.st_size <= 0 || st.st_size > 32*1024*1024) return false;
-    idn = {st.st_dev,st.st_ino,st.st_size,st.st_mtimespec,st.st_ctimespec};
-    return true;
-}
-static int openBinary(const char *path) {
-    NSString *parent = [NSString stringWithUTF8String:path].stringByDeletingLastPathComponent;
-    int dir = open(parent.fileSystemRepresentation,O_RDONLY|O_NOFOLLOW|O_DIRECTORY|O_CLOEXEC);
-    if (dir < 0) return -1;
-    struct stat st = {};
-    int fd = -1;
-    if (!fstat(dir,&st) && st.st_uid == 0 && (st.st_mode & 07777) == 0755)
-        fd = openat(dir,"ElishPerformance",O_RDONLY|O_NOFOLLOW|O_CLOEXEC|O_NONBLOCK);
-    close(dir);
-    if (fd < 0) return -1;
-    char resolved[MAXPATHLEN] = {};
-    if (fcntl(fd,F_GETPATH,resolved) || strcmp(resolved,path)) { close(fd); return -1; }
-    return fd;
-}
-static bool matches(int fd, const BinaryIdentity &before) {
-    static constexpr uint8_t expected[] = {EP_IMAGE_HASH};
-    static_assert(sizeof(expected)==CC_SHA256_DIGEST_LENGTH);
-    CC_SHA256_CTX context;
-    CC_SHA256_Init(&context);
-    unsigned char bytes[16384], hash[CC_SHA256_DIGEST_LENGTH];
-    for (;;) {
-        ssize_t n = read(fd,bytes,sizeof(bytes));
-        if (n < 0 && errno == EINTR) continue;
-        if (n < 0) return false;
-        if (!n) break;
-        CC_SHA256_Update(&context,bytes,CC_LONG(n));
-    }
-    CC_SHA256_Final(hash,&context);
-    BinaryIdentity after = {};
-    return identity(fd,after) && before == after && !memcmp(expected,hash,sizeof(hash));
-}
-static bool images(pid_t pid, NSString *application) {
-    if (!application.length) return false;
+static NSDictionary *images(pid_t pid,NSString *application) {
+    if (!application.length) return nil;
     static pid_t last = -1;
-    static BinaryIdentity first = {}, second = {};
-    NSString *installed = [application stringByAppendingPathComponent:@"ElishPerformance"];
-    int a = openBinary(installed.fileSystemRepresentation), b = openBinary(bundled);
-    BinaryIdentity ia = {}, ib = {};
-    bool ok = a >= 0 && b >= 0 && identity(a,ia) && identity(b,ib);
-    if (ok && (last != pid || !(first == ia) || !(second == ib))) {
-        ok = matches(a,ia) && matches(b,ib);
-        if (ok) { last = pid; first = ia; second = ib; }
+    static NSDictionary *verified;
+    static NSArray *previous;
+    static NSArray *paths = @[@"",@"ElishPerformance",@"Info.plist",@"_CodeSignature",@"_CodeSignature/CodeResources",
+                              @"Icon-76@2x~ipad.png",@"Icon-83.5@2x~ipad.png"];
+    auto identity = [&]() -> NSArray * {
+        NSMutableArray *stamps = [NSMutableArray arrayWithObject:application];
+        for (NSString *relative in paths) {
+            NSString *path = relative.length ? [application stringByAppendingPathComponent:relative] : application;
+            struct stat st = {};
+            bool dir = !relative.length || [relative isEqual:@"_CodeSignature"];
+            mode_t mode = dir || [relative isEqual:@"ElishPerformance"] ? 0755 : 0644;
+            if (lstat(path.fileSystemRepresentation,&st) || st.st_uid || (st.st_mode&07777)!=mode ||
+                (dir ? !S_ISDIR(st.st_mode) : !S_ISREG(st.st_mode) || st.st_nlink!=1)) return nil;
+            [stamps addObject:@[@(st.st_dev),@(st.st_ino),@(st.st_size),@(st.st_ctimespec.tv_sec),
+                                @(st.st_ctimespec.tv_nsec),@(st.st_mtimespec.tv_sec),@(st.st_mtimespec.tv_nsec)]];
+        }
+        return stamps;
+    };
+    NSArray *before = identity();
+    if (!before) return nil;
+    if (pid!=last || ![previous isEqual:before]) {
+        NSDictionary *record = eptrust::verify(application,eptrust::receipt(application));
+        if (!record || ![before isEqual:identity()]) return nil;
+        previous = before;
+        verified = record;
+        last = pid;
     }
-    if (a >= 0) close(a);
-    if (b >= 0) close(b);
-    return ok;
+    return verified;
 }
 
-static int authorize(xpc_object_t request, bool &cli) {
+static int authorize(xpc_object_t request,bool &cli,pid_t &sender,NSDictionary **app) {
     audit_token_t token = {};
     xpc_dictionary_get_audit_token(request,&token);
     const uid_t uid = token.val[1];
     const pid_t pid = pid_t(token.val[5]);
+    sender = pid;
     if (pid <= 1 || (uid != 501 && uid != 0)) return 1;
     uint32_t flags = 0;
     uint8_t actual[20] = {};
@@ -137,14 +105,14 @@ static int authorize(xpc_object_t request, bool &cli) {
         return !csops(getpid(),hashOp,own,sizeof(own)) && !memcmp(actual,own,sizeof(own)) ? 0 : 6;
     }
     if (uid != 501) return 7;
-    const unsigned char expected[] = {EP_APP_HASH};
-    static_assert(sizeof(expected) == sizeof(actual));
-    if (memcmp(actual,expected,sizeof(actual))) return 8;
     NSString *application = nil;
     if (EPResolveApplication(NO,&application)) return 10;
     NSString *installed = [application stringByAppendingPathComponent:@"ElishPerformance"];
     if (strcmp(path,installed.fileSystemRepresentation)) return 7;
-    return images(pid,application) ? 0 : 9;
+    *app = images(pid,application);
+    if (!*app) return 9;
+    NSString *live = eptrust::hex([NSData dataWithBytes:actual length:sizeof(actual)]);
+    return [(*app)[@"code_objects"][0][@"cdhash"] isEqual:live] ? 0 : 8;
 }
 
 static void respond(xpc_connection_t peer, xpc_object_t reply, NSDictionary *response) {
@@ -216,7 +184,9 @@ static void serve(EPSessions *service, xpc_object_t message) {
     xpc_object_t reply = xpc_dictionary_create_reply(message);
     if (!peer || !reply) return;
     bool cli = false;
-    int code = authorize(message,cli);
+    pid_t sender = 0;
+    NSDictionary *app = nil;
+    int code = authorize(message,cli,sender,&app);
     static int previous = -1;
     if (code != previous) {
         state("client",code);
@@ -233,9 +203,30 @@ static void serve(EPSessions *service, xpc_object_t message) {
     NSDictionary *response;
     if (request && (!cli || [request[@"op"] isEqual:@"sample"])) {
         response = [service request:request];
+        static NSDictionary *client;
+        static uint64_t sent,ack,taken;
+        if (app && [request[@"op"] isEqual:@"sample"] && [response[@"ok"] isEqual:@YES]) {
+            if (![client[@"pid"] isEqual:@(sender)] || ![client[@"cdhash"] isEqual:app[@"code_objects"][0][@"cdhash"]]) {
+                sent = ack = taken = 0;
+                client = @{@"pid":@(sender),@"cdhash":app[@"code_objects"][0][@"cdhash"],
+                           @"version":app[@"version"],@"build":app[@"build"]};
+            }
+            if (sent>ack && [request[@"epoch"] isEqual:response[@"epoch"]] && [request[@"after"] isEqual:@(sent)]) {
+                ack = sent;
+                taken = EPUptime();
+            }
+            if ([response[@"samples"] count] && [response[@"health"][@"kernel"] boolValue])
+                sent = [response[@"next"] unsignedLongLongValue];
+        }
         if (cli) {
             NSMutableDictionary *result = [response mutableCopy];
             result[@"registration"] = @(registration.load());
+            result[@"daemon_pid"] = @(getpid());
+            result[@"authority"] = [NSString stringWithUTF8String:authority];
+            if (client && ack && EPUptime()-taken<3000000) {
+                result[@"client"] = client;
+                result[@"acknowledged"] = @(ack);
+            }
             response = result;
         }
     } else {
@@ -257,7 +248,7 @@ static int diagnostic() {
             NSString *application = nil;
             int containerError = EPResolveApplication(NO,&application);
             fprintf(stderr,"diagnostic sample=%d flags=0x%08x csops_errno=%d container_error=%d images=%d error=%s\n",
-                    i+1,flags,statusError,containerError,images(getpid(),application),reason.UTF8String);
+                    i+1,flags,statusError,containerError,images(getpid(),application)!=nil,reason.UTF8String);
             return 3;
         }
         if (!i) { first = [response[@"next"] unsignedLongLongValue]; usleep(850000); continue; }
@@ -265,7 +256,7 @@ static int diagnostic() {
         NSDictionary *health = response[@"health"];
         NSString *application = nil;
         int containerError = EPResolveApplication(NO,&application);
-        BOOL imageOK = images(getpid(),application);
+        BOOL imageOK = images(getpid(),application)!=nil;
         BOOL progress = [response[@"next"] unsignedLongLongValue] > first;
         BOOL registered = EPApplicationRegistered(application);
         BOOL installation = imageOK && registered && (!EP_BOOTSTRAP || [response[@"registration"] isEqual:@0]);
@@ -279,6 +270,9 @@ static int diagnostic() {
             @"installation":@(installation),@"capture":@(capture),@"registered":@(registered),
             @"container_error":@(containerError),@"bundle_path":application ?: @"",
             @"foreground":@(foreground),@"thread_deltas":@(threads),@"hud":response[@"hud"],
+            @"client":response[@"client"] ?: @{},@"acknowledged":response[@"acknowledged"] ?: @0,
+            @"daemon_pid":response[@"daemon_pid"] ?: @0,@"epoch":response[@"epoch"] ?: @"",
+            @"authority":response[@"authority"] ?: @"",
             @"next":response[@"next"],@"samples":@([response[@"samples"] count]),
             @"fields":[sample.allKeys sortedArrayUsingSelector:@selector(compare:)] ?: @[]};
         NSData *json = [NSJSONSerialization dataWithJSONObject:report options:NSJSONWritingSortedKeys error:NULL];

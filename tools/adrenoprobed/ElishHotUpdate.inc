@@ -6,29 +6,15 @@
 #include <tuple>
 #include <vector>
 #include "ElishHotUpdatePolicy.inc"
+#include "PerformanceTrust.h"
 
 namespace hotupdate {
 
-typedef struct __SecKey *SecKeyRef;
-typedef struct __SecStaticCode *SecStaticCodeRef;
 struct archive;
 struct archive_entry;
 
 extern "C" {
 extern char **environ;
-int32_t SecStaticCodeCreateWithPath(CFURLRef path, uint32_t flags, SecStaticCodeRef *staticCode);
-int32_t SecStaticCodeCheckValidity(SecStaticCodeRef staticCode, uint32_t flags, void *requirement);
-int32_t SecCodeCopySigningInformation(SecStaticCodeRef code, uint32_t flags, CFDictionaryRef *information);
-SecKeyRef SecKeyCreateWithData(CFDataRef keyData, CFDictionaryRef attributes, CFErrorRef *error);
-Boolean SecKeyVerifySignature(SecKeyRef key, CFStringRef algorithm, CFDataRef signedData,
-                              CFDataRef signature, CFErrorRef *error);
-extern const CFStringRef kSecAttrKeyType;
-extern const CFStringRef kSecAttrKeyClass;
-extern const CFStringRef kSecAttrKeyTypeEd25519;
-extern const CFStringRef kSecAttrKeyClassPublic;
-extern const CFStringRef kSecKeyAlgorithmEdDSASignatureMessageCurve25519SHA512;
-extern const CFStringRef kSecCodeInfoIdentifier;
-extern const CFStringRef kSecCodeInfoUnique;
 struct archive *archive_read_new(void);
 int archive_read_support_filter_gzip(struct archive *);
 int archive_read_support_format_tar(struct archive *);
@@ -46,12 +32,9 @@ int64_t archive_entry_size(struct archive_entry *);
 
 constexpr char kRoot[] = "/private/var/ngpu/hotupdate";
 constexpr char kStatePath[] = "/private/var/ngpu/hotupdate/state.json";
-constexpr char kLockPath[] = "/private/var/ngpu/hotupdate/lock";
 constexpr char kDebugLockPath[] = "/private/var/tmp/elish-debug.lock";
 constexpr char kDebugServicePath[] = "/private/var/ngpu/bin/adrenoprobed";
 constexpr const char *kRefreshNotification = "com.apple.springboard.finishedstartup";
-constexpr uint32_t kSecCSValidateFlags = (1u << 0) | (1u << 3) | (1u << 4) | (1u << 7);
-constexpr uint32_t kSecCodeInfoFlags = (1u << 1) | (1u << 0);
 constexpr size_t kMaxManifest = 1024 * 1024;
 constexpr size_t kMaxArchive = 256ULL * 1024 * 1024;
 constexpr size_t kMaxFiles = 64;
@@ -290,90 +273,39 @@ NSDictionary *ownerKey()
     return policyDocument()[@"owner_key"];
 }
 
-CodeInfo inspectCode(const std::string &path, bool directory)
-{
-    @autoreleasepool {
-        CodeInfo result;
-        NSString *string = [NSString stringWithUTF8String:path.c_str()];
-        CFURLRef url = CFURLCreateWithFileSystemPath(kCFAllocatorDefault, (__bridge CFStringRef)string,
-                                                     kCFURLPOSIXPathStyle, directory);
-        if (!url) {
-            result.error = "code URL";
-            return result;
-        }
-        SecStaticCodeRef code = nullptr;
-        int32_t status = SecStaticCodeCreateWithPath(url, 0, &code);
-        CFRelease(url);
-        if (status != 0 || !code) {
-            result.error = "signature create status=" + std::to_string(status);
-            return result;
-        }
-        status = SecStaticCodeCheckValidity(code, kSecCSValidateFlags, nullptr);
-        if (status != 0) {
-            CFRelease(code);
-            result.error = "signature validity status=" + std::to_string(status);
-            return result;
-        }
-        CFDictionaryRef info = nullptr;
-        status = SecCodeCopySigningInformation(code, kSecCodeInfoFlags, &info);
-        CFRelease(code);
-        if (status != 0 || !info) {
-            result.error = "signing information status=" + std::to_string(status);
-            return result;
-        }
-        CFStringRef identifier = static_cast<CFStringRef>(CFDictionaryGetValue(info, kSecCodeInfoIdentifier));
-        CFDataRef unique = static_cast<CFDataRef>(CFDictionaryGetValue(info, kSecCodeInfoUnique));
-        if (identifier) {
-            char buffer[512] = {};
-            if (CFStringGetCString(identifier, buffer, sizeof(buffer), kCFStringEncodingUTF8)) result.identifier = buffer;
-        }
-        if (unique && CFDataGetLength(unique) == 20) {
-            result.cdhash = toHex(CFDataGetBytePtr(unique), 20);
-        }
-        CFRelease(info);
-        if (result.identifier.empty() || result.cdhash.empty()) {
-            result.error = "missing code identity";
-            return result;
-        }
-        result.ok = true;
-        return result;
-    }
-}
-
-bool verifyOwnerSignature(NSData *manifestData, NSData *signatureData, std::string &error)
+NSData *publicKey()
 {
     NSDictionary *key = ownerKey();
-    if (![key isKindOfClass:NSDictionary.class] || ![key[@"algorithm"] isEqual:@"ed25519"] ||
-        ![key[@"public_key"] isKindOfClass:NSString.class] ||
-        ![key[@"key_id"] isKindOfClass:NSString.class]) {
-        error = "owner key policy";
-        return false;
+    if (![key[@"algorithm"] isEqual:@"ed25519"] || ![key[@"public_key"] isKindOfClass:NSString.class]) return nil;
+    NSData *raw = [[NSData alloc] initWithBase64EncodedString:key[@"public_key"] options:0];
+    return raw.length==32 && [eptrust::digest(raw) isEqual:key[@"key_id"]] ? raw : nil;
+}
+
+CodeInfo inspectCode(NSString *component,const std::string &path,bool directory)
+{
+    @autoreleasepool {
+        NSString *file = [NSString stringWithUTF8String:path.c_str()];
+        int32_t status;
+        NSDictionary *info = eptrust::signing(file,directory,status);
+        if (!info) return {false,{},{},"signature validity status="+std::to_string(status)};
+        NSString *identifier = info[(__bridge id)eptrust::kSecCodeInfoIdentifier];
+        NSData *cd = info[(__bridge id)eptrust::kSecCodeInfoUnique];
+        if (![identifier isKindOfClass:NSString.class] || !identifier.length ||
+            ![cd isKindOfClass:NSData.class] || cd.length!=20) return {false,{},{},"missing code identity"};
+#ifdef ELISH_MONITOR_SHA
+        if ([component isEqual:@"elish-performance-app"]) {
+            NSDictionary *record = eptrust::manifest(eptrust::receipt(file),publicKey());
+            if (!eptrust::grants() || !eptrust::validate(file,record,info,eptrust::grants()))
+                return {false,{},{},"application owner receipt or signed files"};
+        } else if ([component isEqual:@"elish-performanced"] && path=="/private/var/ngpu/bin/elish-performanced") {
+            if (fileDigest(path.c_str()).body!=kMonitorDigest) return {false,{},{},"monitor identity"};
+        } else
+#else
+        (void)component;
+#endif
+        if (status) return {false,{},{},"signature validity status="+std::to_string(status)};
+        return {true,identifier.UTF8String,eptrust::hex(cd).UTF8String,{}};
     }
-    NSData *publicKey = [[NSData alloc] initWithBase64EncodedString:key[@"public_key"] options:0];
-    if (!publicKey || publicKey.length != 32 || signatureData.length != 64 ||
-        sha256(publicKey) != [key[@"key_id"] UTF8String]) {
-        error = "owner key or signature length";
-        return false;
-    }
-    NSDictionary *attributes = @{
-        (__bridge id)kSecAttrKeyType: (__bridge id)kSecAttrKeyTypeEd25519,
-        (__bridge id)kSecAttrKeyClass: (__bridge id)kSecAttrKeyClassPublic
-    };
-    CFErrorRef cfError = nullptr;
-    SecKeyRef secKey = SecKeyCreateWithData((__bridge CFDataRef)publicKey,
-                                            (__bridge CFDictionaryRef)attributes, &cfError);
-    if (!secKey) {
-        if (cfError) CFRelease(cfError);
-        error = "owner key import";
-        return false;
-    }
-    Boolean valid = SecKeyVerifySignature(secKey, kSecKeyAlgorithmEdDSASignatureMessageCurve25519SHA512,
-                                          (__bridge CFDataRef)manifestData,
-                                          (__bridge CFDataRef)signatureData, &cfError);
-    CFRelease(secKey);
-    if (cfError) CFRelease(cfError);
-    if (!valid) error = "manifest signature rejected";
-    return valid;
 }
 
 Result incomingDirectory(NSString *transaction, std::string &path)
@@ -396,10 +328,10 @@ private:
 
 Result acquireLock(int *fdOut)
 {
-    int fd = open(kLockPath, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+    int fd = open(eptrust::lockPath,O_RDWR|O_CREAT|O_CLOEXEC|O_NOFOLLOW,0600);
     if (fd < 0) return failure(errno, "lock open");
     struct stat st = {};
-    if (fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_uid != 0 || st.st_nlink != 1) {
+    if (fstat(fd,&st) || !S_ISREG(st.st_mode) || st.st_uid || st.st_nlink!=1 || (st.st_mode&07777)!=0600) {
         close(fd);
         return failure(EPERM, "lock identity");
     }
@@ -468,6 +400,16 @@ Result loadJournal(NSString *component, NSDictionary **out)
         return {0, {}};
     }
     return loadJSONFile(path, 2 * 1024 * 1024, out);
+}
+
+Result requireIdleComponent(NSString *component)
+{
+    NSDictionary *journal = nil;
+    Result loaded = loadJournal(component, &journal);
+    if (loaded.error) return loaded;
+    if (journal && ![journal[@"state"] isEqual:@"committed"] && ![journal[@"state"] isEqual:@"rolled_back"])
+        return failure(EBUSY, "pending transaction for component");
+    return {0, {}};
 }
 
 Result manifestFiles(NSString *component, NSDictionary *manifest, std::map<std::string, NSDictionary *> &out)
@@ -588,7 +530,7 @@ Result verifyArtifactCodeObjects(NSString *component, const std::string &artifac
             return failure(EINVAL, "code object digest");
         std::string full;
         if (!artifactCodePath(policy, path, artifact, full)) return failure(EINVAL, "code object path");
-        CodeInfo info = inspectCode(full, [kind isEqual:@"bundle"]);
+        CodeInfo info = inspectCode(component,full,[kind isEqual:@"bundle"]);
         if (!info.ok) return failure(EAUTH, info.error.c_str());
         if (info.identifier != identifier.UTF8String || info.cdhash != cdhash.UTF8String)
             return failure(EAUTH, "code object signature mismatch");
@@ -607,7 +549,7 @@ Result captureArtifactCodeObjects(NSString *component, const std::string &artifa
         NSString *kind = entry[@"kind"];
         std::string full;
         if (!artifactCodePath(policy, path, artifact, full)) return failure(EINVAL, "code object path");
-        CodeInfo info = inspectCode(full, [kind isEqual:@"bundle"]);
+        CodeInfo info = inspectCode(component,full,[kind isEqual:@"bundle"]);
         if (!info.ok) return failure(EAUTH, info.error.c_str());
         if (info.identifier != identifier.UTF8String) return failure(EAUTH, "code object identifier");
         [rows addObject:@{@"path": path, @"kind": kind, @"identifier": identifier,
@@ -731,9 +673,7 @@ Result verifyArchiveAndManifest(NSString *component, NSString *transaction, std:
     if (result.error) return result;
     result = readBounded(incoming + "/manifest.sig", 64, &signature);
     if (result.error) return result;
-    std::string signatureError;
-    if (!verifyOwnerSignature(manifestData, signature, signatureError))
-        return failure(EAUTH, signatureError.c_str());
+    if (!eptrust::signature(publicKey(),manifestData,signature)) return failure(EAUTH,"manifest signature rejected");
     id parsed = [NSJSONSerialization JSONObjectWithData:manifestData options:0 error:nil];
     if (![parsed isKindOfClass:NSDictionary.class]) return failure(EPROTO, "manifest JSON");
     NSDictionary *manifest = parsed;
@@ -930,7 +870,9 @@ Result installPath(NSString *component, std::string &target, NSDictionary **appI
             target.compare(target.size() - suffix.size(), suffix.size(), suffix) != 0)
             return failure(EPERM, "application container path");
         std::string middle = target.substr(prefix.size(), target.size() - prefix.size() - suffix.size());
-        if (middle.size() != 36 || middle.find('/') != std::string::npos)
+        NSString *uuid = [NSString stringWithUTF8String:middle.c_str()];
+        if (middle.size()!=36 || ![[[NSUUID alloc] initWithUUIDString:uuid].UUIDString isEqual:uuid.uppercaseString] ||
+            ![info[@"executable"] isEqual:@"ElishPerformance"])
             return failure(EPERM, "application container identifier");
         char resolved[PATH_MAX];
         if (!realpath(target.c_str(), resolved) || target != resolved)
@@ -999,6 +941,8 @@ Result checkDependencies(NSString *component, NSDictionary *manifest, NSDictiona
     NSDictionary *policy = componentPolicy(component);
     for (NSString *required in policy[@"requires_installed"]) {
         if (!componentPolicy(required)) return failure(EINVAL, "unknown required component");
+        Result idle = requireIdleComponent(required);
+        if (idle.error) return idle;
         std::string identity, target;
         NSString *version = nil;
         Result installed = installedIdentity(required, identity, &version, target);
@@ -1025,6 +969,8 @@ Result checkDependencies(NSString *component, NSDictionary *manifest, NSDictiona
             [seen containsObject:name])
             return failure(EINVAL, "unknown dependency");
         [seen addObject:name];
+        Result idle = requireIdleComponent(name);
+        if (idle.error) return idle;
         NSString *sha = entry[@"sha256"];
         NSString *minimum = entry[@"version"];
         if (sha && (![sha isKindOfClass:NSString.class] || !isHex(sha.UTF8String, 64)))
@@ -1093,7 +1039,6 @@ Result prepareInternal(NSString *component, NSString *transaction, bool extract,
     Result result = loadManifestForActivation(component, transaction, &manifest, incoming);
     if (result.error) return result;
     payloadOut = incoming + "/payload";
-    struct stat st = {};
     if (!fileExists(payloadOut)) {
         if (!extract) return failure(ENOENT, "payload not prepared");
         std::string archive = incoming + "/payload.tar.gz";
@@ -1102,8 +1047,19 @@ Result prepareInternal(NSString *component, NSString *transaction, bool extract,
             if (fileExists(payloadOut)) (void)removeTree(payloadOut);
             return unpack;
         }
-    } else if (!lstat(payloadOut.c_str(), &st) || !S_ISDIR(st.st_mode) || st.st_uid != 0) {
-        return failure(EPERM, "payload directory");
+    }
+    result = ensureDirectory(payloadOut, 0755, false);
+    if (result.error) return result;
+    if ([component isEqual:@"elish-performance-app"]) {
+        NSData *data = nil,*sig = nil;
+        result = readBounded(incoming+"/manifest.json",eptrust::limit,&data);
+        if (!result.error) result = readBounded(incoming+"/manifest.sig",64,&sig);
+        if (result.error) return result;
+        NSData *record = [NSPropertyListSerialization dataWithPropertyList:@{@"manifest":data,@"signature":sig}
+                              format:NSPropertyListBinaryFormat_v1_0 options:0 error:nil];
+        NSString *bundle = [NSString stringWithUTF8String:(payloadOut+"/ElishPerformance.app").c_str()];
+        if (![eptrust::manifest(record,publicKey()) isEqual:manifest] || !eptrust::attach(bundle,record))
+            return failure(EAUTH,"application authorization");
     }
     result = verifyPayload(payloadOut, component, manifest);
     if (result.error) return result;
@@ -1144,7 +1100,9 @@ Result begin(NSString *component, NSString *transaction)
     std::string path = std::string(kRoot) + "/incoming/" + transaction.UTF8String;
     NSString *marker = [NSString stringWithFormat:@"%@/committed/%@",
                         [NSString stringWithUTF8String:kRoot], transaction];
-    if (fileExists(path) || fileExists(journalPath(component)) || fileExists(marker.UTF8String))
+    Result idle = requireIdleComponent(component);
+    if (idle.error) return idle;
+    if (fileExists(path) || fileExists(marker.UTF8String))
         return failure(EEXIST, "transaction already exists");
     Result created = ensureDirectory(path, 0700, true);
     if (created.error) return created;
@@ -1327,11 +1285,48 @@ Result restartPerformanceService()
     return {0, {}};
 }
 
+Result checkApplicationCapture()
+{
+#ifdef ELISH_MONITOR_SHA
+    std::string path;
+    Result resolved = installPath(@"elish-performance-app",path);
+    if (resolved.error) return resolved;
+    NSString *bundle = [NSString stringWithUTF8String:path.c_str()];
+    NSDictionary *manifest = eptrust::manifest(eptrust::receipt(bundle),publicKey());
+    if (!manifest) return failure(EAUTH,"monitor authorization");
+    NSString *cd = manifest[@"code_objects"][0][@"cdhash"];
+    std::string detail;
+    for (int i=0;i<4;++i) {
+        Result check = monitorCheck(false);
+        detail = check.body.substr(0,512);
+        if (check.error) continue;
+        NSString *response = [[NSString alloc] initWithBytes:check.body.data() length:check.body.size()
+                                                   encoding:NSUTF8StringEncoding];
+        if (![response hasPrefix:@"exit=0\n"]) continue;
+        NSData *data = [[response substringFromIndex:7] dataUsingEncoding:NSUTF8StringEncoding];
+        NSDictionary *report = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+        if (![report isKindOfClass:NSDictionary.class] || ![report[@"ok"] isEqual:@YES] ||
+            ![report[@"authority"] isEqual:@"elish-owner-receipt/1"] || ![report[@"bundle_path"] isEqual:bundle] ||
+            ![report[@"capture"] isEqual:@YES] || ![report[@"acknowledged"] unsignedLongLongValue]) continue;
+        NSDictionary *client = report[@"client"];
+        pid_t pid = [client[@"pid"] intValue];
+        if (pid>1 && [client[@"cdhash"] isEqual:cd] && [client[@"version"] isEqual:manifest[@"version"]] &&
+            [client[@"build"] isEqual:manifest[@"build"]] && processPath(pid)==path+"/ElishPerformance")
+            return {0,{}};
+    }
+    return failure(EIO,("no acknowledged samples from updated application: "+detail).c_str());
+#else
+    return failure(ENOTSUP,"monitor service unavailable");
+#endif
+}
+
 Result restartTarget(NSString *mode, NSString *component, bool mustSucceed)
 {
     Result result;
     if ([mode isEqual:@"app"]) {
         result = restartApplication(componentPolicy(component)[@"identifier"], mustSucceed);
+        if (!result.error && mustSucceed && [component isEqual:@"elish-performance-app"])
+            result = checkApplicationCapture();
     } else if ([mode isEqual:@"service"]) {
         result = restartPerformanceService();
     } else if ([mode isEqual:@"preferences"]) {
@@ -1405,6 +1400,11 @@ Result swapPaths(const std::string &left, const std::string &right)
     syncDirectory(left.substr(0, left.find_last_of('/')));
     std::string other = right.substr(0, right.find_last_of('/'));
     if (other != left.substr(0, left.find_last_of('/'))) syncDirectory(other);
+    for (const auto &path : {left,right}) {
+        if (path.rfind(std::string(kRoot)+"/",0)==0 && path.size()>21 &&
+            path.compare(path.size()-21,21,"/ElishPerformance.app")==0)
+            terminatePath(path+"/ElishPerformance");
+    }
     return {0, {}};
 }
 
@@ -1627,12 +1627,8 @@ Result activate(NSString *component, NSString *transaction, NSString *requestedM
     Result lock = acquireLock(&fd);
     if (lock.error) return lock;
     LockGuard guard(fd);
-    NSDictionary *existingJournal = nil;
-    Result journalLoad = loadJournal(component, &existingJournal);
-    if (journalLoad.error) return journalLoad;
-    if (existingJournal && ![existingJournal[@"state"] isEqual:@"committed"] &&
-        ![existingJournal[@"state"] isEqual:@"rolled_back"])
-        return failure(EBUSY, "pending transaction for component");
+    Result idle = requireIdleComponent(component);
+    if (idle.error) return idle;
     NSDictionary *manifest = nil;
     std::string payload;
     Result prepared = prepareInternal(component, transaction, false, &manifest, payload);
@@ -1769,6 +1765,10 @@ Result commit(NSString *component, NSString *transaction)
     std::string target = [journal[@"target"] UTF8String];
     Result live = verifyLive(target, component, manifest);
     if (live.error) return failure(EAUTH, "installed files changed before commit");
+    if ([component isEqual:@"elish-performance-app"]) {
+        Result capture = checkApplicationCapture();
+        if (capture.error) return capture;
+    }
     NSString *manifestPath = [NSString stringWithFormat:@"%@/manifest.json",
                               [NSString stringWithUTF8String:incoming.c_str()]];
     Result manifestDigest = fileDigest(manifestPath.UTF8String);
@@ -1776,6 +1776,8 @@ Result commit(NSString *component, NSString *transaction)
     NSMutableDictionary *stateDoc = nil;
     Result stateResult = loadState(&stateDoc);
     if (stateResult.error) return stateResult;
+    Result dependencies = checkDependencies(component, manifest, stateDoc);
+    if (dependencies.error) return dependencies;
     NSMutableDictionary *components = stateDoc[@"components"];
     NSDictionary *oldEntry = [components[component] isKindOfClass:NSDictionary.class] ? components[component] : @{};
     NSDictionary *currentNew = @{
@@ -1813,6 +1815,8 @@ Result rollback(NSString *component)
     Result lock = acquireLock(&fd);
     if (lock.error) return lock;
     LockGuard guard(fd);
+    Result idle = requireIdleComponent(component);
+    if (idle.error) return idle;
     NSMutableDictionary *stateDoc = nil;
     Result stateResult = loadState(&stateDoc);
     if (stateResult.error) return stateResult;
@@ -1825,6 +1829,8 @@ Result rollback(NSString *component)
     std::string target;
     Result resolved = installPath(component, target, nullptr);
     if (resolved.error) return resolved;
+    if (![currentRecord[@"target"] isEqual:[NSString stringWithUTF8String:target.c_str()]] ||
+        ![restoreRecord[@"target"] isEqual:currentRecord[@"target"]]) return failure(ESTALE,"rollback target");
     std::string backup = [restoreRecord[@"backup"] UTF8String];
     if (!validBackupPath(component, backup)) return failure(EPERM, "rollback backup path");
     Result currentCheck = verifyArtifactForRecord(component, target, currentRecord[@"identity_sha256"]);
@@ -1945,6 +1951,12 @@ Result status()
             @"restart_modes": policy[@"restart_modes"], @"reload_scope": policy[@"reload_scope"]
         } mutableCopy];
         if (installed.error) row[@"error"] = [NSString stringWithUTF8String:installed.body.c_str()];
+#ifdef ELISH_MONITOR_SHA
+        if (!installed.error && [component isEqual:@"elish-performanced"]) {
+            row[@"application_authority"] = @"elish-owner-receipt/1";
+            row[@"binary_sha256"] = [NSString stringWithUTF8String:kMonitorDigest];
+        }
+#endif
         if (hasState) {
             row[@"state_version"] = current[@"version"];
             if (!stateMatch) row[@"state_identity_sha256"] = current[@"identity_sha256"];
@@ -1961,8 +1973,12 @@ Result status()
         }
         components[component] = row;
     }
+    char session[64] = {};
+    size_t size = sizeof(session);
+    if (sysctlbyname("kern.bootsessionuuid",session,&size,nullptr,0) || size>=sizeof(session)) session[0] = 0;
     return jsonResponse(@{
         @"format": @"elish-hotupdate-status/1",
+        @"boot_session": [NSString stringWithUTF8String:session],
         @"uptime_ms": @(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / NSEC_PER_MSEC),
         @"build_id": [NSString stringWithUTF8String:ELISH_HOTUPDATE_BUILD_ID],
         @"commands": [[NSString stringWithUTF8String:kHotUpdateCommandInventory] componentsSeparatedByString:@" "],
@@ -1986,6 +2002,8 @@ Result activateSelf(NSString *transaction)
     if (lock.error) return lock;
     LockGuard guard(fd);
     NSDictionary *policy = componentPolicy(@"adrenoprobed");
+    Result idle = requireIdleComponent(@"adrenoprobed");
+    if (idle.error) return idle;
     NSDictionary *manifest = nil;
     std::string payload;
     Result prepared = prepareInternal(@"adrenoprobed", transaction, false, &manifest, payload);
@@ -1993,6 +2011,8 @@ Result activateSelf(NSString *transaction)
     NSMutableDictionary *stateDoc = nil;
     Result stateResult = loadState(&stateDoc);
     if (stateResult.error) return stateResult;
+    Result dependencies = checkDependencies(@"adrenoprobed", manifest, stateDoc);
+    if (dependencies.error) return dependencies;
     std::string target = [policy[@"target"] UTF8String];
     std::string oldIdentity;
     NSString *inferred = nil;

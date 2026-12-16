@@ -16,6 +16,7 @@ daemon = 'elish-performanced'
 app = 'ElishPerformance'
 executable = app + '.app/' + app
 bundle = 'apps/' + app + '.app/'
+authorization = 'ElishPerformance.receipt'
 runner = 'bin/' + daemon
 job_file = 'daemons/' + job
 cache = 'xpc/launchd.plist'
@@ -35,6 +36,7 @@ def cache_hash(files):
 
 
 def verify(files, receipt):
+    require(files['apps/'+authorization]==(output/authorization).read_bytes(),'monitor authorization')
     jobs = plistlib.loads(files[cache])['LaunchDaemons']
     services = jobs[media_job]['MachServices']
     require(all(services[key] == {'HideUntilCheckIn': True} for key in media_mach) and
@@ -75,7 +77,8 @@ def install(previous, hashes):
         require(digest(output / path) == sha, 'monitor file ' + path)
     for path in (output / daemon, output / (app + '.app')):
         subprocess.run(['codesign', '--verify', '--strict', path], check=True)
-    new = [(runner, 0o755, (output / daemon).read_bytes()), (job_file, 0o644, (output / job).read_bytes())]
+    new = [(runner, 0o755, (output / daemon).read_bytes()), (job_file, 0o644, (output / job).read_bytes()),
+           ('apps/'+authorization,0o644,(output/authorization).read_bytes())]
     signed = output / (app + '.app')
     members = {str(p.relative_to(output)) for p in signed.rglob('*') if p.is_file()}
     with tarfile.open(output / (app + '.tar')) as archive:
@@ -116,5 +119,6 @@ def install(previous, hashes):
     require(len(additions) == 3 and additions.isdisjoint(hashes), 'monitor code directory hashes')
     paths = [p for p in source.iterdir() if p.suffix in ('.m', '.mm', '.py', '.svg', '.h')]
     paths.extend(output / name for name in receipt['sha256'])
-    paths += [output / 'build.json', Path(__file__).resolve()]
+    paths += [output / 'build.json',Path(__file__).resolve(),root/'scripts/elish-hotupdate/common.py',
+              root/'tools/adrenoprobed/hotupdate-policy.json']
     return result, receipt, additions, record(paths)

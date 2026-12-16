@@ -1,6 +1,6 @@
 #import "Monitor.h"
 #import <objc/runtime.h>
-#import <CommonCrypto/CommonDigest.h>
+#import "PerformanceTrust.h"
 #include <dlfcn.h>
 #include <sys/stat.h>
 #include <sys/stdio.h>
@@ -41,16 +41,39 @@ static int stageBundle(NSString *stage, NSDictionary<NSString *,NSData *> *paylo
 }
 
 static int installBundle(NSString *destination) {
+    NSString *root = @"/private/var/ngpu/hotupdate";
+    struct stat parent = {};
+    if (lstat("/private/var/ngpu",&parent) || !S_ISDIR(parent.st_mode) || parent.st_uid || (parent.st_mode&0022)) return EPERM;
+    if (mkdir(root.fileSystemRepresentation,0700) && errno!=EEXIST) return errno;
+    if (!trustedFile(root,true,0700)) return EPERM;
+    int fd = open(eptrust::lockPath,O_RDWR|O_CREAT|O_CLOEXEC|O_NOFOLLOW,0600);
+    if (fd<0) return errno;
+    __attribute__((objc_precise_lifetime)) NSFileHandle *lock = [[NSFileHandle alloc] initWithFileDescriptor:fd closeOnDealloc:YES];
+    struct stat guard = {};
+    if (fstat(lock.fileDescriptor,&guard) || !S_ISREG(guard.st_mode) || guard.st_uid || guard.st_nlink!=1 ||
+        (guard.st_mode&07777)!=0600) return EPERM;
+    if (flock(fd,LOCK_EX|LOCK_NB)) return errno;
     NSString *base = destination.stringByDeletingLastPathComponent;
     if (!trustedFile(source,true,0755) || !trustedFile([source stringByAppendingPathComponent:@"_CodeSignature"],true,0755)) return EPERM;
     struct stat st = {};
     bool exists = !lstat(destination.fileSystemRepresentation,&st);
     if (!exists && errno != ENOENT) return errno;
     if (exists && !trustedFile(destination,true,0755)) return EPERM;
+    NSData *factory = eptrust::read(@"/private/var/ngpu/apps/ElishPerformance.receipt",0644,eptrust::limit);
+    NSDictionary *baseRecord = eptrust::verify(source,factory);
+    if (![baseRecord[@"format"] isEqual:@"elish-factory/1"]) return EAUTH;
+    if (exists) {
+        NSData *current = eptrust::receipt(destination);
+        if (!current && errno!=ENOATTR) return EAUTH;
+        if (current) {
+            NSDictionary *live = eptrust::verify(destination,current);
+            if (!live) return EAUTH;
+            if ([live[@"format"] isEqual:@"elish-hotupdate/1"] || [current isEqual:factory]) return 0;
+        }
+    }
     NSArray *files = @[name,@"Info.plist",@"_CodeSignature/CodeResources",
                        @"Icon-76@2x~ipad.png",@"Icon-83.5@2x~ipad.png"];
     NSMutableDictionary *payload = [NSMutableDictionary dictionary];
-    bool same = exists && trustedFile([destination stringByAppendingPathComponent:@"_CodeSignature"],true,0755);
     for (NSString *item in files) {
         NSString *path = [source stringByAppendingPathComponent:item];
         mode_t mode = [item isEqual:name] ? 0755 : 0644;
@@ -58,20 +81,7 @@ static int installBundle(NSString *destination) {
         NSData *data = [NSData dataWithContentsOfFile:path];
         if (!data.length || data.length > 4*1024*1024) return EINVAL;
         payload[item] = data;
-        NSString *current = [destination stringByAppendingPathComponent:item];
-        if (same) same = trustedFile(current,false,mode) && [[NSData dataWithContentsOfFile:current] isEqual:data];
     }
-    NSDictionary *info = [NSPropertyListSerialization propertyListWithData:payload[@"Info.plist"] options:NSPropertyListImmutable
-                                                                   format:nil error:nil];
-    if (![info isKindOfClass:NSDictionary.class] || ![info[@"CFBundleIdentifier"] isEqual:EPBundleIdentifier] ||
-        ![info[@"CFBundleExecutable"] isEqual:name]) return EAUTH;
-    uint8_t digest[CC_SHA256_DIGEST_LENGTH];
-    static const uint8_t pinned[] = {EP_IMAGE_HASH};
-    static_assert(sizeof(pinned) == sizeof(digest));
-    NSData *binary = payload[name];
-    CC_SHA256(binary.bytes,(CC_LONG)binary.length,digest);
-    if (memcmp(pinned,digest,sizeof(digest))) return EAUTH;
-    if (same) return 0;
     if (exists) {
         NSString *plist = [destination stringByAppendingPathComponent:@"Info.plist"];
         if (!trustedFile(plist,false,0644) ||
@@ -80,14 +90,16 @@ static int installBundle(NSString *destination) {
     char path[PATH_MAX];
     if (snprintf(path,sizeof(path),"%s/.install.XXXXXXXX",base.fileSystemRepresentation) >= (int)sizeof(path)) return ENAMETOOLONG;
     if (!mkdtemp(path)) return errno;
-    NSString *stage = [NSString stringWithUTF8String:path];
-    int result = stageBundle(stage,payload);
+    NSString *folder = [NSString stringWithUTF8String:path];
+    NSString *stage = [folder stringByAppendingPathComponent:@"ElishPerformance.app"];
+    int result = mkdir(stage.fileSystemRepresentation,0700) ? errno : stageBundle(stage,payload);
+    if (!result && (!eptrust::attach(stage,factory) || !eptrust::verify(stage,factory))) result = EAUTH;
     NSString *current = nil;
     if (!result) result = EPResolveApplication(NO,&current);
     if (!result && ![destination isEqual:current]) result = ESTALE;
-    if (!result && renamex_np(path,destination.fileSystemRepresentation,exists ? RENAME_SWAP : RENAME_EXCL))
+    if (!result && renamex_np(stage.fileSystemRepresentation,destination.fileSystemRepresentation,exists ? RENAME_SWAP : RENAME_EXCL))
         result = errno;
-    if ((result || exists) && ![NSFileManager.defaultManager removeItemAtPath:stage error:nil]) return EIO;
+    if (![NSFileManager.defaultManager removeItemAtPath:folder error:nil]) return EIO;
     return result;
 }
 
@@ -113,10 +125,7 @@ extern "C" int ElishRegisterPerformanceApp(void) {
                                                            existed:&existed error:&error];
     NSString *data = storageItem.url.path;
     if (!data.length) return error ? (int)error.code : EAGAIN;
-    static const uint8_t signedGrants[] = {EP_SIGNED_GRANTS};
-    NSData *encoded = [NSData dataWithBytes:signedGrants length:sizeof(signedGrants)];
-    NSDictionary *grants = [NSPropertyListSerialization propertyListWithData:encoded options:NSPropertyListImmutable
-                                                                      format:nil error:&error];
+    NSDictionary *grants = eptrust::grants();
     if (![grants isKindOfClass:NSDictionary.class]) return EINVAL;
     NSDictionary *info = @{
         @"ApplicationType":@"User", @"CFBundleIdentifier":EPBundleIdentifier, @"CodeInfoIdentifier":EPBundleIdentifier,

@@ -22,6 +22,7 @@ permissions = archive / 'adrenoprobed-entitlements.plist'
 hotupdate = Path(__file__).resolve().with_name('ElishHotUpdate.inc')
 hotupdate_policy = Path(__file__).resolve().with_name('hotupdate-policy.json')
 texture_residency = Path(__file__).resolve().with_name('TextureResidency.mm')
+trust = root/'scripts/elish-performance-app/PerformanceTrust.h'
 
 
 def digest(path):
@@ -88,6 +89,7 @@ def build(output, patch, markers, *, ax=False, monitor=None, build_id='0000'):
             shutil.copyfile(Path(__file__).with_name('ElishAX.inc'), work / 'ElishAX.inc')
             shutil.copyfile(Path(__file__).with_name('ElishDiagnostics.inc'), work / 'ElishDiagnostics.inc')
             shutil.copyfile(hotupdate, work / 'ElishHotUpdate.inc')
+            shutil.copyfile(trust,work/'PerformanceTrust.h')
             (work / 'ElishHotUpdatePolicy.inc').write_text(policy_source())
             signing = work / 'entitlements.plist'
             signing.write_bytes(plistlib.dumps(grants))
@@ -95,6 +97,12 @@ def build(output, patch, markers, *, ax=False, monitor=None, build_id='0000'):
                  '-Wno-deprecated-declarations', '-fstack-protector-strong']
         if monitor:
             subprocess.run(['codesign', '--verify', '--strict', monitor], check=True)
+            if b'elish-owner-receipt/1' not in monitor.read_bytes():
+                raise ValueError('需要支持所有者授权凭据的采集服务')
+            application = monitor.parent/'ElishPerformance.app'
+            subprocess.run(['codesign','--verify','--strict',application],check=True)
+            app_grants = plistlib.dumps(entitlements(application),fmt=plistlib.FMT_BINARY)
+            flags.append('-DEP_SIGNED_GRANTS='+','.join(map(str,app_grants)))
             expected = digest(monitor)
             flags.append(f'-DELISH_MONITOR_SHA="{expected}"')
             markers = (*markers, expected.encode(), b'monitor identity', b'monitor diagnostic')
@@ -124,11 +132,11 @@ def build(output, patch, markers, *, ax=False, monitor=None, build_id='0000'):
         if ax:
             inputs.extend(Path(__file__).resolve().with_name(name) for name in
                           ('build.py', 'ElishAX.inc', 'ElishDiagnostics.inc', 'hotupdate-policy.json'))
-            inputs.extend([hotupdate, texture_residency])
+            inputs.extend([hotupdate,texture_residency,trust])
         if monitor:
             if digest(monitor) != expected:
                 raise ValueError('Monitor changed during build')
-            inputs.append(monitor)
+            inputs.extend([monitor,application/'ElishPerformance'])
         receipt = dict(sha256=digest(executable), original=digest(original), patched_source=digest(debug),
                        build_id=build_id,
                        inputs={str(p.relative_to(root)): digest(p) for p in inputs})

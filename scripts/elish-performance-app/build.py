@@ -11,14 +11,29 @@ import tarfile
 
 src = Path(__file__).resolve().parent
 root = src.parents[1]
+sys.path.insert(0,str(root/'scripts/elish-hotupdate'))
+import common
+
 out = root / '.local/scene-app'
 guard = root / 'scripts/elish_disk.py'
 parser = argparse.ArgumentParser()
 parser.add_argument('sdk', nargs='?', type=Path)
 parser.add_argument('--verify-host', action='store_true')
 parser.add_argument('--verify-service', action='store_true')
+parser.add_argument('--output',type=Path)
+parser.add_argument('--version',default='1.0')
+parser.add_argument('--build',default='1')
+parser.add_argument('--app-only',action='store_true')
 parser.add_argument('--require-bootstrap', action='store_true')
 args = parser.parse_args()
+common.parse_version(args.version)
+common.parse_version(args.build)
+if args.app_only and (not args.output or args.require_bootstrap or args.verify_service or args.verify_host):
+    parser.error('单独构建应用需要独立输出目录，不能同时构建服务')
+if args.output:
+    out = args.output.resolve()
+    if not out.is_relative_to(root / '.local') or out.exists():
+        parser.error('需要指定 .local 下的新构建目录')
 lock = guard.open()
 fcntl.flock(lock, fcntl.LOCK_EX)
 bootstrap = src / 'Bootstrap.mm'
@@ -26,7 +41,8 @@ if args.require_bootstrap and not bootstrap.is_file():
     sys.exit('缺少 Bootstrap.mm')
 extra = [bootstrap] if bootstrap.is_file() else []
 bootstrap_sha = hashlib.sha256(bootstrap.read_bytes()).hexdigest() if extra else None
-reservation = subprocess.check_output([sys.executable, '-B', guard, '--dry-run', '--peak-mib', '70'])
+peak = 6 if args.app_only else 70
+reservation = subprocess.check_output([sys.executable, '-B', guard, '--dry-run', '--peak-mib', str(peak)])
 quota = json.loads(reservation)
 if quota['blocked_by'] or not quota['quotas']['mac']['allowed']:
     sys.exit('磁盘预检未通过')
@@ -44,7 +60,7 @@ app.mkdir(exist_ok=True)
 uti = 'local.elish.performance.recording'
 info = dict(
     CFBundleName=name, CFBundleIdentifier='local.elish.Performance', CFBundleDisplayName='帧率监测',
-    CFBundleExecutable=name, CFBundleShortVersionString='1.0', CFBundleVersion='1',
+    CFBundleExecutable=name, CFBundleShortVersionString=args.version, CFBundleVersion=args.build,
     CFBundlePackageType='APPL', CFBundleSupportedPlatforms=['iPhoneOS'], CFBundleDevelopmentRegion='zh_CN',
     MinimumOSVersion='17.0', UIDeviceFamily=[2], LSRequiresIPhoneOS=True, UILaunchScreen={},
     DTPlatformName='iphoneos', DTSDKName=plistlib.loads((sdk / 'SDKSettings.plist').read_bytes())['CanonicalName'],
@@ -111,6 +127,12 @@ app_hash = sign(app, info['CFBundleIdentifier'], {
     'com.apple.security.ts.opengl-or-metal': True,
     'com.apple.springboard.disablecompatibilitymode.forever': True,
 })
+if args.app_only:
+    print(app,app_hash,common.sha256_file(app/name))
+    sys.exit(0)
+policy = common.load_policy()
+authorization = out/'ElishPerformance.receipt'
+authorization.write_bytes(common.factory_receipt(app,work,policy))
 label = service
 daemon = out / 'elish-performanced'
 program = '/private/var/ngpu/bin/elish-performanced'
@@ -121,11 +143,10 @@ abi_hash = hashlib.sha256(abi.read_bytes()).hexdigest()
 flags = [*clang, '-target', 'arm64-apple-ios17.0', '-isysroot', sdk.resolve(), '-fstack-protector-strong']
 recorder = work / 'EPRecorder.o'
 subprocess.run([*flags, '-Wno-unused-command-line-argument', '-c', src / 'EPRecorder.m', '-o', recorder], check=True)
-pin = ','.join(str(b) for b in bytes.fromhex(app_hash))
-image_pin = ','.join(str(b) for b in hashlib.sha256((app / name).read_bytes()).digest())
+key = common.verify_key_policy(common.DEFAULT_KEY,policy)
 signed_grants = subprocess.check_output(['codesign', '-d', '--entitlements', '-', '--xml', app])
 grant_bytes = plistlib.dumps(plistlib.loads(signed_grants), fmt=plistlib.FMT_BINARY)
-subprocess.run([*flags, '-std=c++17', '-DEP_APP_HASH=' + pin, '-DEP_IMAGE_HASH=' + image_pin,
+subprocess.run([*flags, '-std=c++17', '-DEP_OWNER_KEY=' + ','.join(map(str,key)),
                 '-DEP_SIGNED_GRANTS=' + ','.join(map(str, grant_bytes)),
                 '-DEP_BOOTSTRAP=' + str(len(extra)), *extra, src / 'AppContainer.mm', src / 'Collector.mm', src / 'Sessions.mm',
                 src / 'Foreground.mm', src / 'Overlay.mm', '-framework', 'QuartzCore',
@@ -197,8 +218,9 @@ with tarfile.open(system) as bundle:
     for member in bundle.getmembers():
         if bundle.extractfile(member).read() != (out / Path(member.name).name).read_bytes():
             sys.exit('服务归档读回不一致')
-receipt = dict(bootstrap_sha256=bootstrap_sha, abi_sha256=abi_hash, app_cdhash=app_hash, daemon_cdhash=daemon_hash, sha256={})
-for path in (app / name, archive, daemon, job, system):
+receipt = dict(bootstrap_sha256=bootstrap_sha, abi_sha256=abi_hash, app_cdhash=app_hash, daemon_cdhash=daemon_hash,
+               application_authority='elish-owner-receipt/1',owner_key_id=policy['owner_key']['key_id'],sha256={})
+for path in (app / name, archive, daemon, job, system, authorization):
     receipt['sha256'][str(path.relative_to(out))] = hashlib.sha256(path.read_bytes()).hexdigest()
     print(path, path.stat().st_size, hashlib.sha256(path.read_bytes()).hexdigest())
 (out / 'build.json').write_text(json.dumps(receipt, indent=2) + '\n')

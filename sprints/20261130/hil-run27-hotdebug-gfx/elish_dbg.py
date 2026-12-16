@@ -516,9 +516,9 @@ class EncryptedTcpClient:
         return plaintext
 
     def responses(self, sequence, arguments, deadline=None):
-        limit = command_timeout(arguments)
         if deadline is None:
-            deadline = time.monotonic() + limit
+            deadline = time.monotonic() + command_timeout(arguments)
+        limit = deadline_timeout(deadline, float('inf'))
         if self.sock is None:
             self.connect(deadline)
         try:
@@ -605,9 +605,14 @@ class SerialClient:
                     except queue.Empty:
                         pass
                     if pending is not None:
-                        sequence, arguments, _, timeout = pending
+                        sequence, arguments, replies, timeout, deadline = pending
+                        now = time.monotonic()
+                        if deadline is not None and now >= deadline:
+                            replies.put(TimeoutError('CDC deadline reached before sending'))
+                            pending = None
+                            continue
+                        expires = deadline if deadline is not None else now + timeout
                         self.send(port, sequence, arguments)
-                        expires = now + timeout
                 if pending is None and now >= next_ping:
                     self.send(port, 0, ["ping"])
                     next_ping = now + 0.5
@@ -625,11 +630,11 @@ class SerialClient:
                         self.ready.set()
                     if pending is not None and sequence == pending[0]:
                         pending[2].put((status, payload))
-                        if status == b"DATA":
-                            expires = time.monotonic() + pending[3]
-                        else:
+                        if status != b"DATA":
                             pending = None
                             waiting_since = None
+                        elif pending[4] is None:
+                            expires = time.monotonic() + pending[3]
         finally:
             self.ready.clear()
             if pending is not None:
@@ -658,20 +663,25 @@ class SerialClient:
                         pass
                 self.stop.wait(0.2)
 
-    def responses(self, sequence, arguments):
+    def responses(self, sequence, arguments, deadline=None):
         request_bytes(sequence, arguments)
-        if not self.ready.wait(10):
+        if not self.ready.wait(deadline_timeout(deadline, 10)):
             raise OSError("No VID_1209&PID_0001 CDC device answered ping")
         timeout = command_timeout(arguments)
         responses = queue.Queue()
-        self.commands.put((sequence, arguments, responses, timeout), timeout=1)
+        try:
+            self.commands.put((sequence, arguments, responses, timeout, deadline), timeout=deadline_timeout(deadline, 1))
+        except queue.Full as error:
+            raise TimeoutError('CDC command queue is busy') from error
         while True:
             try:
-                reply = responses.get(timeout=timeout + 1.0)
+                remaining = timeout + 1.0 if deadline is None else deadline_timeout(deadline, float('inf'))
+                reply = responses.get(timeout=remaining)
             except queue.Empty as error:
-                raise OSError("CDC command timed out") from error
+                raise TimeoutError("CDC command timed out. The command may have taken effect.") from error
             if isinstance(reply, OSError):
                 raise reply
+            deadline_timeout(deadline, timeout)
             yield reply
             if reply[0] != b"DATA":
                 return

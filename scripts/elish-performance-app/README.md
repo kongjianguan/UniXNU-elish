@@ -51,9 +51,21 @@ tar -tvf .local/scene-app/ElishPerformance.tar
 
 `--verify-service` 在 Mac 上使用相同的采样和会话代码，读取自身真实进程信息和主机 CPU 计数。录制期间 63 秒不发客户端请求，随后按会话停止，列出记录，分块取回，再由 Objective-C 和 Python 分别校验。iPadOS 的 MCM、LaunchServices、XPC 身份认证、前台识别、IOKit 和跨应用图层需要真机复验。
 
-- `ElishPerformance.tar` 解包到 `/private/var/ngpu/apps/`。服务从此处读取已签名的应用包。源包和安装包的 `.app` 目录及可执行文件均为 root 所有，权限为 `0755`，资源为 `0644`。
+- `ElishPerformance.tar` 解包到 `/private/var/ngpu/apps/`，同一目录还需放置 `ElishPerformance.receipt`。服务使用所有者 Ed25519 公钥核验内置应用的签名清单。源包和安装包的 `.app` 目录及可执行文件均为 root 所有，权限为 `0755`，资源为 `0644`。
 - `ElishPerformanceService.tar` 包含 `private/var/ngpu/bin/elish-performanced` 和 `System/Library/LaunchDaemons/local.elish.performanced.plist`，所有者 root:wheel。将 launchd 作业同步加入镜像使用的 LaunchDaemons 缓存。作业在 SpringBoard 完成启动或收到本机 XPC 请求时以 root 身份启动。内存限额由镜像配置。launchd 注册 `local.elish.performanced`，后台服务通过 XPC 监听同名服务。`/private/var/run/elish-performance.state` 只保留最近的运行阶段、进程号和结果代码。
-- `build.json` 记录应用和服务的 CDHash、文件 SHA-256、注册源码和内核头部摘要。把两个 CDHash 一起加入系统信任配置，确认 CS_VALID 和 CS_PLATFORM_BINARY 均成立，应用使用 mobile 身份运行。两份 `*.entitlements.plist` 为实际签名参数，构建脚本会读回比对。应用签名只申请查找本机性能服务的 Mach 名称。
+- `build.json` 记录内置应用和服务的 CDHash、文件 SHA-256、注册源码、内核头部摘要、授权方式和公钥标识。将初始应用及服务的 CDHash 加入系统信任配置。应用使用 mobile 身份运行，服务使用 root 身份运行。构建脚本读回两份签名权限并逐项比对。
+
+### 单独更新应用
+
+镜像中的采集服务和调试服务均需支持 `elish-owner-receipt/1`。构建机用权限为 `0600` 的 `.local/elish-hotupdate/owner-key.pem` 签发内置应用和更新包。私钥只留在构建机。本例使用新的输出目录，`endpoint` 为设备当前的 IP 地址及端口，`collector` 为镜像使用的采集服务构建目录。
+
+```sh
+python3 -B scripts/elish-performance-app/build.py --app-only --version 1.1 --build 2 --output .local/monitor-1.1
+python3 -B scripts/elish-hotupdate/client.py pack --component elish-performance-app --version 1.1 --build 2 --artifact .local/monitor-1.1/ElishPerformance.app --output-package .local/monitor-release-1.1
+python3 -B scripts/elish-hotupdate/transfer.py --tcp "$endpoint" apply .local/monitor-release-1.1 --companion-build "$collector/build.json" --companion-binary "$collector/elish-performanced"
+```
+
+调试服务验证签名清单，把凭据写入应用目录的 `local.elish.performance.authorization` 扩展属性。应用与凭据一起备份、交换和恢复。启动安装与热更新共用排他锁。再次注册时保留经过验证的热更新版本。激活后只重新启动应用，客户端在提交前核对两次递增的采样确认。使用 `hotupdate-rollback elish-performance-app` 恢复上一个已验证的版本。应用数据容器保持原样。
 
 ### 注册与自检
 
@@ -64,12 +76,13 @@ tar -tvf .local/scene-app/ElishPerformance.tar
 在真机上以 root 执行 `/private/var/ngpu/bin/elish-performanced --self-check`，或使用已有的 `monitor-check`。自检只读查询当前容器和 LaunchServices，并通过本机 XPC 请求两次样本。
 
 - `registration` 记录服务最近一次注册结果。`0` 表示成功，`-2` 表示初次注册进行中，`-1` 表示未编入注册模块。
-- `bundle_path` 给出当前 MCM 容器内的应用路径。`container_error` 是容器查询或校验错误码。`registered` 表示 LaunchServices 对应同一路径。`images` 表示安装版和镜像源文件都通过身份及 SHA-256 校验。`installation` 汇合上述检查与注册结果。
+- `bundle_path` 给出当前 MCM 容器内的应用路径。`container_error` 是容器查询或校验错误码。`registered` 表示 LaunchServices 对应同一路径。`images` 表示安装包通过所有者签名、代码签名、权限、文件摘要和版本检查。`installation` 汇合上述检查与注册结果。
+- `daemon_pid` 与 `epoch` 标识采集进程和会话。`client` 记录过去三秒内确认收到样本的应用 PID、CDHash、版本和构建号。`acknowledged` 来自应用下一次请求携带的 `after`，须等于同一会话上次发出的有效采样序号。
 - `capture` 检查采样序号、内核、刷新率、前台进程及连续线程时间。主屏幕可见且没有其他全屏或焦点窗口时，服务读取 SpringBoard 的线程和 CPU 周期，按屏幕呈现时间统计帧率。`health` 中的 `home_visible` 和 `home_covered` 表示主屏幕是否在布局中可见及是否受到遮挡。`installation` 和 `capture` 均通过时 `ok=true`，退出码为 0。请求失败返回 3，检查未通过返回 4。
 
 ## 本机协议 2
 
-应用通过系统域 XPC 服务 `local.elish.performanced` 访问采样进程。请求和响应各有一份 UTF-8 JSON 数据，请求最多 2048 字节，响应最多 512 KiB。客户端校验回复消息的 root 身份，服务按每条消息的 audit token、进程路径和 `csops_audittoken` 验证对端。应用必须为 uid 501 且路径完全匹配，两份可执行文件都必须与构建时写入服务的 SHA-256 相同。按 PID、设备、inode、大小、修改时间、状态变化时间缓存验证结果。命令行自检仅能调用 sample。
+应用通过系统域 XPC 服务 `local.elish.performanced` 访问采样进程。请求和响应各有一份 UTF-8 JSON 数据，请求最多 2048 字节，响应最多 512 KiB。客户端校验回复消息的 root 身份，服务按每条消息的 audit token、进程路径和 `csops_audittoken` 验证对端。应用必须为 uid 501，满足 `CS_VALID`、`CS_PLATFORM_BINARY`，进程路径须与 MCM 安装位置一致。运行进程的 CDHash 必须与当前应用的所有者签名清单和代码签名一致。服务逐项核对签名权限、标识符、版本、构建号以及五个文件的 SHA-256。PID 或目录、文件的设备号、inode、大小、修改时间或状态变化时间改变时重新验证。命令行自检必须以 root 身份运行，路径和 CDHash 均须与服务一致，仅能调用 sample。
 
 - `{"op":"start","minutes":5}` 开始定时录制，省略 `minutes` 或设为 0 表示手动结束。重复请求返回当前会话。服务生成 UUID，返回 session、started_us、stop_us、recording、samples_written、bytes 和健康信息。
 - `{"op":"processes"}` 返回系统可读进程。`process-detail` 使用列表中的 `id` 和 `pid`，读取前后均核对进程身份。两项查询在独立队列执行。
