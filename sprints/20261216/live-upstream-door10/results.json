@@ -1,0 +1,56 @@
+{
+  "session_sha256": "cb0b69e9dedafd7d7f630c189fa71c7b2df303123f4ff67150b6c68098265833",
+  "human_observation": "",
+  "recovery": "watchdog",
+  "nodes": {
+    "P0-UPSTREAM-GFX": {
+      "verdict": "FAIL",
+      "observation": "提高系统回调频率后，开门场景仍低于 60 FPS。",
+      "evidence": {},
+      "metrics": {
+        "priority_pr_reviews": null,
+        "unverified_changes": null,
+        "render_regressions": null,
+        "gpu_faults": 0,
+        "smmu_faults": 0,
+        "new_crashes": null
+      }
+    },
+    "P0-UPSTREAM-CORE": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "unverified_parameters": null,
+        "unverified_changes": null,
+        "gpu_faults": null,
+        "smmu_faults": null,
+        "new_crashes": null
+      }
+    },
+    "P0-HIL-PIPELINE": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "device_utilization": null,
+        "lost_runs": null,
+        "unsafe_updates": null,
+        "return_failures": null
+      }
+    }
+  },
+  "diagnostic_files": {
+    ".local/images/door-pacing06/door10/pregate.json": "c8903e5fd1e778300a3331b8c1517e4f6def89b19c123d8e2405d5643cfc274a",
+    ".local/gfx-hil/door10/result.json": "d6edc3747720af64b1e29d92300d920dd063f53ce060dd33998aa0eb217c12d2",
+    ".local/gfx-hil/door10/console.log": "22030aef98716f9f80373240fb4d436afdead3a583b4c163fb2655fb5fc626bf",
+    ".local/gfx-hil/door10/boot.log": "f2961af2243d536d0add8972194e7738a3966ec7081a6df958ae2c8f5fe778f3",
+    ".local/gfx-hil/door10/timing.json": "19c87bff9e1f78e35a4bee8be4f9f06b76b5b140d1a4823e2221a041ac154669",
+    ".local/gfx-hil/door10/metrics.json": "4c41cc122608edc319c0626e3defb7fc38fd545c47fb9242c17c6c6b49e789a8",
+    ".local/gfx-hil/door10/samples.jsonl": "ff8a2f65b5e817925ff68386b728e442082c88a0d09a3a0184b6808eb5e4a947",
+    ".local/gfx-hil/door10/panel-504864020910458.png": "c87472419183bb0deb8fe0fa90dff41dd4c007345829ab4e5f6a38f897d7d844",
+    ".local/gfx-hil/door10/during/profile.json": "6e5ecb8e8078992bc77fe2b21c026d89e73eab99250637b5bfd13adcb35ce302",
+    ".local/gfx-hil/door10/after/profile.json": "0f47f39e7b1002558db9a78d67bf21f3d31539cfe0cd3887c079ced7b65561c2",
+    ".local/gfx-hil/door10/follow-canvas.jsonl": "e6ad27b4e8e007983ebc799ecadaa7be48b8ddeffe4378bc20264943f6735848"
+  }
+}

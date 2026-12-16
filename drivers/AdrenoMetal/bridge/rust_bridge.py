@@ -15,7 +15,7 @@ work = local / 'gfx-work'
 translator = cache / 'run32-bridge-work/translator'
 patches = [here / 'translator-turn-plane.patch', here / 'translator-elish-resources.patch',
            here / 'translator-display-pass.patch', here / 'translator-encoding.patch',
-           here / 'translator-adreno-upstream.patch']
+           here / 'translator-adreno-upstream.patch', here / 'translator-metallib-22.patch']
 library = 'libadreno_metal_bridge.a'
 target = 'aarch64-apple-ios'
 
