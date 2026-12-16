@@ -30,6 +30,7 @@ serial_id=live['SERIAL']
 metrics=live['METRICS']
 token=LOCAL/'elish-display/debug-token.txt'
 board_lock=LOCAL/'p2-work/board.lock'
+DEBUG_OPEN=re.compile(r'\[elish-debug\] open pid=[1-9][0-9]* rc=0')
 
 
 def save(path,data):
@@ -60,6 +61,7 @@ class Console(edb.SerialClient):
     def __init__(self,folder):
         super().__init__(serial,list_ports,folder/'console.log',None)
         self.folder=folder
+        self.debug_open=threading.Event()
         self.visible=threading.Event()
         self.watchdog=threading.Event()
         self.problems=[]
@@ -71,7 +73,7 @@ class Console(edb.SerialClient):
             self.passive=False
             frames=edb.SerialFrames(console)
             deadline=time.monotonic()+44
-            while not self.visible.is_set() and time.monotonic()<deadline:
+            while not self.debug_open.is_set() and not self.visible.is_set() and time.monotonic()<deadline:
                 if self.stop.is_set():return
                 data=port.read(max(1,min(port.in_waiting,4096)))
                 for _ in frames.feed(data):pass
@@ -98,7 +100,9 @@ class Console(edb.SerialClient):
                 pending=lines.pop()
                 for raw in lines:
                     line=raw.decode(errors='replace').strip()
-                    if line.startswith('[c3-boot]'):
+                    if DEBUG_OPEN.fullmatch(line):
+                        self.debug_open.set()
+                    elif line.startswith('[c3-boot]'):
                         match=metrics['BOOT'].search(line)
                         if match and int(match['first_frame']):self.visible.set()
                     elif line=='[c3-gui] watchdog deadline reached':self.watchdog.set()
