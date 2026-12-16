@@ -1,0 +1,79 @@
+{
+  "components": [
+    {
+      "code_objects": 1,
+      "files": 5,
+      "id": "elish-performance-app",
+      "identifier": "local.elish.Performance",
+      "kind": "application",
+      "reload_scope": "Restart the performance application; data containers remain untouched.",
+      "requires_installed": [
+        "elish-performanced"
+      ],
+      "restart_modes": [
+        "app"
+      ],
+      "target": "live_application"
+    },
+    {
+      "code_objects": 1,
+      "files": 1,
+      "id": "elish-performanced",
+      "identifier": "local.elish.performanced",
+      "kind": "service",
+      "reload_scope": "Restart local.elish.performanced and reconnect through XPC.",
+      "requires_installed": [],
+      "restart_modes": [
+        "service"
+      ],
+      "target": "/private/var/ngpu/bin/elish-performanced"
+    },
+    {
+      "code_objects": 1,
+      "files": 1,
+      "id": "elish-forecast",
+      "identifier": "local.elish.Forecast",
+      "kind": "dylib",
+      "reload_scope": "Restart Weather for its UI. Home Screen widgets only load the updated library after SpringBoard restarts.",
+      "requires_installed": [
+        "metal-bundle"
+      ],
+      "restart_modes": [
+        "weather"
+      ],
+      "target": "/private/var/ngpu/addons/ElishForecast.dylib"
+    },
+    {
+      "code_objects": 2,
+      "files": 5,
+      "id": "metal-bundle",
+      "identifier": "org.blu-sharky.NativeAdrenoMetal",
+      "kind": "bundle",
+      "reload_scope": "The signed bundle is the atomic unit. Restart Preferences for Settings, restart an application for game graphics, or restart SpringBoard for home-screen composition.",
+      "requires_installed": [],
+      "restart_modes": [
+        "preferences",
+        "game",
+        "weather",
+        "none"
+      ],
+      "target": "/private/var/ngpu/addons/NativeAdrenoMetal.bundle"
+    },
+    {
+      "code_objects": 1,
+      "files": 1,
+      "id": "adrenoprobed",
+      "identifier": "org.blu-sharky.adrenoprobed",
+      "kind": "self",
+      "reload_scope": "Atomically replace the service binary, exit through launchd, reconnect after restart and commit within the watchdog window.",
+      "requires_installed": [],
+      "restart_modes": [
+        "self"
+      ],
+      "target": "/private/var/ngpu/bin/adrenoprobed"
+    }
+  ],
+  "format": "elish-hotupdate-policy-check/1",
+  "owner_key_id": "28c5b6fe3e07af63f44a360dec6c4391eb401ebcb7efe838b97b5464e71f8c43",
+  "result": "PASS"
+}

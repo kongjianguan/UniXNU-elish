@@ -1,0 +1,202 @@
+{
+  "log_sha256": [
+    "ffb5aa4f63576e48ed9629309211a2a8119ae83b11bd700b488470fe7543bc50",
+    "2aa85721c2b5e622975617a77008707d959c44c19eb2583531011f9f6dd126df"
+  ],
+  "metrics": {
+    "device_utilization": 91.7165,
+    "lost_runs": 0,
+    "unsafe_updates": 0,
+    "return_failures": 0
+  },
+  "serial": [
+    {
+      "job": "cdc10early",
+      "pending_bytes": 1020,
+      "markers": [
+        [
+          137,
+          201
+        ],
+        [
+          201,
+          239
+        ]
+      ],
+      "ping": [
+        "tcp",
+        "usb"
+      ],
+      "windows": [
+        "inventory"
+      ],
+      "last_t": 75,
+      "watchdog": false,
+      "boot_to_return_s": 99.966261,
+      "active_ns": 104580938583,
+      "gpu": {
+        "stall_fence_max": 0,
+        "fsr_values": [
+          0
+        ],
+        "smmu_fault_samples": 0,
+        "vm_failures": 0,
+        "restarts": 0,
+        "faults": 0
+      },
+      "errors": []
+    },
+    {
+      "job": "cdc10",
+      "pending_bytes": 1020,
+      "markers": [
+        [
+          70,
+          134
+        ],
+        [
+          134,
+          172
+        ]
+      ],
+      "ping": [
+        "tcp",
+        "usb"
+      ],
+      "windows": [
+        "inventory",
+        "cold",
+        "warm",
+        "hotupdate"
+      ],
+      "last_t": 300,
+      "watchdog": true,
+      "boot_to_return_s": 346.700708,
+      "active_ns": 351334820708,
+      "gpu": {
+        "stall_fence_max": 0,
+        "fsr_values": [
+          0
+        ],
+        "smmu_fault_samples": 0,
+        "vm_failures": 0,
+        "restarts": 0,
+        "faults": 0
+      },
+      "errors": []
+    }
+  ],
+  "queue": {
+    "duration_s": 497.092633,
+    "active_s": 455.915759,
+    "test_s": 228.457987,
+    "idle_s": 41.176874,
+    "active_other_s": 227.457773,
+    "overlap_ms": 35.688,
+    "stages_s": {
+      "pregate": 31.956036,
+      "confirm-cdc10early": 4.513115,
+      "compile": 5.12925,
+      "validate": 0.036812,
+      "analyze-recovery": 0.112714,
+      "connect-cdc10early": 31.080031,
+      "check-early": 9.077619,
+      "confirm-cdc10": 4.446984,
+      "component-check": 1.646401,
+      "analyze-cdc10early": 0.007765,
+      "connect-cdc10": 34.136078,
+      "desktop": 56.592974,
+      "registration": 14.494946,
+      "launch": 9.006571,
+      "update": 26.099009,
+      "tuning": 15.749019,
+      "stability": 32.22174,
+      "analyze-cdc10": 0.003466
+    },
+    "utilization_pct": 91.7165,
+    "lost_runs": 0,
+    "return_failures": 0
+  },
+  "sources_sha256": "dc046eba407b14aade71703225493a9822d55e9a317f80d2633cdd2a0615c312",
+  "preflight_sha256": "96fa66481a2dc902c37f89ab476e912c89881fad415bd8ea68acf1e967a117d5",
+  "performance": {
+    "launches": {
+      "cold": {
+        "pid": 356,
+        "open_reply_ms": 384.889,
+        "window_ms": 2432.722,
+        "intervals": 38,
+        "mean_us": 37561,
+        "longest_us": 372976,
+        "on_time": 10,
+        "missed_refreshes": 134
+      },
+      "warm": {
+        "pid": 356,
+        "open_reply_ms": 113.692,
+        "window_ms": 2139.743,
+        "intervals": 33,
+        "mean_us": 51114,
+        "longest_us": 523915,
+        "on_time": 1,
+        "missed_refreshes": 167
+      }
+    },
+    "desktop_pid": 290,
+    "inventory_size": 189,
+    "hud_interval_ms": [
+      500,
+      500,
+      250,
+      500,
+      500
+    ],
+    "hud_commits": [
+      0,
+      9,
+      17,
+      24,
+      0
+    ],
+    "confirmed": [
+      28,
+      47,
+      156,
+      185,
+      194,
+      204,
+      215,
+      221,
+      253,
+      285,
+      317
+    ],
+    "restored_pid": 375,
+    "daemon_pid": 307
+  },
+  "transaction": {
+    "boot_session": "BA1E954E-4C76-4FCC-9DFC-41EA3CD08F67",
+    "daemon_pid": 307,
+    "versions": [
+      "1.0",
+      "1.1",
+      "1.0"
+    ],
+    "pids": [
+      356,
+      367,
+      375
+    ],
+    "acknowledged": [
+      73,
+      77,
+      107,
+      111,
+      123,
+      127,
+      146,
+      150
+    ],
+    "transaction": "hu-20261216-091046-e284bb98"
+  }
+}

@@ -1,0 +1,132 @@
+[
+  {
+    "file": ".local/gfx-hil/cdc03/crash/002.txt",
+    "sha256": "1653b4e0098f59ebc8ee9aaacd08438dbd9550b810b119229bae9951717f31db",
+    "pid": 341,
+    "launch": "2026-12-16 16:19:41.2710 +0800",
+    "exception": {
+      "codes": "0x0000000000000000, 0x0000000000000000",
+      "rawCodes": [
+        0,
+        0
+      ],
+      "type": "EXC_CRASH",
+      "signal": "SIGABRT"
+    },
+    "termination": {
+      "flags": 0,
+      "code": 6,
+      "namespace": "SIGNAL",
+      "indicator": "Abort trap: 6",
+      "byProc": "SpringBoard",
+      "byPid": 341
+    },
+    "frames": [
+      {
+        "image": "CoreFoundation",
+        "symbol": "__exceptionPreprocess",
+        "offset": 160
+      },
+      {
+        "image": "libobjc.A.dylib",
+        "symbol": "objc_exception_throw",
+        "offset": 56
+      },
+      {
+        "image": "CoreFoundation",
+        "symbol": "-[__NSSetM removeObject:]",
+        "offset": 836
+      },
+      {
+        "image": "SpringBoard",
+        "symbol": "-[SBApplicationController _loadApplications:remove:]",
+        "offset": 112
+      },
+      {
+        "image": "SpringBoard",
+        "symbol": "-[SBApplicationController init]",
+        "offset": 796
+      },
+      {
+        "image": "SpringBoard",
+        "symbol": "+[SBApplicationController _sharedInstanceCreateIfNecessary:]",
+        "offset": 116
+      },
+      {
+        "image": "SpringBoard",
+        "symbol": "-[SBMainWorkspace systemServiceApplicationInfoProvider:]",
+        "offset": 24
+      },
+      {
+        "image": "FrontBoard",
+        "symbol": "-[FBSystemService _setInfoProvider]",
+        "offset": 72
+      }
+    ]
+  },
+  {
+    "file": ".local/gfx-hil/cdc03/crash/003.txt",
+    "sha256": "358a7758762386b6e74be7c1497e5a7c1d61396cdc7368e13c0657a9fd663c8d",
+    "pid": 339,
+    "launch": "2026-12-16 15:58:29.3822 +0800",
+    "exception": {
+      "codes": "0x0000000000000000, 0x0000000000000000",
+      "rawCodes": [
+        0,
+        0
+      ],
+      "type": "EXC_CRASH",
+      "signal": "SIGABRT"
+    },
+    "termination": {
+      "flags": 0,
+      "code": 6,
+      "namespace": "SIGNAL",
+      "indicator": "Abort trap: 6",
+      "byProc": "SpringBoard",
+      "byPid": 339
+    },
+    "frames": [
+      {
+        "image": "CoreFoundation",
+        "symbol": "__exceptionPreprocess",
+        "offset": 160
+      },
+      {
+        "image": "libobjc.A.dylib",
+        "symbol": "objc_exception_throw",
+        "offset": 56
+      },
+      {
+        "image": "CoreFoundation",
+        "symbol": "-[__NSSetM removeObject:]",
+        "offset": 836
+      },
+      {
+        "image": "SpringBoard",
+        "symbol": "-[SBApplicationController _loadApplications:remove:]",
+        "offset": 112
+      },
+      {
+        "image": "SpringBoard",
+        "symbol": "-[SBApplicationController init]",
+        "offset": 796
+      },
+      {
+        "image": "SpringBoard",
+        "symbol": "+[SBApplicationController _sharedInstanceCreateIfNecessary:]",
+        "offset": 116
+      },
+      {
+        "image": "SpringBoard",
+        "symbol": "-[SBMainWorkspace systemServiceApplicationInfoProvider:]",
+        "offset": 24
+      },
+      {
+        "image": "FrontBoard",
+        "symbol": "-[FBSystemService _setInfoProvider]",
+        "offset": 72
+      }
+    ]
+  }
+]

@@ -1,0 +1,40 @@
+Traceback (most recent call last):
+  File "/Users/he/workspace/git_repo/UniXNU-elish/sprints/20261216/hotupdate/verify_hil.py", line 168, in <module>
+    print(json.dumps(verify(parser.parse_args().local),indent=2))
+                     ~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/he/workspace/git_repo/UniXNU-elish/sprints/20261216/hotupdate/verify_hil.py", line 129, in verify
+    a,original,first=session('01',local)
+                     ~~~~~~~^^^^^^^^^^^^
+  File "/Users/he/workspace/git_repo/UniXNU-elish/sprints/20261216/hotupdate/verify_hil.py", line 83, in session
+    live['check_telemetry'](node,raw/'console.log',session)
+    ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/he/workspace/git_repo/UniXNU-elish/scripts/elish-live-test.py", line 583, in check_telemetry
+    elish_watchdog.check_serial(text,seconds)
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+  File "/Users/he/workspace/git_repo/UniXNU-elish/scripts/wsl/elish_watchdog.py", line 47, in check_serial
+    raise ValueError(f'串口未确认 APSS 已启用且看门狗时长为 {seconds} 秒')
+ValueError: 串口未确认 APSS 已启用且看门狗时长为 300 秒
+Traceback (most recent call last):
+  File "/Users/he/workspace/git_repo/UniXNU-elish/sprints/20261216/hil-pipeline/audit_cdc.py", line 16, in <module>
+    results=[f.result() for f in [pool.submit(run,k,v) for k,v in jobs.items()]]
+             ~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.0_1/Frameworks/Python.framework/Versions/3.15/lib/python3.15/concurrent/futures/_base.py", line 454, in result
+    return self.__get_result()
+           ~~~~~~~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.0_1/Frameworks/Python.framework/Versions/3.15/lib/python3.15/concurrent/futures/_base.py", line 396, in __get_result
+    raise self._exception
+  File "/opt/homebrew/Cellar/python@3.15/3.15.0_1/Frameworks/Python.framework/Versions/3.15/lib/python3.15/concurrent/futures/thread.py", line 86, in run
+    result = ctx.run(self.task)
+  File "/opt/homebrew/Cellar/python@3.15/3.15.0_1/Frameworks/Python.framework/Versions/3.15/lib/python3.15/concurrent/futures/thread.py", line 73, in run
+    return fn(*args, **kwargs)
+  File "/Users/he/workspace/git_repo/UniXNU-elish/sprints/20261216/hil-pipeline/audit_cdc.py", line 9, in run
+    value=subprocess.check_output([sys.executable,'-B',*argv],timeout=120)
+  File "/opt/homebrew/Cellar/python@3.15/3.15.0_1/Frameworks/Python.framework/Versions/3.15/lib/python3.15/subprocess.py", line 587, in check_output
+    return run(*popenargs, stdout=PIPE, timeout=timeout, check=True,
+           ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+               **kwargs).stdout
+               ^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.0_1/Frameworks/Python.framework/Versions/3.15/lib/python3.15/subprocess.py", line 692, in run
+    raise CalledProcessError(retcode, process.args,
+                             output=stdout, stderr=stderr)
+subprocess.CalledProcessError: Command '['/Users/he/workspace/git_repo/UniXNU-elish/.local/dag-bangdream/turnip-build/venv/bin/python', '-B', 'sprints/20261216/hotupdate/verify_hil.py', '--local']' returned non-zero exit status 1.

@@ -1,0 +1,29 @@
+{"host_ns": 506811455321333, "wall_ns": 1797407201502867000, "task": "cdc01", "state": "submitted", "jobs": ["cdc01early", "cdc01"]}
+{"host_ns": 506811455408375, "wall_ns": 1797407201502953000, "task": "pregate", "state": "started"}
+{"host_ns": 506844737837875, "wall_ns": 1797407234785429000, "task": "pregate", "state": "finished"}
+{"host_ns": 506844738047083, "wall_ns": 1797407234785637000, "task": "confirm-cdc01early", "state": "started"}
+{"host_ns": 506848266670458, "wall_ns": 1797407238314266000, "task": "confirm-cdc01early", "state": "finished"}
+{"host_ns": 506848267199875, "wall_ns": 1797407238314795000, "task": "cdc01early", "state": "running"}
+{"host_ns": 506848267422916, "wall_ns": 1797407238315017000, "task": "compile", "state": "started"}
+{"host_ns": 506848267575125, "wall_ns": 1797407238315170000, "task": "validate", "state": "started"}
+{"host_ns": 506848267648958, "wall_ns": 1797407238315243000, "task": "analyze-recovery", "state": "started"}
+{"host_ns": 506848312877708, "wall_ns": 1797407238360475000, "task": "validate", "state": "finished"}
+{"host_ns": 506848398322166, "wall_ns": 1797407238445917000, "task": "analyze-recovery", "state": "finished"}
+{"host_ns": 506853274619333, "wall_ns": 1797407243322221000, "task": "compile", "state": "finished"}
+{"host_ns": 506916893486166, "wall_ns": 1797407306941174000, "task": "connect-cdc01early", "state": "started"}
+{"host_ns": 506933834910500, "wall_ns": 1797407323882622000, "task": "connect-cdc01early", "state": "finished"}
+{"host_ns": 506933836056333, "wall_ns": 1797407323883768000, "task": "check-early", "state": "started"}
+{"host_ns": 506939187294041, "wall_ns": 1797407329235013000, "task": "check-early", "state": "finished"}
+{"host_ns": 506947743046875, "wall_ns": 1797407337790778000, "task": "cdc01early", "state": "returned", "timing": 506947742779208, "early": true, "deadline": false}
+{"host_ns": 506947743478750, "wall_ns": 1797407337791209000, "task": "confirm-cdc01", "state": "started"}
+{"host_ns": 506952144535208, "wall_ns": 1797407342192274000, "task": "confirm-cdc01", "state": "finished"}
+{"host_ns": 506952144974416, "wall_ns": 1797407342192712000, "task": "cdc01", "state": "running"}
+{"host_ns": 506952145149083, "wall_ns": 1797407342192887000, "task": "analyze-cdc01early", "state": "started"}
+{"host_ns": 506952147704875, "wall_ns": 1797407342195444000, "task": "analyze-cdc01early", "state": "failed", "error": "['window markers are required: no complete [c3-window] sample']"}
+{"host_ns": 507020881084208, "wall_ns": 1797407410928919000, "task": "connect-cdc01", "state": "started"}
+{"host_ns": 507035621743958, "wall_ns": 1797407425669599000, "task": "connect-cdc01", "state": "finished"}
+{"host_ns": 507035622121333, "wall_ns": 1797407425669976000, "task": "launch", "state": "started"}
+{"host_ns": 507050867334083, "wall_ns": 1797407440915212000, "task": "launch", "state": "failed", "error": "monitor-check 011.txt: exit=4\n{\"acknowledged\":3,\"authority\":\"elish-owner-receipt\\/1\",\"bundle_path\":\"\\/private\\/var\\/containers\\/Bundle\\/Applica"}
+{"host_ns": 507185157536541, "wall_ns": 1797407575205595000, "task": "tuning", "state": "started"}
+{"host_ns": 507186215060833, "wall_ns": 1797407576263121000, "task": "tuning", "state": "failed", "error": "monitor-check 002.txt: exit=4\n{\"acknowledged\":541,\"authority\":\"elish-owner-receipt\\/1\",\"bundle_path\":\"\\/private\\/var\\/containers\\/Bundle\\/Appli"}
+{"host_ns": 507303809665250, "wall_ns": 1797407693857885000, "task": "cdc01", "state": "returned", "timing": 507303809318708, "early": false, "deadline": true}

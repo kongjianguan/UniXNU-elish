@@ -82,7 +82,12 @@ def session(number,local):
         try:
             live['check_telemetry'](node,raw/'console.log',session)
         except ValueError as error:
-            if str(error)!='串口未确认看门狗启用或时长与镜像配置不符':
+            log=raw/'console.log'
+            text=log.read_text(errors='replace')
+            report=live['METRICS']['measure'](log,text)
+            if (report['errors'] or live['METRICS']['check_budgets'](report,['gpu_faults=0']) or
+                report['swaps']['t']!=image['watchdog_seconds'] or
+                '[c3-gui] APSS handoff' in text or '[c3-gui] watchdog start' in text):
                 raise
             row['check_telemetry']=dict(verdict='FAIL',reason=str(error))
         else:

@@ -1,0 +1,40 @@
+{
+  "session_sha256": "5106de25a9cd6d0db2e6e1562e92b293db96df89ad8569ccc8472bd2f88f3fd7",
+  "human_observation": "",
+  "recovery": "watchdog",
+  "nodes": {
+    "P0-HIL-PIPELINE": {
+      "verdict": "FAIL",
+      "observation": "提前重启及自动归还均成功，完整场次遥测通过。提前重启场次缺少帧统计窗口，应用首次自检时注册尚未完成。",
+      "evidence": {
+        "pregate.json": "82bc1a522db75b933a3a55ed5feb2561d1b17de2bcf8258d7ae6ab3abc09660f",
+        "queue.jsonl": "e22fcdd75fe926b29348dc9016a76e57ac238cf1303abee1c67be9105af96288",
+        "status.json": "ef13fb3605fa8abf7c2e64de5adaed47fd76b232f1e4f8dc2de6ef32ae49191c",
+        "early/boot.log": "c7b75367b7cb612a67daba5420a604c9e6f726649528897aeda667db6e3724e3",
+        "early/first-open.json": "5cd037a747f91581c6cc9bcc56ee79af1f1dd204b547831c25f3efe501da7313",
+        "early/timing.json": "aa53271d5d2e60fa4c21ffbaaa5343545cfedfd5bfc7e941d937decb84a30c1e",
+        "early/requests.jsonl": "aaca44d82fa965ef3f02d3e730085018d0ec70cf289bc15e621d58b763055176",
+        "early/events.jsonl": "cd42c1d02702adb9150b40dc0ea9595baa5219fbcc1880b3405197efec2321f5",
+        "early/before-boot.json": "9c7ffa2d854e7566ea2d1682cdcf8985b65bab31f5e0c9ffaf3f5c3dc781573c",
+        "early/controlled.log": "d80a00161d6354eeffc7cf477e67378dfc9a11eb993ab428c0b1bef470faa2e6",
+        "boot.log": "a5cc258a32390618cdd136e1010974bfac8c058cfcbcf94cc9b40f84ebfbac11",
+        "first-open.json": "1b9062bc43fb2809a94e5cfa9556b91a8af40ca086d1bec03dc1467beb96c291",
+        "timing.json": "253c0ef96c7dfa3a42b67868b3ac8f3191cb3c17c3b968e3d5ef9c48684633a1",
+        "requests.jsonl": "f51883d48940d85bf2e9a857c8b5995b79128118bfdf06ceda806261c2166eee",
+        "events.jsonl": "b3f8894b8bbd4cb5ad672681c55f63b38100fd7821d96e29fcdc92a2b51c35c6",
+        "before-boot.json": "351f16f59097566e7f9c0a17720056552781a3633e3febed51cef3c2991058ef",
+        "telemetry.log": "b9c5fbe1998785a3b35283625a4a8e54c9eda389f19be7307e288b958a190f4f",
+        "originals.json": "6168b38748495b68e713589a06ead20f2a9340e151297180e750c538d3cd8751",
+        "application.png": "3fb9ce5fe81522167e595ed2c3ef2ed09704b5b03e04138a8ef8826ec1db3488",
+        "first-check.txt": "da186362d62c3f620017daa4872b8db734e03f4b8a5ea28f1d76f04da3c1a3ae",
+        "registered.txt": "dd184fbaa74c1fe47474f5bb7d016f97fe80ab894179a580720b169d389320ae"
+      },
+      "metrics": {
+        "device_utilization": null,
+        "lost_runs": null,
+        "unsafe_updates": null,
+        "return_failures": 0
+      }
+    }
+  }
+}

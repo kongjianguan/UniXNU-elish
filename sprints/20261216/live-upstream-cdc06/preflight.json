@@ -1,0 +1,75 @@
+{
+  "suite_id": "upstream",
+  "go": true,
+  "missing": [],
+  "ready": [
+    "P0-UPSTREAM-GFX",
+    "P0-UPSTREAM-CORE",
+    "P0-HIL-PIPELINE"
+  ],
+  "window_limits": {},
+  "missing_deps": {},
+  "prereq_summary": "版本与设备标识可核验，测试条件、对照镜像和采集方式一致。",
+  "status": {
+    "ts": "2026-12-16T08:43Z",
+    "device": {
+      "serial": "551038f4",
+      "mac_fb": "fastboot",
+      "win_fb": "none",
+      "cdc": "none",
+      "lan": "down"
+    },
+    "ssh": {
+      "host": "Laptop-Misaka",
+      "win": true,
+      "wsl": true
+    },
+    "trees": {
+      "wt": "OK",
+      "core": "OK",
+      "wt_head": "c581af28b1be8bb5b2e68ddf3bfb6106c57c1058",
+      "wt_dirty": 0,
+      "core_diff": "773f342bd99da2fb159203cb0fb8c811540eed0e0fdef3935b75ab55b27387fd",
+      "core_staged": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "quota_gib": {
+      "mac": 56.58,
+      "wsl_build": 11.07,
+      "vhdx": 147.1
+    },
+    "quota_bytes": {
+      "mac": 60749082624,
+      "wsl_build": 11884676589,
+      "vhdx": 157948903424
+    },
+    "hil": {
+      "staging": "clean",
+      "lock": "free",
+      "staging_lock": "free",
+      "device_lock": "free",
+      "owner_run": null,
+      "owner_attempt": null,
+      "owner_phase": null,
+      "owner_present": false,
+      "foreign_images": 0
+    },
+    "fastboot_host": "mac",
+    "usb_id": "18d1:d00d"
+  },
+  "image": {
+    "path": ".local/images/hotapp02/hotapp02-debug-hil.img",
+    "sha256": "bdcba4be82437583321726465e3e94bd4a385b7195083ac012bc4ad071e1b80c",
+    "watchdog_seconds": 300,
+    "artifacts": {
+      "candidate": "bdcba4be82437583321726465e3e94bd4a385b7195083ac012bc4ad071e1b80c",
+      "baseline": "ed1e6dca411beafe5d5252c00b1684cb8c05df3402eb5101801bb39ca89f2d42",
+      "recipe": "49b260cf1f85a1f5f0333cf5ec83c7946b68afb59c9f7f2e4c24635f821b2712"
+    },
+    "manifest_sha256": "6ec6918d85d0157b7ccc8a5280b7cadee5226c2fb5e154567ca243d1fcb77cc9",
+    "report_sha256": "1697448910125e033ba10f73dd7f990c82625f9f00f693c9cec0820af4a76a7a"
+  },
+  "attended_no_watchdog": false,
+  "max_seconds": 300,
+  "boot_authorized": false,
+  "next_step": "建档后通过 tier_2 pre_review 全部机器检查并独占设备。仅在放行后由操作者执行 fastboot -s 551038f4 boot .local/images/hotapp02/hotapp02-debug-hil.img"
+}

@@ -1,0 +1,40 @@
+[
+  {
+    "task": "policy",
+    "argv": [
+      "scripts/elish-hotupdate/client.py",
+      "policy-check"
+    ],
+    "start_ns": 511881545757541,
+    "end_ns": 511881596912541,
+    "returncode": 0
+  },
+  {
+    "task": "signing",
+    "argv": [
+      "scripts/elish-hotupdate/client.py",
+      "app-check",
+      "--component",
+      "elish-performance-app",
+      "--bundle",
+      ".local/hot-live/tree-queue/.local/client-cdc10/ElishPerformance.app",
+      "--version",
+      "1.1",
+      "--build",
+      "2"
+    ],
+    "start_ns": 511881547182416,
+    "end_ns": 511881615063000,
+    "returncode": 0
+  },
+  {
+    "task": "analyze-history",
+    "argv": [
+      "sprints/20261216/hotupdate/verify_hil.py",
+      "--local"
+    ],
+    "start_ns": 511881548476500,
+    "end_ns": 511883128866541,
+    "returncode": 0
+  }
+]

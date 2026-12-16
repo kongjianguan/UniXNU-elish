@@ -4,7 +4,7 @@
 
 让小米平板 5 Pro elish（551038f4，SM8250）运行 iPadOS 17.7.11（21H461），能使用全部机身硬件，以 120 FPS 游玩邦多利，并脱离电脑作为主力平板使用。
 
-共 50 个节点。必需项已通过 **10/46**，另有 4 个选配或机型限制项。当前有 14 项满足前置条件，现场操作见[实测与交接手册](docs/cookbook/dag-execution-handoffs.md)。
+共 50 个节点。必需项已通过 **11/46**，另有 4 个选配或机型限制项。当前有 13 项满足前置条件，现场操作见[实测与交接手册](docs/cookbook/dag-execution-handoffs.md)。
 
 ## 并行泳道与四个执行波次
 
@@ -16,7 +16,7 @@
 | `L3-CORE-POWER` | 存储、内存、多核调度、多协议快充与温控 | 0 / 5 | `P0-UPSTREAM-CORE`、`STORAGE-FS-MEM`、`CPU-IRQ-CLOCK` | 无 |
 | `L4-SENSORS-USB` | 传感器、GPS 卫星定位、实体按键与 USB-C 外设 | 0 / 3 | 无 | `SENSORS-KEYS-ROTATE`、`LOCATION-GNSS`、`USB-OTG-PERIPH` |
 | `L5-CAMERA-ENC` | 硬件视频编码与前后置相机 | 0 / 4 | 无 | 无 |
-| `L6-APPS-GATE` | 日常应用、隐私安全与发布检查 | 1 / 6 | `P0-UPSTREAM-SYNC`、`P0-HIL-PIPELINE`、`BOOT-STABILITY` | 无 |
+| `L6-APPS-GATE` | 日常应用、隐私安全与发布检查 | 2 / 6 | `P0-UPSTREAM-SYNC`、`BOOT-STABILITY` | 无 |
 | `M3-RELEASE` | 综合检查、恢复、安装、升级与七天脱机验收 | 0 / 6 | 无 | 无 |
 | `OPT-LIMITS` | 选配外设、专项应用、云服务与硬件限制 | 0 / 4 | 无 | 无 |
 
@@ -657,12 +657,141 @@
 
 ### P0-HIL-PIPELINE · 真机任务队列、组件热更新与性能分析
 
-- 状态 `ready`，依赖 `CACHE-PACK`、`P0-WATCHDOG-AMFI`。
+- 状态 `done`，依赖 `CACHE-PACK`、`P0-WATCHDOG-AMFI`。
 - 检查级别 `tier_2`，模型 `auto/deepseek-v4.1-flash`，资源锁 `board:551038f4`、`windows:hil`。
-- 必需项目，执行方式 `hil_auto`，测试包 `upstream`。报告路径为 `sprints/<日期>/hil-pipeline/REPORT.md`。
+- 必需项目，执行方式 `hil_auto`，测试包 `upstream`。报告路径为 `sprints/20261216/live-upstream-cdc10/REPORT.md`。
 - 输入为各模块实测任务、签名组件、设备时标和故障日志。
 - 输出为可恢复的排队、并行构建和分析、更新凭据与逐次耗时。
 - 完成条件为核实构建、机器检查、设备运行与分析并行，按完整排队区间统计真机利用率 ≥85%，保留有效测试和空闲耗时。验证受控提前重启、自动归还、连接恢复、支持更新组件的身份和签名检查、原子替换及失败恢复，列明需重启的组件。实测安全动态调参与冷、热启动性能分析，连续启动标准由 BOOT-STABILITY 验收。
+
+<details>
+<summary>查看 123 份证据与参考文件</summary>
+
+- [sprints/20261216/live-upstream-cdc10/session.json](sprints/20261216/live-upstream-cdc10/session.json)
+- [sprints/20261216/live-upstream-cdc10/REPORT.md](sprints/20261216/live-upstream-cdc10/REPORT.md)
+- [sprints/20261216/live-upstream-cdc10/results.json](sprints/20261216/live-upstream-cdc10/results.json)
+- [sprints/20261216/live-upstream-cdc10/pregate.json](sprints/20261216/live-upstream-cdc10/pregate.json)
+- [sprints/20261216/live-upstream-cdc10/queue.jsonl](sprints/20261216/live-upstream-cdc10/queue.jsonl)
+- [sprints/20261216/live-upstream-cdc10/status.json](sprints/20261216/live-upstream-cdc10/status.json)
+- [sprints/20261216/live-upstream-cdc10/early/boot.log](sprints/20261216/live-upstream-cdc10/early/boot.log)
+- [sprints/20261216/live-upstream-cdc10/early/first-open.json](sprints/20261216/live-upstream-cdc10/early/first-open.json)
+- [sprints/20261216/live-upstream-cdc10/early/timing.json](sprints/20261216/live-upstream-cdc10/early/timing.json)
+- [sprints/20261216/live-upstream-cdc10/early/requests.jsonl](sprints/20261216/live-upstream-cdc10/early/requests.jsonl)
+- [sprints/20261216/live-upstream-cdc10/early/events.jsonl](sprints/20261216/live-upstream-cdc10/early/events.jsonl)
+- [sprints/20261216/live-upstream-cdc10/early/before-boot.json](sprints/20261216/live-upstream-cdc10/early/before-boot.json)
+- [sprints/20261216/live-upstream-cdc10/early/controlled.log](sprints/20261216/live-upstream-cdc10/early/controlled.log)
+- [sprints/20261216/live-upstream-cdc10/early/online.json](sprints/20261216/live-upstream-cdc10/early/online.json)
+- [sprints/20261216/live-upstream-cdc10/early/inventory-before.json](sprints/20261216/live-upstream-cdc10/early/inventory-before.json)
+- [sprints/20261216/live-upstream-cdc10/early/replies/002.txt](sprints/20261216/live-upstream-cdc10/early/replies/002.txt)
+- [sprints/20261216/live-upstream-cdc10/early/replies/003.txt](sprints/20261216/live-upstream-cdc10/early/replies/003.txt)
+- [sprints/20261216/live-upstream-cdc10/early/early.png](sprints/20261216/live-upstream-cdc10/early/early.png)
+- [sprints/20261216/live-upstream-cdc10/early/replies/022.txt](sprints/20261216/live-upstream-cdc10/early/replies/022.txt)
+- [sprints/20261216/live-upstream-cdc10/early/replies/024.txt](sprints/20261216/live-upstream-cdc10/early/replies/024.txt)
+- [sprints/20261216/live-upstream-cdc10/early/replies/025.txt](sprints/20261216/live-upstream-cdc10/early/replies/025.txt)
+- [sprints/20261216/live-upstream-cdc10/boot.log](sprints/20261216/live-upstream-cdc10/boot.log)
+- [sprints/20261216/live-upstream-cdc10/first-open.json](sprints/20261216/live-upstream-cdc10/first-open.json)
+- [sprints/20261216/live-upstream-cdc10/timing.json](sprints/20261216/live-upstream-cdc10/timing.json)
+- [sprints/20261216/live-upstream-cdc10/requests.jsonl](sprints/20261216/live-upstream-cdc10/requests.jsonl)
+- [sprints/20261216/live-upstream-cdc10/events.jsonl](sprints/20261216/live-upstream-cdc10/events.jsonl)
+- [sprints/20261216/live-upstream-cdc10/before-boot.json](sprints/20261216/live-upstream-cdc10/before-boot.json)
+- [sprints/20261216/live-upstream-cdc10/telemetry.log](sprints/20261216/live-upstream-cdc10/telemetry.log)
+- [sprints/20261216/live-upstream-cdc10/online.json](sprints/20261216/live-upstream-cdc10/online.json)
+- [sprints/20261216/live-upstream-cdc10/replies/002.txt](sprints/20261216/live-upstream-cdc10/replies/002.txt)
+- [sprints/20261216/live-upstream-cdc10/replies/003.txt](sprints/20261216/live-upstream-cdc10/replies/003.txt)
+- [sprints/20261216/live-upstream-cdc10/startup.png](sprints/20261216/live-upstream-cdc10/startup.png)
+- [sprints/20261216/live-upstream-cdc10/replies/030.txt](sprints/20261216/live-upstream-cdc10/replies/030.txt)
+- [sprints/20261216/live-upstream-cdc10/replies/038.txt](sprints/20261216/live-upstream-cdc10/replies/038.txt)
+- [sprints/20261216/live-upstream-cdc10/replies/040.txt](sprints/20261216/live-upstream-cdc10/replies/040.txt)
+- [sprints/20261216/live-upstream-cdc10/replies/042.txt](sprints/20261216/live-upstream-cdc10/replies/042.txt)
+- [sprints/20261216/live-upstream-cdc10/replies/044.txt](sprints/20261216/live-upstream-cdc10/replies/044.txt)
+- [sprints/20261216/live-upstream-cdc10/replies/045.txt](sprints/20261216/live-upstream-cdc10/replies/045.txt)
+- [sprints/20261216/live-upstream-cdc10/replies/047.txt](sprints/20261216/live-upstream-cdc10/replies/047.txt)
+- [sprints/20261216/live-upstream-cdc10/replies/048.txt](sprints/20261216/live-upstream-cdc10/replies/048.txt)
+- [sprints/20261216/live-upstream-cdc10/replies/049.txt](sprints/20261216/live-upstream-cdc10/replies/049.txt)
+- [sprints/20261216/live-upstream-cdc10/replies/050.txt](sprints/20261216/live-upstream-cdc10/replies/050.txt)
+- [sprints/20261216/live-upstream-cdc10/cold.png](sprints/20261216/live-upstream-cdc10/cold.png)
+- [sprints/20261216/live-upstream-cdc10/replies/052.txt](sprints/20261216/live-upstream-cdc10/replies/052.txt)
+- [sprints/20261216/live-upstream-cdc10/replies/055.txt](sprints/20261216/live-upstream-cdc10/replies/055.txt)
+- [sprints/20261216/live-upstream-cdc10/replies/056.txt](sprints/20261216/live-upstream-cdc10/replies/056.txt)
+- [sprints/20261216/live-upstream-cdc10/replies/057.txt](sprints/20261216/live-upstream-cdc10/replies/057.txt)
+- [sprints/20261216/live-upstream-cdc10/replies/058.txt](sprints/20261216/live-upstream-cdc10/replies/058.txt)
+- [sprints/20261216/live-upstream-cdc10/warm.png](sprints/20261216/live-upstream-cdc10/warm.png)
+- [sprints/20261216/live-upstream-cdc10/replies/060.txt](sprints/20261216/live-upstream-cdc10/replies/060.txt)
+- [sprints/20261216/live-upstream-cdc10/replies/061.txt](sprints/20261216/live-upstream-cdc10/replies/061.txt)
+- [sprints/20261216/live-upstream-cdc10/restored.png](sprints/20261216/live-upstream-cdc10/restored.png)
+- [sprints/20261216/live-upstream-cdc10/replies/064.txt](sprints/20261216/live-upstream-cdc10/replies/064.txt)
+- [sprints/20261216/live-upstream-cdc10/replies/065.json](sprints/20261216/live-upstream-cdc10/replies/065.json)
+- [sprints/20261216/live-upstream-cdc10/replies/066.json](sprints/20261216/live-upstream-cdc10/replies/066.json)
+- [sprints/20261216/live-upstream-cdc10/replies/067.txt](sprints/20261216/live-upstream-cdc10/replies/067.txt)
+- [sprints/20261216/live-upstream-cdc10/replies/068.txt](sprints/20261216/live-upstream-cdc10/replies/068.txt)
+- [sprints/20261216/live-upstream-cdc10/replies/069.json](sprints/20261216/live-upstream-cdc10/replies/069.json)
+- [sprints/20261216/live-upstream-cdc10/replies/070.txt](sprints/20261216/live-upstream-cdc10/replies/070.txt)
+- [sprints/20261216/live-upstream-cdc10/settings.png](sprints/20261216/live-upstream-cdc10/settings.png)
+- [sprints/20261216/live-upstream-cdc10/replies/072.txt](sprints/20261216/live-upstream-cdc10/replies/072.txt)
+- [sprints/20261216/live-upstream-cdc10/replies/073.json](sprints/20261216/live-upstream-cdc10/replies/073.json)
+- [sprints/20261216/live-upstream-cdc10/replies/074.txt](sprints/20261216/live-upstream-cdc10/replies/074.txt)
+- [sprints/20261216/live-upstream-cdc10/replies/075.txt](sprints/20261216/live-upstream-cdc10/replies/075.txt)
+- [sprints/20261216/live-upstream-cdc10/changed.png](sprints/20261216/live-upstream-cdc10/changed.png)
+- [sprints/20261216/live-upstream-cdc10/replies/077.json](sprints/20261216/live-upstream-cdc10/replies/077.json)
+- [sprints/20261216/live-upstream-cdc10/replies/078.txt](sprints/20261216/live-upstream-cdc10/replies/078.txt)
+- [sprints/20261216/live-upstream-cdc10/replies/079.txt](sprints/20261216/live-upstream-cdc10/replies/079.txt)
+- [sprints/20261216/live-upstream-cdc10/reset.png](sprints/20261216/live-upstream-cdc10/reset.png)
+- [sprints/20261216/live-upstream-cdc10/replies/081.txt](sprints/20261216/live-upstream-cdc10/replies/081.txt)
+- [sprints/20261216/live-upstream-cdc10/replies/082.json](sprints/20261216/live-upstream-cdc10/replies/082.json)
+- [sprints/20261216/live-upstream-cdc10/replies/083.txt](sprints/20261216/live-upstream-cdc10/replies/083.txt)
+- [sprints/20261216/live-upstream-cdc10/replies/084.txt](sprints/20261216/live-upstream-cdc10/replies/084.txt)
+- [sprints/20261216/live-upstream-cdc10/replies/085.json](sprints/20261216/live-upstream-cdc10/replies/085.json)
+- [sprints/20261216/live-upstream-cdc10/replies/086.json](sprints/20261216/live-upstream-cdc10/replies/086.json)
+- [sprints/20261216/live-upstream-cdc10/replies/088.txt](sprints/20261216/live-upstream-cdc10/replies/088.txt)
+- [sprints/20261216/live-upstream-cdc10/replies/090.txt](sprints/20261216/live-upstream-cdc10/replies/090.txt)
+- [sprints/20261216/live-upstream-cdc10/replies/092.txt](sprints/20261216/live-upstream-cdc10/replies/092.txt)
+- [sprints/20261216/live-upstream-cdc10/replies/094.txt](sprints/20261216/live-upstream-cdc10/replies/094.txt)
+- [sprints/20261216/live-upstream-cdc10/transaction/apply.json](sprints/20261216/live-upstream-cdc10/transaction/apply.json)
+- [sprints/20261216/live-upstream-cdc10/transaction/before-status.json](sprints/20261216/live-upstream-cdc10/transaction/before-status.json)
+- [sprints/20261216/live-upstream-cdc10/transaction/before.json](sprints/20261216/live-upstream-cdc10/transaction/before.json)
+- [sprints/20261216/live-upstream-cdc10/transaction/before.png](sprints/20261216/live-upstream-cdc10/transaction/before.png)
+- [sprints/20261216/live-upstream-cdc10/transaction/clean.json](sprints/20261216/live-upstream-cdc10/transaction/clean.json)
+- [sprints/20261216/live-upstream-cdc10/transaction/committed-status.json](sprints/20261216/live-upstream-cdc10/transaction/committed-status.json)
+- [sprints/20261216/live-upstream-cdc10/transaction/committed.json](sprints/20261216/live-upstream-cdc10/transaction/committed.json)
+- [sprints/20261216/live-upstream-cdc10/transaction/committed.png](sprints/20261216/live-upstream-cdc10/transaction/committed.png)
+- [sprints/20261216/live-upstream-cdc10/transaction/companion.json](sprints/20261216/live-upstream-cdc10/transaction/companion.json)
+- [sprints/20261216/live-upstream-cdc10/transaction/manifest.json](sprints/20261216/live-upstream-cdc10/transaction/manifest.json)
+- [sprints/20261216/live-upstream-cdc10/transaction/manifest.sig](sprints/20261216/live-upstream-cdc10/transaction/manifest.sig)
+- [sprints/20261216/live-upstream-cdc10/transaction/package.json](sprints/20261216/live-upstream-cdc10/transaction/package.json)
+- [sprints/20261216/live-upstream-cdc10/transaction/restored-status.json](sprints/20261216/live-upstream-cdc10/transaction/restored-status.json)
+- [sprints/20261216/live-upstream-cdc10/transaction/restored.json](sprints/20261216/live-upstream-cdc10/transaction/restored.json)
+- [sprints/20261216/live-upstream-cdc10/transaction/restored.png](sprints/20261216/live-upstream-cdc10/transaction/restored.png)
+- [sprints/20261216/live-upstream-cdc10/transaction/rollback.json](sprints/20261216/live-upstream-cdc10/transaction/rollback.json)
+- [sprints/20261216/live-upstream-cdc10/transaction/verified.json](sprints/20261216/live-upstream-cdc10/transaction/verified.json)
+- [sprints/20261216/live-upstream-cdc10/samples/active.json](sprints/20261216/live-upstream-cdc10/samples/active.json)
+- [sprints/20261216/live-upstream-cdc10/samples/changed.json](sprints/20261216/live-upstream-cdc10/samples/changed.json)
+- [sprints/20261216/live-upstream-cdc10/samples/cold.json](sprints/20261216/live-upstream-cdc10/samples/cold.json)
+- [sprints/20261216/live-upstream-cdc10/samples/initial.json](sprints/20261216/live-upstream-cdc10/samples/initial.json)
+- [sprints/20261216/live-upstream-cdc10/samples/inventory-after.json](sprints/20261216/live-upstream-cdc10/samples/inventory-after.json)
+- [sprints/20261216/live-upstream-cdc10/samples/inventory-before.json](sprints/20261216/live-upstream-cdc10/samples/inventory-before.json)
+- [sprints/20261216/live-upstream-cdc10/samples/off.json](sprints/20261216/live-upstream-cdc10/samples/off.json)
+- [sprints/20261216/live-upstream-cdc10/samples/processes.json](sprints/20261216/live-upstream-cdc10/samples/processes.json)
+- [sprints/20261216/live-upstream-cdc10/samples/registration.json](sprints/20261216/live-upstream-cdc10/samples/registration.json)
+- [sprints/20261216/live-upstream-cdc10/samples/reset.json](sprints/20261216/live-upstream-cdc10/samples/reset.json)
+- [sprints/20261216/live-upstream-cdc10/samples/springboard.json](sprints/20261216/live-upstream-cdc10/samples/springboard.json)
+- [sprints/20261216/live-upstream-cdc10/samples/steady-87.json](sprints/20261216/live-upstream-cdc10/samples/steady-87.json)
+- [sprints/20261216/live-upstream-cdc10/samples/steady-89.json](sprints/20261216/live-upstream-cdc10/samples/steady-89.json)
+- [sprints/20261216/live-upstream-cdc10/samples/steady-91.json](sprints/20261216/live-upstream-cdc10/samples/steady-91.json)
+- [sprints/20261216/live-upstream-cdc10/samples/steady-93.json](sprints/20261216/live-upstream-cdc10/samples/steady-93.json)
+- [sprints/20261216/live-upstream-cdc10/samples/warm.json](sprints/20261216/live-upstream-cdc10/samples/warm.json)
+- [sprints/20261216/live-upstream-cdc10/originals.json](sprints/20261216/live-upstream-cdc10/originals.json)
+- [sprints/20261216/live-upstream-cdc10/build.log](sprints/20261216/live-upstream-cdc10/build.log)
+- [sprints/20261216/live-upstream-cdc10/dag.log](sprints/20261216/live-upstream-cdc10/dag.log)
+- [sprints/20261216/live-upstream-cdc10/recovery.json](sprints/20261216/live-upstream-cdc10/recovery.json)
+- [sprints/20261216/live-upstream-cdc10/verified.json](sprints/20261216/live-upstream-cdc10/verified.json)
+- [sprints/20261216/live-upstream-cdc10/packed.json](sprints/20261216/live-upstream-cdc10/packed.json)
+- [sprints/20261216/live-upstream-cdc10/policy.json](sprints/20261216/live-upstream-cdc10/policy.json)
+- [sprints/20261216/live-upstream-cdc10/signing.json](sprints/20261216/live-upstream-cdc10/signing.json)
+- [sprints/20261216/live-upstream-cdc10/parallel.json](sprints/20261216/live-upstream-cdc10/parallel.json)
+- [sprints/20261216/live-upstream-cdc10/analyze-history.json](sprints/20261216/live-upstream-cdc10/analyze-history.json)
+- [sprints/20261216/live-upstream-cdc10/measurement.json](sprints/20261216/live-upstream-cdc10/measurement.json)
+
+</details>
 
 ### APPS-MULTITASK · 日常应用、多任务、辅助功能、小组件和投屏
 

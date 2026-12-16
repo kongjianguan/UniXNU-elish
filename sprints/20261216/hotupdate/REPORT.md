@@ -50,7 +50,7 @@ Security.framework 仍执行严格代码签名检查。仅当 ad hoc 签名报�
 
 第二场沿用首场的应用、采集服务、调试服务和启动服务配置，因此调试服务 `build_id` 仍为 `hotapp01`。合成镜像使用仓库已有的 `door-ram02` 内核、启动配置及 54 个 AppSync 文件，保留 `appsync=1`，看门狗配置为 300 秒。镜像 SHA-256 为 `bdcba4be82437583321726465e3e94bd4a385b7195083ac012bc4ad071e1b80c`。两场均未把 1.1 的 CDHash 加入启动信任模块。成功结论限于具备运行期签名登记能力的实测环境，旧镜像需要先具备对应的系统与服务支持。
 
-原始串口在 `.local/gfx-hil/reload01/console.log` 与 `.local/gfx-hil/reload02/console.log`，含设备网络信息，保留在验证机。提交了对应的 SHA-256、[首场事件](../live-upstream-reload01/events.jsonl)、[第二场事件](../live-upstream-reload02/events.jsonl)、请求记录、截图和门禁回执。两场都记录了 `watchdog=1`、`t=300` 及 `watchdog deadline reached`。串口缺少早期的 `APSS handoff ... armed=1` 和 `watchdog start duration=300`，通用 `check_telemetry` 未通过。两场均按实测范围执行 [finalize](../live-upstream-reload02/finalize.json)，未使用 `--apply`。完整队列利用率、提前重启和动态调参未在本任务验收，`P0-HIL-PIPELINE` 保持原状态。
+原始串口在 `.local/gfx-hil/reload01/console.log` 与 `.local/gfx-hil/reload02/console.log`，含设备网络信息，保留在验证机。提交了对应的 SHA-256、[首场事件](../live-upstream-reload01/events.jsonl)、[第二场事件](../live-upstream-reload02/events.jsonl)、请求记录、截图和门禁回执。两场都记录了 `watchdog=1`、`t=300` 及 `watchdog deadline reached`。串口缺少早期的 `APSS handoff ... armed=1` 和 `watchdog start duration=300`，通用 `check_telemetry` 未通过。两场均按实测范围执行 [finalize](../live-upstream-reload02/finalize.json)，未使用 `--apply`。[完整队列验证](../hil-pipeline/REPORT.md)使用修复后的串口客户端重新采集提前重启与自动归还两场，已按规则完成 `P0-HIL-PIPELINE` 验收。
 
 ## 复算
 

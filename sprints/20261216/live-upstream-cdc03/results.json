@@ -1,0 +1,41 @@
+{
+  "session_sha256": "0125ea0e6803084b5b45defd6c06e8bb01cf739e8406254cff688b77c0f641be",
+  "human_observation": "",
+  "recovery": "watchdog",
+  "nodes": {
+    "P0-HIL-PIPELINE": {
+      "verdict": "FAIL",
+      "observation": "提前重启窗口和全程遥测通过。SpringBoard 在加载应用列表时退出，FrontBoard 未能打开监测应用。",
+      "evidence": {
+        "pregate.json": "3511f2b36410e2fb65698e45616b5675f5f826df16b31f2c927b16319f2e94f5",
+        "queue.jsonl": "2ed2eb33a01f68324549db25cae9b84842be62d5b857b905d33f24ba02f50d9f",
+        "status.json": "5e151738c35c159693202917ca8dc1064164c624c5ae84e8ad5c67442e9ca8cd",
+        "early/boot.log": "93215f242c543bb3f200c1d7e65cfd5372952cdbbc1d06d0d97c395373b25f7d",
+        "early/first-open.json": "203d8706a0d4dbb2d1970a48acca8ab352ee0d97edee7f78952ac2f9af3463b2",
+        "early/timing.json": "82259db5775e83a4b2a16e0290e052a4cc503a49c1d8774de0303a9571ace5d5",
+        "early/requests.jsonl": "b09d8570fda975808952b6e95d08e369c3b91392104906e24c1aa07294488ed0",
+        "early/events.jsonl": "da576fab0e6d359b10f44962de02d01d74e02ff0ef6a3dc8e853fc3554217b42",
+        "early/before-boot.json": "2bd59fdc5ba23d1275259a82a0b02830309d7fbe4604a807227e1604386f0042",
+        "early/controlled.log": "bfdec0274025c6cfb48294f8ba577a3b46f8f286e52de32448d7f1ba641228fc",
+        "boot.log": "91f54aea3b1d39a54c335fc3ebc7214d95614871af542b276e9ef86e7d2ef29b",
+        "first-open.json": "5af1988253a961346745cc7c49df457c6620d660b17ba814e3005e88b39ae4aa",
+        "timing.json": "659376067835dd938c70fb6af3fa697f881801b846072f81a7d6ed1cc8c53d53",
+        "requests.jsonl": "d9b2c3801e3764d8fec93077e0a39693225cf84ff0c50b8a9190c26660c6f098",
+        "events.jsonl": "583860a0656bf8182f9f1eb677711672cc8b5e739923f44499b25ef5b32c8554",
+        "before-boot.json": "ad5c10891b959d53a3fb1e8d64b6037d2951b3d767b5ef0072186807a8f314d0",
+        "telemetry.log": "acaa281a312541be022f01e31e728f01748d973ca17d768913dba303c54805ab",
+        "originals.json": "7f74861d419a3fd5d6cc7b3b1fad003330a5b3749a69fba336e5e0d06c6f8646",
+        "startup.png": "1b31e21e587f38ba216c829d4d1f3be8b9daa4cf15bfda521291926e4245a02e",
+        "frontboard.txt": "c232aae9e5cfc3445aa410bc6cf967f63ee8cdfd4a10397e70b026dfd08a3262",
+        "registration.json": "ec6308ace8e115d1b4ddc1262285c418b372a1b62821c80b714c0e7d8629df04",
+        "crashes.json": "a9dad1aabc632d803eeca9f3f741558b7ec038c24f6d4e646e675e7264c1e18d"
+      },
+      "metrics": {
+        "device_utilization": null,
+        "lost_runs": null,
+        "unsafe_updates": null,
+        "return_failures": 0
+      }
+    }
+  }
+}

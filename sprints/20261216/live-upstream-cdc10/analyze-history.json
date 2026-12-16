@@ -1,0 +1,59 @@
+{
+  "support_verdict": "PASS",
+  "runs": [
+    {
+      "run": "reload01",
+      "patches": 61,
+      "image": "212c63e895a410cc42e25a4c7ae7c5cf5f0e9cf43144db437baae5d19b4d6270",
+      "returned_seconds": 346.668,
+      "watchdog_deadline": true,
+      "check_telemetry": {
+        "verdict": "FAIL",
+        "reason": "\u4e32\u53e3\u672a\u786e\u8ba4 APSS \u5df2\u542f\u7528\u4e14\u770b\u95e8\u72d7\u65f6\u957f\u4e3a 300 \u79d2"
+      },
+      "modules": 10,
+      "candidate_pretrusted": false,
+      "appsync_files": 0
+    },
+    {
+      "run": "reload02",
+      "patches": 157,
+      "image": "bdcba4be82437583321726465e3e94bd4a385b7195083ac012bc4ad071e1b80c",
+      "returned_seconds": 346.805,
+      "watchdog_deadline": true,
+      "check_telemetry": {
+        "verdict": "FAIL",
+        "reason": "\u4e32\u53e3\u672a\u786e\u8ba4 APSS \u5df2\u542f\u7528\u4e14\u770b\u95e8\u72d7\u65f6\u957f\u4e3a 300 \u79d2"
+      },
+      "modules": 11,
+      "candidate_pretrusted": false,
+      "appsync_files": 54
+    }
+  ],
+  "hotupdate": {
+    "boot_session": "BA8757BE-CD90-46D7-9F66-91FC050FEACC",
+    "daemon_pid": 239,
+    "versions": [
+      "1.0",
+      "1.1",
+      "1.0"
+    ],
+    "pids": [
+      271,
+      305,
+      324
+    ],
+    "acknowledged": [
+      2,
+      6,
+      50,
+      54,
+      68,
+      72,
+      92,
+      96
+    ],
+    "transaction": "hu-20261216-050502-c429535b"
+  },
+  "local_files_checked": true
+}

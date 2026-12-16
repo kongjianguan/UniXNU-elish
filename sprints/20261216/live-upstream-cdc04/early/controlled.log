@@ -1,0 +1,1989 @@
+[c3-usb] worker rc=0
+[c3-usb] worker enter
+[c3-usb] worker spawned
+[c3-usb] pre eud=0x0 dsts=0xd34aa4 dma_bus=0x112261000 uncached=1
+[c3-gui] APSS handoff en=0x1 bark=0xc7fb5 bite=0xc7fb5 armed=1
+[c3-gui] watchdog start duration=300
+[elish-ram] memory-outside start=0x85e00000 end=0x86200000 adopted=1024
+[elish-ram] memory-outside start=0x92f00000 end=0x95bd0000 adopted=11472
+[elish-ram] memory-outside start=0x9bc00000 end=0x9c000000 adopted=1024
+[elish-ram] memory-outside start=0x9e400000 end=0x9fc00000 adopted=6144
+[elish-ram] memory-outside start=0xb1400000 end=0xbcc00000 adopted=47104
+[elish-ram] memory-outside start=0xc0000000 end=0xffc00000 adopted=261120
+[elish-ram] memory-outside start=0xffc20000 end=0xffe70000 adopted=592
+[elish-ram] memory-outside start=0x1dfe80000 end=0x200000000 adopted=131456
+[elish-ram] memory-outside phys_base=0xffe7c000 window=3758096384 managed=5641994240 max_mem=5641994240 adopted=459936 refused=0
+[elish-ram] watchdog=1 verified=459936 page_bytes=4096
+[c3-retire] retired=0 direct=0 blank=0 cpu=0 gpu=0
+[c3-gui] t=0 clients=0 client_status=0xffffffff client_pid=0 client_type=0 scale=2 validation=0 accepted=0 rejected=0 reason=0 transfer=0 copied=0 retired=0
+[c3-display] prepare calls=0 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 0/0/0 no 0:00000000 direct 0 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=0ms swap=0ms frame=0ms retires=0 on=0 one=0 multi=0 stall=0 long=0 missed=0 max_us=0 mean_us=0 hz=120
+[c3-gpu-addon] files=-1 wr=0 same=0 fail=0 err=0 s1=0/-1 s2=0/-1 s3=0/-1
+[c3-gpu-diag] pub=0/0 imp=0/0 f=0:0/0(0,0,0) fw=0/0/0/0 dir=0/0/0/0/0/0 gop=0/0/0/0 tsw=0/0/0 latch_max=0 latch_sum=0
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-gpu] t=0 iogpu=-1 IOAcceleratorES=0
+[c3-i2c] SE0 base=0x980000 gpio=28/29 firmware=0x303 fifo-disable=0x0 status=0x0
+[c3-i2c] SE11 base=0xa8c000 gpio=60/61 firmware=0x303 fifo-disable=0x0 status=0x0
+[c3-i2c] SE13 base=0xa94000 gpio=36/37 firmware=0x303 fifo-disable=0x0 status=0x0
+[c3-buttons] spmi-v=0x50010000 apids=512 pon-ppid=0x008 pon-apid=13 gpio-ppid=0x0c5 gpio-apid=25 spi=481
+[c3-buttons] pon=0x04 rc=0 gpio=0x01 rc=0 mode=2
+[c3-hall] GPIO 110 cfg=0x1 GPIO 121 cfg=0x1 lid=0 tablet=0 initial
+[c2] elish_touch_start_thread spawned
+[touch-clk] timer cntfrq=19200000
+[c3-buttons] SPI 481 attach stage=3 rc=0
+[touch-clk] before gpll=(0x0,0xd810003d) vote=0xe3c07c0 m=0x0 s=0x80000002 core=0x4220 core2x=0x4220 s4=0x80004220
+[touch-clk] after  gpll=(0x1,0xd810003d) vote=0xe3c47c0 m=0x0 s=0x80000002 core=0x4220 core2x=0x4220 s4=0x4220
+[touch-pin] before g8..11=(0x1,0x1,0x1,0x1) g33=(0x1,0x0) g69=(0x1,0x0)
+[touch-pin] after  g8..11=(0x84,0x84,0x84,0x84) g33=(0x1,0x0) g69=(0x1,0x0)
+[touch-dbg] geni_info rc=0 proto=1 status=0x0 ver=0x20050000 fdis=0 tx=16 w=32
+[touch-dbg] init rc=0
+[touch-dbg] clk rc=0
+[touch-dbg] setup rc=0
+[c3-backlight] KTZ8866 id=0x21 cfg1=0x33 lsb=0x01 msb=0x7e en=0x5f boot=1009
+[c3-backlight] AppleARMBacklight published bus=SE11 addr=0x11 level=1009 en=0x5f
+[c3-battery] master SE13 GPIO 36/37 addr=0x55 4394 mV 0 mA SoC=99% RemCap=3441 FullCap=3476 DesignCap=4300 mAh temp=32.9 C cycles=922
+[c3-battery] slave SE0 GPIO 28/29 addr=0x55 4394 mV 0 mA SoC=98% RemCap=3460 FullCap=3531 DesignCap=4300 mAh temp=31.4 C cycles=962
+[c3-battery] SMB5 SID 2 USBIN=0x10 path=0x95 state=0x45 enabled=0x98 external=1 online=1 charging=0
+[c3-battery] IOPMPowerSource published
+[touch-id] w5a=0 w69=0 waa=0 0x3f004 rc=0 bytes=20 00 01 23 65 03
+[touch-fw] reset_state=0xa7 source=existing
+[touch-fw] start size=196608 parts=16 ilm=0x1a827/0xc0f3ab59 dlm=0xc197/0xbbd496ce
+[touch-fw] part[0] ILM bin=0x200 sram=0x0 size=0x1a827 crc=0xc0f3ab59
+[touch-fw] part[1] DLM bin=0x22000 sram=0x20000 size=0xc197 crc=0xbbd496ce
+[touch-fw] part[14] Header bin=0x0 sram=0x2c198 size=0xff crc=0x9961650b
+[touch-fw] part[15] Header bin=0x100 sram=0x2c298 size=0xff crc=0xbb1712bb
+[usb-dbg] running dsts=0x920001 dctl=0x80000000 qhs=0x10100000 qgen=0xd evcnt=0x0
+[c3-usb] start_rc=0
+[elish-ngpu] 0 rc=2 /private/var/ngpu/bin/adrenoprobed
+[elish-ngpu] 1 rc=2 /private/var/ngpu/daemons/org.blu-sharky.adrenoprobed.plist
+[elish-debug] devfs /dev/elish_dbg ready
+[c3-usb] debug start=0
+[direct] DpuWindow sid=0x820/0x821 smr=84020820/00000000 s2cr=00000004/00000000 state=80000004 fsr=00000400 boot=0x9c000000 stride=6400
+[usb-ev] #1 ev=0x101 dsts=0xe0001
+[touch-fw] sram ILM first16 offset=0x0 rc=0 match=1 expected=480001a2eabe0000eabe0000eabe0000 actual=480001a2eabe0000eabe0000eabe0000
+[touch-fw] sram ILM spot16 offset=0x100 rc=0 match=1 expected=48000000480000004800000048000000 actual=48000000480000004800000048000000
+[touch-fw] sram ILM last16 offset=0x1a818 rc=0 match=1 expected=897ab8e7ffeff53f0469ed80b77e94bc actual=897ab8e7ffeff53f0469ed80b77e94bc
+[touch-fw] sram DLM first16 offset=0x0 rc=0 match=1 expected=1ae520324006000a0e0a000103010810 actual=1ae520324006000a0e0a000103010810
+[touch-fw] sram DLM last16 offset=0xc188 rc=0 match=1 expected=ffffffff01000000ff00000000000000 actual=ffffffff01000000ff00000000000000
+[touch-fw] xfer rc=0
+[touch-fw] reset_state request=0x00 t=0ms
+[touch-fw] crc/boot rc=0
+[touch-fw] reset_state=0x00 tries=1 t=5ms
+[touch-fw] reset_state=0xa0 tries=3 t=25ms
+[usb-ev] #2 ev=0x201 dsts=0x36500
+[touch-fw] reset_state=0xa1 tries=5 t=45ms
+[usb-ev] #3 ev=0xc040 dsts=0x367e0
+[usb-ev] #4 ev=0x20c2 dsts=0x367e0
+[usb-ev] #5 ev=0xc042 dsts=0x36870
+[usb-ev] #6 ev=0xc040 dsts=0x36900
+[usb-ev] #7 ev=0x10c2 dsts=0x36900
+[usb-ev] #8 ev=0x90c2 dsts=0x36900
+[usb-ev] #9 ev=0xc042 dsts=0x36900
+[usb-ev] #10 ev=0x20c0 dsts=0x36900
+[usb-ev] #11 ev=0xc040 dsts=0x16990
+[usb-ev] #12 ev=0xc040 dsts=0x36a28
+[usb-ev] #13 ev=0x10c2 dsts=0x36a28
+[usb-ev] #14 ev=0x90c2 dsts=0x36a28
+[usb-ev] #15 ev=0xc042 dsts=0x36a28
+[usb-ev] #16 ev=0x20c0 dsts=0x36a28
+[c3-ufs-persist] boot-gpt writes=0 flushes=0 gpt=0
+[c3-ufs-persist] gpt-snapshot primary=2cccf200 array=3f34116b backup=2f1d9e00 userdata-end=0x1d387fa last-usable=0x1d387fa
+[touch-fw] reset_state=0xa3 tries=22 t=216ms
+[touch-crc] rc=(0,0,0,0,0) bld=0x04 r_ilm=0xc0f3ab59 (exp=0xc0f3ab59) r_dlm=0xbb1712bb (exp=0xbbd496ce) r34=0x06 r36=0x00
+[touch-reg] rc=(0,0,0,0,0,0,0,0,0,0,0,0) bld_crc=0x04 g_ilm=0xc0f3ab59 r_ilm=0xc0f3ab59 g_dlm=0xbb1712bb r_dlm=0xbb1712bb ilm_des_3f114=0x02c298 ilm_des_3f128=0x000000 ilm_len=0x01a827 dlm_des=0x020000 dlm_len=0x00c197 r34=0x06 r36=0x00
+[touch-fw] fw_info=1a e5 20 32 06 40 0a 00 w=1600 h=2560
+[touch-bridge] mapped (0,0)->(0,0) (1599,2559)->(30460,20312)
+[c2] elishTouchStart rc=0
+[touch-irq] intid=240 attach=0 shared=0 readback=0xa002 router=0 usable=1
+[touch-irq] mode=irq arg=1 gpio=1 power=1 cfg=0x77
+[c3] ElishUfs SystemOS APFS volume 8846FE78-2910-4297-AF97-D59BB6F8FC16 published readonly=1 policy=verified
+[c3] ElishUfs OS APFS volume 04769D26-2CA0-4825-B443-E2E5F88300F2 published readonly=1 policy=verified
+[gpu] probe worker queued
+[c3-ufs-persist] gpt-check writes=0 flushes=0 gpt=0
+[c3-ufs-persist] gpt-check writes=0 flushes=0 gpt=0
+[c3-ufs-persist] window=[0x4c3de6,0x1d383fa] total=97.81GiB required=22282921 seed=match header=reuse-existing-store generation=1
+[c3-ufs-persist] gpt-check writes=0 flushes=0 gpt=0
+[c3-ufs-persist] sync-ok writes=1 flushes=1
+[elish-cpufreq] tsens_deci_c=498,399 thermal_valid=1 throttle=0 edge=1 d0=300/288MHz,l0,q0,n3 d1=2419/2419MHz,l40,q100,n1 d2=844/844MHz,l0,q0,n3
+[c3-audio] HAL union mount stage=5 status=0
+[c3-adsp] PAS 1 authenticated and reset ADSP at 0x8bb00000
+[c3-adsp] SMP2P ready slave=0x6 boot_ms=115
+[c3-adsp] glink channel=apr_audio_svc up=1
+[c3-audio] APR ready=1 framework=0x20009 services=0x8
+[c3-audio] DMA pa=0x87300000 size=0x80000 sid=0x1801 smr=0x80001801 s2cr=0x6
+[c3-retire] retired=0 direct=0 blank=0 cpu=0 gpu=0
+[c3-gui] t=3 clients=0 client_status=0xffffffff client_pid=0 client_type=0 scale=2 validation=0 accepted=0 rejected=0 reason=0 transfer=0 copied=0 retired=0
+[c3-display] prepare calls=0 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 0/0/0 no 0:00000000 direct 0 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=0ms swap=0ms frame=0ms retires=0 on=0 one=0 multi=0 stall=0 long=0 missed=0 max_us=0 mean_us=0 hz=120
+[c3-gpu-addon] files=157 wr=0 same=157 fail=0 err=0 s1=5/0 s2=5/0 s3=1/2
+[c3-gpu-diag] pub=0/0 imp=0/0 f=0:0/0(0,0,0) fw=0/0/0/0 dir=0/0/0/0/0/0 gop=0/0/0/0 tsw=0/0/0 latch_max=0 latch_sum=0
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-audio] CS35L41 BRH bus=1 addr=0x40 reset_gpio=6 reset=1 DEVID=0x35a40 configured=1 stage=0x808b2
+[c3-audio] CS35L41 BLH bus=1 addr=0x41 reset_gpio=62 reset=1 DEVID=0x35a40 configured=1 stage=0x808b2
+[elish-cpufreq] tsens_deci_c=541,422 thermal_valid=1 throttle=0 edge=1 d0=300/288MHz,l0,q0,n3 d1=2419/2419MHz,l50,q100,n1 d2=3187/2841MHz,l0,q100,n6
+[c3-audio] CS35L41 BRL bus=1 addr=0x42 reset_gpio=69 reset=1 DEVID=0x35a40 configured=1 stage=0x808b2
+[touch-latency] irq=0 gaps=0 read_err=10 fallback=0 n=0 max_us=0 bins=0/0/0/0/0/0/0/0 overflow=0 hid_err=0
+[gpu] BEGIN mode=12 run=
+[gpu] MAP have=7f want=7f
+[gpu] GPU m12 gcc=ok cc=ok smmu=ok gpu=skip io=0 cx1 clocks1 ahb0
+[gpu] GCC cfg_ahb 00000001>00000001 memnoc 80004221 dvm 80000001 misc 00000000 gpll0 votes 01206d7f
+[gpu] GPUCC cx 00222001>f8222000 hw 80001fe0 gx 00222001 ahb 00000001 smmu 80000000>00000001 gmu 80004220
+[gpu] SMMU cr0 002e0406 id 4c017e06 20000005 00005511 gfsr 00000000 smr 0 first -1 00000000 s2cr 00000000 rbbm 00000000
+[gpu] CMDDB reading 0x80860000
+[gpu] CMDDB v00000001 magic 0c0330db gfx.lvl:30050/32 mx.lvl:30010/32 cx.lvl:30000/32 gmxc.lvl:1
+[gpu] CMDDB bcm SH0:50004/8 MC0:50000/8 ACV:5007c/8 CN0:50074/8
+[gpu] LVL gfx.lvl 0 48 64 128 144 192 224 256 320 384 416 0 0 0 0 0
+[gpu] LVL mx.lvl 0 16 128 192 224 256 320 384 416 0 0 0 0 0 0 0
+[gpu] LVL cx.lvl 0 16 64 128 192 256 320 384 416 0 0 0 0 0 0 0
+[gpu] CLK step 5 failed 0 polls 1/2 gpll0 0121ed7f rcg 00000000 cfg 00000602 cx_gmu 00004ff1
+[gpu] CLK ahb 00000001 cxo 00000001 axi 00100001 memnoc 00004221 pll1 00000000
+[gpu] GMU sysreset 00000001 fw 00000000 gx 000000c0 hfi 00000000 gen7 00000000
+[gpu] GMU ao_irq 00000000 fence 00000000 rscc busy 00000000 status 00000000
+[gpu] REGIONS status 0 count 8 plan 0 blocks 16
+[gpu] GMUCTX bank 1 streams 0x005 0x405
+[gpu] GMUCTX step 7 status 0 kit 0/0 routes 2 id2 5511 phase 5 wr 13 rb 1 en 1
+[gpu] PRE acr 0000001c smr5 8000007f->00000000 ml 8000007f->00000000 apps5 80000000
+[gpu] LOAD running, gpu votes 00400202..01400608 gmu 00400202
+[gpu] LOAD status 0 phase 8 blocks 16 version 20010008 init 00000100 hfi 00000001 ready 11 ao 00000000 cm3 00000001 reset 0 rsc 0
+[gpu] HFI status 0 stage 8 acked c6 error 0 transport 0 sent 4 0 ms skipped 0/0/0 health 0
+[gpu] AFTER sysreset 00000000 init 00000100 hfi 00000001 gx 000000c0 ao 00000000
+[gpu] GX on perf 7 freq 670000000 Hz vote 0 oob 2 info 80000001 gx 000000c0>00000000 gdscr f8222800 rbbm 00000001 gbif halt 0/3 rbbm halt 0/0
+[gpu] DDRV tcs 0 of 8 (16 cmds) polls 36 cmd status 10101 10101 10101 mm0 5009c:10101 sn0 50028:10101 | aux mc0 002932e0 w16
+[gpu] GPUCTX bank 0 streams 0x000 0x001 0x400 0x401
+[gpu] GPUCTX step 7 status 0 kit 0/0 routes 4 program 5/1/1 ttbr0 0 smr 00000000 s2cr 00000000 actlr 3
+[gpu] SQE version 0x112 readback 31960 bytes CP_APRIV_CNTL 0000006e
+[gpu] UCHE m600000 w1ffffffffffc0 t1fffffffff000/1fffffffff000 g0-0 0e12 0 pf 1 | nc 816 6 26 1
+[gpu] CP ok step 7 sqe 31960/0 ring 0 init 0 fence 0/1 write 0 marker a6500c0d | hwcg 0>8aa8aa82 sptp 0>0
+[gpu] CPSTATE rbbm 00000001 rptr 1b wptr 1b hwfault 0 cpint 0 int0 00100000 cb0 fsr 00000400 far 0000351f59307ed7
+[gpu] ZAP authenticated; submitting CP_SET_SECURE_MODE(0)
+[gpu] ZAP ok PAS 13 @8681a000 step 7 init 0/0 mem 0/0 auth 0/0 resumes 0 ms 12/0/1 phdrs 3 reloc 1 span 1000 secure 0 meta 1189dc000
+[c3-audio] CS35L41 BLL bus=1 addr=0x43 reset_gpio=49 reset=1 DEVID=0x35a40 configured=1 stage=0x808b2
+[gpu] IRQ SPI 300 attach 0 readback a002 router 0 count 1>2 nop fence 1 seen 00100000 status now 00000000 masked 0
+[c3-gpu-aperture] available=1 status=0
+[gpu] PUBLISH ok submit 0 timer 0 publish 0 | uc 0/0 first 0 at 0 cpumap 0 | rounds 0 0 | va 32/48
+[gpu] selftest round one
+[gpu] selftest clients ready
+[gpu] selftest releasing maps
+[gpu] selftest closing client
+[gpu] selftest round two
+[gpu] selftest clients ready
+[gpu] selftest releasing maps
+[gpu] selftest closing client
+[c3-gpu-coherent] enabled=1 rounds=4/4 maps=4 submits=4 checked=1
+[gpu] PUBLISH ok submit 0 timer 0 publish 0 | uc 38/38 first 0 at 0 cpumap 0 | rounds 4 4 | va 32/48
+[gpu] registering accelerator
+[gpu] METAL ok: accelerator registered (IOGPUFamily loaded, class size 136), Turnip options nocb
+[gpu] NativeMetalWithhold=apple-families NativeSandboxGrantEntitlement=com.apple.security.ts.opengl-or-metal,com.apple.posterkit.provider
+[c3-ufs-persist] sync-ok writes=2 flushes=2
+[c3-retire] retired=0 direct=0 blank=0 cpu=0 gpu=0
+[c3-gui] t=6 clients=0 client_status=0xffffffff client_pid=0 client_type=0 scale=2 validation=0 accepted=0 rejected=0 reason=0 transfer=0 copied=0 retired=0
+[c3-display] prepare calls=0 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 0/0/0 no 0:00000000 direct 0 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=0ms swap=0ms frame=0ms retires=0 on=0 one=0 multi=0 stall=0 long=0 missed=0 max_us=0 mean_us=0 hz=120
+[c3-gpu-diag] pub=2/2 imp=0/0 f=1:7/7(2,0,2) fw=3/0/0/0 dir=0/0/0/0/0/0 gop=0/0/0/0 tsw=1/1/0 latch_max=0 latch_sum=0
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-gpu-metal] op=2/2 bad=0 gr=0 cal=22 sel=7/0 ext=7/0/0 inf=0 r1= r2=
+[c3-gpu-fault] t=6 f=0 st=0 rbbm=0/0 int=0 cp=0/0 rp=0 wp=0 fsr=0 far=0 fsyn=0
+[c3-gpu-fault2] vm=0(0,0,0) boref=0/0 imp=0/0/0 ust=0/0/0/0/0 fw=0/0/0 rs=0/0 flt=0
+[elish-cpufreq] tsens_deci_c=584,453 thermal_valid=1 throttle=0 edge=1 d0=300/288MHz,l0,q0,n3 d1=2419/2419MHz,l50,q100,n1 d2=3187/2841MHz,l0,q0,n10
+[c3-audio] CS35L41 TRH bus=2 addr=0x40 reset_gpio=50 reset=1 DEVID=0x35a40 configured=1 stage=0x808b2
+[c3-audio] CS35L41 TLH bus=2 addr=0x41 reset_gpio=78 reset=1 DEVID=0x35a40 configured=1 stage=0x808b2
+[c3-gpu-memory] t=2 kernel=24 system=0 peak=0 live=0/0/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=1 cpu=1 probe=0/0/0/0/0
+[c3-gpu-cache] t=2 ticks=63125 passes=224 map_kib=33540 submit_kib=25644 complete_kib=0
+[c3-audio] CS35L41 TLL bus=2 addr=0x42 reset_gpio=30 reset=1 DEVID=0x35a40 configured=1 stage=0x808b2
+[elish-cpufreq] tsens_deci_c=588,465 thermal_valid=1 throttle=0 edge=1 d0=300/288MHz,l0,q0,n3 d1=2419/2419MHz,l61,q100,n1 d2=3187/2841MHz,l0,q0,n16
+[c3-audio] CS35L41 TRL bus=2 addr=0x43 reset_gpio=144 reset=1 DEVID=0x35a40 configured=1 stage=0x808b2
+[c3-audio] T970Audio IOService published
+[c3-retire] retired=0 direct=0 blank=0 cpu=0 gpu=0
+[c3-gui] t=9 clients=0 client_status=0xffffffff client_pid=0 client_type=0 scale=2 validation=0 accepted=0 rejected=0 reason=0 transfer=0 copied=0 retired=0
+[c3-display] prepare calls=0 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 0/0/0 no 0:00000000 direct 0 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=0ms swap=0ms frame=0ms retires=0 on=0 one=0 multi=0 stall=0 long=0 missed=0 max_us=0 mean_us=0 hz=120
+[c3-gpu-diag] pub=2/2 imp=0/0 f=1:7/7(2,0,2) fw=3/0/0/0 dir=0/0/0/0/0/0 gop=0/0/0/0 tsw=1/1/0 latch_max=0 latch_sum=0
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-gpu-memory] t=4 kernel=24 system=0 peak=0 live=0/0/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=1 cpu=1 probe=0/0/0/0/0
+[c3-gpu-cache] t=4 ticks=63125 passes=224 map_kib=33540 submit_kib=25644 complete_kib=0
+[c3-fence] t=4s reads/s=0 s0=2 s1=0 bad=0 sub=7/7 pub=6 refused=0
+[c3-battery] master SE13 GPIO 36/37 addr=0x55 4393 mV -9 mA SoC=99% RemCap=3441 FullCap=3476 DesignCap=4300 mAh temp=32.9 C cycles=922
+[c3-battery] slave SE0 GPIO 28/29 addr=0x55 4393 mV -9 mA SoC=98% RemCap=3460 FullCap=3531 DesignCap=4300 mAh temp=31.4 C cycles=962
+[c3-battery] SMB5 SID 2 USBIN=0x10 path=0x95 state=0x45 enabled=0x98 external=1 online=1 charging=0
+[touch-latency] irq=0 gaps=0 read_err=20 fallback=0 n=0 max_us=0 bins=0/0/0/0/0/0/0/0 overflow=0 hid_err=0
+[elish-cpufreq] tsens_deci_c=564,457 thermal_valid=1 throttle=0 edge=1 d0=300/288MHz,l0,q0,n3 d1=2419/2419MHz,l30,q100,n1 d2=844/844MHz,l0,q0,n17
+[c3-gpu-memory] t=6 kernel=24 system=0 peak=0 live=0/0/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=1 cpu=1 probe=0/0/0/0/0
+[c3-gpu-cache] t=6 ticks=63125 passes=224 map_kib=33540 submit_kib=25644 complete_kib=0
+
+
+
+
+
+
+[c3-retire] retired=0 direct=0 blank=0 cpu=0 gpu=0
+[c3-gui] t=12 clients=0 client_status=0xffffffff client_pid=0 client_type=0 scale=2 validation=0 accepted=0 rejected=0 reason=0 transfer=0 copied=0 retired=0
+[c3-display] prepare calls=0 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 0/0/0 no 0:00000000 direct 0 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=0ms swap=0ms frame=0ms retires=0 on=0 one=0 multi=0 stall=0 long=0 missed=0 max_us=0 mean_us=0 hz=120
+[c3-gpu-diag] pub=2/2 imp=0/0 f=1:7/7(2,0,2) fw=3/0/0/0 dir=0/0/0/0/0/0 gop=0/0/0/0 tsw=1/1/0 latch_max=0 latch_sum=0
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+[elish-cpufreq] tsens_deci_c=564,461 thermal_valid=1 throttle=0 edge=1 d0=300/288MHz,l0,q0,n3 d1=2419/2419MHz,l38,q100,n1 d2=844/844MHz,l0,q0,n17
+
+
+
+
+
+
+
+
+
+
+
+
+[c3-gpu-memory] t=8 kernel=24 system=0 peak=0 live=0/0/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=1 cpu=1 probe=0/0/0/0/0
+[c3-gpu-cache] t=8 ticks=63125 passes=224 map_kib=33540 submit_kib=25644 complete_kib=0
+[elish-cpufreq] tsens_deci_c=572,465 thermal_valid=1 throttle=0 edge=1 d0=300/288MHz,l0,q0,n3 d1=2419/2419MHz,l38,q100,n1 d2=844/844MHz,l0,q0,n17
+[c3-retire] retired=0 direct=0 blank=0 cpu=0 gpu=0
+[c3-gui] t=15 clients=0 client_status=0xffffffff client_pid=0 client_type=0 scale=2 validation=0 accepted=0 rejected=0 reason=0 transfer=0 copied=0 retired=0
+[c3-display] prepare calls=0 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 0/0/0 no 0:00000000 direct 0 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=0ms swap=0ms frame=0ms retires=0 on=0 one=0 multi=0 stall=0 long=0 missed=0 max_us=0 mean_us=0 hz=120
+[c3-gpu-diag] pub=2/2 imp=0/0 f=1:7/7(2,0,2) fw=3/0/0/0 dir=0/0/0/0/0/0 gop=0/0/0/0 tsw=1/1/0 latch_max=0 latch_sum=0
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[touch-latency] irq=0 gaps=0 read_err=30 fallback=0 n=0 max_us=0 bins=0/0/0/0/0/0/0/0 overflow=0 hid_err=0
+[c3-gpu-memory] t=10 kernel=24 system=0 peak=0 live=0/0/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=1 cpu=1 probe=0/0/0/0/0
+[c3-gpu-cache] t=10 ticks=63125 passes=224 map_kib=33540 submit_kib=25644 complete_kib=0
+[c3-fence] t=10s reads/s=0 s0=2 s1=0 bad=0 sub=7/7 pub=6 refused=0
+[elish-cpufreq] tsens_deci_c=572,465 thermal_valid=1 throttle=0 edge=1 d0=300/288MHz,l0,q0,n3 d1=2419/2419MHz,l33,q100,n1 d2=844/844MHz,l0,q0,n17
+[c3-gpu-memory] t=12 kernel=24 system=0 peak=0 live=0/0/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=1 cpu=1 probe=0/0/0/0/0
+[c3-gpu-cache] t=12 ticks=63125 passes=224 map_kib=33540 submit_kib=25644 complete_kib=0
+[c3-retire] retired=0 direct=0 blank=0 cpu=0 gpu=0
+[c3-gui] t=18 clients=0 client_status=0xffffffff client_pid=0 client_type=0 scale=2 validation=0 accepted=0 rejected=0 reason=0 transfer=0 copied=0 retired=0
+[c3-display] prepare calls=0 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 0/0/0 no 0:00000000 direct 0 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=0ms swap=0ms frame=0ms retires=0 on=0 one=0 multi=0 stall=0 long=0 missed=0 max_us=0 mean_us=0 hz=120
+[c3-gpu-diag] pub=2/2 imp=0/0 f=1:7/7(2,0,2) fw=3/0/0/0 dir=0/0/0/0/0/0 gop=0/0/0/0 tsw=1/1/0 latch_max=0 latch_sum=0
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[elish-cpufreq] tsens_deci_c=572,469 thermal_valid=1 throttle=0 edge=1 d0=300/288MHz,l0,q0,n3 d1=2419/2419MHz,l45,q100,n1 d2=844/844MHz,l0,q0,n17
+[c3-gpu-memory] t=14 kernel=24 system=0 peak=0 live=0/0/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=1 cpu=1 probe=0/0/0/0/0
+[c3-gpu-cache] t=14 ticks=63125 passes=224 map_kib=33540 submit_kib=25644 complete_kib=0
+
+[c3-battery] master SE13 GPIO 36/37 addr=0x55 4393 mV -5 mA SoC=99% RemCap=3441 FullCap=3476 DesignCap=4300 mAh temp=33.0 C cycles=922
+[c3-battery] slave SE0 GPIO 28/29 addr=0x55 4393 mV -5 mA SoC=98% RemCap=3460 FullCap=3531 DesignCap=4300 mAh temp=31.3 C cycles=962
+[c3-battery] SMB5 SID 2 USBIN=0x10 path=0x95 state=0x45 enabled=0x98 external=1 online=1 charging=0
+
+
+
+
+
+
+
+[touch-latency] irq=95 gaps=0 read_err=38 fallback=0 n=93 max_us=2881 bins=0/59/2/6/14/12/0/0 overflow=0 hid_err=0
+[c3-retire] retired=0 direct=0 blank=0 cpu=0 gpu=0
+[c3-gui] t=21 clients=0 client_status=0xffffffff client_pid=0 client_type=0 scale=2 validation=0 accepted=0 rejected=0 reason=0 transfer=0 copied=0 retired=0
+[c3-display] prepare calls=0 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 0/0/0 no 0:00000000 direct 0 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=0ms swap=0ms frame=0ms retires=0 on=0 one=0 multi=0 stall=0 long=0 missed=0 max_us=0 mean_us=0 hz=120
+[c3-gpu-diag] pub=2/2 imp=0/0 f=1:7/7(2,0,2) fw=3/0/0/0 dir=0/0/0/0/0/0 gop=0/0/0/0 tsw=1/1/0 latch_max=0 latch_sum=0
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-buttons] pressed=0x8 hid-reports=1 irq=1
+[elish-cpufreq] tsens_deci_c=615,488 thermal_valid=1 throttle=0 edge=1 d0=300/288MHz,l0,q0,n3 d1=2419/2419MHz,l60,q100,n1 d2=3187/2841MHz,l0,q0,n18
+[c3-buttons] pressed=0x0 hid-reports=2 irq=2
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+[c3-gpu-memory] t=16 kernel=24 system=0 peak=0 live=0/0/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=1 cpu=1 probe=0/0/0/0/0
+[c3-gpu-cache] t=16 ticks=63125 passes=224 map_kib=33540 submit_kib=25644 complete_kib=0
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+[elish-cpufreq] tsens_deci_c=631,500 thermal_valid=1 throttle=0 edge=1 d0=300/288MHz,l0,q0,n3 d1=2419/2419MHz,l63,q100,n1 d2=3187/2841MHz,l0,q0,n20
+[c3-gpu-memory] t=18 kernel=24 system=0 peak=0 live=0/0/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=1 cpu=1 probe=0/0/0/0/0
+[c3-gpu-cache] t=18 ticks=63125 passes=224 map_kib=33540 submit_kib=25644 complete_kib=0
+[c3-retire] retired=0 direct=0 blank=0 cpu=0 gpu=0
+[c3-gui] t=24 clients=0 client_status=0xffffffff client_pid=0 client_type=0 scale=2 validation=0 accepted=0 rejected=0 reason=0 transfer=0 copied=0 retired=0
+[c3-display] prepare calls=0 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 0/0/0 no 0:00000000 direct 0 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=0ms swap=0ms frame=0ms retires=0 on=0 one=0 multi=0 stall=0 long=0 missed=0 max_us=0 mean_us=0 hz=120
+[c3-gpu-diag] pub=2/2 imp=0/0 f=1:7/7(2,0,2) fw=3/0/0/0 dir=0/0/0/0/0/0 gop=0/0/0/0 tsw=1/1/0 latch_max=0 latch_sum=0
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[touch-latency] irq=242 gaps=0 read_err=38 fallback=0 n=218 max_us=2881 bins=0/142/6/11/36/23/0/0 overflow=0 hid_err=0
+[elish-cpufreq] tsens_deci_c=611,504 thermal_valid=1 throttle=0 edge=1 d0=300/288MHz,l0,q0,n3 d1=2419/2419MHz,l66,q100,n1 d2=844/844MHz,l0,q0,n25
+[c3-gpu-memory] t=20 kernel=24 system=0 peak=0 live=0/0/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=1 cpu=1 probe=0/0/0/0/0
+[c3-gpu-cache] t=20 ticks=63125 passes=224 map_kib=33540 submit_kib=25644 complete_kib=0
+[c3-retire] retired=0 direct=0 blank=0 cpu=0 gpu=0
+[c3-gui] t=27 clients=0 client_status=0xffffffff client_pid=0 client_type=0 scale=2 validation=0 accepted=0 rejected=0 reason=0 transfer=0 copied=0 retired=0
+[c3-display] prepare calls=0 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 0/0/0 no 0:00000000 direct 0 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=0ms swap=0ms frame=0ms retires=0 on=0 one=0 multi=0 stall=0 long=0 missed=0 max_us=0 mean_us=0 hz=120
+[c3-gpu-diag] pub=2/2 imp=0/0 f=1:7/7(2,0,2) fw=3/0/0/0 dir=0/0/0/0/0/0 gop=0/0/0/0 tsw=1/1/0 latch_max=0 latch_sum=0
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[elish-cpufreq] tsens_deci_c=639,508 thermal_valid=1 throttle=0 edge=1 d0=300/288MHz,l0,q0,n5 d1=2419/2419MHz,l47,q100,n1 d2=3187/2841MHz,l0,q0,n28
+[c3-gpu-memory] t=22 kernel=24 system=0 peak=0 live=0/0/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=1 cpu=1 probe=0/0/0/0/0
+[c3-gpu-cache] t=22 ticks=63125 passes=224 map_kib=33540 submit_kib=25644 complete_kib=0
+[c3-ufs-persist] sync-ok writes=119 flushes=16
+
+[c3-gpu-memory] t=24 kernel=24 system=0 peak=0 live=0/0/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=1 cpu=1 probe=0/0/0/0/0
+[c3-gpu-cache] t=24 ticks=63125 passes=224 map_kib=33540 submit_kib=25644 complete_kib=0
+[elish-cpufreq] tsens_deci_c=619,523 thermal_valid=1 throttle=0 edge=1 d0=1804/1804MHz,l73,q100,n9 d1=2419/2419MHz,l82,q100,n1 d2=3187/2841MHz,l59,q100,n28
+[elish-ram] memory-outside start=0x85e00000 end=0x86200000 adopted=1024
+[elish-ram] memory-outside start=0x92f00000 end=0x95bd0000 adopted=11472
+[elish-ram] memory-outside start=0x9bc00000 end=0x9c000000 adopted=1024
+[elish-ram] memory-outside start=0x9e400000 end=0x9fc00000 adopted=6144
+[elish-ram] memory-outside start=0xb1400000 end=0xbcc00000 adopted=47104
+[elish-ram] memory-outside start=0xc0000000 end=0xffc00000 adopted=261120
+[elish-ram] memory-outside start=0xffc20000 end=0xffe70000 adopted=592
+[elish-ram] memory-outside start=0x1dfe80000 end=0x200000000 adopted=131456
+[elish-ram] memory-outside phys_base=0xffe7c000 window=3758096384 managed=5641994240 max_mem=5641994240 adopted=459936 refused=0
+[elish-ram] watchdog=1 verified=459936 page_bytes=4096
+[c3-retire] retired=0 direct=0 blank=0 cpu=0 gpu=0
+[c3-gui] t=30 clients=0 client_status=0xffffffff client_pid=0 client_type=0 scale=2 validation=0 accepted=0 rejected=0 reason=0 transfer=0 copied=0 retired=0
+[c3-display] prepare calls=0 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 0/0/0 no 0:00000000 direct 0 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=0ms swap=0ms frame=0ms retires=0 on=0 one=0 multi=0 stall=0 long=0 missed=0 max_us=0 mean_us=0 hz=120
+[c3-gpu-diag] pub=2/2 imp=0/0 f=1:7/7(2,0,2) fw=3/0/0/0 dir=0/0/0/0/0/0 gop=0/0/0/0 tsw=1/1/0 latch_max=0 latch_sum=0
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-gpu] t=30 iogpu=-1 IOAcceleratorES=1
+[c3-battery] master SE13 GPIO 36/37 addr=0x55 4392 mV -13 mA SoC=99% RemCap=3441 FullCap=3476 DesignCap=4300 mAh temp=33.1 C cycles=922
+[c3-battery] slave SE0 GPIO 28/29 addr=0x55 4389 mV -9 mA SoC=98% RemCap=3459 FullCap=3531 DesignCap=4300 mAh temp=31.3 C cycles=962
+[c3-battery] SMB5 SID 2 USBIN=0x10 path=0x95 state=0x45 enabled=0x98 external=1 online=1 charging=0
+
+[touch-latency] irq=242 gaps=0 read_err=38 fallback=0 n=218 max_us=2881 bins=0/142/6/11/36/23/0/0 overflow=0 hid_err=0
+
+
+[c3-gpu-memory] t=26 kernel=24 system=0 peak=0 live=0/0/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=1 cpu=1 probe=0/0/0/0/0
+[c3-gpu-cache] t=26 ticks=63125 passes=224 map_kib=33540 submit_kib=25644 complete_kib=0
+[elish-cpufreq] tsens_deci_c=693,535 thermal_valid=1 throttle=0 edge=1 d0=1804/1804MHz,l25,q100,n9 d1=2419/2419MHz,l90,q100,n1 d2=3187/2841MHz,l45,q100,n28
+[elish-debug] open pid=58 rc=0
+[c3-retire] retired=0 direct=0 blank=0 cpu=0 gpu=0
+[c3-gui] t=33 clients=0 client_status=0xffffffff client_pid=0 client_type=0 scale=2 validation=0 accepted=0 rejected=0 reason=0 transfer=0 copied=0 retired=0
+[c3-display] prepare calls=0 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 0/0/0 no 0:00000000 direct 0 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=0ms swap=0ms frame=0ms retires=0 on=0 one=0 multi=0 stall=0 long=0 missed=0 max_us=0 mean_us=0 hz=120
+[c3-gpu-diag] pub=3/3 imp=0/0 f=1:9/9(2,0,2) fw=5/0/0/0 dir=0/0/0/0/0/0 gop=0/0/0/0 tsw=2/2/0 latch_max=0 latch_sum=0
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-gpu-metal] op=3/3 bad=0 gr=1 cal=53 sel=9/e00002c2 ext=7/e00002c2/39 inf=0 r1=adrenopro s34 e0 v4/4 t1f242701  r2=
+
+
+
+
+
+
+
+
+
+
+
+
+
+[c3-gpu-memory] t=28 kernel=24 system=0 peak=0 live=0/0/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=2 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=28 ticks=89263 passes=332 map_kib=42088 submit_kib=42740 complete_kib=0
+[c3-ufs-persist] sync-ok writes=258 flushes=32
+[elish-cpufreq] tsens_deci_c=709,550 thermal_valid=1 throttle=0 edge=1 d0=1804/1804MHz,l25,q100,n9 d1=2419/2419MHz,l84,q100,n1 d2=3187/2841MHz,l28,q100,n28
+
+
+[touch-latency] irq=242 gaps=0 read_err=38 fallback=0 n=218 max_us=2881 bins=0/142/6/11/36/23/0/0 overflow=0 hid_err=0
+[c3-gpu-memory] t=30 kernel=24 system=0 peak=0 live=0/0/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=2 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=30 ticks=89263 passes=332 map_kib=42088 submit_kib=42740 complete_kib=0
+[c3-retire] retired=0 direct=0 blank=0 cpu=0 gpu=0
+[c3-gui] t=36 clients=0 client_status=0xffffffff client_pid=0 client_type=0 scale=2 validation=0 accepted=0 rejected=0 reason=0 transfer=0 copied=0 retired=0
+[c3-display] prepare calls=0 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 0/0/0 no 0:00000000 direct 0 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=0ms swap=0ms frame=0ms retires=0 on=0 one=0 multi=0 stall=0 long=0 missed=0 max_us=0 mean_us=0 hz=120
+[c3-gpu-diag] pub=3/3 imp=0/0 f=1:9/9(2,0,2) fw=5/0/0/0 dir=0/0/0/0/0/0 gop=0/0/0/0 tsw=2/2/0 latch_max=0 latch_sum=0
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[elish-cpufreq] tsens_deci_c=713,558 thermal_valid=1 throttle=0 edge=1 d0=1804/1804MHz,l20,q100,n9 d1=2419/2419MHz,l84,q100,n1 d2=3187/2841MHz,l33,q100,n28
+
+[c3-open] us=297726650 count=1 pid=87 name=IOMFB_FDR_Loader type=0
+[c3-gpu-memory] t=32 kernel=24 system=0 peak=0 live=0/0/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=2 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=32 ticks=89263 passes=332 map_kib=42088 submit_kib=42740 complete_kib=0
+[elish-cpufreq] tsens_deci_c=716,566 thermal_valid=1 throttle=0 edge=1 d0=1804/1804MHz,l33,q100,n9 d1=2419/2419MHz,l95,q100,n1 d2=3187/2841MHz,l63,q100,n28
+[c3-retire] retired=0 direct=0 blank=0 cpu=0 gpu=0
+[c3-gui] t=39 clients=1 client_status=0 client_pid=87 client_type=0 scale=2 validation=0 accepted=0 rejected=0 reason=0 transfer=0 copied=0 retired=0
+[c3-display] prepare calls=0 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 0/0/0 no 0:00000000 direct 0 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=297726ms swap=0ms frame=0ms retires=0 on=0 one=0 multi=0 stall=0 long=0 missed=0 max_us=0 mean_us=0 hz=120
+[c3-gpu-diag] pub=3/3 imp=0/0 f=1:9/9(2,0,2) fw=5/0/0/0 dir=0/0/0/0/0/0 gop=0/0/0/0 tsw=2/2/0 latch_max=0 latch_sum=0
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-gpu] t=39 iogpu=-1 IOAcceleratorES=1
+[c3-ufs-persist] sync-ok writes=552 flushes=64
+
+
+
+[c3-open] us=299640131 count=2 pid=59 name=backboardd type=0
+[c3-open] us=299718848 count=3 pid=101 name=MobileGestaltHel type=0
+[c3-gpu-memory] t=34 kernel=24 system=0 peak=0 live=0/0/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=2 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=34 ticks=89263 passes=332 map_kib=42088 submit_kib=42740 complete_kib=0
+[c3-battery] master SE13 GPIO 36/37 addr=0x55 4393 mV 0 mA SoC=99% RemCap=3441 FullCap=3476 DesignCap=4300 mAh temp=33.3 C cycles=922
+[c3-battery] slave SE0 GPIO 28/29 addr=0x55 4394 mV -5 mA SoC=98% RemCap=3459 FullCap=3531 DesignCap=4300 mAh temp=31.3 C cycles=962
+[c3-battery] SMB5 SID 2 USBIN=0x10 path=0x95 state=0x45 enabled=0x98 external=1 online=1 charging=0
+
+
+[elish-cpufreq] tsens_deci_c=701,570 thermal_valid=1 throttle=0 edge=1 d0=1804/1804MHz,l47,q100,n9 d1=2419/2419MHz,l95,q100,n1 d2=3187/2841MHz,l60,q100,n28
+[touch-latency] irq=242 gaps=0 read_err=38 fallback=0 n=218 max_us=2881 bins=0/142/6/11/36/23/0/0 overflow=0 hid_err=0
+
+
+[c3-gpu-memory] t=36 kernel=24 system=0 peak=0 live=0/0/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=2 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=36 ticks=89263 passes=332 map_kib=42088 submit_kib=42740 complete_kib=0
+
+
+[c3-retire] retired=0 direct=0 blank=0 cpu=0 gpu=0
+[c3-gui] t=42 clients=3 client_status=0 client_pid=101 client_type=0 scale=2 validation=0 accepted=0 rejected=0 reason=0 transfer=0 copied=0 retired=0
+[c3-display] prepare calls=0 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 0/0/0 no 0:00000000 direct 0 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=297726ms swap=0ms frame=0ms retires=0 on=0 one=0 multi=0 stall=0 long=0 missed=0 max_us=0 mean_us=0 hz=120
+[c3-gpu-diag] pub=3/3 imp=0/0 f=1:9/9(2,0,2) fw=5/0/0/0 dir=0/0/0/0/0/0 gop=0/0/0/0 tsw=2/2/0 latch_max=0 latch_sum=0
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-gpu-metal] op=3/3 bad=0 gr=1 cal=53 sel=9/e00002c2 ext=7/e00002c2/42 inf=0 r1=adrenopro s34 e0 v4/4 t1f242701  r2=
+[c3-gpu] t=42 iogpu=-1 IOAcceleratorES=1
+
+
+[elish-cpufreq] tsens_deci_c=744,577 thermal_valid=1 throttle=0 edge=1 d0=1804/1804MHz,l33,q100,n9 d1=2419/2419MHz,l90,q100,n1 d2=3187/2841MHz,l47,q100,n28
+[c3-open] us=302705246 count=4 pid=101 name=MobileGestaltHel type=0
+
+
+
+[c3-gpu-memory] t=38 kernel=24 system=4 peak=4 live=4/0/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=3 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=38 ticks=151013 passes=1455 map_kib=76280 submit_kib=51288 complete_kib=0
+[elish-cpufreq] tsens_deci_c=693,570 thermal_valid=1 throttle=0 edge=1 d0=1804/1804MHz,l100,q100,n13 d1=2419/2419MHz,l100,q100,n5 d2=3187/2841MHz,l100,q85,n32
+[c3-window] event=start name=inventory us=304763577 global_retires=0
+[c3-retire] retired=0 direct=0 blank=0 cpu=0 gpu=0
+[c3-gui] t=45 clients=4 client_status=0 client_pid=101 client_type=0 scale=2 validation=0 accepted=0 rejected=0 reason=0 transfer=0 copied=0 retired=0
+[c3-display] prepare calls=0 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 0/0/0 no 0:00000000 direct 0 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=297726ms swap=0ms frame=0ms retires=0 on=0 one=0 multi=0 stall=0 long=0 missed=0 max_us=0 mean_us=0 hz=120
+[c3-gpu-diag] pub=7/6 imp=0/0 f=1:10/10(2,0,2) fw=22/0/0/0 dir=0/0/0/0/0/0 gop=0/0/0/0 tsw=3/2/0 latch_max=0 latch_sum=0
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-gpu-metal] op=7/6 bad=0 gr=5 cal=167 sel=13/0 ext=7/0/45 inf=0 r1=adrenopro s34 e0 v4/4 t1f242701  r2=
+[c3-gpu] t=45 iogpu=-1 IOAcceleratorES=1
+[c3-usb] edb rx=104 tx=264 gen=4
+[touch-latency] irq=242 gaps=0 read_err=38 fallback=0 n=218 max_us=2881 bins=0/142/6/11/36/23/0/0 overflow=0 hid_err=0
+[c3-open] us=305768309 count=5 pid=59 name=backboardd type=0
+[c3-backlight] setProperties key=CompensationTweak kind=obj stored=0
+[c3-gpu-memory] t=40 kernel=24 system=8 peak=8 live=8/0/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=3 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=40 ticks=159950 passes=2356 map_kib=76280 submit_kib=51288 complete_kib=0
+[c3-open] us=305792905 count=6 pid=59 name=backboardd type=0
+[c3-open] us=305885060 count=7 pid=56 name=thermalmonitord type=0
+
+[c3-usb] edb rx=146 tx=408 gen=4
+[direct] GOP=9c000000 stride=6400 CTL0_FLUSH=00000000 VIG=9c000000/9c000000/00000000/00000000 pitch=00001900/00001900/00000000/00000000
+[direct] GOP armed VIG0/VIG1 via CTL0
+[c3-dpu-timing] en=0x1 hsync=0x3b20014 vper=0x27cfac vstart=0xec8 vend=0x0 fcnt=36398 acth=0x34e002e actv=0xaac00ac tot=0xac503b1
+[c3-swap-us] n=1 submit=306380086 offer=306381000 done=306381017 begin=306380864 ready=306380865 mapped=306380978
+[c3-swap-us] n=2 submit=306398849 offer=306400118 done=306400133 begin=306399388 ready=306399953 mapped=306400094
+[c3-display-pace] frames=2 mean_us=19128 on_time=0/1 missed=1
+[c3-backlight] setProperties key=brightness-nits-cap num=65536 stored=0
+[c3-backlight] setProperties key=brightness-nits num=0 stored=0
+[c3-backlight] setProperties key=DisplayBrightnessSliderPosition num=0 stored=0
+[c3-backlight] setProperties key=DisplayBrightness kind=obj stored=1
+[c3-backlight] brightness=1114 verified
+
+[elish-cpufreq] tsens_deci_c=779,589 thermal_valid=1 throttle=1 edge=1 d0=1708/1708MHz,l85,q100,n14 d1=2342/2342MHz,l89,q100,n6 d2=2841/2841MHz,l60,q100,n33
+[c3-usb] edb rx=188 tx=552 gen=4
+[c3-audio] T970Audio user client opened by audiomxd pid=97
+[c3-audio] CoreAudio host clock rc=0x0 step=0 value=0x41724f8000000000
+[c3-gpu-memory] t=42 kernel=24 system=10 peak=10 live=10/0/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=3 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=42 ticks=228386 passes=9119 map_kib=124280 submit_kib=68384 complete_kib=0
+[c3-swap-us] n=3 submit=307894245 offer=307895968 done=307895980 begin=307894272 ready=307895933 mapped=307895933
+[c3-retire-gap] start_us=306400161 end_us=307896007 from=direct to=direct window=inventory
+[c3-display-pace] frames=3 mean_us=757488 on_time=0/2 missed=2
+[c3-ufs-persist] sync-ok writes=1163 flushes=128
+[c3-retire] retired=3 direct=3 blank=0 cpu=0 gpu=0
+[c3-gui] t=48 clients=7 client_status=0 client_pid=56 client_type=0 scale=2 validation=3 accepted=3 rejected=0 reason=0 transfer=0 copied=0 retired=3
+[c3-display] prepare calls=28 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 3/0/0 no 0:00000000 direct 3 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=297726ms swap=306380ms frame=306381ms retires=3 on=0 one=1 multi=0 stall=1 long=1 missed=180 max_us=1495846 mean_us=757487 hz=120
+[c3-gpu-diag] pub=7/6 imp=0/3 f=1:13/13(2,0,2) fw=28/3/13/12 dir=3/2/0/2/0/0 gop=0/0/0/0 tsw=3/2/0 latch_max=6489 latch_sum=9849
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-gpu-metal] op=7/6 bad=0 gr=5 cal=266 sel=13/0 ext=7/0/55 inf=0 r1=P4 e0 r2=
+[c3-gpu-fault] t=48 f=0 st=0 rbbm=0/0 int=0 cp=0/0 rp=0 wp=0 fsr=0 far=0 fsyn=0
+[c3-gpu-fault2] vm=0(0,0,0) boref=0/0 imp=0/19/0 ust=0/0/0/0/0 fw=3/13/12 rs=0/0 flt=0
+[c3-gpu] t=48 iogpu=-1 IOAcceleratorES=1
+[c3-usb] edb rx=263 tx=624 gen=4
+[c3-open] us=308571511 count=8 pid=167 name=PerfPowerService type=0
+[elish-cpufreq] tsens_deci_c=775,593 thermal_valid=1 throttle=1 edge=1 d0=1708/1708MHz,l26,q100,n14 d1=2342/2342MHz,l83,q100,n6 d2=2841/2841MHz,l50,q100,n33
+
+
+[c3-usb] edb rx=326 tx=1008 gen=4
+[c3-gpu-memory] t=44 kernel=24 system=11 peak=11 live=11/0/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=3 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=44 ticks=237071 passes=9422 map_kib=124280 submit_kib=76932 complete_kib=0
+[c3-battery] master SE13 GPIO 36/37 addr=0x55 4390 mV -24 mA SoC=99% RemCap=3441 FullCap=3476 DesignCap=4300 mAh temp=33.6 C cycles=922
+[c3-battery] slave SE0 GPIO 28/29 addr=0x55 4391 mV -22 mA SoC=98% RemCap=3459 FullCap=3531 DesignCap=4300 mAh temp=31.3 C cycles=962
+[c3-battery] SMB5 SID 2 USBIN=0x10 path=0x95 state=0x45 enabled=0x98 external=1 online=1 charging=0
+[c3-usb] edb rx=368 tx=1152 gen=4
+
+[touch-latency] irq=242 gaps=0 read_err=38 fallback=0 n=218 max_us=2881 bins=0/142/6/11/36/23/0/0 overflow=0 hid_err=0
+[c3-retire] retired=3 direct=3 blank=0 cpu=0 gpu=0
+[c3-gui] t=51 clients=8 client_status=0 client_pid=167 client_type=0 scale=2 validation=3 accepted=3 rejected=0 reason=0 transfer=0 copied=0 retired=3
+[c3-display] prepare calls=28 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 3/0/0 no 0:00000000 direct 3 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=297726ms swap=306380ms frame=306381ms retires=3 on=0 one=1 multi=0 stall=1 long=1 missed=180 max_us=1495846 mean_us=757487 hz=120
+[c3-gpu-diag] pub=7/6 imp=0/3 f=1:13/13(2,0,2) fw=29/3/13/12 dir=3/2/0/2/0/0 gop=0/0/0/0 tsw=3/2/0 latch_max=6489 latch_sum=9849
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-gpu-metal] op=7/6 bad=0 gr=5 cal=301 sel=13/0 ext=7/e00002d6/55 inf=0 r1=P4 e0 r2=
+[c3-gpu] t=51 iogpu=-1 IOAcceleratorES=1
+[elish-cpufreq] tsens_deci_c=790,608 thermal_valid=1 throttle=1 edge=1 d0=1708/1708MHz,l90,q100,n14 d1=2342/2342MHz,l88,q100,n6 d2=2841/2841MHz,l54,q100,n33
+[c3-usb] edb rx=431 tx=1368 gen=4
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+[c3-gpu-memory] t=46 kernel=24 system=12 peak=12 live=12/0/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=3 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=46 ticks=239305 passes=9586 map_kib=124280 submit_kib=76932 complete_kib=0
+
+
+
+
+
+
+
+
+
+[c3-usb] edb rx=494 tx=1512 gen=4
+
+
+[c3-usb] edb rx=536 tx=1728 gen=4
+
+
+
+
+
+
+[elish-cpufreq] tsens_deci_c=755,612 thermal_valid=1 throttle=3 edge=1 d0=1516/1516MHz,l100,q100,n16 d1=2150/2150MHz,l95,q100,n8 d2=2649/2649MHz,l76,q100,n35
+
+
+[c3-gpu-memory] t=48 kernel=24 system=13 peak=13 live=13/0/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=3 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=48 ticks=241095 passes=9724 map_kib=124280 submit_kib=76932 complete_kib=0
+[c3-usb] edb rx=599 tx=1872 gen=4
+
+
+[c3-retire] retired=3 direct=3 blank=0 cpu=0 gpu=0
+[c3-gui] t=54 clients=8 client_status=0 client_pid=167 client_type=0 scale=2 validation=3 accepted=3 rejected=0 reason=0 transfer=0 copied=0 retired=3
+[c3-display] prepare calls=28 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 3/0/0 no 0:00000000 direct 3 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=297726ms swap=306380ms frame=306381ms retires=3 on=0 one=1 multi=0 stall=1 long=1 missed=180 max_us=1495846 mean_us=757487 hz=120
+[c3-gpu-diag] pub=7/6 imp=0/3 f=1:13/13(2,0,2) fw=29/3/13/12 dir=3/2/0/2/0/0 gop=0/0/0/0 tsw=3/2/0 latch_max=6489 latch_sum=9849
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-gpu-metal] op=7/6 bad=0 gr=5 cal=322 sel=13/0 ext=7/e00002d6/55 inf=0 r1=P4 e0 r2=
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+[c3-usb] edb rx=641 tx=2088 gen=4
+[elish-cpufreq] tsens_deci_c=748,605 thermal_valid=1 throttle=4 edge=1 d0=1420/1420MHz,l100,q100,n17 d1=2054/2054MHz,l100,q100,n9 d2=2553/2553MHz,l95,q100,n36
+[touch-latency] irq=242 gaps=0 read_err=38 fallback=0 n=218 max_us=2881 bins=0/142/6/11/36/23/0/0 overflow=0 hid_err=0
+
+
+[c3-usb] edb rx=705 tx=2305 gen=4
+[c3-gpu-memory] t=50 kernel=24 system=13 peak=13 live=13/0/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=3 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=50 ticks=242657 passes=9840 map_kib=124280 submit_kib=76932 complete_kib=0
+
+[c3-usb] edb rx=747 tx=2449 gen=4
+[c3-retire] retired=3 direct=3 blank=0 cpu=0 gpu=0
+[c3-gui] t=57 clients=8 client_status=0 client_pid=167 client_type=0 scale=2 validation=3 accepted=3 rejected=0 reason=0 transfer=0 copied=0 retired=3
+[c3-display] prepare calls=28 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 3/0/0 no 0:00000000 direct 3 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=297726ms swap=306380ms frame=306381ms retires=3 on=0 one=1 multi=0 stall=1 long=1 missed=180 max_us=1495846 mean_us=757487 hz=120
+[c3-gpu-diag] pub=7/6 imp=0/3 f=1:13/13(2,0,2) fw=29/3/13/12 dir=3/2/0/2/0/0 gop=0/0/0/0 tsw=3/2/0 latch_max=6489 latch_sum=9849
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-gpu-metal] op=7/6 bad=0 gr=5 cal=337 sel=13/0 ext=7/e00002d6/55 inf=0 r1=P4 e0 r2=
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+[c3-usb] edb rx=811 tx=2666 gen=4
+
+
+
+
+
+
+
+
+
+
+[elish-cpufreq] tsens_deci_c=748,601 thermal_valid=1 throttle=4 edge=1 d0=1420/1420MHz,l100,q100,n17 d1=2054/2054MHz,l100,q100,n9 d2=2553/2553MHz,l95,q100,n36
+[c3-gpu-memory] t=52 kernel=24 system=13 peak=13 live=13/0/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=3 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=52 ticks=242996 passes=9867 map_kib=124280 submit_kib=76932 complete_kib=0
+
+
+
+[c3-usb] edb rx=875 tx=2883 gen=4
+
+
+
+
+
+
+
+
+
+
+
+
+
+[c3-usb] edb rx=939 tx=3028 gen=4
+
+[elish-cpufreq] tsens_deci_c=787,608 thermal_valid=1 throttle=3 edge=1 d0=1516/1516MHz,l95,q100,n18 d1=2150/2150MHz,l95,q100,n10 d2=2649/2649MHz,l76,q100,n37
+[c3-gpu-memory] t=54 kernel=24 system=13 peak=13 live=13/0/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=3 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=54 ticks=242996 passes=9867 map_kib=124280 submit_kib=76932 complete_kib=0
+[c3-retire] retired=3 direct=3 blank=0 cpu=0 gpu=0
+[c3-gui] t=60 clients=8 client_status=0 client_pid=167 client_type=0 scale=2 validation=3 accepted=3 rejected=0 reason=0 transfer=0 copied=0 retired=3
+[c3-display] prepare calls=28 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 3/0/0 no 0:00000000 direct 3 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=297726ms swap=306380ms frame=306381ms retires=3 on=0 one=1 multi=0 stall=1 long=1 missed=180 max_us=1495846 mean_us=757487 hz=120
+[c3-gpu-diag] pub=7/6 imp=0/3 f=1:13/13(2,0,2) fw=29/3/13/12 dir=3/2/0/2/0/0 gop=0/0/0/0 tsw=3/2/0 latch_max=6489 latch_sum=9849
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-procs] t=60 #1 1:launchd,24:UserEventAgent,25:logd,26:runningboardd,28:peopled,29:mediaserverd,30:assistantd,31:studentd,32:routined,33:mediaremoted,34:axassetsd,35:misd,36:healthd,37:configd,38:accessoryupdater
+[c3-procs] t=60 #2 39:unixnu-wpa_suppl,41:tccd,42:powerd,43:atc,44:WirelessRadioMan,45:biomed,46:wifid,47:remoted,48:keybagd,49:familynotificati,50:amfid,52:seld,53:mobiletimerd,54:softwareupdated,55:nfcd
+[c3-procs] t=60 #3 56:thermalmonitord,57:contextstored,58:adrenoprobed,59:backboardd,60:askpermissiond,61:timed,62:sharingd,63:ManagedSettingsA,64:BlueTool,65:imagent,66:containermanager,67:audioaccessoryd,68:driverkitd
+[c3-procs] t=60 #4 70:dasd,71:sleepd,72:ptpd,73:passd,74:lockdownd,77:OTACrashCopier,78:AppleCredentialM,79:remindd,80:navd,81:rapportd,82:mtmergeprops,84:bluetoothd,85:amsaccountsd,86:fseventsd,88:distnoted,89:notifyd
+[c3-procs] t=60 #5 90:usermanagerd,91:analyticsd,92:containermanager,93:cfprefsd,94:cfprefsd,95:apfs_iosd,96:PowerUIAgent,97:audiomxd,98:ACCHWComponentAu,99:com.apple.datami,100:lsd,101:MobileGestaltHel,103:liveactivitiesd
+[c3-procs] t=60 #6 104:chronod,105:akd,106:mobileassetd,107:biomesyncd,108:accountsd,109:pfd,110:iconservicesagen,111:nehelper,112:symptomsd,113:usernotification,114:securityd,115:fmflocatord,116:findmydeviced
+[c3-procs] t=60 #7 117:bluetoothuserd,118:syncdefaultsd,120:ProtectedCloudKe,121:cdpd,122:backupd,124:coreduetd,125:callservicesd,126:nearbyd,127:apsd,128:mDNSResponder,129:mobilerepaird,130:calaccessd,131:cloudd
+[c3-procs] t=60 #8 132:WiFiCloudAssetsX,133:followupd,134:searchpartyd,135:mobileactivation,136:ReportCrash,137:coreidvd,138:storekitd,139:watchlistd,140:appleaccountd,141:bookdatastored,142:symptomsd-diag
+[c3-procs] t=60 #9 143:StatusKitAgent,144:amsengagementd,145:homed,146:mapspushd,147:siriknowledged,148:bookassetd,149:FamilyControlsAg,150:transparencyd,151:adprivacyd,152:suggestd,153:UsageTrackingAge,154:mlhostd,155:asd
+[c3-procs] t=60 #10 156:kbd,157:familycircled,158:sociallayerd,159:appstored,160:gamed,161:triald,163:nsurlsessiond,164:cryptexd,165:dmd,166:misagent,167:PerfPowerService,168:profiled,169:donotdisturbd,170:languageassetd
+[c3-procs] t=60 #11 171:itunescloudd,172:CommCenterMobile,173:nesessionmanager,174:swcd,175:rtcreportingd,176:geod,177:com.apple.Mobile,178:com.apple.Stream,179:audioanalyticsd,180:wifianalyticsd,181:contactsd
+[c3-procs] t=60 #12 183:corespeechd,185:trustd,186:eligibilityd,187:OTATaskingAgent,188:duetexpertd,189:countryd,190:osanalyticshelpe,191:fmfd,192:adid,193:devicecheckd,194:UARPUpdaterServi,195:UARPUpdaterServi
+[c3-procs] t=60 #13 196:UARPUpdaterServi,197:UARPUpdaterServi,198:coreauthd,199:privacyaccountin,200:filecoordination,201:addaily,202:pkd,203:networkservicepr,204:ContextService,205:CategoriesServic,206:IMDPersistenceAg
+[c3-procs] t=60 #14 207:contactsdonation,209:itunesstored,210:localizationswit,211:CategoriesServic,212:seserviced,213:videosubscriptio,214:ind
+[c3-procs] t=60 total=177
+[elish-ngpu] 0 rc=0 /private/var/ngpu/bin/adrenoprobed
+[elish-ngpu] 1 rc=0 /private/var/ngpu/daemons/org.blu-sharky.adrenoprobed.plist
+
+
+[c3-battery] master SE13 GPIO 36/37 addr=0x55 4386 mV -46 mA SoC=99% RemCap=3439 FullCap=3474 DesignCap=4300 mAh temp=33.8 C cycles=922
+[c3-battery] slave SE0 GPIO 28/29 addr=0x55 4387 mV -47 mA SoC=98% RemCap=3459 FullCap=3531 DesignCap=4300 mAh temp=31.4 C cycles=962
+[c3-battery] SMB5 SID 2 USBIN=0x10 path=0x95 state=0x45 enabled=0x98 external=1 online=1 charging=0
+
+[c3-usb] edb rx=982 tx=3245 gen=4
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+[touch-latency] irq=242 gaps=0 read_err=38 fallback=0 n=218 max_us=2881 bins=0/142/6/11/36/23/0/0 overflow=0 hid_err=0
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+[c3-usb] edb rx=1046 tx=3462 gen=4
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+[c3-gpu-memory] t=56 kernel=24 system=13 peak=13 live=13/0/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=3 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=56 ticks=242996 passes=9867 map_kib=124280 submit_kib=76932 complete_kib=0
+[elish-cpufreq] tsens_deci_c=775,608 thermal_valid=1 throttle=3 edge=1 d0=1516/1516MHz,l70,q100,n18 d1=2150/2150MHz,l95,q100,n10 d2=2649/2649MHz,l80,q100,n37
+[c3-usb] edb rx=1123 tx=3631 gen=4
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+[c3-retire] retired=3 direct=3 blank=0 cpu=0 gpu=0
+[c3-gui] t=63 clients=8 client_status=0 client_pid=167 client_type=0 scale=2 validation=3 accepted=3 rejected=0 reason=0 transfer=0 copied=0 retired=3
+[c3-display] prepare calls=28 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 3/0/0 no 0:00000000 direct 3 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=297726ms swap=306380ms frame=306381ms retires=3 on=0 one=1 multi=0 stall=1 long=1 missed=180 max_us=1495846 mean_us=757487 hz=120
+[c3-gpu-diag] pub=7/6 imp=0/3 f=1:13/13(2,0,2) fw=29/3/13/12 dir=3/2/0/2/0/0 gop=0/0/0/0 tsw=3/2/0 latch_max=6489 latch_sum=9849
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+
+
+[c3-usb] edb rx=1165 tx=9032 gen=4
+[c3-gpu-memory] t=58 kernel=24 system=13 peak=13 live=13/0/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=3 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=58 ticks=242996 passes=9867 map_kib=124280 submit_kib=76932 complete_kib=0
+[elish-cpufreq] tsens_deci_c=767,612 thermal_valid=1 throttle=3 edge=1 d0=1516/1516MHz,l100,q100,n18 d1=2150/2150MHz,l100,q100,n10 d2=2649/2649MHz,l100,q100,n37
+
+
+[c3-usb] edb rx=1207 tx=9200 gen=4
+
+[touch-latency] irq=242 gaps=0 read_err=38 fallback=0 n=218 max_us=2881 bins=0/142/6/11/36/23/0/0 overflow=0 hid_err=0
+[c3-gpu-memory] t=60 kernel=24 system=13 peak=13 live=13/0/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=3 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=60 ticks=242996 passes=9867 map_kib=124280 submit_kib=76932 complete_kib=0
+
+[c3-retire] retired=3 direct=3 blank=0 cpu=0 gpu=0
+[c3-gui] t=66 clients=8 client_status=0 client_pid=167 client_type=0 scale=2 validation=3 accepted=3 rejected=0 reason=0 transfer=0 copied=0 retired=3
+[c3-display] prepare calls=28 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 3/0/0 no 0:00000000 direct 3 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=297726ms swap=306380ms frame=306381ms retires=3 on=0 one=1 multi=0 stall=1 long=1 missed=180 max_us=1495846 mean_us=757487 hz=120
+[c3-gpu-diag] pub=7/6 imp=0/3 f=1:13/13(2,0,2) fw=29/3/13/12 dir=3/2/0/2/0/0 gop=0/0/0/0 tsw=3/2/0 latch_max=6489 latch_sum=9849
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-usb] edb rx=1249 tx=9368 gen=4
+
+
+[elish-cpufreq] tsens_deci_c=767,612 thermal_valid=1 throttle=3 edge=1 d0=1516/1516MHz,l100,q100,n18 d1=2150/2150MHz,l100,q100,n10 d2=2649/2649MHz,l100,q100,n37
+
+
+
+[c3-usb] edb rx=1312 tx=9620 gen=4
+
+[c3-gpu-memory] t=62 kernel=24 system=13 peak=13 live=13/0/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=3 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=62 ticks=242996 passes=9867 map_kib=124280 submit_kib=76932 complete_kib=0
+[c3-usb] edb rx=1354 tx=9788 gen=4
+[elish-cpufreq] tsens_deci_c=763,612 thermal_valid=1 throttle=3 edge=1 d0=1516/1516MHz,l100,q100,n18 d1=2150/2150MHz,l100,q100,n10 d2=2649/2649MHz,l81,q100,n37
+
+[c3-retire] retired=3 direct=3 blank=0 cpu=0 gpu=0
+[c3-gui] t=69 clients=8 client_status=0 client_pid=167 client_type=0 scale=2 validation=3 accepted=3 rejected=0 reason=0 transfer=0 copied=0 retired=3
+[c3-display] prepare calls=28 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 3/0/0 no 0:00000000 direct 3 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=297726ms swap=306380ms frame=306381ms retires=3 on=0 one=1 multi=0 stall=1 long=1 missed=180 max_us=1495846 mean_us=757487 hz=120
+[c3-gpu-diag] pub=7/6 imp=0/3 f=1:13/13(2,0,2) fw=29/3/13/12 dir=3/2/0/2/0/0 gop=0/0/0/0 tsw=3/2/0 latch_max=6489 latch_sum=9849
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-usb] edb rx=1396 tx=9956 gen=4
+[c3-gpu-memory] t=64 kernel=24 system=13 peak=13 live=13/0/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=3 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=64 ticks=242996 passes=9867 map_kib=124280 submit_kib=76932 complete_kib=0
+
+
+[c3-battery] master SE13 GPIO 36/37 addr=0x55 4390 mV -20 mA SoC=99% RemCap=3439 FullCap=3474 DesignCap=4300 mAh temp=34.0 C cycles=922
+[c3-battery] slave SE0 GPIO 28/29 addr=0x55 4390 mV -20 mA SoC=98% RemCap=3459 FullCap=3531 DesignCap=4300 mAh temp=31.4 C cycles=962
+[c3-battery] SMB5 SID 2 USBIN=0x10 path=0x95 state=0x45 enabled=0x98 external=1 online=1 charging=0
+[touch-latency] irq=242 gaps=0 read_err=38 fallback=0 n=218 max_us=2881 bins=0/142/6/11/36/23/0/0 overflow=0 hid_err=0
+[elish-cpufreq] tsens_deci_c=779,608 thermal_valid=1 throttle=3 edge=1 d0=1516/1516MHz,l100,q100,n18 d1=2150/2150MHz,l95,q100,n10 d2=2649/2649MHz,l85,q100,n37
+
+[c3-usb] edb rx=1438 tx=10124 gen=4
+[c3-gpu-memory] t=66 kernel=24 system=13 peak=13 live=13/0/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=3 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=66 ticks=242996 passes=9867 map_kib=124280 submit_kib=76932 complete_kib=0
+
+[c3-usb] edb rx=1480 tx=10292 gen=4
+[c3-retire] retired=3 direct=3 blank=0 cpu=0 gpu=0
+[c3-gui] t=72 clients=8 client_status=0 client_pid=167 client_type=0 scale=2 validation=3 accepted=3 rejected=0 reason=0 transfer=0 copied=0 retired=3
+[c3-display] prepare calls=28 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 3/0/0 no 0:00000000 direct 3 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=297726ms swap=306380ms frame=306381ms retires=3 on=0 one=1 multi=0 stall=1 long=1 missed=180 max_us=1495846 mean_us=757487 hz=120
+[c3-gpu-diag] pub=7/6 imp=0/3 f=1:13/13(2,0,2) fw=29/3/13/12 dir=3/2/0/2/0/0 gop=0/0/0/0 tsw=3/2/0 latch_max=6489 latch_sum=9849
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+[elish-cpufreq] tsens_deci_c=744,608 thermal_valid=1 throttle=4 edge=1 d0=1420/1420MHz,l100,q100,n19 d1=2054/2054MHz,l100,q100,n11 d2=2553/2553MHz,l100,q100,n38
+[c3-usb] edb rx=1543 tx=10544 gen=4
+[c3-gpu-memory] t=68 kernel=24 system=13 peak=13 live=13/0/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=3 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=68 ticks=242996 passes=9867 map_kib=124280 submit_kib=76932 complete_kib=0
+[c3-usb] edb rx=1585 tx=10712 gen=4
+
+[elish-cpufreq] tsens_deci_c=752,605 thermal_valid=1 throttle=4 edge=1 d0=1420/1420MHz,l100,q100,n19 d1=2054/2054MHz,l95,q100,n11 d2=2553/2553MHz,l90,q100,n38
+[c3-retire] retired=3 direct=3 blank=0 cpu=0 gpu=0
+[c3-gui] t=75 clients=8 client_status=0 client_pid=167 client_type=0 scale=2 validation=3 accepted=3 rejected=0 reason=0 transfer=0 copied=0 retired=3
+[c3-display] prepare calls=28 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 3/0/0 no 0:00000000 direct 3 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=297726ms swap=306380ms frame=306381ms retires=3 on=0 one=1 multi=0 stall=1 long=1 missed=180 max_us=1495846 mean_us=757487 hz=120
+[c3-gpu-diag] pub=7/6 imp=0/3 f=1:13/13(2,0,2) fw=29/3/13/12 dir=3/2/0/2/0/0 gop=0/0/0/0 tsw=3/2/0 latch_max=6489 latch_sum=9849
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-usb] edb rx=1627 tx=10880 gen=4
+[touch-latency] irq=242 gaps=0 read_err=38 fallback=0 n=218 max_us=2881 bins=0/142/6/11/36/23/0/0 overflow=0 hid_err=0
+[c3-gpu-memory] t=70 kernel=24 system=13 peak=13 live=13/0/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=3 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=70 ticks=242996 passes=9867 map_kib=124280 submit_kib=76932 complete_kib=0
+
+[c3-usb] edb rx=1690 tx=11048 gen=4
+
+[elish-cpufreq] tsens_deci_c=806,612 thermal_valid=1 throttle=4 edge=1 d0=1420/1516MHz,l100,q100,n21 d1=2054/2150MHz,l95,q100,n13 d2=2553/2649MHz,l100,q100,n40
+[c3-usb] edb rx=1732 tx=11300 gen=4
+[c3-gpu-memory] t=72 kernel=24 system=22 peak=22 live=13/8/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=4 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=72 ticks=3215388 passes=16396 map_kib=141376 submit_kib=3333676 complete_kib=0
+[c3-retire] retired=3 direct=3 blank=0 cpu=0 gpu=0
+[c3-gui] t=78 clients=8 client_status=0 client_pid=167 client_type=0 scale=2 validation=3 accepted=3 rejected=0 reason=0 transfer=0 copied=0 retired=3
+[c3-display] prepare calls=28 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 3/0/0 no 0:00000000 direct 3 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=297726ms swap=306380ms frame=306381ms retires=3 on=0 one=1 multi=0 stall=1 long=1 missed=180 max_us=1495846 mean_us=757487 hz=120
+[c3-gpu-diag] pub=9/7 imp=33/3 f=1:548/548(2,0,2) fw=648/3/13/12 dir=3/2/0/2/0/0 gop=0/0/0/0 tsw=4/2/0 latch_max=6489 latch_sum=9849
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-gpu-metal] op=9/7 bad=0 gr=7 cal=2022 sel=4/0 ext=7/0/55 inf=0 r1=P4 e0 r2=
+
+[c3-usb] edb rx=1774 tx=11468 gen=4
+
+[elish-cpufreq] tsens_deci_c=810,608 thermal_valid=1 throttle=5 edge=1 d0=1344/1420MHz,l100,q100,n22 d1=1958/2054MHz,l95,q100,n14 d2=2457/2553MHz,l72,q100,n41
+[c3-gpu-memory] t=74 kernel=24 system=47 peak=47 live=13/33/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=4 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=74 ticks=4425078 passes=24724 map_kib=141376 submit_kib=4701400 complete_kib=0
+[c3-usb] edb rx=1816 tx=11636 gen=4
+[c3-battery] master SE13 GPIO 36/37 addr=0x55 4392 mV 0 mA SoC=99% RemCap=3439 FullCap=3474 DesignCap=4300 mAh temp=34.2 C cycles=922
+[c3-battery] slave SE0 GPIO 28/29 addr=0x55 4393 mV 0 mA SoC=98% RemCap=3459 FullCap=3531 DesignCap=4300 mAh temp=31.4 C cycles=962
+[c3-battery] SMB5 SID 2 USBIN=0x10 path=0x95 state=0x45 enabled=0x98 external=1 online=1 charging=0
+[touch-latency] irq=242 gaps=0 read_err=38 fallback=0 n=218 max_us=2881 bins=0/142/6/11/36/23/0/0 overflow=0 hid_err=0
+[c3-retire] retired=3 direct=3 blank=0 cpu=0 gpu=0
+[c3-gui] t=81 clients=8 client_status=0 client_pid=167 client_type=0 scale=2 validation=3 accepted=3 rejected=0 reason=0 transfer=0 copied=0 retired=3
+[c3-display] prepare calls=28 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 3/0/0 no 0:00000000 direct 3 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=297726ms swap=306380ms frame=306381ms retires=3 on=0 one=1 multi=0 stall=1 long=1 missed=180 max_us=1495846 mean_us=757487 hz=120
+[c3-gpu-diag] pub=9/7 imp=37/3 f=1:560/560(2,0,2) fw=677/8/559/558 dir=3/2/0/2/0/0 gop=0/0/0/0 tsw=4/2/0 latch_max=6489 latch_sum=9849
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-gpu-metal] op=9/7 bad=0 gr=7 cal=2251 sel=6/0 ext=7/e00002d6/55 inf=0 r1=P4 e0 r2=
+[c3-gpu-fault] t=81 f=0 st=0 rbbm=0/0 int=0 cp=0/0 rp=0 wp=0 fsr=0 far=0 fsyn=0
+[c3-gpu-fault2] vm=0(0,0,0) boref=0/0 imp=0/19/0 ust=0/0/0/0/0 fw=8/559/558 rs=0/0 flt=0
+[c3-gpu] t=81 iogpu=-1 IOAcceleratorES=1
+[c3-usb] edb rx=1858 tx=11804 gen=4
+[elish-cpufreq] tsens_deci_c=794,605 thermal_valid=1 throttle=3 edge=1 d0=1516/1516MHz,l100,q85,n24 d1=2150/2150MHz,l100,q100,n16 d2=2649/2649MHz,l90,q100,n43
+[c3-gpu-memory] t=76 kernel=24 system=47 peak=47 live=13/34/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=4 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=76 ticks=4484947 passes=24883 map_kib=141376 submit_kib=4752688 complete_kib=0
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+[c3-usb] edb rx=1921 tx=11972 gen=4
+[c3-usb] edb rx=1963 tx=12224 gen=4
+[elish-cpufreq] tsens_deci_c=779,608 thermal_valid=1 throttle=4 edge=1 d0=1420/1420MHz,l100,q100,n25 d1=2054/2054MHz,l90,q100,n17 d2=2553/2553MHz,l14,q100,n44
+[c3-gpu-memory] t=78 kernel=24 system=27 peak=47 live=13/14/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=4 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=78 ticks=4485154 passes=24897 map_kib=141376 submit_kib=4752688 complete_kib=0
+[c3-retire] retired=3 direct=3 blank=0 cpu=0 gpu=0
+[c3-gui] t=84 clients=8 client_status=0 client_pid=167 client_type=0 scale=2 validation=3 accepted=3 rejected=0 reason=0 transfer=0 copied=0 retired=3
+[c3-display] prepare calls=28 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 3/0/0 no 0:00000000 direct 3 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=297726ms swap=306380ms frame=306381ms retires=3 on=0 one=1 multi=0 stall=1 long=1 missed=180 max_us=1495846 mean_us=757487 hz=120
+[c3-gpu-diag] pub=9/7 imp=37/3 f=1:560/560(2,0,2) fw=683/8/559/558 dir=3/2/0/2/0/0 gop=0/0/0/0 tsw=4/2/0 latch_max=6489 latch_sum=9849
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-gpu-metal] op=9/7 bad=0 gr=7 cal=2265 sel=4/0 ext=7/e00002d6/55 inf=0 r1=P4 e0 r2=
+[c3-usb] edb rx=2005 tx=12392 gen=4
+[touch-latency] irq=242 gaps=0 read_err=38 fallback=0 n=218 max_us=2881 bins=0/142/6/11/36/23/0/0 overflow=0 hid_err=0
+[c3-gpu-memory] t=80 kernel=24 system=27 peak=47 live=13/14/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=4 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=80 ticks=4485154 passes=24897 map_kib=141376 submit_kib=4752688 complete_kib=0
+[c3-usb] edb rx=2047 tx=12560 gen=4
+[elish-cpufreq] tsens_deci_c=736,605 thermal_valid=1 throttle=3 edge=1 d0=1516/1420MHz,l100,q100,n26 d1=2150/2054MHz,l100,q100,n18 d2=2649/2553MHz,l100,q100,n45
+
+
+[c3-retire] retired=3 direct=3 blank=0 cpu=0 gpu=0
+[c3-gui] t=87 clients=8 client_status=0 client_pid=167 client_type=0 scale=2 validation=3 accepted=3 rejected=0 reason=0 transfer=0 copied=0 retired=3
+[c3-display] prepare calls=28 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 3/0/0 no 0:00000000 direct 3 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=297726ms swap=306380ms frame=306381ms retires=3 on=0 one=1 multi=0 stall=1 long=1 missed=180 max_us=1495846 mean_us=757487 hz=120
+[c3-gpu-diag] pub=9/7 imp=37/3 f=1:560/560(2,0,2) fw=683/8/559/558 dir=3/2/0/2/0/0 gop=0/0/0/0 tsw=4/2/0 latch_max=6489 latch_sum=9849
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-gpu-metal] op=9/7 bad=0 gr=7 cal=2268 sel=13/0 ext=7/e00002d6/55 inf=0 r1=P4 e0 r2=
+[c3-usb] edb rx=2110 tx=12812 gen=4
+[c3-gpu-memory] t=82 kernel=24 system=31 peak=47 live=13/17/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=4 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=82 ticks=4577507 passes=28056 map_kib=141376 submit_kib=4803976 complete_kib=0
+[elish-cpufreq] tsens_deci_c=802,608 thermal_valid=1 throttle=4 edge=1 d0=1420/1516MHz,l100,q100,n27 d1=2054/2150MHz,l100,q100,n19 d2=2553/2649MHz,l95,q100,n46
+[c3-usb] edb rx=2152 tx=12980 gen=4
+[c3-usb] edb rx=2194 tx=13148 gen=4
+[c3-gpu-memory] t=84 kernel=24 system=48 peak=48 live=13/34/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=4 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=84 ticks=4665050 passes=32263 map_kib=141376 submit_kib=4855264 complete_kib=0
+[c3-retire] retired=3 direct=3 blank=0 cpu=0 gpu=0
+[c3-gui] t=90 clients=8 client_status=0 client_pid=167 client_type=0 scale=2 validation=3 accepted=3 rejected=0 reason=0 transfer=0 copied=0 retired=3
+[c3-display] prepare calls=28 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 3/0/0 no 0:00000000 direct 3 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=297726ms swap=306380ms frame=306381ms retires=3 on=0 one=1 multi=0 stall=1 long=1 missed=180 max_us=1495846 mean_us=757487 hz=120
+[c3-gpu-diag] pub=9/7 imp=41/3 f=1:572/572(2,0,2) fw=713/16/571/570 dir=3/2/0/2/0/0 gop=0/0/0/0 tsw=4/2/0 latch_max=6489 latch_sum=9849
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-gpu-metal] op=9/7 bad=0 gr=7 cal=2371 sel=8/0 ext=7/e00002d6/55 inf=0 r1=P4 e0 r2=
+[c3-gpu-fault] t=90 f=0 st=0 rbbm=0/0 int=0 cp=0/0 rp=0 wp=0 fsr=0 far=0 fsyn=0
+[c3-gpu-fault2] vm=0(0,0,0) boref=0/0 imp=0/19/0 ust=0/0/0/0/0 fw=16/571/570 rs=0/0 flt=0
+[c3-battery] master SE13 GPIO 36/37 addr=0x55 4393 mV 0 mA SoC=99% RemCap=3439 FullCap=3474 DesignCap=4300 mAh temp=34.3 C cycles=922
+[c3-battery] slave SE0 GPIO 28/29 addr=0x55 4394 mV 0 mA SoC=98% RemCap=3459 FullCap=3531 DesignCap=4300 mAh temp=31.5 C cycles=962
+[c3-battery] SMB5 SID 2 USBIN=0x10 path=0x95 state=0x45 enabled=0x98 external=1 online=1 charging=0
+[elish-cpufreq] tsens_deci_c=740,601 thermal_valid=1 throttle=4 edge=1 d0=1420/1420MHz,l100,q100,n27 d1=2054/2054MHz,l95,q100,n19 d2=2553/2553MHz,l76,q100,n46
+[touch-latency] irq=242 gaps=0 read_err=38 fallback=0 n=218 max_us=2881 bins=0/142/6/11/36/23/0/0 overflow=0 hid_err=0
+[c3-usb] edb rx=2236 tx=13316 gen=4
+[c3-gpu-memory] t=86 kernel=24 system=44 peak=48 live=13/30/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=4 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=86 ticks=4665098 passes=32266 map_kib=141376 submit_kib=4855264 complete_kib=0
+[c3-usb] edb rx=2299 tx=13568 gen=4
+
+
+
+
+
+
+
+
+
+
+[c3-open] us=352436008 count=9 pid=313 name=PerfPowerService type=0
+[elish-cpufreq] tsens_deci_c=752,601 thermal_valid=1 throttle=4 edge=1 d0=1420/1420MHz,l86,q100,n27 d1=2054/2054MHz,l95,q100,n19 d2=2553/2553MHz,l82,q100,n46
+
+
+
+
+[c3-retire] retired=3 direct=3 blank=0 cpu=0 gpu=0
+[c3-gui] t=93 clients=9 client_status=0 client_pid=313 client_type=0 scale=2 validation=3 accepted=3 rejected=0 reason=0 transfer=0 copied=0 retired=3
+[c3-display] prepare calls=28 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 3/0/0 no 0:00000000 direct 3 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=297726ms swap=306380ms frame=306381ms retires=3 on=0 one=1 multi=0 stall=1 long=1 missed=180 max_us=1495846 mean_us=757487 hz=120
+[c3-gpu-diag] pub=9/7 imp=41/3 f=1:572/572(2,0,2) fw=719/16/571/570 dir=3/2/0/2/0/0 gop=0/0/0/0 tsw=4/2/0 latch_max=6489 latch_sum=9849
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-gpu-metal] op=9/7 bad=0 gr=7 cal=2385 sel=4/0 ext=7/e00002d6/55 inf=0 r1=P4 e0 r2=
+[c3-gpu] t=93 iogpu=-1 IOAcceleratorES=1
+[c3-usb] edb rx=2341 tx=13736 gen=4
+[c3-gpu-memory] t=88 kernel=24 system=28 peak=48 live=13/14/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=4 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=88 ticks=4665262 passes=32277 map_kib=141376 submit_kib=4855264 complete_kib=0
+
+[c3-usb] edb rx=2383 tx=13904 gen=4
+[elish-cpufreq] tsens_deci_c=763,593 thermal_valid=1 throttle=1 edge=1 d0=1708/1708MHz,l80,q100,n30 d1=2342/2342MHz,l86,q100,n22 d2=2841/2841MHz,l9,q100,n49
+[touch-latency] irq=242 gaps=0 read_err=38 fallback=0 n=218 max_us=2881 bins=0/142/6/11/36/23/0/0 overflow=0 hid_err=0
+[c3-usb] edb rx=2425 tx=14072 gen=4
+[c3-gpu-memory] t=90 kernel=24 system=28 peak=48 live=13/14/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=4 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=90 ticks=4665262 passes=32277 map_kib=141376 submit_kib=4855264 complete_kib=0
+[c3-retire] retired=3 direct=3 blank=0 cpu=0 gpu=0
+[c3-gui] t=96 clients=9 client_status=0 client_pid=313 client_type=0 scale=2 validation=3 accepted=3 rejected=0 reason=0 transfer=0 copied=0 retired=3
+[c3-display] prepare calls=28 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 3/0/0 no 0:00000000 direct 3 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=297726ms swap=306380ms frame=306381ms retires=3 on=0 one=1 multi=0 stall=1 long=1 missed=180 max_us=1495846 mean_us=757487 hz=120
+[c3-gpu-diag] pub=9/7 imp=41/3 f=1:572/572(2,0,2) fw=719/16/571/570 dir=3/2/0/2/0/0 gop=0/0/0/0 tsw=4/2/0 latch_max=6489 latch_sum=9849
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-usb] edb rx=2467 tx=14240 gen=4
+[elish-cpufreq] tsens_deci_c=802,601 thermal_valid=1 throttle=2 edge=1 d0=1612/1708MHz,l52,q100,n31 d1=2246/2342MHz,l95,q100,n23 d2=2745/2841MHz,l39,q100,n50
+[c3-gpu-memory] t=92 kernel=24 system=28 peak=48 live=13/14/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=4 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=92 ticks=4665262 passes=32277 map_kib=141376 submit_kib=4855264 complete_kib=0
+[c3-usb] edb rx=2530 tx=14492 gen=4
+[c3-usb] edb rx=2572 tx=14660 gen=4
+[elish-cpufreq] tsens_deci_c=752,585 thermal_valid=1 throttle=1 edge=1 d0=1708/1708MHz,l4,q70,n32 d1=2342/2342MHz,l95,q100,n24 d2=2841/2841MHz,l0,q100,n51
+[c3-retire] retired=3 direct=3 blank=0 cpu=0 gpu=0
+[c3-gui] t=99 clients=9 client_status=0 client_pid=313 client_type=0 scale=2 validation=3 accepted=3 rejected=0 reason=0 transfer=0 copied=0 retired=3
+[c3-display] prepare calls=28 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 3/0/0 no 0:00000000 direct 3 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=297726ms swap=306380ms frame=306381ms retires=3 on=0 one=1 multi=0 stall=1 long=1 missed=180 max_us=1495846 mean_us=757487 hz=120
+[c3-gpu-diag] pub=9/7 imp=41/3 f=1:572/572(2,0,2) fw=719/16/571/570 dir=3/2/0/2/0/0 gop=0/0/0/0 tsw=4/2/0 latch_max=6489 latch_sum=9849
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-gpu-memory] t=94 kernel=24 system=28 peak=48 live=13/14/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=4 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=94 ticks=4665262 passes=32277 map_kib=141376 submit_kib=4855264 complete_kib=0
+[c3-usb] edb rx=2614 tx=14828 gen=4
+[c3-battery] master SE13 GPIO 36/37 addr=0x55 4393 mV 0 mA SoC=99% RemCap=3439 FullCap=3474 DesignCap=4300 mAh temp=34.4 C cycles=922
+[c3-battery] slave SE0 GPIO 28/29 addr=0x55 4394 mV 0 mA SoC=98% RemCap=3459 FullCap=3531 DesignCap=4300 mAh temp=31.6 C cycles=962
+[c3-battery] SMB5 SID 2 USBIN=0x10 path=0x95 state=0x45 enabled=0x98 external=1 online=1 charging=0
+[touch-latency] irq=242 gaps=0 read_err=38 fallback=0 n=218 max_us=2881 bins=0/142/6/11/36/23/0/0 overflow=0 hid_err=0
+[elish-cpufreq] tsens_deci_c=744,585 thermal_valid=1 throttle=0 edge=1 d0=1804/1804MHz,l9,q100,n33 d1=2419/2419MHz,l72,q100,n25 d2=3187/2841MHz,l9,q100,n52
+[c3-usb] edb rx=2656 tx=14996 gen=4
+[c3-gpu-memory] t=96 kernel=24 system=28 peak=48 live=13/14/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=4 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=96 ticks=4665262 passes=32277 map_kib=141376 submit_kib=4855264 complete_kib=0
+[c3-retire] retired=3 direct=3 blank=0 cpu=0 gpu=0
+[c3-gui] t=102 clients=9 client_status=0 client_pid=313 client_type=0 scale=2 validation=3 accepted=3 rejected=0 reason=0 transfer=0 copied=0 retired=3
+[c3-display] prepare calls=28 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 3/0/0 no 0:00000000 direct 3 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=297726ms swap=306380ms frame=306381ms retires=3 on=0 one=1 multi=0 stall=1 long=1 missed=180 max_us=1495846 mean_us=757487 hz=120
+[c3-gpu-diag] pub=9/7 imp=41/3 f=1:572/572(2,0,2) fw=719/16/571/570 dir=3/2/0/2/0/0 gop=0/0/0/0 tsw=4/2/0 latch_max=6489 latch_sum=9849
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+[c3-usb] edb rx=2698 tx=15164 gen=4
+[elish-cpufreq] tsens_deci_c=787,601 thermal_valid=1 throttle=0 edge=1 d0=1804/1804MHz,l47,q100,n33 d1=2419/2419MHz,l72,q100,n25 d2=3187/2841MHz,l33,q100,n52
+[c3-usb] edb rx=2761 tx=15416 gen=4
+[c3-gpu-memory] t=98 kernel=24 system=28 peak=48 live=13/14/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=4 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=98 ticks=4665262 passes=32277 map_kib=141376 submit_kib=4855264 complete_kib=0
+
+[c3-usb] edb rx=2803 tx=15584 gen=4
+[c3-retire] retired=3 direct=3 blank=0 cpu=0 gpu=0
+[c3-gui] t=105 clients=9 client_status=0 client_pid=313 client_type=0 scale=2 validation=3 accepted=3 rejected=0 reason=0 transfer=0 copied=0 retired=3
+[c3-display] prepare calls=28 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 3/0/0 no 0:00000000 direct 3 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=297726ms swap=306380ms frame=306381ms retires=3 on=0 one=1 multi=0 stall=1 long=1 missed=180 max_us=1495846 mean_us=757487 hz=120
+[c3-gpu-diag] pub=9/7 imp=41/3 f=1:572/572(2,0,2) fw=719/16/571/570 dir=3/2/0/2/0/0 gop=0/0/0/0 tsw=4/2/0 latch_max=6489 latch_sum=9849
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[elish-cpufreq] tsens_deci_c=755,585 thermal_valid=1 throttle=1 edge=1 d0=1708/1708MHz,l4,q100,n34 d1=2342/2342MHz,l100,q100,n26 d2=2841/2841MHz,l0,q100,n53
+[touch-latency] irq=242 gaps=0 read_err=38 fallback=0 n=218 max_us=2881 bins=0/142/6/11/36/23/0/0 overflow=0 hid_err=0
+[c3-gpu-memory] t=100 kernel=24 system=28 peak=48 live=13/14/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=4 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=100 ticks=4665262 passes=32277 map_kib=141376 submit_kib=4855264 complete_kib=0
+[c3-usb] edb rx=2845 tx=15752 gen=4
+
+[c3-usb] edb rx=2887 tx=15920 gen=4
+[elish-cpufreq] tsens_deci_c=740,585 thermal_valid=1 throttle=0 edge=1 d0=1804/1804MHz,l0,q0,n35 d1=2419/2419MHz,l77,q100,n27 d2=3187/2841MHz,l0,q100,n54
+[c3-gpu-memory] t=102 kernel=24 system=28 peak=48 live=13/14/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=4 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=102 ticks=4665262 passes=32277 map_kib=141376 submit_kib=4855264 complete_kib=0
+[c3-retire] retired=3 direct=3 blank=0 cpu=0 gpu=0
+[c3-gui] t=108 clients=9 client_status=0 client_pid=313 client_type=0 scale=2 validation=3 accepted=3 rejected=0 reason=0 transfer=0 copied=0 retired=3
+[c3-display] prepare calls=28 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 3/0/0 no 0:00000000 direct 3 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=297726ms swap=306380ms frame=306381ms retires=3 on=0 one=1 multi=0 stall=1 long=1 missed=180 max_us=1495846 mean_us=757487 hz=120
+[c3-gpu-diag] pub=9/7 imp=41/3 f=1:572/572(2,0,2) fw=719/16/571/570 dir=3/2/0/2/0/0 gop=0/0/0/0 tsw=4/2/0 latch_max=6489 latch_sum=9849
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-usb] edb rx=2929 tx=16088 gen=4
+
+[c3-usb] edb rx=2992 tx=16340 gen=4
+[elish-cpufreq] tsens_deci_c=818,601 thermal_valid=1 throttle=2 edge=1 d0=1612/1708MHz,l80,q100,n37 d1=2246/2342MHz,l90,q100,n29 d2=2745/2841MHz,l38,q100,n56
+[c3-gpu-memory] t=104 kernel=24 system=28 peak=48 live=13/14/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=4 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=104 ticks=4665262 passes=32277 map_kib=141376 submit_kib=4855264 complete_kib=0
+[c3-battery] master SE13 GPIO 36/37 addr=0x55 4392 mV -16 mA SoC=99% RemCap=3439 FullCap=3474 DesignCap=4300 mAh temp=34.5 C cycles=922
+[c3-battery] slave SE0 GPIO 28/29 addr=0x55 4392 mV -13 mA SoC=98% RemCap=3459 FullCap=3531 DesignCap=4300 mAh temp=31.6 C cycles=962
+[c3-battery] SMB5 SID 2 USBIN=0x10 path=0x95 state=0x45 enabled=0x98 external=1 online=1 charging=0
+[c3-usb] edb rx=3034 tx=16508 gen=4
+[touch-latency] irq=242 gaps=0 read_err=38 fallback=0 n=218 max_us=2881 bins=0/142/6/11/36/23/0/0 overflow=0 hid_err=0
+[c3-retire] retired=3 direct=3 blank=0 cpu=0 gpu=0
+[c3-gui] t=111 clients=9 client_status=0 client_pid=313 client_type=0 scale=2 validation=3 accepted=3 rejected=0 reason=0 transfer=0 copied=0 retired=3
+[c3-display] prepare calls=28 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 3/0/0 no 0:00000000 direct 3 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=297726ms swap=306380ms frame=306381ms retires=3 on=0 one=1 multi=0 stall=1 long=1 missed=180 max_us=1495846 mean_us=757487 hz=120
+[c3-gpu-diag] pub=9/7 imp=41/3 f=1:572/572(2,0,2) fw=719/16/571/570 dir=3/2/0/2/0/0 gop=0/0/0/0 tsw=4/2/0 latch_max=6489 latch_sum=9849
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-usb] edb rx=3076 tx=16676 gen=4
+[elish-cpufreq] tsens_deci_c=752,585 thermal_valid=1 throttle=1 edge=1 d0=1708/1708MHz,l28,q0,n38 d1=2342/2342MHz,l80,q100,n30 d2=2841/2841MHz,l4,q100,n57
+[c3-gpu-memory] t=106 kernel=24 system=28 peak=48 live=13/14/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=4 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=106 ticks=4665262 passes=32277 map_kib=141376 submit_kib=4855264 complete_kib=0
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+[c3-usb] edb rx=3118 tx=16844 gen=4
+[bd-capture] pitch=6400 scale=4 size=400x640 rgb=2562 error=0
+[c3-gpu-memory] t=108 kernel=24 system=28 peak=48 live=13/14/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=4 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=108 ticks=4665262 passes=32277 map_kib=141376 submit_kib=4855264 complete_kib=0
+[elish-cpufreq] tsens_deci_c=763,589 thermal_valid=1 throttle=1 edge=1 d0=1708/1708MHz,l22,q100,n41 d1=2342/2342MHz,l81,q100,n32 d2=2841/2841MHz,l45,q100,n59
+[c3-retire] retired=3 direct=3 blank=0 cpu=0 gpu=0
+[c3-gui] t=114 clients=9 client_status=0 client_pid=313 client_type=0 scale=2 validation=3 accepted=3 rejected=0 reason=0 transfer=0 copied=0 retired=3
+[c3-display] prepare calls=28 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 3/0/0 no 0:00000000 direct 3 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=297726ms swap=306380ms frame=306381ms retires=3 on=0 one=1 multi=0 stall=1 long=1 missed=180 max_us=1495846 mean_us=757487 hz=120
+[c3-gpu-diag] pub=9/7 imp=41/3 f=1:572/572(2,0,2) fw=719/16/571/570 dir=3/2/0/2/0/0 gop=0/0/0/0 tsw=4/2/0 latch_max=6489 latch_sum=9849
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-usb] edb rx=3151 tx=16844 gen=4
+[touch-latency] irq=242 gaps=0 read_err=38 fallback=0 n=218 max_us=2881 bins=0/142/6/11/36/23/0/0 overflow=0 hid_err=0
+[c3-gpu-memory] t=110 kernel=24 system=28 peak=48 live=13/14/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=4 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=110 ticks=4665262 passes=32277 map_kib=141376 submit_kib=4855264 complete_kib=0
+[elish-cpufreq] tsens_deci_c=775,601 thermal_valid=1 throttle=1 edge=1 d0=1708/1708MHz,l13,q100,n41 d1=2342/2342MHz,l81,q100,n32 d2=2841/2841MHz,l45,q100,n59
+[c3-retire] retired=3 direct=3 blank=0 cpu=0 gpu=0
+[c3-gui] t=117 clients=9 client_status=0 client_pid=313 client_type=0 scale=2 validation=3 accepted=3 rejected=0 reason=0 transfer=0 copied=0 retired=3
+[c3-display] prepare calls=28 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 3/0/0 no 0:00000000 direct 3 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=297726ms swap=306380ms frame=306381ms retires=3 on=0 one=1 multi=0 stall=1 long=1 missed=180 max_us=1495846 mean_us=757487 hz=120
+[c3-gpu-diag] pub=9/7 imp=41/3 f=1:572/572(2,0,2) fw=719/16/571/570 dir=3/2/0/2/0/0 gop=0/0/0/0 tsw=4/2/0 latch_max=6489 latch_sum=9849
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-gpu-memory] t=112 kernel=24 system=28 peak=48 live=13/14/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=4 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=112 ticks=4665262 passes=32277 map_kib=141376 submit_kib=4855264 complete_kib=0
+
+[elish-cpufreq] tsens_deci_c=775,605 thermal_valid=1 throttle=1 edge=1 d0=1708/1708MHz,l39,q100,n41 d1=2342/2342MHz,l80,q100,n32 d2=2841/2841MHz,l35,q100,n59
+[c3-gpu-memory] t=114 kernel=24 system=28 peak=48 live=13/14/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=4 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=114 ticks=4665262 passes=32277 map_kib=141376 submit_kib=4855264 complete_kib=0
+
+[c3-retire] retired=3 direct=3 blank=0 cpu=0 gpu=0
+[c3-gui] t=120 clients=9 client_status=0 client_pid=313 client_type=0 scale=2 validation=3 accepted=3 rejected=0 reason=0 transfer=0 copied=0 retired=3
+[c3-display] prepare calls=28 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 3/0/0 no 0:00000000 direct 3 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=297726ms swap=306380ms frame=306381ms retires=3 on=0 one=1 multi=0 stall=1 long=1 missed=180 max_us=1495846 mean_us=757487 hz=120
+[c3-gpu-diag] pub=9/7 imp=41/3 f=1:572/572(2,0,2) fw=719/16/571/570 dir=3/2/0/2/0/0 gop=0/0/0/0 tsw=4/2/0 latch_max=6489 latch_sum=9849
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-battery] master SE13 GPIO 36/37 addr=0x55 4392 mV -5 mA SoC=99% RemCap=3439 FullCap=3474 DesignCap=4300 mAh temp=34.6 C cycles=922
+[c3-battery] slave SE0 GPIO 28/29 addr=0x55 4394 mV -5 mA SoC=98% RemCap=3459 FullCap=3531 DesignCap=4300 mAh temp=31.6 C cycles=962
+[c3-battery] SMB5 SID 2 USBIN=0x10 path=0x95 state=0x45 enabled=0x98 external=1 online=1 charging=0
+[elish-cpufreq] tsens_deci_c=736,593 thermal_valid=1 throttle=2 edge=1 d0=1612/1516MHz,l9,q100,n44 d1=2246/2150MHz,l95,q100,n35 d2=2745/2649MHz,l40,q100,n62
+[touch-latency] irq=242 gaps=0 read_err=38 fallback=0 n=218 max_us=2881 bins=0/142/6/11/36/23/0/0 overflow=0 hid_err=0
+
+
+[c3-gpu-memory] t=116 kernel=24 system=28 peak=48 live=13/14/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=4 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=116 ticks=4665262 passes=32277 map_kib=141376 submit_kib=4855264 complete_kib=0
+
+
+
+
+
+
+
+
+
+
+[elish-cpufreq] tsens_deci_c=763,593 thermal_valid=1 throttle=2 edge=1 d0=1612/1612MHz,l4,q100,n44 d1=2246/2246MHz,l80,q100,n35 d2=2745/2745MHz,l33,q100,n62
+[c3-retire] retired=3 direct=3 blank=0 cpu=0 gpu=0
+[c3-gui] t=123 clients=9 client_status=0 client_pid=313 client_type=0 scale=2 validation=3 accepted=3 rejected=0 reason=0 transfer=0 copied=0 retired=3
+[c3-display] prepare calls=28 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 3/0/0 no 0:00000000 direct 3 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=297726ms swap=306380ms frame=306381ms retires=3 on=0 one=1 multi=0 stall=1 long=1 missed=180 max_us=1495846 mean_us=757487 hz=120
+[c3-gpu-diag] pub=9/7 imp=41/3 f=1:572/572(2,0,2) fw=719/16/571/570 dir=3/2/0/2/0/0 gop=0/0/0/0 tsw=4/2/0 latch_max=6489 latch_sum=9849
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-gpu] t=123 iogpu=-1 IOAcceleratorES=1
+[c3-gpu-memory] t=118 kernel=24 system=28 peak=48 live=13/14/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=4 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=118 ticks=4665262 passes=32277 map_kib=141376 submit_kib=4855264 complete_kib=0
+
+[elish-cpufreq] tsens_deci_c=763,589 thermal_valid=1 throttle=2 edge=1 d0=1612/1612MHz,l4,q100,n44 d1=2246/2246MHz,l82,q100,n35 d2=2745/2745MHz,l33,q100,n62
+[touch-latency] irq=242 gaps=0 read_err=38 fallback=0 n=218 max_us=2881 bins=0/142/6/11/36/23/0/0 overflow=0 hid_err=0
+[c3-gpu-memory] t=120 kernel=24 system=28 peak=48 live=13/14/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=4 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=120 ticks=4665262 passes=32277 map_kib=141376 submit_kib=4855264 complete_kib=0
+
+[c3-retire] retired=3 direct=3 blank=0 cpu=0 gpu=0
+[c3-gui] t=126 clients=9 client_status=0 client_pid=313 client_type=0 scale=2 validation=3 accepted=3 rejected=0 reason=0 transfer=0 copied=0 retired=3
+[c3-display] prepare calls=28 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 3/0/0 no 0:00000000 direct 3 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=297726ms swap=306380ms frame=306381ms retires=3 on=0 one=1 multi=0 stall=1 long=1 missed=180 max_us=1495846 mean_us=757487 hz=120
+[c3-gpu-diag] pub=9/7 imp=41/3 f=1:572/572(2,0,2) fw=719/16/571/570 dir=3/2/0/2/0/0 gop=0/0/0/0 tsw=4/2/0 latch_max=6489 latch_sum=9849
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+
+[elish-cpufreq] tsens_deci_c=752,589 thermal_valid=1 throttle=2 edge=1 d0=1612/1612MHz,l33,q100,n46 d1=2246/2246MHz,l100,q100,n37 d2=2745/2745MHz,l28,q100,n64
+[c3-gpu-memory] t=122 kernel=24 system=28 peak=48 live=13/14/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=4 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=122 ticks=4665262 passes=32277 map_kib=141376 submit_kib=4855264 complete_kib=0
+[c3-retire] retired=3 direct=3 blank=0 cpu=0 gpu=0
+[c3-gui] t=129 clients=9 client_status=0 client_pid=313 client_type=0 scale=2 validation=3 accepted=3 rejected=0 reason=0 transfer=0 copied=0 retired=3
+[c3-display] prepare calls=28 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 3/0/0 no 0:00000000 direct 3 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=297726ms swap=306380ms frame=306381ms retires=3 on=0 one=1 multi=0 stall=1 long=1 missed=180 max_us=1495846 mean_us=757487 hz=120
+[c3-gpu-diag] pub=9/7 imp=41/3 f=1:572/572(2,0,2) fw=719/16/571/570 dir=3/2/0/2/0/0 gop=0/0/0/0 tsw=4/2/0 latch_max=6489 latch_sum=9849
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[elish-cpufreq] tsens_deci_c=755,593 thermal_valid=1 throttle=2 edge=1 d0=1612/1612MHz,l8,q100,n46 d1=2246/2246MHz,l77,q100,n37 d2=2745/2745MHz,l52,q100,n64
+[c3-gpu-memory] t=124 kernel=24 system=28 peak=48 live=13/14/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=4 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=124 ticks=4665262 passes=32277 map_kib=141376 submit_kib=4855264 complete_kib=0
+[c3-battery] master SE13 GPIO 36/37 addr=0x55 4391 mV 0 mA SoC=99% RemCap=3439 FullCap=3474 DesignCap=4300 mAh temp=34.7 C cycles=922
+[c3-battery] slave SE0 GPIO 28/29 addr=0x55 4394 mV 0 mA SoC=98% RemCap=3459 FullCap=3531 DesignCap=4300 mAh temp=31.7 C cycles=962
+[c3-battery] SMB5 SID 2 USBIN=0x10 path=0x95 state=0x45 enabled=0x98 external=1 online=1 charging=0
+[touch-latency] irq=242 gaps=0 read_err=38 fallback=0 n=218 max_us=2881 bins=0/142/6/11/36/23/0/0 overflow=0 hid_err=0
+[elish-cpufreq] tsens_deci_c=755,593 thermal_valid=1 throttle=2 edge=1 d0=1612/1612MHz,l8,q100,n46 d1=2246/2246MHz,l85,q100,n37 d2=2745/2745MHz,l50,q100,n64
+[c3-gpu-memory] t=126 kernel=24 system=28 peak=48 live=13/14/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=4 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=126 ticks=4665262 passes=32277 map_kib=141376 submit_kib=4855264 complete_kib=0
+[c3-retire] retired=3 direct=3 blank=0 cpu=0 gpu=0
+[c3-gui] t=132 clients=9 client_status=0 client_pid=313 client_type=0 scale=2 validation=3 accepted=3 rejected=0 reason=0 transfer=0 copied=0 retired=3
+[c3-display] prepare calls=28 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 3/0/0 no 0:00000000 direct 3 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=297726ms swap=306380ms frame=306381ms retires=3 on=0 one=1 multi=0 stall=1 long=1 missed=180 max_us=1495846 mean_us=757487 hz=120
+[c3-gpu-diag] pub=9/7 imp=41/3 f=1:572/572(2,0,2) fw=719/16/571/570 dir=3/2/0/2/0/0 gop=0/0/0/0 tsw=4/2/0 latch_max=6489 latch_sum=9849
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+[elish-cpufreq] tsens_deci_c=767,593 thermal_valid=1 throttle=2 edge=1 d0=1612/1612MHz,l100,q100,n46 d1=2246/2246MHz,l85,q100,n37 d2=2745/2745MHz,l35,q100,n64
+[c3-usb] edb rx=3193 tx=17065 gen=4
+[c3-gpu-memory] t=128 kernel=24 system=28 peak=48 live=13/14/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=4 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=128 ticks=4665262 passes=32277 map_kib=141376 submit_kib=4855264 complete_kib=0
+
+[c3-usb] edb rx=3235 tx=17233 gen=4
+[c3-retire] retired=3 direct=3 blank=0 cpu=0 gpu=0
+[c3-gui] t=135 clients=9 client_status=0 client_pid=313 client_type=0 scale=2 validation=3 accepted=3 rejected=0 reason=0 transfer=0 copied=0 retired=3
+[c3-display] prepare calls=28 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 3/0/0 no 0:00000000 direct 3 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=297726ms swap=306380ms frame=306381ms retires=3 on=0 one=1 multi=0 stall=1 long=1 missed=180 max_us=1495846 mean_us=757487 hz=120
+[c3-gpu-diag] pub=9/7 imp=41/3 f=1:572/572(2,0,2) fw=719/16/571/570 dir=3/2/0/2/0/0 gop=0/0/0/0 tsw=4/2/0 latch_max=6489 latch_sum=9849
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[touch-latency] irq=242 gaps=0 read_err=38 fallback=0 n=218 max_us=2881 bins=0/142/6/11/36/23/0/0 overflow=0 hid_err=0
+[elish-cpufreq] tsens_deci_c=775,597 thermal_valid=1 throttle=2 edge=1 d0=1612/1612MHz,l52,q100,n46 d1=2246/2246MHz,l72,q100,n37 d2=2745/2745MHz,l38,q100,n64
+[c3-gpu-memory] t=130 kernel=24 system=28 peak=48 live=13/14/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=4 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=130 ticks=4665262 passes=32277 map_kib=141376 submit_kib=4855264 complete_kib=0
+[c3-usb] edb rx=3277 tx=17401 gen=4
+[c3-usb] edb rx=3340 tx=17653 gen=4
+[elish-cpufreq] tsens_deci_c=771,597 thermal_valid=1 throttle=2 edge=1 d0=1612/1612MHz,l68,q100,n46 d1=2246/2246MHz,l77,q100,n37 d2=2745/2745MHz,l38,q100,n64
+[c3-gpu-memory] t=132 kernel=24 system=28 peak=48 live=13/14/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=4 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=132 ticks=4665262 passes=32277 map_kib=141376 submit_kib=4855264 complete_kib=0
+[c3-retire] retired=3 direct=3 blank=0 cpu=0 gpu=0
+[c3-gui] t=138 clients=9 client_status=0 client_pid=313 client_type=0 scale=2 validation=3 accepted=3 rejected=0 reason=0 transfer=0 copied=0 retired=3
+[c3-display] prepare calls=28 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 3/0/0 no 0:00000000 direct 3 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=297726ms swap=306380ms frame=306381ms retires=3 on=0 one=1 multi=0 stall=1 long=1 missed=180 max_us=1495846 mean_us=757487 hz=120
+[c3-gpu-diag] pub=9/7 imp=41/3 f=1:572/572(2,0,2) fw=719/16/571/570 dir=3/2/0/2/0/0 gop=0/0/0/0 tsw=4/2/0 latch_max=6489 latch_sum=9849
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-usb] edb rx=3382 tx=17821 gen=4
+
+[c3-usb] edb rx=3424 tx=17989 gen=4
+[elish-cpufreq] tsens_deci_c=759,597 thermal_valid=1 throttle=2 edge=1 d0=1612/1612MHz,l4,q100,n46 d1=2246/2246MHz,l71,q100,n37 d2=2745/2745MHz,l42,q100,n64
+[c3-gpu-memory] t=134 kernel=24 system=28 peak=48 live=13/14/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=4 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=134 ticks=4665262 passes=32277 map_kib=141376 submit_kib=4855264 complete_kib=0
+[c3-battery] master SE13 GPIO 36/37 addr=0x55 4393 mV 0 mA SoC=99% RemCap=3439 FullCap=3474 DesignCap=4300 mAh temp=34.7 C cycles=922
+[c3-battery] slave SE0 GPIO 28/29 addr=0x55 4394 mV 0 mA SoC=98% RemCap=3459 FullCap=3531 DesignCap=4300 mAh temp=31.7 C cycles=962
+[c3-battery] SMB5 SID 2 USBIN=0x10 path=0x95 state=0x45 enabled=0x98 external=1 online=1 charging=0
+[touch-latency] irq=242 gaps=0 read_err=38 fallback=0 n=218 max_us=2881 bins=0/142/6/11/36/23/0/0 overflow=0 hid_err=0
+[c3-usb] edb rx=3466 tx=18157 gen=4
+[c3-retire] retired=3 direct=3 blank=0 cpu=0 gpu=0
+[c3-gui] t=141 clients=9 client_status=0 client_pid=313 client_type=0 scale=2 validation=3 accepted=3 rejected=0 reason=0 transfer=0 copied=0 retired=3
+[c3-display] prepare calls=28 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 3/0/0 no 0:00000000 direct 3 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=297726ms swap=306380ms frame=306381ms retires=3 on=0 one=1 multi=0 stall=1 long=1 missed=180 max_us=1495846 mean_us=757487 hz=120
+[c3-gpu-diag] pub=9/7 imp=41/3 f=1:572/572(2,0,2) fw=719/16/571/570 dir=3/2/0/2/0/0 gop=0/0/0/0 tsw=4/2/0 latch_max=6489 latch_sum=9849
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-usb] edb rx=3508 tx=18325 gen=4
+[c3-gpu-memory] t=136 kernel=24 system=28 peak=48 live=13/14/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=4 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=136 ticks=4665262 passes=32277 map_kib=141376 submit_kib=4855264 complete_kib=0
+[elish-cpufreq] tsens_deci_c=759,597 thermal_valid=1 throttle=2 edge=1 d0=1612/1612MHz,l40,q100,n46 d1=2246/2246MHz,l77,q100,n37 d2=2745/2745MHz,l38,q100,n64
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+[c3-usb] edb rx=3571 tx=18493 gen=4
+[c3-gpu-memory] t=138 kernel=24 system=28 peak=48 live=13/14/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=4 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=138 ticks=4665262 passes=32277 map_kib=141376 submit_kib=4855264 complete_kib=0
+[c3-retire] retired=3 direct=3 blank=0 cpu=0 gpu=0
+[c3-gui] t=144 clients=9 client_status=0 client_pid=313 client_type=0 scale=2 validation=3 accepted=3 rejected=0 reason=0 transfer=0 copied=0 retired=3
+[c3-display] prepare calls=28 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 3/0/0 no 0:00000000 direct 3 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=297726ms swap=306380ms frame=306381ms retires=3 on=0 one=1 multi=0 stall=1 long=1 missed=180 max_us=1495846 mean_us=757487 hz=120
+[c3-gpu-diag] pub=9/7 imp=41/3 f=1:572/572(2,0,2) fw=719/16/571/570 dir=3/2/0/2/0/0 gop=0/0/0/0 tsw=4/2/0 latch_max=6489 latch_sum=9849
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-usb] edb rx=3613 tx=18745 gen=4
+[elish-cpufreq] tsens_deci_c=787,589 thermal_valid=1 throttle=3 edge=1 d0=1516/1516MHz,l4,q100,n47 d1=2150/2150MHz,l85,q100,n38 d2=2649/2649MHz,l40,q100,n65
+[c3-usb] edb rx=3655 tx=18913 gen=4
+[touch-latency] irq=242 gaps=0 read_err=38 fallback=0 n=218 max_us=2881 bins=0/142/6/11/36/23/0/0 overflow=0 hid_err=0
+[c3-gpu-memory] t=140 kernel=24 system=28 peak=48 live=13/14/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=4 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=140 ticks=4665262 passes=32277 map_kib=141376 submit_kib=4855264 complete_kib=0
+[c3-usb] edb rx=3697 tx=19081 gen=4
+[elish-cpufreq] tsens_deci_c=759,589 thermal_valid=1 throttle=2 edge=1 d0=1612/1612MHz,l13,q100,n48 d1=2246/2246MHz,l77,q100,n39 d2=2745/2745MHz,l31,q100,n66
+[c3-retire] retired=3 direct=3 blank=0 cpu=0 gpu=0
+[c3-gui] t=147 clients=9 client_status=0 client_pid=313 client_type=0 scale=2 validation=3 accepted=3 rejected=0 reason=0 transfer=0 copied=0 retired=3
+[c3-display] prepare calls=28 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 3/0/0 no 0:00000000 direct 3 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=297726ms swap=306380ms frame=306381ms retires=3 on=0 one=1 multi=0 stall=1 long=1 missed=180 max_us=1495846 mean_us=757487 hz=120
+[c3-gpu-diag] pub=9/7 imp=41/3 f=1:572/572(2,0,2) fw=719/16/571/570 dir=3/2/0/2/0/0 gop=0/0/0/0 tsw=4/2/0 latch_max=6489 latch_sum=9849
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-usb] edb rx=3739 tx=19249 gen=4
+[c3-gpu-memory] t=142 kernel=24 system=28 peak=48 live=13/14/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=4 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=142 ticks=4665262 passes=32277 map_kib=141376 submit_kib=4855264 complete_kib=0
+[elish-cpufreq] tsens_deci_c=790,593 thermal_valid=1 throttle=2 edge=1 d0=1612/1612MHz,l18,q100,n48 d1=2246/2246MHz,l100,q100,n39 d2=2745/2745MHz,l36,q100,n66
+[c3-usb] edb rx=3781 tx=19417 gen=4
+[c3-gpu-memory] t=144 kernel=24 system=28 peak=48 live=13/14/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=4 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=144 ticks=4665262 passes=32277 map_kib=141376 submit_kib=4855264 complete_kib=0
+[c3-usb] edb rx=3844 tx=19669 gen=4
+[c3-retire] retired=3 direct=3 blank=0 cpu=0 gpu=0
+[c3-gui] t=150 clients=9 client_status=0 client_pid=313 client_type=0 scale=2 validation=3 accepted=3 rejected=0 reason=0 transfer=0 copied=0 retired=3
+[c3-display] prepare calls=28 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 3/0/0 no 0:00000000 direct 3 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=297726ms swap=306380ms frame=306381ms retires=3 on=0 one=1 multi=0 stall=1 long=1 missed=180 max_us=1495846 mean_us=757487 hz=120
+[c3-gpu-diag] pub=9/7 imp=41/3 f=1:572/572(2,0,2) fw=719/16/571/570 dir=3/2/0/2/0/0 gop=0/0/0/0 tsw=4/2/0 latch_max=6489 latch_sum=9849
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-procs] t=150 #1 1:launchd,24:UserEventAgent,25:logd,26:runningboardd,28:peopled,29:mediaserverd,30:assistantd,31:studentd,32:routined,33:mediaremoted,34:axassetsd,35:misd,36:healthd,37:configd,38:accessoryupdater
+[c3-procs] t=150 #2 39:unixnu-wpa_suppl,41:tccd,42:powerd,43:atc,44:WirelessRadioMan,45:biomed,46:wifid,47:remoted,48:keybagd,49:familynotificati,50:amfid,52:seld,53:mobiletimerd,54:softwareupdated,55:nfcd
+[c3-procs] t=150 #3 56:thermalmonitord,57:contextstored,58:adrenoprobed,59:backboardd,60:askpermissiond,61:timed,62:sharingd,63:ManagedSettingsA,64:BlueTool,65:imagent,66:containermanager,67:audioaccessoryd,68:driverkitd
+[c3-procs] t=150 #4 70:dasd,71:sleepd,72:ptpd,73:passd,74:lockdownd,77:OTACrashCopier,78:AppleCredentialM,79:remindd,80:navd,81:rapportd,84:bluetoothd,85:amsaccountsd,86:fseventsd,88:distnoted,89:notifyd,90:usermanagerd
+[c3-procs] t=150 #5 91:analyticsd,92:containermanager,93:cfprefsd,94:cfprefsd,95:apfs_iosd,96:PowerUIAgent,97:audiomxd,98:ACCHWComponentAu,100:lsd,101:MobileGestaltHel,103:liveactivitiesd,104:chronod,105:akd
+[c3-procs] t=150 #6 106:mobileassetd,108:accountsd,109:pfd,110:iconservicesagen,111:nehelper,112:symptomsd,113:usernotification,114:securityd,115:fmflocatord,116:findmydeviced,117:bluetoothuserd,118:syncdefaultsd
+[c3-procs] t=150 #7 120:ProtectedCloudKe,121:cdpd,124:coreduetd,125:callservicesd,126:nearbyd,127:apsd,128:mDNSResponder,129:mobilerepaird,130:calaccessd,131:cloudd,132:WiFiCloudAssetsX,133:followupd,134:searchpartyd
+[c3-procs] t=150 #8 135:mobileactivation,136:ReportCrash,137:coreidvd,138:storekitd,139:watchlistd,140:appleaccountd,141:bookdatastored,142:symptomsd-diag,143:StatusKitAgent,144:amsengagementd,145:homed,146:mapspushd
+[c3-procs] t=150 #9 147:siriknowledged,148:bookassetd,149:FamilyControlsAg,150:transparencyd,151:adprivacyd,152:suggestd,153:UsageTrackingAge,154:mlhostd,155:asd,156:kbd,157:familycircled,158:sociallayerd,159:appstored
+[c3-procs] t=150 #10 160:gamed,161:triald,163:nsurlsessiond,164:cryptexd,165:dmd,166:misagent,168:profiled,169:donotdisturbd,170:languageassetd,171:itunescloudd,172:CommCenterMobile,173:nesessionmanager,174:swcd
+[c3-procs] t=150 #11 175:rtcreportingd,176:geod,177:com.apple.Mobile,178:com.apple.Stream,179:audioanalyticsd,180:wifianalyticsd,181:contactsd,183:corespeechd,185:trustd,186:eligibilityd,187:OTATaskingAgent,188:duetexpertd
+[c3-procs] t=150 #12 189:countryd,190:osanalyticshelpe,191:fmfd,192:adid,193:devicecheckd,194:UARPUpdaterServi,195:UARPUpdaterServi,196:UARPUpdaterServi,197:UARPUpdaterServi,198:coreauthd,199:privacyaccountin
+[c3-procs] t=150 #13 200:filecoordination,202:pkd,203:networkservicepr,204:ContextService,205:CategoriesServic,206:IMDPersistenceAg,207:contactsdonation,209:itunesstored,210:localizationswit,212:seserviced
+[c3-procs] t=150 #14 213:videosubscriptio,214:ind,215:ScreenTimeAgent,216:extensionkitserv,217:MusicWidgets,218:com.apple.mobile,219:GeneralMapsWidge,220:WorldClockWidget,221:WeatherWidget,222:fontservicesd
+[c3-procs] t=150 #15 223:UserFontManager,225:ThreeBarsXPCServ,226:captiveagent,227:WiFiCloudAssetsX,228:searchd,229:eyereliefd,230:mapssyncd,231:destinationd,232:installcoordinat,233:coresymbolicatio,234:pasted
+[c3-procs] t=150 #16 235:financed,236:deleted,237:announced,238:siriactionsd,240:assistant_cdmd,243:medialibraryd,244:siriinferenced,245:bird,246:findmylocated,247:findmybeaconingd,248:CategoriesServic,249:com.apple.FaceTi
+[c3-procs] t=150 #17 250:com.apple.Neighb,251:intelligentrouti,252:useractivityd,253:com.apple.CallKi,254:com.apple.ShareP,256:fileproviderd,257:AssetCacheLocato,258:HeuristicInterpr,259:promotedcontentd,262:assetsd
+[c3-procs] t=150 #18 263:AppSSODaemon,264:GSSCred,267:Books,268:VoiceMemos,269:MobileTimer,270:MobileSafari,271:AppPredictionInt,272:Weather,273:Files,274:PodcastsWidget,275:TipsWidget,276:sirittsd,278:parsecd
+[c3-procs] t=150 #19 279:MailWidgetExtens,280:assistant_servic,282:geoanalyticsd,283:com.apple.MapKit,284:maild,285:FindMyWidgetItem,286:CMFSyncAgent,287:NewsToday2,288:IntelligencePlat,289:ScreenshotServic,290:parsec-fbf
+[c3-procs] t=150 #20 291:linkd,293:HomeWidget,294:RemindersWidgetE,295:StocksWidget,296:extensionkitserv,297:ShortcutsTopHits,299:photoanalysisd,300:mediaanalysisd,301:wirelessinsights,302:tvremoted,303:tailspind
+[c3-procs] t=150 #21 306:betaenrollmentd,307:attributionkitd,309:CalendarWidgetEx,313:PerfPowerService,323:online-auth-agen,324:SpringBoard,326:IMDMessageServic,329:installd,330:com.apple.Mobile
+[c3-procs] t=150 total=255
+[elish-ngpu] 0 rc=0 /private/var/ngpu/bin/adrenoprobed
+[elish-ngpu] 1 rc=0 /private/var/ngpu/daemons/org.blu-sharky.adrenoprobed.plist
+[c3-battery] master SE13 GPIO 36/37 addr=0x55 4393 mV 0 mA SoC=99% RemCap=3439 FullCap=3474 DesignCap=4300 mAh temp=34.8 C cycles=922
+[c3-battery] slave SE0 GPIO 28/29 addr=0x55 4394 mV 0 mA SoC=98% RemCap=3459 FullCap=3531 DesignCap=4300 mAh temp=31.8 C cycles=962
+[c3-battery] SMB5 SID 2 USBIN=0x10 path=0x95 state=0x45 enabled=0x98 external=1 online=1 charging=0
+[touch-latency] irq=242 gaps=0 read_err=38 fallback=0 n=218 max_us=2881 bins=0/142/6/11/36/23/0/0 overflow=0 hid_err=0
+[elish-cpufreq] tsens_deci_c=755,593 thermal_valid=1 throttle=2 edge=1 d0=1612/1612MHz,l9,q100,n48 d1=2246/2246MHz,l76,q100,n39 d2=2745/2745MHz,l40,q100,n66
+[c3-usb] edb rx=3886 tx=19837 gen=4
+[c3-gpu-memory] t=146 kernel=24 system=28 peak=48 live=13/14/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=4 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=146 ticks=4665262 passes=32277 map_kib=141376 submit_kib=4855264 complete_kib=0
+[c3-usb] edb rx=3928 tx=20005 gen=4
+
+
+
+
+
+
+
+
+
+
+[elish-cpufreq] tsens_deci_c=752,593 thermal_valid=1 throttle=2 edge=1 d0=1612/1612MHz,l9,q100,n48 d1=2246/2246MHz,l80,q100,n39 d2=2745/2745MHz,l38,q100,n66
+[c3-retire] retired=3 direct=3 blank=0 cpu=0 gpu=0
+[c3-gui] t=153 clients=9 client_status=0 client_pid=313 client_type=0 scale=2 validation=3 accepted=3 rejected=0 reason=0 transfer=0 copied=0 retired=3
+[c3-display] prepare calls=28 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 3/0/0 no 0:00000000 direct 3 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=297726ms swap=306380ms frame=306381ms retires=3 on=0 one=1 multi=0 stall=1 long=1 missed=180 max_us=1495846 mean_us=757487 hz=120
+[c3-gpu-diag] pub=9/7 imp=41/3 f=1:572/572(2,0,2) fw=719/16/571/570 dir=3/2/0/2/0/0 gop=0/0/0/0 tsw=4/2/0 latch_max=6489 latch_sum=9849
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-gpu] t=153 iogpu=-1 IOAcceleratorES=1
+[c3-usb] edb rx=3970 tx=20173 gen=4
+[c3-gpu-memory] t=148 kernel=24 system=28 peak=48 live=13/14/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=4 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=148 ticks=4665262 passes=32277 map_kib=141376 submit_kib=4855264 complete_kib=0
+
+[c3-usb] edb rx=4012 tx=20341 gen=4
+[elish-cpufreq] tsens_deci_c=771,597 thermal_valid=1 throttle=2 edge=1 d0=1612/1612MHz,l36,q100,n48 d1=2246/2246MHz,l72,q100,n39 d2=2745/2745MHz,l52,q100,n66
+[touch-latency] irq=242 gaps=0 read_err=38 fallback=0 n=218 max_us=2881 bins=0/142/6/11/36/23/0/0 overflow=0 hid_err=0
+[c3-usb] edb rx=4054 tx=20509 gen=4
+[c3-gpu-memory] t=150 kernel=24 system=28 peak=48 live=13/14/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=4 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=150 ticks=4665262 passes=32277 map_kib=141376 submit_kib=4855264 complete_kib=0
+[c3-retire] retired=3 direct=3 blank=0 cpu=0 gpu=0
+[c3-gui] t=156 clients=9 client_status=0 client_pid=313 client_type=0 scale=2 validation=3 accepted=3 rejected=0 reason=0 transfer=0 copied=0 retired=3
+[c3-display] prepare calls=28 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 3/0/0 no 0:00000000 direct 3 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=297726ms swap=306380ms frame=306381ms retires=3 on=0 one=1 multi=0 stall=1 long=1 missed=180 max_us=1495846 mean_us=757487 hz=120
+[c3-gpu-diag] pub=9/7 imp=41/3 f=1:572/572(2,0,2) fw=719/16/571/570 dir=3/2/0/2/0/0 gop=0/0/0/0 tsw=4/2/0 latch_max=6489 latch_sum=9849
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-usb] edb rx=4117 tx=20761 gen=4
+[elish-cpufreq] tsens_deci_c=748,608 thermal_valid=1 throttle=2 edge=1 d0=1612/1612MHz,l100,q100,n48 d1=2246/2246MHz,l100,q100,n39 d2=2745/2745MHz,l100,q100,n66
+[c3-gpu-memory] t=152 kernel=24 system=28 peak=48 live=13/14/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=4 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=152 ticks=4665262 passes=32277 map_kib=141376 submit_kib=4855264 complete_kib=0
+[c3-usb] edb rx=4159 tx=20929 gen=4
+[bd-capture] pitch=6400 scale=4 size=400x640 rgb=2562 error=0
+[bd-capture] pitch=6400 scale=4 size=400x640 rgb=2562 error=0
+[c3-usb] edb rx=4252 tx=21630 gen=4
+[c3-retire] retired=3 direct=3 blank=0 cpu=0 gpu=0
+[c3-gui] t=159 clients=9 client_status=0 client_pid=313 client_type=0 scale=2 validation=3 accepted=3 rejected=0 reason=0 transfer=0 copied=0 retired=3
+[c3-display] prepare calls=28 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 3/0/0 no 0:00000000 direct 3 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=297726ms swap=306380ms frame=306381ms retires=3 on=0 one=1 multi=0 stall=1 long=1 missed=180 max_us=1495846 mean_us=757487 hz=120
+[c3-gpu-diag] pub=9/7 imp=41/3 f=1:572/572(2,0,2) fw=719/16/571/570 dir=3/2/0/2/0/0 gop=0/0/0/0 tsw=4/2/0 latch_max=6489 latch_sum=9849
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[elish-cpufreq] tsens_deci_c=759,608 thermal_valid=1 throttle=3 edge=1 d0=1516/1516MHz,l100,q100,n49 d1=2150/2150MHz,l100,q100,n40 d2=2649/2649MHz,l100,q100,n67
+[c3-gpu-memory] t=154 kernel=24 system=28 peak=48 live=13/14/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=4 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=154 ticks=4665262 passes=32277 map_kib=141376 submit_kib=4855264 complete_kib=0
+[c3-usb] edb rx=4294 tx=21798 gen=4
+[c3-battery] master SE13 GPIO 36/37 addr=0x55 4392 mV -9 mA SoC=99% RemCap=3439 FullCap=3474 DesignCap=4300 mAh temp=34.9 C cycles=922
+[c3-battery] slave SE0 GPIO 28/29 addr=0x55 4393 mV -9 mA SoC=98% RemCap=3459 FullCap=3531 DesignCap=4300 mAh temp=31.9 C cycles=962
+[c3-battery] SMB5 SID 2 USBIN=0x10 path=0x95 state=0x45 enabled=0x98 external=1 online=1 charging=0
+[touch-latency] irq=242 gaps=0 read_err=38 fallback=0 n=218 max_us=2881 bins=0/142/6/11/36/23/0/0 overflow=0 hid_err=0
+[c3-usb] edb rx=4357 tx=22050 gen=4
+[elish-cpufreq] tsens_deci_c=779,608 thermal_valid=1 throttle=3 edge=1 d0=1516/1516MHz,l100,q100,n49 d1=2150/2150MHz,l100,q100,n40 d2=2649/2649MHz,l95,q100,n67
+[c3-gpu-memory] t=156 kernel=24 system=28 peak=48 live=13/14/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=4 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=156 ticks=4665262 passes=32277 map_kib=141376 submit_kib=4855264 complete_kib=0
+[c3-retire] retired=3 direct=3 blank=0 cpu=0 gpu=0
+[c3-gui] t=162 clients=9 client_status=0 client_pid=313 client_type=0 scale=2 validation=3 accepted=3 rejected=0 reason=0 transfer=0 copied=0 retired=3
+[c3-display] prepare calls=28 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 3/0/0 no 0:00000000 direct 3 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=297726ms swap=306380ms frame=306381ms retires=3 on=0 one=1 multi=0 stall=1 long=1 missed=180 max_us=1495846 mean_us=757487 hz=120
+[c3-gpu-diag] pub=9/7 imp=41/3 f=1:572/572(2,0,2) fw=719/16/571/570 dir=3/2/0/2/0/0 gop=0/0/0/0 tsw=4/2/0 latch_max=6489 latch_sum=9849
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+[c3-usb] edb rx=4399 tx=22218 gen=4
+
+[c3-window] event=end name=inventory us=423733256 start_us=304763577 retires=3 intervals=2 on=0 one=1 multi=0 stall=1 long=1 missed=180 max_us=1495846 mean_us=757487 hz=120 global_retires=3 gaps_over_50ms=1
+[elish-cpufreq] tsens_deci_c=763,612 thermal_valid=1 throttle=3 edge=1 d0=1516/1516MHz,l100,q100,n49 d1=2150/2150MHz,l100,q100,n40 d2=2649/2649MHz,l100,q100,n67
+[c3-gpu-memory] t=158 kernel=24 system=28 peak=48 live=13/14/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=4 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=158 ticks=4665262 passes=32277 map_kib=141376 submit_kib=4855264 complete_kib=0
+[c3-usb] edb rx=4503 tx=22516 gen=4
+
+
+
+[c3-retire] retired=3 direct=3 blank=0 cpu=0 gpu=0
+[c3-gui] t=165 clients=9 client_status=0 client_pid=313 client_type=0 scale=2 validation=3 accepted=3 rejected=0 reason=0 transfer=0 copied=0 retired=3
+[c3-display] prepare calls=28 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 3/0/0 no 0:00000000 direct 3 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=297726ms swap=306380ms frame=306381ms retires=3 on=0 one=1 multi=0 stall=1 long=1 missed=180 max_us=1495846 mean_us=757487 hz=120
+[c3-gpu-diag] pub=9/7 imp=41/3 f=1:572/572(2,0,2) fw=719/16/571/570 dir=3/2/0/2/0/0 gop=0/0/0/0 tsw=4/2/0 latch_max=6489 latch_sum=9849
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+
+[c3-usb] edb rx=4566 tx=22768 gen=4
+[touch-latency] irq=242 gaps=0 read_err=38 fallback=0 n=218 max_us=2881 bins=0/142/6/11/36/23/0/0 overflow=0 hid_err=0
+[c3-gpu-memory] t=160 kernel=24 system=28 peak=48 live=13/14/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=4 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=160 ticks=4665262 passes=32277 map_kib=141376 submit_kib=4855264 complete_kib=0
+
+[elish-cpufreq] tsens_deci_c=790,616 thermal_valid=1 throttle=3 edge=1 d0=1516/1516MHz,l100,q100,n49 d1=2150/2150MHz,l100,q100,n40 d2=2649/2649MHz,l95,q100,n67
+[c3-usb] edb rx=4608 tx=22936 gen=4
+
+
+[c3-usb] edb rx=4695 tx=23057 gen=4
+[c3-gpu-memory] t=162 kernel=24 system=0 peak=48 live=0/0/0/0 refused=0 slot=0 request=0
+[c3-gpu-tables] mode=2 check=0 gpu=5 cpu=2 probe=0/0/0/0/0
+[c3-gpu-cache] t=162 ticks=4715142 passes=32702 map_kib=158472 submit_kib=4863812 complete_kib=0
+
+
+
+
+[c3-retire] retired=3 direct=3 blank=0 cpu=0 gpu=0
+[c3-gui] t=168 clients=9 client_status=0 client_pid=313 client_type=0 scale=2 validation=3 accepted=3 rejected=0 reason=0 transfer=0 copied=0 retired=3
+[c3-display] prepare calls=28 failures=0 retried=0 max_attempts=0 waited_ms=0 vsync hz=120 sent=0 arms=0 idle=0 late=0 start=1 refresh=1 fmt 3/0/0 no 0:00000000 direct 3 gpu 0/0 cpu 0/0
+[c3-boot] probe=260069ms start=260062ms open=297726ms swap=306380ms frame=306381ms retires=3 on=0 one=1 multi=0 stall=1 long=1 missed=180 max_us=1495846 mean_us=757487 hz=120
+[c3-gpu-diag] pub=11/11 imp=41/3 f=1:573/573(2,0,2) fw=736/16/571/570 dir=3/2/0/2/0/0 gop=0/0/0/0 tsw=5/3/0 latch_max=6489 latch_sum=9849
+[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0
+[c3-gpu-metal] op=11/11 bad=0 gr=9 cal=2456 sel=6/0 ext=7/e00002d6/55 inf=0 r1=P4 e0 r2=
+
+
+
+
+[elish-cpufreq] tsens_deci_c=767,601 thermal_valid=1 throttle=0 edge=1 d0=1804/1804MHz,l100,q35,n52 d1=2419/2419MHz,l95,q100,n43 d2=3187/2841MHz,l4,q100,n70
+
+
+[c3-usb] edb rx=4737 tx=23057 gen=5
