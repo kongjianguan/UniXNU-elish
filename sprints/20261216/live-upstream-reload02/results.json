@@ -1,0 +1,41 @@
+{
+  "session_sha256": "436f9a94e74b729a8a195c4448ee4a73d755efe46bfe0f0ba241931eeb43276a",
+  "human_observation": "",
+  "recovery": "watchdog",
+  "nodes": {
+    "P0-HIL-PIPELINE": {
+      "verdict": "FAIL",
+      "observation": "监测应用完成同次开机热更新、提交和手动回滚，三个阶段均收到采集样本。",
+      "evidence": {
+        "pregate.json": "ab2cd89770dcb0102352c195e99b59ea8dfb5b06092b969f9e81d8c0b6db350f",
+        "console.log": "25752009f4e2981b45dc507e4995893dfb040c403448724d75b242048ebb6952",
+        "boot.log": "bfc8e412f42b4693a9478d50ff883da552ad120ac3a7d968da350c40d6bb2bf7",
+        "timing.json": "9b6d541679252bcfd8f829f6582752af06ae9d52738aea62bc485031b24e9b6c",
+        "events.jsonl": "55907ecacfc521bbd6c2038de6bf04254928fc0b6694eee28b412881aad1c4cf",
+        "transaction/apply.json": "20be2f13e8f3fcc4cf6c9e2270d11d89c565dbfd36cac04f95acacf9bb0a0ab4",
+        "transaction/before-status.json": "aee8fbb0e6af7e0a099cb65d93586bc31922c9afa1a6c622b9df41288ab701ae",
+        "transaction/before.json": "bee0bf28dc768353afa2eb31cc359c6365d1f7f3d10e95e1208dc0f91f73ab0e",
+        "transaction/before.png": "6bb610f443193be41e11fec30d124c280d10005ad309910cf9298b83c3255a66",
+        "transaction/clean.json": "afea095e8cd6dfac9ca1a4b7dffb3d4939d65e39c5bc573fee625183f14c238c",
+        "transaction/committed-status.json": "8de9c67919dcaae7054562aacc590f5a4cbe07b92a2b63e22167a0038935b6a0",
+        "transaction/committed.json": "4ee48c5569642699db4904b067beef20e446261e4505a4d224a108fdbfc30683",
+        "transaction/committed.png": "6ecd359b5625abc717488070fbcda0a7b548c56d5faa0fbb91ffd927c5a210ba",
+        "transaction/companion.json": "a965509c3d3a0bb170e0b5475e019eb8998c23280fe5a5a3b113f39c3e4ad5b1",
+        "transaction/manifest.json": "5a7d648bebb10834a17dc1da1987c76807afd31dc4d4e84a92f06929984d943d",
+        "transaction/manifest.sig": "e89bd6738662fbd12819ebdc9e30da453c5c45cc54c668e0e01fc95aea118840",
+        "transaction/package.json": "b8010236aa0614472e807732a4cc12a920c4959b3839e6671586744de0bcc51c",
+        "transaction/restored-status.json": "ccf35e6028aeee66f8379ce90843cfc7e6dfe9343a16d64644a71f3936a0a73d",
+        "transaction/restored.json": "f26efd0224df466c536320a27471def34a23c9310ec03baf56666515d45fef78",
+        "transaction/restored.png": "4c556a83d3265a65f19400fb85b86d360400abf2529e5519b75b899ec1d7fb22",
+        "transaction/rollback.json": "20caa09354040365bb69e24ab7a61c20b9162a4f4d16d33f4718f041dc77955d",
+        "transaction/verified.json": "0c0459d6d0113c1673f84bfe1c273b74e7d311bf46b8c71b7476db3241d30128"
+      },
+      "metrics": {
+        "device_utilization": null,
+        "lost_runs": null,
+        "unsafe_updates": null,
+        "return_failures": 0
+      }
+    }
+  }
+}

@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "tier": "tier_2",
+  "phase": "pre_review",
+  "status": "PASS",
+  "pregate_status": "PASS",
+  "git_head": "b4fbda10dac4d2f76d23e5a1c155a47de99221e6",
+  "diff_base": "7d5606703737d991856fc7ed6871aa8b9d58ebd2",
+  "diff_range": "7d5606703737d991856fc7ed6871aa8b9d58ebd2..HEAD",
+  "reviewer_required": true,
+  "reviewer": "alma",
+  "review_mode": "full_stage2",
+  "recommended_model": "auto/gpt-6.2-sol",
+  "skippable": false,
+  "numeric_only_tweak_verified": false,
+  "next_action": "request_alma_review",
+  "checks": [
+    {
+      "step": "status_age",
+      "returncode": 0,
+      "status": "PASS"
+    },
+    {
+      "step": "status_gate",
+      "returncode": 0,
+      "status": "PASS"
+    },
+    {
+      "step": "verify_invariants",
+      "returncode": 0,
+      "status": "PASS"
+    },
+    {
+      "step": "stage3",
+      "returncode": 0,
+      "status": "PASS"
+    },
+    {
+      "step": "check_docs",
+      "returncode": 0,
+      "status": "PASS"
+    },
+    {
+      "step": "validate_dag",
+      "returncode": 0,
+      "status": "PASS"
+    },
+    {
+      "step": "test_gates",
+      "returncode": 0,
+      "status": "PASS"
+    }
+  ],
+  "changed_paths": [
+    "drivers/AdrenoMetal/bridge/monitor.py",
+    "scripts/elish-hotupdate/client.py",
+    "scripts/elish-hotupdate/common.py",
+    "scripts/elish-hotupdate/transfer.py",
+    "scripts/elish-performance-app/Bootstrap.mm",
+    "scripts/elish-performance-app/Daemon.mm",
+    "scripts/elish-performance-app/PerformanceTrust.h",
+    "scripts/elish-performance-app/README.md",
+    "scripts/elish-performance-app/build.py",
+    "sprints/20261130/hil-run27-hotdebug-gfx/elish_dbg.py",
+    "sprints/20261216/hotupdate/REPORT.md",
+    "sprints/20261216/hotupdate/baseline.json",
+    "sprints/20261216/hotupdate/baseline.py",
+    "sprints/20261216/hotupdate/capture.py",
+    "sprints/20261216/hotupdate/inspect.mm",
+    "sprints/20261216/hotupdate/macOS.json",
+    "sprints/20261216/hotupdate/manifest.json",
+    "sprints/20261216/hotupdate/manifest.sig",
+    "sprints/20261216/hotupdate/quota.json",
+    "sprints/20261216/hotupdate/signatures.json",
+    "sprints/20261216/hotupdate/status.json",
+    "sprints/20261216/hotupdate/verify.py",
+    "tools/adrenoprobed/ElishHotUpdate.inc",
+    "tools/adrenoprobed/build.py"
+  ],
+  "status_ts": "2026-12-16T06:34Z",
+  "status_sha256": "523bfc02f1a01cec501fcf15df46d2403c7723a7dc112fbb967a6392024fd1f4",
+  "artifacts": {
+    "candidate": "212c63e895a410cc42e25a4c7ae7c5cf5f0e9cf43144db437baae5d19b4d6270",
+    "baseline": "ed1e6dca411beafe5d5252c00b1684cb8c05df3402eb5101801bb39ca89f2d42",
+    "recipe": "599708f1f8f06dd9a44f05a545810af5809120bfbc45ad5db8e3e7b37758a10b"
+  },
+  "invariants_summary": "PASS (0 blocks)",
+  "closed_inventory_count": 61,
+  "verified_patch_count": 61,
+  "stage3_status": "PASS",
+  "review_binding": {
+    "tier": "tier_2",
+    "git_head": "b4fbda10dac4d2f76d23e5a1c155a47de99221e6",
+    "diff_range": "7d5606703737d991856fc7ed6871aa8b9d58ebd2..b4fbda10dac4d2f76d23e5a1c155a47de99221e6",
+    "diff_sha256": "5d537388d9bc9a4db36f1852fffb711c17248621fc5cea2b3b1d66e372a593f8",
+    "artifacts": {
+      "candidate": "212c63e895a410cc42e25a4c7ae7c5cf5f0e9cf43144db437baae5d19b4d6270",
+      "baseline": "ed1e6dca411beafe5d5252c00b1684cb8c05df3402eb5101801bb39ca89f2d42",
+      "recipe": "599708f1f8f06dd9a44f05a545810af5809120bfbc45ad5db8e3e7b37758a10b"
+    }
+  },
+  "receipt_paths": {
+    "recipe": "/Users/he/workspace/git_repo/UniXNU-elish/.local/images/hotapp01/release-recipe.toml",
+    "stage1_report": "/Users/he/workspace/git_repo/UniXNU-elish/.local/images/hotapp01/report.json",
+    "provenance": "/Users/he/workspace/git_repo/UniXNU-elish/.local/images/hotapp01/build-receipt.json",
+    "status_json": "/Users/he/workspace/git_repo/UniXNU-elish/.local/images/hotapp01/reload01/status.json",
+    "stage2_verdict": null
+  }
+}

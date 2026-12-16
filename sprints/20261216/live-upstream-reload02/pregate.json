@@ -1,0 +1,112 @@
+{
+  "schema_version": 1,
+  "tier": "tier_2",
+  "phase": "pre_review",
+  "status": "PASS",
+  "pregate_status": "PASS",
+  "git_head": "49b80e8b40d9a5b51a686e9154b376128a64d4c2",
+  "diff_base": "7d5606703737d991856fc7ed6871aa8b9d58ebd2",
+  "diff_range": "7d5606703737d991856fc7ed6871aa8b9d58ebd2..HEAD",
+  "reviewer_required": true,
+  "reviewer": "alma",
+  "review_mode": "full_stage2",
+  "recommended_model": "auto/gpt-6.2-sol",
+  "skippable": false,
+  "numeric_only_tweak_verified": false,
+  "next_action": "request_alma_review",
+  "checks": [
+    {
+      "step": "status_age",
+      "returncode": 0,
+      "status": "PASS"
+    },
+    {
+      "step": "status_gate",
+      "returncode": 0,
+      "status": "PASS"
+    },
+    {
+      "step": "verify_invariants",
+      "returncode": 0,
+      "status": "PASS"
+    },
+    {
+      "step": "stage3",
+      "returncode": 0,
+      "status": "PASS"
+    },
+    {
+      "step": "check_docs",
+      "returncode": 0,
+      "status": "PASS"
+    },
+    {
+      "step": "validate_dag",
+      "returncode": 0,
+      "status": "PASS"
+    },
+    {
+      "step": "test_gates",
+      "returncode": 0,
+      "status": "PASS"
+    }
+  ],
+  "changed_paths": [
+    "AGENTS.md",
+    "drivers/AdrenoMetal/bridge/monitor.py",
+    "scripts/elish-hotupdate/client.py",
+    "scripts/elish-hotupdate/common.py",
+    "scripts/elish-hotupdate/transfer.py",
+    "scripts/elish-performance-app/Bootstrap.mm",
+    "scripts/elish-performance-app/Daemon.mm",
+    "scripts/elish-performance-app/PerformanceTrust.h",
+    "scripts/elish-performance-app/README.md",
+    "scripts/elish-performance-app/build.py",
+    "scripts/elish_status_gate.py",
+    "scripts/simulate-elish-disk.py",
+    "sprints/20261130/hil-run27-hotdebug-gfx/elish_dbg.py",
+    "sprints/20261216/hotupdate/REPORT.md",
+    "sprints/20261216/hotupdate/baseline.json",
+    "sprints/20261216/hotupdate/baseline.py",
+    "sprints/20261216/hotupdate/capture.py",
+    "sprints/20261216/hotupdate/inspect.mm",
+    "sprints/20261216/hotupdate/macOS.json",
+    "sprints/20261216/hotupdate/manifest.json",
+    "sprints/20261216/hotupdate/manifest.sig",
+    "sprints/20261216/hotupdate/quota.json",
+    "sprints/20261216/hotupdate/signatures.json",
+    "sprints/20261216/hotupdate/status.json",
+    "sprints/20261216/hotupdate/verify.py",
+    "tools/adrenoprobed/ElishHotUpdate.inc",
+    "tools/adrenoprobed/build.py"
+  ],
+  "status_ts": "2026-12-16T06:55Z",
+  "status_sha256": "4c3a5c35cd661455843fa90832eb922a92e987e53cc65c79bdccb30ec9e6af69",
+  "artifacts": {
+    "candidate": "bdcba4be82437583321726465e3e94bd4a385b7195083ac012bc4ad071e1b80c",
+    "baseline": "ed1e6dca411beafe5d5252c00b1684cb8c05df3402eb5101801bb39ca89f2d42",
+    "recipe": "49b260cf1f85a1f5f0333cf5ec83c7946b68afb59c9f7f2e4c24635f821b2712"
+  },
+  "invariants_summary": "PASS (0 blocks)",
+  "closed_inventory_count": 157,
+  "verified_patch_count": 157,
+  "stage3_status": "PASS",
+  "review_binding": {
+    "tier": "tier_2",
+    "git_head": "49b80e8b40d9a5b51a686e9154b376128a64d4c2",
+    "diff_range": "7d5606703737d991856fc7ed6871aa8b9d58ebd2..49b80e8b40d9a5b51a686e9154b376128a64d4c2",
+    "diff_sha256": "cbdd07dfbde31074a8f84f2216a23a5deff23b5da148d720944ba93e65b96914",
+    "artifacts": {
+      "candidate": "bdcba4be82437583321726465e3e94bd4a385b7195083ac012bc4ad071e1b80c",
+      "baseline": "ed1e6dca411beafe5d5252c00b1684cb8c05df3402eb5101801bb39ca89f2d42",
+      "recipe": "49b260cf1f85a1f5f0333cf5ec83c7946b68afb59c9f7f2e4c24635f821b2712"
+    }
+  },
+  "receipt_paths": {
+    "recipe": "/Users/he/workspace/git_repo/UniXNU-elish/.local/images/hotapp02/release-recipe.toml",
+    "stage1_report": "/Users/he/workspace/git_repo/UniXNU-elish/.local/images/hotapp02/report.json",
+    "provenance": "/Users/he/workspace/git_repo/UniXNU-elish/.local/images/hotapp02/build-receipt.json",
+    "status_json": "/Users/he/workspace/git_repo/UniXNU-elish/.local/images/hotapp02/reload02/status.json",
+    "stage2_verdict": null
+  }
+}

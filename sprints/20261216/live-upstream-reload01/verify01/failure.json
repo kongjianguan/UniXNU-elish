@@ -1,0 +1,65 @@
+{
+  "format": "elish-hotupdate-transfer/1",
+  "result": "FAILED",
+  "component": "elish-performance-app",
+  "transaction": "hu-20261216-050502-c429535b",
+  "transport": "tcp",
+  "stage": "activate",
+  "error": "hotupdate-activate rejected: fbs_err=Error Domain=FBProcessExit Code=64 \"The process failed to launch.\" UserInfo={NSUnderlyingError=0x10147d5c0 {Error Domain=RBSRequestErrorDomain Code=5 \"Launched process exited during launch.\" UserInfo={NSLocalizedFailureReason=Launched process exited during launch.}}, NSLocalizedFailureReason=The process failed to launch., BSErrorCodeDescription=launch-failed}",
+  "steps": [
+    {
+      "step": "plan",
+      "action": "update",
+      "previous_version": "1.0",
+      "target_version": "1.1",
+      "restart": "app"
+    },
+    {
+      "step": "begin",
+      "state": "begun",
+      "incoming": "/private/var/ngpu/hotupdate/incoming/hu-20261216-050502-c429535b"
+    },
+    {
+      "step": "upload",
+      "file": "manifest.json",
+      "bytes": 1740,
+      "sha256": "5a7d648bebb10834a17dc1da1987c76807afd31dc4d4e84a92f06929984d943d",
+      "inode": 1980947
+    },
+    {
+      "step": "upload",
+      "file": "manifest.sig",
+      "bytes": 64,
+      "sha256": "e89bd6738662fbd12819ebdc9e30da453c5c45cc54c668e0e01fc95aea118840",
+      "inode": 1980948
+    },
+    {
+      "step": "upload",
+      "file": "payload.tar.gz",
+      "bytes": 430047,
+      "sha256": "45e89c60e6ed3a0a980328e283df6dc64cda9dafa514bddc7beb3238a1eeff25",
+      "inode": 1980949
+    },
+    {
+      "step": "prepare",
+      "state": "verified",
+      "version": "1.1",
+      "identity_sha256": "9e7c33be8d9a30b7c2c879144f86fca2deeca1a30ef0beb8d8c17c9bc2dcfaeb",
+      "target": "live_application"
+    }
+  ],
+  "cleanup": {
+    "state": "cleaned"
+  },
+  "recovery": {
+    "format": "elish-hotupdate-recovery/1",
+    "component": "elish-performance-app",
+    "state": "healthy",
+    "journal_state": "rolled_back",
+    "journal_transaction": "hu-20261216-050502-c429535b",
+    "last_good_recorded": false,
+    "actions": [],
+    "last_good_version": null,
+    "last_good_identity_sha256": null
+  }
+}

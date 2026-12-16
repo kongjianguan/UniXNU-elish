@@ -1,0 +1,142 @@
+{
+  "baseline": {
+    "artifacts": {
+      "EFI/UniXNU/Payloads/kernel.macho": "6829dc37b7ee200cb489699ceef7084d45db9e7f9ec65c22d3c4000f0b7f9769",
+      "EFI/UniXNU/Payloads/kernel.macho.adt": "2f75020c0ddabd9d3ddad9432c50a91ee2897a5d212474cf34fef0315d6be49b",
+      "EFI/UniXNU/Payloads/kernel.macho.gpuaddon": "89915cf43c9f025b7af23f6088d571a94b2f16fda11c32413e62d673fe67887a",
+      "EFI/UniXNU/Payloads/kernel.macho.trustcache": "bc4f40f58b2c0c3fee522774616b070e30f82889a7c341c80e6689db42a8870d",
+      "EFI/UniXNU/Payloads/scratch-data.img": "5b220d2a15a1b21a945b00fc2513ed4e01f3386e6b58007457548d8d98298bb6",
+      "EFI/UniXNU/unixnu.toml": "7441891b7e6948d6a98fc3c500a439e8f926d0b9e855f6d1ec928fc3d06a6d7c"
+    },
+    "image": "p2-v11-debug-hil.img",
+    "image_sha256": "ed1e6dca411beafe5d5252c00b1684cb8c05df3402eb5101801bb39ca89f2d42"
+  },
+  "blocks": 0,
+  "changes": [
+    "EFI/UniXNU/Payloads/kernel.macho",
+    "EFI/UniXNU/Payloads/kernel.macho.gpuaddon",
+    "EFI/UniXNU/Payloads/kernel.macho.trustcache",
+    "EFI/UniXNU/unixnu.toml"
+  ],
+  "checks": [
+    {
+      "rule": "frozen source",
+      "verdict": "PASS"
+    },
+    {
+      "rule": "signed collector source",
+      "verdict": "PASS"
+    },
+    {
+      "rule": "parent hotapp01",
+      "verdict": "PASS"
+    },
+    {
+      "rule": "parent door-ram02",
+      "verdict": "PASS"
+    },
+    {
+      "rule": "payload and loader",
+      "verdict": "PASS"
+    },
+    {
+      "rule": "kernel ABI",
+      "verdict": "PASS"
+    },
+    {
+      "rule": "runtime files",
+      "verdict": "PASS"
+    },
+    {
+      "rule": "runtime module",
+      "verdict": "PASS"
+    },
+    {
+      "rule": "only factory app trusted",
+      "verdict": "PASS"
+    },
+    {
+      "rule": "watchdog source",
+      "verdict": "PASS"
+    },
+    {
+      "rule": "boot configuration",
+      "verdict": "PASS"
+    },
+    {
+      "rule": "original image",
+      "verdict": "PASS"
+    },
+    {
+      "rule": "FAT readback",
+      "verdict": "PASS"
+    },
+    {
+      "rule": "loader and image size",
+      "verdict": "PASS"
+    },
+    {
+      "rule": "changed components",
+      "verdict": "PASS"
+    },
+    {
+      "rule": "watchdog markers",
+      "verdict": "PASS"
+    }
+  ],
+  "recipe_sha256": "49b260cf1f85a1f5f0333cf5ec83c7946b68afb59c9f7f2e4c24635f821b2712",
+  "summary": "PASS (0 blocks)",
+  "target": {
+    "artifacts": {
+      "EFI/UniXNU/Payloads/kernel.macho": "762e159e2a2c6099fb020bb8152127477c4a38347240f4c80edb466baadc6aa8",
+      "EFI/UniXNU/Payloads/kernel.macho.adt": "2f75020c0ddabd9d3ddad9432c50a91ee2897a5d212474cf34fef0315d6be49b",
+      "EFI/UniXNU/Payloads/kernel.macho.gpuaddon": "3031a0bb9dc0ee928ace968211caed85f91002775252f92c3bdd93e10fffcc96",
+      "EFI/UniXNU/Payloads/kernel.macho.trustcache": "80af04472712a97c446bc06e91a22c8ec3cfc368afbfd30936a2d09e8c3dda50",
+      "EFI/UniXNU/Payloads/scratch-data.img": "5b220d2a15a1b21a945b00fc2513ed4e01f3386e6b58007457548d8d98298bb6",
+      "EFI/UniXNU/unixnu.toml": "3fb4cc29fb83f25b59504db5e6385bc03c9191b3f7f0aa93ee8e51241e43a6c7"
+    },
+    "binary_markers": {
+      "[elish-boot] wdt early arm": true,
+      "elish-debug=1": true,
+      "elish-gui-probe-seconds=300": true,
+      "elish-usb-log=1": true
+    },
+    "boot_configuration": {
+      "boot": {
+        "default": "xnu",
+        "timeout": 0
+      },
+      "entry": [
+        {
+          "args": "serial=3 kt_fixed_zones=120 armcpu-edge=1 cpufreq=4 cpufreq-cap=3200 pmgr=2 -no_slto_panic offline-mobile-graphics-load=1 offline-legacy-gop=1 offline-legacy-phase=4 offline-legacy-register=1 offline-legacy-unit-scale=2 offline-legacy-pm=1 offline-legacy-validate=1 offline-legacy-transfer=1 offline-legacy-cpu-present=1 touch-hid=1 offline-key-events=1 aks=1 no-lc=1 amfi_allow_any_signature=1 offline-apfs-load=1 offline-hid-input=1 elish-touch=1 elish-debug=1 elish-usb-log=1 elish-ufs-fast=1 elish-ufs-root=1 data-persist=2 elish-gui-probe-seconds=300 elish-buttons=2 elish-backlight=1 elish-battery=1 elish-hall=1 t970-fsid=1 t970-usb=0 t970-lockdown-trace=1 t970-adsp=2 t970-audio=32 t970-bt=257 t970-wifi=6 t970-wifi-svc=1 pipa-gpu=12 pipa-ddr-vote=1 gpu-addon=1 fb-gpu=1 wallpaper-freeze=1 dpu-scanout=2 vsync=120 memory-outside=1 memory-outside-floor=0x85e00000 boot-payload-release=1 smp=1 appsync=1",
+          "id": "xnu",
+          "initrd": "Payloads/scratch-data.img",
+          "path": "Payloads/kernel.macho",
+          "title": "UniXNU",
+          "type": "xnu"
+        },
+        {
+          "action": "reset",
+          "id": "reset",
+          "title": "Restart",
+          "type": "action"
+        },
+        {
+          "action": "shutdown",
+          "id": "shutdown",
+          "title": "Power off",
+          "type": "action"
+        }
+      ],
+      "kits": {
+        "autoload": false
+      },
+      "version": 1
+    },
+    "image": "hotapp02-debug-hil.img",
+    "image_bytes": 199303168,
+    "image_sha256": "bdcba4be82437583321726465e3e94bd4a385b7195083ac012bc4ad071e1b80c"
+  },
+  "touch_surface": "kernel_and_userspace",
+  "verdict": "PASS"
+}

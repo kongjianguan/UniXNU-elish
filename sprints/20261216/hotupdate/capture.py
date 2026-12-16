@@ -51,6 +51,10 @@ def verify(folder):
     verify_manifest(folder,package,policy)
     component=common.component_policy(policy,app)
     companion=read('companion')
+    require(companion['result']=='PASS' and companion['service_binary_verified'] and
+            companion['component']==service and companion['app_cdhash']==package['code_objects'][0]['cdhash'] and
+            companion['app_executable_sha256']==package['file_hashes'][package['application']['executable_path']],
+            '配对凭据与更新包不符')
     result=read('apply')
     require(result['result']=='applied' and result['restart']=='app' and
             all(result[k]==package[k] for k in ('component','transaction','version','identity_sha256')),'更新事务不一致')
@@ -67,7 +71,8 @@ def verify(folder):
     before,updated,after=[read(name) for name in ('before','committed','restored')]
     stages=[before,updated,after]
     states=[row['status'] for row in stages]
-    for stage,state in zip(stages,states,strict=True):
+    for name,stage,state in zip(('before','committed','restored'),stages,states,strict=True):
+        require(read(name+'-status')==state,'独立设备状态记录不一致')
         common.validate_status(state,policy,app)
         live=common.validate_live_application_info(component,stage['app'])
         require(live['version']==state['components'][app]['live_version']==state['components'][app]['version'] and
@@ -117,6 +122,9 @@ def verify(folder):
         for report in pair:
             require(report['ok'] and report['capture'] and report['progress'] and report['installation'] and
                     report['health']['kernel'] and report['client']==stages[index]['samples'][0]['client'],'采集检查失败')
+            health=report['health']
+            require(health['bundle']==component['identifier'] and health['pid']==report['client']['pid'] and
+                    health['io_return']==0 and health['thread_delta_count']>0,'前台应用或内核采样结果不符')
             require(report['client']['cdhash']==entries[index]['code_objects'][0]['cdhash'] and
                     report['client']['version']==stages[index]['app']['version'] and
                     report['client']['build']==stages[index]['app']['build'],'XPC 身份与应用不符')

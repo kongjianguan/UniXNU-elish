@@ -57,6 +57,8 @@ tar -tvf .local/scene-app/ElishPerformance.tar
 
 ### 单独更新应用
 
+本次[真机验证](../../sprints/20261216/hotupdate/REPORT.md)使用已配置 `appsync=1` 的调试系统，内核和 AppSync 运行组件均已就绪。系统负责加载新签名的应用，采集服务独立验证所有者授权。仅开启 `amfi_allow_any_signature=1` 的 `perf-k47` 实测在启动 1.1 时失败并自动恢复 1.0。更新工具不修改系统启动参数或信任配置。
+
 镜像中的采集服务和调试服务均需支持 `elish-owner-receipt/1`。构建机用权限为 `0600` 的 `.local/elish-hotupdate/owner-key.pem` 签发内置应用和更新包。私钥只留在构建机。本例使用新的输出目录，`endpoint` 为设备当前的 IP 地址及端口，`collector` 为镜像使用的采集服务构建目录。
 
 ```sh

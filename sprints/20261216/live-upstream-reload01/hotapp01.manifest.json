@@ -1,0 +1,178 @@
+{
+  "args": [
+    "serial=3",
+    "kt_fixed_zones=120",
+    "armcpu-edge=1",
+    "cpufreq=4",
+    "cpufreq-cap=3200",
+    "pmgr=2",
+    "-no_slto_panic",
+    "offline-mobile-graphics-load=1",
+    "offline-legacy-gop=1",
+    "offline-legacy-phase=4",
+    "offline-legacy-register=1",
+    "offline-legacy-unit-scale=2",
+    "offline-legacy-pm=1",
+    "offline-legacy-validate=1",
+    "offline-legacy-transfer=1",
+    "offline-legacy-cpu-present=1",
+    "touch-hid=1",
+    "offline-key-events=1",
+    "aks=1",
+    "no-lc=1",
+    "amfi_allow_any_signature=1",
+    "offline-apfs-load=1",
+    "offline-hid-input=1",
+    "elish-touch=1",
+    "elish-debug=1",
+    "elish-usb-log=1",
+    "elish-ufs-fast=1",
+    "elish-ufs-root=1",
+    "data-persist=2",
+    "elish-gui-probe-seconds=300",
+    "elish-buttons=2",
+    "elish-backlight=1",
+    "elish-battery=1",
+    "elish-hall=1",
+    "t970-fsid=1",
+    "t970-adsp=2",
+    "t970-audio=32",
+    "t970-bt=257",
+    "t970-wifi=6",
+    "t970-wifi-svc=1",
+    "pipa-gpu=12",
+    "pipa-ddr-vote=1",
+    "gpu-addon=1",
+    "fb-gpu=1",
+    "dpu-scanout=2",
+    "vsync=120",
+    "memory-outside=1",
+    "memory-outside-floor=0x85e00000",
+    "boot-payload-release=1",
+    "smp=1",
+    "t970-wifi-msi6=1",
+    "t970-audio-mic=1",
+    "elish-display-sleep=1",
+    "t970-sensors=20",
+    "vsync-fixed=1",
+    "elish-hil=normal",
+    "elish-hil-run=8d8f64572329fd01",
+    "elish-d5500=1"
+  ],
+  "baseline": "p2-v11-debug-hil.img",
+  "baseline_sha256": "ed1e6dca411beafe5d5252c00b1684cb8c05df3402eb5101801bb39ca89f2d42",
+  "before": {
+    "EFI/UniXNU/Payloads/kernel.macho": "6829dc37b7ee200cb489699ceef7084d45db9e7f9ec65c22d3c4000f0b7f9769",
+    "EFI/UniXNU/Payloads/kernel.macho.adt": "2f75020c0ddabd9d3ddad9432c50a91ee2897a5d212474cf34fef0315d6be49b",
+    "EFI/UniXNU/Payloads/kernel.macho.gpuaddon": "89915cf43c9f025b7af23f6088d571a94b2f16fda11c32413e62d673fe67887a",
+    "EFI/UniXNU/Payloads/kernel.macho.trustcache": "bc4f40f58b2c0c3fee522774616b070e30f82889a7c341c80e6689db42a8870d",
+    "EFI/UniXNU/Payloads/scratch-data.img": "5b220d2a15a1b21a945b00fc2513ed4e01f3386e6b58007457548d8d98298bb6",
+    "EFI/UniXNU/unixnu.toml": "7441891b7e6948d6a98fc3c500a439e8f926d0b9e855f6d1ec928fc3d06a6d7c"
+  },
+  "boot_configuration": {
+    "boot": {
+      "default": "xnu",
+      "timeout": 0
+    },
+    "entry": [
+      {
+        "args": "serial=3 kt_fixed_zones=120 armcpu-edge=1 cpufreq=4 cpufreq-cap=3200 pmgr=2 -no_slto_panic offline-mobile-graphics-load=1 offline-legacy-gop=1 offline-legacy-phase=4 offline-legacy-register=1 offline-legacy-unit-scale=2 offline-legacy-pm=1 offline-legacy-validate=1 offline-legacy-transfer=1 offline-legacy-cpu-present=1 touch-hid=1 offline-key-events=1 aks=1 no-lc=1 amfi_allow_any_signature=1 offline-apfs-load=1 offline-hid-input=1 elish-touch=1 elish-debug=1 elish-usb-log=1 elish-ufs-fast=1 elish-ufs-root=1 data-persist=2 elish-gui-probe-seconds=300 elish-buttons=2 elish-backlight=1 elish-battery=1 elish-hall=1 t970-fsid=1 t970-adsp=2 t970-audio=32 t970-bt=257 t970-wifi=6 t970-wifi-svc=1 pipa-gpu=12 pipa-ddr-vote=1 gpu-addon=1 fb-gpu=1 dpu-scanout=2 vsync=120 memory-outside=1 memory-outside-floor=0x85e00000 boot-payload-release=1 smp=1 t970-wifi-msi6=1 t970-audio-mic=1 elish-display-sleep=1 t970-sensors=20 vsync-fixed=1 elish-hil=normal elish-hil-run=8d8f64572329fd01 elish-d5500=1",
+        "id": "xnu",
+        "initrd": "Payloads/scratch-data.img",
+        "path": "Payloads/kernel.macho",
+        "title": "UniXNU",
+        "type": "xnu"
+      },
+      {
+        "action": "reset",
+        "id": "reset",
+        "title": "Restart",
+        "type": "action"
+      },
+      {
+        "action": "shutdown",
+        "id": "shutdown",
+        "title": "Power off",
+        "type": "action"
+      }
+    ],
+    "kits": {
+      "autoload": false
+    },
+    "version": 1
+  },
+  "commit": "b4fbda10dac4d2f76d23e5a1c155a47de99221e6",
+  "image": "hotapp01-debug-hil.img",
+  "image_bytes": 199303168,
+  "image_sha256": "212c63e895a410cc42e25a4c7ae7c5cf5f0e9cf43144db437baae5d19b4d6270",
+  "kernel_sha256": "8d8f64572329fd015322a024273694fb031b7bd9fbcf83609e55d499b7796963",
+  "kernel_tag": "perf-k47",
+  "monitor": {
+    "abi_sha256": "f445d8f7c9b9de67efb28ac1456380edf2312a496b18e019fadc2643fd866b32",
+    "added": [
+      "bin/elish-performanced",
+      "daemons/local.elish.performanced.plist",
+      "apps/ElishPerformance.app/ElishPerformance",
+      "apps/ElishPerformance.app/Icon-76@2x~ipad.png",
+      "apps/ElishPerformance.app/Icon-83.5@2x~ipad.png",
+      "apps/ElishPerformance.app/Info.plist",
+      "apps/ElishPerformance.app/_CodeSignature/CodeResources",
+      "apps/ElishPerformance.receipt"
+    ],
+    "app_cdhash": "7f563b4fe05313444a6ad46a6dc2496a6ffe3699",
+    "application_authority": "elish-owner-receipt/1",
+    "bootstrap_sha256": "93dd189d8e0da6059b5dcaf12c058b071842fbe72742d5e34baef96507122a93",
+    "cache_cdhash": "e66d843102b31819d859aaeef8c5dc6e918a81e5",
+    "changed": [
+      "daemons/com.apple.jetsamproperties.J120.plist",
+      "xpc/launchd.plist",
+      "xpc/launchd.plist.sig"
+    ],
+    "daemon_cdhash": "948d125399c9240c3278a401bc08a0587dc6c316",
+    "owner_key_id": "28c5b6fe3e07af63f44a360dec6c4391eb401ebcb7efe838b97b5464e71f8c43",
+    "sha256": {
+      "ElishPerformance.app/ElishPerformance": "4a29cbfd2e1a68c2fc7405cff9ae68f1638338051d7c10c27d8c3b1bacfac5fa",
+      "ElishPerformance.receipt": "612a07bf8c6a7a36ff7e7bddf8d4ac60ac9419bf59df1f212346e493c60a31ba",
+      "ElishPerformance.tar": "6b4371399af49527c3c432133645bbbf38a8316fa0a5648265ac4c0565a308d2",
+      "ElishPerformanceService.tar": "8a9cc00928d1dc46af1e04b999036ed7ae3c50e5f3b2b1cff8c049cdd7ecfd75",
+      "elish-performanced": "ace2088d2112703fe4045687068f291daeb48d3179343157f3f95b108a205cda",
+      "local.elish.performanced.plist": "907673f03c5a9d96628d95c760cd5a626bc519d2c05cd4539d24ad8993aca418"
+    }
+  },
+  "parent": "gfx-budget03-debug-hil.img",
+  "parent_sha256": "a7052e2c6db696bfa36e0cb398be02fc72de96c3f9ff1a77f9172fcafe557493",
+  "payload": {
+    "EFI/UniXNU/Payloads/kernel.macho": "8d8f64572329fd015322a024273694fb031b7bd9fbcf83609e55d499b7796963",
+    "EFI/UniXNU/Payloads/kernel.macho.adt": "2f75020c0ddabd9d3ddad9432c50a91ee2897a5d212474cf34fef0315d6be49b",
+    "EFI/UniXNU/Payloads/kernel.macho.gpuaddon": "7560d16a8120a7b6a3a2246f6840d88f424670574e57f81d9ed35a19d7e305a0",
+    "EFI/UniXNU/Payloads/kernel.macho.trustcache": "d6f3e7865ca2c4efb29593c54f9a8a7a8bcdc6d36226f80b1cb178558680beb0",
+    "EFI/UniXNU/Payloads/scratch-data.img": "5b220d2a15a1b21a945b00fc2513ed4e01f3386e6b58007457548d8d98298bb6",
+    "EFI/UniXNU/unixnu.toml": "a5a21c63b005505bf2371cfaa5a8d34cea3d29dee82be151d5d782819a3707b3"
+  },
+  "service": {
+    "build_id": "hotapp01",
+    "inputs": {
+      ".local/dag-bangdream/adrenoprobed-entitlements.plist": "7feb23052268843afd275f6f9005eb66ee6fe6edc53b91503ea9c540c4756fec",
+      ".local/dag-bangdream/release/evidence/inputs/scripts/NativeAdrenoProbeDaemon.cpp": "81f1fb6eef1b500ba9152d807d3c559efe70aad8f2adebf67c997bd4ce82fb51",
+      ".local/dag-bangdream/release/evidence/inputs/scripts/NativeElishDebug.mm": "11e586b5765adfdf32a3a3b49f76da0ba8f165e5d04190278bb0e5a313e42a0c",
+      ".local/elish-display/sprint-20261130/hil-run8/metal-input/drivers/AdrenoMetal/NativeAdrenoUserTest.h": "6cd762e0dce1ab37b7365b45d97898e88bb0cb84effbd5443abcfabf4292795d",
+      ".local/elish-display/sprint-20261130/hil-run8/metal-input/drivers/AdrenoMetal/NativeOsLogExport.mm": "fcfb808fd7ddf742f626dcddbc2733b0335727b6c9b607f287fe2e46e7d659e4",
+      ".local/elish-display/sprint-20261130/hil-run8/metal-input/kits/AdrenoPM4/AdrenoPM4.c": "c4b0227859a1e771c5f349524b718b08444f518ef960bfa4b50f6fd4ab30ad2f",
+      ".local/scene-app/ElishPerformance.app/ElishPerformance": "4a29cbfd2e1a68c2fc7405cff9ae68f1638338051d7c10c27d8c3b1bacfac5fa",
+      ".local/scene-app/elish-performanced": "ace2088d2112703fe4045687068f291daeb48d3179343157f3f95b108a205cda",
+      "scripts/elish-performance-app/PerformanceTrust.h": "713c7d65b4361179dcc06555c38f57db0e762674fa2e8636f19a6894cc82b1fb",
+      "tools/adrenoprobed/ElishAX.inc": "83486fc9e2979fcd4973314adc26cae2bee87a23bd9ab1c39fd74bed5d0b3400",
+      "tools/adrenoprobed/ElishDiagnostics.inc": "a2955455760cf57654f93c7f010a58ce8f61ba3cdc06b2942f8396d4fc2d70bc",
+      "tools/adrenoprobed/ElishHotUpdate.inc": "a4718981becc11eb4f64710cf80f249b5eb44f36bcfee81bc0211ecf398002af",
+      "tools/adrenoprobed/TextureResidency.mm": "e2169a65ed2964bb2cfaadaaecccecc44543b116b12989ce0b84e24593c4a88b",
+      "tools/adrenoprobed/build.py": "6422ed0852fbecc79281cd986648f1fdfa19490ea65f281bdb8169b3743e2fd8",
+      "tools/adrenoprobed/elish-ax.patch": "13f4fce6fb81a3c7f7457a33de9d529842f2099a56beec592c3d53821971f69d",
+      "tools/adrenoprobed/hotupdate-policy.json": "354b12856ec65527421ca05e811eafd879d7d50eabbfc4b56ce4588946385400"
+    },
+    "original": "a8d47bfeb09fd2c24a1c200953dc339961353a180c96a8f96f0cc91984090969",
+    "patched_source": "b593099a5ced4a1609dfbd9dc3f44afb42b2e8ff0a2196f96f995efb30b801bd",
+    "sha256": "d2309fd8cb7346f943d90afff2d1feefa69a22baeb36e41a62b0804fc2c8e62e"
+  },
+  "tag": "hotapp01",
+  "watchdog_image_suffix": true
+}

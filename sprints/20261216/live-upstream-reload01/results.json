@@ -1,0 +1,29 @@
+{
+  "session_sha256": "990b7843368709b106481b902b4badd400752edee22119d49e4bc801b449235a",
+  "human_observation": "",
+  "recovery": "watchdog",
+  "nodes": {
+    "P0-HIL-PIPELINE": {
+      "verdict": "FAIL",
+      "observation": "1.1 验包通过，FrontBoard 启动失败，设备自动恢复 1.0，采集服务继续提供样本。",
+      "evidence": {
+        "pregate.json": "32a04504486c36d2e50b0baafeb64a3f856ddc4107bee18b83c0d5b9ce103e7f",
+        "console.log": "95cdc866b0ed54a744e36aa22fbb4d2d45deb69f674c63fa64ea4b5982ddcfff",
+        "boot.log": "8e1776f33626b65dfbb6e1c8f8eac6b91bc209f83b551f4db14f1d01bbec1d53",
+        "timing.json": "ced206a8fb131aa0d13cf368cb14b4ae1447e6cf391d7a9456fe998adb711c97",
+        "events.jsonl": "8f838264f999c659679d3385da9c8d696c2db98184eac098163d2b6011ca92e0",
+        "verify01/before.png": "c02e693ce11f7d1b19dc35eda3a5efad8f4bf05f5c09fbb175a8397ccab55ad6",
+        "verify01/before.json": "e32ad95fd9deaefbb78dafa2b533aace8ba67e4e80fa8452519d39bd89fff63e",
+        "verify01/failure.json": "bcfc8ac7e35cf1759445077ff36bd75eee84d0d43292167b62dd3166794f3909",
+        "recovered.txt": "2b5ef340c3adf9ee22bd5719ec308c46d9ae0e764dc1555cda3d02067b1eb79d",
+        "recovered.png": "8a9eedc3e2be40ef37968bd47c6cd1f54456dbb8877c75f547f38f7bffb7c381"
+      },
+      "metrics": {
+        "device_utilization": null,
+        "lost_runs": null,
+        "unsafe_updates": null,
+        "return_failures": 0
+      }
+    }
+  }
+}
