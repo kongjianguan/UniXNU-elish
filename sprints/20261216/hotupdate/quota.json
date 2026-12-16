@@ -1,0 +1,48 @@
+{
+  "ts": "2026-12-16T05:38Z",
+  "commit": "90915e8d1d0d0430ba87806a43130311dafd9c18",
+  "gate_exit": 1,
+  "gate": "ELISH_GATE OVER mac: 71232110592 > 70866960384 bytes",
+  "workspace": {
+    "status": "WARN",
+    "allowed": true,
+    "used": 71233748992,
+    "limit": 73014444032,
+    "trigger": 65712999629,
+    "stop": 58411555225,
+    "peak": 939524096,
+    "free": 66629988352,
+    "deficit": 0,
+    "pressure": true,
+    "target_bytes": 12822193767
+  },
+  "requested_limit": 70866960384,
+  "requested_deficit": 1306312704,
+  "dry_run": {
+    "mode": "dry-run",
+    "selected_count": 0,
+    "planned_bytes": 0,
+    "results": {
+      "already_compressed": 102,
+      "compression_candidate": 75,
+      "metadata_mismatch": 4,
+      "clone_candidate": 73,
+      "recent_or_busy": 1,
+      "hash_mismatch": 1
+    },
+    "reservation_bytes": 216084480,
+    "examples": [
+      {
+        "path": "images/ax-01/ax-01-debug-hil.img",
+        "result": "compression_candidate",
+        "sha256": "54f579a7f2f991bdc316572535cd754d702ff256f03364221fdfc6830cb7c3d9"
+      },
+      {
+        "path": "images/bd23/readback/NativeAdrenoMetal.bundle/libvulkan_freedreno.dylib",
+        "result": "clone_candidate",
+        "sha256": "b04197819c1fbc9d6b51c64005cc5e927ccf2860749275304e24a67d61c71e1f",
+        "same_as": "images/gfx-prof01/readback/NativeAdrenoMetal.bundle/libvulkan_freedreno.dylib"
+      }
+    ]
+  }
+}

@@ -11,12 +11,45 @@ import tempfile
 root=Path(__file__).resolve().parents[3]
 sys.path.insert(0,str(root/'scripts/elish-hotupdate'))
 import common
+from capture import verify_manifest
+
+def check_record(data,folder):
+    signed=verify_manifest(folder,data['package'],common.load_policy())
+    phases=data['phases']
+    if data['platform']!='macOS' or not data['mismatched_receipt_rejected'] or [r['phase'] for r in phases]!=[
+            'installed','prepared','backup','exchanged','restored','replaced']:
+        raise ValueError('缺少交换或错误凭据拒绝记录')
+    original,candidate=phases[:2]
+    if common.compare_versions(candidate['version'],original['version'])<=0 or any(
+            original[key]==candidate[key] for key in ('cdhash','sha256','receipt_sha256')):
+        raise ValueError('更新版本、应用身份或授权凭据没有变化')
+    record=plistlib.dumps(dict(manifest=(folder/'manifest.json').read_bytes(),
+                               signature=(folder/'manifest.sig').read_bytes()),fmt=plistlib.FMT_BINARY)
+    if (candidate['cdhash']!=signed['code_objects'][0]['cdhash'] or
+        candidate['sha256']!=data['package']['file_hashes']['ElishPerformance.app/ElishPerformance'] or
+        candidate['receipt_sha256']!=common.sha256_bytes(record) or
+        any(candidate[key]!=signed[key] for key in ('version','build'))):
+        raise ValueError('应用与签名清单不一致')
+    if any((row|dict(phase=ref['phase']))!=ref for row,ref in zip(
+            phases[2:],[original,candidate,original,candidate],strict=True)):
+        raise ValueError('交换内容错误')
+    return dict(transaction=signed['transaction'],versions=[phases[i]['version'] for i in (0,3,4)],
+                archive_sha256=signed['archive']['sha256'],mismatched_receipt_rejected=True)
 
 libc=ctypes.CDLL(None,use_errno=True)
 parser=argparse.ArgumentParser()
-parser.add_argument('--base',required=True,type=Path)
-parser.add_argument('--package',required=True,type=Path)
+parser.add_argument('--recorded',action='store_true')
+parser.add_argument('--base',type=Path)
+parser.add_argument('--package',type=Path)
 args=parser.parse_args()
+if args.recorded:
+    if args.base or args.package:
+        parser.error('复核已记录的证据时无需提供应用或更新包')
+    folder=Path(__file__).resolve().parent
+    print(json.dumps(check_record(json.loads((folder/'macOS.json').read_bytes()),folder),indent=2))
+    sys.exit(0)
+if not args.base or not args.package:
+    parser.error('重新执行 APFS 交换需要 --base 和 --package')
 policy=common.load_policy()
 component=common.component_policy(policy,'elish-performance-app')
 package=args.package.resolve()
@@ -91,6 +124,5 @@ with common.disk_reservation(peak),tempfile.TemporaryDirectory(dir=common.WORK_R
     mismatch=subprocess.run([binary,backup,policy['owner_key']['public_key'],old,grants])
     require(mismatch.returncode==68,'错误版本的真实凭据未被拒绝')
     output['mismatched_receipt_rejected']=True
-    require(all((row|dict(phase=expected['phase']))==expected for row,expected in
-                zip(output['phases'][2:],[original,candidate,original,candidate],strict=True)),'交换内容错误')
+    check_record(output,package)
 print(json.dumps(output,ensure_ascii=False,indent=2))

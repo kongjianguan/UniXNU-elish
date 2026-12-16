@@ -22,12 +22,38 @@ def save(folder,name,value):
         json.dump(value,stream,ensure_ascii=False,indent=2)
         stream.write('\n')
 
+def verify_manifest(folder,package,policy):
+    raw=(folder/'manifest.json').read_bytes()
+    signature=(folder/'manifest.sig').read_bytes()
+    common.verify_signature_bytes(raw,signature,policy)
+    signed=json.loads(raw)
+    component=common.component_policy(policy,app)
+    require(signed['format']=='elish-hotupdate/1' and signed['component']==app and
+            signed['artifact_root']==component['artifact_root'] and signed['key_id']==policy['owner_key']['key_id'],
+            '所有者或应用标识不符')
+    require(all(package[name]==signed[name] for name in ('component','transaction','version','build','identity_sha256',
+                                                        'code_objects','artifact_root','dependencies')),'清单与验包结果不同')
+    require(common.canonical_identity(signed['code_objects'])==signed['identity_sha256'] and
+            common.sha256_bytes(raw)==package['manifest_sha256'] and
+            common.sha256_bytes(signature)==package['signature_sha256'] and
+            signed['archive']==dict(file='payload.tar.gz',bytes=package['archive_bytes'],sha256=package['archive_sha256']),
+            '签名、代码身份或归档摘要不同')
+    require(len(signed['files'])==package['files']==len(component['files']) and
+            {r['path']:r['mode'] for r in signed['files']}=={r['path']:r['mode'] for r in component['files']} and
+            {r['path']:r['sha256'] for r in signed['files']}==package['file_hashes'],'授权文件清单不同')
+    return signed
+
 def verify(folder):
     def read(name):
         return json.loads((folder/(name+'.json')).read_text())
     package=read('package')
+    policy=common.load_policy()
+    verify_manifest(folder,package,policy)
+    component=common.component_policy(policy,app)
+    companion=read('companion')
     result=read('apply')
-    require(result['result']=='applied' and result['transaction']==package['transaction'],'更新事务不一致')
+    require(result['result']=='applied' and result['restart']=='app' and
+            all(result[k]==package[k] for k in ('component','transaction','version','identity_sha256')),'更新事务不一致')
     actions=[row['step'] for row in result['steps']]
     require(actions==['plan','begin','upload','upload','upload','prepare','activate','precommit','commit','verify'],'更新命令不完整')
     for i,state in ((1,'begun'),(5,'verified'),(6,'pending_commit'),(8,'committed')):
@@ -41,23 +67,30 @@ def verify(folder):
     before,updated,after=[read(name) for name in ('before','committed','restored')]
     stages=[before,updated,after]
     states=[row['status'] for row in stages]
-    for state in states:
-        common.validate_status(state,common.load_policy(),app)
+    for stage,state in zip(stages,states,strict=True):
+        common.validate_status(state,policy,app)
+        live=common.validate_live_application_info(component,stage['app'])
+        require(live['version']==state['components'][app]['live_version']==state['components'][app]['version'] and
+                stage['app']['container'],'应用版本或容器不符')
         for name in (app,service):
             item=state['components'][name]
-            require(item['installed'] and common.canonical_identity(item['code_objects'])==item['identity_sha256'],
+            require(common.component_state(state,name)['installed'] and
+                    common.canonical_identity(item['code_objects'])==item['identity_sha256'],
                     '设备代码签名身份不一致')
-        require(state['components'][service]['binary_sha256']==read('companion')['build_service_sha256'] and
-                state['components'][service]['identity_sha256']==read('companion')['service_identity_sha256'],
+        require(state['components'][service]['binary_sha256']==companion['build_service_sha256'] and
+                state['components'][service]['identity_sha256']==companion['service_identity_sha256'] and
+                state['components'][service]['application_authority']==companion['application_authority']=='elish-owner-receipt/1',
                 '采集服务与构建记录不同')
-    require(len({uuid.UUID(s['boot_session']) for s in states})==1,'系统启动会话改变')
-    require(all(a['uptime_ms']<b['uptime_ms'] for a,b in zip(states,states[1:])),'运行时间未递增')
-    require(len({s['components'][service]['identity_sha256'] for s in states})==1,'采集服务身份改变')
+    timeline=[states[0],result['status'],*states[1:]]
+    require(len({uuid.UUID(s['boot_session']) for s in timeline})==1,'系统启动会话改变')
+    require(len({(s['build_id'],s['existing_amfi_allow_any_signature']) for s in timeline})==1,'调试服务或启动配置改变')
+    require(all(a['uptime_ms']<b['uptime_ms'] for a,b in zip(timeline,timeline[1:])),'运行时间未递增')
     require(before['app']==after['app'] and before['binary']==after['binary'],'回滚后应用有变化')
     require(len({x['app']['path'] for x in stages})==len({x['app']['container'] for x in stages})==1,'应用容器改变')
     entries=[s['components'][app] for s in states]
     original,new,restored=entries
-    require(common.compare_versions(new['version'],original['version'])>0 and
+    require(new['version']==package['version'] and updated['app']['build']==package['build'] and
+            new['code_objects']==package['code_objects'] and common.compare_versions(new['version'],original['version'])>0 and
             original['identity_sha256']!=new['identity_sha256']==package['identity_sha256'],'应用版本或身份未更新')
     require(updated['binary']==package['file_hashes'][package['application']['executable_path']]!=before['binary'],'应用文件不符')
     require(new['state_match'] and new['journal_state']=='committed' and new['journal_transaction']==package['transaction'] and
@@ -70,7 +103,9 @@ def verify(folder):
     pairs=[x['samples'] for x in stages]
     pairs.insert(1,result['steps'][7]['samples'])
     all_samples=[s for pair in pairs for s in pair]
-    require(len({(s['daemon_pid'],s['epoch']) for s in all_samples})==1,'采集服务发生重启')
+    require(len({(s['daemon_pid'],uuid.UUID(s['epoch'])) for s in all_samples})==1,'采集服务发生重启')
+    require(all(a['acknowledged']<=b['acknowledged'] and a['next']<=b['next']
+                for a,b in zip(all_samples,all_samples[1:])),'采集序号倒退')
     require(all(s['daemon_pid']>1 and s['epoch'] and s['client']['pid']>1 and
                 s['authority']=='elish-owner-receipt/1' and s['acknowledged']<=s['next'] and s['registered'] and
                 s['images'] and s['registration']==0 and s['thread_deltas'] and s['foreground'] and
@@ -94,6 +129,9 @@ def capture(args,folder):
     policy=common.load_policy(args.policy)
     package=common.verify_package(args.package,policy)
     require(package['component']==app and args.command=='apply','仅支持监测应用')
+    for name in ('manifest.json','manifest.sig'):
+        (folder/name).write_bytes((args.package/name).read_bytes())
+    verify_manifest(folder,package,policy)
     save(folder,'package',package)
     component=common.component_policy(policy,app)
     build=transfer.read_companion_build(args.companion_build)
