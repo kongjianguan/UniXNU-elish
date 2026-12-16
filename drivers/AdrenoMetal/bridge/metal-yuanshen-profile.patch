@@ -226,14 +226,15 @@
 + if(surface && LaunchProfile::enabled)LaunchProfile::surface(d.width,d.height,IOSurfaceGetWidth(surface),IOSurfaceGetHeight(surface),plane,d.pixelFormat);
   // A planar surface (Apple's lossless-compressed BGRA spelling has one plane, video formats two) is imported whole; the texture starts at
   // the plane's own address and rows. Only a plain surface has no planes, and then only plane 0 exists.
-@@ -5981,5 +6167,5 @@
+@@ -5981,5 +6167,6 @@
   }
   const bool capture=(nativeIsRenderServer() || game) && !gCacheRoot.empty();
 - if(capture)setenv("SHENG_DIAG","1",1);
++ if(LaunchProfile::applies())setenv("ELISH_OPTIMIZED_HDR","1",1);
 + if(capture || LaunchProfile::applies())setenv("SHENG_DIAG","1",1);
   gDevice=nmb_device_open_with_policy(loader,cache,hostPolicy);
   if(!gDevice){NBLOG(@"native-metal: device refused: %s",nmb_last_error());return nil;}
-@@ -5988,4 +6174,5 @@
+@@ -5988,4 +6175,5 @@
   if(!gTurnPlane)abort();
   gLoaderPath=loader;
 + LaunchProfile::start();

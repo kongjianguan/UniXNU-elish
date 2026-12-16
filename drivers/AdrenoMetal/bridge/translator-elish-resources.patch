@@ -51,23 +51,43 @@
          };
 --- a/translator/crates/metal2vulkan-runtime/src/texture.rs
 +++ b/translator/crates/metal2vulkan-runtime/src/texture.rs
-@@ -2070,6 +2070,14 @@
-     }
+@@ -2071,4 +2071,23 @@
  }
 
 +// Adreno 650 的 UBWC 与 STORAGE、HOST_TRANSFER 互斥。共享纹理的 CPU 读写使用队列复制。
 +fn sampled_hdr(descriptor: &TextureDescriptor) -> bool {
-+    matches!(descriptor.resource_options.storage_mode(), Ok(StorageMode::Shared))
-+        && descriptor.pixel_format == PixelFormat::RG11B10Float
-+        && descriptor.sample_count == 1
-+        && descriptor.own_image_usage() == (TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ)
++    if !matches!(descriptor.resource_options.storage_mode(), Ok(StorageMode::Shared)) {
++        return false;
++    }
++    let usage = descriptor.own_image_usage();
++    let sampled = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
++    if descriptor.pixel_format == PixelFormat::RG11B10Float
++        && descriptor.sample_count == 1 && usage == sampled
++    {
++        return true;
++    }
++    static OPTIMIZED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    matches!(descriptor.pixel_format, PixelFormat::RG11B10Float | PixelFormat::RGBA16Float)
++        && descriptor.allow_gpu_optimized_contents
++        && usage == (sampled | TextureUsage::PIXEL_FORMAT_VIEW)
++        && *OPTIMIZED.get_or_init(|| std::env::var_os("ELISH_OPTIMIZED_HDR").is_some())
 +}
 +
  /// `plan`, the image of a texture of `layout` and Metal `usage`, with the storage usage a texture
  /// without `ShaderWrite` or `ShaderAtomic` lacks, and the sampled usage one without `ShaderRead`
- /// lacks, each where `take` takes it: the candidate is the image the texture with the usage would
-@@ -2740,9 +2748,10 @@
-             plan = plan_image(&layout, usage, memoryless, &facts)
+@@ -2732,5 +2751,10 @@
+             .textures
+             .facts(self.compile_device().profile());
+-        let mut usage = descriptor.own_image_usage();
++        // 仅收窄内部图像的格式列表。其他格式视图仍由 view_shadow 同步原始位。
++        let mut usage = if sampled_hdr(descriptor) {
++            TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ
++        } else {
++            descriptor.own_image_usage()
++        };
+         let mut plan = plan_image(&layout, usage, memoryless, &facts)
+             .map_err(|refusal| image_error(call, refusal))?;
+@@ -2741,7 +2765,8 @@
                  .map_err(|refusal| image_error(call, refusal))?;
          }
 -        let plan = match memoryless {
@@ -79,9 +99,7 @@
 +            self.with_undeclared_usage(plan, &layout, usage, &facts)?
          };
          let plan = self.with_free_usage(plan, layout.texture_type)?;
-         let image = self.new_texture_image(plan, &layout, descriptor, (hazard, initial))?;
-@@ -4798,7 +4807,9 @@
-         // the image is made in `VK_IMAGE_LAYOUT_ZERO_INITIALIZED_EXT` and moves out of it, and no
+@@ -4799,5 +4824,7 @@
          // write of the host's touches its memory as it is made (`texture/host_copy.rs`).
          let zeroed = !moved && self.shared().zero_initialize_device_memory;
 -        let hosted = match held || private || !one_sample || is_pvrtc(descriptor.pixel_format) {
@@ -90,7 +108,6 @@
 +        let hosted = match queue_copy {
              true => None,
              false => self.host_placed_image(&plan, layout.texture_type, class, staged, zeroed),
-         };
 --- a/translator/crates/metal2vulkan-runtime/src/depth_stencil_scratch.rs
 +++ b/translator/crates/metal2vulkan-runtime/src/depth_stencil_scratch.rs
 @@ -727,20 +727,19 @@
