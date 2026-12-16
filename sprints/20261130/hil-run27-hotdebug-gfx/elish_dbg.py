@@ -570,6 +570,7 @@ class SerialClient:
         self.list_ports = list_ports
         self.log = log
         self.port = port
+        self.first_open = None
         self.ready = threading.Event()
         self.stop = threading.Event()
         self.commands = queue.Queue(maxsize=1)
@@ -646,6 +647,19 @@ class SerialClient:
             else:
                 waiting[2].put(OSError("CDC disconnected before sending the command"))
 
+    def open_port(self, device, console):
+        port_type = self.serial.Serial
+        if sys.platform == "darwin" and self.first_open is None and console.tell() == 0:
+            class BootSerial(port_type):
+                def _reset_input_buffer(port):
+                    if port.is_open:
+                        return super()._reset_input_buffer()
+                    # CDC 枚举后即发送启动日志，pySerial 的首次 TCIFLUSH 会丢弃这一段。
+                    self.first_open = {"device": device, "host_ns": time.monotonic_ns(),
+                                       "pending_bytes": port.in_waiting}
+            port_type = BootSerial
+        return port_type(device, 115200, timeout=0.05, write_timeout=0.25)
+
     def connect(self):
         with self.log.open("ab", buffering=0) as console:
             while not self.stop.is_set():
@@ -657,7 +671,7 @@ class SerialClient:
                     devices = [self.port]
                 if len(devices) == 1:
                     try:
-                        with self.serial.Serial(devices[0], 115200, timeout=0.05, write_timeout=0.25) as port:
+                        with self.open_port(devices[0], console) as port:
                             self.connected(port, console)
                     except OSError:
                         pass
