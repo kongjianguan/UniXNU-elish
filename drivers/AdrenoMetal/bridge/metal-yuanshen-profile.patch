@@ -1,0 +1,242 @@
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -704,5 +704,181 @@
+  return false;
+ }
++namespace LaunchProfile {
++static bool applies() {
++ static const bool game=!strcmp(getprogname(),"Yuanshen") && [NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.miHoYo.Yuanshen"];
++ return game;
++}
++static bool enabled;
++static std::atomic_bool sampled{false};
++static std::atomic_uint mainThread{0},largeViews{0},messages{0};
++static std::atomic_bool waiting{false};
++static void write(const char *detail) {
++ os_log(OS_LOG_DEFAULT,"ElishLaunch %{public}s",detail);
++}
++static void problem(NSString *message) {
++ if(!enabled || messages.load()>=40)return;
++ if(![message hasPrefix:@"native-metal: "])return;
++ if(messages.fetch_add(1)>=40)return;
++ NSString *head=[message componentsSeparatedByString:@"\n"].firstObject;
++ char text[222];
++ snprintf(text,sizeof text,"api %.190s",head.UTF8String?:"");
++ write(text);
++}
++static void surface(NSUInteger w,NSUInteger h,NSUInteger sw,NSUInteger sh,NSUInteger plane,NSUInteger fmt) {
++ if(!enabled || w*h<400000 || largeViews.load()>=20 || largeViews.fetch_add(1)>=20)return;
++ char text[144];
++ snprintf(text,sizeof text,"surface target=%ux%u shared=%ux%u plane=%u format=%u",
++          (unsigned)w,(unsigned)h,(unsigned)sw,(unsigned)sh,(unsigned)plane,(unsigned)fmt);
++ write(text);
++}
++}
++@protocol EPUnityView <NSObject>
++- (NSArray *)subviews;
++- (id)layer;
++- (CGRect)bounds;
++- (CGFloat)contentScaleFactor;
++@end
++
++namespace DoorPacing {
++static std::atomic_uint phase{0};
++static id object(id owner,const char *name) {
++ SEL key=sel_registerName(name);
++ return [owner respondsToSelector:key]?((id (*)(id,SEL))objc_msgSend)(owner,key):nil;
++}
++static id<EPUnityView> target(id<EPUnityView> root) {
++ if(!root)return nil;
++ if([[root layer] isKindOfClass:objc_lookUpClass("CAMetalLayer")])return root;
++ for(id child in root.subviews) {
++  id match=target(child);
++  if(match)return match;
++ }
++ return nil;
++}
++static void tune(uint64_t since) {
++ id app=object(objc_lookUpClass("UIApplication"),"sharedApplication");
++ id delegate=object(app,"delegate");
++ CADisplayLink *link=object(delegate,"unityDisplayLink");
++ id window=object(delegate,"window")?:object(app,"keyWindow");
++ id<EPUnityView> view=target(window);
++ int original=-1,requested=-1,period=-1;
++ if([link isKindOfClass:objc_lookUpClass("CADisplayLink")]) {
++  original=(int)link.preferredFrameRateRange.preferred;
++  if(since>10000000 && !link.paused && (original<60 || link.preferredFrameRateRange.minimum<60)) {
++   link.preferredFrameRateRange=CAFrameRateRange{60,60,60};
++   phase.store(1);
++  }
++  requested=(int)link.preferredFrameRateRange.preferred;
++  if(link.targetTimestamp>link.timestamp)period=(int)std::lround((link.targetTimestamp-link.timestamp)*1e6);
++ }
++ CGSize size=view.bounds.size;
++ CGFloat before=view.contentScaleFactor;
++ char msg[230];
++ snprintf(msg,sizeof msg,"pacing time=%llu state=%u link=%d requested=%d interval=%d view=%.0fx%.0f scale=%.2f/%.2f",
++  (unsigned long long)since,phase.load(),original,requested,period,size.width,size.height,before,view.contentScaleFactor);
++ LaunchProfile::write(msg);
++}
++}
++
++namespace LaunchProfile {
++static void details() {
++ using U=unsigned long long;
++ uint64_t cache[24]={},pass[10]={};
++ if(!nmb_device_shader_cache_detail(gDevice,cache) || !nmb_device_pass_counts(gDevice,pass))return;
++ char info[384];
++ snprintf(info,sizeof info,"detail fn=%llu/%llu rp=%llu/%llu reject=%llu readFail=%llu hit=%llu miss=%llu insert=%llu inline=%llu barriers=%llu tile=%llu memless=%llu pending=%llu standins=%llu copies=%llu/%llu",
++  U(cache[2]),U(cache[3]),U(cache[6]),U(cache[7]),U(cache[8]),U(cache[9]),U(cache[18]),U(cache[19]),
++  U(pass[0]),U(pass[1]),U(pass[2]),U(pass[3]),U(pass[4]),U(pass[5]),U(pass[6]),U(pass[8]),U(pass[9]));
++ write(info);
++ struct PassRec {uint64_t ns;uint32_t seq;uint16_t width,height;uint8_t mode,colors,flags,swap;uint16_t draws,format;uint32_t kpx;uint64_t gpuBegin,gpuEnd;uint16_t fsInstrs,fsTex,fsSy,fsSs;int8_t fsWaves,fsRegs;uint8_t samples,ds;uint32_t bandwidth,verts,fsHash;};
++ static_assert(sizeof(PassRec)==72);
++ using Read=uint32_t (*)(uint32_t,PassRec *,uint32_t,uint32_t *);
++ using CopyStats=void (*)(uint64_t *);
++ static CopyStats copyStats=nullptr;
++ static Read read=[] {
++  void *lib=dlopen(gLoaderPath.c_str(),RTLD_NOW|RTLD_NOLOAD|RTLD_FIRST);
++  if(!lib)return Read(nullptr);
++  copyStats=reinterpret_cast<CopyStats>(dlsym(lib,"tu_copy_row_stats"));
++  auto fn=reinterpret_cast<Read>(dlsym(lib,"tu_pass_ring_read"));
++  dlclose(lib);
++  return fn;
++ }();
++ if(copyStats) {
++  uint64_t v[16]={};
++  copyStats(v);
++  snprintf(info,sizeof info,"detail rows toImage=%llu/%llu/%llu toBuffer=%llu/%llu/%llu longest=%llu pitch=%llu size=%ux%u fmt=%llu",
++   U(v[0]),U(v[1]),U(v[2]),U(v[3]),U(v[4]),U(v[5]),U(v[6]),U(v[7]),(unsigned)v[8],(unsigned)(v[8]>>32),U(v[9]));
++  write(info);
++ }
++ if(!read){write("detail missing ring");return;}
++ static uint32_t from=0;
++ PassRec rows[64];
++ uint32_t newest=0;
++ for(unsigned page=0;page<8;page++) {
++  unsigned n=read(from,rows,64,&newest);
++  if(!n)break;
++  const uint64_t ripe=nowUs()-300000;
++  for(unsigned i=0;i<n;i++) {
++   const PassRec &p=rows[i];
++   if(p.ns/1000>ripe)return;
++   from=p.seq+1;
++   if(newest-p.seq>120 || p.mode>2)continue;
++   snprintf(info,sizeof info,"render seq=%u time=%llu size=%ux%u mode=%u color=%u flags=%u swap=%u draws=%u fmt=%u begin=%llu end=%llu fs=%u tex=%u samples=%u ds=%u bw=%u verts=%u hash=%x",
++    p.seq,U(p.ns/1000),p.width,p.height,p.mode,p.colors,p.flags,p.swap,p.draws,p.format,U(p.gpuBegin/1000),U(p.gpuEnd/1000),p.fsInstrs,p.fsTex,p.samples,p.ds,p.bandwidth,p.verts,p.fsHash);
++   write(info);
++  }
++  if(n<64)break;
++ }
++}
++static void observe() {
++ const auto start=nowUs();
++ for(unsigned i=0;i<137;i++) {
++  sleep(i<25?2:4);
++  if(i%4==1)details();
++  bool previous=waiting.exchange(true);if(!previous)dispatch_async(dispatch_get_main_queue(),^{
++   mainThread.store(pthread_mach_thread_np(pthread_self()));
++   DoorPacing::tune(nowUs()-start);
++   waiting.store(false);
++  });
++  unsigned state=0;
++  const auto thread=mainThread.load();
++  const char *symbol="-",*module="-";
++  thread_basic_info_data_t info{};
++  mach_msg_type_number_t n=THREAD_BASIC_INFO_COUNT;
++  if(thread && thread_info(thread,THREAD_BASIC_INFO,(thread_info_t)&info,&n)==KERN_SUCCESS) {
++   state=info.run_state;
++   arm_thread_state64_t current{};
++   n=ARM_THREAD_STATE64_COUNT;
++   if(thread_get_state(thread,ARM_THREAD_STATE64,(thread_state_t)&current,&n)==KERN_SUCCESS) {
++    Dl_info image{};
++    const auto pc=arm_thread_state64_get_pc(current);
++    if(dladdr((const void *)pc,&image)) {
++     const char *slash=image.dli_fname?strrchr(image.dli_fname,'/'):nullptr;
++     if(slash)module=slash+1;
++     if(image.dli_sname)symbol=image.dli_sname;
++    }
++   }
++  }
++  char text[310];
++  snprintf(text,sizeof text,"sample ms=%llu main=%u pending=%d module=%.32s pc=%.56s submit=%llu done=%llu failed=%llu wait=%llu pipeline=%llu library=%llu compile=%llu draw=%llu problems=%llu",
++   (unsigned long long)((nowUs()-start)/1000),state,(int)previous,module,symbol,
++   (unsigned long long)gCommits.load(),(unsigned long long)gCompleted.load(),(unsigned long long)gCommitFailures.load(),
++   (unsigned long long)gWaitTimeouts.load(),(unsigned long long)gPipelines.load(),(unsigned long long)gTimeLibrary.count.load(),
++   (unsigned long long)gTimeCompile.count.load(),(unsigned long long)gDraws.load(),(unsigned long long)gProblems.load());
++  write(text);
++ }
++}
++static void start() {
++ static dispatch_once_t once;
++ dispatch_once(&once,^{
++  if(!applies())return;
++  enabled=true;
++  if(pthread_main_np())mainThread.store(pthread_mach_thread_np(pthread_self()));
++  write("start");
++  dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0),^{observe();});
++ });
++}
++}
+ static void noteProblem(NSString *what) {
++ LaunchProfile::problem(what);
+  gProblems++;
+  if(tQuietProblems)return;
+@@ -1560,9 +1736,8 @@
+  return (size_t)across*down*8;
+ }
+-// All clients use one sample by default. The override also allows host qualification.
+ static bool singleSample() {
+  static const bool enabled=[] {
+   if(const char *value=getenv("NATIVE_METAL_SINGLE_SAMPLE"))return strcmp(value,"0")!=0;
+-  return true;
++  return !LaunchProfile::applies();
+  }();
+  return enabled;
+@@ -2438,5 +2613,5 @@
+ @property(nonatomic) uint64_t dumpAppIndex;
+ @property(nonatomic) uint32_t dumpPasses,dumpKernels;
+-@property(nonatomic) BOOL dumpReadback,dumpCapture;
++@property(nonatomic) BOOL dumpReadback,dumpCapture,profileAttachments;
+ @property(nonatomic,strong) NBTexture *wallpaperOutput;
+ @property(nonatomic,strong) NSMutableArray<NSString *> *dumpLog;   // its passes and first draws, as encoded (NBEncoder dumpDraw:)
+@@ -3863,4 +4038,6 @@
+  std::vector<SingleSampleCopy> resolveCopies;
+  _dumpPasses++;
++ if(LaunchProfile::enabled && _dumpPasses==1 && gAppCommits.load(std::memory_order_relaxed)>=1150 &&
++    !LaunchProfile::sampled.exchange(true))_profileAttachments=YES;
+  if(dumpMaybe(self)) {
+   if(!_dumpTargets)_dumpTargets=[NSMutableArray array];
+@@ -3919,4 +4096,12 @@
+      a.storeAction!=MTLStoreActionMultisampleResolve)writesDrawable=true;
+   out.texture=texture.handle;out.level=a.level;out.slice=a.slice;out.depth_plane=a.depthPlane;out.load=a.loadAction;out.store=a.storeAction;
++  if(_profileAttachments) {
++   char text[220];
++   snprintf(text,sizeof text,"attachment cb=%llu slot=%u size=%ux%u format=%u usage=%u memory=%u samples=%u level=%u load=%u store=%u resolve=%u screen=%u shared=%u pass=%u",
++    (unsigned long long)createdUs,attachmentIndex,(unsigned)texture.width,(unsigned)texture.height,(unsigned)texture.pixelFormat,
++    (unsigned)texture.usage,(unsigned)texture.storageMode,(unsigned)texture.sampleCount,(unsigned)a.level,(unsigned)out.load,
++    (unsigned)out.store,(unsigned)(a.resolveTexture!=nil),(unsigned)texture.isDrawable,(unsigned)(texture.surface!=nullptr),_dumpPasses);
++   LaunchProfile::write(text);
++  }
+   if(attachmentIndex<8 && out.store==MTLStoreActionUnknown && !a.resolveTexture &&
+      texture.storageMode!=MTLStorageModeMemoryless &&
+@@ -5322,4 +5507,5 @@
+ // 4 KiB context by Turnip), so every process that imports the surface renders and samples the same memory.
+ - (id<MTLTexture>)newTextureWithDescriptor:(MTLTextureDescriptor *)d iosurface:(IOSurfaceRef)surface plane:(NSUInteger)plane {
++ if(surface && LaunchProfile::enabled)LaunchProfile::surface(d.width,d.height,IOSurfaceGetWidth(surface),IOSurfaceGetHeight(surface),plane,d.pixelFormat);
+  // A planar surface (Apple's lossless-compressed BGRA spelling has one plane, video formats two) is imported whole; the texture starts at
+  // the plane's own address and rows. Only a plain surface has no planes, and then only plane 0 exists.
+@@ -5981,5 +6167,6 @@
+  }
+  const bool capture=(nativeIsRenderServer() || game) && !gCacheRoot.empty();
+- if(capture)setenv("SHENG_DIAG","1",1);
++ if(LaunchProfile::applies())setenv("ELISH_OPTIMIZED_HDR","1",1);
++ if(capture || LaunchProfile::applies())setenv("SHENG_DIAG","1",1);
+  gDevice=nmb_device_open_with_policy(loader,cache,hostPolicy);
+  if(!gDevice){NBLOG(@"native-metal: device refused: %s",nmb_last_error());return nil;}
+@@ -5988,4 +6175,5 @@
+  if(!gTurnPlane)abort();
+  gLoaderPath=loader;
++ LaunchProfile::start();
+  if(capture) {
+   gTraceFile=gCacheRoot+(game?"/elish-game.trace":"/elish-display.trace");
