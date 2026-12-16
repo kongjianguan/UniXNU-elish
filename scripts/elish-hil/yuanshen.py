@@ -11,6 +11,37 @@ DURATION=300
 RESERVE=100
 
 
+def desktop(device,app):
+    request=device.request
+    folder=device.folder
+    stop=min(time.monotonic()+155,device.probe_deadline-DURATION-RESERVE)
+    before=None
+    history=[]
+    while time.monotonic()<stop:
+        require(not device.usb.problems and not device.usb.watchdog.is_set(),'启动期间设备异常')
+        rows=request('ps',timeout=10).splitlines()
+        pids=[int(row.split()[0]) for row in rows if row.endswith('/SpringBoard.app/SpringBoard')]
+        require(len(pids)<=1,'桌面进程不唯一')
+        pid=pids[0] if pids else None
+        history.append(pid)
+        append(folder/'springboard.jsonl',dict(host_ns=time.monotonic_ns(),pid=pid))
+        if pid and history[-6:]==[pid]*6:
+            if before is not None:
+                after=sorted(request('ls-apps',timeout=40).splitlines())
+                require(before==after and json.loads(request('ls-info',BUNDLE))==app,'刷新后应用登记变化')
+            request('swipe','800','2450','800','1100','350')
+            time.sleep(2)
+            request('screenshot','--scale','4','-o','desktop.png',network=bool(device.endpoint))
+            return
+        if before is None and len(history)>=9 and (len(set(history))>1 or not pid):
+            before=sorted(request('ls-apps',timeout=40).splitlines())
+            require(len(before)>20 and sum(r.startswith(BUNDLE+'\t') for r in before)==1,'应用清单异常')
+            reply=request('ls-rebuild-uid','501',timeout=36)
+            require(reply in ('rebuild_uid=1','rebuild_uid=async_in_progress'),'桌面应用索引未能刷新')
+        time.sleep(2)
+    raise TimeoutError('桌面进程尚未稳定')
+
+
 def confirm(run,file):
     require(live['RUN_ID'].fullmatch(run) and file==Path(file).name,'场次或文件名无效')
     folder=RUNS/run
@@ -34,6 +65,8 @@ def observe(device):
     def remaining():
         return device.probe_deadline-time.monotonic()
     require(remaining()>DURATION+RESERVE and not processes(),'剩余窗口不足或原神已运行')
+    desktop(device,app)
+    require(remaining()>DURATION+RESERVE and not processes(),'桌面就绪后观测窗口不足或原神已运行')
     save(folder/'door-application.json',{key:app[key] for key in ('identifier','version','build','executable')})
     request('open-app',BUNDLE)
     launch=time.monotonic()

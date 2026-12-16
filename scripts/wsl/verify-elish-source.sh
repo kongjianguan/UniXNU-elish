@@ -46,6 +46,7 @@ done
 mode=${2:---verify}
 [[ $mode == --verify || $mode == --install ]]
 replaced=(patches/xnu/series package/{CpuFreqProbe,GpuProbe}.cpp drivers/Adreno650/NativeAdreno{Publish,Ring,Submit,UserClient,Vm}.cpp
+          drivers/Adreno650/NativeAdrenoMemory.{cpp,h}
           drivers/ElishUfs/ElishUfs.cpp drivers/ShengHidInput/NativeHidInput.cpp
           drivers/NovatekNT36523/{TouchState.cpp,NovatekNT36523.cpp,NovatekNT36523.h} package/T970Audio.cpp
           "$gop/NativeLegacyDisplay.cpp" build/prepare-kernel-offline.py)

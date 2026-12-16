@@ -7,7 +7,7 @@
 +#include <sys/codesign.h>
  #include "NativeAdrenoUserClient.h"
  #include "NativeAdrenoGpuContext.h"
-@@ -1136,4 +1138,18 @@
+@@ -1136,4 +1138,21 @@
      }
 +    char clientName[17]={};
 +    proc_selfname(clientName,sizeof(clientName));
@@ -22,6 +22,9 @@
 +            return kIOReturnNotPermitted;
 +        }
 +        elish_ramoops_log("[elish-gpu-app] verified Yuanshen 1277");
++        uint32_t frames=0;
++        if(PE_parse_boot_argn("elish-game-frames",&frames,sizeof frames) && frames==1)
++            __atomic_store_n(&elishFrameTracePid,uint32_t(proc_selfpid()),__ATOMIC_RELEASE);
 +    }
      shiftName(native_adreno_metal_diag.opener);
      AGXDeviceUserClient *connection=new AGXDeviceUserClient;

@@ -9,6 +9,7 @@ extern "C" void elish_performance_threads(const ElishPerformanceRequest *, Elish
 
 static IOLock *elishSampleLock;
 static uint32_t elishSamplePid;
+static uint32_t elishFrameTracePid, elishFrameTraceSequence;
 static uint64_t elishSampleUntil, elishAppSequence;
 static ElishApplicationFrame elishAppHistory[ElishFrameSlots];
 
@@ -21,6 +22,14 @@ static uint64_t elishSampleTime() {
 static IOReturn elishRecordFrame(const NativeAdrenoAbiNote &note) {
     if (note.count != 4) return kIOReturnBadArgument;
     const uint32_t pid = uint32_t(proc_selfpid());
+    if (pid && pid == __atomic_load_n(&elishFrameTracePid, __ATOMIC_ACQUIRE)) {
+        const uint64_t t = elishSampleTime();
+        const uint32_t seq = __atomic_add_fetch(&elishFrameTraceSequence, 1, __ATOMIC_RELAXED);
+        char line[160];
+        snprintf(line, sizeof(line), "[elish-game-frame] pid=%u seq=%u us=%llu schedule=%u gpu=%u draws=%u flags=%u",
+                 pid, seq, (unsigned long long)t, note.words[0], note.words[1], note.words[2], note.words[3]);
+        elish_ramoops_log(line);
+    }
     if (pid != __atomic_load_n(&elishSamplePid, __ATOMIC_ACQUIRE) || !pid)
         return kIOReturnSuccess;
     const uint64_t us = elishSampleTime();

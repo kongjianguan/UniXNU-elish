@@ -1,0 +1,142 @@
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -704,5 +704,127 @@
+  return false;
+ }
++namespace LaunchProfile {
++static bool enabled;
++static std::atomic_uint mainThread{0},largeViews{0},messages{0};
++static std::atomic_bool waiting{false};
++static void write(const char *detail) {
++ os_log(OS_LOG_DEFAULT,"ElishLaunch %{public}s",detail);
++}
++static void problem(NSString *message) {
++ if(!enabled || messages.load()>=40)return;
++ if(![message hasPrefix:@"native-metal: "])return;
++ if(messages.fetch_add(1)>=40)return;
++ NSString *head=[message componentsSeparatedByString:@"\n"].firstObject;
++ char text[222];
++ snprintf(text,sizeof text,"api %.190s",head.UTF8String?:"");
++ write(text);
++}
++static void surface(NSUInteger w,NSUInteger h,NSUInteger sw,NSUInteger sh,NSUInteger plane,NSUInteger fmt) {
++ if(!enabled || w*h<400000 || largeViews.load()>=20 || largeViews.fetch_add(1)>=20)return;
++ char text[144];
++ snprintf(text,sizeof text,"surface target=%ux%u shared=%ux%u plane=%u format=%u",
++          (unsigned)w,(unsigned)h,(unsigned)sw,(unsigned)sh,(unsigned)plane,(unsigned)fmt);
++ write(text);
++}
++}
++@protocol EPUnityView <NSObject>
++- (NSArray *)subviews;
++- (id)layer;
++- (CGRect)bounds;
++- (CGFloat)contentScaleFactor;
++@end
++
++namespace DoorPacing {
++static std::atomic_uint phase{0};
++static id object(id owner,const char *name) {
++ SEL key=sel_registerName(name);
++ return [owner respondsToSelector:key]?((id (*)(id,SEL))objc_msgSend)(owner,key):nil;
++}
++static id<EPUnityView> target(id<EPUnityView> root) {
++ if(!root)return nil;
++ if([[root layer] isKindOfClass:objc_lookUpClass("CAMetalLayer")])return root;
++ for(id child in root.subviews) {
++  id match=target(child);
++  if(match)return match;
++ }
++ return nil;
++}
++static void tune(uint64_t since) {
++ id app=object(objc_lookUpClass("UIApplication"),"sharedApplication");
++ id delegate=object(app,"delegate");
++ CADisplayLink *link=object(delegate,"unityDisplayLink");
++ id window=object(delegate,"window")?:object(app,"keyWindow");
++ id<EPUnityView> view=target(window);
++ int original=-1,requested=-1,period=-1;
++ if([link isKindOfClass:objc_lookUpClass("CADisplayLink")]) {
++  original=(int)link.preferredFrameRateRange.preferred;
++  if(since>10000000 && !link.paused && (original<60 || link.preferredFrameRateRange.minimum<60)) {
++   link.preferredFrameRateRange=CAFrameRateRange{60,60,60};
++   phase.store(1);
++  }
++  requested=(int)link.preferredFrameRateRange.preferred;
++  if(link.targetTimestamp>link.timestamp)period=(int)std::lround((link.targetTimestamp-link.timestamp)*1e6);
++ }
++ CGSize size=view.bounds.size;
++ CGFloat before=view.contentScaleFactor;
++ char msg[230];
++ snprintf(msg,sizeof msg,"pacing time=%llu state=%u link=%d requested=%d interval=%d view=%.0fx%.0f scale=%.2f/%.2f",
++  (unsigned long long)since,phase.load(),original,requested,period,size.width,size.height,before,view.contentScaleFactor);
++ LaunchProfile::write(msg);
++}
++}
++
++namespace LaunchProfile {
++static void observe() {
++ const auto start=nowUs();
++ for(unsigned i=0;i<137;i++) {
++  sleep(i<25?2:4);
++  bool previous=waiting.exchange(true);if(!previous)dispatch_async(dispatch_get_main_queue(),^{
++   mainThread.store(pthread_mach_thread_np(pthread_self()));
++   DoorPacing::tune(nowUs()-start);
++   waiting.store(false);
++  });
++  unsigned state=0;
++  const auto thread=mainThread.load();
++  const char *symbol="-",*module="-";
++  thread_basic_info_data_t info{};
++  mach_msg_type_number_t n=THREAD_BASIC_INFO_COUNT;
++  if(thread && thread_info(thread,THREAD_BASIC_INFO,(thread_info_t)&info,&n)==KERN_SUCCESS) {
++   state=info.run_state;
++   arm_thread_state64_t current{};
++   n=ARM_THREAD_STATE64_COUNT;
++   if(thread_get_state(thread,ARM_THREAD_STATE64,(thread_state_t)&current,&n)==KERN_SUCCESS) {
++    Dl_info image{};
++    const auto pc=arm_thread_state64_get_pc(current);
++    if(dladdr((const void *)pc,&image)) {
++     const char *slash=image.dli_fname?strrchr(image.dli_fname,'/'):nullptr;
++     if(slash)module=slash+1;
++     if(image.dli_sname)symbol=image.dli_sname;
++    }
++   }
++  }
++  char text[310];
++  snprintf(text,sizeof text,"sample ms=%llu main=%u pending=%d module=%.32s pc=%.56s submit=%llu done=%llu failed=%llu wait=%llu pipeline=%llu library=%llu compile=%llu draw=%llu problems=%llu",
++   (unsigned long long)((nowUs()-start)/1000),state,(int)previous,module,symbol,
++   (unsigned long long)gCommits.load(),(unsigned long long)gCompleted.load(),(unsigned long long)gCommitFailures.load(),
++   (unsigned long long)gWaitTimeouts.load(),(unsigned long long)gPipelines.load(),(unsigned long long)gTimeLibrary.count.load(),
++   (unsigned long long)gTimeCompile.count.load(),(unsigned long long)gDraws.load(),(unsigned long long)gProblems.load());
++  write(text);
++ }
++}
++static void start() {
++ static dispatch_once_t once;
++ dispatch_once(&once,^{
++  if(strcmp(getprogname(),"Yuanshen"))return;
++  if(![NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.miHoYo.Yuanshen"])return;
++  enabled=true;
++  if(pthread_main_np())mainThread.store(pthread_mach_thread_np(pthread_self()));
++  write("start");
++  dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0),^{observe();});
++ });
++}
++}
+ static void noteProblem(NSString *what) {
++ LaunchProfile::problem(what);
+  gProblems++;
+  if(tQuietProblems)return;
+@@ -5322,4 +5444,5 @@
+ // 4 KiB context by Turnip), so every process that imports the surface renders and samples the same memory.
+ - (id<MTLTexture>)newTextureWithDescriptor:(MTLTextureDescriptor *)d iosurface:(IOSurfaceRef)surface plane:(NSUInteger)plane {
++ if(surface && LaunchProfile::enabled)LaunchProfile::surface(d.width,d.height,IOSurfaceGetWidth(surface),IOSurfaceGetHeight(surface),plane,d.pixelFormat);
+  // A planar surface (Apple's lossless-compressed BGRA spelling has one plane, video formats two) is imported whole; the texture starts at
+  // the plane's own address and rows. Only a plain surface has no planes, and then only plane 0 exists.
+@@ -5983,4 +6106,5 @@
+  if(capture)setenv("SHENG_DIAG","1",1);
+  gDevice=nmb_device_open_with_policy(loader,cache,hostPolicy);
++ LaunchProfile::start();
+  if(!gDevice){NBLOG(@"native-metal: device refused: %s",nmb_last_error());return nil;}
+  void *driver=dlopen(loader,RTLD_NOW|RTLD_NOLOAD|RTLD_FIRST);

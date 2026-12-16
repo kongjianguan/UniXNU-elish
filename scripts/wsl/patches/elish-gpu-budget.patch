@@ -72,26 +72,86 @@
 +    if(wired) {
          /* Only a caller that needs one physical run gets the kernel's contiguous allocation (XNU scans physical memory for it). */
          status=entry->memory.allocate((size_t)request->bytes,output_bits_,request->contiguous!=0,(size_t)request->bytes);
-@@ -287,9 +302,10 @@
+@@ -286,10 +301,10 @@
+     }
      else {
-         status=entry->memory.allocateSystem((size_t)request->bytes,output_bits_,(size_t)request->bytes,write_combined,offered_pages_);
+-        status=entry->memory.allocateSystem((size_t)request->bytes,output_bits_,(size_t)request->bytes,write_combined,offered_pages_);
 -        /* gts7xlwifi: the pages count against the process that asked (its graphics footprint), as the GPU porting guide says, so jetsam
 -         * sees who holds them; kernel_task otherwise. A refusal keeps the BO, it only stays unattributed: [bo kernel] counts them. */
 -        if(!status && entry->memory.descriptor()) {
 -            const bool charged=entry->memory.descriptor()->setOwnership(current_task(),4 /* kIOMemoryLedgerTagGraphics (VM_LEDGER_TAG_GRAPHICS), private in this SDK */,0)==kIOReturnSuccess;
 -            native_t970_bo_owner[charged?0:1]=native_t970_bo_owner[charged?0:1]+1;
++        bool charged=false;
++        status=entry->memory.allocateSystem((size_t)request->bytes,output_bits_,(size_t)request->bytes,write_combined,charged,offered_pages_);
 +        if(!status) {
-+            auto *descriptor=entry->memory.descriptor();
-+            const bool charged=descriptor && descriptor->setOwnership(current_task(),4,0)==kIOReturnSuccess;
 +            const unsigned index=charged?0:1;
 +            native_t970_bo_owner[index]=native_t970_bo_owner[index]+1;
 +            if(extended && !charged)status=refuse("ownership",baseLimit);
          }
      }
-@@ -305,4 +321,6 @@
+@@ -305,4 +320,6 @@
      entry->mapped=0;entry->iova=0;entry->mapped_state=false;
      reply->handle=entry->handle;
 +    if(extended && (owned_peak_<=((uint64_t)baseLimit<<20) || (owned_peak_>>26)<((owned_bytes_+entry->memory.bytes())>>26)))
 +        reportBoBudget("granted",stats_slot_,owned,want,total,clientLimit);
      owned_bytes_+=entry->memory.bytes();if(owned_bytes_>owned_peak_)owned_peak_=owned_bytes_;
      {volatile uint32_t *b=native_adreno_client_bytes[stats_slot_<4?stats_slot_:4];b[0]=(uint32_t)(owned_bytes_>>20);b[1]=(uint32_t)(owned_peak_>>20);}
+--- a/drivers/Adreno650/NativeAdrenoMemory.cpp
++++ b/drivers/Adreno650/NativeAdrenoMemory.cpp
+@@ -128,8 +128,9 @@
+ /* No task: the memory is mapped nowhere until a client view maps it. The cache mode is the memory entry's, so every mapping of it (the
+  * client views) and the pages themselves take it. */
+-static IOBufferMemoryDescriptor *systemDescriptor(size_t bytes,bool write_combined,uint64_t *made=nullptr,uint64_t *wired=nullptr)
++static IOBufferMemoryDescriptor *systemDescriptor(size_t bytes,bool write_combined,bool &charged,uint64_t *made=nullptr,uint64_t *wired=nullptr)
+ {
+     IOOptionBits options=static_cast<IOOptionBits>(kIODirectionInOut)|static_cast<IOOptionBits>(kIOMemoryMapperNone)|
+         static_cast<IOOptionBits>(kIOMemoryPageable);
++    charged=false;
+     if(write_combined)options|=kIOMapWriteCombineCache;
+     /* Pageable pages arrive one by one (a BO averaged 69 spans); from `gpu-bo-contig` KiB up to 128 KiB a BO first asks for one
+@@ -157,4 +158,6 @@
+     }
+     IOBufferMemoryDescriptor *descriptor=IOBufferMemoryDescriptor::inTaskWithOptions(nullptr,options,bytes,4096);
++    // XNU 仅允许在首次驻留前为普通 VM 对象设置图形内存归属。
++    if(descriptor)charged=descriptor->setOwnership(current_task(),4,0)==kIOReturnSuccess;
+     if(made)*made=mach_absolute_time();
+     if(descriptor && descriptor->prepare()!=kIOReturnSuccess) {descriptor->release();descriptor=nullptr;}
+@@ -166,5 +169,5 @@
+     if(!out || out->descriptor || !bytes || (bytes&4095))return kIOReturnBadArgument;
+     uint64_t made=0,wired=0;
+-    IOBufferMemoryDescriptor *descriptor=systemDescriptor(bytes,write_combined,&made,&wired);
++    IOBufferMemoryDescriptor *descriptor=systemDescriptor(bytes,write_combined,out->charged,&made,&wired);
+     if(!descriptor)return kIOReturnNoMemory;
+     if(!made)made=wired=mach_absolute_time();   /* a contiguous run: made and wired in one step */
+@@ -194,5 +197,5 @@
+     *pages=NativeAdrenoSystemPages{};
+ }
+-IOReturn NativeAdrenoMemory::allocateSystem(size_t bytes,unsigned bits,size_t budget,bool write_combined,NativeAdrenoSystemPages *prepared)
++IOReturn NativeAdrenoMemory::allocateSystem(size_t bytes,unsigned bits,size_t budget,bool write_combined,bool &charged,NativeAdrenoSystemPages *prepared)
+ {
+     if(descriptor_ || spans_ || quarantined_)return kIOReturnBusy;
+@@ -204,6 +207,6 @@
+     bool cleaned=false;
+     if(prepared && prepared->descriptor && prepared->bytes==bytes && prepared->write_combined==write_combined) {
+-        descriptor_=prepared->descriptor;cleaned=prepared->cleaned;*prepared=NativeAdrenoSystemPages{};
+-    } else descriptor_=systemDescriptor(bytes,write_combined);
++        descriptor_=prepared->descriptor;cleaned=prepared->cleaned;charged=prepared->charged;*prepared=NativeAdrenoSystemPages{};
++    } else descriptor_=systemDescriptor(bytes,write_combined,charged);
+     status=descriptor_?kIOReturnSuccess:kIOReturnNoMemory;
+     if(status==kIOReturnSuccess) {
+--- a/drivers/Adreno650/NativeAdrenoMemory.h
++++ b/drivers/Adreno650/NativeAdrenoMemory.h
+@@ -8,5 +8,5 @@
+ /* System memory prepared outside the driver's lock (NativeAdrenoMemory::prepareSystem). */
+ /* made, wired: when the descriptor was made and when its pages were wired (mach units), for the allocation trace. */
+-struct NativeAdrenoSystemPages {IOBufferMemoryDescriptor *descriptor=nullptr;size_t bytes=0;bool write_combined=false,cleaned=false;
++struct NativeAdrenoSystemPages {IOBufferMemoryDescriptor *descriptor=nullptr;size_t bytes=0;bool write_combined=false,cleaned=false,charged=false;
+     uint64_t made=0,wired=0;};
+ class IOMemoryDescriptor;
+@@ -78,5 +78,5 @@
+      * Client views map this descriptor itself (the VM object and its attribute), not its physical pages. */
+     IOReturn allocateSystem(size_t bytes,unsigned output_bits,size_t byte_budget,bool write_combined,
+-        struct NativeAdrenoSystemPages *prepared=nullptr);
++        bool &charged,struct NativeAdrenoSystemPages *prepared);
+     /* allocateSystem's slow part, which needs no driver state: the descriptor made and wired (the VM's zero fill and attribute) and, for
+      * default-attribute pages, the zero fill written back. The caller does it before taking the driver's lock (i14aef633e: 5454 BoAllocs
