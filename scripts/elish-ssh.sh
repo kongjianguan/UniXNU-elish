@@ -53,7 +53,7 @@ run_win_hil() (
         esac
         shift
     done
-    max_seconds="${max_seconds:-300}"
+    max_seconds="${max_seconds:-900}"
     [[ "$max_seconds" =~ ^[1-9][0-9]{1,2}$ ]] && (( max_seconds >= 60 && max_seconds <= 900 )) || usage
     [[ "$run" =~ ^[A-Za-z0-9._-]{1,64}$ ]] || usage
     case "$(printf '%s' "$run" | tr '[:lower:]' '[:upper:]')" in
@@ -90,6 +90,9 @@ run_win_hil() (
         printf '%s\n' 'Send RUN after SCP succeeds, or ABORT if transfer fails'
         printf "& 'D:\\\\devv\\\\UniXNU-elish\\\\hil-watchdog\\\\run_win_hil.ps1' -Serial 551038f4 -ImagePath C:\\\\hil-staging\\\\%s\\\\%s\\\\candidate.img -OutDir C:\\\\hil-runs\\\\%s\\\\%s -MaxSeconds %s -LockPath C:\\\\hil-runs\\\\hil.lock\n" "$run" "$attempt" "$run" "$attempt" "$max_seconds"
         return 0
+    fi
+    if [ "$max_seconds" -eq 900 ]; then
+        python3 -B "$SCRIPT_DIR/elish-cache-pack.py" watchdog "$image" "$sha"
     fi
     "$SCRIPT_DIR/elish-status.sh" --gate --require-clean-hil --recover-hil-run "$run"
     ps_code=$(printf "& {\n%s\n} -Run '%s' -AttemptId '%s' -ExpectedSha256 '%s' -MaxSeconds %s" \

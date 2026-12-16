@@ -23,6 +23,7 @@ import serial
 from serial.tools import list_ports
 
 live=runpy.run_path(str(ROOT/'scripts/elish-live-test.py'))
+watchdog=live['elish_watchdog']
 read=live['read_json']
 require=live['require']
 digest=live['digest']
@@ -218,11 +219,14 @@ class Device:
         return data.decode()
 
     def start(self,image,sha):
+        require(self.seconds==watchdog.SECONDS,'真机测试需要 R45 的 900 秒看门狗')
+        info=live['inspect_image'](ROOT,image,False)
+        require(info['sha256']==sha and info['watchdog_seconds']==self.seconds,'镜像身份或看门狗时长不符')
         self.identity()
-        require(image.name.endswith('-debug-hil.img') and digest(image)==sha,'镜像身份已变化')
         self.record(image,sha)
         self.timing['boot_start_ns']=time.monotonic_ns()
-        self.end=time.monotonic()+self.seconds+160
+        self.probe_deadline=self.timing['boot_start_ns']/1e9+self.seconds
+        self.end=self.probe_deadline+160
         boot=subprocess.run(['fastboot','-s',serial_id,'boot',str(image)],timeout=45,capture_output=True,text=True,check=True)
         self.timing['boot_ok_ns']=time.monotonic_ns()
         self.record(boot.stdout,boot.stderr)
@@ -233,6 +237,8 @@ class Device:
                 self.record('USB ready')
                 self.request('ping')
                 self.timing['usb_ready_ns']=time.monotonic_ns()
+                watchdog.check_serial(self.usb.log.read_text(errors='replace'),self.seconds,finished=False)
+                self.timing['watchdog_seconds']=self.seconds
                 return
             if time.monotonic()>=probe_after and connected():raise RuntimeError('进入系统前返回 fastboot')
         raise TimeoutError('USB 调试服务尚未就绪')

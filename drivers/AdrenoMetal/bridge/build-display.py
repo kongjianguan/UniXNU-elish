@@ -99,9 +99,7 @@ def packed(stage, work, receipt, kernel_tag, game, attended_no_watchdog,watchdog
     image = stage / (tag + suffix)
     check('baseline digest', digest(baseline) == reference)
     args, before = unpack(baseline, work)
-    variant = perf.game_args if game else perf.debug_args
-    if watchdog_seconds is not None:
-        variant=perf.watchdog_args(watchdog_seconds)
+    variant = perf.watchdog.variant(watchdog_seconds) if kernel_tag else perf.debug_args
     if attended_no_watchdog:
         variant = perf.nodog_args
     if kernel_tag:
@@ -237,7 +235,7 @@ def packed(stage, work, receipt, kernel_tag, game, attended_no_watchdog,watchdog
                 changed_addon_files=sorted(k for k, data in actual.items() if content.get(k) != data))
 
 
-def verify(stage, manifest,watchdog_seconds=None):
+def verify(stage, manifest,watchdog_seconds=perf.watchdog.SECONDS):
     full = bool(manifest['kernel_tag'])
     baseline, reference = (perf.p2_image, perf.p2_sha) if full else (ax_image, ax_sha)
     image = stage / manifest['image']
@@ -245,10 +243,8 @@ def verify(stage, manifest,watchdog_seconds=None):
     recipe = tomllib.loads(recipe_template.read_text())
     variants = recipe['boot_args']['variant']
     check('reference watchdog', variants[debug_suffix] == perf.debug_args and variants[nodog_suffix] == perf.nodog_args)
-    if manifest['game']:
-        variants[debug_suffix] = perf.game_args
-    if watchdog_seconds is not None:
-        variants[debug_suffix]=perf.watchdog_args(watchdog_seconds)
+    if full:
+        variants[debug_suffix]=perf.watchdog.variant(watchdog_seconds)
     suffix = debug_suffix if manifest['watchdog_image_suffix'] else nodog_suffix
     check('image variant', image.name == stage.name + suffix and (full or suffix == debug_suffix))
     expected_flags = set(variants[suffix].values())
@@ -263,7 +259,11 @@ def verify(stage, manifest,watchdog_seconds=None):
     binary = image.read_bytes()
     markers = {key: key.encode() in binary for key in ('[elish-boot] wdt early arm', 'elish-debug=1',
                                                        *variants[suffix].values())}
-    binary_flags = set(re.findall(rb'elish-(?:gui-probe-seconds|usb-log)=[0-9]+', binary))
+    if perf.watchdog.PROFILE in variants[suffix]:
+        perf.watchdog.check_args(manifest['args'])
+        perf.watchdog.check_kernel(binary)
+        markers.update(dict.fromkeys(perf.watchdog.MARKERS,True))
+    binary_flags = set(re.findall(rb'elish-(?:gui-probe-seconds|usb-log|r45-watchdog)=[0-9]+', binary))
     check('watchdog readback', all(markers.values()) and boot['entry'][0]['args'].encode() in binary and
           boot['entry'][0]['args'].split() == manifest['args'] and expected_flags.issubset(manifest['args']) and
           binary_flags == {flag.encode() for flag in expected_flags})
@@ -289,7 +289,7 @@ def verify(stage, manifest,watchdog_seconds=None):
         scripts=sorted(set(manifest['metal']['inputs']).union(entries) - set(patches)), patches=patches)
     if full:
         sources = [key for key in entries if key.startswith(('scripts/wsl/', '.local/images/' + manifest['kernel_tag'] + '/',
-                   'sprints/20261211/fence-', 'sprints/20261212/p0-', 'sprints/20261212/p1-', 'scripts/build-performance-kernel'))]
+                   perf.watchdog.PATCH, 'sprints/20261211/fence-', 'sprints/20261212/p0-', 'sprints/20261212/p1-', 'scripts/build-performance-kernel'))]
         components[kernel] = dict(path=kernel, scripts=sorted(set(sources) - set(patches)),
                                   patches=sorted(set(sources) & set(patches)))
         components[config] = dict(path=config, scripts=['baseline', packer, str(Path(perf.__file__).relative_to(root)),
@@ -329,15 +329,21 @@ def main():
     mode.add_argument('--tag')
     parser.add_argument('--kernel-tag')
     parser.add_argument('--game-ipa', type=Path)
-    parser.add_argument('--watchdog-seconds',type=int,help='临时启动看门狗时长，100 至 600 秒')
+    parser.add_argument('--watchdog-seconds',type=int,help='临时启动看门狗时长，默认 R45 900 秒，也可指定 100 至 600 秒')
     parser.add_argument('--keyboard-layout-diagnostics', action='store_true',
                         help='记录系统键盘布局和匿名面板切换计数，需指定 --kernel-tag')
     parser.add_argument('--attended-no-watchdog', action='store_true',
                         help='仅限真人在场测试，使用免看门狗配方并关闭 USB 日志，需指定 --kernel-tag')
     args = parser.parse_args()
     if args.watchdog_seconds is not None:
-        if args.attended_no_watchdog or not args.kernel_tag or not 100<=args.watchdog_seconds<=600:
-            parser.error('--watchdog-seconds requires a debug kernel and 100..600 seconds')
+        if args.attended_no_watchdog or not args.kernel_tag:
+            parser.error('--watchdog-seconds requires a debug kernel')
+        try:
+            perf.watchdog.variant(args.watchdog_seconds)
+        except ValueError as error:
+            parser.error(str(error))
+    else:
+        args.watchdog_seconds=perf.watchdog.SECONDS
     if args.game_ipa and not args.kernel_tag:
         parser.error('--game-ipa requires --kernel-tag')
     if args.keyboard_layout_diagnostics and not args.kernel_tag:

@@ -1,0 +1,36 @@
+--- a/drivers/Adreno650/NativeAdrenoPublish.cpp
++++ b/drivers/Adreno650/NativeAdrenoPublish.cpp
+@@ -21,4 +21,6 @@
+ #include <string.h>
+ #include <kern/thread.h>
++#include <sys/proc.h>
++#include <sys/codesign.h>
+ #include "NativeAdrenoUserClient.h"
+ #include "NativeAdrenoGpuContext.h"
+@@ -1136,4 +1138,18 @@
+     }
++    char clientName[17]={};
++    proc_selfname(clientName,sizeof(clientName));
++    if(!strcmp(clientName,"Yuanshen")) {
++        if(owningTask!=current_task() || type!=NativeAdrenoPluginOpenType)return kIOReturnNotPermitted;
++        static constexpr unsigned char expected[]={0x60,0x5c,0xdd,0x3f,0xd0,0x79,0x36,0xe6,0x08,0x1c,0x61,0x48,0x24,0x2c,0x0e,0xd4,0xcf,0x67,0x0b,0xb0};
++        unsigned char actual[sizeof(expected)]={};
++        proc_t caller=current_proc();
++        const char *identity=caller?csproc_get_identity(caller):nullptr;
++        if(!identity || strcmp(identity,"com.miHoYo.Yuanshen") || proc_getcdhash(caller,actual) || memcmp(expected,actual,sizeof(actual))) {
++            elish_ramoops_log("[elish-gpu-app] rejected identity");
++            return kIOReturnNotPermitted;
++        }
++        elish_ramoops_log("[elish-gpu-app] verified Yuanshen 1277");
++    }
+     shiftName(native_adreno_metal_diag.opener);
+     AGXDeviceUserClient *connection=new AGXDeviceUserClient;
+     if(!connection)return kIOReturnNoMemory;
+--- a/package/GpuProbe.cpp
++++ b/package/GpuProbe.cpp
+@@ -1473,3 +1473,4 @@
+     // AGXDeviceUserClient") and the main userspace handed PencilKit a nil paint_kernel: Metal's setComputeFunction: validation aborted it.
+-    accelerator->setProperty("NativeSandboxGrantProcess", "backboardd,iconservicesagent,Preferences,CollectionsPoster,MobileNotes");
++    if (!accelerator->setProperty("NativeSandboxGrantProcess", "backboardd,iconservicesagent,Preferences,CollectionsPoster,MobileNotes,Yuanshen"))
++        return stop(kIOReturnNoMemory);
+     // periph14: and every process signed for Metal (wallpaper posters, widget renderers), as SM-T733 does (t970-sandbox-grant-entitlement.patch).

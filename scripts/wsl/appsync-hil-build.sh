@@ -27,7 +27,7 @@ PYTHON=$ROOT/.venv312/bin/python
 for path in "$BASE_IMG" "$BASE_MANIFEST" "$BASE_LOG" "$FINAL_IMG" "$FINAL_MANIFEST" "$FINAL_LOG" "$VERIFY_JSON"; do
     [ ! -e "$path" ] || die "refusing to overwrite existing output: $path"
 done
-for file in debug-hil-build.sh update-appsync-stamp.py elish_disk.py elish_status_gate.py elish-appsync.patch \
+for file in debug-hil-build.sh elish_watchdog.py update-appsync-stamp.py elish_disk.py elish_status_gate.py elish-appsync.patch \
             fence-tri-state.patch early-watchdog.patch pack-appsync.py runtime.tar.gz build-report.json; do
     [ -f "$INPUT/$file" ] || die "missing staged input: $INPUT/$file"
 done

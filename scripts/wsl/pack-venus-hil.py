@@ -12,6 +12,7 @@ import tempfile
 import tomllib
 import zlib
 from pathlib import Path
+import elish_watchdog
 
 parser = argparse.ArgumentParser()
 parser.add_argument('root', type=Path)
@@ -203,6 +204,7 @@ def arguments(path, kernel_sha):
     require(len({a.partition('=')[0] for a in args}) == len(args), 'duplicate kernel argument')
     require({'vsync=120', 'vsync-fixed=1', 'elish-touch=1', 'touch-hid=1', 'elish-display-sleep=1',
              'dpu-scanout=2', 'elish-gui-probe-seconds=420'}.issubset(args), 'HIL inputs')
+    args = elish_watchdog.upgrade(args)
     new = ' '.join(args)
     require(len(new.encode('ascii')) <= 1023, 'DarwinBoot argument limit')
     if options.bangdream or options.metal_capture:
@@ -241,6 +243,7 @@ def build(work):
     args = unpack(base, work)
     files = work / 'payload'
     expected = inventory(work / 'ramdisk', files)
+    elish_watchdog.check_kernel(kernel)
     (files / kpath).write_bytes(kernel)
     adt = files / (kpath + '.adt')
     adt.write_bytes(reserve(adt.read_bytes()))

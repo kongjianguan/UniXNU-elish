@@ -88,8 +88,8 @@ def check_suites(plan, nodes, lanes):
         if suite["image_profile"] != "debug-hil" or suite["report_dir_template"] != LIVE_DIRECTORY:
             raise ValueError(f"{key}: invalid image profile or report directory")
         seconds = suite["max_seconds"]
-        if type(seconds) is not int or not 180 <= seconds <= 600:
-            raise ValueError(f"{key}: max_seconds must be an integer from 180 to 600")
+        if type(seconds) is not int or not (180 <= seconds <= 600 or seconds == 900):
+            raise ValueError(f"{key}: max_seconds must be 180..600 or the R45 profile (900)")
         modes = {nodes[name]["test_mode"] for name in members}
         human = "hil_human" in modes
         if "manual_release" in modes or suite["requires_human"] is not human:
