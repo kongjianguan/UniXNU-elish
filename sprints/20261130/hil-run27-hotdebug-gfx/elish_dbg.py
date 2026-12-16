@@ -244,7 +244,9 @@ def decode_escr_to_png(payload):
 def command_timeout(arguments):
     if not arguments:
         return 40.0
-    if arguments[0] in ('ls-install', 'sha256'):
+    if arguments[0] == 'ls-install':
+        return 360.0
+    if arguments[0] == 'sha256':
         return 180.0
     if arguments[0] == "oslog-query":
         return 30.0

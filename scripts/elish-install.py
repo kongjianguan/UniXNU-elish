@@ -128,9 +128,14 @@ class Device:
     def launch(self, info):
         report('launch', result=self.call('open-app', info['identifier']))
         exe = info['path'] + '/' + info['executable']
-        time.sleep(4)
-        matching = [line for line in self.call('ps').splitlines() if line.endswith(' ' + exe)]
-        check(len(matching) == 1, 'application process')
+        pid = None
+        for delay in (4, 8, 8):
+            time.sleep(delay)
+            matching = [line for line in self.call('ps').splitlines() if line.endswith(' ' + exe)]
+            check(len(matching) == 1, 'application process is missing or ambiguous after launch')
+            current = matching[0].split()[0]
+            check(pid is None or pid == current, 'application restarted during launch')
+            pid = current
         report('running', process=matching[0])
 
 
@@ -142,7 +147,9 @@ def system_install(device, ipa, info, launch):
         if error.args[0] != 'ls-info' or error.args[1].strip() != 'application: No such file or directory':
             raise
         current = None
-    if current is None or current['build'] != info['CFBundleVersion']:
+    version = info.get('CFBundleShortVersionString')
+    build = info['CFBundleVersion']
+    if current is None or (current['version'], current['build']) != (version, build):
         with ipa.open('rb') as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as data:
             remote = '/private/var/ngpu/install-' + digest(data) + '.ipa'
             staged = device.upload(remote, data)
@@ -150,10 +157,12 @@ def system_install(device, ipa, info, launch):
             result = device.call('ls-install', remote, 'Developer', identifier)
             check(result.strip() == 'installed=1', result)
             current = device.info(identifier)
-            check(current['build'] == info['CFBundleVersion'], 'installed build')
-            report('installed', result=result)
+            check((current['version'], current['build']) == (version, build), 'installed version or build')
+            report('installed', result=result, identifier=identifier, version=version, build=build)
             if device.staging(remote) == staged:
                 device.call('rm-rf', remote)
+    else:
+        report('already-installed', identifier=identifier, version=version, build=build)
     if launch:
         device.launch(current)
 
