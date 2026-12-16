@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 import time
 import uuid
 
@@ -457,11 +458,27 @@ def artifact_source_rows(component, artifact):
     return mapped
 
 
+_reservation = threading.local()
+
+
+@contextmanager
+def _disk_lock(guard):
+    if getattr(_reservation, "pid", None) == os.getpid():
+        yield
+        return
+    with guard.open("r") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        _reservation.pid = os.getpid()
+        try:
+            yield
+        finally:
+            del _reservation.pid
+
+
 @contextmanager
 def disk_reservation(peak_mib):
     guard = ROOT / "scripts/elish_disk.py"
-    with guard.open("r") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    with _disk_lock(guard):
         result = subprocess.run([sys.executable, "-B", str(guard), "--dry-run", "--peak-mib", str(peak_mib)],
                                 capture_output=True, text=True, check=True)
         data = json.loads(result.stdout)
