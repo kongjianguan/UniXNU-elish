@@ -72,7 +72,10 @@ def observation(folder,raw,black):
     a,b=int(started['start_us']),int(ended['end_us'])
     require(a==int(ended['start_us']) and b-a>=300_000_000,'串口窗口不完整')
     data=raw.split(started[0])[1].split(ended[0])[0]
+    samples=window['samples']
+    repeats=[y['file'] for x,y in zip(samples,samples[1:]) if x['sha256']==y['sha256']]
     return pid,data,dict(mode=window['window'],start_us=a,end_us=b,compositor_delta=int(ended['global_retires'])-int(started['global_retires']),
+        repeated_screens=repeats,
         screen_count=len(window['samples']),distinct_images=len({r['sha256'] for r in window['samples']}),
         panel_hz=int(ended['hz']),counter_span_s=(b-a)/1e6)
 
@@ -98,6 +101,9 @@ def measure(folder,source,black,first,last,seconds):
         out['last_completion_to_end_us']=out['end_us']-frames[-1][1]
         out['longest_silence_us']=max(b-a for a,b in zip([out['start_us'],*(f[1] for f in frames)],
             [*(f[1] for f in frames),out['end_us']]))
+        seconds={(f[1]-out['start_us'])//1_000_000 for f in frames}
+        out['missing_seconds']=[i for i in range((out['end_us']-out['start_us'])//1_000_000) if i not in seconds]
+        out['animation_interrupted']=bool(out['repeated_screens'] or out['longest_silence_us']>=1_000_000)
     stats=FrameStats()
     for i,(a,b) in enumerate(zip(frames,frames[1:])):
         require(b[0]==a[0]+1 and b[1]>a[1],'序号断开或时钟倒序')

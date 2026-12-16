@@ -76,6 +76,14 @@ def export(device,script,run,*args):
 
 
 def analyze(folder):
+    if (folder/'door-application.json').exists():
+        require((folder/'door-window.json').is_file(),'原神开门观测没有完成')
+        frames=runpy.run_path(str(ROOT/'sprints/20261216/r45-watchdog-900/frames.py'))
+        report=frames['measure'](folder,'door-samples.jsonl',False,None,None,None)
+        save(folder/'door-frames.json',report)
+        require(not report['animation_interrupted'],
+                f"开门动画连续性检查失败，最长无完成帧时间 {report['longest_silence_us']/1e6:.3f} 秒，连续重复截图 {len(report['repeated_screens'])} 张")
+        return
     source=folder/'recording-source.json'
     if not source.exists():return
     file,=folder.glob('*.elishperf')

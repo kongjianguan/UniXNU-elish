@@ -1,0 +1,79 @@
+--- a/src/freedreno/vulkan/tu_clear_blit.cc
++++ b/src/freedreno/vulkan/tu_clear_blit.cc
+@@ -3749,6 +3749,43 @@
+ }
+ TU_GENX(tu_CmdCopyImage2);
+
++extern "C" __attribute__((visibility("default"))) void
++tu_darwin_copy_aspect(uint64_t command, uint64_t source, uint64_t target,
++                      uint32_t aspect, uint32_t width, uint32_t height);
++
++extern "C" void
++tu_darwin_copy_aspect(uint64_t command, uint64_t source, uint64_t target,
++                      uint32_t aspect, uint32_t width, uint32_t height)
++{
++   VK_FROM_HANDLE(tu_cmd_buffer, cmd, reinterpret_cast<VkCommandBuffer>(command));
++   VK_FROM_HANDLE(tu_image, src, reinterpret_cast<VkImage>(source));
++   VK_FROM_HANDLE(tu_image, dst, reinterpret_cast<VkImage>(target));
++   const auto same_extent = [=](const tu_image *im) {
++      return im->vk.image_type == VK_IMAGE_TYPE_2D && im->layout[0].nr_samples == 1 &&
++             im->vk.extent.width == width && im->vk.extent.height == height;
++   };
++   const VkFormat packed = VK_FORMAT_D32_SFLOAT_S8_UINT;
++   const VkFormat plane = aspect == VK_IMAGE_ASPECT_DEPTH_BIT ? VK_FORMAT_D32_SFLOAT : VK_FORMAT_S8_UINT;
++   if (cmd->device->physical_device->info->chip != 6 || cmd->state.pass ||
++       (aspect != VK_IMAGE_ASPECT_DEPTH_BIT && aspect != VK_IMAGE_ASPECT_STENCIL_BIT) ||
++       !((src->vk.format == packed && dst->vk.format == plane) ||
++         (src->vk.format == plane && dst->vk.format == packed)) ||
++       !same_extent(src) || !same_extent(dst) ||
++       copy_format(src->vk.format, aspect) != copy_format(dst->vk.format, aspect)) {
++      vk_command_buffer_set_error(&cmd->vk, VK_ERROR_FORMAT_NOT_SUPPORTED);
++      return;
++   }
++   // A650 的 D32S8 分为独立的 Z32 和 S8 平面，直接使用对应平面的布局和压缩信息。
++   VkImageCopy2 info = {};
++   info.sType = VK_STRUCTURE_TYPE_IMAGE_COPY_2;
++   info.srcSubresource = info.dstSubresource = {aspect, 0, 0, 1};
++   info.extent = {width, height, 1};
++   tu_copy_image_to_image<A6XX>(cmd, src, dst, &info);
++   if (dst->lrz_layout.lrz_total_size)
++      tu_disable_lrz<A6XX>(cmd, &cmd->cs, dst);
++}
++
++
+ static void
+ tu_copy_image_to_image_cpu(struct tu_device *device,
+                            struct tu_image *src_image,
+--- a/src/freedreno/vulkan/tu_cmd_buffer.cc
++++ b/src/freedreno/vulkan/tu_cmd_buffer.cc
+@@ -4211,6 +4211,15 @@
+       tu_pass_stamp<A6XX>(&cmd->cs, stamp + 8);
+ }
+
++static uint64_t tu_pass_tiles[512];
++
++extern "C" __attribute__((visibility("default"))) uint32_t tu_darwin_pass_tiles(uint32_t seq);
++extern "C" uint32_t tu_darwin_pass_tiles(uint32_t seq)
++{
++   const uint64_t entry = __atomic_load_n(&tu_pass_tiles[seq % 512], __ATOMIC_ACQUIRE);
++   return (entry >> 32) == seq ? uint32_t(entry) : 0;
++}
++
+ static uint32_t
+ tu_note_pass(struct tu_cmd_buffer *cmd, bool sysmem, unsigned slot, uint64_t kpx)
+ {
+@@ -4258,6 +4267,14 @@
+    }
+    const uint32_t seq = p_atomic_inc_return(&tu_pass_seq);
+    rec.seq = seq;
++   if (!sysmem) {
++      const auto *tiling = tu_framebuffer_get_tiling_config(cmd->state.framebuffer, cmd->device,
++          cmd->state.pass, cmd->state.gmem_layout, cmd->state.gmem_layout_divisor);
++      const auto *vsc = tu_vsc_config(cmd, tiling);
++      const uint32_t tiles = vsc->tile_count.width * vsc->tile_count.height;
++      const uint64_t value = (uint64_t(seq) << 32) | (uint64_t(use_hw_binning(cmd)) << 31) | tiles;
++      __atomic_store_n(&tu_pass_tiles[seq % 512], value, __ATOMIC_RELEASE);
++   }
+    tu_pass_ring[seq % 512] = rec;
+    /* The GMEM swap trace (tu_swap_trace_on): the first 3000 passes and the first 1000 passes of 3000 px or wider, in order, each with
+     * its attachments (event 44: index, mode, image, format, swap, mutability, tile mode, load | store << 1 | unpadded << 2, samples,

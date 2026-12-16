@@ -1,0 +1,132 @@
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -704,4 +704,13 @@
+  return false;
+ }
++using AspectCopy=void (*)(uint64_t,uint64_t,uint64_t,uint32_t,uint32_t,uint32_t);
++static AspectCopy gAspectCopy;
++static uint32_t (*gPassTiles)(uint32_t);
++static std::atomic_uint64_t gDepthCopies{0},gStencilCopies{0},gAspectBytes{0};
++extern "C" void nmb_copy_aspect(uint64_t cmd,uint64_t src,uint64_t dst,uint32_t aspect,uint32_t width,uint32_t height) {
++ gAspectCopy(cmd,src,dst,aspect,width,height);
++ (aspect==2?gDepthCopies:gStencilCopies).fetch_add(1,std::memory_order_relaxed);
++ gAspectBytes.fetch_add((uint64_t)width*height*(aspect==2?4:1),std::memory_order_relaxed);
++}
+ namespace LaunchProfile {
+ static bool applies() {
+@@ -710,5 +719,5 @@
+ }
+ static bool enabled;
+-static std::atomic_bool sampled{false};
++static std::atomic_bool sampled{true};
+ static std::atomic_uint mainThread{0},largeViews{0},messages{0};
+ static std::atomic_bool waiting{false};
+@@ -766,5 +775,4 @@
+   if(since>10000000 && !link.paused && (original<60 || link.preferredFrameRateRange.minimum<60)) {
+    link.preferredFrameRateRange=CAFrameRateRange{60,60,60};
+-   phase.store(1);
+   }
+   requested=(int)link.preferredFrameRateRange.preferred;
+@@ -773,7 +781,11 @@
+  CGSize size=view.bounds.size;
+  CGFloat before=view.contentScaleFactor;
++ if(since>=105000000 && !phase.load() && view && before==2 && size.width==1280 && size.height==800) {
++  phase.store(1);
++  LaunchProfile::sampled.store(false);
++ }
+  char msg[230];
+- snprintf(msg,sizeof msg,"pacing time=%llu state=%u link=%d requested=%d interval=%d view=%.0fx%.0f scale=%.2f/%.2f",
+-  (unsigned long long)since,phase.load(),original,requested,period,size.width,size.height,before,view.contentScaleFactor);
++ snprintf(msg,sizeof msg,"pacing time=%llu uptime=%llu state=%u link=%d requested=%d interval=%d view=%.0fx%.0f scale=%.2f/%.2f",
++  (unsigned long long)since,(unsigned long long)nowUs(),phase.load(),original,requested,period,size.width,size.height,before,view.contentScaleFactor);
+  LaunchProfile::write(msg);
+ }
+@@ -810,22 +822,21 @@
+   write(info);
+  }
++ snprintf(info,sizeof info,"detail direct depth=%llu stencil=%llu bytes=%llu commit=%llu",
++  U(gDepthCopies.load()),U(gStencilCopies.load()),U(gAspectBytes.load()),U(gCommits.load()));
++ write(info);
+  if(!read){write("detail missing ring");return;}
+- static uint32_t from=0;
+- PassRec rows[64];
++ PassRec rows[512];
+  uint32_t newest=0;
+- for(unsigned page=0;page<8;page++) {
+-  unsigned n=read(from,rows,64,&newest);
+-  if(!n)break;
+-  const uint64_t ripe=nowUs()-300000;
+-  for(unsigned i=0;i<n;i++) {
+-   const PassRec &p=rows[i];
+-   if(p.ns/1000>ripe)return;
+-   from=p.seq+1;
+-   if(newest-p.seq>120 || p.mode>2)continue;
+-   snprintf(info,sizeof info,"render seq=%u time=%llu size=%ux%u mode=%u color=%u flags=%u swap=%u draws=%u fmt=%u begin=%llu end=%llu fs=%u tex=%u samples=%u ds=%u bw=%u verts=%u hash=%x",
+-    p.seq,U(p.ns/1000),p.width,p.height,p.mode,p.colors,p.flags,p.swap,p.draws,p.format,U(p.gpuBegin/1000),U(p.gpuEnd/1000),p.fsInstrs,p.fsTex,p.samples,p.ds,p.bandwidth,p.verts,p.fsHash);
+-   write(info);
+-  }
+-  if(n<64)break;
++ unsigned n=read(0,rows,512,&newest);
++ unsigned stop=n;
++ while(stop && (!rows[stop-1].gpuBegin || rows[stop-1].gpuEnd<=rows[stop-1].gpuBegin))--stop;
++ for(unsigned i=stop>96?stop-96:0;i<stop;++i) {
++  const PassRec &p=rows[i];
++  if(p.mode>2 || !p.gpuBegin || p.gpuEnd<=p.gpuBegin)continue;
++  const uint32_t tiles=gPassTiles(p.seq);
++  snprintf(info,sizeof info,"render seq=%u time=%llu size=%ux%u mode=%u color=%u flags=%u swap=%u draws=%u fmt=%u begin=%llu end=%llu fs=%u tex=%u samples=%u ds=%u bw=%u verts=%u hash=%x sy=%u ss=%u waves=%d regs=%d stage=%u tiles=%u bin=%u",
++   p.seq,U(p.ns/1000),p.width,p.height,p.mode,p.colors,p.flags,p.swap,p.draws,p.format,U(p.gpuBegin/1000),U(p.gpuEnd/1000),p.fsInstrs,p.fsTex,p.samples,p.ds,p.bandwidth,p.verts,p.fsHash,
++   p.fsSy,p.fsSs,int(p.fsWaves),int(p.fsRegs),DoorPacing::phase.load(),tiles&0x7fffffffu,tiles>>31);
++  write(info);
+  }
+ }
+@@ -834,5 +845,5 @@
+  for(unsigned i=0;i<137;i++) {
+   sleep(i<25?2:4);
+-  if(i%4==1)details();
++  if(i%2==1 && DoorPacing::phase.load())details();
+   bool previous=waiting.exchange(true);if(!previous)dispatch_async(dispatch_get_main_queue(),^{
+    mainThread.store(pthread_mach_thread_np(pthread_self()));
+@@ -4097,9 +4108,10 @@
+   out.texture=texture.handle;out.level=a.level;out.slice=a.slice;out.depth_plane=a.depthPlane;out.load=a.loadAction;out.store=a.storeAction;
+   if(_profileAttachments) {
+-   char text[220];
+-   snprintf(text,sizeof text,"attachment cb=%llu slot=%u size=%ux%u format=%u usage=%u memory=%u samples=%u level=%u load=%u store=%u resolve=%u screen=%u shared=%u pass=%u",
++   char text[300];
++   snprintf(text,sizeof text,"attachment cb=%llu slot=%u size=%ux%u format=%u usage=%u memory=%u samples=%u level=%u load=%u store=%u resolve=%u screen=%u shared=%u pass=%u stage=%u target=%ux%u rlevel=%u",
+     (unsigned long long)createdUs,attachmentIndex,(unsigned)texture.width,(unsigned)texture.height,(unsigned)texture.pixelFormat,
+     (unsigned)texture.usage,(unsigned)texture.storageMode,(unsigned)texture.sampleCount,(unsigned)a.level,(unsigned)out.load,
+-    (unsigned)out.store,(unsigned)(a.resolveTexture!=nil),(unsigned)texture.isDrawable,(unsigned)(texture.surface!=nullptr),_dumpPasses);
++    (unsigned)out.store,(unsigned)(a.resolveTexture!=nil),(unsigned)texture.isDrawable,(unsigned)(texture.surface!=nullptr),_dumpPasses,DoorPacing::phase.load(),
++    (unsigned)a.resolveTexture.width,(unsigned)a.resolveTexture.height,(unsigned)a.resolveLevel);
+    LaunchProfile::write(text);
+   }
+@@ -4280,4 +4292,11 @@
+   words[1]=(uint32_t)(duration+0.5);
+   words[3]|=2;
++ }
++ if(LaunchProfile::enabled && !(self.commitIndex%32)) {
++  char info[272];
++  snprintf(info,sizeof info,"detail host index=%u age=%llu cpu=%u same=%d scheduled=%u gpu=%u draws=%u passes=%u",
++   (unsigned)self.commitIndex,(unsigned long long)(self.committedUs-createdUs),commitCpu-createCpu,
++   createTid==commitTid && createTid!=0,words[0],words[1],words[2],encodedWork.passes);
++  LaunchProfile::write(info);
+  }
+  note(ElishFrameNote,words,4);
+@@ -6167,5 +6186,8 @@
+  }
+  const bool capture=(nativeIsRenderServer() || game) && !gCacheRoot.empty();
+- if(LaunchProfile::applies())setenv("ELISH_OPTIMIZED_HDR","1",1);
++ if(LaunchProfile::applies()) {
++  setenv("ELISH_OPTIMIZED_HDR","1",1);
++  if(setenv("ELISH_DIRECT_ASPECT","1",1))abort();
++ }
+  if(capture || LaunchProfile::applies())setenv("SHENG_DIAG","1",1);
+  gDevice=nmb_device_open_with_policy(loader,cache,hostPolicy);
+@@ -6174,4 +6196,7 @@
+  gTurnPlane=driver ? reinterpret_cast<PlaneCommand>(dlsym(driver,"tu_darwin_turn_plane_region")) : nullptr;
+  if(!gTurnPlane)abort();
++ gAspectCopy=reinterpret_cast<AspectCopy>(dlsym(driver,"tu_darwin_copy_aspect"));
++ gPassTiles=reinterpret_cast<uint32_t (*)(uint32_t)>(dlsym(driver,"tu_darwin_pass_tiles"));
++ if(!gAspectCopy || !gPassTiles)abort();
+  gLoaderPath=loader;
+  LaunchProfile::start();
