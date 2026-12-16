@@ -138,6 +138,7 @@ def capture(args,folder):
     session=transfer.Session(args)
     def observe(name):
         status=session.read_json(['hotupdate-status'])
+        save(folder,name+'-status',status)
         common.validate_status(status,policy,app)
         binding=common.check_companion_binding(package,status,app,build,args.companion_binary,policy)
         if name=='before':
@@ -149,6 +150,9 @@ def capture(args,folder):
         binary=transfer.remote_sha256(session,live['path']+'/'+live['executable'])
         samples=transfer.application_samples(session,info,row['code_objects'][0]['cdhash'])
         save(folder,name,dict(status=status,app=info,binary=binary,samples=samples))
+        picture=session.read(['screenshot','4'])
+        (folder/(name+'.png')).write_bytes(transfer.edb.decode_escr_to_png(picture)[-1])
+        print(name,live['version'],samples[0]['client']['pid'],[s['acknowledged'] for s in samples],flush=True)
         return row
     try:
         session.mutate(['open-app',component['identifier']])
