@@ -1,0 +1,108 @@
+{
+  "platform": "macOS",
+  "package": {
+    "format": "elish-hotupdate-verification/1",
+    "component": "elish-performance-app",
+    "kind": "application",
+    "transaction": "hu-20261216-050502-c429535b",
+    "version": "1.1",
+    "build": "2",
+    "artifact_root": "ElishPerformance.app",
+    "target": "live_application",
+    "identity_sha256": "9e7c33be8d9a30b7c2c879144f86fca2deeca1a30ef0beb8d8c17c9bc2dcfaeb",
+    "manifest_sha256": "5a7d648bebb10834a17dc1da1987c76807afd31dc4d4e84a92f06929984d943d",
+    "signature_sha256": "e89bd6738662fbd12819ebdc9e30da453c5c45cc54c668e0e01fc95aea118840",
+    "archive_sha256": "45e89c60e6ed3a0a980328e283df6dc64cda9dafa514bddc7beb3238a1eeff25",
+    "archive_bytes": 430047,
+    "files": 5,
+    "file_hashes": {
+      "ElishPerformance.app/ElishPerformance": "e2759b7606e88c6616a6ca9c6bf97c605f73ef53abfe80d61efe3c5febd164e9",
+      "ElishPerformance.app/Info.plist": "68999588c0fd560292409acaead3217202f5c285113ff0dc17046f263e6dfb1d",
+      "ElishPerformance.app/_CodeSignature/CodeResources": "a6723ba7d542c95e1a9a44e9feb8c6ca5d446b224dd992ddf77fddcf8e872018",
+      "ElishPerformance.app/Icon-76@2x~ipad.png": "39e6a44d7400e626511e8af470007c2e57d677671e0f9f44f1a6e5c131cb1794",
+      "ElishPerformance.app/Icon-83.5@2x~ipad.png": "a1061d2d2cc326a4f33406da21e685c851a31970e79417444b10baf88eed2455"
+    },
+    "code_objects": [
+      {
+        "cdhash": "891ee7a0267e34452d3af51ebd08623632a80ec4",
+        "identifier": "local.elish.Performance",
+        "kind": "bundle",
+        "path": "ElishPerformance.app"
+      }
+    ],
+    "dependencies": [],
+    "requires_installed": [
+      "elish-performanced"
+    ],
+    "application": {
+      "identifier": "local.elish.Performance",
+      "version": "1.1",
+      "build": "2",
+      "executable": "ElishPerformance",
+      "executable_path": "ElishPerformance.app/ElishPerformance"
+    },
+    "receipt": "PASS",
+    "checks": {
+      "policy": "PASS",
+      "signature": "PASS",
+      "manifest": "PASS",
+      "paths": "PASS",
+      "hashes": "PASS",
+      "codesign": "PASS",
+      "version": "PASS",
+      "dependencies": "PASS",
+      "application": "PASS"
+    }
+  },
+  "phases": [
+    {
+      "phase": "installed",
+      "version": "1.0",
+      "build": "1",
+      "cdhash": "d85ec710a1b53c7ba777bd77ef6dd21a392d8679",
+      "sha256": "c4ca57ca5b9e60a871a72ab30d11ab381961154cabb686bc8b1cd73f4f9969db",
+      "receipt_sha256": "30a865403b9a01f966657c5057501cc6a35da557c67c2de2c16186aa593fc94b"
+    },
+    {
+      "phase": "prepared",
+      "version": "1.1",
+      "build": "2",
+      "cdhash": "891ee7a0267e34452d3af51ebd08623632a80ec4",
+      "sha256": "e2759b7606e88c6616a6ca9c6bf97c605f73ef53abfe80d61efe3c5febd164e9",
+      "receipt_sha256": "439d0c4cb32ba55c960d0f6af27b620b7c903f953b7e42d7846f25cc9d29f39d"
+    },
+    {
+      "phase": "backup",
+      "version": "1.0",
+      "build": "1",
+      "cdhash": "d85ec710a1b53c7ba777bd77ef6dd21a392d8679",
+      "sha256": "c4ca57ca5b9e60a871a72ab30d11ab381961154cabb686bc8b1cd73f4f9969db",
+      "receipt_sha256": "30a865403b9a01f966657c5057501cc6a35da557c67c2de2c16186aa593fc94b"
+    },
+    {
+      "phase": "exchanged",
+      "version": "1.1",
+      "build": "2",
+      "cdhash": "891ee7a0267e34452d3af51ebd08623632a80ec4",
+      "sha256": "e2759b7606e88c6616a6ca9c6bf97c605f73ef53abfe80d61efe3c5febd164e9",
+      "receipt_sha256": "439d0c4cb32ba55c960d0f6af27b620b7c903f953b7e42d7846f25cc9d29f39d"
+    },
+    {
+      "phase": "restored",
+      "version": "1.0",
+      "build": "1",
+      "cdhash": "d85ec710a1b53c7ba777bd77ef6dd21a392d8679",
+      "sha256": "c4ca57ca5b9e60a871a72ab30d11ab381961154cabb686bc8b1cd73f4f9969db",
+      "receipt_sha256": "30a865403b9a01f966657c5057501cc6a35da557c67c2de2c16186aa593fc94b"
+    },
+    {
+      "phase": "replaced",
+      "version": "1.1",
+      "build": "2",
+      "cdhash": "891ee7a0267e34452d3af51ebd08623632a80ec4",
+      "sha256": "e2759b7606e88c6616a6ca9c6bf97c605f73ef53abfe80d61efe3c5febd164e9",
+      "receipt_sha256": "439d0c4cb32ba55c960d0f6af27b620b7c903f953b7e42d7846f25cc9d29f39d"
+    }
+  ],
+  "mismatched_receipt_rejected": true
+}

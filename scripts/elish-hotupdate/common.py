@@ -3,6 +3,7 @@ import base64
 import fcntl
 import gzip
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -528,8 +529,8 @@ def factory_receipt(app,work,policy):
     return plistlib.dumps(dict(manifest=manifest.read_bytes(),signature=signature.read_bytes()),fmt=plistlib.FMT_BINARY)
 
 
-def write_archive(payload_root, file_rows, archive_path):
-    with Path(archive_path).open("wb") as raw:
+def write_archive(payload_root, file_rows, archive_path, *, in_memory=False):
+    with (io.BytesIO() if in_memory else Path(archive_path).open("xb")) as raw:
         with gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0) as compressed:
             with tarfile.open(fileobj=compressed, mode="w", format=tarfile.USTAR_FORMAT) as archive:
                 for row in file_rows:
@@ -545,6 +546,12 @@ def write_archive(payload_root, file_rows, archive_path):
                     info.type = tarfile.REGTYPE
                     with source.open("rb") as stream:
                         archive.addfile(info, stream)
+        if in_memory:
+            if raw.tell()>sum(row["bytes"] for row in file_rows)+1048576:
+                raise ValueError("archive exceeds reservation")
+            shutil.rmtree(payload_root)
+            with archive_path.open("xb") as target:
+                target.write(raw.getbuffer())
 
 
 def pack_package(component_name, artifact, version, output, key_path=DEFAULT_KEY,
@@ -572,8 +579,10 @@ def pack_package(component_name, artifact, version, output, key_path=DEFAULT_KEY
     total_bytes = sum(source.stat().st_size for source in mapped.values())
     if total_bytes > MAX_ARCHIVE_BYTES:
         raise ValueError("payload exceeds archive limit")
-    overhead = 2 if component_name=="elish-performance-app" else 8
-    peak_mib = (total_bytes*2+1048575)//1048576+overhead
+    monitor=component_name=="elish-performance-app"
+    if monitor and any(path.stat().st_size>4*1048576 for path in mapped.values()):
+        raise ValueError("application file exceeds collector limit")
+    peak_mib = (total_bytes+1048575)//1048576+2 if monitor else (total_bytes*2+1048575)//1048576+8
     with disk_reservation(peak_mib):
         output.mkdir(parents=True, mode=0o755)
         payload_root = output / ".payload"
@@ -606,7 +615,7 @@ def pack_package(component_name, artifact, version, output, key_path=DEFAULT_KEY
                 })
             identity = canonical_identity(code_rows)
             archive_path = output / "payload.tar.gz"
-            write_archive(payload_root, file_rows, archive_path)
+            write_archive(payload_root,file_rows,archive_path,in_memory=monitor)
             archive_bytes = archive_path.stat().st_size
             archive_sha = sha256_file(archive_path)
             manifest = {
@@ -655,7 +664,8 @@ def pack_package(component_name, artifact, version, output, key_path=DEFAULT_KEY
             (output / "receipt.json").write_text(json.dumps(receipt, indent=2, sort_keys=True) + "\n")
             return receipt
         finally:
-            shutil.rmtree(payload_root, ignore_errors=True)
+            if payload_root.exists():
+                shutil.rmtree(payload_root)
 
 
 def _extract_and_verify_archive(archive_path, destination, expected_files):
@@ -770,6 +780,8 @@ def verify_package(package_dir, policy=None):
             raise ValueError("manifest file metadata mismatch")
         if not isinstance(row.get("sha256"), str) or not re.fullmatch(r"[0-9a-f]{64}", row["sha256"]):
             raise ValueError("manifest file digest invalid")
+        if component_name=="elish-performance-app" and row["bytes"]>4*1048576:
+            raise ValueError("application file exceeds collector limit")
         if row["bytes"] > MAX_ARCHIVE_BYTES - total_bytes:
             raise ValueError("manifest payload exceeds limit")
         total_bytes += row["bytes"]
