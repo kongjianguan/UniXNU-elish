@@ -73,8 +73,9 @@ trap 'rm -rf -- "$stage"' EXIT
 cp "$REPO_ROOT/sprints/20261211/fence-tri-state/fence-tri-state.patch" "$stage/"
 cp "$REPO_ROOT/sprints/20261212/p0-watchdog-amfi/early-watchdog.patch" "$stage/"
 cp "$SCRIPT_DIR/wsl/debug-hil-build.sh" "$stage/"
+cp "$SCRIPT_DIR/wsl/elish_watchdog.py" "$stage/"
 cp "$SCRIPT_DIR/elish_disk.py" "$SCRIPT_DIR/elish_status_gate.py" "$stage/"
-for file in fence-tri-state.patch early-watchdog.patch debug-hil-build.sh elish_disk.py elish_status_gate.py; do
+for file in fence-tri-state.patch early-watchdog.patch debug-hil-build.sh elish_watchdog.py elish_disk.py elish_status_gate.py; do
     "$SSH" wsl-push "$stage/$file" "$STAGE" | sed 's/^/  /'
 done
 
@@ -114,5 +115,5 @@ printf '  size %s bytes\n' "$(wc -c <"$IMG" | tr -d ' ')"
 
 say "ready"
 printf 'IMAGE %s\n' "$IMG"
-printf 'BOOT  %s win-hil --run %s-%s --img %s --max-seconds 420\n' "$SSH" "$TAG" \
+printf 'BOOT  %s win-hil --run %s-%s --img %s --max-seconds 900\n' "$SSH" "$TAG" \
     "$(python3 -c 'import uuid;print(uuid.uuid4().hex[:8])')" "$IMG"

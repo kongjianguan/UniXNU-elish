@@ -33,14 +33,14 @@
 
 | 测试包 | 内容 | 节点 | 含真人步骤 | 单次自动采集上限 |
 |---|---|---|---|---:|
-| `display-120` | 120 Hz 显示、色彩与横竖屏直接输出 | `P2-DISPLAY-120HZ`、`P2-ZEROCOPY-SCANOUT` | 是 | 600 秒 |
-| `bangdream-120` | 邦多利主数据、登录与 120 FPS 游玩 | `UNITY-DATA`、`UNITY-BLACK`、`LOGIN`、`RHYTHM`、`REL-BANGDREAM-120` | 是 | 600 秒 |
-| `media-audio` | 视频硬解、八扬声器与麦克风 | `P2-VIDEO-HWDEC`、`AUDIO-SPEAKER-MIC` | 是 | 600 秒 |
-| `wireless-audio` | Wi-Fi 漫游、蓝牙外设与音频共存 | `WIFI-PERF-ROAM`、`BT-STACK-HID`、`BT-AUDIO-COEX` | 是 | 600 秒 |
-| `core-daily` | 存储、处理器、电源与快充、旋转、GPS、外设与多任务 | `STORAGE-FS-MEM`、`CPU-IRQ-CLOCK`、`POWER-CHARGE-THERMAL`、`POWER-FAST-CHARGE`、`SENSORS-KEYS-ROTATE`、`LOCATION-GNSS`、`USB-OTG-PERIPH`、`APPS-MULTITASK` | 是 | 600 秒 |
-| `camera-enc` | 硬件编码、前后置相机与图库 | `VIDEO-HWENC`、`CAM-REAR`、`CAM-FRONT`、`CAM-CAPTURE-PHOTO` | 是 | 600 秒 |
-| `release-gate` | 可复现构建、启动可靠性、安全与发布预检 | `CACHE-PACK`、`BOOT-STABILITY`、`SECURITY-PRIVACY`、`AUDIT` | 否 | 600 秒 |
-| `upstream` | 高优先级上游同步与并行真机验证 | `P0-UPSTREAM-GFX`、`P0-UPSTREAM-CORE`、`P0-HIL-PIPELINE` | 否 | 600 秒 |
+| `display-120` | 120 Hz 显示、色彩与横竖屏直接输出 | `P2-DISPLAY-120HZ`、`P2-ZEROCOPY-SCANOUT` | 是 | 900 秒 |
+| `bangdream-120` | 邦多利主数据、登录与 120 FPS 游玩 | `UNITY-DATA`、`UNITY-BLACK`、`LOGIN`、`RHYTHM`、`REL-BANGDREAM-120` | 是 | 900 秒 |
+| `media-audio` | 视频硬解、八扬声器与麦克风 | `P2-VIDEO-HWDEC`、`AUDIO-SPEAKER-MIC` | 是 | 900 秒 |
+| `wireless-audio` | Wi-Fi 漫游、蓝牙外设与音频共存 | `WIFI-PERF-ROAM`、`BT-STACK-HID`、`BT-AUDIO-COEX` | 是 | 900 秒 |
+| `core-daily` | 存储、处理器、电源与快充、旋转、GPS、外设与多任务 | `STORAGE-FS-MEM`、`CPU-IRQ-CLOCK`、`POWER-CHARGE-THERMAL`、`POWER-FAST-CHARGE`、`SENSORS-KEYS-ROTATE`、`LOCATION-GNSS`、`USB-OTG-PERIPH`、`APPS-MULTITASK` | 是 | 900 秒 |
+| `camera-enc` | 硬件编码、前后置相机与图库 | `VIDEO-HWENC`、`CAM-REAR`、`CAM-FRONT`、`CAM-CAPTURE-PHOTO` | 是 | 900 秒 |
+| `release-gate` | 可复现构建、启动可靠性、安全与发布预检 | `CACHE-PACK`、`BOOT-STABILITY`、`SECURITY-PRIVACY`、`AUDIT` | 否 | 900 秒 |
+| `upstream` | 高优先级上游同步与并行真机验证 | `P0-UPSTREAM-GFX`、`P0-UPSTREAM-CORE`、`P0-HIL-PIPELINE` | 否 | 900 秒 |
 
 ## 执行与验收规则
 

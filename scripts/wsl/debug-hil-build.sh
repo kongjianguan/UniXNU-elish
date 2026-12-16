@@ -31,6 +31,7 @@ IMG=$OUT_DIR/$TAG-debug-hil.img
 MANIFEST=$OUT_DIR/$TAG.manifest.json
 KERNEL=$DEV/build/elish-v2/ipados-17.7.11-21H461/elish-v2/kernel/kernel.macho
 EXTRA_ARGS=${UNIXNU_EXTRA_ARGS:-}
+WATCHDOG=$(realpath "$(dirname -- "$0")/elish_watchdog.py")
 
 exec 9<"$ROOT"
 flock -n 9 || die "build reservation busy"
@@ -58,6 +59,8 @@ mkdir -p "$OUT_DIR"
 exec > >(tee "$LOG") 2>&1
 
 say "inputs"
+printf '%s  %s\n' f4ad03e7ee9f4c751a4af09c8ee3bf67b6947f9ae34f82746887df2208a55567 \
+    "$DEV/drivers/ElishUfs/ElishUfs.cpp" | sha256sum -c --quiet || die "R45 source missing, run build-performance-kernel.sh first"
 for path in "$DEV/build/uniXNU-core/unixnu" "$DEV/build/gop/b14/GopFramebuffer" \
             "$ROOT/UniXNU-elish-v2/drivers/UsbCdcAcm" "$DEV/drivers/ElishUfs" \
             "$ROOT/wt-usb-install/build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree/build/qcom-dwc3/libQcomDwc3.a" \
@@ -139,18 +142,9 @@ decode=$(python3 "$UNPACK" --boot_img "$BASE" --out "$WORK/base" --format=mkboot
 PAYLOAD=$WORK/payload.fat
 cp "$WORK/base/ramdisk" "$PAYLOAD"
 mcopy -i "$PAYLOAD" -o "$KERNEL" ::/EFI/UniXNU/Payloads/kernel.macho
-ARGS_OLD=$(mcopy -i "$PAYLOAD" ::/EFI/UniXNU/unixnu.toml - | sed -n 's/^args *= *"\(.*\)"$/\1/p')
-[ -n "$ARGS_OLD" ] || die "baseline payload has no kernel args line"
-ARGS_NEW="$ARGS_OLD"
-if [ -n "$EXTRA_ARGS" ]; then
-    for arg in $EXTRA_ARGS; do
-        case " $ARGS_NEW " in *" $arg "*) ;; *) ARGS_NEW="$ARGS_NEW $arg" ;; esac
-    done
-    mcopy -i "$PAYLOAD" ::/EFI/UniXNU/unixnu.toml - | \
-        sed "s|^args *= *\".*\"$|args = \"$ARGS_NEW\"|" >"$WORK/unixnu.toml"
-    grep -q "^args = \"$ARGS_NEW\"$" "$WORK/unixnu.toml" || die "could not rewrite the args line"
-    mcopy -i "$PAYLOAD" -o "$WORK/unixnu.toml" ::/EFI/UniXNU/unixnu.toml
-fi
+mcopy -i "$PAYLOAD" ::/EFI/UniXNU/unixnu.toml "$WORK/unixnu.toml"
+ARGS_NEW=$(python3 -B "$WATCHDOG" "$KERNEL" "$WORK/unixnu.toml" "$EXTRA_ARGS")
+mcopy -i "$PAYLOAD" -o "$WORK/unixnu.toml" ::/EFI/UniXNU/unixnu.toml
 fsck.fat -n "$PAYLOAD" >/dev/null || die "payload FAT is not clean"
 # Keep the baseline BootShim+UEFI image as --kernel; only swap the FAT32 ESP --ramdisk.
 PACK_ARGS=$(printf '%s' "$decode" | sed -e "s#--ramdisk [^ ]*#--ramdisk $PAYLOAD#")
@@ -169,8 +163,8 @@ CHECK_SHIM_SHA=$(sha256sum <"$WORK/check/kernel" | awk '{print $1}')
 [ "$CHECK_SHIM_SHA" = "$BASE_SHIM_SHA" ] || die "packed BootShim+UEFI differs from baseline ($CHECK_SHIM_SHA != $BASE_SHIM_SHA)"
 INSIDE=$(mcopy -i "$WORK/check/ramdisk" ::/EFI/UniXNU/Payloads/kernel.macho - | sha256sum | awk '{print $1}')
 [ "$INSIDE" = "$KERNEL_SHA" ] || die "packed kernel.macho differs from the built kernel ($INSIDE != $KERNEL_SHA)"
-IMG_ARGS=$(mcopy -i "$WORK/check/ramdisk" ::/EFI/UniXNU/unixnu.toml - | sed -n 's/^args *= *"\(.*\)"$/\1/p')
-[ "$IMG_ARGS" = "$ARGS_NEW" ] || die "packed args line differs from the intended one"
+mcopy -i "$WORK/check/ramdisk" ::/EFI/UniXNU/unixnu.toml - | cmp - "$WORK/unixnu.toml"
+IMG_ARGS="$ARGS_NEW"
 printf '  sha256=%s bytes=%s\n' "$IMG_SHA" "$IMG_BYTES"
 
 say "manifest"

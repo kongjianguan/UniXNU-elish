@@ -16,6 +16,7 @@ import time
 import tomllib
 
 import elish_disk as disk
+from wsl import elish_watchdog
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCAL = ROOT / '.local'
@@ -145,6 +146,18 @@ def boot(image):
         require(page.count(identity.digest() + bytes(12)) == 1, '启动头镜像摘要不匹配')
     return dict(version=header.header_version, sections=sections, id=identity.hexdigest(),
                 id_offset=page.index(identity.digest()))
+
+
+def watchdog_image(image):
+    offset=boot(image)['sections']['ramdisk']['offset']
+    with PyFatFS(str(image),offset=offset,read_only=True) as fs:
+        config=tomllib.loads(fs.readbytes('/EFI/UniXNU/unixnu.toml').decode())
+        entry,=(row for row in config['entry'] if row['id']=='xnu')
+        flags=entry['args'].split()
+        elish_watchdog.check_args(flags)
+        kernel=fs.readbytes('/'+KERNEL)
+        elish_watchdog.check_kernel(kernel)
+    return flags,sha256(kernel).hexdigest()
 
 
 def inspect_image(tag):
@@ -665,6 +678,9 @@ def verify_pair(session, info, tags):
 def main():
     cli = argparse.ArgumentParser(allow_abbrev=False)
     actions = cli.add_subparsers(dest='action', required=True)
+    watchdog=actions.add_parser('watchdog')
+    watchdog.add_argument('image',type=Path)
+    watchdog.add_argument('sha256')
     check = actions.add_parser('guard')
     check.add_argument('--rust')
     check.add_argument('--turnip')
@@ -674,6 +690,12 @@ def main():
         command.add_argument('--commit', required=True)
     args = cli.parse_args()
     require(__debug__, '需要启用解包断言')
+    if args.action=='watchdog':
+        image=args.image.resolve()
+        require(digest(image)==args.sha256,'看门狗镜像内容变化')
+        _,kernel=watchdog_image(image)
+        print('R45',elish_watchdog.SECONDS,kernel)
+        return
     require(RUN.resolve() == RUN, '证据目录异常')
     RUN.mkdir(exist_ok=True)
     if args.action == 'guard':

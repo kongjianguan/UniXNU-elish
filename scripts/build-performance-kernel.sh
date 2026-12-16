@@ -19,12 +19,13 @@ work=$(mktemp -d "$PWD/.local/performance.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 inputs="$work/inputs"
 mkdir "$inputs"
-cp scripts/wsl/{verify-elish-source.sh,verify-xnu-inputs.py,debug-hil-build.sh} \
+cp scripts/wsl/{verify-elish-source.sh,verify-xnu-inputs.py,debug-hil-build.sh,elish_watchdog.py} \
+   sprints/20261208/hil-run45-metrics/build/watchdog-900/elish-ufs-r45-watchdog.patch \
    scripts/{elish_disk.py,elish_status_gate.py} \
    scripts/wsl/patches/{elish-c581af2,elish-ufs-input,elish-sensor-policy,t970-memory-outside-pages}.patch \
    sprints/20261211/fence-tri-state/fence-tri-state.patch \
    sprints/20261212/{p1-v3-probe/wifi-ajfix-p1-all-v3,p0-watchdog-amfi/early-watchdog}.patch \
-   scripts/wsl/patches/elish-{venus,display-pace,display-sync,performance,gpu-budget,p1-inputs,audio-hal,managed-ram}.patch "$inputs/"
+   scripts/wsl/patches/elish-{venus,display-pace,display-sync,performance,gpu-budget,gpu-application,p1-inputs,audio-hal,managed-ram}.patch "$inputs/"
 mkdir "$inputs/performance"
 cp scripts/wsl/performance/{ElishPerformance.h,Performance{CPU,Display,Driver,GPU}.inc} "$inputs/performance/"
 (cd "$inputs" && shasum -a 256 -- *.py *.sh *.patch performance/*) >"$out/inputs.sha256"

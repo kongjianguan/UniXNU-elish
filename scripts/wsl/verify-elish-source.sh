@@ -71,6 +71,14 @@ fi
 git apply --check "$inputs/elish-performance.patch"
 git apply "$inputs/elish-performance.patch"
 git apply "$inputs/elish-gpu-budget.patch"
+git apply "$inputs/elish-gpu-application.patch"
+r45="$inputs/elish-ufs-r45-watchdog.patch"
+ufs=drivers/ElishUfs/ElishUfs.cpp
+printf '%s  %s\n' 6bb831b742c8404fb279633b3085efe18c5ea909929041fb43215f937f303401 "$r45" \
+    7161425d64340a49ef0c6539b9c8eebaa18b947c843cfaee407c0d576bc99db9 "$ufs" | sha256sum -c --quiet
+git apply --check --whitespace=error "$r45"
+git apply --whitespace=error "$r45"
+printf '%s  %s\n' f4ad03e7ee9f4c751a4af09c8ee3bf67b6947f9ae34f82746887df2208a55567 "$ufs" | sha256sum -c --quiet
 install -m 0644 "$inputs/elish-managed-ram.patch" patches/xnu/elish-managed-ram.patch
 printf '%s\n' elish-managed-ram.patch >>patches/xnu/series
 for file in "${added[@]}"; do

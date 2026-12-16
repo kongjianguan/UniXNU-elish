@@ -19,6 +19,7 @@ import sys
 import tempfile
 
 from elish_status_gate import evaluate
+from wsl import elish_watchdog
 
 
 SCRIPTS = Path(__file__).resolve().parent
@@ -170,6 +171,8 @@ def inspect_image(root, value, attended):
     require(len(probes) == 1 and re.fullmatch(r"elish-gui-probe-seconds=[0-9]+", probes[0]),
             "启动参数缺少唯一的看门狗时长")
     seconds = int(probes[0].split("=")[1])
+    if seconds > 600 or any(arg.partition("=")[0] == elish_watchdog.PROFILE for arg in manifest["args"]):
+        elish_watchdog.check_args(manifest["args"])
     if attended:
         require([arg for arg in flags.split() if arg.startswith("elish-usb-log=")] == ["elish-usb-log=0"],
                 "真人长测镜像的 USB 日志配置与配方不一致")
@@ -184,6 +187,11 @@ def inspect_image(root, value, attended):
         if not attended:
             require(marker in markers and image.find(marker.encode()) >= 0,
                     "镜像缺少早期看门狗标记")
+    if seconds == elish_watchdog.SECONDS:
+        pack=runpy.run_path(str(SCRIPTS / "elish-cache-pack.py"))
+        actual,kernel=pack["watchdog_image"](path)
+        require(actual == manifest["args"] and kernel == manifest["kernel_sha256"] == manifest["payload"][pack["KERNEL"]],
+                "R45 镜像中的实际启动参数或内核与清单不一致")
     return {"path": str(path.relative_to(root)), "sha256": sha256, "watchdog_seconds": seconds,
             "artifacts": hashes, "manifest_sha256": digest(manifest_path), "report_sha256": digest(report_path)}
 
@@ -239,6 +247,8 @@ def probe():
 def window_problem(suite, node, image):
     if not image or not image["watchdog_seconds"] or node["test_mode"] == "offline":
         return ""
+    if suite["max_seconds"] == elish_watchdog.SECONDS and image["watchdog_seconds"] != elish_watchdog.SECONDS:
+        return f"{node['id']} 需要 R45 的 900 秒镜像，当前镜像只有 {image['watchdog_seconds']} 秒"
     limit = min(suite["max_seconds"], image["watchdog_seconds"])
     minimum = max((rule["value"] for rule in node["metric_rules"].values()
                    if rule["unit"] == "s" and rule["op"] in {">=", ">", "=="}), default=0)
@@ -571,14 +581,12 @@ def check_telemetry(node, path, session):
     report = METRICS["measure"](path, text)
     violations = METRICS["check_budgets"](report, ["gpu_faults=0"])
     require(not report["errors"] and not violations, f"{path.name} 指标异常 {report['errors'][:3] + violations}")
-    watchdog = re.findall(r"(?m)^\[c3-gui\] watchdog start duration=(\d+)$", text)
     seconds = session["image"]["watchdog_seconds"]
     if seconds:
-        require(watchdog == [str(seconds)] and "[c3-gui] APSS handoff" in text
-                and re.search(r"(?m)^\[c3-gui\] APSS handoff .* armed=1$", text),
-                "串口未确认看门狗启用或时长与镜像配置不符")
+        elish_watchdog.check_serial(text,seconds)
         require(report["swaps"]["t"] >= seconds - 3, "串口没有覆盖看门狗截止前的最后一个采样周期")
     else:
+        watchdog = re.findall(r"(?m)^\[c3-gui\] watchdog start duration=(\d+)$", text)
         require(not any(int(value) for value in watchdog), "真人免看门狗会话出现活动看门狗")
     if node["id"] == "P2-DISPLAY-120HZ":
         samples = [w for w in report["windows"] if w["hz"] == 120 and w["intervals"] > 0]

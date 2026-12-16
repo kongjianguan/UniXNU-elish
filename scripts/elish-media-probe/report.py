@@ -9,6 +9,9 @@ import statistics
 import subprocess
 import sys
 
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'wsl'))
+import elish_watchdog
+
 parser = argparse.ArgumentParser()
 parser.add_argument('tag')
 parser.add_argument('output', type=Path)
@@ -37,7 +40,9 @@ summary = {'tag': args.tag, 'started': started, 'serial': '551038f4', 'raw_log':
            'image_sha256': manifest['image_sha256'], 'kernel_sha256': manifest['kernel_sha256'],
            'media_probe': manifest.get('media_probe')}
 markers = re.compile(rb'^\[(?:elish-venus|c3-(?:adsp|gui|dpu-timing|window[^]]*|retire[^]]*|boot[^]]*|display|gpu-(?:fault2?|diag|metal)|swap-us|client))\]')
-end = next((i for i, line in enumerate(lines) if line.startswith(b'[c3-gui] t=420 ')), len(lines))
+elish_watchdog.check_args(manifest['args'])
+elish_watchdog.check_serial(raw.decode(errors='replace'))
+end=next(i+1 for i,line in enumerate(lines) if line.rstrip()==b'[c3-gui] watchdog deadline reached')
 summary['capture_lines'] = end
 summary['tail_lines'] = len(lines) - end
 capture = dest / 'telemetry.log'

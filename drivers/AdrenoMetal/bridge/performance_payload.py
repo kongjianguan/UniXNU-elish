@@ -10,6 +10,9 @@ import tomllib
 from hil_payload import addon, config, core, daily, digest, kernel, require, run, unpack
 from metal_bundle import root
 
+sys.path.insert(0,str(root/'scripts/wsl'))
+import elish_watchdog as watchdog
+
 images = root / '.local/images'
 p1_image = images / 'p1-all-v7/p1-all-v7-debug-hil.img'
 audio_bundle = 'audio/T970Audio.driver'
@@ -20,8 +23,7 @@ p2_image = p2 / 'p2-v11-debug-hil.img'
 p2_sha = 'ed1e6dca411beafe5d5252c00b1684cb8c05df3402eb5101801bb39ca89f2d42'
 adt_sha = '2f75020c0ddabd9d3ddad9432c50a91ee2897a5d212474cf34fef0315d6be49b'
 ax = root / 'tools/adrenoprobed'
-debug_args = {'elish-gui-probe-seconds': 'elish-gui-probe-seconds=420', 'elish-usb-log': 'elish-usb-log=1'}
-game_args = {**debug_args, 'elish-gui-probe-seconds': 'elish-gui-probe-seconds=480'}
+debug_args = watchdog.variant(420)
 nodog_args = {'elish-gui-probe-seconds': 'elish-gui-probe-seconds=0', 'elish-usb-log': 'elish-usb-log=0'}
 
 
@@ -42,14 +44,22 @@ def kernel_inputs(tag, work):
     sha = digest(binary)
     require(identity['tag'] == tag and identity['kernel_sha256'] == proof['kernel_sha256'] == sha and
             identity['image_sha256'] == proof['image_sha256'] and identity['watchdog_image_suffix'] and
-            identity['kernel_bytes'] == binary.stat().st_size and
-            set(debug_args.values()).issubset(identity['args']), 'kernel receipt')
+            identity['kernel_bytes'] == binary.stat().st_size, 'kernel receipt')
+    watchdog.check_args(identity['args'])
+    data=binary.read_bytes()
+    watchdog.check_kernel(data)
+    require(b'[elish-gpu-app] verified Yuanshen 1277' in data,'GPU application build')
+    require(f'{watchdog.SOURCE_SHA}  drivers/ElishUfs/ElishUfs.cpp' in source.read_text().splitlines(),
+            'R45 ElishUfs source')
+    require(f'{watchdog.PATCH_SHA}  {Path(watchdog.PATCH).name}' in sums.read_text().splitlines(),
+            'R45 patch receipt')
     symbols = subprocess.check_output(['nm', binary], text=True)
     for suffix in ('cpu', 'threads', 'gpu', 'display', 'touch', 'irq', 'controller', 'audio'):
         require(' _elish_performance_' + suffix + '\n' in symbols, 'kernel sampling symbol ' + suffix)
     scripts = root / 'scripts'
     wsl = scripts / 'wsl'
     listed = [scripts / 'elish_disk.py', scripts / 'elish_status_gate.py',
+              wsl / 'elish_watchdog.py', root / watchdog.PATCH,
               wsl / 'debug-hil-build.sh', wsl / 'verify-elish-source.sh', wsl / 'verify-xnu-inputs.py',
               root / 'sprints/20261211/fence-tri-state/fence-tri-state.patch',
               root / 'sprints/20261212/p1-v3-probe/wifi-ajfix-p1-all-v3.patch',
@@ -57,10 +67,10 @@ def kernel_inputs(tag, work):
     listed.extend(wsl / 'patches' / (name + '.patch') for name in [
         'elish-c581af2', 'elish-ufs-input', 'elish-sensor-policy', 't970-memory-outside-pages',
         'elish-venus', 'elish-display-pace', 'elish-display-sync', 'elish-performance', 'elish-p1-inputs', 'elish-audio-hal',
-        'elish-managed-ram', 'elish-gpu-budget'])
+        'elish-managed-ram', 'elish-gpu-budget', 'elish-gpu-application'])
     expected_ram = digest(wsl / 'patches/elish-managed-ram.patch')
     require([p['sha256'] for p in proof['patches'] if p['id'] == 'elish-managed-ram'] == [expected_ram] and
-            b'[elish-ram] watchdog=' in binary.read_bytes(), 'managed RAM build')
+            b'[elish-ram] watchdog=' in data, 'managed RAM build')
     performance = wsl / 'performance'
     with tempfile.TemporaryDirectory(dir=work) as name:
         staged = Path(name)
@@ -74,15 +84,10 @@ def kernel_inputs(tag, work):
     return binary, record(files)
 
 
-def watchdog_args(seconds):
-    require(type(seconds)==int and 100<=seconds<=600,'P2 watchdog seconds')
-    return {**debug_args,'elish-gui-probe-seconds':f'elish-gui-probe-seconds={seconds}'}
-
-
 def prepare(work, tag, before, variant):
     if variant!=nodog_args:
         seconds=int(variant['elish-gui-probe-seconds'].split('=')[1])
-        require(variant==watchdog_args(seconds),'P2 boot variant')
+        require(variant==watchdog.variant(seconds),'P2 boot variant')
     proof = p2 / 'p2-v11.manifest.json'
     identity = json.loads(proof.read_text())
     require(identity['image_sha256'] == p2_sha and identity['payload'] == before and
@@ -105,7 +110,13 @@ def prepare(work, tag, before, variant):
         replacements[original] = variant[name]
     original_args = entry['args']
     require(text.count(original_args) == 1, 'P2 boot argument block')
-    entry['args'] = ' '.join(replacements.get(flag, flag) for flag in identity['args'])
+    watchdog.check_args(identity['args'],420)
+    flags=[replacements.get(flag,flag) for flag in identity['args']]
+    if watchdog.PROFILE in variant:
+        flags.append(variant[watchdog.PROFILE])
+    if variant!=nodog_args:
+        watchdog.check_args(flags,seconds)
+    entry['args']=' '.join(flags)
     cfg.write_text(text.replace(original_args, entry['args']))
     require(tomllib.loads(cfg.read_text()) == boot, 'kernel run identity')
     monitor = root / '.local/scene-app/elish-performanced'

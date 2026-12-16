@@ -10,6 +10,7 @@ import runpy
 import shutil
 import subprocess
 import sys
+from wsl import elish_watchdog
 
 metrics = runpy.run_path(str(Path(__file__).with_name('elish-run-metrics.py')))
 parser = argparse.ArgumentParser()
@@ -33,8 +34,7 @@ if audio:
 markers = re.compile(rb'^\[c3-(?:boot|window|gui|retire|retire-gap|swap-us|swap-cancel|gpu-fault2?|audio-stream|display)\]')
 rows = [row for row in serial.splitlines() if markers.match(row) or b':BanGDream,' in row]
 trace = b'\n'.join(rows) + b'\n'
-if b'watchdog start duration=420' not in trace or b'armed=1' not in trace:
-    raise ValueError('Missing watchdog evidence')
+elish_watchdog.check_serial(trace.decode(errors='replace'))
 (out / 'telemetry.log').write_bytes(b'\n'.join(row.rstrip() for row in rows) + b'\n')
 shutil.copyfile(boot, out / 'boot.log')
 shutil.copyfile(source / 'game.log', out / 'game.log')

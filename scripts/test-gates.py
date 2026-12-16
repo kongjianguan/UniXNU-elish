@@ -284,7 +284,7 @@ class Gates(unittest.TestCase):
              "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", "--",
              str(image.resolve()), f"{os.environ.get('ELISH_WIN_HOST', 'Laptop-Misaka')}:/C:/hil-staging/test.run/ATTEMPT_ID/upload.part"],
         )
-        self.assertIn(f"elish_win_hil.ps1 -Run test.run -AttemptId ATTEMPT_ID -ExpectedSha256 {digest} -MaxSeconds 300", output)
+        self.assertIn(f"elish_win_hil.ps1 -Run test.run -AttemptId ATTEMPT_ID -ExpectedSha256 {digest} -MaxSeconds 900", output)
         self.assertIn(r"D:\devv\UniXNU-elish\hil-watchdog\run_win_hil.ps1", output)
         self.assertIn(r"-OutDir C:\hil-runs\test.run\ATTEMPT_ID", output)
         self.assertIn(r"-LockPath C:\hil-runs\hil.lock", output)
@@ -1026,13 +1026,15 @@ class Gates(unittest.TestCase):
             (tools / name).symlink_to(shutil.which(name))
         for directory, scripts in (
             ("scripts", ("validate-dag.py", "autonomous-loop.py", "elish-dag-dispatch.py")),
+            ("cli/scripts/wsl", ("elish_watchdog.py",)),
             ("cli/scripts", ("validate-dag.py", "elish-live-test.py", "elish-run-metrics.py",
                              "elish_status_gate.py", "elish-preflight-stage3.py", "verify-release-invariants.py")),
         ):
             commands = self.path / directory
             commands.mkdir(parents=True, exist_ok=True)
             for script in scripts:
-                shutil.copyfile(SCRIPTS / script, commands / script)
+                source = SCRIPTS / "wsl" if commands.name == "wsl" else SCRIPTS
+                shutil.copyfile(source / script, commands / script)
         return plan
 
     def offline_cli(self, script, *args, code=0):

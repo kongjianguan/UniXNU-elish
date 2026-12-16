@@ -7,6 +7,9 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'wsl'))
+import elish_watchdog
+
 work = Path('.local/p2-work')
 work.mkdir(exist_ok=True, parents=True)
 parser = argparse.ArgumentParser()
@@ -36,15 +39,17 @@ def record(*args, timeout=7):
         return False
     return result.returncode == 0
 
-required = {'elish-hil=normal', 'elish-hil-run=' + m['kernel_sha256'][:16], 'elish-gui-probe-seconds=420'}
+elish_watchdog.check_args(m['args'])
+required = {'elish-hil=normal', 'elish-hil-run=' + m['kernel_sha256'][:16]}
 if (image.name != m['tag'] + '-debug-hil.img' or not m['watchdog_image_suffix'] or
         not required.issubset(m['args']) or len(' '.join(m['args'])) > 1023 or
         m['payload']['EFI/UniXNU/Payloads/kernel.macho'] != m['kernel_sha256'] or
         m['loader']['preserved_modules'] != 111):
     sys.exit('watchdog mismatch')
 raw = image.read_bytes()
+elish_watchdog.check_kernel(raw)
 if (hashlib.sha256(raw).hexdigest() != m['image_sha256'] or b'[elish-boot] wdt early arm' not in raw or
-        any(item.encode() not in raw for item in required)):
+        ' '.join(m['args']).encode() not in raw):
     sys.exit('image mismatch')
 del raw
 if not fastboot() or 'product: elish' not in subprocess.check_output(['fastboot','-s',serial,'getvar','product'], text=True, stderr=subprocess.STDOUT, timeout=5):
@@ -66,18 +71,17 @@ try:
     if args.bangdream:
         with (folder / 'game.log').open('x') as log:
             subprocess.run([sys.executable, '-u', 'scripts/bangdream-hil.py', str(folder)],
-                           check=True, timeout=415 - (time.monotonic() - start),
+                           check=True, timeout=elish_watchdog.SECONDS-5-(time.monotonic()-start),
                            stdout=log, stderr=subprocess.STDOUT)
     else:
         record('open-app','com.apple.Preferences',timeout=30)
         time.sleep(8)
         record('screenshot','--scale','4','-o',str(folder/'settings.png'))
-        while time.monotonic() - start < 390 and not (folder/'finish').exists() and not fastboot():
+        while time.monotonic() - start < elish_watchdog.SECONDS-30 and not (folder/'finish').exists() and not fastboot():
             time.sleep(2)
 finally:
     if not fastboot():
-        record('reboot')
-        for _ in range(265):
+        for _ in range((elish_watchdog.SECONDS+160)//2):
             time.sleep(2)
             if fastboot():
                 break
