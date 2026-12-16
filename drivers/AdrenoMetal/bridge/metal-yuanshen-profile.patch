@@ -1,6 +1,6 @@
 --- a/NativeBridgeMetalFrontend.mm
 +++ b/NativeBridgeMetalFrontend.mm
-@@ -704,5 +704,171 @@
+@@ -704,5 +704,181 @@
   return false;
  }
 +namespace LaunchProfile {
@@ -92,13 +92,23 @@
 + struct PassRec {uint64_t ns;uint32_t seq;uint16_t width,height;uint8_t mode,colors,flags,swap;uint16_t draws,format;uint32_t kpx;uint64_t gpuBegin,gpuEnd;uint16_t fsInstrs,fsTex,fsSy,fsSs;int8_t fsWaves,fsRegs;uint8_t samples,ds;uint32_t bandwidth,verts,fsHash;};
 + static_assert(sizeof(PassRec)==72);
 + using Read=uint32_t (*)(uint32_t,PassRec *,uint32_t,uint32_t *);
++ using CopyStats=void (*)(uint64_t *);
++ static CopyStats copyStats=nullptr;
 + static Read read=[] {
 +  void *lib=dlopen(gLoaderPath.c_str(),RTLD_NOW|RTLD_NOLOAD|RTLD_FIRST);
 +  if(!lib)return Read(nullptr);
++  copyStats=reinterpret_cast<CopyStats>(dlsym(lib,"tu_copy_row_stats"));
 +  auto fn=reinterpret_cast<Read>(dlsym(lib,"tu_pass_ring_read"));
 +  dlclose(lib);
 +  return fn;
 + }();
++ if(copyStats) {
++  uint64_t v[16]={};
++  copyStats(v);
++  snprintf(info,sizeof info,"detail rows toImage=%llu/%llu/%llu toBuffer=%llu/%llu/%llu longest=%llu pitch=%llu size=%ux%u fmt=%llu",
++   U(v[0]),U(v[1]),U(v[2]),U(v[3]),U(v[4]),U(v[5]),U(v[6]),U(v[7]),(unsigned)v[8],(unsigned)(v[8]>>32),U(v[9]));
++  write(info);
++ }
 + if(!read){write("detail missing ring");return;}
 + static uint32_t from=0;
 + PassRec rows[64];
@@ -172,7 +182,7 @@
 + LaunchProfile::problem(what);
   gProblems++;
   if(tQuietProblems)return;
-@@ -1560,9 +1726,8 @@
+@@ -1560,9 +1736,8 @@
   return (size_t)across*down*8;
  }
 -// All clients use one sample by default. The override also allows host qualification.
@@ -183,21 +193,21 @@
 +  return !LaunchProfile::applies();
   }();
   return enabled;
-@@ -2438,5 +2603,5 @@
+@@ -2438,5 +2613,5 @@
  @property(nonatomic) uint64_t dumpAppIndex;
  @property(nonatomic) uint32_t dumpPasses,dumpKernels;
 -@property(nonatomic) BOOL dumpReadback,dumpCapture;
 +@property(nonatomic) BOOL dumpReadback,dumpCapture,profileAttachments;
  @property(nonatomic,strong) NBTexture *wallpaperOutput;
  @property(nonatomic,strong) NSMutableArray<NSString *> *dumpLog;   // its passes and first draws, as encoded (NBEncoder dumpDraw:)
-@@ -3863,4 +4028,6 @@
+@@ -3863,4 +4038,6 @@
   std::vector<SingleSampleCopy> resolveCopies;
   _dumpPasses++;
 + if(LaunchProfile::enabled && _dumpPasses==1 && gAppCommits.load(std::memory_order_relaxed)>=1150 &&
 +    !LaunchProfile::sampled.exchange(true))_profileAttachments=YES;
   if(dumpMaybe(self)) {
    if(!_dumpTargets)_dumpTargets=[NSMutableArray array];
-@@ -3919,4 +4086,12 @@
+@@ -3919,4 +4096,12 @@
       a.storeAction!=MTLStoreActionMultisampleResolve)writesDrawable=true;
    out.texture=texture.handle;out.level=a.level;out.slice=a.slice;out.depth_plane=a.depthPlane;out.load=a.loadAction;out.store=a.storeAction;
 +  if(_profileAttachments) {
@@ -210,20 +220,20 @@
 +  }
    if(attachmentIndex<8 && out.store==MTLStoreActionUnknown && !a.resolveTexture &&
       texture.storageMode!=MTLStorageModeMemoryless &&
-@@ -5322,4 +5497,5 @@
+@@ -5322,4 +5507,5 @@
  // 4 KiB context by Turnip), so every process that imports the surface renders and samples the same memory.
  - (id<MTLTexture>)newTextureWithDescriptor:(MTLTextureDescriptor *)d iosurface:(IOSurfaceRef)surface plane:(NSUInteger)plane {
 + if(surface && LaunchProfile::enabled)LaunchProfile::surface(d.width,d.height,IOSurfaceGetWidth(surface),IOSurfaceGetHeight(surface),plane,d.pixelFormat);
   // A planar surface (Apple's lossless-compressed BGRA spelling has one plane, video formats two) is imported whole; the texture starts at
   // the plane's own address and rows. Only a plain surface has no planes, and then only plane 0 exists.
-@@ -5981,5 +6157,5 @@
+@@ -5981,5 +6167,5 @@
   }
   const bool capture=(nativeIsRenderServer() || game) && !gCacheRoot.empty();
 - if(capture)setenv("SHENG_DIAG","1",1);
 + if(capture || LaunchProfile::applies())setenv("SHENG_DIAG","1",1);
   gDevice=nmb_device_open_with_policy(loader,cache,hostPolicy);
   if(!gDevice){NBLOG(@"native-metal: device refused: %s",nmb_last_error());return nil;}
-@@ -5988,4 +6164,5 @@
+@@ -5988,4 +6174,5 @@
   if(!gTurnPlane)abort();
   gLoaderPath=loader;
 + LaunchProfile::start();

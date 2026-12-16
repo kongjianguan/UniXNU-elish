@@ -91,3 +91,45 @@
              true => None,
              false => self.host_placed_image(&plan, layout.texture_type, class, staged, zeroed),
          };
+--- a/translator/crates/metal2vulkan-runtime/src/depth_stencil_scratch.rs
++++ b/translator/crates/metal2vulkan-runtime/src/depth_stencil_scratch.rs
+@@ -727,20 +727,19 @@
+         let mut uses = Vec::new();
+         let (mut first, mut second) = (Vec::new(), Vec::new());
+         if scratch.samples == 1 {
+-            let texels = u64::from(width) * u64::from(height);
+             let mut length = 0u64;
+             let mut offsets = Vec::new();
+             for &(texture, aspect) in &wanted {
+                 let bytes = copy_units(texture.format, texture.texture.pixel_format())
+                     .into_iter()
+                     .find(|unit| unit.0 == aspect)
+-                    .map(|unit| u64::from(unit.1))
++                    .map(|unit| unit.1)
+                     .ok_or_else(|| internal("a separate attachment without its aspect"))?;
+-                // A depth/stencil copy's buffer offset is a multiple of 4; its layers lie one
+-                // after another.
+-                let offset = length.next_multiple_of(4);
+-                length = offset + bytes * texels * u64::from(count);
+-                offsets.push(offset);
++                // A6xx 要求每行起点为 64 字节的倍数，否则 Turnip 会逐行发出复制命令。
++                let row_length = width.next_multiple_of(64 / bytes);
++                let pitch = u64::from(row_length) * u64::from(bytes);
++                offsets.push((length, row_length));
++                length += pitch * u64::from(height) * u64::from(count);
+             }
+             let staging = device.own_buffer(length, ResourceOptions::private())?;
+             uses.push(writes(&staging, 0..length));
+@@ -770,10 +769,10 @@
+                 };
+                 first.push(Step::Clear(texture.texture.raw_image()?, value, range));
+             }
+-            for (&(texture, aspect), offset) in wanted.iter().zip(offsets) {
++            for (&(texture, aspect), (offset, row_length)) in wanted.iter().zip(offsets) {
+                 let region = |target: &Target| vk::BufferImageCopy {
+                     buffer_offset: staging.at(offset).1,
+-                    buffer_row_length: 0,
++                    buffer_row_length: row_length,
+                     buffer_image_height: 0,
+                     image_subresource: layers(target, aspect),
+                     image_offset: vk::Offset3D::default(),
