@@ -82,9 +82,15 @@ def compile_turnip(dest, patches, hashes):
         dest.rename(result_dir)
 
 
-def turnip():
+def turnip(extra_patches=()):
     work.mkdir(parents=True, exist_ok=True)
     patches, hashes = inputs()
+    for patch in extra_patches:
+        key = str(patch.relative_to(root))
+        if key in hashes:
+            raise ValueError(key)
+        patches.append(patch)
+        hashes[key] = digest(patch)
     key = hashlib.sha256(json.dumps(hashes, sort_keys=True).encode()).hexdigest()
     dest = work / ('turnip-' + key[:16])
     if not dest.exists():

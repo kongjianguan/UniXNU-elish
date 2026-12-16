@@ -1,0 +1,70 @@
+--- a/translator/crates/metal2vulkan-runtime/src/depth_stencil_scratch.rs
++++ b/translator/crates/metal2vulkan-runtime/src/depth_stencil_scratch.rs
+@@ -624,4 +624,5 @@
+ /// One step of an aspect's copy.
+ enum Step {
++    Plane(vk::Image, vk::Image, vk::ImageAspectFlags, [u32; 2]),
+     /// From an image into the staging buffer.
+     ToBuffer(vk::Image, vk::BufferImageCopy),
+@@ -727,4 +728,35 @@
+         let mut uses = Vec::new();
+         let (mut first, mut second) = (Vec::new(), Vec::new());
++        static DIRECT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++        let entire = |t: &Target| {
++            t.level == 0 && t.layer == 0 && t.layers == 1 && t.samples == 1 && t.extent == extent
++        };
++        if scratch.format == Format::D32_SFLOAT_S8_UINT && entire(scratch)
++            && wanted.iter().all(|&(t, aspect)| {
++                entire(t) && if aspect == ImageAspectFlags::DEPTH {
++                    t.format == Format::D32_SFLOAT
++                } else {
++                    aspect == ImageAspectFlags::STENCIL && t.format == Format::S8_UINT
++                }
++            })
++            && *DIRECT.get_or_init(|| std::env::var_os("ELISH_DIRECT_ASPECT").is_some())
++        {
++            for &(texture, aspect) in &wanted {
++                let (from, to) = if into_scratch { (texture, scratch) } else { (scratch, texture) };
++                uses.push(from.texture.image_use(at(from), on(from), read, false)?);
++                uses.push(to.texture.image_use(at(to), on(to), write, true)?);
++                first.push(Step::Plane(from.texture.raw_image()?, to.texture.raw_image()?, aspect.into(), extent));
++            }
++            return Ok(Some(ScratchCopy {
++                staging: None,
++                colours: Vec::new(),
++                first,
++                second,
++                depth: Vec::new(),
++                planes: Vec::new(),
++                uses,
++                inexact_depth: None,
++            }));
++        }
+         if scratch.samples == 1 {
+             let mut length = 0u64;
+@@ -933,4 +965,14 @@
+                 // images have one sample count and formats of one size whose aspects
+                 // maintenance8 lets it copy (planned above).
++                Step::Plane(from, to, aspect, [width, height]) => {
++                    use ash::vk::Handle;
++                    unsafe extern "C" {
++                        fn nmb_copy_aspect(cmd: u64, src: u64, dst: u64, aspect: u32, width: u32, height: u32);
++                    }
++                    // 仅限完整的单层图像。两个资源由编码器持有，驱动按实际平面格式复核。
++                    unsafe {
++                        nmb_copy_aspect(raw.as_raw(), from.as_raw(), to.as_raw(), aspect.as_raw(), *width, *height);
++                    }
++                }
+                 Step::ToBuffer(image, region) => unsafe {
+                     device.cmd_copy_image_to_buffer(raw, *image, general, buffer, &[*region])
+@@ -953,6 +995,8 @@
+             // SAFETY: the encoder's command buffer, of this device, is recording, and only this
+             // encoder records it.
+-            unsafe { Barrier::everything().record(device, raw) };
+-            second.iter().for_each(step);
++            if !second.is_empty() {
++                unsafe { Barrier::everything().record(device, raw) };
++                second.iter().for_each(step);
++            }
+             // SAFETY: as above; the draws' sources and destinations and their objects are live
+             // until the command buffer completes (the encoder retains the textures, and this the
