@@ -1,0 +1,82 @@
+--- a/translator/crates/metal2vulkan/src/cache/mod.rs
++++ b/translator/crates/metal2vulkan/src/cache/mod.rs
+@@ -62,6 +62,15 @@
+ /// [`ARTIFACT_FORMAT_VERSION`]. The commit that bumps it says what changed; this comment keeps no
+ /// history.
+ pub const SEMANTICS_VERSION: u32 = 0x8000_0000 | 2142;
++
++pub(crate) fn door_samples() -> u32 {
++    static COUNT: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
++    *COUNT.get_or_init(|| match std::env::var("ELISH_DOOR_SAMPLES").as_deref() {
++        Ok("1") => 1,
++        Ok("2") => 2,
++        _ => 4,
++    })
++}
+
+ /// The byte-layout version of encoded artifacts (`CompiledFunction::to_bytes` and the
+ /// [`PipelineArtifact`] encodings). Every encoded artifact carries it, and a decode under another
+--- a/translator/crates/metal2vulkan/src/pipeline/compile/key.rs
++++ b/translator/crates/metal2vulkan/src/pipeline/compile/key.rs
+@@ -96,6 +96,10 @@
+         h.update(domain);
+         h.update([0]);
+         h.update(SEMANTICS_VERSION.to_le_bytes());
++        if crate::cache::door_samples() < 4 {
++            h.update(b"elish-door-msaa");
++            h.update(crate::cache::door_samples().to_le_bytes());
++        }
+         KeyHasher(h)
+     }
+
+--- a/translator/crates/metal2vulkan/src/lower/texture/slot.rs
++++ b/translator/crates/metal2vulkan/src/lower/texture/slot.rs
+@@ -344,7 +344,8 @@
+         if !(u.read || u.write || u.query || u.sample || u.atomic) {
+             return None;
+         }
+-        let texture_type = match (shape.dim, shape.array, shape.ms) {
++        let ms = shape.ms && crate::cache::door_samples() != 1;
++        let texture_type = match (shape.dim, shape.array, ms) {
+             (ImageDim::D1, false, _) => TextureType::Type1D,
+             (ImageDim::D1, true, _) => TextureType::Type1DArray,
+             (ImageDim::D2, false, false) => TextureType::Type2D,
+@@ -1322,7 +1323,7 @@
+     Ok(ImageDecl {
+         dim,
+         arrayed: shape.array || cube_as_array,
+-        multisampled: shape.ms,
++        multisampled: shape.ms && crate::cache::door_samples() != 1,
+         depth: shape.depth,
+         usage: if storage {
+             ImageUsage::Storage
+--- a/translator/crates/metal2vulkan/src/lower/texture/emit.rs
++++ b/translator/crates/metal2vulkan/src/lower/texture/emit.rs
+@@ -2537,6 +2537,19 @@
+         Some(s) => Some(cx.operand(fb, s)?),
+         None => None,
+     };
++    if let Some(index) = sample {
++        match crate::cache::door_samples() {
++            1 => {
++                level = Some(u32s(fb, 1, 0)?);
++                sample = None;
++            }
++            2 => {
++                let mask = u32s(fb, 1, 1)?;
++                sample = Some(fb.binary(BinOp::BitwiseAnd, index, mask)?);
++            }
++            _ => {}
++        }
++    }
+     let sampled = decl.usage == ImageUsage::Sampled;
+     let spec = match r.image {
+         ImageRef::Slot(index) => sparse_spec(cx, index, r.residency),
+@@ -3682,6 +3695,7 @@
+         }
+         // A 1D texture has no mipmaps in Metal: always 0.
+         QueryKind::NoLevels => u32s(fb, 1, 0)?,
++        QueryKind::Samples if crate::cache::door_samples() == 1 => u32s(fb, 1, 1)?,
+         QueryKind::Samples => fb.query(ImageQuery::Samples, img)?,
+     })
+ }

@@ -1,0 +1,92 @@
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -710,2 +710,21 @@
+ }
++static unsigned sampleLimit=4;
++static void selectSamples() {
++ static dispatch_once_t once;
++ dispatch_once(&once,^{
++  NSURL *cache=[[NSFileManager defaultManager] URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask].firstObject;
++  if(!cache)abort();
++  NSString *marker=[@"elish-msaa-" stringByAppendingString:@(NATIVE_METAL_BUILD_ID)];
++  NSURL *path=[cache URLByAppendingPathComponent:marker];
++  int fd=open(path.fileSystemRepresentation,O_CREAT|O_EXCL|O_WRONLY|O_NOFOLLOW|O_CLOEXEC,0600);
++  if(fd>=0) {
++   if(close(fd))abort();
++   sampleLimit=2;
++  } else {
++   if(errno!=EEXIST || unlink(path.fileSystemRepresentation))abort();
++   sampleLimit=1;
++  }
++  if(setenv("ELISH_DOOR_SAMPLES",sampleLimit==2?"2":"1",1))abort();
++ });
++}
+ static bool enabled;
+@@ -776,20 +795,5 @@
+  CGFloat before=view.contentScaleFactor;
+- static uint64_t changed=0;
+- static unsigned captured=0;
+- unsigned step=since<125000000?0:since<175000000?1:since<225000000?2:since<275000000?3:4;
+- if(step && view && size.width==1280 && size.height==800) {
+-  if(phase.load()!=step) {
+-   CGFloat scale=step==2?1:step==3?.5:2;
+-   if(before!=scale) {
+-    view.contentScaleFactor=scale;
+-    [view setNeedsLayout];
+-    [view layoutIfNeeded];
+-   }
+-   changed=since;
+-   phase.store(step);
+-  }
+-  if(step!=captured && since-changed>=12000000) {
+-   LaunchProfile::sampled.store(false);
+-   captured=step;
+-  }
++ if(since>=95000000 && !phase.load() && view && before==2 && size.width==1280 && size.height==800) {
++  phase.store(LaunchProfile::sampleLimit);
++  LaunchProfile::sampled.store(false);
+  }
+@@ -1756,5 +1760,10 @@
+   if(const char *value=getenv("NATIVE_METAL_SINGLE_SAMPLE"))return strcmp(value,"0")!=0;
+-  return !LaunchProfile::applies();
++  return !LaunchProfile::applies() || LaunchProfile::sampleLimit==1;
+  }();
+  return enabled;
++}
++static NSUInteger diagnosticSamples(NSUInteger count) {
++ if(!count)return 0;
++ if(singleSample())return 1;
++ return count==4?LaunchProfile::sampleLimit:count;
+ }
+@@ -1767,2 +1776,3 @@
+        textureRotation(d),textureFlag(d,"framebufferOnly"),textureFlag(d,"isDrawable"),packedSwizzle(d.swizzle),(uint64_t)d.allowGPUOptimizedContents};
++ if(out->samples==4 && LaunchProfile::sampleLimit==2)out->samples=2;
+  if(singleSample() && out->samples>1) {
+@@ -1772,3 +1782,3 @@
+   // A preserved attachment may be copied to its resolve target after the pass.
+-  if((out->options&MTLResourceStorageModeMask)==MTLResourceStorageModeMemoryless)
++  if(LaunchProfile::sampleLimit!=1 && (out->options&MTLResourceStorageModeMask)==MTLResourceStorageModeMemoryless)
+    out->options=(out->options&~MTLResourceStorageModeMask)|MTLResourceStorageModePrivate;
+@@ -4218,3 +4228,3 @@
+  pass.depth.resolve_filter=d.depthAttachment.depthResolveFilter;pass.stencil.resolve_filter=d.stencilAttachment.stencilResolveFilter;
+- pass.width=d.renderTargetWidth;pass.height=d.renderTargetHeight;pass.array_length=d.renderTargetArrayLength;pass.samples=singleSample() && d.defaultRasterSampleCount?1:d.defaultRasterSampleCount;
++ pass.width=d.renderTargetWidth;pass.height=d.renderTargetHeight;pass.array_length=d.renderTargetArrayLength;pass.samples=diagnosticSamples(d.defaultRasterSampleCount);
+  pass.tile_width=d.tileWidth;pass.tile_height=d.tileHeight;pass.imageblock_sample_length=d.imageblockSampleLength;pass.threadgroup_memory_length=d.threadgroupMemoryLength;
+@@ -4817,3 +4827,3 @@
+  }
+- p->depth_format=d.depthAttachmentPixelFormat;p->stencil_format=d.stencilAttachmentPixelFormat;p->samples=singleSample()?1:d.rasterSampleCount;
++ p->depth_format=d.depthAttachmentPixelFormat;p->stencil_format=d.stencilAttachmentPixelFormat;p->samples=diagnosticSamples(d.rasterSampleCount);
+  p->topology=d.inputPrimitiveTopology;p->rasterization=d.rasterizationEnabled;
+@@ -5822,3 +5832,3 @@
+  for(unsigned i=0;i<8;i++)p.formats[i]=d.colorAttachments[i].pixelFormat;
+- p.samples=singleSample()?1:d.rasterSampleCount;
++ p.samples=diagnosticSamples(d.rasterSampleCount);
+  p.threadgroup_matches_tile=d.threadgroupSizeMatchesTileSize;
+@@ -6185,3 +6195,6 @@
+  const bool capture=(nativeIsRenderServer() || game) && !gCacheRoot.empty();
+- if(LaunchProfile::applies())setenv("ELISH_OPTIMIZED_HDR","1",1);
++ if(LaunchProfile::applies()) {
++  LaunchProfile::selectSamples();
++  setenv("ELISH_OPTIMIZED_HDR","1",1);
++ }
+  if(capture || LaunchProfile::applies())setenv("SHENG_DIAG","1",1);
