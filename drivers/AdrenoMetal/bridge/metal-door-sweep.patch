@@ -1,0 +1,92 @@
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -711,3 +711,3 @@
+ static bool enabled;
+-static std::atomic_bool sampled{false};
++static std::atomic_bool sampled{true};
+ static std::atomic_uint mainThread{0},largeViews{0},messages{0};
+@@ -739,2 +739,5 @@
+ - (CGFloat)contentScaleFactor;
++- (void)setContentScaleFactor:(CGFloat)factor;
++- (void)setNeedsLayout;
++- (void)layoutIfNeeded;
+ @end
+@@ -767,3 +770,2 @@
+    link.preferredFrameRateRange=CAFrameRateRange{60,60,60};
+-   phase.store(1);
+   }
+@@ -774,5 +776,24 @@
+  CGFloat before=view.contentScaleFactor;
++ static uint64_t changed=0;
++ static unsigned captured=0;
++ unsigned step=since<125000000?0:since<175000000?1:since<225000000?2:since<275000000?3:4;
++ if(step && view && size.width==1280 && size.height==800) {
++  if(phase.load()!=step) {
++   CGFloat scale=step==2?1:step==3?.5:2;
++   if(before!=scale) {
++    view.contentScaleFactor=scale;
++    [view setNeedsLayout];
++    [view layoutIfNeeded];
++   }
++   changed=since;
++   phase.store(step);
++  }
++  if(step!=captured && since-changed>=12000000) {
++   LaunchProfile::sampled.store(false);
++   captured=step;
++  }
++ }
+  char msg[230];
+- snprintf(msg,sizeof msg,"pacing time=%llu state=%u link=%d requested=%d interval=%d view=%.0fx%.0f scale=%.2f/%.2f",
+-  (unsigned long long)since,phase.load(),original,requested,period,size.width,size.height,before,view.contentScaleFactor);
++ snprintf(msg,sizeof msg,"pacing time=%llu uptime=%llu state=%u link=%d requested=%d interval=%d view=%.0fx%.0f scale=%.2f/%.2f",
++  (unsigned long long)since,(unsigned long long)nowUs(),phase.load(),original,requested,period,size.width,size.height,before,view.contentScaleFactor);
+  LaunchProfile::write(msg);
+@@ -812,19 +833,14 @@
+  if(!read){write("detail missing ring");return;}
+- static uint32_t from=0;
+- PassRec rows[64];
++ PassRec rows[512];
+  uint32_t newest=0;
+- for(unsigned page=0;page<8;page++) {
+-  unsigned n=read(from,rows,64,&newest);
+-  if(!n)break;
+-  const uint64_t ripe=nowUs()-300000;
+-  for(unsigned i=0;i<n;i++) {
+-   const PassRec &p=rows[i];
+-   if(p.ns/1000>ripe)return;
+-   from=p.seq+1;
+-   if(newest-p.seq>120 || p.mode>2)continue;
+-   snprintf(info,sizeof info,"render seq=%u time=%llu size=%ux%u mode=%u color=%u flags=%u swap=%u draws=%u fmt=%u begin=%llu end=%llu fs=%u tex=%u samples=%u ds=%u bw=%u verts=%u hash=%x",
+-    p.seq,U(p.ns/1000),p.width,p.height,p.mode,p.colors,p.flags,p.swap,p.draws,p.format,U(p.gpuBegin/1000),U(p.gpuEnd/1000),p.fsInstrs,p.fsTex,p.samples,p.ds,p.bandwidth,p.verts,p.fsHash);
+-   write(info);
+-  }
+-  if(n<64)break;
++ unsigned n=read(0,rows,512,&newest);
++ unsigned stop=n;
++ while(stop && (!rows[stop-1].gpuBegin || rows[stop-1].gpuEnd<=rows[stop-1].gpuBegin))--stop;
++ for(unsigned i=stop>96?stop-96:0;i<stop;++i) {
++  const PassRec &p=rows[i];
++  if(p.mode>2 || !p.gpuBegin || p.gpuEnd<=p.gpuBegin)continue;
++  snprintf(info,sizeof info,"render seq=%u time=%llu size=%ux%u mode=%u color=%u flags=%u swap=%u draws=%u fmt=%u begin=%llu end=%llu fs=%u tex=%u samples=%u ds=%u bw=%u verts=%u hash=%x sy=%u ss=%u waves=%d regs=%d stage=%u",
++   p.seq,U(p.ns/1000),p.width,p.height,p.mode,p.colors,p.flags,p.swap,p.draws,p.format,U(p.gpuBegin/1000),U(p.gpuEnd/1000),p.fsInstrs,p.fsTex,p.samples,p.ds,p.bandwidth,p.verts,p.fsHash,
++   p.fsSy,p.fsSs,int(p.fsWaves),int(p.fsRegs),DoorPacing::phase.load());
++  write(info);
+  }
+@@ -835,3 +851,3 @@
+   sleep(i<25?2:4);
+-  if(i%4==1)details();
++  if(i%2==1 && DoorPacing::phase.load())details();
+   bool previous=waiting.exchange(true);if(!previous)dispatch_async(dispatch_get_main_queue(),^{
+@@ -4098,7 +4114,8 @@
+   if(_profileAttachments) {
+-   char text[220];
+-   snprintf(text,sizeof text,"attachment cb=%llu slot=%u size=%ux%u format=%u usage=%u memory=%u samples=%u level=%u load=%u store=%u resolve=%u screen=%u shared=%u pass=%u",
++   char text[300];
++   snprintf(text,sizeof text,"attachment cb=%llu slot=%u size=%ux%u format=%u usage=%u memory=%u samples=%u level=%u load=%u store=%u resolve=%u screen=%u shared=%u pass=%u stage=%u target=%ux%u rlevel=%u",
+     (unsigned long long)createdUs,attachmentIndex,(unsigned)texture.width,(unsigned)texture.height,(unsigned)texture.pixelFormat,
+     (unsigned)texture.usage,(unsigned)texture.storageMode,(unsigned)texture.sampleCount,(unsigned)a.level,(unsigned)out.load,
+-    (unsigned)out.store,(unsigned)(a.resolveTexture!=nil),(unsigned)texture.isDrawable,(unsigned)(texture.surface!=nullptr),_dumpPasses);
++    (unsigned)out.store,(unsigned)(a.resolveTexture!=nil),(unsigned)texture.isDrawable,(unsigned)(texture.surface!=nullptr),_dumpPasses,DoorPacing::phase.load(),
++    (unsigned)a.resolveTexture.width,(unsigned)a.resolveTexture.height,(unsigned)a.resolveLevel);
+    LaunchProfile::write(text);
