@@ -101,7 +101,7 @@ python3 -B scripts/appsync/tests/run.py --output .local/appsync-test
 - `pack-appsync.py --verify-image` 从最终镜像解包回读，确认 BootShim+UEFI 未改变、内核哈希一致、54 个 AppSync 文件存在且内容一致、原有 81 个 addon 条目字节保持、原有 7 个 trust cache 模块字节保持、新增 trust 模块包含 6 个最终 CDHash、启动参数为预期的完整列表、镜像不超过 195 MiB。
 - `verify_final.py` 在 Mac 上核对取回文件的 SHA-256、大小、manifest、运行报告、CDHash 列表与 addon 条目。
 
-截至 2026-12-16，`21H461` 运行组件、内核补丁、完整调试镜像与回读校验已经执行通过；真机启动、安装和启动应用仍待通过 HIL 门禁后验证。真机证据需要记录 `[appsync-runtime] ready=1`、`[appsync-trust]` 登记日志、安装日志、SpringBoard 启动结果以及重启后的再次登记情况。
+截至 2026-12-16，`21H461` 已完成构建与回读校验。原神通过系统安装，重启后保留，启动时退出。安装日志、桌面截图和崩溃报告见[真机验证](../../sprints/20261216/appsync-elish/INSTALLATION.md)。运行组件日志及常规签名 IPA 回归范围见[移植报告](../../sprints/20261216/appsync-elish/REPORT.md)。
 
 ## 许可证
 

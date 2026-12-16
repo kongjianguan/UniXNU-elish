@@ -18,7 +18,7 @@
 - WSL 上 `verify-elish-source.sh` 与 `verify-xnu-inputs.py` 全部通过。
 - 最终调试镜像已取回 Mac 并完成 SHA-256、大小、manifest、运行报告、CDHash 与 addon 条目校验。
 
-本任务没有在真机上启动、安装 IPA 或启动应用。真机结果需要先取得镜像对应的 HIL `pre_boot` 放行，再记录 `[appsync-runtime] ready=1`、`[appsync-trust]` 登记日志、安装日志、SpringBoard 启动结果以及重启后的再次登记情况。
+后续在更新设备调试服务的 `ipa-service01` 镜像上完成[原神真机安装与启动验证](INSTALLATION.md)。系统安装与跨启动保留通过，游戏启动失败。
 
 ## 实现文件
 
@@ -129,9 +129,13 @@ bash "$ROOT/build/appsync-verify/verify-elish-source.sh" "$ROOT"
 
 结果文件：`.local/images/as1/as1.appsync-verify-local.json`。
 
+## 真机安装与启动
+
+真机四次启动的镜像、门禁、系统安装日志、桌面截图、进程和返回情况见[原神真机记录](INSTALLATION.md)。在 `.local/gfx-hil/ipa32/049.txt` 第 243 至 245 行和 `.local/gfx-hil/ipa33/028.txt` 第 109 至 111 行，`[appsync-trust]` 均记录了主程序、Telemetry 和 AstrolabeCommon 三个文件。原始构建产物 `as1` 与实际验证镜像的摘要不同，真机使用的摘要见[核验结果](installation.json)。
+
 ## 剩余事项
 
-- 真机临时启动与功能验证尚未执行。需要通过 HIL 门禁后检查 AppSync 运行组件就绪日志、信任登记日志、IPA 安装、应用启动和重启后的再次登记。
+- 尚未确认 `[appsync-runtime] ready=1` 明文日志。原神在 Unity 初始化渲染接口时退出。
 - 真机正常签名 IPA 的原始安装路径尚未做回归测试。
 - FairPlay 加密应用不属于本功能范围，安装校验会拒绝加密 Mach-O。
 - 当前运行组件输入固定为 iPadOS 17.7.11 `21H461`；其他系统版本需要重新核对二进制摘要、符号、ABI 与签名页大小。
@@ -139,4 +143,4 @@ bash "$ROOT/build/appsync-verify/verify-elish-source.sh" "$ROOT"
 
 ## 安全与操作边界
 
-本任务没有执行 `fastboot flash`、没有写入 Windows `D:` 盘、没有在 `/tmp` 创建文件、没有使用 Git 回滚代码、没有启动真机。所有临时文件位于仓库 `.local/` 忽略目录或 WSL 构建目录；中间镜像仅为本任务构建产物，未触碰设备分区。
+真机使用带看门狗的调试镜像临时启动。应用由系统安装服务写入数据卷，启动分区保持原样。临时文件位于仓库 `.local/` 忽略目录或 WSL 构建目录。
