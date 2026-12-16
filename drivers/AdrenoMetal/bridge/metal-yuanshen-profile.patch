@@ -1,10 +1,11 @@
 --- a/NativeBridgeMetalFrontend.mm
 +++ b/NativeBridgeMetalFrontend.mm
-@@ -704,5 +704,167 @@
+@@ -704,5 +704,168 @@
   return false;
  }
 +namespace LaunchProfile {
 +static bool enabled;
++static std::atomic_bool sampled{false};
 +static std::atomic_uint mainThread{0},largeViews{0},messages{0};
 +static std::atomic_bool waiting{false};
 +static void write(const char *detail) {
@@ -168,10 +169,71 @@
 + LaunchProfile::problem(what);
   gProblems++;
   if(tQuietProblems)return;
-@@ -3919,4 +4081,12 @@
+@@ -3044,5 +3207,6 @@
+  }
+  [super endEncoding];
+- if(dumpAtPassEnd() && dumpMaybe(self.commandBuffer))dumpPassSnapshot(self.commandBuffer,self.dumpEntries);
++ if((LaunchProfile::enabled && self.commandBuffer.dumpAppIndex) || (dumpAtPassEnd() && dumpMaybe(self.commandBuffer)))
++  dumpPassSnapshot(self.commandBuffer,self.dumpEntries);
+ }
+ - (void)setRenderPipelineState:(id<MTLRenderPipelineState>)state {
+@@ -3558,4 +3722,10 @@
+           (unsigned long long)d.width,(unsigned long long)d.height,(unsigned long long)d.format,
+           (unsigned long)[t[@"level"] unsignedIntegerValue],(unsigned long)[t[@"slice"] unsignedIntegerValue]);
++ if(LaunchProfile::enabled && read[@"skip"]) {
++  snprintf(head,sizeof head,"pixels pass=%u slot=%u format=%u skipped=%s",[t[@"pass"] unsignedIntValue],
++   [t[@"slot"] unsignedIntValue],(unsigned)d.format,[read[@"skip"] UTF8String]);
++  LaunchProfile::write(head);
++  return;
++ }
+  if(read[@"skip"]){dumpWrite("%s: %s\n",head,[read[@"skip"] UTF8String]);return;}
+  const unsigned w=[read[@"w"] unsignedIntValue],rows=[read[@"rows"] unsignedIntValue],bpp=[read[@"bpp"] unsignedIntValue];
+@@ -3581,4 +3751,13 @@
+   if(lit){cell[gy][gx]+=light/lit;if(!zero)cellLit[gy][gx]++;}
+  }
++ if(LaunchProfile::enabled) {
++  snprintf(head,sizeof head,"pixels cb=%llu pass=%u slot=%u size=%ux%u fmt=%u texels=%llu nan=%llu inf=%llu rgb=%.6g,%.6g,%.6g peak=%.6g,%.6g,%.6g",
++   (unsigned long long)appIndex,[t[@"pass"] unsignedIntValue],[t[@"slot"] unsignedIntValue],w,(unsigned)d.height,format,
++   (unsigned long long)texels,(unsigned long long)nans,(unsigned long long)infs,
++   finite[0]?sum[0]/finite[0]:0,finite[1]?sum[1]/finite[1]:0,finite[2]?sum[2]/finite[2]:0,
++   finite[0]?hi[0]:0,finite[1]?hi[1]:0,finite[2]?hi[2]:0);
++  LaunchProfile::write(head);
++  return;
++ }
+  std::string line=head;char part[120];
+  for(unsigned i=0;i<channels;i++) {
+@@ -3630,5 +3809,5 @@
+   const NSUInteger w=std::max<NSUInteger>(1,(NSUInteger)d.width>>level),h=std::max<NSUInteger>(1,(NSUInteger)d.height>>level);
+   const bool image=dumpImageWanted(t[@"where"]);
+-  const NSUInteger rows=image?h:std::min<NSUInteger>(h,64),rowBytes=w*bpp;
++  const NSUInteger rows=image?h:std::min<NSUInteger>(h,LaunchProfile::enabled?8:64),rowBytes=w*bpp;
+   id<MTLBuffer> buffer=[gDeviceObject newBufferWithLength:rowBytes*rows options:MTLResourceStorageModeShared];
+   if(!buffer){[reads addObject:@{@"target":t,@"skip":@"no readback buffer"}];continue;}
+@@ -3863,5 +4042,19 @@
+  std::vector<SingleSampleCopy> resolveCopies;
+  _dumpPasses++;
+- if(dumpMaybe(self)) {
++ if(LaunchProfile::enabled && _dumpPasses==1 && gAppCommits.load(std::memory_order_relaxed)>=1150 &&
++    !LaunchProfile::sampled.exchange(true)) {
++  _dumpAppIndex=createdUs;
++  LaunchProfile::write("pixels begin");
++ }
++ if(LaunchProfile::enabled && _dumpAppIndex) {
++  _dumpPending=[NSMutableArray array];
++  for(unsigned i=0;i<8;i++) {
++   MTLRenderPassColorAttachmentDescriptor *c=d.colorAttachments[i];
++   if(!c.texture || c.texture.framebufferOnly || c.texture.storageMode==MTLStorageModeMemoryless ||
++      (c.storeAction!=MTLStoreActionStore && c.storeAction!=MTLStoreActionStoreAndMultisampleResolve))continue;
++   [_dumpPending addObject:@{@"texture":c.texture,@"level":@(c.level),@"slice":@(c.slice),@"pass":@(_dumpPasses),@"slot":@(i),
++    @"where":[NSString stringWithFormat:@"pass %u color %u",_dumpPasses,i]}.mutableCopy];
++  }
++ } else if(dumpMaybe(self)) {
+   if(!_dumpTargets)_dumpTargets=[NSMutableArray array];
+   _dumpPending=[NSMutableArray array];
+@@ -3919,4 +4112,12 @@
       a.storeAction!=MTLStoreActionMultisampleResolve)writesDrawable=true;
    out.texture=texture.handle;out.level=a.level;out.slice=a.slice;out.depth_plane=a.depthPlane;out.load=a.loadAction;out.store=a.storeAction;
-+  if(LaunchProfile::enabled && (gCommits.load(std::memory_order_relaxed)%127)==3) {
++  if(LaunchProfile::enabled && _dumpAppIndex) {
 +   char text[256];
 +   snprintf(text,sizeof text,"attachment cb=%llu slot=%u size=%ux%u format=%u usage=%u memory=%u samples=%u level=%u load=%u store=%u resolve=%u screen=%u shared=%u",
 +    (unsigned long long)createdUs,attachmentIndex,(unsigned)texture.width,(unsigned)texture.height,(unsigned)texture.pixelFormat,
@@ -181,28 +243,33 @@
 +  }
    if(attachmentIndex<8 && out.store==MTLStoreActionUnknown && !a.resolveTexture &&
       texture.storageMode!=MTLStorageModeMemoryless &&
-@@ -5322,4 +5492,5 @@
+@@ -4152,4 +4353,5 @@
+   if(self.status==MTLCommandBufferStatusCompleted)for(NSDictionary *read in _dumpPassReads)dumpPrint(_dumpAppIndex,read);
+   else dumpWrite("native-metal dump cb %llu: pass snapshots failed: %s\n",(unsigned long long)_dumpAppIndex,self.error.localizedDescription.UTF8String?:"command refused");
++  if(LaunchProfile::enabled)LaunchProfile::write(self.status==MTLCommandBufferStatusCompleted?"pixels end":"pixels failed");
+   _dumpPassReads=nil;
+  }
+@@ -5322,4 +5524,5 @@
  // 4 KiB context by Turnip), so every process that imports the surface renders and samples the same memory.
  - (id<MTLTexture>)newTextureWithDescriptor:(MTLTextureDescriptor *)d iosurface:(IOSurfaceRef)surface plane:(NSUInteger)plane {
 + if(surface && LaunchProfile::enabled)LaunchProfile::surface(d.width,d.height,IOSurfaceGetWidth(surface),IOSurfaceGetHeight(surface),plane,d.pixelFormat);
   // A planar surface (Apple's lossless-compressed BGRA spelling has one plane, video formats two) is imported whole; the texture starts at
   // the plane's own address and rows. Only a plain surface has no planes, and then only plane 0 exists.
-@@ -5963,5 +6134,6 @@
+@@ -5963,4 +6166,5 @@
    }
   }
-- const uint32_t hostPolicy=nativeIsRenderServer()?1u:2u;
 + const bool door=!strcmp(getprogname(),"Yuanshen") && [NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.miHoYo.Yuanshen"];
-+ const uint32_t hostPolicy=(nativeIsRenderServer() || door)?1u:2u;
+  const uint32_t hostPolicy=nativeIsRenderServer()?1u:2u;
   const bool game=[NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.bilibili.star"];
-  KeyboardWidth::configure();
-@@ -5981,5 +6153,5 @@
+@@ -5981,5 +6185,6 @@
   }
   const bool capture=(nativeIsRenderServer() || game) && !gCacheRoot.empty();
 - if(capture)setenv("SHENG_DIAG","1",1);
 + if(capture || door)setenv("SHENG_DIAG","1",1);
++ if(door && !getenv("TU_DEBUG"))setenv("TU_DEBUG","noubwc",0);
   gDevice=nmb_device_open_with_policy(loader,cache,hostPolicy);
   if(!gDevice){NBLOG(@"native-metal: device refused: %s",nmb_last_error());return nil;}
-@@ -5988,4 +6160,5 @@
+@@ -5988,4 +6193,5 @@
   if(!gTurnPlane)abort();
   gLoaderPath=loader;
 + LaunchProfile::start();
