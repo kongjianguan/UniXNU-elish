@@ -188,7 +188,37 @@
 +}
  static std::atomic<uint64_t> gAppCommits;
  static std::pair<uint32_t,uint32_t> dumpRange() {
-@@ -2882,4 +3052,14 @@
+@@ -2707,5 +2877,21 @@
+  }
+ };
+-template<class F> static void encodeLater(F &&work,const char *label,uint32_t line,uint64_t command) {
++struct LightProbe {
++ const void *owner;
++ NmbRenderPassDescriptor pass;
++ std::vector<std::function<void()>> work;
++ std::vector<size_t> draws;
++ bool safe=true;
++};
++static thread_local std::unique_ptr<LightProbe> tLight;
++template<class F> static void encodeLater(id owner,F &&work,const char *label,uint32_t line,uint64_t command) {
++ if(LaunchProfile::enabled && tLight && tLight->owner==(__bridge const void *)owner) {
++  const bool draw=strstr(label," drawPrimitives:") || strstr(label," drawIndexedPrimitives:");
++  if(!draw && !strstr(label," set") && !strstr(label," buffer:") && !strstr(label," texture:") &&
++     !strstr(label," sampler:") && !strstr(label," raster]") && !strstr(label," offset:") && !strstr(label," bytes:"))
++   tLight->safe=false;
++  tLight->work.emplace_back(work);
++  if(draw)tLight->draws.push_back(tLight->work.size());
++ }
+  if(!diagOn()){encodeLaterRaw(std::forward<F>(work));return;}
+  using Closure=std::decay_t<F>;
+@@ -2713,5 +2899,5 @@
+                 ++gDetailSequence,command,0,nowUs()});
+ }
+-#define ENCODE(...) encodeLater([=]{__VA_ARGS__;},__func__,__LINE__,diagOn()?encodeCommandOf(self):0)
++#define ENCODE(...) encodeLater(self,[=]{__VA_ARGS__;},__func__,__LINE__,diagOn()?encodeCommandOf(self):0)
+ // Held while a resource wait reads an in-flight command buffer's runtime handle and while a locally refused command buffer frees it.
+ static std::mutex gRuntimeHandleLock;
+@@ -2882,4 +3068,14 @@
   if(texture && ![(id)texture isKindOfClass:[NBTexture class]]){[_commandBuffer refuse:@"foreign texture"];return;}
   if(gDrawStats)[self noteState:kDSTexture key:stage<<8|(uint32_t)index object:(__bridge const void *)texture value:0];
 + if(LaunchProfile::enabled && _commandBuffer.passTextures && stage==2) {
@@ -203,12 +233,58 @@
 + }
   static const bool captureInputs=getenv("NATIVE_METAL_DUMP_INPUTS")!=nullptr;
   const bool captureInput=stage==2 && captureInputs;
-@@ -3044,9 +3224,10 @@
+@@ -2929,5 +3125,5 @@
+  if(dumpMaybe(_commandBuffer))[self dumpBind:[NSData dataWithBytes:bytes length:length] index:index stage:stage];
+  if(gDrawStats)[self noteState:kDSBytes key:stage<<8|(uint32_t)index object:nullptr value:hashBytes(bytes,length)];
+- if(!gEncodeThread){[self check:nmb_encoder_set_bytes(_handle,stage,bytes,length,(uint32_t)index) what:"setBytes"];return;}
++ if(!gEncodeThread && !tLight){[self check:nmb_encoder_set_bytes(_handle,stage,bytes,length,(uint32_t)index) what:"setBytes"];return;}
+  std::vector<uint8_t> copy;
+  if(bytes && length) {
+@@ -2935,5 +3131,5 @@
+   copy.assign(first,first+length);
   }
+- encodeLater([=,copy=std::move(copy)]{
++ encodeLater(self,[=,copy=std::move(copy)]{
+   [self check:nmb_encoder_set_bytes(self->_handle,stage,copy.empty()?nullptr:copy.data(),length,(uint32_t)index) what:"setBytes"];
+  },__func__,__LINE__,diagOn()?encodeCommandOf(self):0);
+@@ -3043,10 +3239,42 @@
+   _targetW=0;
+  }
++ std::unique_ptr<LightProbe> probe;
++ if(LaunchProfile::enabled && tLight && tLight->owner==(__bridge const void *)self)probe=std::move(tLight);
   [super endEncoding];
 - if(dumpAtPassEnd() && dumpMaybe(self.commandBuffer))dumpPassSnapshot(self.commandBuffer,self.dumpEntries);
 + if((LaunchProfile::enabled && self.commandBuffer.dumpAppIndex) || (dumpAtPassEnd() && dumpMaybe(self.commandBuffer)))
 +  dumpPassSnapshot(self.commandBuffer,self.dumpEntries);
++ if(!probe)return;
++ const unsigned count=(unsigned)probe->draws.size();
++ if(!probe->safe || count!=self.drawIndex || count<8 || count>24) {
++  LaunchProfile::write("pixels probe incompatible");
++  return;
++ }
++ NBCommandBuffer *cb=self.commandBuffer;
++ id<MTLTexture> original=self.dumpEntries.firstObject[@"texture"];
++ MTLTextureDescriptor *d=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:original.pixelFormat width:original.width height:original.height mipmapped:NO];
++ d.usage=original.usage;
++ d.storageMode=original.storageMode;
++ auto pass=probe->pass;
++ NBTexture *a=[gDeviceObject newTextureWithDescriptor:d],*b=[gDeviceObject newTextureWithDescriptor:d];
++ if(!a || !b){LaunchProfile::write("pixels probe allocation failed");return;}
++ [cb own:a];[cb own:b];
++ pass.colors[0].texture=a.handle;
++ pass.colors[1].texture=b.handle;
++ pass.colors[1].store=MTLStoreActionStore;
++ for(unsigned last:{3u,6u,count-2,count-1,count}) {
++  NmbEncoder *handle=nmb_render_encoder_new(cb.handle,&pass);
++  if(!handle){LaunchProfile::write("pixels probe encoder failed");return;}
++  self.handle=handle;
++  for(size_t k=0;k<probe->draws[last-1];k++)probe->work[k]();
++  self.handle=nullptr;
++  if(!nmb_encoder_end(handle)){LaunchProfile::write("pixels probe draw failed");return;}
++  dumpPassSnapshot(cb,@[@{@"texture":a,@"pass":@13,@"slot":@(100+last),@"where":@"phase color"},
++                        @{@"texture":b,@"pass":@13,@"slot":@(200+last),@"where":@"phase auxiliary"}]);
++ }
++ LaunchProfile::write("pixels probe complete");
  }
  - (void)setRenderPipelineState:(id<MTLRenderPipelineState>)state {
   if(![(id)state isKindOfClass:[NBRenderPipeline class]]){[self.commandBuffer refuse:@"foreign render pipeline"];return;}
@@ -216,14 +292,28 @@
 + if(dumpRange().first || (LaunchProfile::enabled && self.commandBuffer.passTextures))self.dumpPipeline=state;
   noteFormats(self.passKey|((uint64_t)((NBRenderPipeline *)state).stateFormat<<32));
   if(gDrawStats)[self noteState:kDSPipeline key:0 object:(__bridge const void *)state value:0];
-@@ -3088,5 +3269,5 @@
+@@ -3088,5 +3316,5 @@
  - (void)setDepthStencilState:(id<MTLDepthStencilState>)state {
   if(state && ![(id)state isKindOfClass:[NBDepthStencil class]]){[self.commandBuffer refuse:@"foreign depth/stencil state"];return;}
 - if(dumpRange().first)self.dumpDepth=state;
 + if(dumpRange().first || (LaunchProfile::enabled && self.commandBuffer.passTextures))self.dumpDepth=state;
   if(gDrawStats)[self noteState:kDSDepth key:0 object:(__bridge const void *)state value:0];
   ENCODE([self check:nmb_render_set_depth_stencil(self.handle,state?[(NBDepthStencil *)state handle]:nullptr) what:"setDepthStencilState"]);
-@@ -3198,4 +3379,11 @@
+@@ -3103,5 +3331,5 @@
+  std::vector<double> values;values.reserve(count*6);
+  for(NSUInteger i=0;i<count;i++)values.insert(values.end(),{v[i].originX,v[i].originY,v[i].width,v[i].height,v[i].znear,v[i].zfar});
+- encodeLater([=,values=std::move(values)]{
++ encodeLater(self,[=,values=std::move(values)]{
+   [self check:nmb_render_set_viewports(self.handle,values.data(),count) what:"setViewports"];
+  },__func__,__LINE__,diagOn()?encodeCommandOf(self):0);
+@@ -3112,5 +3340,5 @@
+  std::vector<uint64_t> values;values.reserve(count*4);
+  for(NSUInteger i=0;i<count;i++)values.insert(values.end(),{r[i].x,r[i].y,r[i].width,r[i].height});
+- encodeLater([=,values=std::move(values)]{
++ encodeLater(self,[=,values=std::move(values)]{
+   [self check:nmb_render_set_scissors(self.handle,values.data(),count) what:"setScissorRects"];
+  },__func__,__LINE__,diagOn()?encodeCommandOf(self):0);
+@@ -3198,4 +3426,11 @@
   }();
   const uint32_t index=++self.drawIndex;
 + if(LaunchProfile::enabled && self.commandBuffer.passTextures && self.commandBuffer.dumpPasses>=10 &&
@@ -235,7 +325,7 @@
 + }
   return skip.pass && self.commandBuffer.dumpPasses==skip.pass && index>=skip.first && index<=skip.last;
  }
-@@ -3558,4 +3746,10 @@
+@@ -3558,4 +3793,10 @@
            (unsigned long long)d.width,(unsigned long long)d.height,(unsigned long long)d.format,
            (unsigned long)[t[@"level"] unsignedIntegerValue],(unsigned long)[t[@"slice"] unsignedIntegerValue]);
 + if(LaunchProfile::enabled && read[@"skip"]) {
@@ -246,7 +336,7 @@
 + }
   if(read[@"skip"]){dumpWrite("%s: %s\n",head,[read[@"skip"] UTF8String]);return;}
   const unsigned w=[read[@"w"] unsignedIntValue],rows=[read[@"rows"] unsignedIntValue],bpp=[read[@"bpp"] unsignedIntValue];
-@@ -3581,4 +3775,13 @@
+@@ -3581,4 +3822,13 @@
    if(lit){cell[gy][gx]+=light/lit;if(!zero)cellLit[gy][gx]++;}
   }
 + if(LaunchProfile::enabled) {
@@ -260,14 +350,14 @@
 + }
   std::string line=head;char part[120];
   for(unsigned i=0;i<channels;i++) {
-@@ -3630,5 +3833,5 @@
+@@ -3630,5 +3880,5 @@
    const NSUInteger w=std::max<NSUInteger>(1,(NSUInteger)d.width>>level),h=std::max<NSUInteger>(1,(NSUInteger)d.height>>level);
    const bool image=dumpImageWanted(t[@"where"]);
 -  const NSUInteger rows=image?h:std::min<NSUInteger>(h,64),rowBytes=w*bpp;
 +  const NSUInteger rows=image?h:std::min<NSUInteger>(h,LaunchProfile::enabled?8:64),rowBytes=w*bpp;
    id<MTLBuffer> buffer=[gDeviceObject newBufferWithLength:rowBytes*rows options:MTLResourceStorageModeShared];
    if(!buffer){[reads addObject:@{@"target":t,@"skip":@"no readback buffer"}];continue;}
-@@ -3863,5 +4066,21 @@
+@@ -3863,5 +4113,21 @@
   std::vector<SingleSampleCopy> resolveCopies;
   _dumpPasses++;
 - if(dumpMaybe(self)) {
@@ -290,7 +380,7 @@
 + } else if(dumpMaybe(self)) {
    if(!_dumpTargets)_dumpTargets=[NSMutableArray array];
    _dumpPending=[NSMutableArray array];
-@@ -3919,4 +4138,12 @@
+@@ -3919,4 +4185,12 @@
       a.storeAction!=MTLStoreActionMultisampleResolve)writesDrawable=true;
    out.texture=texture.handle;out.level=a.level;out.slice=a.slice;out.depth_plane=a.depthPlane;out.load=a.loadAction;out.store=a.storeAction;
 +  if(LaunchProfile::enabled && _dumpAppIndex) {
@@ -303,48 +393,71 @@
 +  }
    if(attachmentIndex<8 && out.store==MTLStoreActionUnknown && !a.resolveTexture &&
       texture.storageMode!=MTLStorageModeMemoryless &&
-@@ -4152,4 +4379,6 @@
+@@ -4026,4 +4300,16 @@
+  id<MTLRenderCommandEncoder> made=[self encoder:[NBRenderEncoder new] make:^{return nmb_render_encoder_new(handle,&pass);} what:@"renderEncoder" format:format];
+  if(made) {
++  if(LaunchProfile::enabled && !gEncodeThread && _passTextures && _dumpPasses==13 && !tLight &&
++     !pass.visibility && resolveCopies.empty() && pass.colors[0].load==MTLLoadActionClear && pass.colors[1].load==MTLLoadActionClear &&
++     pass.depth.load==MTLLoadActionLoad && pass.stencil.load==MTLLoadActionLoad &&
++     pass.depth.store==MTLStoreActionDontCare && pass.stencil.store==MTLStoreActionDontCare &&
++     d.depthAttachment.texture.pixelFormat==MTLPixelFormatDepth32Float && d.stencilAttachment.texture.pixelFormat==MTLPixelFormatStencil8 &&
++     d.colorAttachments[0].texture.pixelFormat==MTLPixelFormatRG11B10Float && d.colorAttachments[1].texture.pixelFormat==MTLPixelFormatRG11B10Float &&
++     d.colorAttachments[0].texture.sampleCount==1 && !pass.colors[2].texture && !pass.colors[0].resolve_texture && !pass.colors[1].resolve_texture) {
++   tLight=std::make_unique<LightProbe>();
++   tLight->owner=(__bridge const void *)made;
++   tLight->pass=pass;
++   LaunchProfile::write("pixels probe armed");
++  }
+   ((NBRenderEncoder *)made).resolveCopies=std::move(resolveCopies);
+   id<MTLTexture> t0=d.colorAttachments[0].texture;
+@@ -4152,4 +4438,6 @@
    if(self.status==MTLCommandBufferStatusCompleted)for(NSDictionary *read in _dumpPassReads)dumpPrint(_dumpAppIndex,read);
    else dumpWrite("native-metal dump cb %llu: pass snapshots failed: %s\n",(unsigned long long)_dumpAppIndex,self.error.localizedDescription.UTF8String?:"command refused");
 +  if(LaunchProfile::enabled)LaunchProfile::write(self.status==MTLCommandBufferStatusCompleted?"pixels end":"pixels failed");
 +  _passTextures=nil;
    _dumpPassReads=nil;
   }
-@@ -5322,4 +5551,5 @@
+@@ -4660,4 +4948,6 @@
+   MTLRenderPipelineColorAttachmentDescriptor *a=d.colorAttachments[i];if(a.pixelFormat==MTLPixelFormatInvalid)continue;
+   [s appendFormat:@" c%u=f%lu%@",i,(unsigned long)a.pixelFormat,a.blendingEnabled?@"b":@""];
++  if(a.blendingEnabled && LaunchProfile::enabled)[s appendFormat:@"(%u,%u,%u)",(unsigned)a.sourceRGBBlendFactor,
++    (unsigned)a.destinationRGBBlendFactor,(unsigned)a.rgbBlendOperation];
+   if(a.writeMask!=MTLColorWriteMaskAll)[s appendFormat:@"m%lu",(unsigned long)a.writeMask];
+  }
+@@ -5322,4 +5612,5 @@
  // 4 KiB context by Turnip), so every process that imports the surface renders and samples the same memory.
  - (id<MTLTexture>)newTextureWithDescriptor:(MTLTextureDescriptor *)d iosurface:(IOSurfaceRef)surface plane:(NSUInteger)plane {
 + if(surface && LaunchProfile::enabled)LaunchProfile::surface(d.width,d.height,IOSurfaceGetWidth(surface),IOSurfaceGetHeight(surface),plane,d.pixelFormat);
   // A planar surface (Apple's lossless-compressed BGRA spelling has one plane, video formats two) is imported whole; the texture starts at
   // the plane's own address and rows. Only a plain surface has no planes, and then only plane 0 exists.
-@@ -5599,5 +5829,5 @@
+@@ -5599,5 +5890,5 @@
   }
   NBRenderPipeline *state=[NBRenderPipeline new];state.handle=handle;state.stateFormat=(uint32_t)d.colorAttachments[0].pixelFormat;gPipelines++;if(error)*error=nil;
 - if(dumpRange().first)state.dumpInfo=renderDumpInfo(d);
 + if(dumpRange().first || LaunchProfile::enabled)state.dumpInfo=renderDumpInfo(d);
   return (id<MTLRenderPipelineState>)state;
  }
-@@ -5709,5 +5939,5 @@
+@@ -5709,5 +6000,5 @@
   if(!handle){NBLOG(@"native-metal: depth/stencil state refused: %@",lastError());return nil;}
   NBDepthStencil *state=[NBDepthStencil new];state.handle=handle;
 - if(dumpRange().first)state.dumpInfo=[NSString stringWithFormat:@"compare %lu write %d%@",(unsigned long)d.depthCompareFunction,d.depthWriteEnabled,
 + if(dumpRange().first || LaunchProfile::enabled)state.dumpInfo=[NSString stringWithFormat:@"compare %lu write %d%@",(unsigned long)d.depthCompareFunction,d.depthWriteEnabled,
                                        d.frontFaceStencil.stencilCompareFunction!=MTLCompareFunctionAlways || d.frontFaceStencil.depthStencilPassOperation?@" stencil":@""];
   return (id<MTLDepthStencilState>)state;
-@@ -5963,4 +6193,5 @@
+@@ -5963,4 +6254,5 @@
    }
   }
 + const bool door=!strcmp(getprogname(),"Yuanshen") && [NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.miHoYo.Yuanshen"];
   const uint32_t hostPolicy=nativeIsRenderServer()?1u:2u;
   const bool game=[NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.bilibili.star"];
-@@ -5981,5 +6212,6 @@
+@@ -5981,5 +6273,5 @@
   }
   const bool capture=(nativeIsRenderServer() || game) && !gCacheRoot.empty();
 - if(capture)setenv("SHENG_DIAG","1",1);
 + if(capture || door)setenv("SHENG_DIAG","1",1);
-+ if(door && !getenv("TU_DEBUG"))setenv("TU_DEBUG","sysmem",0);
   gDevice=nmb_device_open_with_policy(loader,cache,hostPolicy);
   if(!gDevice){NBLOG(@"native-metal: device refused: %s",nmb_last_error());return nil;}
-@@ -5988,4 +6220,5 @@
+@@ -5988,4 +6280,5 @@
   if(!gTurnPlane)abort();
   gLoaderPath=loader;
 + LaunchProfile::start();
