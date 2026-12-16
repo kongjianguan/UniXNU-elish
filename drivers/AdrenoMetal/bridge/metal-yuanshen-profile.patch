@@ -1,6 +1,6 @@
 --- a/NativeBridgeMetalFrontend.mm
 +++ b/NativeBridgeMetalFrontend.mm
-@@ -704,5 +704,127 @@
+@@ -704,5 +704,167 @@
   return false;
  }
 +namespace LaunchProfile {
@@ -75,10 +75,50 @@
 +}
 +
 +namespace LaunchProfile {
++static void details() {
++ using U=unsigned long long;
++ uint64_t cache[24]={},pass[10]={};
++ if(!nmb_device_shader_cache_detail(gDevice,cache) || !nmb_device_pass_counts(gDevice,pass))return;
++ char info[384];
++ snprintf(info,sizeof info,"detail fn=%llu/%llu rp=%llu/%llu reject=%llu readFail=%llu hit=%llu miss=%llu insert=%llu inline=%llu barriers=%llu tile=%llu memless=%llu pending=%llu standins=%llu copies=%llu/%llu",
++  U(cache[2]),U(cache[3]),U(cache[6]),U(cache[7]),U(cache[8]),U(cache[9]),U(cache[18]),U(cache[19]),
++  U(pass[0]),U(pass[1]),U(pass[2]),U(pass[3]),U(pass[4]),U(pass[5]),U(pass[6]),U(pass[8]),U(pass[9]));
++ write(info);
++ struct PassRec {uint64_t ns;uint32_t seq;uint16_t width,height;uint8_t mode,colors,flags,swap;uint16_t draws,format;uint32_t kpx;uint64_t gpuBegin,gpuEnd;uint16_t fsInstrs,fsTex,fsSy,fsSs;int8_t fsWaves,fsRegs;uint8_t samples,ds;uint32_t bandwidth,verts,fsHash;};
++ static_assert(sizeof(PassRec)==72);
++ using Read=uint32_t (*)(uint32_t,PassRec *,uint32_t,uint32_t *);
++ static Read read=[] {
++  void *lib=dlopen(gLoaderPath.c_str(),RTLD_NOW|RTLD_NOLOAD|RTLD_FIRST);
++  if(!lib)return Read(nullptr);
++  auto fn=reinterpret_cast<Read>(dlsym(lib,"tu_pass_ring_read"));
++  dlclose(lib);
++  return fn;
++ }();
++ if(!read){write("detail missing ring");return;}
++ static uint32_t from=0;
++ PassRec rows[64];
++ uint32_t newest=0;
++ for(unsigned page=0;page<8;page++) {
++  unsigned n=read(from,rows,64,&newest);
++  if(!n)break;
++  const uint64_t ripe=nowUs()-300000;
++  for(unsigned i=0;i<n;i++) {
++   const PassRec &p=rows[i];
++   if(p.ns/1000>ripe)return;
++   from=p.seq+1;
++   if(newest-p.seq>120 || p.mode>2)continue;
++   snprintf(info,sizeof info,"render seq=%u time=%llu size=%ux%u mode=%u color=%u flags=%u swap=%u draws=%u fmt=%u begin=%llu end=%llu fs=%u tex=%u samples=%u ds=%u bw=%u verts=%u hash=%x",
++    p.seq,U(p.ns/1000),p.width,p.height,p.mode,p.colors,p.flags,p.swap,p.draws,p.format,U(p.gpuBegin/1000),U(p.gpuEnd/1000),p.fsInstrs,p.fsTex,p.samples,p.ds,p.bandwidth,p.verts,p.fsHash);
++   write(info);
++  }
++  if(n<64)break;
++ }
++}
 +static void observe() {
 + const auto start=nowUs();
 + for(unsigned i=0;i<137;i++) {
 +  sleep(i<25?2:4);
++  if(i%4==1)details();
 +  bool previous=waiting.exchange(true);if(!previous)dispatch_async(dispatch_get_main_queue(),^{
 +   mainThread.store(pthread_mach_thread_np(pthread_self()));
 +   DoorPacing::tune(nowUs()-start);
@@ -128,15 +168,43 @@
 + LaunchProfile::problem(what);
   gProblems++;
   if(tQuietProblems)return;
-@@ -5322,4 +5444,5 @@
+@@ -3919,4 +4081,12 @@
+      a.storeAction!=MTLStoreActionMultisampleResolve)writesDrawable=true;
+   out.texture=texture.handle;out.level=a.level;out.slice=a.slice;out.depth_plane=a.depthPlane;out.load=a.loadAction;out.store=a.storeAction;
++  if(LaunchProfile::enabled && (gCommits.load(std::memory_order_relaxed)%127)==3) {
++   char text[256];
++   snprintf(text,sizeof text,"attachment cb=%llu slot=%u size=%ux%u format=%u usage=%u memory=%u samples=%u level=%u load=%u store=%u resolve=%u screen=%u shared=%u",
++    (unsigned long long)createdUs,attachmentIndex,(unsigned)texture.width,(unsigned)texture.height,(unsigned)texture.pixelFormat,
++    (unsigned)texture.usage,(unsigned)texture.storageMode,(unsigned)texture.sampleCount,(unsigned)a.level,(unsigned)out.load,
++    (unsigned)out.store,(unsigned)(a.resolveTexture!=nil),(unsigned)texture.isDrawable,(unsigned)(texture.surface!=nullptr));
++   LaunchProfile::write(text);
++  }
+   if(attachmentIndex<8 && out.store==MTLStoreActionUnknown && !a.resolveTexture &&
+      texture.storageMode!=MTLStorageModeMemoryless &&
+@@ -5322,4 +5492,5 @@
  // 4 KiB context by Turnip), so every process that imports the surface renders and samples the same memory.
  - (id<MTLTexture>)newTextureWithDescriptor:(MTLTextureDescriptor *)d iosurface:(IOSurfaceRef)surface plane:(NSUInteger)plane {
 + if(surface && LaunchProfile::enabled)LaunchProfile::surface(d.width,d.height,IOSurfaceGetWidth(surface),IOSurfaceGetHeight(surface),plane,d.pixelFormat);
   // A planar surface (Apple's lossless-compressed BGRA spelling has one plane, video formats two) is imported whole; the texture starts at
   // the plane's own address and rows. Only a plain surface has no planes, and then only plane 0 exists.
-@@ -5983,4 +6106,5 @@
-  if(capture)setenv("SHENG_DIAG","1",1);
+@@ -5963,5 +6134,6 @@
+   }
+  }
+- const uint32_t hostPolicy=nativeIsRenderServer()?1u:2u;
++ const bool door=!strcmp(getprogname(),"Yuanshen") && [NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.miHoYo.Yuanshen"];
++ const uint32_t hostPolicy=(nativeIsRenderServer() || door)?1u:2u;
+  const bool game=[NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.bilibili.star"];
+  KeyboardWidth::configure();
+@@ -5981,5 +6153,5 @@
+  }
+  const bool capture=(nativeIsRenderServer() || game) && !gCacheRoot.empty();
+- if(capture)setenv("SHENG_DIAG","1",1);
++ if(capture || door)setenv("SHENG_DIAG","1",1);
   gDevice=nmb_device_open_with_policy(loader,cache,hostPolicy);
-+ LaunchProfile::start();
   if(!gDevice){NBLOG(@"native-metal: device refused: %s",nmb_last_error());return nil;}
-  void *driver=dlopen(loader,RTLD_NOW|RTLD_NOLOAD|RTLD_FIRST);
+@@ -5988,4 +6160,5 @@
+  if(!gTurnPlane)abort();
+  gLoaderPath=loader;
++ LaunchProfile::start();
+  if(capture) {
+   gTraceFile=gCacheRoot+(game?"/elish-game.trace":"/elish-display.trace");

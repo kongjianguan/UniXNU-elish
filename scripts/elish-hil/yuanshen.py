@@ -11,6 +11,28 @@ DURATION=300
 RESERVE=100
 
 
+def wait_screen(device,pid,stage):
+    folder=device.folder
+    ready=folder/(stage+'-ready.json')
+    end=min(time.monotonic()+90,device.probe_deadline-DURATION-RESERVE)
+    evidence=[]
+    while time.monotonic()<end:
+        require(not device.usb.problems and not device.usb.watchdog.is_set(),'启动期间设备异常')
+        rows=device.request('ps',timeout=10).splitlines()
+        require([int(r.split()[0]) for r in rows if r.endswith('/SpringBoard.app/SpringBoard')]==[pid],
+                '核对画面时桌面进程发生变化')
+        if ready.exists():
+            verify(folder,read(ready),evidence)
+            return
+        shot=device.request('screenshot','--scale','4','-o',stage+'.png',network=bool(device.endpoint),timeout=15)
+        row=dict(host_ns=time.monotonic_ns(),pid=pid,file=shot.name,sha256=digest(shot))
+        append(folder/(stage+'-samples.jsonl'),row)
+        evidence.append(row)
+        print(stage,shot.name,pid,flush=True)
+        time.sleep(3)
+    raise TimeoutError('未确认系统画面 '+stage)
+
+
 def desktop(device,app):
     request=device.request
     folder=device.folder
@@ -29,9 +51,10 @@ def desktop(device,app):
             if before is not None:
                 after=sorted(request('ls-apps',timeout=40).splitlines())
                 require(before==after and json.loads(request('ls-info',BUNDLE))==app,'刷新后应用登记变化')
+            wait_screen(device,pid,'lock')
             request('swipe','800','2450','800','1100','350')
-            time.sleep(2)
-            request('screenshot','--scale','4','-o','desktop.png',network=bool(device.endpoint))
+            time.sleep(3)
+            wait_screen(device,pid,'desktop')
             return
         if before is None and len(history)>=9 and (len(set(history))>1 or not pid):
             before=sorted(request('ls-apps',timeout=40).splitlines())
@@ -42,14 +65,20 @@ def desktop(device,app):
     raise TimeoutError('桌面进程尚未稳定')
 
 
-def confirm(run,file):
+def verify(folder,sample,evidence):
+    require(sample in evidence and sample['sha256']==digest(folder/sample['file']),'画面与当前采集不一致')
+    require(0<=time.monotonic_ns()-sample['host_ns']<=30_000_000_000,'画面已过期，请核对最新截图')
+
+
+def confirm(run,file,stage):
     require(live['RUN_ID'].fullmatch(run) and file==Path(file).name,'场次或文件名无效')
     folder=RUNS/run
-    samples=[json.loads(line) for line in (folder/'door-samples.jsonl').read_text().splitlines()]
+    samples=[json.loads(line) for line in (folder/(stage+'-samples.jsonl')).read_text().splitlines()]
     sample,=(row for row in samples if row['file']==file)
-    require(0<=time.monotonic_ns()-sample['host_ns']<=30_000_000_000,'画面已过期，请核对最新截图')
-    require(sample['sha256']==digest(folder/file) and not (folder/'door-ready.json').exists(),'画面已变化或已经确认')
-    save(folder/'door-ready.json',sample)
+    verify(folder,sample,samples)
+    ready=folder/(stage+'-ready.json')
+    require(not ready.exists() and not (folder/'result.json').exists(),'画面已经确认或会话结束')
+    save(ready,sample)
 
 
 def observe(device):
@@ -90,8 +119,7 @@ def observe(device):
         sample()
         time.sleep(5)
     proof=read(ready)
-    require(proof in evidence and proof['sha256']==digest(folder/proof['file']) and
-            0<=time.monotonic_ns()-proof['host_ns']<=30_000_000_000,'开门画面与当前采集不一致')
+    verify(folder,proof,evidence)
     require(remaining()>DURATION+RESERVE and processes()==[pid],'开门窗口不足或进程变化')
     request('window-start',WINDOW)
     try:
@@ -111,8 +139,9 @@ def observe(device):
 
 
 if __name__=='__main__':
-    parser=argparse.ArgumentParser(description='核对当前场次的开门画面后开始计时')
+    parser=argparse.ArgumentParser(description='依次核对锁屏、桌面和开门画面后开始计时')
     parser.add_argument('run')
     parser.add_argument('screenshot')
+    parser.add_argument('--stage',choices=['lock','desktop','door'],default='door')
     args=parser.parse_args()
-    confirm(args.run,args.screenshot)
+    confirm(args.run,args.screenshot,args.stage)
