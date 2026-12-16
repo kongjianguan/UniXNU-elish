@@ -20,7 +20,7 @@ def reservation():
 
 def simulate():
     timelines = {}
-    for key, gb in [('mac', 68), ('wsl_build', 15), ('vhdx', 220)]:
+    for key, gb in [('mac', 68), ('wsl_build', 20), ('vhdx', 220)]:
         limit = gb * GIB
         high, low = (limit * 9 + 9) // 10, limit * 8 // 10
         active = False
