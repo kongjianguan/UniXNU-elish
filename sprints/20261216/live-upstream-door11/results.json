@@ -1,0 +1,56 @@
+{
+  "session_sha256": "b28d33bc6d2b8da6d60f26c0f3d3d438a634c16e808d37de567ea2f61ecede02",
+  "human_observation": "",
+  "recovery": "watchdog",
+  "nodes": {
+    "P0-UPSTREAM-GFX": {
+      "verdict": "FAIL",
+      "observation": "强制使用系统内存渲染时，原生尺寸的开门场景帧率进一步降低。",
+      "evidence": {},
+      "metrics": {
+        "priority_pr_reviews": null,
+        "unverified_changes": null,
+        "render_regressions": null,
+        "gpu_faults": 0,
+        "smmu_faults": 0,
+        "new_crashes": null
+      }
+    },
+    "P0-UPSTREAM-CORE": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "unverified_parameters": null,
+        "unverified_changes": null,
+        "gpu_faults": null,
+        "smmu_faults": null,
+        "new_crashes": null
+      }
+    },
+    "P0-HIL-PIPELINE": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "device_utilization": null,
+        "lost_runs": null,
+        "unsafe_updates": null,
+        "return_failures": null
+      }
+    }
+  },
+  "diagnostic_files": {
+    ".local/images/door-sysmem07/door11/pregate.json": "7983f56c531e583323117c76699fa673aa2e3f8e000ea60067c918b38f07decc",
+    ".local/gfx-hil/door11/result.json": "22c62e459bacdfd1f24b6717ac26bac2264e798c7af34a412e9393b3dc560502",
+    ".local/gfx-hil/door11/console.log": "f08d47c25073fb4bba48c6708fee7b13b4333b4b77bc12a8f93e6377d1b2a87a",
+    ".local/gfx-hil/door11/boot.log": "04b3e1b4f335f3996dc19a5d4676dfc5a1d7bb1faeceec45adefe43b96a238ac",
+    ".local/gfx-hil/door11/timing.json": "2bc930c9aeffc61113031d21aabfa98687549a2e809cc1a2c0621dfeb0eca4df",
+    ".local/gfx-hil/door11/metrics.json": "e597e636491f96c38c59704ae4723ab4a071f31991712dc525599669ca356a75",
+    ".local/gfx-hil/door11/samples.jsonl": "59452f4df69531c62ee0ed44bc5a9d8d731eb76fad73c494f18ec7cff2a69bd7",
+    ".local/gfx-hil/door11/112.png": "f154c96d3b3530bf0e10874a704ca65ef948234cf9650cccd913b6fb812829b3",
+    ".local/gfx-hil/door11/during/profile.json": "6d634b58f7cc3aafaa29633b8eb0c5c5bfcc4c3b9eaf8b66185f5b91713df633",
+    ".local/gfx-hil/door11/failure.log": "9b48f121bef05f4d526283b76c60d1e6e3ff7ac22c0662df473a60fce5b5b69a",
+    ".local/gfx-hil/door11/pre73.json": "d3debf28f117c172c1e0ee1ba09e384b102a3a509ea3a4c56636cde2b2af1039"
+  }
+}

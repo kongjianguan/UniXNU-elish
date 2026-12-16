@@ -95,13 +95,14 @@
 + if(rec.type>3 && rec.type!=7 && rec.type!=8 && rec.type!=13 && (rec.type<23 || rec.type>33))return;
   std::lock_guard<std::mutex> lock(gTraceLock);
   const uint32_t at=gTraceHead++;
-@@ -281,4 +359,8 @@
+@@ -281,4 +359,9 @@
   TraceRec rec{};rec.type=22;rec.t0=nowUs();rec.t1=id;rec.a=stage;rec.b=argument;tracePush(rec);
  }
 +#include "RenderWait.h"
 +#include "KeyboardWidth.h"
 +#include "WidgetImages.h"
 +#include "HomeWidgetViews.h"
++#include "NativeCanvas.h"
  static thread_local uint64_t tEncodeBatchId;
  static void traceThread(uint32_t role) {
 @@ -429,9 +510,15 @@
@@ -413,7 +414,7 @@
 +     if(commandBuffer.measuredTarget)planeLight(commandBuffer.measuredTarget,2,commandBuffer->createdUs);
       out.tid2=r.work.draws;
       tracePush(out);
-@@ -5643,4 +5911,18 @@
+@@ -5643,4 +5912,21 @@
   const bool game=[NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.bilibili.star"];
 + KeyboardWidth::configure();
   gRhythm.store(game);
@@ -424,7 +425,10 @@
 +  static dispatch_once_t installed;
 +  dispatch_once(&installed, ^{
 +   dispatch_async(dispatch_get_main_queue(), ^{
-+    if(home) HomeWidgetViews::install();
++    if(home) {
++     HomeWidgetViews::install();
++     NativeCanvas::install();
++    }
 +    if(!dlopen("/System/Library/Extensions/ElishForecast.dylib",RTLD_LOCAL|RTLD_NOW))
 +     os_log_error(OS_LOG_DEFAULT,"Elish forecast load failed: %{public}s",dlerror());
 +   });

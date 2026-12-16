@@ -1,0 +1,58 @@
+{
+  "session_sha256": "2bbd05332464b228f665d40641511a9ee362879f137becc2be95aac2c87d1e8b",
+  "human_observation": "",
+  "recovery": "watchdog",
+  "nodes": {
+    "P0-UPSTREAM-GFX": {
+      "verdict": "FAIL",
+      "observation": "开门场景恢复画面。原神在横屏使用 2560 × 1600 画布，GPU 出现三次重启。",
+      "evidence": {},
+      "metrics": {
+        "priority_pr_reviews": null,
+        "unverified_changes": null,
+        "render_regressions": null,
+        "gpu_faults": 0,
+        "smmu_faults": 0,
+        "new_crashes": null
+      }
+    },
+    "P0-UPSTREAM-CORE": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "unverified_parameters": null,
+        "unverified_changes": null,
+        "gpu_faults": null,
+        "smmu_faults": null,
+        "new_crashes": null
+      }
+    },
+    "P0-HIL-PIPELINE": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "device_utilization": null,
+        "lost_runs": null,
+        "unsafe_updates": null,
+        "return_failures": null
+      }
+    }
+  },
+  "diagnostic_files": {
+    ".local/images/door-canvas05/door09/pregate.json": "69d72b4c37a0edf306f8564513a7020a588a564e8f16a1a9bb3dddf5082c3047",
+    ".local/gfx-hil/door09/result.json": "25ed3977e31e3681f3c170efafbfd16e6019ffc0ece69bd0739d03d226e4ccc5",
+    ".local/gfx-hil/door09/console.log": "90bfad96c2dedfb03b2ce6479eaba6e180e1c2d52c7b7d18ff7cd7455632a762",
+    ".local/gfx-hil/door09/boot.log": "5f1fbe6272185feb858c948277e9566cf65e6d7f0c12d8d0b20ad1e40026633c",
+    ".local/gfx-hil/door09/timing.json": "523e9a8f1806e3cdc67e16007137bf32b9b5eaa9f1dda01ae5248fc2163b268e",
+    ".local/gfx-hil/door09/metrics.json": "7715f3bf23604273e6d7dd7b5200a26f3046f433c6a4abf7446ae2370b2c3acf",
+    ".local/gfx-hil/door09/samples.jsonl": "a2d9cad85fb2a2c6995628978fc3baa647f88fd34444916f819ae641a924ae5c",
+    ".local/gfx-hil/door09/panel-503548611599958.png": "bb033441b787c0d46676afe1215037343389336c6dd1859d8056f85bf205986b",
+    ".local/gfx-hil/door09/049.png": "9dfb1110bcc17db8ad20a5d68c77d861e68498ad4ce892b86d884cb62572c47e",
+    ".local/gfx-hil/door09/051.png": "0afffc32c0e95b2132914dbfa069e6717d65f3abb10ea6a96ed08f74a036aa6e",
+    ".local/gfx-hil/door09/during/profile.json": "b68ba5860bb87fd7fe175ce8c11ea0e8186f57c8b9d664ba1f40e875ad37d94e",
+    ".local/gfx-hil/door09/after/profile.json": "af35410afe0a810438ad30e25feea8eecf837fc7d45d13d96f41331010ff9071",
+    ".local/gfx-hil/door09/follow-canvas.jsonl": "5eabee07f72c156c647c99a76cf042a4a0eccfc1b03b0f2d9ba900d78e13b443"
+  }
+}
