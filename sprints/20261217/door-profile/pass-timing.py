@@ -11,6 +11,10 @@ def inspect(name,area):
     m.require(end>=start+300000000 and window['watchdog_s']==900,'观测未满 300 秒')
     events=m.read(data)
     m.require(all(e['pid']==window['pid'] for e in events),'诊断进程变化')
+    frames,meters,counters=frame_samples(events,start,end)
+    print_samples(name,frames,meters,counters,raw,window,start,end)
+
+def frame_samples(events,start,end):
     lines=[r['detail'] for r in events]
     planes={}
     for text in lines:
@@ -45,6 +49,10 @@ def inspect(name,area):
             if any(a['end']>b['begin'] for a,b in zip(f,f[1:])):raise ValueError('overlap')
             frames.append(f)
     m.require(frames and len({p['seq'] for f in frames for p in f})==len(frames)*26 and all(f[8]['samples']==4 for f in frames),'完整帧不足或采样变化')
+    return frames,meters,counters
+
+def print_samples(name,frames,meters,counters,raw,window,start,end):
+    order=[step['size'] for step in frames[0]]
     stat=lambda v:[len(v),round(statistics.median(v),1),round(statistics.mean(v),1)]
     print(name,'frames',len(frames))
     total=defaultdict(list)
