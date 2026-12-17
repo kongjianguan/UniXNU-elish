@@ -20,13 +20,13 @@ def aspect_driver():
     return driver
 
 def build(mode,output):
-    additions={'sweep':['sweep'],'samples':['sweep','samples'],'aspect':['aspect']}[mode]
+    additions={'sweep':['sweep'],'samples':['sweep','samples'],'aspect':['aspect'],'flow':['aspect','flow']}[mode]
     names=['frame-profile','metal-turn-plane','metal-game-metrics','metal-app-frames','metal-layer-light',
            'metal-display-pass','metal-encoding','metal-yuanshen-profile']+['metal-door-'+n for n in additions]
     patches=[bridge/(n+'.patch') for n in names]
     if mode=='samples':rust_bridge.patches.append(bridge/'translator-door-samples.patch')
-    if mode=='aspect':rust_bridge.patches.append(bridge/'translator-aspect-copy.patch')
-    driver=aspect_driver() if mode=='aspect' else turnip.turnip()
+    if 'aspect' in additions:rust_bridge.patches.append(bridge/'translator-aspect-copy.patch')
+    driver=aspect_driver() if 'aspect' in additions else turnip.turnip()
     rust=rust_bridge.rust_bridge()
     output.mkdir(exist_ok=False)
     return metal_bundle.build(output,drawable_store=True,vulkan=driver,rust=rust,extra_patches=patches)
