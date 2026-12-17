@@ -17,12 +17,16 @@
          if graphics.rasterization_order_attachment_access && !key.pass.fetch_inputs {
              return Err(internal(
                  "a pipeline fetching in rasterization order outside a pass that does",
-@@ -1174,7 +1170,4 @@
--        let raster_order = crate::framebuffer_fetch::inputs_in_raster_order(
--            self.device.compile_device().profile(),
--        );
+@@ -1174,7 +1170,11 @@
+         let raster_order = crate::framebuffer_fetch::inputs_in_raster_order(
+             self.device.compile_device().profile(),
+         );
 -        let blend_flags = match key.pass.fetch_inputs && raster_order {
-+        let blend_flags = match graphics.rasterization_order_attachment_access {
++        static PER_PIPELINE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++        let active = *PER_PIPELINE.get_or_init(|| std::env::var_os("ELISH_PIPELINE_FETCH").is_some());
++        let ordered = if active { graphics.rasterization_order_attachment_access }
++            else { key.pass.fetch_inputs && raster_order };
++        let blend_flags = match ordered {
              true => {
                  vk::PipelineColorBlendStateCreateFlags::RASTERIZATION_ORDER_ATTACHMENT_ACCESS_EXT
              }

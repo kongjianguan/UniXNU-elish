@@ -384,6 +384,20 @@ def direct(profile,pid,start,end):
     require(all(n>0 for n in diffs.values()),'未确认直接复制')
     return dict(count=len(rows),delta=diffs,per_commit={k:round(v/diffs['commit'],3) for k,v in diffs.items() if k!='commit'})
 
+def image_digest(path):
+    receipt=path.parent/'artifact.json'
+    if not receipt.is_file():return digest(path)
+    import hashlib
+    sys.path.insert(0,str(root/'.local/elish-display/sprint-20261130/hil-run10/audit-tools/python'))
+    import artifact
+    spec=read(receipt)
+    manifest=read(path.parent/(path.parent.name+'.manifest.json'))
+    require(manifest['image']==path.name and manifest['image_sha256']==spec['image']
+            and read(path.parent/'invariants-receipt.json')['candidate_sha256']==spec['image'],'镜像归档身份异常')
+    data=artifact.restored(path,spec['image'])
+    require(len(data)==manifest['image_bytes'],'镜像归档长度异常')
+    return hashlib.sha256(data).hexdigest()
+
 def session_inputs(name):
     require(Path(name).name==name and name not in ('','.','..'),'场次名无效')
     folder=RUNS/name
@@ -395,7 +409,7 @@ def session_inputs(name):
     info=result['image']
     gate=read(root/Path(info['path']).parent/name/'pregate.json')
     require(gate['status']==gate['stage3_status']=='PASS' and gate['closed_inventory_count']==gate['verified_patch_count']
-            and info['sha256']==digest(root/info['path']) and info['watchdog_seconds']==900,'镜像或门禁异常')
+            and info['sha256']==image_digest(root/info['path']) and info['watchdog_seconds']==900,'镜像或门禁异常')
     session,=root.glob('sprints/*/live-upstream-'+name+'/session.json')
     record=read(session)
     require(record['image']==info and record['commit']==gate['git_head'],'门禁和真机会话不匹配')

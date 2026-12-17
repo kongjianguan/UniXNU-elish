@@ -61,8 +61,12 @@ with tempfile.TemporaryDirectory(dir=root) as tmp:
             print((output/(title+'.build')).read_text()[-2700:])
             raise SystemExit(result.returncode)
         binary=cache/'debug/conformance'
-        for policy in ['exact','default','exact-repeat','default-repeat']:
-            cmd=[binary,'replay','--cpu']+(['--default-policy'] if policy.startswith('default') else [])+meta['cases']
+        policies=['exact','default','exact-repeat','default-repeat']
+        if title=='after':policies.extend(['system','system-default'])
+        for policy in policies:
+            env.pop('ELISH_PIPELINE_FETCH',None)
+            if title=='after' and not policy.startswith('system'):env['ELISH_PIPELINE_FETCH']='1'
+            cmd=[binary,'replay','--cpu']+(['--default-policy'] if 'default' in policy else [])+meta['cases']
             result=subprocess.run(cmd,env=env,cwd=src,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
             (output/(title+'-'+policy+'.stdout')).write_bytes(result.stdout)
             (output/(title+'-'+policy+'.stderr')).write_bytes(result.stderr)
@@ -70,7 +74,7 @@ with tempfile.TemporaryDirectory(dir=root) as tmp:
             readings=sorted(line for line in result.stderr.decode().splitlines() if line.startswith('site-bytes '))
             flags=[line for line in result.stderr.decode().splitlines() if line.startswith('raster-check ')]
             print('buffers',len(readings),sum(int(v.split()[3]) for v in readings),'flag counts',{v:flags.count(v) for v in set(flags)})
-            old_flags=int(title=='before')
+            old_flags=int('ELISH_PIPELINE_FETCH' not in env)
             expected={'raster-check pass=true reads=0 ordered=false flags='+str(old_flags):140,
                       'raster-check pass=true reads=1 ordered=true flags=1':8}
             if {v:flags.count(v) for v in set(flags)}!=expected:raise ValueError('rasterization order')

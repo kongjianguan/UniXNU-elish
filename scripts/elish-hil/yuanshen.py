@@ -1,6 +1,7 @@
 import argparse
 import json
 from pathlib import Path
+import subprocess
 import time
 
 from device import RUNS,append,digest,live,read,require,save,watchdog
@@ -95,6 +96,25 @@ def observe(device):
         return device.probe_deadline-time.monotonic()
     require(remaining()>DURATION+RESERVE and not processes(),'剩余窗口不足或原神已运行')
     desktop(device,app)
+    running=processes()
+    if running:
+        require(len(running)==1 and json.loads(request('ls-info',BUNDLE))==app,'后台启动登记异常')
+        confirmed=read(folder/'desktop-ready.json')
+        samples=[json.loads(row) for row in (folder/'desktop-samples.jsonl').read_text().splitlines()]
+        verify(folder,confirmed,samples)
+        shot=request('screenshot','--scale','4','-o','prewarm.png',network=bool(device.endpoint),timeout=15)
+        scene=float(subprocess.check_output(['magick',shot,folder/confirmed['file'],'-crop','400x427+0+212',
+            '+repage','-metric','RMSE','-compare','-format','%[distortion]','info:']))
+        pid=running[0]
+        require(scene<.026 and processes()==running and f'[elish-game-frame] pid={pid} ' not in
+                device.usb.log.read_text(errors='replace'),'原神已在使用或离开桌面')
+        require(not device.usb.problems and not device.usb.watchdog.is_set() and remaining()>DURATION+RESERVE+6,
+                '设备或看门狗状态变化')
+        save(folder/'prewarm.json',dict(pid=pid,file=shot.name,sha256=digest(shot),desktop_rmse=scene))
+        request('kill',str(pid),'15')
+        for _ in range(10):
+            time.sleep(.5)
+            if not processes():break
     require(remaining()>DURATION+RESERVE and not processes(),'桌面就绪后观测窗口不足或原神已运行')
     save(folder/'door-application.json',{key:app[key] for key in ('identifier','version','build','executable')})
     request('open-app',BUNDLE)
