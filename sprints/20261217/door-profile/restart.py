@@ -97,6 +97,38 @@ def interrupted(folder,raw,result,out):
     out['interrupted_window']['queue']=m.queue_cost([e for e in events if e['pid']==pid],done,start,end)
     return out
 
+def completed_with_restart(folder,raw,result,out,cold):
+    pid=cold['pid']
+    f=m.formal(folder,'door-samples.jsonl',False,None,None,None)
+    start,end=f['start_us'],f['end_us']
+    profile=folder/'door-state/profile.json'
+    events=read(profile)
+    rows=restart_events(raw.splitlines(),pid)
+    require(len(rows)==out['gpu']['restarts'] and rows,'缺少重启记录')
+    for event in rows:
+        before,after=event['before'][1],event['after'][1]
+        event['inside']=start<=before<after<=end
+        progress=[m.fields(e['detail'][7:]) for e in events if e['pid']==pid and e['detail'].startswith('detail progress ')]
+        event['polls']=[p for p in progress if before<=p['time']<=after]
+    record=dict(restarts=rows)
+    if (folder/'fresh-door.json').exists():
+        proof=read(folder/'fresh-door.json')
+        require(result['problem'] and proof['reference']==read(folder/'door-ready.json'),'原始画面凭据异常')
+        shot=proof['proof']
+        require(shot['file']==cold['confirmed'] and shot['pid']==pid and digest(folder/shot['file'])==shot['sha256']
+                and 0<=cold['start_ns']-shot['host_ns']<=30000000000 and .005<proof['motion']<.16,'重新采集的画面异常')
+        extras=[json.loads(s) for s in (folder/'diagnostic.jsonl').read_text().splitlines()]
+        require(all(digest(folder/r['file'])==r['sha256'] for r in extras),'诊断截图变化')
+        record.update(resumed=proof,extra_screens=sum(cold['start_ns']<=r['host_ns']<=cold['samples'][-1]['host_ns'] for r in extras))
+    d=m.analyze(folder,raw,cold,profile,[1])
+    stage=d['stages'][0]
+    require(stage['canvas']=='2560x1600' and stage['steps'][8]['samples']==[4] and
+            stage['steps'][8]['size']=='819x512' and stage['steps'][3]['size']=='1638x1024','原生配置变化')
+    out.update(verdict='FAIL',formal=f,runs=[d],direct=m.direct(events,pid,start,end),
+               scene=m.scene(folder,cold,m.RUNS/'door73p/110.png'),failed_window=record,
+               full_window=m.segment(raw,pid,start,end,idle_tail_us=f['last_completion_to_end_us']))
+    return out
+
 def failure(name):
     folder,raw,result,out=m.session_inputs(name)
     require(result['faults'] and out['gpu']['restarts']>0,'缺少重启记录')
@@ -109,6 +141,7 @@ def failure(name):
     if not (folder/'door-ready.json').exists():return during_launch(folder,raw,result,out)
     if not (folder/'door-window.json').exists():return interrupted(folder,raw,result,out)
     cold=read(folder/'door-window.json')
+    if not (folder/'repeat4-window.json').exists():return completed_with_restart(folder,raw,result,out,cold)
     warm=read(folder/'repeat4-window.json')
     require(warm['pid']!=cold['pid'] and warm['window']=='door-repeat4','复测进程异常')
     f=m.formal(folder,'door-samples.jsonl',False,None,None,None)

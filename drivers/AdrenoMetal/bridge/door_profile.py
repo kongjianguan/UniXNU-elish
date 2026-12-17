@@ -70,6 +70,7 @@ def aspect_driver(additions):
     if 'progress' in additions:
         patches.append(bridge/'turnip-pass-progress.patch')
         names.extend(['tu_darwin_pass_progress','tu_darwin_bin_us'])
+    if 'fragment' in additions:patches.append(bridge/'turnip-a650-fragment.patch')
     driver=turnip_component(patches)
     exports=subprocess.check_output(['nm','-gU',driver[0]],text=True)
     for name in names:
@@ -77,13 +78,14 @@ def aspect_driver(additions):
     return driver
 
 def configure(mode):
-    stages=('bindings','routing','lanes','steady','progress','heap')
+    stages=('bindings','routing','lanes','steady','progress','fragment')
+    stage='progress' if mode=='heap' else mode
     additions={'sweep':['sweep'],'samples':['sweep','samples'],'aspect':['aspect'],
                'flow':['aspect','flow'],'tiled':['aspect','flow','tiled','worker'],
                'counts':['aspect','flow','tiled','worker','work','cursor'],
                'atcall':['aspect','flow','tiled','worker','work','cursor','atcall'],
                'ordered':['aspect','flow','tiled','worker','work','cursor','atcall','ordered'],
-               'depth':['aspect','flow','tiled','worker','work','cursor','atcall','ordered','depth']}['depth' if mode in stages else mode]
+               'depth':['aspect','flow','tiled','worker','work','cursor','atcall','ordered','depth']}['depth' if stage in stages else stage]
     names=['frame-profile','metal-turn-plane','metal-game-metrics','metal-app-frames','metal-layer-light',
            'metal-display-pass','metal-encoding','metal-yuanshen-profile']+['metal-door-'+n for n in additions]
     patches=[bridge/(n+'.patch') for n in names]
@@ -92,7 +94,8 @@ def configure(mode):
     if 'tiled' in additions:rust_bridge.patches.append(bridge/'translator-tiled-targets.patch')
     if 'ordered' in additions:rust_bridge.patches.append(bridge/'translator-ordered-inputs.patch')
     if 'depth' in additions:rust_bridge.patches.append(bridge/'translator-encoder-parts.patch')
-    if mode in stages:additions.extend(stages[:stages.index(mode)+1])
+    if stage in stages:additions.extend(stages[:stages.index(stage)+1])
+    if mode=='heap':additions.append('heap')
     if 'routing' in additions:
         patches.append(bridge/'metal-door-routing.patch')
         rust_bridge.patches.append(bridge/'translator-encode-meter.patch')
@@ -103,6 +106,7 @@ def configure(mode):
         patches.append(bridge/'metal-door-trim.patch')
         rust_bridge.patches.append(bridge/'translator-encode-trim.patch')
     if 'progress' in additions:patches.append(bridge/'metal-door-progress.patch')
+    if 'fragment' in additions:patches.append(bridge/'metal-door-fragment.patch')
     if 'heap' in additions:rust_bridge.patches.append(bridge/'translator-encode-heap.patch')
     return additions,patches
 

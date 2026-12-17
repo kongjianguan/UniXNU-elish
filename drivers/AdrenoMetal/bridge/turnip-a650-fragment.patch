@@ -1,0 +1,64 @@
+--- a/src/freedreno/vulkan/tu_cmd_buffer.cc
++++ b/src/freedreno/vulkan/tu_cmd_buffer.cc
+@@ -3944,7 +3944,7 @@
+ static void
+ tu_cmd_render_tiles(struct tu_cmd_buffer *cmd,
+                     tu_autotune::rp_ctx_t rp_ctx,
+-                    const VkOffset2D *fdm_offsets, uint64_t after_binning)
++                    const VkOffset2D *fdm_offsets, uint64_t after_binning, bool track_tiles)
+ {
+    const struct tu_tiling_config *tiling = cmd->state.tiling;
+    const struct tu_vsc_config *vsc = tu_vsc_config(cmd, tiling);
+@@ -4033,6 +4033,11 @@
+                }
+
+                tu6_render_tile<CHIP>(cmd, &cmd->cs, tile, fdm_offsets, rp_ctx, vsc);
++               if (track_tiles) {
++                  tu_cs_emit_pkt7(&cmd->cs, CP_MEM_WRITE, 3);
++                  tu_cs_emit_qw(&cmd->cs, after_binning + sizeof(uint64_t));
++                  tu_cs_emit(&cmd->cs, 1u + tile->pos.y * vsc->tile_count.width + tile->pos.x);
++               }
+             }
+             slot_row += tile_row_stride;
+          }
+@@ -4232,6 +4237,8 @@
+          continue;
+       const auto *p = words + i * tu_stamp_words;
+       const uint64_t start = p[0], bin = p[tu_bin_word], end = p[1];
++      const uint32_t tile = p[tu_bin_word + 1];
++      const uint64_t z = __atomic_load_n(&tu_ordered_stats[i], __ATOMIC_ACQUIRE);
+       const uint64_t size = __atomic_load_n(&tu_phase_size[i], __ATOMIC_RELAXED);
+       if (start <= newest || key != __atomic_load_n(&tu_phase_key[i], __ATOMIC_ACQUIRE))
+          continue;
+@@ -4241,6 +4248,7 @@
+       data[2] = start;
+       data[3] = bin;
+       data[4] = end;
++      data[6] = (uint64_t(z >> 32 == key >> 32 ? uint16_t(z >> 16) : 0) << 32) | tile;
+    }
+    data[5] = p_atomic_read(&tu_pass_seq);
+    return newest != 0;
+@@ -4582,7 +4590,9 @@
+       tu_cmd_render_sysmem<CHIP>(cmd_buffer, rp_ctx);
+    else
+       tu_cmd_render_tiles<CHIP>(cmd_buffer, rp_ctx, fdm_offsets,
+-                                measure && stamps ? stamps + sizeof(uint64_t) * tu_bin_word : 0);
++                                measure && stamps ? stamps + sizeof(uint64_t) * tu_bin_word : 0,
++                                measure && stamps && tu_pass_ring[seq % 512].samples == 4 &&
++                                   cmd_buffer->state.rp.drawcall_count >= 10);
+    if (sample)
+       tu_pass_work(&cmd_buffer->cs, stamps + 48 + tu_metric_count * sizeof(uint64_t), false);
+    if (clocks)
+@@ -8576,10 +8586,10 @@
+       zmode = A6XX_LATE_Z;
+    }
+
+-   // A650 的 QCTDD05884411 会在 D32S8 的混合深度测试模式切换模板测试时卡死。
++   // A650 的 D32S8 混合深度测试需避开模板测试和片段丢弃。
+    if (CHIP == A6XX && cmd->device->physical_device->dev_id.gpu_id == 650 &&
+        zmode == A6XX_EARLY_Z_LATE_Z && depth_format == VK_FORMAT_D32_SFLOAT_S8_UINT &&
+-       stencil_test_enable) {
++       (stencil_test_enable || fs_kill_fragments)) {
+       zmode = A6XX_LATE_Z;
+       if (tu_pass_trace_on())
+          ++cmd->state.rp.late_z_changes;

@@ -1,0 +1,19 @@
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -1033,13 +1033,13 @@
+   }
+   ++repeated;
+   if(repeated!=2 && repeated!=5 && repeated!=8)return;
+-  uint64_t v[6]={};
++  uint64_t v[7]={};
+   if(!gPassProgress(v))return;
+   using U=unsigned long long;
+   char row[320];
+-  snprintf(row,sizeof row,"detail progress time=%llu sent=%llu done=%llu polls=%u seq=%u hash=%x size=%ux%u draws=%u samples=%u mode=%u begin=%llu bin=%llu end=%llu newest=%llu",
++  snprintf(row,sizeof row,"detail progress time=%llu sent=%llu done=%llu polls=%u seq=%u hash=%x size=%ux%u draws=%u samples=%u mode=%u begin=%llu bin=%llu end=%llu newest=%llu tileId=%u lateZ=%u",
+    U(nowUs()),U(sent),U(done),repeated,uint32_t(v[0]>>32),uint32_t(v[0]),uint16_t(v[1]>>16),uint16_t(v[1]),uint16_t(v[1]>>32),
+-   uint8_t(v[1]>>48),uint8_t(v[1]>>56),U(v[2]),U(v[3]),U(v[4]),U(v[5]));
++   uint8_t(v[1]>>48),uint8_t(v[1]>>56),U(v[2]),U(v[3]),U(v[4]),U(v[5]),uint32_t(v[6]),uint32_t(v[6]>>32));
+   write(row);
+  });
+  dispatch_resume(timer);
