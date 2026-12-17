@@ -1,0 +1,74 @@
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -708,6 +708,8 @@
+ using AspectCopy=void (*)(uint64_t,uint64_t,uint64_t,uint32_t,uint32_t,uint32_t);
+ static AspectCopy gAspectCopy;
+ static uint32_t (*gPassTiles)(uint32_t);
++static uint32_t (*gBinUs)(uint32_t);
++static bool (*gPassProgress)(uint64_t *);
+ static bool (*gPassStats)(uint32_t,uint64_t *);
+ static bool (*gPassWork)(uint32_t,uint64_t *,unsigned);
+ static std::atomic_uint64_t gDepthCopies{0},gStencilCopies{0},gAspectBytes{0};
+@@ -892,8 +894,8 @@
+   if(p.mode>2 || !p.gpuBegin || p.gpuEnd<=p.gpuBegin)continue;
+   uint64_t v[5]={};
+   if(gPassStats(p.seq,v) && (p.draws>=10 || p.colors>1)) {
+-   snprintf(info,sizeof info,"detail meter seq=%u cycles=%llu/%llu ticks=%llu/%llu linear=%u ubwc=%u perSample=%u ordered=%u lateZ=%u",
+-    p.seq,U(v[0]),U(v[2]),U(v[1]),U(v[3]),uint32_t(v[4])&255,uint32_t(v[4]>>8)&255,uint32_t(v[4]>>16)&65535,uint32_t(v[4]>>32)&65535,uint32_t(v[4]>>48));
++   snprintf(info,sizeof info,"detail meter seq=%u cycles=%llu/%llu ticks=%llu/%llu linear=%u ubwc=%u perSample=%u ordered=%u lateZ=%u binUs=%u",
++    p.seq,U(v[0]),U(v[2]),U(v[1]),U(v[3]),uint32_t(v[4])&255,uint32_t(v[4]>>8)&255,uint32_t(v[4]>>16)&65535,uint32_t(v[4]>>32)&65535,uint32_t(v[4]>>48),gBinUs(p.seq));
+    write(info);
+    uint64_t w[20]={};
+    if(p.draws>=10 && gPassWork(p.seq,w,20)) {
+@@ -1015,6 +1017,32 @@
+   snprintf(line,sizeof line,"detail workerPC part=%u%s",i,lines[i].c_str());
+   write(line);
+  }
++}
++static void watchProgress() {
++ static dispatch_source_t timer;
++ timer=dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER,0,0,dispatch_get_global_queue(QOS_CLASS_UTILITY,0));
++ dispatch_source_set_timer(timer,dispatch_time(DISPATCH_TIME_NOW,100*NSEC_PER_MSEC),100*NSEC_PER_MSEC,10*NSEC_PER_MSEC);
++ dispatch_source_set_event_handler(timer,^{
++  static uint64_t last=0;
++  static unsigned repeated=0;
++  uint64_t done=gCompleted.load(),sent=gCommits.load();
++  if(done!=last || done>=sent) {
++   last=done;
++   repeated=0;
++   return;
++  }
++  ++repeated;
++  if(repeated!=2 && repeated!=5 && repeated!=8)return;
++  uint64_t v[6]={};
++  if(!gPassProgress(v))return;
++  using U=unsigned long long;
++  char row[320];
++  snprintf(row,sizeof row,"detail progress time=%llu sent=%llu done=%llu polls=%u seq=%u hash=%x size=%ux%u draws=%u samples=%u mode=%u begin=%llu bin=%llu end=%llu newest=%llu",
++   U(nowUs()),U(sent),U(done),repeated,uint32_t(v[0]>>32),uint32_t(v[0]),uint16_t(v[1]>>16),uint16_t(v[1]),uint16_t(v[1]>>32),
++   uint8_t(v[1]>>48),uint8_t(v[1]>>56),U(v[2]),U(v[3]),U(v[4]),U(v[5]));
++  write(row);
++ });
++ dispatch_resume(timer);
+ }
+ static void queueDetails(bool stalled);
+ static void observe() {
+@@ -1069,6 +1097,7 @@
+   enabled=true;
+   if(pthread_main_np())mainThread.store(pthread_mach_thread_np(pthread_self()));
+   write("start");
++  watchProgress();
+   dispatch_after(dispatch_time(DISPATCH_TIME_NOW,152*NSEC_PER_SEC),dispatch_get_global_queue(QOS_CLASS_UTILITY,0),^{sampleWorker();});
+   dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0),^{observe();});
+  });
+@@ -6432,7 +6461,9 @@
+  gPassTiles=reinterpret_cast<uint32_t (*)(uint32_t)>(dlsym(driver,"tu_darwin_pass_tiles"));
+  gPassStats=reinterpret_cast<decltype(gPassStats)>(dlsym(driver,"tu_darwin_pass_stats"));
+  gPassWork=reinterpret_cast<decltype(gPassWork)>(dlsym(driver,"tu_darwin_pass_work"));
+- if(!gAspectCopy || !gPassTiles || !gPassStats || !gPassWork)abort();
++ gBinUs=reinterpret_cast<decltype(gBinUs)>(dlsym(driver,"tu_darwin_bin_us"));
++ gPassProgress=reinterpret_cast<decltype(gPassProgress)>(dlsym(driver,"tu_darwin_pass_progress"));
++ if(!gAspectCopy || !gPassTiles || !gPassStats || !gPassWork || !gBinUs || !gPassProgress)abort();
+  gLoaderPath=loader;
+  LaunchProfile::start();
+  if(capture) {

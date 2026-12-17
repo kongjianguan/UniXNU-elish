@@ -67,6 +67,9 @@ def aspect_driver(additions):
         patches.extend([bridge/'turnip-linear-load.patch',bridge/'turnip-ir3-jump-sync.patch'])
     if 'steady' in additions:
         patches.extend([bridge/'turnip-a650-cache-waits.patch',bridge/'turnip-sampled-clock.patch'])
+    if 'progress' in additions:
+        patches.append(bridge/'turnip-pass-progress.patch')
+        names.extend(['tu_darwin_pass_progress','tu_darwin_bin_us'])
     driver=turnip_component(patches)
     exports=subprocess.check_output(['nm','-gU',driver[0]],text=True)
     for name in names:
@@ -74,7 +77,7 @@ def aspect_driver(additions):
     return driver
 
 def configure(mode):
-    stages=('bindings','routing','lanes','steady')
+    stages=('bindings','routing','lanes','steady','progress')
     additions={'sweep':['sweep'],'samples':['sweep','samples'],'aspect':['aspect'],
                'flow':['aspect','flow'],'tiled':['aspect','flow','tiled','worker'],
                'counts':['aspect','flow','tiled','worker','work','cursor'],
@@ -99,6 +102,7 @@ def configure(mode):
     if 'steady' in additions:
         patches.append(bridge/'metal-door-trim.patch')
         rust_bridge.patches.append(bridge/'translator-encode-trim.patch')
+    if 'progress' in additions:patches.append(bridge/'metal-door-progress.patch')
     return additions,patches
 
 def build(mode,output):

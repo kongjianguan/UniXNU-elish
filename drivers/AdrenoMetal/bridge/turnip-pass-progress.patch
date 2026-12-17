@@ -1,0 +1,130 @@
+--- a/src/freedreno/vulkan/tu_cmd_buffer.cc
++++ b/src/freedreno/vulkan/tu_cmd_buffer.cc
+@@ -3938,10 +3938,13 @@
+ }
+
+ template <chip CHIP>
++static void tu_pass_stamp(struct tu_cs *cs, uint64_t iova);
++
++template <chip CHIP>
+ static void
+ tu_cmd_render_tiles(struct tu_cmd_buffer *cmd,
+                     tu_autotune::rp_ctx_t rp_ctx,
+-                    const VkOffset2D *fdm_offsets)
++                    const VkOffset2D *fdm_offsets, uint64_t after_binning)
+ {
+    const struct tu_tiling_config *tiling = cmd->state.tiling;
+    const struct tu_vsc_config *vsc = tu_vsc_config(cmd, tiling);
+@@ -3982,6 +3985,8 @@
+    tu_cs_end(&cmd->tile_store_cs);
+
+    tu6_tile_render_begin<CHIP>(cmd, &cmd->cs, rp_ctx, fdm_offsets);
++   if (after_binning)
++      tu_pass_stamp<CHIP>(&cmd->cs, after_binning);
+
+    /* Note: we reverse the order of walking the pipes and tiles on every
+     * other row, to improve texture cache locality compared to raster order.
+@@ -4174,7 +4179,9 @@
+    {REG_A6XX_RB_PERFCTR_RB_SEL(4), REG_A6XX_RBBM_PERFCTR_RB(4), PERF_RB_3D_PIXELS},
+ };
+ static constexpr unsigned tu_metric_count = ARRAY_SIZE(tu_work_metrics);
+-static constexpr unsigned tu_stamp_words = 6 + 2 * tu_metric_count;
++static constexpr unsigned tu_bin_word = 6 + 2 * tu_metric_count;
++static constexpr unsigned tu_stamp_words = tu_bin_word + 2;
++static uint64_t tu_phase_key[512], tu_phase_size[512];
+ static struct tu_device *tu_pass_ts_dev;
+ static struct tu_bo *tu_pass_ts_bo;
+ static simple_mtx_t tu_pass_ts_lock = SIMPLE_MTX_INITIALIZER;
+@@ -4206,8 +4213,52 @@
+    if (!bo || tu_pass_ts_dev != dev)
+       return 0;
+    uint64_t *words = (uint64_t *) bo->map + (seq % 512) * tu_stamp_words;
++   __atomic_store_n(&tu_phase_key[seq % 512], 0, __ATOMIC_RELEASE);
+    memset(words, 0, tu_stamp_words * sizeof(*words));
+    return bo->iova + (seq % 512) * tu_stamp_words * sizeof(*words);
++}
++
++extern "C" __attribute__((visibility("default"))) bool tu_darwin_pass_progress(uint64_t *data);
++extern "C" bool tu_darwin_pass_progress(uint64_t *data)
++{
++   const auto *bo = p_atomic_read(&tu_pass_ts_bo);
++   if (!bo)
++      return false;
++   const auto *words = (const volatile uint64_t *) bo->map;
++   uint64_t newest = 0;
++   for (unsigned i = 0; i < 512; ++i) {
++      const uint64_t key = __atomic_load_n(&tu_phase_key[i], __ATOMIC_ACQUIRE);
++      if (!key)
++         continue;
++      const auto *p = words + i * tu_stamp_words;
++      const uint64_t start = p[0], bin = p[tu_bin_word], end = p[1];
++      const uint64_t size = __atomic_load_n(&tu_phase_size[i], __ATOMIC_RELAXED);
++      if (start <= newest || key != __atomic_load_n(&tu_phase_key[i], __ATOMIC_ACQUIRE))
++         continue;
++      newest = start;
++      data[0] = key;
++      data[1] = size;
++      data[2] = start;
++      data[3] = bin;
++      data[4] = end;
++   }
++   data[5] = p_atomic_read(&tu_pass_seq);
++   return newest != 0;
++}
++
++extern "C" __attribute__((visibility("default"))) uint32_t tu_darwin_bin_us(uint32_t seq);
++extern "C" uint32_t tu_darwin_bin_us(uint32_t seq)
++{
++   const auto *bo = p_atomic_read(&tu_pass_ts_bo);
++   if (!bo || !seq)
++      return 0;
++   const unsigned slot = seq % 512;
++   const auto *p = (const volatile uint64_t *) bo->map + slot * tu_stamp_words;
++   const uint64_t begin = p[0], bin = p[tu_bin_word], end = p[1];
++   if (!begin || bin <= begin || bin > end ||
++       __atomic_load_n(&tu_phase_key[slot], __ATOMIC_ACQUIRE) >> 32 != seq)
++      return 0;
++   return tu_device_ticks_to_ns(tu_pass_ts_dev, bin - begin) / 1000;
+ }
+
+ template <chip CHIP>
+@@ -4510,8 +4561,15 @@
+    const bool sysmem = use_sysmem_rendering(cmd_buffer, &rp_ctx, rp_key);
+    const uint32_t seq = tu_pass_trace_on() ? tu_note_render_mode(cmd_buffer, sysmem) : 0;
+    static const bool measure = getenv("ELISH_DIRECT_ASPECT") != nullptr;
+-   const uint64_t stamps = seq && (!measure || seq % 512 < 128) ? tu_pass_ts_slot(cmd_buffer, seq) : 0;
+-   const bool clocks = CHIP == A6XX && measure && stamps && cmd_buffer->state.rp.drawcall_count >= 10;
++   const uint64_t stamps = seq ? tu_pass_ts_slot(cmd_buffer, seq) : 0;
++   if (measure && stamps) {
++      const auto &rec = tu_pass_ring[seq % 512];
++      const uint64_t size = (uint64_t(rec.mode) << 56) | (uint64_t(rec.samples) << 48) |
++         (uint64_t(rec.draws) << 32) | (uint64_t(rec.width) << 16) | rec.height;
++      __atomic_store_n(&tu_phase_size[seq % 512], size, __ATOMIC_RELAXED);
++      __atomic_store_n(&tu_phase_key[seq % 512], (uint64_t(seq) << 32) | rec.fs_hash, __ATOMIC_RELEASE);
++   }
++   const bool clocks = CHIP == A6XX && measure && stamps && seq % 512 < 128 && cmd_buffer->state.rp.drawcall_count >= 10;
+    static const bool counters = getenv("ELISH_PASS_COUNTERS") != nullptr;
+    const bool sample = clocks && counters && !(seq & 224) && cmd_buffer->device->physical_device->dev_id.gpu_id == 650;
+    if (sample)
+@@ -4523,7 +4581,8 @@
+    if (sysmem)
+       tu_cmd_render_sysmem<CHIP>(cmd_buffer, rp_ctx);
+    else
+-      tu_cmd_render_tiles<CHIP>(cmd_buffer, rp_ctx, fdm_offsets);
++      tu_cmd_render_tiles<CHIP>(cmd_buffer, rp_ctx, fdm_offsets,
++                                measure && stamps ? stamps + sizeof(uint64_t) * tu_bin_word : 0);
+    if (sample)
+       tu_pass_work(&cmd_buffer->cs, stamps + 48 + tu_metric_count * sizeof(uint64_t), false);
+    if (clocks)
+--- a/src/freedreno/vulkan/tu_lrz.cc
++++ b/src/freedreno/vulkan/tu_lrz.cc
+@@ -1116,7 +1116,8 @@
+    gras_lrz_cntl.z_write_enable = z_write_enable;
+    gras_lrz_cntl.z_bounds_enable = z_bounds_enable;
+    gras_lrz_cntl.fc_enable = cmd->state.lrz.fast_clear;
+-   gras_lrz_cntl.dir_write = cmd->state.lrz.gpu_dir_tracking;
++   gras_lrz_cntl.dir_write = cmd->state.lrz.gpu_dir_tracking &&
++      (cmd->device->physical_device->dev_id.gpu_id != 650 || z_write_enable);
+    gras_lrz_cntl.disable_on_wrong_dir = cmd->state.lrz.gpu_dir_tracking;
+
+    if (CHIP >= A7XX)
