@@ -78,7 +78,7 @@ def aspect_driver(additions):
     return driver
 
 def configure(mode):
-    stages=('bindings','routing','lanes','steady','progress','fragment')
+    stages=('bindings','routing','lanes','steady','progress','fragment','pages')
     stage='progress' if mode=='heap' else mode
     additions={'sweep':['sweep'],'samples':['sweep','samples'],'aspect':['aspect'],
                'flow':['aspect','flow'],'tiled':['aspect','flow','tiled','worker'],
@@ -107,6 +107,7 @@ def configure(mode):
         rust_bridge.patches.append(bridge/'translator-encode-trim.patch')
     if 'progress' in additions:patches.append(bridge/'metal-door-progress.patch')
     if 'fragment' in additions:patches.append(bridge/'metal-door-fragment.patch')
+    if 'pages' in additions:patches.append(bridge/'metal-door-pages.patch')
     if 'heap' in additions:rust_bridge.patches.append(bridge/'translator-encode-heap.patch')
     return additions,patches
 

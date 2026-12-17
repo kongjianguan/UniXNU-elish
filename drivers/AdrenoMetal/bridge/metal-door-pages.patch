@@ -1,0 +1,28 @@
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -848,6 +848,16 @@
+ static void details() {
+  hostCosts();
+  using U=unsigned long long;
++ uint64_t pages[8]={},work[10]={},mc[10]={};
++ if(!nmb_device_texture_counts(gDevice,pages) || !nmb_device_work_stats(gDevice,work) ||
++    !nmb_device_memory_counts(gDevice,mc))abort();
++ char placement[340];
++ snprintf(placement,sizeof placement,"detail pages placed=%llu pitched=%llu badPitch=%llu refused=%llu shadows=%llu copies=%llu texels=%llu targets=%llu commits=%llu",
++  U(pages[0]),U(pages[1]),U(pages[2]),U(pages[3]),U(pages[4]),U(pages[5]),U(pages[6]),U(pages[7]),U(gCommits.load()));
++ write(placement);
++ snprintf(placement,sizeof placement,"detail memory pooled=%llu used=%llu empty=%llu dedicated=%llu imported=%llu blocks=%llu created=%llu released=%llu cacheHits=%llu cacheMisses=%llu cacheWrites=%llu",
++  U(mc[0]),U(mc[1]),U(mc[2]),U(mc[3]),U(mc[4]),U(mc[6]),U(mc[8]),U(mc[9]),U(work[7]),U(work[8]),U(work[9]));
++ write(placement);
+  uint64_t cache[24]={},pass[10]={};
+  if(!nmb_device_shader_cache_detail(gDevice,cache) || !nmb_device_pass_counts(gDevice,pass))return;
+  char info[384];
+@@ -6424,7 +6434,7 @@
+ #endif
+   }
+  }
+- const uint32_t hostPolicy=nativeIsRenderServer()?1u:2u;
++ const uint32_t hostPolicy=(nativeIsRenderServer() || LaunchProfile::applies())?1u:2u;
+  const bool game=[NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.bilibili.star"];
+  KeyboardWidth::configure();
+  gRhythm.store(game);

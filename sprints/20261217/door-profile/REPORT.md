@@ -202,6 +202,29 @@ Mesa `c88b6ebd3835dfcf0c5764fc7444e6dd2765c08e` 在已有描述符失效操作�
 
 每 512 个步骤抽取连续 128 个记录 GPU 时间和时钟。额外的寄存器计数由 `ELISH_PASS_COUNTERS` 单独启用。每帧完成事件和异常计数保持连续采集。编码线程每 128 批次检查所有缓存项，将整个间隔都没有被取出的块还给系统，保留原容量和压力释放条件。
 
+## 黄昏场景和多采样渲染停顿
+
+[door73ad](../live-upstream-door73ad/REPORT.md) 在画面确认前发生一次 GPU 重启，同步点 15395，相邻帧间隔 1.193623 秒。后续镜像记录每步开始、分箱结束和结束的 GPU 时间。轮询只在已提交且持续没有完成事件时写出。驱动在 A650 不写深度时保留 LRZ 的深度方向。
+
+[door73ae](../live-upstream-door73ae/REPORT.md) 黄昏场景每帧约 210 次绘制。300.432 秒完成 6,795 帧，平均 22.617 FPS，GPU 均值 33.658 毫秒，无重启。81 个完整帧的第 4、9、13 步中位时间分别为 5.155、8.186、5.878 毫秒，其中开始至分箱结束分别为 0.600、0.270、0.082 毫秒。每步的命令处理器频率中位数约为 670 MHz。白天场景粒子绘制较少，应分开比较。
+
+[door73af](../live-upstream-door73af/REPORT.md) 在原神的 Rust 转译器内使用 mimalloc 3.7.2。首次画面确认过期，同一进程重新确认两张画面后独立采集了 300.683382 秒。共完成 6,840 帧，平均 22.748 FPS，GPU 均值 33.570 毫秒。原有采集器额外获取了 24 张截图，且窗口内有一次重启，只供故障诊断。
+
+| 同步点 | 串口行号 | 帧序号 | 间隔（秒） | 渲染序号 | 开始和分箱结束计数 |
+| --- | --- | --- | ---: | ---: | --- |
+| 6473 | 10075 至 10189 | 2391 至 2392 | 1.466537 | 54893 | 5735258313、5735263541 |
+| 13995 | 20999 至 21132 | 6151 至 6152 | 1.241185 | 152679 | 8913278723、8913283983 |
+
+两次停顿各有三条进度记录，均为 819×512、4 倍采样、64 次绘制的 GMEM 步骤。分箱完成后，结束计数始终为零。摘要 `4383c975` 标记本步骤指令最多的片段程序，无法据此指定阻塞的绘制。95 个完整帧的第 9 步中位时间为 8.203 毫秒，分箱完成后到步骤结束为 7.927 毫秒。
+
+相对 door73ae，申请与释放的每帧抽样耗时从 2.091 毫秒降至 1.438 毫秒，编码批次经过时间从 33.773 毫秒变为 33.686 毫秒。两组均包含调度时间。保留独立的 `heap` 诊断选项。后续 `fragment` 以 `progress` 为基础，采用 Mesa `a70d2af590db192f87b3af01f83a68b450edb4c3` 的 A650 深度保护条件。多采样分块在现有等待后记录行优先编号加一，零表示尚未收到完成标记。实际访问顺序会交替改变方向。
+
+[door73ag](../live-upstream-door73ag/REPORT.md) 使用 `fragment`。300.426485 秒内完成 6,564 帧，平均 21.849 FPS，GPU 均值 33.772 毫秒，最长相邻间隔 104.118 毫秒。无 GPU 重启和有效 SMMU 故障。1,105 条深度计数中，123 次保护均发生在 819×512 的单次绘制、单采样步骤，程序摘要为 `bf955a35`。123 条粒子步骤读数均未触发保护，尚不能确认先前的多采样停顿已解决。
+
+90 个完整帧的 GPU 首尾跨度中位数为 30.312 毫秒，步骤之间间隔合计中位数 1.776 毫秒。第 4、9、13、26 步分别为 5.186、8.169、5.908、2.184 毫秒。编码和游戏图形线程每帧 CPU 时间中位数为 35.020、23.028 毫秒，温控档位 6 至 8。
+
+`pages` 仅在原神进程选择转译器已有的 `HostPageTexturePolicy::InPlace`。每种写入都需要运行时确认格式、行距、使用方式和实际写入不会越过纹理区域。跟踪直接使用的纹理、临时纹理、复制和写回数量。记录内存池、导入内存及着色器缓存的计数。
+
 ## 复核
 
 本机原始记录在 `.local/gfx-hil/door73*/`。每场的 `console.log`、截图、窗口、诊断数据和构建摘要均按 `result.json` 校验。会话报告在 `sprints/20261217/live-upstream-door73*/`，完整对照保存在前一日。原始设备文件只留在本机。
@@ -226,6 +249,10 @@ Mesa `c88b6ebd3835dfcf0c5764fc7444e6dd2765c08e` 在已有描述符失效操作�
 | door73aa | 97e0533 | 164 | `67ee34d1f84d637fdd1c1b9fd46ebe93a92f5f4e63899047b2f72956b831ece5` |
 | door73ab | 50857d1 | 167 | `9180fc7b43a25ac2e0845ce6eaff398df69fde8a2f06b24b7839411fbff21420` |
 | door73ac | 6738891 | 171 | `02cae99205663b925f34b9418aca5c4d9140cc6ab02464be90ee2c1c3b40a66c` |
+| door73ad | e8d1df1 | 175 | `f4e68165b3eb3a216e69e684e451709bd3482c7ee2b435f10d3713199f34a96e` |
+| door73ae | 07f8a3c | 177 | `72a20668db0e30f1a2214bc726c9af1c11f6b7d7cff6426f8fc07787ebbe2455` |
+| door73af | 9d02cdc | 178 | `3339fdb827a8a7e2baeb4e2a9ddbb9cd8c9159654a6005625c9dca1dae078fb7` |
+| door73ag | 06591f1 | 179 | `9d1083a67a601fa406f6a8883f4ba82b3d800488a01bb7fa68eadf460d7ac17f` |
 
 在仓库根目录使用下列命令。逐步骤 CSV 的分块数和硬件分箱列仅在直接复制构建中采集。每行的 GPU 时间和前置间隔为中位数。首步的前置间隔不包含上一帧结束到本帧开始的时间。
 
@@ -251,6 +278,13 @@ python3 -B sprints/20261217/door-profile/restart.py door73ab
 python3 -B sprints/20261217/door-profile/host-cost.py door73ab active
 python3 -B sprints/20261217/door-profile/restart.py door73ac
 python3 -B sprints/20261217/door-profile/host-cost.py door73ac
+python3 -B sprints/20261217/door-profile/restart.py door73ad
+python3 -B sprints/20261217/door-profile/measure.py door73ae
+python3 -B sprints/20261217/door-profile/restart.py door73af
+python3 -B sprints/20261217/door-profile/pass-timing.py door73ae door73af
+python3 -B sprints/20261217/door-profile/host-cost.py door73af
+python3 -B sprints/20261217/door-profile/measure.py door73ag
+python3 -B sprints/20261217/door-profile/pass-timing.py door73ag
 python3 -B sprints/20261217/door-profile/host-replay.py
 python3 -B sprints/20261217/door-profile/measure.py --passes | cmp - sprints/20261217/door-profile/passes.csv
 ```
