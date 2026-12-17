@@ -1,0 +1,226 @@
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -677,7 +677,7 @@
+ static void gameProblem(char *line,size_t capacity,int row) {
+  std::lock_guard<std::mutex> lock(gProblemLock);
+  const char *problem=row==0?gFirstProblem:gLastProblems[row-1];
+- snprintf(line,capacity,"er%d %.26s",row,problem);
++ snprintf(line,capacity,"er%d %.59s",row,problem);
+ }
+ // Called once with the first problem, on the thread that hit it: a polling reader missed WidgetRenderer's, which crashed within its first second.
+ void (*native_bridge_metal_problem_hook)(const char *);
+@@ -1481,83 +1481,101 @@
+ // decoder is PVRTC1's: a block (8 bytes, 4 x 4 texels at 4 bits, 8 x 4 at 2) is a modulation word and a colour word with two
+ // colours, A (bits 15-1) and B (bits 31-16), each opaque (RGB 5:5:4 or 5:5:5) or translucent (ARGB 3:4:4:3 or 3:4:4:4); every
+ // texel blends the A and B images, each interpolated bilinearly between the four block centres around it (wrapping at the edges),
+-// by its modulation value. A level's blocks lie in Morton order, the y bit lowest. The 2-bit format's interpolated modulation
+-// mode is approximated (the texels it stores, their neighbours' mean between).
++// by its modulation value. A level's blocks lie in Morton order, the y bit lowest. 2-bit 格式的 mode 1 按 Metal 的邻块调制规则处理。
+ static bool isPvrtc(uint64_t format) {return format>=160 && format<=167;}
+ static uint64_t pvrtcCarrier(uint64_t format) {return (format&1)?71 /* RGBA8Unorm_sRGB */:70 /* RGBA8Unorm */;}
+-struct PvrtcColor {float r,g,b,a;};
+-static int pvrtc45(int v) {return (v<<1)|(v>>3);}
+-static int pvrtc35(int v) {return (v<<2)|(v>>1);}
+-static PvrtcColor pvrtcColor(uint32_t word,bool b) {
+- const uint32_t w=b?word>>16:word&0xffff;
+- int r,g,bl,a;
+- if(w&0x8000) {
+-  r=(w>>10)&31;g=(w>>5)&31;bl=b?(int)(w&31):pvrtc45((w>>1)&15);a=15;
+- } else {
+-  r=pvrtc45((w>>8)&15);g=pvrtc45((w>>4)&15);bl=b?pvrtc45(w&15):pvrtc35((w>>1)&7);a=((w>>12)&7)<<1;
+- }
+- return {r/31.0f,g/31.0f,bl/31.0f,a/15.0f};
+-}
++static const uint32_t pvrtcWeights[4]={0,3,5,8},pvrtcPunchWeights[4]={0,4,4,8};
+ static uint32_t pvrtcMorton(uint32_t x,uint32_t y,uint32_t across,uint32_t down) {
+  const uint32_t smaller=std::min(across,down);
+  uint32_t index=0,shift=0;
+  for(uint32_t bit=1;bit<smaller;bit<<=1){if(y&bit)index|=1u<<shift;shift++;if(x&bit)index|=1u<<shift;shift++;}
+  if(across>down)index|=(x/smaller)<<shift;else if(down>across)index|=(y/smaller)<<shift;
+  return index;
++}
++static int64_t pvrtcFloor(int64_t value,int64_t divisor) {
++ const int64_t quotient=value/divisor;
++ return value%divisor<0?quotient-1:quotient;
+ }
++static uint32_t pvrtcWrap(int64_t value,uint32_t modulus) {
++ const int64_t remainder=value%(int64_t)modulus;
++ return (uint32_t)(remainder<0?remainder+(int64_t)modulus:remainder);
++}
++static void pvrtcColors(uint64_t word,uint8_t out[2][4]) {
++ const uint32_t high=(uint32_t)(word>>32),a=high&0xffff,b=high>>16;
++ const auto four=[](uint32_t c){return c<<1|c>>3;};
++ if(b&0x8000){out[1][0]=(uint8_t)((b>>10)&31);out[1][1]=(uint8_t)((b>>5)&31);out[1][2]=(uint8_t)(b&31);out[1][3]=15;}
++ else{out[1][0]=(uint8_t)four((b>>8)&15);out[1][1]=(uint8_t)four((b>>4)&15);out[1][2]=(uint8_t)four(b&15);out[1][3]=(uint8_t)(((b>>12)&7)<<1);}
++ if(a&0x8000){out[0][0]=(uint8_t)((a>>10)&31);out[0][1]=(uint8_t)((a>>5)&31);out[0][2]=(uint8_t)four((a>>1)&15);out[0][3]=15;}
++ else{const uint32_t blue=(a>>1)&7;out[0][0]=(uint8_t)four((a>>8)&15);out[0][1]=(uint8_t)four((a>>4)&15);out[0][2]=(uint8_t)(blue<<2|blue>>1);out[0][3]=(uint8_t)(((a>>12)&7)<<1);}
++}
++static uint64_t pvrtcWord(const std::vector<uint64_t> &words,uint32_t across,uint32_t down,int64_t x,int64_t y,uint32_t bw,uint32_t bh) {
++ return words[(size_t)pvrtcWrap(pvrtcFloor(y,bh),down)*across+pvrtcWrap(pvrtcFloor(x,bw),across)];
++}
++static uint32_t pvrtcStored(const std::vector<uint64_t> &words,uint32_t across,uint32_t down,int64_t x,int64_t y,uint32_t bw,uint32_t bh) {
++ const uint64_t word=pvrtcWord(words,across,down,x,y,bw,bh);
++ const uint32_t lx=pvrtcWrap(x,bw),ly=pvrtcWrap(y,bh);
++ uint32_t m=(uint32_t)word;
++ if(((word>>32)&1)==0)return ((m>>(8*ly+lx))&1)?8:0;
++ if(m&1)m=(m&~(1u<<20))|(((m>>21)&1)<<20);
++ m=(m&~1u)|((m>>1)&1);
++ return pvrtcWeights[(m>>(2*((8*ly+lx)/2)))&3];
++}
++static uint32_t pvrtcWeightTwoBits(const std::vector<uint64_t> &words,uint32_t across,uint32_t down,int64_t x,int64_t y,uint32_t bw,uint32_t bh) {
++ const uint64_t word=pvrtcWord(words,across,down,x,y,bw,bh);
++ if(((word>>32)&1)==0 || ((pvrtcWrap(x,bw)^pvrtcWrap(y,bh))&1)==0)
++  return pvrtcStored(words,across,down,x,y,bw,bh);
++ const uint32_t m=(uint32_t)word;
++ if((m&1)==0)
++  return (pvrtcStored(words,across,down,x,y-1,bw,bh)+pvrtcStored(words,across,down,x,y+1,bw,bh)+
++          pvrtcStored(words,across,down,x-1,y,bw,bh)+pvrtcStored(words,across,down,x+1,y,bw,bh)+2)/4;
++ return (m>>20)&1
++  ? (pvrtcStored(words,across,down,x,y-1,bw,bh)+pvrtcStored(words,across,down,x,y+1,bw,bh)+1)/2
++  : (pvrtcStored(words,across,down,x-1,y,bw,bh)+pvrtcStored(words,across,down,x+1,y,bw,bh)+1)/2;
++}
++static uint32_t pvrtcUpscale(uint32_t value,bool twoBit,bool color) {
++ if(!twoBit)return color?(value>>1)+(value>>6):value+(value>>4);
++ return color?(value>>2)+(value>>7):(value>>1)+(value>>5);
++}
+ // Decodes a level of width x height texels from `length` bytes of blocks into RGBA8 rows of width * 4 bytes.
+ static void pvrtcDecode(const uint8_t *data,size_t length,uint32_t width,uint32_t height,bool twoBit,bool alpha,uint8_t *out) {
+- const int bw=twoBit?8:4,bh=4;
+- uint32_t across=1,down=1;
+- while(across*bw<width)across<<=1;
+- while(down*bh<height)down<<=1;
+- std::vector<PvrtcColor> colorA(across*down),colorB(across*down);
+- std::vector<uint32_t> modulation(across*down),mode(across*down);
++ const uint32_t bw=twoBit?8:4,bh=4,across=(width+bw-1)/bw,down=(height+bh-1)/bh;
++ std::vector<uint64_t> words((size_t)across*down,0);
+  for(uint32_t y=0;y<down;y++)for(uint32_t x=0;x<across;x++) {
+-  const size_t at=(size_t)pvrtcMorton(x,y,across,down)*8;uint32_t m=0,c=0;
+-  if(at+8<=length){memcpy(&m,data+at,4);memcpy(&c,data+at+4,4);}
+-  const size_t i=y*across+x;modulation[i]=m;mode[i]=c&1;colorA[i]=pvrtcColor(c,false);colorB[i]=pvrtcColor(c,true);
++  const size_t at=(size_t)pvrtcMorton(x,y,across,down)*8;
++  if(at+8<=length)memcpy(&words[(size_t)y*across+x],data+at,8);
+  }
+- static const int fourBit[2][4]={{0,3,5,8},{0,4,4,8}};
+  for(uint32_t y=0;y<height;y++)for(uint32_t x=0;x<width;x++) {
+-  // The four block centres around the texel, and its weights between them.
+-  const int px=(int)x-bw/2,py=(int)y-bh/2;
+-  const int x0=px>=0?px/bw:-((bw-1-px)/bw),y0=py>=0?py/bh:-((bh-1-py)/bh);
+-  const float fx=(float)(px-x0*bw)/bw,fy=(float)(py-y0*bh)/bh;
+-  auto at=[&](int bx,int by){return (size_t)(((by%(int)down)+(int)down)%(int)down)*across+(size_t)(((bx%(int)across)+(int)across)%(int)across);};
+-  const size_t p=at(x0,y0),q=at(x0+1,y0),r=at(x0,y0+1),t=at(x0+1,y0+1);
+-  auto blend=[&](const std::vector<PvrtcColor> &c){
+-   PvrtcColor o;
+-   o.r=(c[p].r*(1-fx)+c[q].r*fx)*(1-fy)+(c[r].r*(1-fx)+c[t].r*fx)*fy;
+-   o.g=(c[p].g*(1-fx)+c[q].g*fx)*(1-fy)+(c[r].g*(1-fx)+c[t].g*fx)*fy;
+-   o.b=(c[p].b*(1-fx)+c[q].b*fx)*(1-fy)+(c[r].b*(1-fx)+c[t].b*fx)*fy;
+-   o.a=(c[p].a*(1-fx)+c[q].a*fx)*(1-fy)+(c[r].a*(1-fx)+c[t].a*fx)*fy;
+-   return o;};
+-  const PvrtcColor a=blend(colorA),b=blend(colorB);
+-  // The texel's own block: its modulation.
+-  const size_t own=(size_t)(y/bh)%down*across+(size_t)(x/bw)%across;
+-  const uint32_t m=modulation[own],tx=x%bw,ty=y%bh;
+-  int weight=0;bool punch=false;
+-  if(!twoBit) {
+-   const int v=(int)((m>>(2*(ty*4+tx)))&3);weight=fourBit[mode[own]][v];punch=mode[own] && v==2;
+-  } else if(!mode[own]) {
+-   weight=((m>>(ty*8+tx))&1)?8:0;
+-  } else {
+-   auto stored=[&](uint32_t sx){return fourBit[0][(m>>(2*((ty*8+sx)/2)))&3];};
+-   weight=((tx+ty)&1)?(stored((tx+7)%8)+stored((tx+1)%8))/2:stored(tx);
++  const int64_t px=(int64_t)x-bw/2,py=(int64_t)y-bh/2;
++  const int64_t bx=pvrtcFloor(px,bw),by=pvrtcFloor(py,bh);
++  const uint32_t u=(uint32_t)(px-bx*bw),v=(uint32_t)(py-by*bh);
++  const uint64_t corners[4]={pvrtcWord(words,across,down,bx,by,bw,bh),pvrtcWord(words,across,down,bx+1,by,bw,bh),
++                             pvrtcWord(words,across,down,bx,by+1,bw,bh),pvrtcWord(words,across,down,bx+1,by+1,bw,bh)};
++  const uint32_t cornerWeights[4]={(bw-u)*(bh-v),u*(bh-v),(bw-u)*v,u*v};
++  uint8_t colors[4][2][4];
++  for(uint32_t i=0;i<4;i++)pvrtcColors(corners[i],colors[i]);
++  uint32_t weight=0;bool punch=false;
++  if(twoBit)weight=pvrtcWeightTwoBits(words,across,down,x,y,bw,bh);
++  else {
++   const uint64_t own=pvrtcWord(words,across,down,x,y,bw,bh);
++   const uint32_t index=(uint32_t)((own>>(2*(4*(y%4)+x%4)))&3);
++   const bool mode=((own>>32)&1)!=0;
++   weight=mode?pvrtcPunchWeights[index]:pvrtcWeights[index];punch=mode&&index==2;
+   }
+-  const float w=weight/8.0f;
+   uint8_t *o=out+((size_t)y*width+x)*4;
+-  o[0]=(uint8_t)lrintf((a.r+(b.r-a.r)*w)*255.0f);o[1]=(uint8_t)lrintf((a.g+(b.g-a.g)*w)*255.0f);
+-  o[2]=(uint8_t)lrintf((a.b+(b.b-a.b)*w)*255.0f);
+-  o[3]=!alpha?255:punch?0:(uint8_t)lrintf((a.a+(b.a-a.a)*w)*255.0f);
++  for(uint32_t channel=0;channel<4;channel++) {
++   uint32_t sums[2]={0,0};
++   for(uint32_t endpoint=0;endpoint<2;endpoint++)
++    for(uint32_t i=0;i<4;i++)sums[endpoint]+=colors[i][endpoint][channel]*cornerWeights[i];
++   const uint32_t a=pvrtcUpscale(sums[0],twoBit,channel<3),b=pvrtcUpscale(sums[1],twoBit,channel<3);
++   o[channel]=(uint8_t)((a*(8-weight)+b*weight)/8);
++  }
++  if(punch)o[3]=0;
++  if(!alpha)o[3]=255;
+  }
+ }
+ static size_t pvrtcLevelBytes(uint32_t width,uint32_t height,bool twoBit) {
+- uint32_t across=1,down=1;
+- while(across*(twoBit?8u:4u)<width)across<<=1;
+- while(down*4u<height)down<<=1;
+- return (size_t)across*down*8;
++ const uint32_t bw=twoBit?8:4;
++ return (size_t)((width+bw-1)/bw)*((height+3)/4)*8;
+ }
+ // All clients use one sample by default. The override also allows host qualification.
+ static bool singleSample() {
+@@ -1633,29 +1651,38 @@
+  return notePurgeable(1,nmb_texture_set_purgeable_state(_handle,state),state,[self allocatedSize],_purgeCounted,"texture");
+ }
+ NB_RESOURCE_SPI
+-- (id<MTLTexture>)view:(NmbTexture *)handle {
++- (id<MTLTexture>)view:(NmbTexture *)handle pvrtc:(uint32_t)pvrtc {
+  if(!handle){NBLOG(@"native-metal: texture view refused: %@",lastError());return nil;}
+  NBTexture *view=[NBTexture new];view.handle=handle;NmbTextureDescriptor descriptor;nmb_texture_describe(handle,&descriptor);view.descriptor=descriptor;
+- view.parent=(id<MTLTexture>)self;view.buffer=_buffer;view.offset=_offset;view.rowBytes=_rowBytes;
++ view.parent=(id<MTLTexture>)self;view.buffer=_buffer;view.offset=_offset;view.rowBytes=_rowBytes;view.pvrtc=pvrtc;
+  if(_surface) {
+   view.surface=(IOSurfaceRef)CFRetain(_surface);
+   view.surfacePlane=_surfacePlane;
+  }
+  return (id<MTLTexture>)view;
++}
++static bool pvrtcViewAllowed(uint32_t parent,uint64_t format) {
++ return isPvrtc(format)?parent && (parent|1)==(format|1):parent==0;
+ }
+ - (id<MTLTexture>)newTextureViewWithPixelFormat:(MTLPixelFormat)format {
+- if(isPvrtc(format))format=(MTLPixelFormat)pvrtcCarrier(format);
+- return [self view:nmb_texture_new_view(_handle,format,0,nullptr,nullptr,true)];
++ const uint32_t pvrtc=isPvrtc(format)?(uint32_t)format:0;
++ if(!pvrtcViewAllowed(_pvrtc,format)){NBLOG(@"native-metal: texture view refused: PVRTC format %llu over %u",(unsigned long long)format,_pvrtc);return nil;}
++ if(pvrtc)format=(MTLPixelFormat)pvrtcCarrier(format);
++ return [self view:nmb_texture_new_view(_handle,format,0,nullptr,nullptr,true) pvrtc:pvrtc];
+ }
+ - (id<MTLTexture>)newTextureViewWithPixelFormat:(MTLPixelFormat)format textureType:(MTLTextureType)type levels:(NSRange)levels slices:(NSRange)slices {
+  const uint64_t l[2]={levels.location,levels.length},s[2]={slices.location,slices.length};
+- if(isPvrtc(format))format=(MTLPixelFormat)pvrtcCarrier(format);
+- return [self view:nmb_texture_new_view(_handle,format,type,l,s,false)];
++ const uint32_t pvrtc=isPvrtc(format)?(uint32_t)format:0;
++ if(!pvrtcViewAllowed(_pvrtc,format)){NBLOG(@"native-metal: texture view refused: PVRTC format %llu over %u",(unsigned long long)format,_pvrtc);return nil;}
++ if(pvrtc)format=(MTLPixelFormat)pvrtcCarrier(format);
++ return [self view:nmb_texture_new_view(_handle,format,type,l,s,false) pvrtc:pvrtc];
+ }
+ - (id<MTLTexture>)newTextureViewWithPixelFormat:(MTLPixelFormat)format textureType:(MTLTextureType)type levels:(NSRange)levels slices:(NSRange)slices swizzle:(MTLTextureSwizzleChannels)swizzle {
+  const uint64_t l[2]={levels.location,levels.length},r[2]={slices.location,slices.length};
+- if(isPvrtc(format))format=(MTLPixelFormat)pvrtcCarrier(format);
+- return [self view:nmb_texture_new_view_swizzle(_handle,format,type,l,r,packedSwizzle(swizzle))];
++ const uint32_t pvrtc=isPvrtc(format)?(uint32_t)format:0;
++ if(!pvrtcViewAllowed(_pvrtc,format)){NBLOG(@"native-metal: texture view refused: PVRTC format %llu over %u",(unsigned long long)format,_pvrtc);return nil;}
++ if(pvrtc)format=(MTLPixelFormat)pvrtcCarrier(format);
++ return [self view:nmb_texture_new_view_swizzle(_handle,format,type,l,r,packedSwizzle(swizzle)) pvrtc:pvrtc];
+ }
+ static uint64_t pixelFormatBlockHeight(uint64_t format) {
+  if((format>=130 && format<=153) || (format>=170 && format<=183))return 4;
+@@ -1755,6 +1782,7 @@
+  [self replaceRegion:r mipmapLevel:level slice:0 withBytes:bytes bytesPerRow:row bytesPerImage:image];
+ }
+ - (void)getBytes:(void *)bytes bytesPerRow:(NSUInteger)row bytesPerImage:(NSUInteger)image fromRegion:(MTLRegion)r mipmapLevel:(NSUInteger)level slice:(NSUInteger)slice {
++ if(_pvrtc){NBLOG(@"native-metal: getBytes refused: PVRTC block readback is unsupported");return;}
+  const uint64_t region[6]={r.origin.x,r.origin.y,r.origin.z,r.size.width,r.size.height,r.size.depth};
+  uint64_t length;
+  if(!textureTransferLength(r.size,_descriptor.format,row,image,length)) {

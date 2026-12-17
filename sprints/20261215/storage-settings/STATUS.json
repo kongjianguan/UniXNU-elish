@@ -1,0 +1,203 @@
+{
+  "schema": "elish.storage-settings.status.v1",
+  "task": "恢复设置中存储统计不准确的修复并保留离线可复验材料",
+  "scope": {
+    "allowed_writes": [
+      "drivers/AdrenoMetal/bridge/StorageUsage.h",
+      "sprints/20261215/storage-settings/"
+    ],
+    "observed_boundaries": {
+      "other_repo_files_modified": false,
+      "device_contacted": false,
+      "ssh_used": false,
+      "tmp_read_or_written": false,
+      "windows_d_drive_touched": false,
+      "cleanup_run": false,
+      "git_mutation_run": false
+    }
+  },
+  "implementation": {
+    "header": {
+      "path": "drivers/AdrenoMetal/bridge/StorageUsage.h",
+      "bytes": 19415,
+      "sha256": "703ab69f8fae60585e23417f8bde8f76fe61c0eeb964dfc233bd52501543aeb6"
+    },
+    "application_patch": {
+      "path": "sprints/20261215/storage-settings/NativeBridgeMetalFrontend-storage.patch",
+      "bytes": 330,
+      "sha256": "5fca68bf82e54fa3171aef23f22cd4432a0989c8fe92d6b23e1b01bcecdb1a38",
+      "includes": [
+        "NativeBridgeMetalFrontend.mm: #include \"StorageUsage.h\"",
+        "NativeBridgeMetalFrontend.mm: StorageUsage::configure();"
+      ],
+      "frontend_actual_file_changed": false,
+      "reconstructed_source_pre_patch_sha256": "260db33e369ac3f982b1fc6360767ef7d9c231d0b2badccf3d2a28cd8a62610d",
+      "reconstructed_source_post_patch_sha256": "027cec09627f374b1a7c8b35e723a5c988c42f2bf226905d6dd90730a78bf7fd",
+      "patch_apply_return_code": 0
+    },
+    "hook_behavior": [
+      "仅在 Preferences 进程且 mainBundleIdentifier 为 com.apple.Preferences 时启用",
+      "替换 SAAppSizer 与 StorageDataAppsWrapper 的 startObservingWithUpdateHandler:、stopObserving，以及 StorageDataAppsWrapper 的 updateApps:",
+      "卷数据只读取 /private/var 的 ATTR_VOL_SIZE 与 ATTR_VOL_SPACEAVAIL，used = total - available",
+      "应用数据来自 STStorageDataManager.applicationRecords，经 /private/var realpath、设备号、占位过滤、父应用分组、去重和嵌套容器去重后调用 STSizeOfPath",
+      "结果写入真实 SAAppSizerResults 的 appData、diskUsed、diskCapacity；仅添加 com.apple.fakeapp.SystemData = max(0, used - apps)",
+      "主线程回调，串行队列合并刷新，并注册已有通知符号与 4 秒定时刷新"
+    ]
+  },
+  "offline_data_recomputation": {
+    "script": {
+      "path": "sprints/20261215/storage-settings/recompute.py",
+      "bytes": 12720,
+      "sha256": "ef2eba7ace1af1024ed4044865ed91f37901ef2701cf9c4bb1f87bc9657b8e13"
+    },
+    "output": {
+      "path": "sprints/20261215/storage-settings/recompute.json",
+      "bytes": 9898,
+      "sha256": "b764826a1eb7acece31fa61808d5a05430af96593a3da62b68d22c74be925350"
+    },
+    "input_evidence": {
+      "capacity03_info_sha256": "749b866533e47475237feb9681808628f357c4b784ad5e6b8c349b5bb3439b1e",
+      "capacity04_info_sha256": "97144c8954e3f2d6a4e0b42229752065f0fa2b7f02068ce258379fc0b90f79b9",
+      "StorageData_candidate_sha256": "9de722ca6d4ff2f2ae3c6e992a1585d06f9d762dd5745325353a4121e14dfd93",
+      "StorageData_full_asm_sha256": "53545a9a52fa4566114f138fff714f4908c664d7d763c1a76e0343740e72c384",
+      "StorageSettingsUI_asm_sha256": "979b8d4b7eb0db126289af8b988e708814999ffc91476dd5d765dddff96bf0e9"
+    },
+    "verified_checks": {
+      "distinct_root_and_data_devices": true,
+      "block_geometry_matches": true,
+      "capacity03_mixed_formula_reproduced": true,
+      "capacity04_mixed_formula_reproduced": true,
+      "capacity04_clamp_reproduced": true,
+      "capacity04_gauge_reproduced": true,
+      "corrected_samples_balance": true,
+      "corrected_display_uses_data_volume": true,
+      "old_samples_detected_as_wrong": true
+    },
+    "results": {
+      "root": {
+        "device": "/dev/disk3s1",
+        "total_bytes": 3303014400,
+        "available_bytes": 116633600
+      },
+      "data": {
+        "device": "/dev/disk1s1",
+        "total_bytes": 91268055040
+      },
+      "capacity03": {
+        "data_available_bytes": 80427970560,
+        "corrected_used_bytes": 10840084480,
+        "corrected_header": "10.84 GB/92 GB已使用",
+        "corrected_gauge_available_bytes": 81159915520,
+        "corrected_gauge_available_display": "81.16 GB",
+        "old_header": "1.07 GB/92 GB已使用",
+        "old_gauge_available_display": "171.88 GB"
+      },
+      "capacity04": {
+        "data_available_bytes": 80418578432,
+        "corrected_used_bytes": 10849476608,
+        "corrected_header": "10.85 GB/92 GB已使用",
+        "corrected_gauge_available_bytes": 81150523392,
+        "corrected_gauge_available_display": "81.15 GB",
+        "old_header": "1.07 GB/92 GB已使用",
+        "old_gauge_available_display": "171.89 GB"
+      }
+    }
+  },
+  "residual_followup": {
+    "patch": {
+      "path": "sprints/20261215/storage-settings/StorageUsage-residual.patch",
+      "bytes": 8649,
+      "sha256": "81512b4a6d0d6e520ac5b7dd0d43ec54641cb2398a22f002be48590df496ff13",
+      "target": "drivers/AdrenoMetal/bridge/StorageUsage.h",
+      "applied_to_target": false,
+      "target_sha256": "703ab69f8fae60585e23417f8bde8f76fe61c0eeb964dfc233bd52501543aeb6",
+      "dry_run_return_code": 0
+    },
+    "script": {
+      "path": "sprints/20261215/storage-settings/residual.py",
+      "bytes": 14375,
+      "sha256": "6e437e57adc0d50387ebedc13c310a23fdb90d3a88e15418903f0f57f8c1da14"
+    },
+    "output": {
+      "path": "sprints/20261215/storage-settings/residual.json",
+      "bytes": 8488,
+      "sha256": "ee05eca16900fa183ec9125b42a52a6d42c708a0812043753b598bc7ae1d1780"
+    },
+    "report": {
+      "path": "sprints/20261215/storage-settings/RESIDUAL.md",
+      "bytes": 7601,
+      "sha256": "71c252b780e598e02aeb7c8255514a2946ba2b70f0d662beb5a3f8b67b8d2769"
+    },
+    "verified_from_archive": {
+      "data_total_bytes": 91268055040,
+      "data_raw_available_bytes": 80418578432,
+      "data_raw_used_bytes": 10849476608,
+      "data_important_available_bytes": 83219285923,
+      "data_important_used_bytes": 8048769117,
+      "system_root_used_bytes": 3172610048,
+      "preboot_bindfs_alias": true,
+      "clone_totals_all_zero": true,
+      "app_counts_zero_in_trace": true
+    },
+    "patch_fixes": [
+      "Data 卷已用量改用 NSURLVolumeAvailableCapacityForImportantUsageKey 计算",
+      "新增根卷 System 分类，跳过 bindfs 别名 preboot 和 Data 卷上的 overprovisioning 文件",
+      "SystemData 扣除应用合计与 System 分类",
+      "groupContainerURLs 中只归属一个应用分组的共享容器计入该应用，多归属组保留在 SystemData"
+    ],
+    "remaining_unverified": [
+      "受控头文件未改动，未编译和生成镜像",
+      "Preferences 实际应用列表数量与非零应用分类",
+      "多归属共享组、PluginKit 容器、外部媒体数据、Photos/Messages 克隆修正",
+      "系统数据明细 dictionary",
+      "页面首次占位阶段、最终标题与容量条以及 256 MiB 写入释放刷新"
+    ]
+  },
+  "compile_validation": {
+    "header_probe": {
+      "source": "sprints/20261215/storage-settings/.objc-tmp/StorageUsageProbe.mm",
+      "output": "sprints/20261215/storage-settings/.objc-tmp/StorageUsageProbe.o",
+      "output_bytes": 316576,
+      "output_sha256": "369c020f59c625434d678c09d35f6fa080a3b8e7c6f236cf167843b51de10a8a",
+      "toolchain": "clang++ -arch arm64 -target arm64-apple-ios17.0 against iPhoneOS17.5.sdk, -fobjc-arc -std=c++17 -Werror -Wall -Wextra",
+      "return_code": 0
+    },
+    "patched_frontend_syntax": {
+      "source": "sprints/20261215/storage-settings/.objc-tmp/apply-prod/NativeBridgeMetalFrontend.mm",
+      "toolchain": "clang++ -target arm64-apple-ios17.0 against iPhoneOS17.5.sdk, -O2 -std=c++17 -fobjc-arc -Wall -Wextra -Werror -fsyntax-only",
+      "return_code": 0
+    },
+    "python_ast": {
+      "files": [
+        "sprints/20261215/storage-settings/capture.py",
+        "sprints/20261215/storage-settings/recompute.py"
+      ],
+      "return_code": 0
+    }
+  },
+  "capture_script": {
+    "path": "sprints/20261215/storage-settings/capture.py",
+    "bytes": 9489,
+    "sha256": "36a427742ed8a50bc53f6281917e3b43129d291672176a4e5c76ac02410f99fb",
+    "entrypoint": "exercise(request, directory)",
+    "flow": [
+      "window-start storage 并打开 Preferences 的 iPad储存空间",
+      "采集 baseline AX tree、storage-info、截图",
+      "调用 storage-check allocate 分配 256 MiB，采集写入后的 live 与重新进入后的 settled 状态",
+      "在 finally 中调用 storage-check release，采集释放后的 live 与 restored 状态",
+      "输出 storage.json 与 storage-summary.json，并执行 window-end 与 ax close"
+    ],
+    "executed_on_device": false
+  },
+  "device_validation": {
+    "status": "not_run",
+    "reason": "按本轮边界未接触设备、未连接 SSH、未构建或启动带补丁镜像",
+    "pending": [
+      "Preferences 加载 StorageSettingsUI 后 SAAppSizer / StorageDataAppsWrapper 钩子实际安装并收到回调",
+      "真实 LSApplicationRecord 与 STSizeOfPath 得到非零应用分类，分类合计与 Data 卷已用量一致",
+      "页面结束加载并显示 System Data，标题与容量条在合理数据下显示 Data 卷口径",
+      "256 MiB 写入后 Data 已用量与 System Data 同步变化，释放后恢复",
+      "将应用补丁合入目标前端构建后生成真机镜像并运行 capture.py"
+    ]
+  }
+}

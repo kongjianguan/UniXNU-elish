@@ -1,0 +1,23 @@
+diff --git a/src/freedreno/vulkan/tu_util.cc b/src/freedreno/vulkan/tu_util.cc
+--- a/src/freedreno/vulkan/tu_util.cc
++++ b/src/freedreno/vulkan/tu_util.cc
+@@ -17,5 +17,8 @@
+ #include "common/freedreno_rd_output.h"
+ #include "tu_device.h"
+ #include "tu_pass.h"
++
++#include <os/log.h>
++#include <string.h>
+
+ static const struct debug_control tu_debug_options[] = {
+@@ -214,4 +217,10 @@
+    const char *error_str = vk_Result_to_str(error);
++   if (error == VK_ERROR_INITIALIZATION_FAILED) {
++      const char *slash = strrchr(file, '/');
++      snprintf(buffer, sizeof(buffer), "ElishTurnip init %s:%d %s",
++               slash ? slash + 1 : file, line, error_str);
++      os_log_error(OS_LOG_DEFAULT, "%{public}s", buffer);
++   }
+
+    if (format) {
+       va_start(ap, format);

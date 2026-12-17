@@ -1,0 +1,43 @@
+{
+  "patch": {
+    "path": "drivers/AdrenoMetal/bridge/metal-alpha-audit.patch",
+    "sha256": "dc1ba58056e9bf023a4b159efecdd582d09220d667b59d7c5d10e59ef2ad198a"
+  },
+  "base": {
+    "sha256": "da5463345ee19c82a698b3a570e128c1c2921321c9412b4b0af802dedb7864d8",
+    "description": "drawable-store + frame-profile + metal-turn-plane + metal-game-metrics + metal-app-frames + metal-layer-light + metal-display-pass + metal-encoding"
+  },
+  "final": {
+    "sha256": "dc01b7cfe0a916010dd18e4ef8f4127d1684274eb739ee8c007307ec2c86a0ff",
+    "work_copy_sha256": "dc01b7cfe0a916010dd18e4ef8f4127d1684274eb739ee8c007307ec2c86a0ff"
+  },
+  "dry_run": {
+    "command": "patch --dry-run -p1 -F0 -i drivers/AdrenoMetal/bridge/metal-alpha-audit.patch sprints/20261215/alpha-audit/work/base.mm",
+    "returncode": 0,
+    "stdout": "patching file '/Users/he/workspace/git_repo/UniXNU-elish/sprints/20261215/alpha-audit/work/base.mm'"
+  },
+  "patch_targets": [
+    "--- a/NativeBridgeMetalFrontend.mm",
+    "+++ b/NativeBridgeMetalFrontend.mm"
+  ],
+  "forbidden_files": {
+    "drivers/AdrenoMetal/bridge/metal-layer-light.patch": "34a878e689dc9dec38554ecf6f475c943a1d72818ccd04e98e85af2dc0850671",
+    "drivers/AdrenoMetal/bridge/metal-encoding.patch": "94970183f33e10fce87e9a17543dd1ac76d6e09bbbaea83aed502dccb000a066",
+    "drivers/AdrenoMetal/bridge/metal-display-pass.patch": "39d7499fc0454ab4ce697875e86ee10a26e5e3e3118fe4632c12c195a23442a5",
+    "drivers/AdrenoMetal/bridge/build-display.py": "70af27f5c24469d461a6fc75c8297069353cf9dd73dad0b69fd30c2ecdfbaffe"
+  },
+  "anchors": {
+    "alphaInvalidate": 11,
+    "alphaShare": 7,
+    "alphaRecord": 3,
+    "alphaSnapshot": 3,
+    "alphaUnchanged": 4,
+    "gAlphaSkipped": 4,
+    "kAlphaReadLimit": 3
+  },
+  "limits": [
+    "no compile",
+    "no device run",
+    "no new A8 runtime observation"
+  ]
+}

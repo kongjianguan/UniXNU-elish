@@ -1,0 +1,391 @@
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -234,10 +234,11 @@
+ static std::atomic<bool> gRhythm{false}, gBufferError{false};
+ static std::atomic<uint32_t> gAlphaSources{0},gAlphaWrites{0};
+ static std::atomic<uint32_t> gAlphaMask{0};
+-static std::atomic<uint32_t> gAlphaChecks{0},gAlphaEqual{0},gAlphaFailed{0};
++static std::atomic<uint32_t> gAlphaChecks{0},gAlphaEqual{0},gAlphaFailed{0},gAlphaSkipped{0},gAlphaEligible{0};
+ static std::atomic<uint32_t> gAlphaSize{0},gAlphaCpu{0},gAlphaGpu{0},gAlphaBinding{0};
+ static std::atomic<uint32_t> gAlphaRange{0},gAlphaHash{0},gAlphaVariety{0};
+ static std::atomic<uint32_t> gAlphaCd{0},gAlphaPartial{0},gAlphaBlits{0},gAlphaRejected{0};
++static constexpr uint64_t kAlphaReadLimit=1ull<<20;
+ static std::atomic<uint32_t> gOptionWrites{0},gOptionReads{0},gOptionRejected{0};
+ static std::atomic<uint32_t> gAtlasWrites{0},gAtlasReplaced{0},gAtlasBound{0},gOtherBound{0};
+ static std::atomic<uint32_t> gHdrUsage{0},gHdrStorage{0},gHdrSamples{0};
+@@ -277,27 +278,28 @@
+ 
+ struct AlphaSample {
+  uint32_t hash=2166136261u;
++ uint64_t digest=14695981039346656037ull;
+  uint32_t coverage=0;
+  uint32_t range=0;
+  uint32_t variety=0;
+ };
+ 
+ static AlphaSample measureAlpha(const uint8_t *bytes,size_t pitch,size_t width,size_t height) {
+- const size_t rows=std::min<size_t>(height,64);
+- uint32_t solid=0,edge=0;
+- uint32_t histogram[256]={};
+  AlphaSample sample;
+- for(size_t row=0;row<rows;++row) {
+-  const uint8_t *line=bytes+((2*row+1)*height/(2*rows))*pitch;
++ if(!bytes || !width || !height)return sample;
++ uint32_t histogram[256]={};
++ for(size_t row=0;row<height;++row) {
++  const uint8_t *line=bytes+row*pitch;
+   for(size_t x=0;x<width;++x) {
+    const uint8_t alpha=line[x];
+    ++histogram[alpha];
+-   solid+=alpha==255;
+-   edge+=alpha>0 && alpha<255;
+    sample.hash=(sample.hash^alpha)*16777619u;
++   sample.digest=(sample.digest^alpha)*1099511628211ull;
+   }
+  }
+- sample.coverage=(uint32_t)((solid*1000ull/(width*rows))<<16)|(uint32_t)(edge*1000ull/(width*rows));
++ const uint64_t pixels=(uint64_t)width*height;
++ const uint64_t edge=pixels-histogram[0]-histogram[255];
++ sample.coverage=((uint32_t)((uint64_t)histogram[255]*1000ull/pixels)<<16)|(uint32_t)(edge*1000ull/pixels);
+  uint32_t low=255,high=0,mode=0;
+  for(uint32_t i=0;i<256;++i) {
+   if(!histogram[i])continue;
+@@ -306,7 +308,7 @@
+   if(histogram[i]>histogram[mode])mode=i;
+   ++sample.variety;
+  }
+- sample.range=(low<<24)|(high<<16)|(mode<<8)|uint32_t(histogram[mode]*100ull/(width*rows));
++ sample.range=(low<<24)|(high<<16)|(mode<<8)|uint32_t((uint64_t)histogram[mode]*100ull/pixels);
+  return sample;
+ }
+ static void bufferProblem(const char *stage, uint64_t bytes, uint64_t options) {
+@@ -615,7 +617,7 @@
+      if(phase==3)snprintf(line,sizeof line,"ag %08x %08x %08x",gAlphaSize.load(),gAlphaCpu.load(),gAlphaGpu.load());
+      if(phase==4)snprintf(line,sizeof line,"ah %08x %08x %u %u",gAlphaRange.load(),gAlphaHash.load(),gAlphaVariety.load(),gAlphaEqual.load());
+      if(phase==5)snprintf(line,sizeof line,"ab %08x %u %u %u %u",gAlphaBinding.load(),gAlphaChecks.load(),gAlphaFailed.load(),(unsigned)gProblems.load(),(unsigned)gCommitFailures.load());
+-     if(phase==6)snprintf(line,sizeof line,"ac %u %u %u %u",gAlphaCd.load(),gAlphaPartial.load(),gAlphaBlits.load(),gAlphaRejected.load());
++     if(phase==6)snprintf(line,sizeof line,"ac %u %u %u %u %u",gAlphaCd.load(),gAlphaPartial.load(),gAlphaBlits.load(),gAlphaRejected.load(),gAlphaSkipped.load());
+      if(phase==7)snprintf(line,sizeof line,"gs %08x %u %u %u",single.a,single.c>>16,(uint32_t)(single.t3-single.t2),longest.c>>16);
+      if(phase==8)snprintf(line,sizeof line,"hdr %x %u %u",gHdrUsage.load(),gHdrStorage.load(),gHdrSamples.load());
+      if(phase==9)snprintf(line,sizeof line,"bl %u %u %u",gOptionWrites.load(),gOptionReads.load(),gOptionRejected.load());
+@@ -1286,8 +1288,11 @@
+ @end
+ @interface NBTexture : NBObject
+ @property(atomic) BOOL initialPattern;
+-@property(atomic) AlphaSample alphaUpload;
+-@property(atomic) BOOL fullAlphaUpload;
++- (void)alphaInvalidate;
++- (void)alphaShare;
++- (void)alphaRecord:(AlphaSample)sample full:(BOOL)full;
++- (BOOL)alphaSnapshot:(AlphaSample *)sample generation:(uint64_t *)generation;
++- (BOOL)alphaUnchanged:(uint64_t)generation sample:(const AlphaSample *)sample;
+ @property(nonatomic) NmbTexture *handle;
+ @property(nonatomic) uint32_t pvrtc;   // the PVRTC format the texture was asked for, decoded into its RGBA8 (0: none)
+ - (void)replacePvrtcRegion:(MTLRegion)r mipmapLevel:(NSUInteger)level slice:(NSUInteger)slice withBytes:(const void *)bytes length:(size_t)length;
+@@ -1591,11 +1596,63 @@
+ }
+ @implementation NBTexture {
+  uint8_t _purgeCounted;   // as NBBuffer's
++ BOOL _alphaShared;
++ BOOL _alphaPristine;
++ uint64_t _alphaGeneration;
++ uint64_t _alphaUploadGeneration;
++ AlphaSample _alphaSample;
+ }
++- (void)alphaInvalidate {
++ if(self.pixelFormat!=MTLPixelFormatA8Unorm)return;
++ @synchronized(self) {
++  ++_alphaGeneration;
++  _alphaPristine=NO;
++ }
++}
++- (void)alphaShare {
++ if(self.pixelFormat!=MTLPixelFormatA8Unorm)return;
++ @synchronized(self) {
++  _alphaShared=YES;
++  ++_alphaGeneration;
++  _alphaPristine=NO;
++ }
++}
++- (void)alphaRecord:(AlphaSample)sample full:(BOOL)full {
++ @synchronized(self) {
++  ++_alphaGeneration;
++  if(full) {
++   _alphaSample=sample;
++   _alphaUploadGeneration=_alphaGeneration;
++   _alphaPristine=YES;
++  } else _alphaPristine=NO;
++ }
++}
++- (BOOL)alphaSnapshot:(AlphaSample *)sample generation:(uint64_t *)generation {
++ @synchronized(self) {
++  if(!_alphaPristine || _alphaGeneration!=_alphaUploadGeneration || _alphaShared ||
++     _parent || _buffer || _surface || _parentHeap)return NO;
++  if(_pvrtc || _descriptor.is_drawable || _descriptor.framebuffer_only ||
++     _descriptor.format!=MTLPixelFormatA8Unorm || _descriptor.type!=MTLTextureType2D ||
++     _descriptor.width<64 || _descriptor.height<64 || _descriptor.depth!=1 || _descriptor.array_length!=1 ||
++     _descriptor.samples!=1 ||
++     ((_descriptor.options&MTLResourceStorageModeMask)>>MTLResourceStorageModeShift)==MTLStorageModeMemoryless ||
++     (uint64_t)_descriptor.width*_descriptor.height>kAlphaReadLimit)return NO;
++  if(sample)*sample=_alphaSample;
++  if(generation)*generation=_alphaGeneration;
++  return YES;
++ }
++}
++- (BOOL)alphaUnchanged:(uint64_t)generation sample:(const AlphaSample *)sample {
++ @synchronized(self) {
++  return _alphaPristine && _alphaGeneration==generation && _alphaUploadGeneration==generation &&
++         _alphaSample.hash==sample->hash && _alphaSample.digest==sample->digest &&
++         _alphaSample.coverage==sample->coverage && _alphaSample.range==sample->range && _alphaSample.variety==sample->variety;
++ }
++}
+ - (BOOL)purgeHold:(BOOL)hold {if(hold)return nmb_texture_hold(_handle);nmb_texture_unhold(_handle);return NO;}
+ - (NSUInteger)allocatedSize {return nmb_texture_allocated_size(_handle);}
+ - (BOOL)isAliasable {return nmb_texture_is_aliasable(_handle);}
+-- (void)makeAliasable {if(!nmb_texture_make_aliasable(_handle))NBLOG(@"native-metal: texture makeAliasable: %@",lastError());}
++- (void)makeAliasable {if(!nmb_texture_make_aliasable(_handle)){NBLOG(@"native-metal: texture makeAliasable: %@",lastError());return;}[self alphaShare];}
+ - (MTLTextureSwizzleChannels)swizzle {
+  const uint64_t s=_descriptor.swizzle;
+  return MTLTextureSwizzleChannelsMake((MTLTextureSwizzle)(s&255),(MTLTextureSwizzle)((s>>8)&255),(MTLTextureSwizzle)((s>>16)&255),(MTLTextureSwizzle)((s>>24)&255));
+@@ -1630,7 +1687,9 @@
+ - (id<MTLTexture>)parentTexture {return _parent;}
+ - (NSUInteger)rotation {return _descriptor.rotation;}
+ - (MTLPurgeableState)setPurgeableState:(MTLPurgeableState)state {
+- return notePurgeable(1,nmb_texture_set_purgeable_state(_handle,state),state,[self allocatedSize],_purgeCounted,"texture");
++ const MTLPurgeableState result=notePurgeable(1,nmb_texture_set_purgeable_state(_handle,state),state,[self allocatedSize],_purgeCounted,"texture");
++ if(state!=MTLPurgeableStateKeepCurrent)[self alphaInvalidate];
++ return result;
+ }
+ NB_RESOURCE_SPI
+ - (id<MTLTexture>)view:(NmbTexture *)handle {
+@@ -1641,6 +1700,7 @@
+   view.surface=(IOSurfaceRef)CFRetain(_surface);
+   view.surfacePlane=_surfacePlane;
+  }
++ [self alphaShare];
+  return (id<MTLTexture>)view;
+ }
+ - (id<MTLTexture>)newTextureViewWithPixelFormat:(MTLPixelFormat)format {
+@@ -1709,25 +1769,33 @@
+  }
+  bool replaced=nmb_texture_replace(_handle,region,level,slice,bytes,row,image,length);
+  if(!replaced)NBLOG(@"native-metal: replaceRegion refused: %@",lastError());
+- if(gRhythm.load() && traceWanted() && !level) {
+-  if(replaced && self.pixelFormat==MTLPixelFormatA8Unorm) {
+-   ++gAlphaWrites;
+-   if(self.initialPattern)++gAtlasReplaced;
+-   if(self.width==256 && self.height==256)++gAtlasWrites;
+-   self.fullAlphaUpload=bytes && row>=self.width && self.width && self.height &&
+-      r.size.width==self.width && r.size.height==self.height && !slice &&
+-      self.width<=length && self.height-1<=(length-self.width)/row;
+-   if(self.fullAlphaUpload) {
+-    self.alphaUpload=measureAlpha((const uint8_t *)bytes,row,self.width,self.height);
+-    self.initialPattern=self.alphaUpload.range==0xcdcdcd64;
+-    if(self.initialPattern)++gAlphaCd;
+-   } else ++gAlphaPartial;
++ if(gRhythm.load() && !level) {
++  if(self.pixelFormat==MTLPixelFormatA8Unorm) {
++   if(replaced) {
++    ++gAlphaWrites;
++    if(self.initialPattern)++gAtlasReplaced;
++    if(self.width==256 && self.height==256)++gAtlasWrites;
++    const bool full=bytes && self.width && self.height && row>=self.width &&
++       self.textureType==MTLTextureType2D && self.depth==1 && self.sampleCount==1 && self.arrayLength==1 &&
++       r.origin.x==0 && r.origin.y==0 && r.origin.z==0 &&
++       r.size.width==self.width && r.size.height==self.height && r.size.depth==1 && !slice &&
++       self.width<=length && self.height-1<=(length-self.width)/row;
++    const bool tracked=full && (uint64_t)self.width*self.height<=kAlphaReadLimit;
++    AlphaSample sample;
++    if(tracked)sample=measureAlpha((const uint8_t *)bytes,row,self.width,self.height);
++    [self alphaRecord:sample full:tracked];
++    if(tracked) {
++     self.initialPattern=sample.range==0xcdcdcd64;
++     if(self.initialPattern)++gAlphaCd;
++    } else if(!full)++gAlphaPartial;
++   } else ++gAlphaRejected;
+   }
+-  if(!replaced && self.pixelFormat==MTLPixelFormatA8Unorm)++gAlphaRejected;
+-  TraceRec upload{};upload.type=28;upload.t0=nowUs();upload.t1=(uintptr_t)_handle;
+-  upload.a=(uint32_t)self.pixelFormat;upload.b=replaced;upload.c=(uint32_t)self.width;upload.d=(uint32_t)self.height;
+-  upload.tid=(uint32_t)r.size.width;upload.tid2=(uint32_t)r.size.height;upload.cpu0=(uint32_t)row;
+-  upload.cpu1=(uint32_t)self.descriptor.swizzle;tracePush(upload);
++  if(traceWanted()) {
++   TraceRec upload{};upload.type=28;upload.t0=nowUs();upload.t1=(uintptr_t)_handle;
++   upload.a=(uint32_t)self.pixelFormat;upload.b=replaced;upload.c=(uint32_t)self.width;upload.d=(uint32_t)self.height;
++   upload.tid=(uint32_t)r.size.width;upload.tid2=(uint32_t)r.size.height;upload.cpu0=(uint32_t)row;
++   upload.cpu1=(uint32_t)self.descriptor.swizzle;tracePush(upload);
++  }
+  }
+ }
+ - (void)replacePvrtcRegion:(MTLRegion)r mipmapLevel:(NSUInteger)level slice:(NSUInteger)slice withBytes:(const void *)bytes length:(size_t)length {
+@@ -2416,6 +2484,8 @@
+ @property(nonatomic) uint32_t commitIndex;
+ @property(nonatomic,strong) NBTexture *measuredTarget;
+ @property(nonatomic,strong) NBTexture *alphaRead;
++@property(nonatomic) uint64_t alphaReadGeneration;
++@property(nonatomic) AlphaSample alphaReadSample;
+ @property(nonatomic,strong) NSMutableArray *scheduledHandlers,*completedHandlers;
+ @property(nonatomic,strong) NSMutableSet *surfaces;
+ // Runtime handles retain GPU storage, but only the Objective-C owner retains
+@@ -2879,6 +2949,8 @@
+ }
+ - (void)texture:(id<MTLTexture>)texture index:(NSUInteger)index stage:(uint32_t)stage {
+  if(texture && ![(id)texture isKindOfClass:[NBTexture class]]){[_commandBuffer refuse:@"foreign texture"];return;}
++ if(gRhythm.load(std::memory_order_relaxed) && texture && texture.pixelFormat==MTLPixelFormatA8Unorm &&
++    (texture.usage&MTLTextureUsageShaderWrite))[(NBTexture *)texture alphaInvalidate];
+  if(gDrawStats)[self noteState:kDSTexture key:stage<<8|(uint32_t)index object:(__bridge const void *)texture value:0];
+  static const bool captureInputs=getenv("NATIVE_METAL_DUMP_INPUTS")!=nullptr;
+  const bool captureInput=stage==2 && captureInputs;
+@@ -2898,14 +2970,20 @@
+  if(stage==2 && texture && gRhythm.load(std::memory_order_relaxed)) {
+   if(texture.pixelFormat==MTLPixelFormatA8Unorm) {
+    NBTexture *alpha=(NBTexture *)texture;
+-   const uint32_t n=gAlphaSources.fetch_add(1);
++   ++gAlphaSources;
+    if(alpha.initialPattern)++gAtlasBound;
+    else ++gOtherBound;
+    gAlphaMask=(uint32_t)alpha.descriptor.swizzle;
+    gAlphaBinding=(uint32_t)(index<<24|alpha.storageMode<<16|alpha.usage);
+-   if((n<2 || n==5000 || n==10000) && alpha.width>=64 && alpha.height>=64 &&
+-      alpha.textureType==MTLTextureType2D && alpha.storageMode!=MTLStorageModeMemoryless)
+-    _commandBuffer.alphaRead=alpha;
++   AlphaSample sample;uint64_t generation=0;
++   if([alpha alphaSnapshot:&sample generation:&generation]) {
++    const uint32_t n=gAlphaEligible.fetch_add(1);
++    if(n<4 || n%4096==0) {
++     _commandBuffer.alphaRead=alpha;
++     _commandBuffer.alphaReadGeneration=generation;
++     _commandBuffer.alphaReadSample=sample;
++    }
++   }
+   }
+  }
+  if(stage==2 && texture && traceWanted() && nativeIsRenderServer())
+@@ -2997,7 +3075,9 @@
+  ENCODE([self check:nmb_compute_dispatch_indirect(self.handle,[(NBBuffer *)buffer handle],offset,g.data()) what:"indirect dispatch"]);
+ }
+ - (void)useResource:(id<MTLResource>)r usage:(MTLResourceUsage)u {
+- (void)u;[self.commandBuffer trackIndirectResource:r];
++ if(gRhythm.load(std::memory_order_relaxed) && (u&MTLResourceUsageWrite) && [(id)r isKindOfClass:[NBTexture class]] &&
++    ((NBTexture *)r).pixelFormat==MTLPixelFormatA8Unorm)[(NBTexture *)r alphaInvalidate];
++ [self.commandBuffer trackIndirectResource:r];
+ }
+ - (void)useResources:(const id<MTLResource> __unsafe_unretained [])resources
+               count:(NSUInteger)count usage:(MTLResourceUsage)usage {
+@@ -3282,7 +3362,9 @@
+  [self patches:n start:0 count:0 patchIndex:pi offset:po points:ci offset:co instances:0 base:0 indirect:ib offset:io];
+ }
+ - (void)useResource:(id<MTLResource>)r usage:(MTLResourceUsage)u {
+- (void)u;[self.commandBuffer trackIndirectResource:r];
++ if(gRhythm.load(std::memory_order_relaxed) && (u&MTLResourceUsageWrite) && [(id)r isKindOfClass:[NBTexture class]] &&
++    ((NBTexture *)r).pixelFormat==MTLPixelFormatA8Unorm)[(NBTexture *)r alphaInvalidate];
++ [self.commandBuffer trackIndirectResource:r];
+ }
+ - (void)useResource:(id<MTLResource>)r usage:(MTLResourceUsage)u stages:(MTLRenderStages)s {
+  (void)s;
+@@ -3334,7 +3416,10 @@
+               toTexture:(id<MTLTexture>)d destinationSlice:(NSUInteger)ds destinationLevel:(NSUInteger)dl destinationOrigin:(MTLOrigin)dO {
+  if(![self textures:NB_OBJECTS(s,d) count:2])return;
+  if(z.width && z.height && z.depth && [(NBTexture *)d isDrawable])self.commandBuffer->writesDrawable=true;
+- if(gRhythm.load() && d.pixelFormat==MTLPixelFormatA8Unorm)++gAlphaBlits;
++ if(gRhythm.load() && d.pixelFormat==MTLPixelFormatA8Unorm) {
++  ++gAlphaBlits;
++  if(z.width && z.height && z.depth)[(NBTexture *)d alphaInvalidate];
++ }
+  const std::array<uint64_t,3> a={so.x,so.y,so.z},size={z.width,z.height,z.depth},b={dO.x,dO.y,dO.z};
+  ENCODE([self check:nmb_blit_copy_texture(self.handle,[(NBTexture *)s handle],ss,sl,a.data(),size.data(),[(NBTexture *)d handle],ds,dl,b.data())
+                 what:"copyFromTexture:toTexture:"]);
+@@ -3365,7 +3450,10 @@
+             sourceSize:(MTLSize)z toTexture:(id<MTLTexture>)d destinationSlice:(NSUInteger)slice destinationLevel:(NSUInteger)level
+      destinationOrigin:(MTLOrigin)dO {
+  if(![self buffers:NB_OBJECTS(s) count:1] || ![self textures:NB_OBJECTS(d) count:1])return;
+- if(gRhythm.load() && d.pixelFormat==MTLPixelFormatA8Unorm)++gAlphaBlits;
++ if(gRhythm.load() && d.pixelFormat==MTLPixelFormatA8Unorm) {
++  ++gAlphaBlits;
++  if(z.width && z.height && z.depth)[(NBTexture *)d alphaInvalidate];
++ }
+  if(z.width && z.height && z.depth && [(NBTexture *)d isDrawable])self.commandBuffer->writesDrawable=true;
+  if(gLogTextures && textureLogTurn()) {
+   const NmbTextureDescriptor t=[(NBTexture *)d descriptor];
+@@ -3423,6 +3511,7 @@
+ }
+ - (void)generateMipmapsForTexture:(id<MTLTexture>)t {
+  if(![self textures:NB_OBJECTS(t) count:1])return;
++ if(gRhythm.load() && t.pixelFormat==MTLPixelFormatA8Unorm)[(NBTexture *)t alphaInvalidate];
+  // A refusal names the texture's pixel format, type and levels: what decides whether the runtime can filter it.
+  const std::string what=[NSString stringWithFormat:@"generateMipmapsForTexture: (pixel format %lu, type %lu, %lu levels)",
+                          (unsigned long)t.pixelFormat,(unsigned long)t.textureType,(unsigned long)t.mipmapLevelCount].UTF8String;
+@@ -3627,7 +3716,7 @@
+                  dumpAtPassEnd() && t[@"store"] && [t[@"store"] unsignedIntegerValue]==MTLStoreActionDontCare?@"store action DontCare":nil;
+   if(skip){[reads addObject:@{@"target":t,@"skip":skip}];continue;}
+   const NSUInteger w=std::max<NSUInteger>(1,(NSUInteger)d.width>>level),h=std::max<NSUInteger>(1,(NSUInteger)d.height>>level);
+-  const bool image=dumpImageWanted(t[@"where"]);
++  const bool image=dumpImageWanted(t[@"where"])||[t[@"full"] boolValue];
+   const NSUInteger rows=image?h:std::min<NSUInteger>(h,64),rowBytes=w*bpp;
+   id<MTLBuffer> buffer=[gDeviceObject newBufferWithLength:rowBytes*rows options:MTLResourceStorageModeShared];
+   if(!buffer){[reads addObject:@{@"target":t,@"skip":@"no readback buffer"}];continue;}
+@@ -3635,7 +3724,7 @@
+    [blit copyFromTexture:(id<MTLTexture>)texture sourceSlice:slice sourceLevel:level sourceOrigin:MTLOriginMake(0,(2*r+1)*h/(2*rows),0)
+               sourceSize:MTLSizeMake(w,1,1) toBuffer:buffer destinationOffset:r*rowBytes destinationBytesPerRow:rowBytes
+               destinationBytesPerImage:rowBytes];
+-  [reads addObject:@{@"target":t,@"buffer":buffer,@"w":@(w),@"rows":@(rows),@"bpp":@(bpp),@"format":@((uint32_t)d.format),@"image":@(image)}];
++  [reads addObject:@{@"target":t,@"buffer":buffer,@"w":@(w),@"rows":@(rows),@"bpp":@(bpp),@"format":@((uint32_t)d.format),@"image":@(image),@"encoded":@(blit!=nil)}];
+  }
+  [blit endEncoding];
+  return reads;
+@@ -3674,28 +3763,30 @@
+ // Retain the surface's colour-space description and serialized-property hash with each sample.
+ static void checkAlphaRead(NBCommandBuffer *source) {
+  NBTexture *alpha=source.alphaRead;
++ const uint64_t generation=source.alphaReadGeneration;
++ const AlphaSample before=source.alphaReadSample;
++ if(![alpha alphaUnchanged:generation sample:&before]){++gAlphaSkipped;return;}
+  NBCommandBuffer *copy=(NBCommandBuffer *)[(id<MTLCommandQueue>)source.queue commandBuffer];
+  if(!copy){++gAlphaFailed;return;}
+  copy.dumpReadback=YES;
+- NSDictionary *target=@{@"texture":alpha,@"level":@0,@"slice":@0,@"where":@"alpha"};
++ NSDictionary *target=@{@"texture":alpha,@"level":@0,@"slice":@0,@"where":@"alpha",@"full":@YES};
+  NSDictionary *read=dumpEncodeReads(copy,@[target]).firstObject;
+- const bool full=alpha.fullAlphaUpload;
+- const AlphaSample before=alpha.alphaUpload;
+  [(id<MTLCommandBuffer>)copy addCompletedHandler:^(id<MTLCommandBuffer> result) {
+   id<MTLBuffer> buffer=read[@"buffer"];
+   const size_t w=[read[@"w"] unsignedIntegerValue];
+   const size_t h=[read[@"rows"] unsignedIntegerValue];
+-  if(result.status!=MTLCommandBufferStatusCompleted || !w || !h || !buffer.contents ||
++  if(result.status!=MTLCommandBufferStatusCompleted || ![read[@"encoded"] boolValue] || !w || !h || !buffer.contents ||
+-     [read[@"bpp"] unsignedIntValue]!=1 || w>buffer.length/h){++gAlphaFailed;return;}
++     [read[@"bpp"] unsignedIntValue]!=1 || w!=alpha.width || h!=alpha.height || w>buffer.length/h){++gAlphaFailed;return;}
++  if(![alpha alphaUnchanged:generation sample:&before]){++gAlphaSkipped;return;}
+   const AlphaSample after=measureAlpha((const uint8_t *)buffer.contents,w,w,h);
+   gAlphaSize=(uint32_t)(alpha.width<<16|alpha.height);
+-  gAlphaCpu=full?before.coverage:UINT32_MAX;
++  gAlphaCpu=before.coverage;
+   gAlphaGpu=after.coverage;
+   gAlphaRange=after.range;
+   gAlphaHash=after.hash;
+   gAlphaVariety=after.variety;
+   ++gAlphaChecks;
+-  if(full && before.hash==after.hash)++gAlphaEqual;
++  if(before.hash==after.hash && before.digest==after.digest)++gAlphaEqual;
+  }];
+  [(id<MTLCommandBuffer>)copy commit];
+ }
+@@ -3905,6 +3996,8 @@
+   NBTexture *texture=(NBTexture *)a.texture;
+   if(!texture)return true;
+   if(![texture isKindOfClass:[NBTexture class]])return false;
++  if(gRhythm.load(std::memory_order_relaxed) && texture.pixelFormat==MTLPixelFormatA8Unorm)
++   [texture alphaInvalidate];
+   if(gRhythm.load(std::memory_order_relaxed) && texture.pixelFormat==MTLPixelFormatRG11B10Float &&
+      texture.width*texture.height>=2000000) {
+    gHdrUsage=(uint32_t)texture.usage;
+@@ -3926,6 +4019,8 @@
+    if(![(id)a.resolveTexture isKindOfClass:[NBTexture class]])return false;
+    NBTexture *resolve=(NBTexture *)a.resolveTexture;
+    [self own:resolve];
++   if(gRhythm.load(std::memory_order_relaxed) && resolve.pixelFormat==MTLPixelFormatA8Unorm)
++    [resolve alphaInvalidate];
+    if(attachmentIndex<8 && resolve.isDrawable && (a.storeAction==MTLStoreActionMultisampleResolve ||
+       a.storeAction==MTLStoreActionStoreAndMultisampleResolve))writesDrawable=true;
+    if(resolve.surface)[_surfaces addObject:resolve];

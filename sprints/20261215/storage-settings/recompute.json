@@ -1,0 +1,298 @@
+{
+  "schema": "elish.storage-usage.recompute.v1",
+  "source": "仅读取仓库已有真实 HIL 归档与静态证据，未连接设备",
+  "gb_divisor": 1000000000,
+  "evidence": {
+    "implementation_header": {
+      "path": "drivers/AdrenoMetal/bridge/StorageUsage.h",
+      "bytes": 26157,
+      "sha256": "1a61f14b3d12b80ae16d2a98e77f3be78bfa527f62063e9c6ae4b2603312a9d6"
+    },
+    "application_patch": {
+      "path": "sprints/20261215/storage-settings/NativeBridgeMetalFrontend-storage.patch",
+      "bytes": 330,
+      "sha256": "5fca68bf82e54fa3171aef23f22cd4432a0989c8fe92d6b23e1b01bcecdb1a38"
+    },
+    "capture_script": {
+      "path": "sprints/20261215/storage-settings/capture.py",
+      "bytes": 9489,
+      "sha256": "36a427742ed8a50bc53f6281917e3b43129d291672176a4e5c76ac02410f99fb"
+    },
+    "recompute_script": {
+      "path": "sprints/20261215/storage-settings/recompute.py",
+      "bytes": 13468,
+      "sha256": "d24a941c902b131de65b49cd32211b8fcab4c10410e45512e4a573bac39d19ba"
+    },
+    "capacity03_info": {
+      "path": ".local/gfx-hil/capacity-03/022.txt",
+      "bytes": 5395,
+      "sha256": "749b866533e47475237feb9681808628f357c4b784ad5e6b8c349b5bb3439b1e",
+      "request": {
+        "seq": 22,
+        "argv": [
+          "storage-info"
+        ],
+        "transport": "usb",
+        "file": "022.txt",
+        "sha256": "749b866533e47475237feb9681808628f357c4b784ad5e6b8c349b5bb3439b1e",
+        "status": "OK",
+        "ms": 393
+      }
+    },
+    "capacity04_info": {
+      "path": ".local/gfx-hil/capacity-04-inspect/013.txt",
+      "bytes": 5395,
+      "sha256": "97144c8954e3f2d6a4e0b42229752065f0fa2b7f02068ce258379fc0b90f79b9",
+      "request": {
+        "seq": 13,
+        "argv": [
+          "storage-info"
+        ],
+        "transport": "usb",
+        "file": "013.txt",
+        "sha256": "97144c8954e3f2d6a4e0b42229752065f0fa2b7f02068ce258379fc0b90f79b9",
+        "status": "OK",
+        "ms": 455
+      }
+    },
+    "capacity03_summary": {
+      "path": ".local/gfx-work/storage-driver/capacity03.json",
+      "bytes": 9645,
+      "sha256": "3b2da5861575c4b99c641f11a8a67a6dae0614f4fc86ec02727c5ec3e1d7ede1"
+    },
+    "capacity04_summary": {
+      "path": ".local/gfx-work/storage-driver/capacity04.json",
+      "bytes": 4474,
+      "sha256": "4fff777ee542ff761b87246b629c7cc5fe8eb2642d7a18706742af285b21b8e5"
+    },
+    "storage_data_candidate": {
+      "path": ".local/gfx-work/storage-driver/StorageData.candidate.json",
+      "bytes": 307,
+      "sha256": "9de722ca6d4ff2f2ae3c6e992a1585d06f9d762dd5745325353a4121e14dfd93",
+      "image_uuid": "26D24ACD-5122-3226-962E-99CA170992E3",
+      "unslid_address": "0x1e5cd2404",
+      "original": "20 00 00 b0 00 64 14 91",
+      "candidate": "20 00 00 d0 00 c0 17 91"
+    },
+    "storage_data_disassembly": {
+      "path": ".local/gfx-work/storage-driver/StorageData-full.asm",
+      "bytes": 1306254,
+      "sha256": "53545a9a52fa4566114f138fff714f4908c664d7d763c1a76e0343740e72c384"
+    },
+    "storage_settings_ui_disassembly": {
+      "path": ".local/gfx-work/storage-driver/StorageSettingsUI.asm",
+      "bytes": 4328589,
+      "sha256": "979b8d4b7eb0db126289af8b988e708814999ffc91476dd5d765dddff96bf0e9"
+    }
+  },
+  "samples": [
+    {
+      "name": "capacity03",
+      "recorded_observations": {
+        "021.json": {
+          "pid": 274,
+          "header": "1.07 GB/92 GB已使用",
+          "gauge": "171.88 GB",
+          "volume_file": "022.txt",
+          "free": 80427970560,
+          "important": 83203182659
+        },
+        "042.json": {
+          "pid": 274,
+          "header": "1.07 GB/92 GB已使用",
+          "gauge": "171.88 GB",
+          "volume_file": "043.txt",
+          "free": 80152129536,
+          "important": 82899890256
+        },
+        "061.json": {
+          "pid": 274,
+          "header": "1.07 GB/92 GB已使用",
+          "gauge": "171.88 GB",
+          "volume_file": "062.txt",
+          "free": 80417607680,
+          "important": 83165368400
+        },
+        "064.json": {
+          "pid": 274,
+          "header": "1.07 GB/92 GB已使用",
+          "gauge": "171.88 GB",
+          "volume_file": "067.txt",
+          "free": 80416559104,
+          "important": 83164319824
+        }
+      },
+      "root": {
+        "device": "/dev/disk3s1",
+        "total": 3303014400,
+        "available": 116633600
+      },
+      "data": {
+        "device": "/dev/disk1s1",
+        "total": 91268055040,
+        "available": 80427970560
+      },
+      "mixed_formula": {
+        "root_total_minus_data_important": -79875129355,
+        "recorded_categories": -79875129355,
+        "display_capacity_bytes": 92000000000,
+        "adjusted_available": 171875129355,
+        "recorded_adjusted_available": 171875129355,
+        "difference": 80948871179,
+        "recorded_difference": 80948871179,
+        "implied_used": 1073741824,
+        "recorded_implied_used": 1073741824,
+        "recorded_gauge": "171.88 GB",
+        "reconstructed_gauge": "171.88 GB",
+        "recorded_header": "1.07 GB/92 GB已使用",
+        "reconstructed_header": "1.07 GB/92 GB已使用"
+      },
+      "corrected": {
+        "volume": "/private/var",
+        "total_bytes": 91268055040,
+        "raw_available_bytes": 80427970560,
+        "available_bytes": 83203182659,
+        "used_bytes": 8064872381,
+        "root_total_bytes": 3303014400,
+        "root_raw_used_bytes": 3186380800,
+        "sum_matches_total": true,
+        "display_capacity_bytes": 92000000000,
+        "display_capacity_gb": 92,
+        "header": "8.06 GB/92 GB已使用",
+        "raw_available_display": "83.20 GB",
+        "gauge_available_bytes": 83935127619,
+        "gauge_available_display": "83.94 GB",
+        "ceil_excess_bytes": 731944960,
+        "recorded_old_gauge_available_display": "171.88 GB",
+        "recorded_old_header": "1.07 GB/92 GB已使用",
+        "header_changed_bytes": 6991130557,
+        "gauge_changed_bytes": -87940001736
+      }
+    },
+    {
+      "name": "capacity04",
+      "recorded_observations": {
+        "012.json": [
+          "1.07 GB/92 GB已使用",
+          "可用容量171.89 GB"
+        ],
+        "016.json": [
+          "1.07 GB/92 GB已使用",
+          "可用容量171.89 GB"
+        ],
+        "020.json": [
+          "1.07 GB/92 GB已使用",
+          "可用容量171.89 GB"
+        ]
+      },
+      "root": {
+        "device": "/dev/disk3s1",
+        "total": 3303014400,
+        "available": 116633600
+      },
+      "data": {
+        "device": "/dev/disk1s1",
+        "total": 91268055040,
+        "available": 80418578432
+      },
+      "mixed_formula": {
+        "root_used": 3186380800,
+        "raw_used": 3186380800,
+        "raw_capacity": 91268055040,
+        "raw_purgeable": 2778990235,
+        "adjusted_used": 1073741824,
+        "adjusted_purgeable": 2112638976,
+        "clamped_sum_matches_root_used": true,
+        "minimum_used_unit_bytes": 1073741824,
+        "system_data": 1073741824,
+        "app_totals": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "app_counts": [
+          0,
+          0
+        ],
+        "root_total_minus_data_important": -79888684699,
+        "adjusted_available": 171888684699,
+        "recorded_adjusted_available": 171888684699,
+        "gauge_sample_args": [
+          -79888684699,
+          90926258176,
+          92000000000,
+          80962426523
+        ],
+        "gauge_sample_available": 90926258176,
+        "gauge_sample_difference": 80962426523,
+        "gauge_sample_adjusted": 171888684699,
+        "recorded_data_minus_important": 8076355941,
+        "recorded_ceil_excess_bytes": 731944960,
+        "recorded_gauge": "171.89 GB",
+        "reconstructed_gauge": "171.89 GB",
+        "recorded_header": "1.07 GB/92 GB已使用"
+      },
+      "corrected": {
+        "volume": "/private/var",
+        "total_bytes": 91268055040,
+        "raw_available_bytes": 80418578432,
+        "available_bytes": 83219285923,
+        "used_bytes": 8048769117,
+        "root_total_bytes": 3303014400,
+        "root_raw_used_bytes": 3186380800,
+        "sum_matches_total": true,
+        "display_capacity_bytes": 92000000000,
+        "display_capacity_gb": 92,
+        "header": "8.05 GB/92 GB已使用",
+        "raw_available_display": "83.22 GB",
+        "gauge_available_bytes": 83951230883,
+        "gauge_available_display": "83.95 GB",
+        "ceil_excess_bytes": 731944960,
+        "recorded_old_gauge_available_display": "171.89 GB",
+        "recorded_old_header": "1.07 GB/92 GB已使用",
+        "header_changed_bytes": 6975027293,
+        "gauge_changed_bytes": -87937453816,
+        "root_used_minus_data_used": -4862388317
+      }
+    }
+  ],
+  "fix_model": {
+    "volume_path": "/private/var",
+    "getattrlist_volattr": "0x80000014",
+    "reply_layout": {
+      "length": "uint32@0",
+      "total": "uint64@4",
+      "available": "uint64@12"
+    },
+    "disk_used": "data total minus NSURLVolumeAvailableCapacityForImportantUsageKey on /private/var",
+    "app_bytes": "LSApplicationRecord bundle/data containers and single-owner group containers on /private/var measured with STSizeOfPath",
+    "root_system_bytes": "root / ATTR_VOL_SPACEUSED, falling back to root total minus raw available",
+    "preboot_alias": "bindfs /private/preboot is excluded from the system sum",
+    "system_category_fake_id": "com.apple.fakeapp.System",
+    "system_data": "disk_used minus measured app bytes minus root system bytes",
+    "system_data_fake_id": "com.apple.fakeapp.SystemData",
+    "remote_service_used": false,
+    "storage_disk_monitor_used": false,
+    "storage_apps_monitor_used": false,
+    "snapshot_log_subsystem": "local.elish.storage"
+  },
+  "checks": {
+    "distinct_root_and_data_devices": true,
+    "block_geometry_matches": true,
+    "capacity03_mixed_formula_reproduced": true,
+    "capacity04_mixed_formula_reproduced": true,
+    "capacity04_clamp_reproduced": true,
+    "capacity04_gauge_reproduced": true,
+    "corrected_samples_balance": true,
+    "corrected_display_uses_data_volume": true,
+    "old_samples_detected_as_wrong": true
+  },
+  "pending_device_validation": [
+    "Preferences 加载 StorageSettingsUI 后 startObserving 钩子实际生效",
+    "使用真实 LSApplicationRecord 列表与 STSizeOfPath 得到非零应用及系统数据分类",
+    "页面标题、容量条与分类合计一致且加载指示器消失",
+    "256 MiB 写入与释放后 Data 已用量、可用容量和系统数据按预期变化并恢复"
+  ]
+}
+

@@ -1,0 +1,253 @@
+{
+  "schema": "elish.storage-usage.residual.v1",
+  "source": "仅读取仓库已有真实 HIL 归档、反汇编和本地补丁文件，未连接设备",
+  "gb_divisor": 1000000000,
+  "evidence": {
+    "capacity04_info": {
+      "path": ".local/gfx-hil/capacity-04-inspect/013.txt",
+      "bytes": 5395,
+      "sha256": "97144c8954e3f2d6a4e0b42229752065f0fa2b7f02068ce258379fc0b90f79b9"
+    },
+    "capacity04_events": {
+      "path": ".local/gfx-hil/capacity-04-inspect/storage-events.jsonl",
+      "bytes": 2594920,
+      "sha256": "527eb782914d3227519d044dc6f43fb37ce373a3e50feb3fcd7364f69a7cec47"
+    },
+    "capacity03_events": {
+      "path": ".local/gfx-hil/capacity-03/storage-events.jsonl",
+      "bytes": 1291066,
+      "sha256": "2d4fa8e313c00bf43940ce7fc00c19003e8aa1c737dc5892ca1a82fc7c5a9ff0"
+    },
+    "storage_data_disassembly": {
+      "path": ".local/gfx-work/storage-driver/StorageData-full.asm",
+      "bytes": 1306254,
+      "sha256": "53545a9a52fa4566114f138fff714f4908c664d7d763c1a76e0343740e72c384"
+    },
+    "storage_settings_ui_disassembly": {
+      "path": ".local/gfx-work/storage-driver/StorageSettingsUI.asm",
+      "bytes": 4328589,
+      "sha256": "979b8d4b7eb0db126289af8b988e708814999ffc91476dd5d765dddff96bf0e9"
+    },
+    "current_header": {
+      "path": "drivers/AdrenoMetal/bridge/StorageUsage.h",
+      "bytes": 26157,
+      "sha256": "1a61f14b3d12b80ae16d2a98e77f3be78bfa527f62063e9c6ae4b2603312a9d6"
+    },
+    "residual_patch": {
+      "path": "sprints/20261215/storage-settings/StorageUsage-residual.patch",
+      "bytes": 8649,
+      "sha256": "81512b4a6d0d6e520ac5b7dd0d43ec54641cb2398a22f002be48590df496ff13"
+    }
+  },
+  "volumes": {
+    "root": {
+      "device": "/dev/disk3s1",
+      "filesystem": "apfs",
+      "total_bytes": 3303014400,
+      "raw_available_bytes": 116633600,
+      "raw_used_bytes": 3186380800,
+      "important_usage_bytes": 83219285923
+    },
+    "data": {
+      "device": "/dev/disk1s1",
+      "filesystem": "apfs",
+      "total_bytes": 91268055040,
+      "raw_available_bytes": 80418578432,
+      "important_usage_bytes": 83219285923,
+      "opportunistic_usage_bytes": 79138580056,
+      "raw_used_bytes": 10849476608,
+      "used_important_bytes": 8048769117,
+      "display_capacity_bytes": 92000000000,
+      "display_capacity_gb": 92,
+      "gauge_ceil_excess_bytes": 731944960
+    },
+    "preboot": {
+      "device": "/private/var/ngpu/preboot",
+      "filesystem": "bindfs",
+      "total_bytes": 91268055040,
+      "raw_available_bytes": 80481591296,
+      "raw_used_bytes": 10786463744,
+      "important_usage_bytes": 0,
+      "same_total_as_data": true
+    },
+    "naive_system_sum_double_counts_bytes": 91268055040,
+    "naive_native_system_sum_if_bindfs_counted_bytes": 13959073792
+  },
+  "trace": {
+    "disk_used_bytes": 3186380800,
+    "root_raw_used_bytes": 3186380800,
+    "purgeable_bytes": 2778990235,
+    "adjusted_disk_used_bytes": 1073741824,
+    "adjusted_purgeable_bytes": 2112638976,
+    "clamped_system_data_bytes": 1073741824,
+    "system_used_bytes": 3172610048,
+    "system_space_used_delta_bytes": 13770752,
+    "app_totals": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "app_counts": [
+      0,
+      0
+    ],
+    "reclaimable_estimate_bytes": 2800707491,
+    "purgeable_vs_important_delta_bytes": 21717256,
+    "clone_samples": [
+      {
+        "purgeable_clones_bytes": 0,
+        "total_clones_bytes": 0
+      },
+      {
+        "purgeable_clones_bytes": 0,
+        "total_clones_bytes": 0
+      },
+      {
+        "purgeable_clones_bytes": 0,
+        "total_clones_bytes": 0
+      }
+    ],
+    "group_cache_errors": [
+      {
+        "group": "group.com.apple.stocks",
+        "reported_cache_bytes": 81920
+      },
+      {
+        "group": "group.com.apple.Maps",
+        "reported_cache_bytes": 12288
+      },
+      {
+        "group": "group.com.apple.tips",
+        "reported_cache_bytes": 1282048
+      },
+      {
+        "group": "group.com.apple.stocks-news",
+        "reported_cache_bytes": 69632
+      },
+      {
+        "group": "group.com.apple.newsd",
+        "reported_cache_bytes": 458752
+      },
+      {
+        "group": "group.com.apple.stocks",
+        "reported_cache_bytes": 81920
+      },
+      {
+        "group": "group.com.apple.Maps",
+        "reported_cache_bytes": 12288
+      },
+      {
+        "group": "group.com.apple.tips",
+        "reported_cache_bytes": 1282048
+      },
+      {
+        "group": "group.com.apple.stocks-news",
+        "reported_cache_bytes": 69632
+      },
+      {
+        "group": "group.com.apple.newsd",
+        "reported_cache_bytes": 458752
+      }
+    ],
+    "group_cache_error_total_bytes": 3809280
+  },
+  "models": {
+    "current_header": {
+      "volume": "/private/var",
+      "available_source": "ATTR_VOL_SPACEAVAIL",
+      "available_bytes": 80418578432,
+      "used_bytes": 10849476608,
+      "system_bytes": 0,
+      "app_bytes": 0,
+      "system_data_bytes": 10849476608,
+      "category_total_bytes": 10849476608,
+      "header": "10.85 GB/92 GB已使用",
+      "gauge_available_bytes": 81150523392,
+      "gauge_available_display": "81.15 GB"
+    },
+    "residual_patch": {
+      "volume": "/private/var",
+      "available_source": "NSURLVolumeAvailableCapacityForImportantUsageKey",
+      "available_bytes": 83219285923,
+      "used_bytes": 8048769117,
+      "system_bytes": 3172610048,
+      "app_bytes": 0,
+      "system_data_bytes": 4876159069,
+      "category_total_bytes": 8048769117,
+      "header": "8.05 GB/92 GB已使用",
+      "gauge_available_bytes": 83951230883,
+      "gauge_available_display": "83.95 GB"
+    },
+    "system_only_patch": {
+      "used_bytes": 10849476608,
+      "system_bytes": 3172610048,
+      "system_data_bytes": 7676866560,
+      "gauge_available_display": "81.15 GB"
+    },
+    "important_without_system": {
+      "used_bytes": 8048769117,
+      "system_bytes": 0,
+      "system_data_bytes": 8048769117,
+      "gauge_available_display": "83.95 GB"
+    }
+  },
+  "native_anchors": {
+    "st_size_vector_docs_and_data": true,
+    "st_size_vector_user_total": true,
+    "st_size_vector_purgeable_ctor": true,
+    "shared_containers_for": true,
+    "group_container_urls": true,
+    "single_owner_association": true,
+    "multi_owner_pseudo_app": true,
+    "clone_fix": true,
+    "ui_system_id": true,
+    "ui_system_data_id": true
+  },
+  "header_markers": {
+    "important_usage_available": true,
+    "raw_volume_getattrlist": true,
+    "root_space_used": true,
+    "native_data_manager": true,
+    "native_size_of_path": true,
+    "group_containers": true,
+    "system_category": true,
+    "system_data_category": true,
+    "snapshot_log": true,
+    "configure_entry": true
+  },
+  "checks": {
+    "root_and_data_are_distinct_volumes": true,
+    "preboot_is_bindfs_alias": true,
+    "naive_native_system_sum_exceeds_data_used": true,
+    "root_important_exceeds_root_total": true,
+    "trace_disk_used_matches_root_raw_used": true,
+    "trace_clamp_preserves_sum": true,
+    "purgeable_is_data_volume_estimate": true,
+    "important_differs_from_raw_available": true,
+    "important_differs_from_cache_delete": true,
+    "system_used_less_than_root_raw_used": true,
+    "current_header_mixes_raw_used_and_zero_system": true,
+    "patch_categories_balance": true,
+    "patch_header_changes": true,
+    "patch_gauge_changes": true,
+    "display_rounding_headroom_positive": true,
+    "sample_clone_totals_zero": true,
+    "group_cache_errors_present": true,
+    "app_counts_are_zero_in_trace": true,
+    "native_anchors_present": true,
+    "header_contains_residual_fixes": true
+  },
+  "unresolved_device_validation": [
+    "目标头文件已并入残余修复并通过本地 arm64 ObjC++ 对象编译，尚未合入完整镜像或真机运行",
+    "Preferences 内真实 LSApplicationRecord 的应用数量与非零应用分类尚未采集",
+    "多应用共同使用的 App Group 当前保留在 SystemData，未创建共享数据伪应用，避免重复计入且保持真实应用键集合",
+    "共享组容器归属依赖 groupContainerURLs，尚未在可写 Data 卷上验证 realpath、占路径和包扩展分组",
+    "PluginKit 容器、外部媒体数据和 Photos/Messages 克隆修正未纳入补丁，仍留在 SystemData 或未验证",
+    "本批归档 totalClonesSize 与 purgeableClonesSize 均为零，不能验证真实克隆对的跨路径去重",
+    "StorageUI.Volume.defaultUserVolumePlaceholder 仍直接读取根卷，页面首次加载占位阶段可能短暂显示旧口径",
+    "systemDataDetails 未生成，System Data 子项明细仍为空",
+    "页面标题、容量条、System 行及 256 MiB 写入释放后的刷新尚未在真机验证"
+  ]
+}
+

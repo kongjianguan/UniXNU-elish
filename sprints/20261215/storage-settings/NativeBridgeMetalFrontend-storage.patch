@@ -1,0 +1,12 @@
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -361,3 +361,4 @@
+ #include "RenderWait.h"
++#include "StorageUsage.h"
+ #include "KeyboardWidth.h"
+ #include "WidgetImages.h"
+@@ -5968,3 +5969,4 @@
+  KeyboardWidth::configure();
++ StorageUsage::configure();
+  gRhythm.store(game);
+  WidgetImages::configure();

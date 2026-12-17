@@ -1,0 +1,201 @@
+--- a/drivers/AdrenoMetal/bridge/StorageUsage.h
++++ b/drivers/AdrenoMetal/bridge/StorageUsage.h
+@@ -44,6 +44,10 @@
+ - (id)linkedParentApplication;
+ @end
+ 
++@protocol ElishStorageGroupRecord <NSObject>
++- (NSDictionary *)groupContainerURLs;
++@end
++
+ typedef void (^ElishStorageUpdateHandler)(id, NSError *);
+ 
+ namespace StorageUsage {
+@@ -53,6 +57,7 @@
+ 
+ struct VolumeSpace {
+     uint64_t total = 0;
++    uint64_t rawAvailable = 0;
+     uint64_t available = 0;
+ };
+ 
+@@ -67,6 +72,7 @@
+     uint64_t available = 0;
+     uint64_t used = 0;
+     uint64_t appTotal = 0;
++    uint64_t system = 0;
+     uint64_t systemData = 0;
+     std::vector<AppEntry> apps;
+ };
+@@ -92,14 +98,63 @@
+         return false;
+     }
+     std::memcpy(&space.total, buffer + 4, sizeof(space.total));
+-    std::memcpy(&space.available, buffer + 12, sizeof(space.available));
+-    if (!(space.total > 0 && space.available <= space.total)) {
++    std::memcpy(&space.rawAvailable, buffer + 12, sizeof(space.rawAvailable));
++    if (!(space.total > 0 && space.rawAvailable <= space.total)) {
+         errno = EIO;
+         return false;
+     }
++    NSURL *dataURL = [NSURL fileURLWithPath:@"/private/var" isDirectory:YES];
++    NSNumber *important = nil;
++    NSError *error = nil;
++    if (![dataURL getResourceValue:&important
++                            forKey:NSURLVolumeAvailableCapacityForImportantUsageKey
++                             error:&error] ||
++        ![important isKindOfClass:NSNumber.class]) {
++        errno = EIO;
++        return false;
++    }
++    space.available = important.unsignedLongLongValue;
++    if (space.available > space.total) {
++        errno = EIO;
++        return false;
++    }
+     return true;
+ }
+ 
++static bool readSystemUsed(uint64_t &used) {
++    struct attrlist list{};
++    list.bitmapcount = ATTR_BIT_MAP_COUNT;
++    list.volattr = ATTR_VOL_INFO | ATTR_VOL_SPACEUSED;
++    uint8_t buffer[20]{};
++    if (getattrlist("/", &list, buffer, sizeof(buffer), 0) == 0) {
++        uint32_t length = 0;
++        std::memcpy(&length, buffer, sizeof(length));
++        if (length >= sizeof(length) + sizeof(used)) {
++            std::memcpy(&used, buffer + 4, sizeof(used));
++            if (used > 0) return true;
++        }
++    }
++    list.volattr = ATTR_VOL_INFO | ATTR_VOL_SIZE | ATTR_VOL_SPACEAVAIL;
++    uint8_t root[20]{};
++    if (getattrlist("/", &list, root, sizeof(root), 0) != 0) return false;
++    uint32_t length = 0;
++    std::memcpy(&length, root, sizeof(length));
++    if (length != sizeof(root)) {
++        errno = EIO;
++        return false;
++    }
++    uint64_t total = 0;
++    uint64_t available = 0;
++    std::memcpy(&total, root + 4, sizeof(total));
++    std::memcpy(&available, root + 12, sizeof(available));
++    if (!(total > 0 && available <= total)) {
++        errno = EIO;
++        return false;
++    }
++    used = total - available;
++    return true;
++}
++
+ static bool canonicalDataPath(NSString *path, dev_t dataDevice, std::string &canonical) {
+     if (!path.length) return false;
+     const char *raw = path.fileSystemRepresentation;
+@@ -149,6 +204,8 @@
+ 
+ static void collectRecordGroups(NSArray *records, dev_t dataDevice, std::vector<Group> &groups) {
+     std::unordered_map<std::string, size_t> index;
++    std::unordered_map<std::string, size_t> owners;
++    std::vector<std::pair<std::string, std::string>> sharedClaims;
+     std::unordered_set<std::string> seen;
+     for (id object in records) {
+         if (![object respondsToSelector:@selector(bundleIdentifier)] ||
+@@ -172,12 +229,27 @@
+         if (!primaryBytes || !*primaryBytes) continue;
+ 
+         Group &group = groupForKey(groups, index, primaryBytes);
++        const size_t groupIndex = index.find(primaryBytes)->second;
++        owners[primaryBytes] = groupIndex;
++        owners[bundleBytes] = groupIndex;
+         appendUnique(group.ids, primaryBytes);
+         appendUnique(group.ids, bundleBytes);
+         if (parentBundle.length) appendUnique(group.ids, parentBundle.UTF8String);
+         addContainer(group, record.bundleContainerURL, true, dataDevice, seen);
+         addContainer(group, record.dataContainerURL, false, dataDevice, seen);
+ 
++        if ([object respondsToSelector:@selector(groupContainerURLs)]) {
++            NSDictionary *groupURLs = [(id<ElishStorageGroupRecord>)object groupContainerURLs];
++            for (NSString *groupID in groupURLs) {
++                if ([groupID isEqualToString:@"group.com.apple.FileProvider.LocalStorage"]) continue;
++                id value = groupURLs[groupID];
++                if (![value isKindOfClass:NSURL.class]) continue;
++                std::string resolved;
++                if (!canonicalDataPath(((NSURL *)value).path, dataDevice, resolved)) continue;
++                sharedClaims.emplace_back(std::move(resolved), std::string(bundleBytes));
++            }
++        }
++
+         if (parent && [parent respondsToSelector:@selector(isPlaceholder)] &&
+             !((id<ElishStorageRecord>)parent).isPlaceholder) {
+             if ([parent respondsToSelector:@selector(bundleContainerURL)])
+@@ -185,7 +257,22 @@
+             if ([parent respondsToSelector:@selector(dataContainerURL)])
+                 addContainer(group, ((id<ElishStorageRecord>)parent).dataContainerURL, false, dataDevice, seen);
+         }
++    }
++    std::unordered_map<std::string, std::vector<size_t>> targets;
++    for (const auto &claim : sharedClaims) {
++        const auto owner = owners.find(claim.second);
++        if (owner == owners.end()) continue;
++        std::vector<size_t> &groupTargets = targets[claim.first];
++        bool present = false;
++        for (size_t target : groupTargets) present = present || target == owner->second;
++        if (!present) groupTargets.push_back(owner->second);
+     }
++    for (const auto &item : targets) {
++        if (item.second.size() != 1) continue;
++        Group &group = groups[item.second.front()];
++        if (!seen.insert(item.first).second) continue;
++        group.paths.emplace_back(item.first, false);
++    }
+ }
+ 
+ static bool buildSnapshot(Snapshot &snapshot, int &errorCode) {
+@@ -203,6 +290,10 @@
+     snapshot.total = space.total;
+     snapshot.available = space.available;
+     snapshot.used = space.total - space.available;
++    if (!readSystemUsed(snapshot.system)) {
++        errorCode = errno ? errno : EIO;
++        return false;
++    }
+ 
+     SizeOfPathFn sizeOfPath = reinterpret_cast<SizeOfPathFn>(dlsym(RTLD_DEFAULT, "STSizeOfPath"));
+     SizeOfPathOptionsFn sizeOfPathOptions =
+@@ -260,7 +351,14 @@
+     if (snapshot.appTotal > snapshot.used)
+         os_log_error(log, "storage usage: app bytes %{public}llu exceed data used %{public}llu",
+                      (unsigned long long)snapshot.appTotal, (unsigned long long)snapshot.used);
+-    snapshot.systemData = snapshot.appTotal <= snapshot.used ? snapshot.used - snapshot.appTotal : 0;
++    if (snapshot.appTotal > snapshot.used || snapshot.system > snapshot.used - snapshot.appTotal) {
++        os_log_error(log, "storage usage: categories %{public}llu exceed data used %{public}llu",
++                     (unsigned long long)(snapshot.appTotal + snapshot.system),
++                     (unsigned long long)snapshot.used);
++        snapshot.systemData = 0;
++    } else {
++        snapshot.systemData = snapshot.used - snapshot.appTotal - snapshot.system;
++    }
+     return true;
+ }
+ 
+@@ -271,7 +369,7 @@
+     if (!resultsClass || !sizeClass) return nil;
+     id<ElishStorageSizerResults> results = [[resultsClass alloc] init];
+     if (!results) return nil;
+-    NSMutableDictionary *appData = [NSMutableDictionary dictionaryWithCapacity:snapshot.apps.size() + 1];
++    NSMutableDictionary *appData = [NSMutableDictionary dictionaryWithCapacity:snapshot.apps.size() + 2];
+     for (const AppEntry &entry : snapshot.apps) {
+         NSMutableArray<NSString *> *ids = [NSMutableArray arrayWithCapacity:entry.ids.size()];
+         for (const std::string &identifier : entry.ids) {
+@@ -282,6 +380,9 @@
+         id<ElishStorageAppSize> size = [sizeClass newWithFixedSize:entry.fixedSize andDataSize:entry.dataSize];
+         if (size) [appData setObject:size forKey:[NSSet setWithArray:ids]];
+     }
++    id<ElishStorageAppSize> system = [sizeClass newWithFixedSize:0 andDataSize:snapshot.system];
++    if (!system) return nil;
++    [appData setObject:system forKey:[NSSet setWithObject:@"com.apple.fakeapp.System"]];
+     id<ElishStorageAppSize> systemData = [sizeClass newWithFixedSize:0 andDataSize:snapshot.systemData];
+     if (!systemData) return nil;
+     [appData setObject:systemData forKey:[NSSet setWithObject:@"com.apple.fakeapp.SystemData"]];
