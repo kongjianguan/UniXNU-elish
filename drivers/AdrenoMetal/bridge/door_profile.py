@@ -77,6 +77,7 @@ def aspect_driver(additions):
             patches.append(bridge/'turnip-depth-sync.patch')
             names.append('tu_darwin_draw_code')
         else:names.append('tu_darwin_draw_times')
+    if 'preload' in additions:patches.append(bridge/'turnip-a6xx-preload.patch')
     driver=turnip_component(patches)
     exports=subprocess.check_output(['nm','-gU',driver[0]],text=True)
     for name in names:
@@ -85,7 +86,7 @@ def aspect_driver(additions):
 
 def configure(mode):
     stages=('bindings','routing','lanes','steady','progress','fragment','pages')
-    stage={'heap':'progress','slices':'pages','sections':'pages','depthsync':'pages'}.get(mode,mode)
+    stage={'heap':'progress','slices':'pages','sections':'pages','depthsync':'pages','preload':'pages'}.get(mode,mode)
     additions={'sweep':['sweep'],'samples':['sweep','samples'],'aspect':['aspect'],
                'flow':['aspect','flow'],'tiled':['aspect','flow','tiled','worker'],
                'counts':['aspect','flow','tiled','worker','work','cursor'],
@@ -102,7 +103,7 @@ def configure(mode):
     if 'depth' in additions:rust_bridge.patches.append(bridge/'translator-encoder-parts.patch')
     if stage in stages:additions.extend(stages[:stages.index(stage)+1])
     if mode!=stage:additions.append(mode)
-    if mode=='depthsync':additions.append('sections')
+    if mode in ('depthsync','preload'):additions.append('sections')
     if 'sections' in additions:additions.append('slices')
     if 'routing' in additions:
         patches.append(bridge/'metal-door-routing.patch')

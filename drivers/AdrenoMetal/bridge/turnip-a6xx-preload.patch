@@ -1,0 +1,72 @@
+--- a/src/freedreno/vulkan/tu_pipeline.cc
++++ b/src/freedreno/vulkan/tu_pipeline.cc
+@@ -64,6 +64,8 @@
+               CP_LOAD_STATE6_0_NUM_UNIT(MIN2(count, 1024-1)));
+    tu_cs_emit_qw(cs, offset | (base << 28));
+ }
++
++static constexpr unsigned tu_max_combined_preload = 16;
+
+ static unsigned
+ tu6_load_state_size(struct tu_pipeline *pipeline,
+@@ -110,7 +112,7 @@
+             /* Because of how we pack combined images and samplers, we
+              * currently can't use one packet for the whole array.
+              */
+-            count = stage_count * binding->array_size * 2;
++            count = stage_count * MIN2(binding->array_size, tu_max_combined_preload) * 2;
+             break;
+          case VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT:
+          case VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK:
+@@ -136,6 +138,10 @@
+
+    struct tu_cs cs;
+    tu_cs_begin_sub_stream(&pipeline->cs, size, &cs);
++
++   unsigned budget[MESA_SHADER_STAGES];
++   for (unsigned s = 0; s < MESA_SHADER_STAGES; s++)
++      budget[s] = tu_max_combined_preload;
+
+    for (unsigned i = 0; i < layout->num_sets; i++) {
+       /* From 13.2.7. Descriptor Set Binding:
+@@ -238,7 +244,9 @@
+                /* TODO: We could emit less CP_LOAD_STATE6 if we used
+                 * struct-of-arrays instead of array-of-structs.
+                 */
+-               for (unsigned i = 0; i < count; i++) {
++               const unsigned num = MIN2(count, budget[stage]);
++               budget[stage] -= num;
++               for (unsigned i = 0; i < num; i++) {
+                   unsigned tex_offset = offset + 2 * i * FDL6_TEX_CONST_DWORDS;
+                   unsigned sam_offset = offset + (2 * i + 1) * FDL6_TEX_CONST_DWORDS;
+                   emit_load_state(&cs, tu6_stage2opcode(stage),
+@@ -1365,12 +1373,12 @@
+
+    bool shared_consts_enable =
+       prog->shared_consts.type == IR3_PUSH_CONSTS_SHARED;
+-   tu6_emit_shared_consts_enable<CHIP>(crb, shared_consts_enable);
+
+    crb.add(SP_UPDATE_CNTL(CHIP, .vs_state = true, .hs_state = true,
+                           .ds_state = true, .gs_state = true,
+                           .fs_state = true, .gfx_uav = true,
+-                          .gfx_shared_const = shared_consts_enable));
++                          .gfx_shared_const = CHIP == A6XX));
++   tu6_emit_shared_consts_enable<CHIP>(crb, shared_consts_enable);
+
+    const struct ir3_shader_variant *vs = variants[MESA_SHADER_VERTEX];
+    const struct ir3_shader_variant *hs = variants[MESA_SHADER_TESS_CTRL];
+--- a/src/freedreno/vulkan/tu_shader.cc
++++ b/src/freedreno/vulkan/tu_shader.cc
+@@ -2155,10 +2155,9 @@
+       ir3_const_state(v)->push_consts_type == IR3_PUSH_CONSTS_SHARED;
+
+    with_crb (cs) {
++      crb.add(SP_UPDATE_CNTL(CHIP, .cs_state = true, .cs_uav = true,
++                             .cs_shared_const = CHIP == A6XX));
+       tu6_emit_shared_consts_enable<CHIP>(crb, shared_consts_enable);
+-
+-      crb.add(SP_UPDATE_CNTL(CHIP, .cs_state = true, .cs_uav = true,
+-                             .cs_shared_const = shared_consts_enable));
+       tu6_emit_xs_config<CHIP>(crb, { .cs = v });
+       tu6_emit_xs<CHIP>(crb, cs->device, MESA_SHADER_COMPUTE, v, pvtmem, binary_iova);
+    }
