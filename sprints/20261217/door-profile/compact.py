@@ -10,6 +10,7 @@ import tempfile
 import artifact
 
 sys.path.insert(0,str(artifact.root/'drivers/AdrenoMetal/bridge'))
+import door_profile
 import remote_rust
 
 reference='be310a2e0b72ba18b7cece2d6ac9713af3ff061a5d2b6e321b2de1d6f9b3475c'
@@ -41,9 +42,9 @@ def remote_check(info,write=False):
                 os.link(reader,upload/script.name)
                 subprocess.run([artifact.ssh,'wsl-push',upload,artifact.remote],check=True)
         elif state!='exists':raise ValueError('无法检查远程副本')
-    command=f'test "$(realpath {script})" = {script} && test "$(sha256sum < {script} | cut -d " " -f1)" = {info["reader"]}"'
+    command=f'test "$(realpath {script})" = {script} && test "$(sha256sum < {script} | cut -d " " -f1)" = {info["reader"]}'
     command+=f' && python3 -B {script} {original} {reference} {patch} {info["delta"]} {expected}'
-    if remote(command)!=expected:raise ValueError('远程副本还原失败')
+    if remote(command+' 2>&1')!=expected:raise ValueError('远程副本还原失败')
 
 def restored(image):
     receipt=image.parent/'archive.json'
@@ -59,7 +60,20 @@ def restored(image):
 def source_size():
     return json.loads((source.parent/'door-73waves.manifest.json').read_bytes())['image_bytes']
 
+def verify_staging(image,upload=False):
+    expected=artifact.proof(image)
+    raw,info=restored(image)
+    if raw!=image.read_bytes() or expected!=info['image']:raise ValueError('本机副本变化')
+    remote_check(info,image.with_suffix('.img.zst') if upload else False)
+    if image.stat().st_nlink!=1 or artifact.proof(image)!=expected or restored(image)!=(raw,info):
+        raise ValueError('暂存文件变化')
+    image.unlink()
+    print('verified',expected,info['bytes'],info['copy'])
+
 def store(image):
+    if (image.parent/'archive.json').exists() and image.with_suffix('.img.zst').exists():
+        with door_profile.reserve(4):verify_staging(image)
+        return
     with remote_rust.reservation(24) as budget:
         expected=artifact.proof(image)
         if image.stat().st_nlink!=1 or image.stat().st_size!=source_size():raise ValueError('镜像暂存身份')
@@ -76,13 +90,8 @@ def store(image):
             with delta.open('xb') as dest:dest.write(data)
         if not receipt.exists():
             with receipt.open('x') as dest:dest.write(json.dumps(info,sort_keys=True)+'\n')
-        raw,prior=restored(image)
-        if prior!=info or raw!=image.read_bytes():raise ValueError('本机副本变化')
-        remote_check(info,delta)
-        if image.stat().st_nlink!=1 or artifact.proof(image)!=expected or restored(image)!=(raw,info):
-            raise ValueError('暂存文件变化')
-        image.unlink()
-        print('verified',expected,len(data),info['copy'])
+        if json.loads(receipt.read_bytes())!=info:raise ValueError(receipt)
+        verify_staging(image,True)
 
 @contextmanager
 def stage(image):
