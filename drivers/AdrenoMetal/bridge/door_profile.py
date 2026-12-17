@@ -30,7 +30,8 @@ def aspect_driver(additions):
 def build(mode,output):
     additions={'sweep':['sweep'],'samples':['sweep','samples'],'aspect':['aspect'],
                'flow':['aspect','flow'],'tiled':['aspect','flow','tiled','worker'],
-               'counts':['aspect','flow','tiled','worker','work','cursor']}[mode]
+               'counts':['aspect','flow','tiled','worker','work','cursor'],
+               'atcall':['aspect','flow','tiled','worker','work','cursor','atcall']}[mode]
     names=['frame-profile','metal-turn-plane','metal-game-metrics','metal-app-frames','metal-layer-light',
            'metal-display-pass','metal-encoding','metal-yuanshen-profile']+['metal-door-'+n for n in additions]
     patches=[bridge/(n+'.patch') for n in names]

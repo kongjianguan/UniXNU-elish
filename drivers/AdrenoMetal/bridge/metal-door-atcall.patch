@@ -1,0 +1,19 @@
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -828,4 +828,9 @@
+  snprintf(info,sizeof info,"detail direct depth=%llu stencil=%llu bytes=%llu commit=%llu",
+   U(gDepthCopies.load()),U(gStencilCopies.load()),U(gAspectBytes.load()),U(gCommits.load()));
+  write(info);
++ uint64_t flow[8]={};
++ if(!nmb_device_flow_counts(gDevice,flow))abort();
++ snprintf(info,sizeof info,"detail lowering warm=%llu failed=%llu unread=%llu passes=%llu batches=%llu waits=%llu ends=%llu",
++  U(flow[0]),U(flow[1]),U(flow[2]),U(flow[4]),U(flow[5]),U(flow[6]),U(flow[7]));
++ write(info);
+  if(!read){write("detail missing ring");return;}
+@@ -6343,5 +6348,6 @@
+   setenv("ELISH_OPTIMIZED_HDR","1",1);
+   if(setenv("ELISH_DIRECT_ASPECT","1",1))abort();
+   gEncodeThread=access("/private/var/ngpu/debug/no-encode-thread",F_OK)!=0;
++  if(gEncodeThread && setenv("NATIVE_METAL_FLOW","6",1))abort();
+  }
+  if(capture || LaunchProfile::applies())setenv("SHENG_DIAG","1",1);
