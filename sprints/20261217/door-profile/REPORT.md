@@ -136,9 +136,19 @@ door73w 使用同一镜像复测。冷启动的正式窗口在 285.045361 秒时
 
 RBBM_STATUS 中 CP、SP 和 HLSQ 均在忙碌。中间一次读写指针不同。door73t 与 door73u 均未出现重启。door73v 与 door73w 的结果说明缩短顺序等待后存在稳定性风险，现有证据无法确定阻塞的具体命令。
 
+## 光栅化、深度测试与启动期重启
+
+[door73x](../live-upstream-door73x/REPORT.md) 在原有渲染配置上应用 Mesa 的 A650 光栅化设置和 D32S8 模板状态变化保护。开门画面确认前在同步点 3749 发生 GPU 重启，继续采集时在 16088 和 17225 再次发生重启。对应相邻完成帧的间隔为 1.488400、1.518034 和 1.380549 秒。三次均报告 `RBBM_STATUS=e59005`，没有有效的 SMMU 故障或 VM 失败。现场采集后已退出游戏，看门狗自动返回 fastboot。没有进入正式窗口。
+
+第一次恢复后的 145.264891 秒内，完成 3,214 帧，游戏 22.125 FPS，系统每秒合成 22.118 次。1% Low 为 13.394 FPS，0.1% Low 为 10.679 FPS。帧时间 P50、P95、P99 和最大值依次为 45.263、56.384、66.445 和 106.300 毫秒。此区间只用于定位开销，排除在验收成绩之外。
+
+GPU 均值为 32.240 毫秒。52 个完整帧每帧含 25 次 GMEM 和 1 次 Sysmem。第 4、9、13、26 步的中位时间分别为 5.204、6.621、5.884、2.132 毫秒。606 条步骤计数均未触发新增的深度保护。本次改动未消除重启，现有记录无法确定具体阻塞指令。
+
+在有线程记录的相邻采样之间，提交与完成各增加 3,122 次，回调派发与返回各增加 6,244 次，显式资源等待、调度等待与完成等待的计时增量均为零。进程、编码线程与 UnityGfx 每帧 CPU 时间的中位数依次为 95.751、34.432 和 21.596 毫秒，后两者的系统时间分别为 4.252 和 8.349 毫秒。编码线程与 GPU 耗时均超过 16.667 毫秒。减少系统调用只能覆盖其中一部分。
+
 ## 复核
 
-本机原始记录在 `.local/gfx-hil/door73{l,m,n,o,p,q,r,s,t,u,v,w}/`。每场的 `console.log`、截图、窗口、诊断数据和构建摘要均按 `result.json` 校验。会话报告在 `sprints/20261217/live-upstream-door73{m,n,o,p,q,r,s,t,u,v,w}/`，完整对照保存在前一日。原始设备文件只留在本机。
+本机原始记录在 `.local/gfx-hil/door73{l,m,n,o,p,q,r,s,t,u,v,w,x}/`。每场的 `console.log`、截图、窗口、诊断数据和构建摘要均按 `result.json` 校验。会话报告在 `sprints/20261217/live-upstream-door73{m,n,o,p,q,r,s,t,u,v,w,x}/`，完整对照保存在前一日。原始设备文件只留在本机。
 
 | 场次 | 本地构建提交 | 闭合补丁数 | 调试镜像 SHA-256 |
 | --- | --- | ---: | --- |
@@ -154,6 +164,7 @@ RBBM_STATUS 中 CP、SP 和 HLSQ 均在忙碌。中间一次读写指针不同�
 | door73u | 169c801 | 158 | `5874650f4a7a23e6b0d52ec0dd2bf00c01634c033846b896b042695fe3140451` |
 | door73v | 68de74c | 158 | `9791b3a87a8927a2057703bdd076104617bcbc387cf02396455d19949763bde0` |
 | door73w | 68de74c | 158 | `9791b3a87a8927a2057703bdd076104617bcbc387cf02396455d19949763bde0` |
+| door73x | d05135c | 160 | `237a84b69a92a6c191e9cc5997e4ca7bf5c33673f2dbfb239ea62219f9538482` |
 
 在仓库根目录使用下列命令。逐步骤 CSV 的分块数和硬件分箱列仅在直接复制构建中采集。每行的 GPU 时间和前置间隔为中位数。首步的前置间隔不包含上一帧结束到本帧开始的时间。
 
@@ -170,5 +181,6 @@ python3 -B sprints/20261217/door-profile/measure.py door73t
 python3 -B sprints/20261217/door-profile/measure.py door73u
 python3 -B sprints/20261217/door-profile/restart.py door73v
 python3 -B sprints/20261217/door-profile/restart.py door73w
+python3 -B sprints/20261217/door-profile/restart.py door73x
 python3 -B sprints/20261217/door-profile/measure.py --passes | cmp - sprints/20261217/door-profile/passes.csv
 ```

@@ -23,8 +23,39 @@ def restart_events(lines,pid):
             events.append(dict(lines=[last+1,i+1],fence=int(stall[1]),gap_us=gap[0],
                                before=gap[1],after=gap[2],status=lines[i-1:i+1]))
         last=i
-        frames.clear()
+        frames=frames[-1:]
     return events
+
+def during_launch(folder,raw,result,out):
+    require(result['problem'] and (folder/'observe-error.txt').exists(),'缺少启动故障凭据')
+    shots=[json.loads(s) for s in (folder/'diagnostic.jsonl').read_text().splitlines()]
+    pid,=shots[0]['pids']
+    require(not (folder/'door-ready.json').exists() and not (folder/'door-window.json').exists(),'已有正式窗口')
+    require(shots[-1]['pids']==[] and all(s['pids']==[pid] for s in shots[:-1]),'进程变化')
+    require(all(digest(folder/s['file'])==s['sha256'] for s in shots),'故障采集截图变化')
+    rows=restart_events(raw.splitlines(),pid)
+    require(len(rows)==out['gpu']['restarts'] and rows,'重启采样数不匹配')
+    cold=read(folder/'door-state/profile.json')
+    active=read(folder/'active/profile.json')
+    require(all(r['pid']==pid for r in cold+active),'诊断进程变化')
+    logs=[e['detail'] for e in active]
+    timing=[m.fields(s) for s in logs if s.startswith('pacing time=')]
+    require(all(p['state']==1 and p['requested']==60 and p['view']=='1280x800' for p in timing),'画布或帧率请求变化')
+    start,end=timing[0]['uptime'],timing[-1]['uptime']
+    require(start>rows[0]['after'][1] and end-start>32_000_000,'恢复后诊断窗口不足')
+    frames=m.segment(raw,pid,start,end)
+    done=[int(p[3]) for line in raw.splitlines() if (p:=m.game.fullmatch(line)) and int(p[1])==pid and start<=int(p[3])<end]
+    queue=m.queue_cost(active,done,start,end)
+    targets=[m.fields(e['detail']) for e in cold if e['detail'].startswith('attachment cb=')]
+    passes=[m.fields(line) for line in logs if line.startswith('render seq=')]
+    meters=[m.fields(line[7:]) for line in logs if line.startswith('detail meter ')]
+    samples={p['seq']:p for p in passes if start<=p['time']<end}
+    work=m.per_pass(samples,targets,{v['seq']:v for v in meters})
+    require(work['canvas']=='2560x1600' and work['steps'][8]['samples']==[4],'原生配置变化')
+    out.update(verdict='FAIL',startup_restart=dict(pid=pid,frames=frames,queue=queue,passes=work,
+               meters=len(meters),late_z_changes=sum(v['lateZ'] for v in meters),
+               input=digest(folder/'active/profile.json'),restarts=rows))
+    return out
 
 def interrupted(folder,raw,result,out):
     require(result['problem'] and (folder/'observe-error.txt').exists(),'缺少故障中断凭据')
@@ -53,6 +84,7 @@ def failure(name):
     manifest=read(image/(image.name+'.manifest.json'))
     require(manifest['image_sha256']==out['image'] and manifest['commit']==out['commit'],'构建清单变化')
     out['metrics_errors']=report['errors']
+    if not (folder/'door-ready.json').exists():return during_launch(folder,raw,result,out)
     if not (folder/'door-window.json').exists():return interrupted(folder,raw,result,out)
     cold=read(folder/'door-window.json')
     warm=read(folder/'repeat4-window.json')
