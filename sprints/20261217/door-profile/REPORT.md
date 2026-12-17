@@ -289,6 +289,12 @@ Mesa `c88b6ebd3835dfcf0c5764fc7444e6dd2765c08e` 在已有描述符失效操作�
 
 `door_profile.py hostmem` 在原神进程为 Vulkan 实例提供 mimalloc 的分配、调整大小和释放回调。Mesa 的 `vk_device_init` 在设备未单独指定分配器时继承实例分配器。实例销毁使用相同回调。单独记录 Vulkan 申请、字节数、释放与调整大小的计数，保留内存压力处理和命令缓冲区的资源归还。
 
+[door73aq](../live-upstream-door73aq/REPORT.md) 的首次启动进程 367 在 300.511413 秒内完成 7,486 帧，平均 24.911 FPS。1% Low、0.1% Low 分别为 13.619、9.020 FPS，帧间隔 P50、P95、P99 和最大值为 40.773、50.010、60.293 和 122.020 毫秒。375 个间隔超过 50 毫秒，其中 8 个超过 100 毫秒。21 张截图均有变化。没有记录到 GPU 重启、有效 SMMU 故障、图形内存拒绝或新增崩溃报告。热启动进程 647 的独立 32 秒片段完成 821 帧，平均 25.656 FPS。两个进程均正常退出，900 秒看门狗已自动返回 fastboot。
+
+原生画布和极高预设下，GPU 平均 29.550 毫秒，编码与游戏图形线程每帧 CPU 时间中位数为 28.559 和 14.862 毫秒。温控档位 6 的相邻间隔平均 24.832 FPS。两次计数之间，Vulkan 分配 733,071 次、释放 733,000 次、调整大小 3 次。编码线程 1,500 项运行状态采样中，143 项位于 `madvise`，204 项位于 `__psynch_cvwait`。观测期内平均帧率提升，低帧指标下降。
+
+抽样的 12 个完整渲染帧均含 24 个 GMEM 和 2 个 Sysmem 步骤。第 4、9、13、15、26 步耗时中位数分别为 4.467、6.304、5.666、1.999、2.128 毫秒。逐帧扣除最慢一步后，其余步骤耗时合计中位数 19.296 毫秒。渲染步骤间隔与复制仍会占用额外时间。原始数据位于 `.local/gfx-hil/door73aq/` 的 `console.log`、`door-window.json`、`door-state/profile.json`、`repeat4-window.json` 和 `repeat4/profile.json`。
+
 ## 复核
 
 本机原始记录在 `.local/gfx-hil/door73*/`。每场的 `console.log`、截图、窗口、诊断数据和构建摘要均按 `result.json` 校验。会话报告在 `sprints/20261217/live-upstream-door73*/`，完整对照保存在前一日。原始设备文件只留在本机。
@@ -326,6 +332,7 @@ Mesa `c88b6ebd3835dfcf0c5764fc7444e6dd2765c08e` 在已有描述符失效操作�
 | door73an | 09d7951 | 189 | `50b7865b438f4572e5b3ba8ecfa97dd5663a7b17ffbafb67679f515a5e457aa2` |
 | door73ao | 041bb1b | 190 | `b7c78ad28f8499a006939bed2b8a9a143116d5676d922afc1e447fb9915bffa1` |
 | door73ap | 809fe53 | 192 | `47039957c41feda5228c4ee26d6b1586ebaacaf094082a79e51de27eee8881e3` |
+| door73aq | 07e3a08 | 195 | `52690f2cb595e237021ebe215c2e0a736c0c0c4960624b4c2a2d4aedf61922a3` |
 
 在仓库根目录使用下列命令。逐步骤 CSV 的分块数和硬件分箱列仅在直接复制构建中采集。每行的 GPU 时间和前置间隔为中位数。首步的前置间隔不包含上一帧结束到本帧开始的时间。
 
@@ -376,6 +383,8 @@ python3 -B sprints/20261217/door-profile/measure.py door73ao
 python3 -B sprints/20261217/door-profile/draw-times.py door73ao
 python3 -B sprints/20261217/door-profile/measure.py door73ap
 python3 -B sprints/20261217/door-profile/draw-times.py door73ap
+python3 -B sprints/20261217/door-profile/measure.py door73aq
+python3 -B sprints/20261217/door-profile/draw-times.py door73aq
 python3 -B sprints/20261217/door-profile/host-replay.py
 python3 -B sprints/20261217/door-profile/measure.py --passes | cmp - sprints/20261217/door-profile/passes.csv
 ```
