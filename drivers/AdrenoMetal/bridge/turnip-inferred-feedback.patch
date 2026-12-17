@@ -1,0 +1,41 @@
+--- a/src/freedreno/vulkan/tu_pipeline.cc
++++ b/src/freedreno/vulkan/tu_pipeline.cc
+@@ -3797,6 +3797,17 @@
+    MESA_VK_DYNAMIC_ATTACHMENT_FEEDBACK_LOOP_ENABLE,
+ };
+
++static VkImageAspectFlags
++tu_sysmem_feedback(const struct tu_shader *fs, VkImageAspectFlags mask, bool textures)
++{
++   static const bool per_pipeline = getenv("ELISH_PIPELINE_FETCH") != nullptr;
++   // 子通道声明的输入附件只有在片段程序读取时才形成颜色反馈。保留显式纹理反馈和深度模板。
++   if (per_pipeline && !textures && fs && fs->fs.no_input_attachment &&
++       !fs->fs.dynamic_input_attachments_used)
++      mask &= ~VK_IMAGE_ASPECT_COLOR_BIT;
++   return mask;
++}
++
+ template <chip CHIP>
+ static unsigned
+ tu6_prim_mode_sysmem_size(struct tu_device *dev,
+@@ -4120,7 +4131,9 @@
+                       pipeline->shaders[MESA_SHADER_FRAGMENT],
+                       pipeline->output.raster_order_attachment_access ||
+                       pipeline->ds.raster_order_attachment_access,
+-                      vk_pipeline_flags_feedback_loops(builder->graphics_state.pipeline_flags),
++                      tu_sysmem_feedback(pipeline->shaders[MESA_SHADER_FRAGMENT],
++                         vk_pipeline_flags_feedback_loops(builder->graphics_state.pipeline_flags),
++                         builder->graphics_state.feedback_loop_not_input_only),
+                       &pipeline->prim_order.sysmem_single_prim_mode);
+    }
+
+@@ -4377,7 +4390,8 @@
+                       cmd->state.shaders[MESA_SHADER_FRAGMENT],
+                       cmd->state.raster_order_attachment_access,
+                       cmd->vk.dynamic_graphics_state.feedback_loops |
+-                      cmd->state.pipeline_feedback_loops,
++                      tu_sysmem_feedback(cmd->state.shaders[MESA_SHADER_FRAGMENT],
++                         cmd->state.pipeline_feedback_loops, cmd->state.pipeline_disable_gmem),
+                       &cmd->state.rp.sysmem_single_prim_mode);
+    }
+ #undef DRAW_STATE

@@ -1,0 +1,233 @@
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -40,6 +40,7 @@
+ #include <mach-o/loader.h>
+ #include <execinfo.h>
+ #include <mach/mach.h>
++#include <mach/mach_time.h>
+ #include <thread>
+ #include <fcntl.h>
+ #include <unistd.h>
+@@ -794,8 +794,49 @@
+ }
+ }
+
++extern "C" void nmb_sample_allocations(uint64_t *);
+ namespace LaunchProfile {
++enum CallKind:uint32_t {State,Make,End,Indexed,Draw,Submit,KindCount};
++struct HostSample {
++ uint64_t calls[KindCount]={},cost[KindCount]={},heap[30]={},ticks=0,cpu=0;
++};
++static std::atomic<uint64_t> sampledBatches{0},sampledUs{0},sampledTicks{0},sampledHeap[30],sampledCalls[KindCount],sampledCost[KindCount];
++static void publish(const HostSample &s) {
++ for(unsigned i=0;i<30;i++)sampledHeap[i].fetch_add(s.heap[i],std::memory_order_relaxed);
++ for(unsigned i=0;i<KindCount;i++) {
++  sampledCalls[i].fetch_add(s.calls[i],std::memory_order_relaxed);
++  sampledCost[i].fetch_add(s.cost[i],std::memory_order_relaxed);
++ }
++ sampledTicks.fetch_add(s.ticks,std::memory_order_relaxed);
++ sampledUs.fetch_add(s.cpu,std::memory_order_relaxed);
++ sampledBatches.fetch_add(1,std::memory_order_release);
++}
++static void hostCosts() {
++ using U=unsigned long long;
++ uint64_t v[15]={};
++ if(!nmb_device_fast_path_counts(gDevice,v))abort();
++ char s[320];
++ snprintf(s,sizeof s,"detail pools grouped=%llu joined=%llu created=%llu reused=%llu linear=%llu copied=%llu evicted=%llu commits=%llu us=%llu lower=%llu record=%llu pipeline=%llu lock=%llu pass=%llu submit=%llu",
++  U(v[0]),U(v[1]),U(v[2]),U(v[3]),U(v[4]),U(v[5]),U(v[6]),U(v[7]),U(v[8]),U(v[9]),U(v[10]),U(v[11]),U(v[12]),U(v[13]),U(v[14]));
++ write(s);
++ mach_timebase_info_data_t tb{};
++ if(mach_timebase_info(&tb)!=KERN_SUCCESS || !tb.denom)abort();
++ snprintf(s,sizeof s,"detail sample batches=%llu cpu=%llu ticks=%llu num=%u den=%u",
++  U(sampledBatches.load(std::memory_order_acquire)),U(sampledUs.load()),U(sampledTicks.load()),tb.numer,tb.denom);
++ write(s);
++ for(unsigned i=0;i<KindCount;i++) {
++  snprintf(s,sizeof s,"detail method kind=%u calls=%llu ticks=%llu",i,U(sampledCalls[i].load()),U(sampledCost[i].load()));
++  write(s);
++ }
++ for(unsigned i=0;i<5;i++) {
++  const auto *r=sampledHeap+6*i;
++  snprintf(s,sizeof s,"detail heap bucket=%u count=%llu bytes=%llu ticks=%llu frees=%llu released=%llu freeTicks=%llu",
++   i,U(r[0].load()),U(r[1].load()),U(r[2].load()),U(r[3].load()),U(r[4].load()),U(r[5].load()));
++  write(s);
++ }
++}
+ static void details() {
++ hostCosts();
+  using U=unsigned long long;
+  uint64_t cache[24]={},pass[10]={};
+  if(!nmb_device_shader_cache_detail(gDevice,cache) || !nmb_device_pass_counts(gDevice,pass))return;
+@@ -2893,7 +2934,7 @@
+ // busy time in an App Library swipe went to releasing a batch's blocks). Batches go back to the calling side to be filled again.
+ class EncodeBatch {
+  struct Chunk {std::unique_ptr<uint8_t[]> bytes;size_t capacity=0,used=0;};
+- struct Header {void (*run)(void *closure);size_t size;};
++ struct Header {void (*run)(void *closure);uint32_t size,kind;};
+  static constexpr size_t kAlign=16,kChunk=16384;
+  static constexpr size_t rounded(size_t n) {return (n+kAlign-1)&~(kAlign-1);}
+  std::vector<Chunk> chunks;
+@@ -2901,10 +2942,11 @@
+ public:
+  uint64_t serial=0,enqueuedUs=0;
+  size_t count=0;
+- template<class F> void add(F &&work) {
++ template<class F> void add(F &&work,uint32_t kind) {
+   using Closure=std::decay_t<F>;
+   static_assert(alignof(Closure)<=kAlign,"an encoder call's closure is aligned beyond its batch's slots");
+-  const size_t need=rounded(sizeof(Header))+rounded(sizeof(Closure));
++  constexpr size_t need=rounded(sizeof(Header))+rounded(sizeof(Closure));
++  static_assert(need<=UINT32_MAX);
+   while(at<chunks.size() && chunks[at].used+need>chunks[at].capacity)at++;
+   if(at==chunks.size()) {
+    static_assert(kAlign<=__STDCPP_DEFAULT_NEW_ALIGNMENT__,"operator new aligns a chunk for its slots");
+@@ -2913,16 +2955,21 @@
+   }
+   Chunk &chunk=chunks[at];
+   uint8_t *slot=chunk.bytes.get()+chunk.used;chunk.used+=need;count++;
+-  new(slot) Header{[](void *closure){Closure &call=*static_cast<Closure *>(closure);call();call.~Closure();},need};
++  new(slot) Header{[](void *closure){Closure &call=*static_cast<Closure *>(closure);call();call.~Closure();},uint32_t(need),kind};
+   new(slot+rounded(sizeof(Header))) Closure(std::forward<F>(work));
+  }
+  // Each call in the order added, each destroyed once it ran; the batch is empty after.
+- void run() {
++ void run(LaunchProfile::HostSample *sample) {
+   for(Chunk &chunk:chunks) {
+    for(size_t offset=0;offset<chunk.used;) {
+     const Header &header=*reinterpret_cast<const Header *>(chunk.bytes.get()+offset);
+     if(LaunchProfile::enabled)LaunchProfile::currentCall.store((uintptr_t)header.run,std::memory_order_relaxed);
++    const uint64_t begin=sample?mach_absolute_time():0;
+     header.run(chunk.bytes.get()+offset+rounded(sizeof(Header)));
++    if(sample) {
++     sample->calls[header.kind]++;
++     sample->cost[header.kind]+=mach_absolute_time()-begin;
++    }
+     offset+=header.size;
+    }
+    chunk.used=0;
+@@ -2975,7 +3022,17 @@
+     const uint64_t cpuBefore=diagOn() && traceWanted()?threadCpuUs():0;
+     if(LaunchProfile::enabled)LaunchProfile::currentBatch.store(batch->serial,std::memory_order_relaxed);
+     @autoreleasepool {
+-     batch->run();
++     if(LaunchProfile::enabled && (batch->serial*11400714819323198485ull>>59)==0) {
++      LaunchProfile::HostSample sample;
++      const uint32_t cpu=threadCpuUs();
++      nmb_sample_allocations(sample.heap);
++      const uint64_t start=mach_absolute_time();
++      batch->run(&sample);
++      sample.ticks=mach_absolute_time()-start;
++      nmb_sample_allocations(nullptr);
++      sample.cpu=threadCpuUs()-cpu;
++      LaunchProfile::publish(sample);
++     } else batch->run(nullptr);
+      if(LaunchProfile::enabled)LaunchProfile::currentCall.store(0,std::memory_order_relaxed);
+     }
+     if(LaunchProfile::enabled)LaunchProfile::currentBatch.store(0,std::memory_order_relaxed);
+@@ -3003,14 +3060,14 @@
+  t.work.notify_one();
+ }
+ // A closure takes what it uses by value (C arrays as std::array) or strongly (the objects whose handles it passes), as the call made it.
+-template<class F> static void encodeLaterRaw(F &&work) {
++template<class F> static void encodeLaterRaw(F &&work,uint32_t kind=LaunchProfile::State) {
+  if(!gEncodeThread || onEncodeQueue()){work();return;}
+  if(!tBatch) {
+   EncodeThread &t=encodeThread();
+   {std::lock_guard<std::mutex> lock(t.lock);if(!t.spare.empty()){tBatch=t.spare.back();t.spare.pop_back();}}
+   if(!tBatch)tBatch=new EncodeBatch;
+  }
+- tBatch->add(std::forward<F>(work));
++ tBatch->add(std::forward<F>(work),kind);
+  if(tBatch->count>=64)encodeFlush();
+ }
+ static void encodeDrain() {
+@@ -3037,13 +3094,14 @@
+   if(released-releasing>=250)detailPoint(id,2,2,command,tEncodeBatchId,(uintptr_t)label,releasing,parent,queued,line,released);
+  }
+ };
+-template<class F> static void encodeLater(F &&work,const char *label,uint32_t line,uint64_t command) {
+- if(!diagOn() || LaunchProfile::enabled){encodeLaterRaw(std::forward<F>(work));return;}
++template<class F> static void encodeLater(F &&work,const char *label,uint32_t line,uint64_t command,uint32_t kind=LaunchProfile::State) {
++ if(!diagOn() || LaunchProfile::enabled){encodeLaterRaw(std::forward<F>(work),kind);return;}
+  using Closure=std::decay_t<F>;
+  encodeLaterRaw(TracedEncodeCall<Closure>{std::optional<Closure>(std::forward<F>(work)),label,line,
+                 ++gDetailSequence,command,0,nowUs()});
+ }
+-#define ENCODE(...) encodeLater([=]{__VA_ARGS__;},__func__,__LINE__,diagOn()?encodeCommandOf(self):0)
++#define ENCODE_KIND(kind,...) encodeLater([=]{__VA_ARGS__;},__func__,__LINE__,diagOn() && !LaunchProfile::enabled?encodeCommandOf(self):0,LaunchProfile::kind)
++#define ENCODE(...) ENCODE_KIND(State,__VA_ARGS__)
+ // Held while a resource wait reads an in-flight command buffer's runtime handle and while a locally refused command buffer frees it.
+ static std::mutex gRuntimeHandleLock;
+ static void waitForResource(id resource) {
+@@ -3135,7 +3193,7 @@
+  if(_dumpRuns.count>1 || _dumpDraws>6)for(NSArray *run in _dumpRuns)
+   dumpLine(_commandBuffer,[NSString stringWithFormat:@"pass %u run: draws %@..%lu | %@ | depth %@",_commandBuffer.dumpPasses,run[2],
+                            (unsigned long)([run[2] unsignedIntegerValue]+[run[3] unsignedIntegerValue]-1),run[0],run[1]]);
+- ENCODE(NmbEncoder *handle=self->_handle;self->_handle=nullptr;
++ ENCODE_KIND(End,NmbEncoder *handle=self->_handle;self->_handle=nullptr;
+         if(!handle){[self->_commandBuffer refuse:@"endEncoding twice"];return;}
+         if(![self check:nmb_encoder_end(handle) what:"endEncoding"])return;
+         if(!self->_resolveCopies.empty()) {
+@@ -3268,7 +3326,7 @@
+  }
+  encodeLater([=,copy=std::move(copy)]{
+   [self check:nmb_encoder_set_bytes(self->_handle,stage,copy.empty()?nullptr:copy.data(),length,(uint32_t)index) what:"setBytes"];
+- },__func__,__LINE__,diagOn()?encodeCommandOf(self):0);
++ },__func__,__LINE__,diagOn() && !LaunchProfile::enabled?encodeCommandOf(self):0);
+ }
+ - (void)fence:(id<MTLFence>)fence stages:(uint64_t)stages update:(bool)update {
+  if(![(id)fence isKindOfClass:[NBFence class]]){[_commandBuffer refuse:@"foreign fence"];return;}
+@@ -3436,7 +3494,7 @@
+  for(NSUInteger i=0;i<count;i++)values.insert(values.end(),{v[i].originX,v[i].originY,v[i].width,v[i].height,v[i].znear,v[i].zfar});
+  encodeLater([=,values=std::move(values)]{
+   [self check:nmb_render_set_viewports(self.handle,values.data(),count) what:"setViewports"];
+- },__func__,__LINE__,diagOn()?encodeCommandOf(self):0);
++ },__func__,__LINE__,diagOn() && !LaunchProfile::enabled?encodeCommandOf(self):0);
+ }
+ - (void)setScissorRects:(const MTLScissorRect *)r count:(NSUInteger)count {
+  if(!r || !count || count>16){[self.commandBuffer refuse:@"invalid scissor array"];return;}
+@@ -3445,7 +3503,7 @@
+  for(NSUInteger i=0;i<count;i++)values.insert(values.end(),{r[i].x,r[i].y,r[i].width,r[i].height});
+  encodeLater([=,values=std::move(values)]{
+   [self check:nmb_render_set_scissors(self.handle,values.data(),count) what:"setScissorRects"];
+- },__func__,__LINE__,diagOn()?encodeCommandOf(self):0);
++ },__func__,__LINE__,diagOn() && !LaunchProfile::enabled?encodeCommandOf(self):0);
+ }
+ - (void)setScissorRect:(MTLScissorRect)r {
+  const std::array<uint64_t,4> values={r.x,r.y,r.width,r.height};
+@@ -3536,7 +3594,7 @@
+  gDraws++;self.commandBuffer->encodedWork.draws++;if(gDrawStats)[self noteDraw];[self noteDrawArea];
+  if(dumpMaybe(self.commandBuffer))[self dumpDraw:[NSString stringWithFormat:@"prim %lu start %lu count %lu instances %lu base %lu",(unsigned long)t,(unsigned long)s,(unsigned long)n,
+                  (unsigned long)i,(unsigned long)b]];
+- ENCODE([self check:nmb_render_draw(self.handle,t,(uint32_t)s,(uint32_t)n,(uint32_t)i,(uint32_t)b) what:"drawPrimitives"]);
++ ENCODE_KIND(Draw,[self check:nmb_render_draw(self.handle,t,(uint32_t)s,(uint32_t)n,(uint32_t)i,(uint32_t)b) what:"drawPrimitives"]);
+ }
+ - (void)drawPrimitives:(MTLPrimitiveType)t vertexStart:(NSUInteger)s vertexCount:(NSUInteger)n instanceCount:(NSUInteger)i {
+  [self drawPrimitives:t vertexStart:s vertexCount:n instanceCount:i baseInstance:0];
+@@ -3560,7 +3618,7 @@
+                   (unsigned long)t,(unsigned long)n,(unsigned long)k,(unsigned long)o,(unsigned long)b.length,first.length?first:@" unseen",
+                   (unsigned long)i,(long)v,(unsigned long)bi]];
+  } else [self dumpDraw:@"indexed"];
+- ENCODE([self check:nmb_render_draw_indexed(self.handle,t,(uint32_t)n,k,[(NBBuffer *)b handle],o,(uint32_t)i,(int32_t)v,(uint32_t)bi) what:"drawIndexedPrimitives"]);
++ ENCODE_KIND(Indexed,[self check:nmb_render_draw_indexed(self.handle,t,(uint32_t)n,k,[(NBBuffer *)b handle],o,(uint32_t)i,(int32_t)v,(uint32_t)bi) what:"drawIndexedPrimitives"]);
+ }
+ - (void)drawIndexedPrimitives:(MTLPrimitiveType)t indexCount:(NSUInteger)n indexType:(MTLIndexType)k indexBuffer:(id<MTLBuffer>)b indexBufferOffset:(NSUInteger)o
+                 instanceCount:(NSUInteger)i {
+@@ -4163,7 +4221,7 @@
+  if(self.committed){[self refuse:[what stringByAppendingString:@" after commit"]];return nil;}
+  encoder.commandBuffer=self;
+  make=[make copy];   // the caller's block literal is on its stack; the encoding thread calls it later
+- ENCODE(NmbEncoder *handle=make();
++ ENCODE_KIND(Make,NmbEncoder *handle=make();
+         if(!handle){
+          NSString *reason=lastError();
+          elishMetalFailure(ElishMetalFailure::Encoder,what.UTF8String,format,EIO);
+@@ -4593,7 +4651,7 @@
+  dispatch_group_enter(_schedulingHandlers);
+  @synchronized(gInFlight){[gInFlight addObject:self];}
+  frontStage(traceNumber,self.commitIndex,2);
+- ENCODE([self submit]);
++ ENCODE_KIND(Submit,[self submit]);
+  encodeFlush();
+ }
+ // The runtime's half of a commit, on the encoding thread after the command buffer's encoders.

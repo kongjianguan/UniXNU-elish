@@ -1,0 +1,72 @@
+--- a/drivers/AdrenoMetal/bridge/NativeMetalBridge.rs
++++ b/drivers/AdrenoMetal/bridge/NativeMetalBridge.rs
+@@ -7,6 +7,69 @@
+ //! The self-test runs real Metal-level work and checks the GPU's results: a compute kernel, a render pass, a render into
+ //! host pages imported without a copy (the IOSurface path), and translation of the target's own QuartzCore library into
+ //! A740 pipelines. Each step reports a marker before it starts so a hang names the step.
++
++mod encode_allocations {
++    use std::alloc::{GlobalAlloc,Layout,System};
++    use std::cell::Cell;
++    use std::sync::atomic::{AtomicBool,Ordering};
++
++    static ACTIVE:AtomicBool=AtomicBool::new(false);
++    thread_local! {
++        static ROWS:Cell<*mut u64>=const { Cell::new(std::ptr::null_mut()) };
++    }
++    unsafe extern "C" {
++        fn mach_absolute_time()->u64;
++    }
++
++    #[unsafe(no_mangle)]
++    pub unsafe extern "C" fn nmb_sample_allocations(out:*mut u64) {
++        if out.is_null() { ACTIVE.store(false,Ordering::Relaxed); }
++        ROWS.set(out);
++        if !out.is_null() { ACTIVE.store(true,Ordering::Relaxed); }
++    }
++
++    #[inline]
++    fn measured<T>(size:usize,release:bool,op:impl FnOnce()->T)->T {
++        if !ACTIVE.load(Ordering::Relaxed) { return op(); }
++        let Ok(rows)=ROWS.try_with(Cell::get) else { return op() };
++        if rows.is_null() { return op(); }
++        let start=unsafe { mach_absolute_time() };
++        let result=op();
++        let elapsed=unsafe { mach_absolute_time() }.wrapping_sub(start);
++        let bin=match size { 0..=64=>0,65..=256=>1,257..=1024=>2,1025..=16384=>3,_=>4 };
++        // 采样窗口仅在编码线程内存在，五个尺寸区间分别记录申请和释放。
++        unsafe {
++            let row=rows.add((bin*2+usize::from(release))*3);
++            *row=(*row).wrapping_add(1);
++            *row.add(1)=(*row.add(1)).wrapping_add(size as u64);
++            *row.add(2)=(*row.add(2)).wrapping_add(elapsed);
++        }
++        result
++    }
++
++    struct Meter;
++
++    #[global_allocator]
++    static METER:Meter=Meter;
++
++    unsafe impl GlobalAlloc for Meter {
++        unsafe fn alloc(&self,layout:Layout)->*mut u8 {
++            measured(layout.size(),false,||unsafe { System.alloc(layout) })
++        }
++
++        unsafe fn alloc_zeroed(&self,layout:Layout)->*mut u8 {
++            measured(layout.size(),false,||unsafe { System.alloc_zeroed(layout) })
++        }
++
++        unsafe fn dealloc(&self,ptr:*mut u8,layout:Layout) {
++            measured(layout.size(),true,||unsafe { System.dealloc(ptr,layout) })
++        }
++
++        unsafe fn realloc(&self,ptr:*mut u8,layout:Layout,size:usize)->*mut u8 {
++            measured(size,false,||unsafe { System.realloc(ptr,layout,size) })
++        }
++    }
++}
+
+ #[path = "NativeMetalObjects.rs"]
+ pub mod objects;

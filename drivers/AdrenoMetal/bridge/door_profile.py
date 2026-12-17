@@ -61,6 +61,8 @@ def aspect_driver(additions):
         patches.append(bridge/'turnip-a650-depth.patch')
     if 'bindings' in additions:
         patches.extend([bridge/'turnip-bindless-invalidate.patch',bridge/'turnip-a650-filter.patch'])
+    if 'routing' in additions:
+        patches.append(bridge/'turnip-inferred-feedback.patch')
     driver=turnip_component(patches)
     exports=subprocess.check_output(['nm','-gU',driver[0]],text=True)
     for name in names:
@@ -73,7 +75,7 @@ def configure(mode):
                'counts':['aspect','flow','tiled','worker','work','cursor'],
                'atcall':['aspect','flow','tiled','worker','work','cursor','atcall'],
                'ordered':['aspect','flow','tiled','worker','work','cursor','atcall','ordered'],
-               'depth':['aspect','flow','tiled','worker','work','cursor','atcall','ordered','depth']}['depth' if mode=='bindings' else mode]
+               'depth':['aspect','flow','tiled','worker','work','cursor','atcall','ordered','depth']}['depth' if mode in ('bindings','routing') else mode]
     names=['frame-profile','metal-turn-plane','metal-game-metrics','metal-app-frames','metal-layer-light',
            'metal-display-pass','metal-encoding','metal-yuanshen-profile']+['metal-door-'+n for n in additions]
     patches=[bridge/(n+'.patch') for n in names]
@@ -82,7 +84,11 @@ def configure(mode):
     if 'tiled' in additions:rust_bridge.patches.append(bridge/'translator-tiled-targets.patch')
     if 'ordered' in additions:rust_bridge.patches.append(bridge/'translator-ordered-inputs.patch')
     if 'depth' in additions:rust_bridge.patches.append(bridge/'translator-encoder-parts.patch')
-    if mode=='bindings':additions.append('bindings')
+    if mode in ('bindings','routing'):additions.append('bindings')
+    if mode=='routing':
+        additions.append('routing')
+        patches.append(bridge/'metal-door-routing.patch')
+        rust_bridge.patches.append(bridge/'translator-encode-meter.patch')
     return additions,patches
 
 def build(mode,output):

@@ -1,6 +1,6 @@
 # 原神 7.3.0 开门动画的渲染开销
 
-极高画质、原生画布下，door73y 的独立诊断窗口为 22.943 FPS，锁屏和桌面出现黑块。door73v 的完整窗口为 21.476 FPS，热启动出现 GPU 重启。原始对照为 16.708 FPS。各场均未通过 P0-UPSTREAM-GFX，未修改 DAG 验收状态。
+极高画质、原生画布下，door73aa 的完整窗口为 23.107 FPS，原始对照为 16.708 FPS。各场均未通过 P0-UPSTREAM-GFX，未修改 DAG 验收状态。
 
 ## 测量条件
 
@@ -168,9 +168,19 @@ GPU 均值为 32.240 毫秒。52 个完整帧每帧含 25 次 GMEM 和 1 次 Sys
 
 Mesa `c88b6ebd3835dfcf0c5764fc7444e6dd2765c08e` 在已有描述符失效操作中同时刷新计算和图形的 SP 缓存。`0e8f40efb01b7711f1c7a4bd114037772fa5d506` 修正 A650 的三次过滤配置。两项都缺失于当前 Mesa 基准。通过 `door_profile.py bindings` 生成候选，保留原有颜色依赖、深度保护、采样和时钟要求。
 
+## 颜色反馈和编码开销
+
+[door73aa](../live-upstream-door73aa/REPORT.md) 使用上述两项 Mesa 修复。进程 356 在 300.340282 秒内完成 6,940 帧，应用和合成均为 23.107 FPS，面板 120 Hz。帧时间 P50、P95、P99 为 43.838、54.959、66.966 毫秒。21 张截图均不同。两次启动均无 GPU 重启、SMMU 故障、内存拒绝和新增崩溃报告。独立热启动进程 699 的完整记录包含启动加载，146.590199 秒内完成 2,620 帧，其中开门场景的 32 秒片段为 21.796 FPS。两次启动分别计算。
+
+正式窗口 GPU 均值 32.308 毫秒，CPU 编码线程与 UnityGfx 的每帧 CPU 时间中位数为 33.456、20.962 毫秒。第一路温度在 73.2 至 81.4 摄氏度之间，CPU 热限制等级为 4 至 9。等级 5 和 8 的同级间隔分别有 3,585 和 1,644 个，对应 23.633、23.262 FPS。粒子步骤的 GPU 计数时钟中位数为 670.000 MHz。
+
+从环形记录重建 96 帧，其中 70 帧没有扩展硬件计数器读数，渲染跨度中位数为 28.736 毫秒。第 4、9、13 步未读扩展计数器时的中位数分别为 5.208、6.578、5.877 毫秒。全部 25 个颜色步骤的状态位 128 均已置位。Turnip 的 `get_optimal_mode` 遇到 `sysmem_single_prim_mode` 时直接选择 GMEM。原生子通道的颜色输入声明会进入反馈掩码，即使当前片段程序从未读取颜色输入。
+
+`door_profile.py routing` 限定在原神的已有环境开关之内。编译器证实没有输入附件访问、没有动态输入且没有显式纹理反馈时，在 Sysmem 绘制顺序判断中去掉推导出的颜色位。保留显式反馈、动态反馈、深度、模板和顺序访问。编码线程按批次抽样约 1/32，按调用类型记录经过时间，另计 Rust 系统分配器耗时。分配包含重新分配，计时包含读取时钟的开销，属于调用耗时的一部分。
+
 ## 复核
 
-本机原始记录在 `.local/gfx-hil/door73{l,m,n,o,p,q,r,s,t,u,v,w,x}/`。每场的 `console.log`、截图、窗口、诊断数据和构建摘要均按 `result.json` 校验。会话报告在 `sprints/20261217/live-upstream-door73{m,n,o,p,q,r,s,t,u,v,w,x}/`，完整对照保存在前一日。原始设备文件只留在本机。
+本机原始记录在 `.local/gfx-hil/door73*/`。每场的 `console.log`、截图、窗口、诊断数据和构建摘要均按 `result.json` 校验。会话报告在 `sprints/20261217/live-upstream-door73*/`，完整对照保存在前一日。原始设备文件只留在本机。
 
 | 场次 | 本地构建提交 | 闭合补丁数 | 调试镜像 SHA-256 |
 | --- | --- | ---: | --- |
@@ -188,6 +198,8 @@ Mesa `c88b6ebd3835dfcf0c5764fc7444e6dd2765c08e` 在已有描述符失效操作�
 | door73w | 68de74c | 158 | `9791b3a87a8927a2057703bdd076104617bcbc387cf02396455d19949763bde0` |
 | door73x | d05135c | 160 | `237a84b69a92a6c191e9cc5997e4ca7bf5c33673f2dbfb239ea62219f9538482` |
 | door73y | 46b7460 | 162 | `d740ea10d2004568bb5deee15259521abf5a5c0cd791158ab12933b8abb891c5` |
+| door73z | 07b1b6d | 162 | `14907e7b4ae871588c56e0089ff2e258b35e384945d43c27ed79f855b034584e` |
+| door73aa | 97e0533 | 164 | `67ee34d1f84d637fdd1c1b9fd46ebe93a92f5f4e63899047b2f72956b831ece5` |
 
 在仓库根目录使用下列命令。逐步骤 CSV 的分块数和硬件分箱列仅在直接复制构建中采集。每行的 GPU 时间和前置间隔为中位数。首步的前置间隔不包含上一帧结束到本帧开始的时间。
 
@@ -206,6 +218,9 @@ python3 -B sprints/20261217/door-profile/restart.py door73v
 python3 -B sprints/20261217/door-profile/restart.py door73w
 python3 -B sprints/20261217/door-profile/restart.py door73x
 python3 -B sprints/20261217/door-profile/prewarm.py door73y
+python3 -B sprints/20261217/door-profile/restart.py door73z
+python3 -B sprints/20261217/door-profile/measure.py door73aa
+python3 -B sprints/20261217/door-profile/pass-timing.py door73aa
 python3 -B sprints/20261217/door-profile/host-replay.py
 python3 -B sprints/20261217/door-profile/measure.py --passes | cmp - sprints/20261217/door-profile/passes.csv
 ```
