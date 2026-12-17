@@ -1,6 +1,6 @@
 # 原神 7.3.0 开门动画的渲染开销
 
-极高画质、原生画布下，door73aa 的完整窗口为 23.107 FPS，原始对照为 16.708 FPS。各场均未通过 P0-UPSTREAM-GFX，未修改 DAG 验收状态。
+极高画质、原生画布下，door73ao 夜景完整窗口为 24.249 FPS，初始对照为 16.708 FPS。场景随时间变化。各场均未通过 P0-UPSTREAM-GFX，未修改 DAG 验收状态。
 
 ## 测量条件
 
@@ -275,6 +275,14 @@ Mesa `c88b6ebd3835dfcf0c5764fc7444e6dd2765c08e` 在已有描述符失效操作�
 
 首次与热启动各有三次轮询停在 819×512、4 倍采样、55 次绘制的粒子步骤，分块标记分别为 9 和 11。首组粒子分块样本中 54 次绘制使用提前执行的着色器前导程序。`door_profile.py preamble` 对原神使用 Mesa 的 `IR3_SHADER_DEBUG=noearlypreamble`，由 IR3 自身的管线缓存键区分。验证时读取 `detail code` 中的 `early`，并核实 GPU 进度、频率、画面和实际出帧。
 
+## 前导程序和描述符内存
+
+[door73ao](../live-upstream-door73ao/REPORT.md) 夜景进程 389 在 300.427613 秒内完成 7,285 帧，平均 24.249 FPS。1% Low、0.1% Low 分别为 15.816、12.173 FPS，帧间隔 P50、P95、P99 分别为 42.003、49.925、57.985 毫秒，最大值 107.565 毫秒。21 张截图均有变化。GPU 平均 30.309 毫秒，编码与游戏图形线程每帧 CPU 时间中位数分别为 31.794、21.644 毫秒。本次没有记录到 GPU 重启、有效 SMMU 故障、内存拒绝或新增异常报告。441 条着色器记录均为 `early=0`。单次完整观测尚不能证明偶发重启已经消失。热启动进程 884 的画面匹配未通过，单独保留。900 秒看门狗已自动返回 fastboot。
+
+本机 `.local/gfx-hil/door73ao/door-state/profile.json` 的编码线程采样有 1,627 项，503 项的程序计数器在 `madvise`。该采样比例包含系统调用停留时间。第 178408 批的返回地址指向 `tu_reset_cmd_buffer+0x110`，前一条指令调用释放函数。核对 Turnip UUID、代码段摘要及反汇编，该分支对应推送描述符的主机存储。其他采样也出现在绘制调用，无法把所有时间归于同一次释放。
+
+`door_profile.py push` 在原神进程中复用命令缓冲区各绑定点不超过 16 KiB 的主机存储。重置时释放布局引用并清空所有旧内容。显式释放资源、超过上限及销毁命令缓冲区时仍然归还内存。驱动记录保留次数、清空字节、首次分配和扩容次数。
+
 ## 复核
 
 本机原始记录在 `.local/gfx-hil/door73*/`。每场的 `console.log`、截图、窗口、诊断数据和构建摘要均按 `result.json` 校验。会话报告在 `sprints/20261217/live-upstream-door73*/`，完整对照保存在前一日。原始设备文件只留在本机。
@@ -310,6 +318,7 @@ Mesa `c88b6ebd3835dfcf0c5764fc7444e6dd2765c08e` 在已有描述符失效操作�
 | door73al | e491099 | 185 | `e7cb26cd6f17abd402a32316a4fcbcba6c506eb947cc37af5fe4879449aeabff` |
 | door73am | 4b92672 | 188 | `021652f96aeb06849312e349b2712195536d00f1f1512d59e6f5bd67bb462592` |
 | door73an | 09d7951 | 189 | `50b7865b438f4572e5b3ba8ecfa97dd5663a7b17ffbafb67679f515a5e457aa2` |
+| door73ao | 041bb1b | 190 | `b7c78ad28f8499a006939bed2b8a9a143116d5676d922afc1e447fb9915bffa1` |
 
 在仓库根目录使用下列命令。逐步骤 CSV 的分块数和硬件分箱列仅在直接复制构建中采集。每行的 GPU 时间和前置间隔为中位数。首步的前置间隔不包含上一帧结束到本帧开始的时间。
 
@@ -356,6 +365,8 @@ python3 -B sprints/20261217/door-profile/draw-times.py door73al
 python3 -B sprints/20261217/door-profile/restart.py door73am
 python3 -B sprints/20261217/door-profile/draw-times.py door73am
 python3 -B sprints/20261217/door-profile/restart.py door73an
+python3 -B sprints/20261217/door-profile/measure.py door73ao
+python3 -B sprints/20261217/door-profile/draw-times.py door73ao
 python3 -B sprints/20261217/door-profile/host-replay.py
 python3 -B sprints/20261217/door-profile/measure.py --passes | cmp - sprints/20261217/door-profile/passes.csv
 ```

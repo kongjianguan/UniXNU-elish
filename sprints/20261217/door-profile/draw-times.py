@@ -22,7 +22,7 @@ def report(name):
     codes={}
     status=[]
     extra=('secondary','inline','transfer','backing','backingBuffer','repeat','uncached','rebuild','setZero','graphics')
-    categories=tuple('detail '+key+' ' for key in ('pages','memory','slice','slicePass','sliceStatus','code','occlusion',*extra))
+    categories=tuple('detail '+key+' ' for key in ('pages','memory','slice','slicePass','sliceStatus','code','occlusion','pushStorage',*extra))
     for r in rows:
         text=r['detail']
         if text.startswith('render seq='):
@@ -50,6 +50,7 @@ def report(name):
     data['snapshots']=len(table['pages'])
     if 'transfer' in table:
         if 'occlusion' in table:extra+=('occlusion',)
+        if 'pushStorage' in table:extra+=('pushStorage',)
         for kind in extra:
             series=table[kind]
             m.require(len(series)==data['snapshots'] and all(all(a[k]<=b[k] for k in a) for a,b in zip(series,series[1:])),'累计值不完整 '+kind)

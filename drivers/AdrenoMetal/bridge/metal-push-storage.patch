@@ -1,0 +1,40 @@
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -916,6 +916,7 @@
+  snprintf(current,sizeof current,"detail sliceStatus claimed=%u published=%u emitted=%u",status[0],status[1],emitted);
+  write(current);
+ }
++static void (*gPushStats)(uint64_t *);
+ static void details() {
+  hostCosts();
+  drawTimes();
+@@ -929,6 +930,11 @@
+  if(!nmb_device_texture_counts(gDevice,pages) || !nmb_device_work_stats(gDevice,work) ||
+     !nmb_device_memory_counts(gDevice,mc))abort();
+  char placement[340];
++ uint64_t push[4]={};
++ gPushStats(push);
++ snprintf(placement,sizeof placement,"detail pushStorage retained=%llu bytes=%llu allocated=%llu grown=%llu",
++  U(push[0]),U(push[1]),U(push[2]),U(push[3]));
++ write(placement);
+  snprintf(placement,sizeof placement,"detail pages placed=%llu pitched=%llu badPitch=%llu refused=%llu shadows=%llu copies=%llu texels=%llu targets=%llu commits=%llu",
+   U(pages[0]),U(pages[1]),U(pages[2]),U(pages[3]),U(pages[4]),U(pages[5]),U(pages[6]),U(pages[7]),U(gCommits.load()));
+  write(placement);
+@@ -6555,7 +6561,7 @@
+  if(LaunchProfile::applies()) {
+   setenv("ELISH_OPTIMIZED_HDR","1",1);
+   if(setenv("ELISH_DRAW_TIMES","1",1) || setenv("ELISH_PASS_COUNTERS","1",1))abort();
+-  if(setenv("IR3_SHADER_DEBUG","noearlypreamble",1))abort();
++  if(setenv("IR3_SHADER_DEBUG","noearlypreamble",1) || setenv("ELISH_PUSH_STORAGE","1",1))abort();
+   if(setenv("ELISH_DIRECT_ASPECT","1",1) || setenv("ELISH_PIPELINE_FETCH","1",1))abort();
+   gEncodeThread=access("/private/var/ngpu/debug/no-encode-thread",F_OK)!=0;
+   if(gEncodeThread && setenv("NATIVE_METAL_FLOW","6",1))abort();
+@@ -6574,6 +6580,8 @@
+  gPassProgress=reinterpret_cast<decltype(gPassProgress)>(dlsym(driver,"tu_darwin_pass_progress"));
+  gDrawTimes=reinterpret_cast<decltype(gDrawTimes)>(dlsym(driver,"tu_darwin_draw_code"));
+  if(!gAspectCopy || !gPassTiles || !gPassStats || !gPassWork || !gBinUs || !gPassProgress || !gDrawTimes)abort();
++ LaunchProfile::gPushStats=reinterpret_cast<decltype(LaunchProfile::gPushStats)>(dlsym(driver,"tu_darwin_push_stats"));
++ if(!LaunchProfile::gPushStats)abort();
+  gLoaderPath=loader;
+  LaunchProfile::start();
+  if(capture) {

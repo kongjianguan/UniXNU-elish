@@ -1,0 +1,63 @@
+--- a/src/freedreno/vulkan/tu_cmd_buffer.cc
++++ b/src/freedreno/vulkan/tu_cmd_buffer.cc
+@@ -4988,6 +4988,23 @@
+    vk_free(&cmd_buffer->vk.pool->alloc, cmd_buffer);
+ }
+
++static uint64_t tu_push_stats[4];
++
++static bool
++tu_cache_push_storage()
++{
++   static const bool enabled = getenv("ELISH_PUSH_STORAGE") != nullptr;
++   return enabled;
++}
++
++extern "C" __attribute__((visibility("default"))) void tu_darwin_push_stats(uint64_t *out);
++extern "C" void
++tu_darwin_push_stats(uint64_t *out)
++{
++   for (unsigned i = 0; i < ARRAY_SIZE(tu_push_stats); i++)
++      out[i] = __atomic_load_n(&tu_push_stats[i], __ATOMIC_RELAXED);
++}
++
+ static void
+ tu_reset_cmd_buffer(struct vk_command_buffer *vk_cmd_buffer,
+                     UNUSED VkCommandBufferResetFlags flags)
+@@ -5022,9 +5039,24 @@
+          vk_descriptor_set_layout_unref(&cmd_buffer->device->vk,
+                                         &cmd_buffer->descriptors[i].push_set.layout->vk);
+       }
+-      vk_free(&cmd_buffer->device->vk.alloc, cmd_buffer->descriptors[i].push_set.mapped_ptr);
+-      memset(&cmd_buffer->descriptors[i].push_set, 0, sizeof(cmd_buffer->descriptors[i].push_set));
+-      cmd_buffer->descriptors[i].push_set.base.type = VK_OBJECT_TYPE_DESCRIPTOR_SET;
++      auto &push = cmd_buffer->descriptors[i].push_set;
++      uint32_t *storage = push.mapped_ptr;
++      uint32_t bytes = push.host_size;
++      const bool reuse = storage && tu_cache_push_storage() && bytes && bytes <= 16384 &&
++                         !(flags & VK_COMMAND_BUFFER_RESET_RELEASE_RESOURCES_BIT);
++      if (reuse) {
++         memset(storage, 0, bytes);
++         __atomic_fetch_add(&tu_push_stats[0], 1, __ATOMIC_RELAXED);
++         __atomic_fetch_add(&tu_push_stats[1], bytes, __ATOMIC_RELAXED);
++      } else {
++         vk_free(&cmd_buffer->device->vk.alloc, storage);
++      }
++      memset(&push, 0, sizeof(push));
++      push.base.type = VK_OBJECT_TYPE_DESCRIPTOR_SET;
++      if (reuse) {
++         push.mapped_ptr = storage;
++         push.host_size = bytes;
++      }
+       cmd_buffer->descriptors[i].max_sets_bound = 0;
+       cmd_buffer->descriptors[i].max_dynamic_offset_size = 0;
+    }
+@@ -5774,6 +5806,8 @@
+    set->layout = layout;
+
+    if (set->host_size < layout->size) {
++      if (tu_cache_push_storage())
++         __atomic_fetch_add(&tu_push_stats[set->mapped_ptr ? 3 : 2], 1, __ATOMIC_RELAXED);
+       void *new_buf =
+          vk_realloc(&device->vk.alloc, set->mapped_ptr, layout->size, 8,
+                     VK_SYSTEM_ALLOCATION_SCOPE_OBJECT);
