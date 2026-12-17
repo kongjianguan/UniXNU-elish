@@ -1,0 +1,31 @@
+--- a/drivers/AdrenoMetal/bridge/NativeMetalObjects.rs
++++ b/drivers/AdrenoMetal/bridge/NativeMetalObjects.rs
+@@ -531,6 +531,28 @@
+         ];
+         out.fill(0);
+         out[..words.len()].copy_from_slice(&words);
++        Ok(true)
++    })
++}
++
++#[unsafe(no_mangle)]
++pub extern "C" fn nmb_render_costs(device:*const NmbDevice,out:*mut u64,len:usize)->bool {
++    guard(false,|| {
++        if out.is_null() || len!=72 {return Err("render counters".into())}
++        let w=get(device)?.0.work_counts();
++        let values:[u64;72]=[
++            w.passes_not_inline_encoders, w.passes_not_inline_layouts, w.passes_not_inline_memoryless, w.passes_not_inline_actions, w.passes_not_inline_buffer_textures, w.passes_not_inline_attachments, w.passes_not_inline_storage, w.passes_not_inline_stand_ins,
++            w.passes_not_inline_actions_dont_care_load, w.passes_not_inline_actions_unequal_reach, w.passes_not_inline_actions_resolve, w.passes_not_inline_actions_store, w.passes_not_inline_memoryless_writes, w.passes_not_inline_draws, w.render_passes_begun_inline, w.command_buffers_begun_secondaries,
++            w.shadow_copies, w.shadow_texels_copied_in, w.shadow_texels_copied_back, w.shadow_copies_in_dispatched, w.shadow_copies_in_against_standing, w.shadow_copies_in_skipped_by_standing, w.shadow_texels_skipped_by_standing,
++            w.shadow_texels_first_copied_in_images, w.shadow_texels_recopied_in_images, w.shadow_texels_first_copied_in_host_pages, w.shadow_texels_recopied_in_host_pages, w.shadow_texels_first_copied_in_surfaces, w.shadow_texels_recopied_in_surfaces,
++            w.shadow_texels_first_copied_in_private_buffers, w.shadow_texels_recopied_in_private_buffers, w.shadow_texels_first_copied_in_mapped_buffers, w.shadow_texels_recopied_in_mapped_buffers, w.shadow_texels_first_copied_in_aliased_host_pages, w.shadow_texels_recopied_in_aliased_host_pages,
++            w.draws_settled, w.draws_as_before, w.draws_rebound, w.draws_moved, w.draws_restated, w.draws_rebound_arguments, w.draws_rebound_carried, w.draws_none_kept,
++            w.draws_unkept, w.draws_unkept_instance, w.draws_unkept_barrier, w.draws_unkept_shadowed, w.draws_unkept_tables, w.draws_unkept_writing, w.draws_unkept_making, w.draws_unkept_other,
++            w.draws_unlike_kept, w.draws_unlike_kept_pipeline, w.draws_unlike_kept_call, w.draws_unlike_kept_counts, w.draws_unlike_kept_index_buffer, w.draws_unlike_kept_index_offset, w.draws_unlike_kept_arguments_alone,
++            w.draws_pushing_set_zero, w.set_zero_writes_pushed, w.set_zero_equal_shape_switches, w.set_zero_writes_on_equal_shape_switches, w.set_zero_sets_reused, w.set_zero_sets_found,
++            w.graphics_pipelines_looked_up, w.draw_shapes_made, w.draw_shapes_found, w.draw_shapes_reused, w.draw_shapes_carried, w.command_barriers, w.command_buffers_begun, w.command_buffers_submitted,
++        ];
++        unsafe {out.copy_from_nonoverlapping(values.as_ptr(),values.len())};
+         Ok(true)
+     })
+ }

@@ -27,20 +27,20 @@
 
     tu_set_render_mode<CHIP>(cs, {RM6_BIN_RENDER_END});
 
-@@ -4191,6 +4197,174 @@
+@@ -4191,6 +4197,196 @@
  static struct tu_bo *tu_pass_ts_bo;
  static simple_mtx_t tu_pass_ts_lock = SIMPLE_MTX_INITIALIZER;
 
 +static constexpr unsigned draw_limit = 80, tile_limit = 48, capture_limit = 12;
 +static constexpr unsigned probe_stride = draw_limit + 1;
-+static constexpr unsigned probe_words = (tile_limit + 1) * probe_stride + 1;
++static constexpr unsigned probe_words = (tile_limit + 1) * probe_stride + 2;
 +static constexpr unsigned base_words = 512 * tu_stamp_words;
 +static constexpr unsigned probe_bytes = capture_limit * probe_words * sizeof(uint64_t);
 +struct tu_draw_record {
 +   uint32_t hash, flags, count, instructions, regs, tex, sy, ss;
 +};
 +struct tu_draw_capture {
-+   uint32_t claimed, seq, draws, tiles;
++   uint32_t claimed, seq, draws, tiles, width, height, secondary;
 +   tu_draw_record row[draw_limit];
 +};
 +static tu_draw_capture draw_caps[capture_limit];
@@ -62,7 +62,8 @@
 +tu_draw_claim(struct tu_cmd_buffer *cmd)
 +{
 +   const unsigned active = __atomic_load_n(&active_capture, __ATOMIC_ACQUIRE);
-+   if (!active || cmd->vk.level != VK_COMMAND_BUFFER_LEVEL_PRIMARY || !cmd->state.pass ||
++   if (!active || !cmd->state.pass || !(cmd->usage_flags & VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT) ||
++       (cmd->usage_flags & VK_COMMAND_BUFFER_USAGE_SIMULTANEOUS_USE_BIT) ||
 +       cmd->state.pass->subpass_count != 1 || cmd->state.pass->has_fdm ||
 +       !p_atomic_read(&tu_pass_ts_bo) || tu_pass_ts_dev != cmd->device ||
 +       cmd->device->physical_device->dev_id.gpu_id != 650)
@@ -70,20 +71,25 @@
 +   const auto &sub = cmd->state.pass->subpasses[0];
 +   if (sub.depth_stencil_attachment.attachment == VK_ATTACHMENT_UNUSED)
 +      return 0;
-+   const auto size = cmd->state.render_areas[0].extent;
-+   const uint64_t pixels = uint64_t(size.width) * size.height;
++   if (!sub.color_count || sub.color_attachments[0].attachment == VK_ATTACHMENT_UNUSED)
++      return 0;
++   const auto &color = cmd->state.pass->attachments[sub.color_attachments[0].attachment];
 +   unsigned target;
-+   if (sub.samples == VK_SAMPLE_COUNT_4_BIT && pixels >= 300000)
++   if (color.samples == VK_SAMPLE_COUNT_4_BIT && sub.color_count == 1 && color.format == VK_FORMAT_R16G16B16A16_SFLOAT)
 +      target = 0;
-+   else if (sub.samples == VK_SAMPLE_COUNT_1_BIT && pixels >= 1000000 &&
-+            (sub.color_count > 1 || (sub.color_count == 1 && pixels >= 3000000)) && sub.color_count <= 3)
++   else if (color.samples == VK_SAMPLE_COUNT_1_BIT &&
++            ((sub.color_count == 2 && color.format == VK_FORMAT_B10G11R11_UFLOAT_PACK32) ||
++             ((sub.color_count == 1 || sub.color_count == 3) && color.format == VK_FORMAT_B8G8R8A8_UNORM)))
 +      target = sub.color_count;
 +   else
 +      return 0;
 +   const unsigned slot = (active - 1) * 4 + target;
 +   unsigned empty = 0;
-+   return __atomic_compare_exchange_n(&draw_caps[slot].claimed, &empty, 1u, false,
-+                                       __ATOMIC_ACQ_REL, __ATOMIC_RELAXED) ? slot + 1 : 0;
++   if (!__atomic_compare_exchange_n(&draw_caps[slot].claimed, &empty, 1u, false,
++                                    __ATOMIC_ACQ_REL, __ATOMIC_RELAXED))
++      return 0;
++   draw_caps[slot].secondary = cmd->vk.level == VK_COMMAND_BUFFER_LEVEL_SECONDARY;
++   return slot + 1;
 +}
 +
 +static void
@@ -150,6 +156,8 @@
 +   if (!cap.tiles || cap.tiles > tile_limit || !rp.drawcall_count || rp.drawcall_count > draw_limit)
 +      return;
 +   cap.draws = rp.drawcall_count;
++   cap.width = cmd->state.render_areas[0].extent.width;
++   cap.height = cmd->state.render_areas[0].extent.height;
 +   tu_cs_emit_pkt7(&cmd->cs, CP_WAIT_MEM_WRITES, 0);
 +   tu_pass_stamp<A6XX>(&cmd->cs, tu_draw_address(rp.draw_sample) + (probe_words - 1) * sizeof(uint64_t));
 +   __atomic_store_n(&cap.seq, seq, __ATOMIC_RELEASE);
@@ -165,6 +173,14 @@
 +      __atomic_store_n(&active_capture, slot, __ATOMIC_RELEASE);
 +      return true;
 +   }
++   if (out && slot == capture_limit) {
++      out[0] = out[1] = 0;
++      for (unsigned i = 0; i < capture_limit; ++i) {
++         out[0] |= __atomic_load_n(&draw_caps[i].claimed, __ATOMIC_ACQUIRE) << i;
++         out[1] |= unsigned(__atomic_load_n(&draw_caps[i].seq, __ATOMIC_ACQUIRE) != 0) << i;
++      }
++      return true;
++   }
 +   if (!out || slot >= capture_limit)
 +      return false;
 +   const auto &cap = draw_caps[slot];
@@ -172,13 +188,15 @@
 +   if (!seq || index >= cap.draws)
 +      return false;
 +   const auto *ptr = (const volatile uint64_t *)tu_pass_ts_bo->map + base_words + slot * probe_words;
-+   if (!ptr[probe_words - 1])
++   const uint64_t end = ptr[probe_words - 1];
++   const uint64_t begin = ptr[probe_words - 2];
++   if (!begin || end <= begin)
 +      return false;
 +   uint64_t total = 0, max_ticks = 0;
 +   unsigned seen = 0;
 +   for (unsigned i = 1; i <= cap.tiles; ++i) {
 +      const auto *tile = ptr + i * probe_stride;
-+      if (tile[index] && tile[index + 1] >= tile[index] && tile[index + 1] <= ptr[probe_words - 1] &&
++      if (tile[index] >= begin && tile[index + 1] >= tile[index] && tile[index + 1] <= ptr[probe_words - 1] &&
 +          (i == 1 || tile[0] >= ptr[(i - 1) * probe_stride + cap.draws])) {
 +         const uint64_t elapsed = tile[index + 1] - tile[index];
 +         total += elapsed;
@@ -195,6 +213,10 @@
 +   const auto &row = cap.row[index];
 +   static_assert(sizeof(row) == sizeof(uint32_t) * 8);
 +   memcpy(out + 6, &row, sizeof(row));
++   out[14] = cap.width;
++   out[15] = cap.height;
++   out[16] = cap.secondary;
++   out[17] = tu_device_ticks_to_ns(tu_pass_ts_dev, end - begin);
 +   return true;
 +}
 +
@@ -202,7 +224,7 @@
  /* The GPU address of the pass timestamp slot of seq (two 64-bit words), its words cleared; 0 when cmd's device has no buffer (only
   * the first device that records a pass gets one).
   */
-@@ -4203,9 +4377,10 @@
+@@ -4203,9 +4399,10 @@
        if (!tu_pass_ts_bo && !tu_pass_ts_dev) {
           tu_pass_ts_dev = dev;
           struct tu_bo *bo = NULL;
@@ -215,7 +237,18 @@
                 p_atomic_set(&tu_pass_ts_bo, bo);
              } else {
                 tu_bo_finish(dev, bo);
-@@ -4599,6 +4774,8 @@
+@@ -4568,6 +4765,10 @@
+    tu_autotune::rp_ctx_t rp_ctx = NULL;
+    const bool sysmem = use_sysmem_rendering(cmd_buffer, &rp_ctx, rp_key);
+    const uint32_t seq = tu_pass_trace_on() ? tu_note_render_mode(cmd_buffer, sysmem) : 0;
++   if (!sysmem && seq && cmd_buffer->state.rp.draw_sample) {
++      const auto base = tu_draw_address(cmd_buffer->state.rp.draw_sample);
++      tu_pass_stamp<A6XX>(&cmd_buffer->cs, base + (probe_words - 2) * sizeof(uint64_t));
++   }
+    static const bool measure = getenv("ELISH_DIRECT_ASPECT") != nullptr;
+    const uint64_t stamps = seq ? tu_pass_ts_slot(cmd_buffer, seq) : 0;
+    if (measure && stamps) {
+@@ -4599,6 +4800,8 @@
        tu_read_clocks(&cmd_buffer->cs, stamps + 32);
     if (stamps)
        tu_pass_stamp<CHIP>(&cmd_buffer->cs, stamps + 8);
@@ -224,7 +257,16 @@
  }
 
  static void tu_reset_render_pass(struct tu_cmd_buffer *cmd_buffer)
-@@ -8918,6 +9095,8 @@
+@@ -6729,6 +6932,8 @@
+       dst->gmem_disable_reason = src->gmem_disable_reason;
+    }
+
++   if (src->drawcall_count)
++      dst->draw_sample = dst->drawcall_count ? 0 : src->draw_sample;
+    dst->drawcall_count += src->drawcall_count;
+    dst->ordered_draws += src->ordered_draws;
+    dst->late_z_changes += src->late_z_changes;
+@@ -8918,6 +9123,8 @@
     }
 
     /* Fill draw stats for autotuner */

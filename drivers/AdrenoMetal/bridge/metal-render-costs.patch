@@ -1,0 +1,55 @@
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -801,6 +801,7 @@
+ extern "C" void nmb_encode_begin();
+ extern "C" void nmb_encode_batch();
+ extern "C" void nmb_encode_totals(uint64_t *);
++extern "C" bool nmb_render_costs(const NmbDevice *,uint64_t *,size_t);
+ namespace LaunchProfile {
+ enum CallKind:uint32_t {State,Make,End,Indexed,Draw,Submit,KindCount};
+ struct HostSample {
+@@ -819,7 +820,44 @@
+  for(unsigned i=0;i<7;i++)poolSnapshot[i].store(totals[i],std::memory_order_relaxed);
+  sampledBatches.fetch_add(1,std::memory_order_release);
+ }
++static void renderCosts() {
++ using U=unsigned long long;
++ uint64_t counts[72]={};
++ if(!nmb_render_costs(gDevice,counts,sizeof counts/sizeof *counts))abort();
++ char counter[320];
++ snprintf(counter,sizeof counter,"detail secondary encoders=%llu layouts=%llu memoryless=%llu actions=%llu buffers=%llu attachments=%llu storage=%llu standins=%llu",
++  U(counts[0]),U(counts[1]),U(counts[2]),U(counts[3]),U(counts[4]),U(counts[5]),U(counts[6]),U(counts[7]));
++ write(counter);
++ snprintf(counter,sizeof counter,"detail inline discard=%llu unequal=%llu resolve=%llu store=%llu memorylessWrites=%llu draws=%llu inline=%llu secondary=%llu",
++  U(counts[8]),U(counts[9]),U(counts[10]),U(counts[11]),U(counts[12]),U(counts[13]),U(counts[14]),U(counts[15]));
++ write(counter);
++ snprintf(counter,sizeof counter,"detail transfer plans=%llu texelsIn=%llu texelsBack=%llu dispatched=%llu checked=%llu skipped=%llu skippedTexels=%llu",
++  U(counts[16]),U(counts[17]),U(counts[18]),U(counts[19]),U(counts[20]),U(counts[21]),U(counts[22]));
++ write(counter);
++ snprintf(counter,sizeof counter,"detail backing firstImage=%llu againImage=%llu firstHost=%llu againHost=%llu firstSurface=%llu againSurface=%llu",
++  U(counts[23]),U(counts[24]),U(counts[25]),U(counts[26]),U(counts[27]),U(counts[28]));
++ write(counter);
++ snprintf(counter,sizeof counter,"detail backingBuffer firstPrivate=%llu againPrivate=%llu firstMapped=%llu againMapped=%llu firstAliased=%llu againAliased=%llu",
++  U(counts[29]),U(counts[30]),U(counts[31]),U(counts[32]),U(counts[33]),U(counts[34]));
++ write(counter);
++ snprintf(counter,sizeof counter,"detail repeat settled=%llu asBefore=%llu rebound=%llu moved=%llu restated=%llu arguments=%llu carried=%llu noneKept=%llu",
++  U(counts[35]),U(counts[36]),U(counts[37]),U(counts[38]),U(counts[39]),U(counts[40]),U(counts[41]),U(counts[42]));
++ write(counter);
++ snprintf(counter,sizeof counter,"detail uncached unkept=%llu instance=%llu barrier=%llu shadowed=%llu tables=%llu writing=%llu making=%llu other=%llu",
++  U(counts[43]),U(counts[44]),U(counts[45]),U(counts[46]),U(counts[47]),U(counts[48]),U(counts[49]),U(counts[50]));
++ write(counter);
++ snprintf(counter,sizeof counter,"detail rebuild unlike=%llu pipeline=%llu call=%llu counts=%llu indexBuffer=%llu indexOffset=%llu arguments=%llu",
++  U(counts[51]),U(counts[52]),U(counts[53]),U(counts[54]),U(counts[55]),U(counts[56]),U(counts[57]));
++ write(counter);
++ snprintf(counter,sizeof counter,"detail setZero pushes=%llu writes=%llu switches=%llu rewrites=%llu reused=%llu found=%llu",
++  U(counts[58]),U(counts[59]),U(counts[60]),U(counts[61]),U(counts[62]),U(counts[63]));
++ write(counter);
++ snprintf(counter,sizeof counter,"detail graphics lookups=%llu made=%llu found=%llu reused=%llu carried=%llu barriers=%llu begun=%llu submitted=%llu",
++  U(counts[64]),U(counts[65]),U(counts[66]),U(counts[67]),U(counts[68]),U(counts[69]),U(counts[70]),U(counts[71]));
++ write(counter);
++}
+ static void hostCosts() {
++ renderCosts();
+  using U=unsigned long long;
+  uint64_t v[15]={};
+  if(!nmb_device_fast_path_counts(gDevice,v))abort();

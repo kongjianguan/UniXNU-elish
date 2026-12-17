@@ -12,14 +12,23 @@ def report(name):
     table=defaultdict(list)
     slots=defaultdict(list)
     steps={}
+    captured={}
+    status=[]
+    extra=('secondary','inline','transfer','backing','backingBuffer','repeat','uncached','rebuild','setZero','graphics')
+    categories=tuple('detail '+key+' ' for key in ('pages','memory','slice','slicePass','sliceStatus',*extra))
     for r in rows:
         text=r['detail']
         if text.startswith('render seq='):
             v=m.fields(text)
             if v['stage']==1:m.require(steps.setdefault(v['seq'],v)==v,'计时变化')
-        if not text.startswith(('detail pages ','detail memory ','detail slice ')):continue
+        if not text.startswith(categories):continue
         v=m.fields(text[7:])
-        if 'slot' in v:
+        if text.startswith('detail slicePass '):
+            m.require(v['slot'] not in captured,'采样槽重复')
+            captured[v['slot']]=v
+        elif text.startswith('detail sliceStatus '):
+            status.append(v)
+        elif 'slot' in v:
             slots[v['slot']].append(v)
         elif start<=r['ticks']/19.2<end:
             table[text.split()[1]].append(v)
@@ -28,6 +37,17 @@ def report(name):
     for kind,series in table.items():
         data[kind]={k:[min(r[k] for r in series),max(r[k] for r in series),series[-1][k]-series[0][k]] for k in series[0]}
     data['snapshots']=len(table['pages'])
+    if 'transfer' in table:
+        for kind in extra:
+            series=table[kind]
+            m.require(len(series)==data['snapshots'] and all(all(a[k]<=b[k] for k in a) for a,b in zip(series,series[1:])),'累计值不完整 '+kind)
+        commits=data['pages']['commits'][2]
+        m.require(commits>0,'未提交')
+        data['per_commit']={kind:{k:round(v[2]/commits,4) for k,v in data[kind].items()} for kind in extra}
+    if status:
+        m.require(status[-1]==dict(claimed=4095,published=4095,emitted=4095) and set(slots)==set(captured)==set(range(12)),'分块采样不全')
+        m.require(len({r['seq'] for r in captured.values()})==12,'采样步骤重复')
+    data['status']=status[-1] if status else None
     data['slices']=[]
     for slot,draws in sorted(slots.items()):
         first=draws[0]
@@ -35,9 +55,12 @@ def report(name):
         count=first['count']
         tiles=first['tiles']
         m.require(0<=slot<12 and 0<tiles<=48 and 0<count<=80 and [r['draw'] for r in draws]==list(range(count)),'绘制顺序或数量异常')
-        m.require(all(r['seq']==seq and r['count']==count and r['seen']==r['tiles']==tiles and 0<=r['peak']<=r['ns']<=tiles*r['peak'] for r in draws),'部分分块计时无效')
+        m.require(all(r['seq']==seq and r['count']==count and r['seen']==r['tiles']==tiles and 0<=r['peak']<=r['ns']<tiles*(r['peak']+1) for r in draws),'部分分块计时无效')
         step=steps.get(seq)
         ns=sum(r['ns'] for r in draws)
+        capture=captured[slot]
+        target=((819,512),(2560,1600),(1638,1024),(1638,1024))[slot%4]
+        m.require(capture['seq']==seq and (capture['width'],capture['height'])==target and 0<ns<=capture['ns']+count,'计时与目标步骤不符')
         if step:
             m.require(step['draws']==count and ns<=(step['end']-step['begin']+2)*1000,'绘制与步骤时间不符')
         groups=defaultdict(list)
@@ -47,7 +70,7 @@ def report(name):
             shaders.append(dict(hash=shader,flags=flags,draws=[r['draw'] for r in group],us=sum(r['ns'] for r in group)/1000,
                                 vertices=sum(r['vertices'] for r in group),peak_us=max(r['peak'] for r in group)/1000,
                                 **{k:group[0][k] for k in ('fs','regs','tex','sy','ss')}))
-        data['slices'].append(dict(slot=slot,seq=seq,count=count,tiles=tiles,us=ns/1000,step=step,
+        data['slices'].append(dict(slot=slot,seq=seq,count=count,tiles=tiles,us=ns/1000,step=step,capture=capture,
                                   shaders=sorted(shaders,key=lambda row:-row['us'])))
     print(json.dumps(data,ensure_ascii=False,indent=2))
 if __name__=='__main__':report(sys.argv[1])

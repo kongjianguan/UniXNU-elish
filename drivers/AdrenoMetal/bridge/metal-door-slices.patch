@@ -8,7 +8,7 @@
  static bool (*gPassStats)(uint32_t,uint64_t *);
  static bool (*gPassWork)(uint32_t,uint64_t *,unsigned);
  static std::atomic_uint64_t gDepthCopies{0},gStencilCopies{0},gAspectBytes{0};
-@@ -845,8 +846,29 @@
+@@ -845,8 +846,37 @@
    write(s);
   }
  }
@@ -20,8 +20,11 @@
 + ++checks;
 + for(unsigned slot=0;slot<12;++slot) {
 +  if(emitted&(1u<<slot))continue;
-+  uint32_t v[14]={};
++  uint32_t v[18]={};
 +  if(!gDrawTimes(slot,0,v))continue;
++  char info[256];
++  snprintf(info,sizeof info,"detail slicePass slot=%u seq=%u width=%u height=%u secondary=%u ns=%u",slot,v[0],v[14],v[15],v[16],v[17]);
++  write(info);
 +  for(unsigned i=0;i<v[1];++i) {
 +   if(i && !gDrawTimes(slot,i,v))abort();
 +   char line[300];
@@ -31,6 +34,11 @@
 +  }
 +  emitted|=1u<<slot;
 + }
++ uint32_t status[2]={};
++ if(!gDrawTimes(12,0,status))abort();
++ char current[150];
++ snprintf(current,sizeof current,"detail sliceStatus claimed=%u published=%u emitted=%u",status[0],status[1],emitted);
++ write(current);
 +}
  static void details() {
   hostCosts();
@@ -38,7 +46,7 @@
   using U=unsigned long long;
   uint64_t pages[8]={},work[10]={},mc[10]={};
   if(!nmb_device_texture_counts(gDevice,pages) || !nmb_device_work_stats(gDevice,work) ||
-@@ -6457,6 +6479,7 @@
+@@ -6457,6 +6487,7 @@
   const bool capture=(nativeIsRenderServer() || game) && !gCacheRoot.empty();
   if(LaunchProfile::applies()) {
    setenv("ELISH_OPTIMIZED_HDR","1",1);
@@ -46,7 +54,7 @@
    if(setenv("ELISH_DIRECT_ASPECT","1",1) || setenv("ELISH_PIPELINE_FETCH","1",1))abort();
    gEncodeThread=access("/private/var/ngpu/debug/no-encode-thread",F_OK)!=0;
    if(gEncodeThread && setenv("NATIVE_METAL_FLOW","6",1))abort();
-@@ -6473,7 +6496,8 @@
+@@ -6473,7 +6504,8 @@
   gPassWork=reinterpret_cast<decltype(gPassWork)>(dlsym(driver,"tu_darwin_pass_work"));
   gBinUs=reinterpret_cast<decltype(gBinUs)>(dlsym(driver,"tu_darwin_bin_us"));
   gPassProgress=reinterpret_cast<decltype(gPassProgress)>(dlsym(driver,"tu_darwin_pass_progress"));

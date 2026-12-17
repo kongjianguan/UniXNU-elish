@@ -231,6 +231,10 @@ Mesa `c88b6ebd3835dfcf0c5764fc7444e6dd2765c08e` 在已有描述符失效操作�
 
 82 个完整帧的 GPU 首尾跨度中位数为 30.195 毫秒，步骤之间的间隔合计中位数为 1.776 毫秒。第 4、9、13、26 步中位数为 5.181、8.160、5.857、2.152 毫秒。`slices` 在三组采样中分别记录这些步骤的分块绘制时间戳。各时间差包含图形流水线与查询本身的影响，仅用于定位。复核时要求步骤内每次绘制都涵盖全部分块。
 
+[door73ai](../live-upstream-door73ai/REPORT.md) 在 300.476230 秒内完成 6,852 帧，平均 22.804 FPS，1% Low 14.238，0.1% Low 11.185。GPU 均值 33.111 毫秒，最长帧间隔 99.569 毫秒。无 GPU 重启和有效 SMMU 故障。93 个完整帧的 GPU 首尾跨度中位数为 30.979 毫秒。第 4、9、13、26 步分别为 5.268、8.340、6.047、2.203 毫秒。此场仅有步骤计时。
+
+转译器的 `render_passes_begun_instances` 记录由次级命令缓冲区执行绘制的渲染实例。`sections` 在单次提交的命令缓冲区中依据附件格式、采样和深度状态选择采样对象，合并命令时保留对应的采样编号。实际面积、分块次数和步骤首尾时间在主命令缓冲区记录。三个采样时段共十二组，逐组核实所有绘制的分块计时及步骤总时间。另行采集转译器的临时纹理、绘制复用、命令缓冲区和资源绑定计数。
+
 ## 复核
 
 本机原始记录在 `.local/gfx-hil/door73*/`。每场的 `console.log`、截图、窗口、诊断数据和构建摘要均按 `result.json` 校验。会话报告在 `sprints/20261217/live-upstream-door73*/`，完整对照保存在前一日。原始设备文件只留在本机。
@@ -260,6 +264,7 @@ Mesa `c88b6ebd3835dfcf0c5764fc7444e6dd2765c08e` 在已有描述符失效操作�
 | door73af | 9d02cdc | 178 | `3339fdb827a8a7e2baeb4e2a9ddbb9cd8c9159654a6005625c9dca1dae078fb7` |
 | door73ag | 06591f1 | 179 | `9d1083a67a601fa406f6a8883f4ba82b3d800488a01bb7fa68eadf460d7ac17f` |
 | door73ah | 0808582 | 180 | `3319bdb0e981f851d22c0d6c9b3394656d1d7cf836a50484ed71008bea49ffc5` |
+| door73ai | afe1579 | 182 | `01410402697ed052f3422987ea58ca7bd511e7c029a2ab9c1a9b8defe3ec4615` |
 
 在仓库根目录使用下列命令。逐步骤 CSV 的分块数和硬件分箱列仅在直接复制构建中采集。每行的 GPU 时间和前置间隔为中位数。首步的前置间隔不包含上一帧结束到本帧开始的时间。
 
@@ -295,6 +300,8 @@ python3 -B sprints/20261217/door-profile/pass-timing.py door73ag
 python3 -B sprints/20261217/door-profile/measure.py door73ah
 python3 -B sprints/20261217/door-profile/pass-timing.py door73ah
 python3 -B sprints/20261217/door-profile/draw-times.py door73ah
+python3 -B sprints/20261217/door-profile/measure.py door73ai
+python3 -B sprints/20261217/door-profile/pass-timing.py door73ai
 python3 -B sprints/20261217/door-profile/host-replay.py
 python3 -B sprints/20261217/door-profile/measure.py --passes | cmp - sprints/20261217/door-profile/passes.csv
 ```

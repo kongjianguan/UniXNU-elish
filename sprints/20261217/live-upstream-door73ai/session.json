@@ -1,0 +1,102 @@
+{
+  "suite_id": "upstream",
+  "date": "20261217",
+  "run_id": "door73ai",
+  "created_at": "2026-12-17T10:35:47.278307+00:00",
+  "commit": "afe15797b0c0784d840ebb3aeb30ed536330704e",
+  "plan_sha256": "20511a7ce5c354b5cd19b8bc03010c2578ad0ae50dc2abc2a2846cfee08a3a80",
+  "image": {
+    "path": ".local/images/door-73slices/door-73slices-debug-hil.img",
+    "sha256": "01410402697ed052f3422987ea58ca7bd511e7c029a2ab9c1a9b8defe3ec4615",
+    "watchdog_seconds": 900,
+    "artifacts": {
+      "candidate": "01410402697ed052f3422987ea58ca7bd511e7c029a2ab9c1a9b8defe3ec4615",
+      "baseline": "ed1e6dca411beafe5d5252c00b1684cb8c05df3402eb5101801bb39ca89f2d42",
+      "recipe": "a21e02b3feb757a75db88d1d44693d743dfd72706daed1a60ffab2a2bd346b85"
+    },
+    "manifest_sha256": "e52068020651e17c3e50219560d9fa24a3c413a88c3d33792dadb502ad5cdaa8",
+    "report_sha256": "15096217b3e5a18bfacbe7748fcdcc66caf2b849719db5c2f0372fa80d82a0ad"
+  },
+  "canonical_sha256": "20511a7ce5c354b5cd19b8bc03010c2578ad0ae50dc2abc2a2846cfee08a3a80",
+  "parallel_nodes": {
+    "P2-DISPLAY-120HZ": {
+      "status": "ready",
+      "report": "sprints/<日期>/p2-display-120hz/REPORT.md",
+      "evidence": [
+        "docs/subsystems/display.md",
+        "sprints/20261212/p2-elish/REPORT.md",
+        "sprints/20261214/elish-performance/REPORT.md",
+        "sprints/20261214/elish-performance/composition.json"
+      ]
+    },
+    "UNITY-DATA": {
+      "status": "ready",
+      "report": "sprints/<日期>/unity-data/REPORT.md",
+      "evidence": [
+        "sprints/20261212/rel-bangdream-120/prior/data.json",
+        "sprints/20261212/rel-bangdream-120/unity/pid-406.log",
+        "sprints/20261212/rel-bangdream-120/REPORT.md",
+        "sprints/20261214/elish-weather-display/REPORT.md"
+      ]
+    },
+    "WIFI-PERF-ROAM": {
+      "status": "ready",
+      "report": "sprints/<日期>/wifi-perf-roam/REPORT.md",
+      "evidence": []
+    },
+    "BT-STACK-HID": {
+      "status": "ready",
+      "report": "sprints/<日期>/bt-stack-hid/REPORT.md",
+      "evidence": []
+    },
+    "STORAGE-FS-MEM": {
+      "status": "ready",
+      "report": "sprints/<日期>/storage-fs-mem/REPORT.md",
+      "evidence": []
+    },
+    "CPU-IRQ-CLOCK": {
+      "status": "ready",
+      "report": "sprints/<日期>/cpu-irq-clock/REPORT.md",
+      "evidence": []
+    },
+    "SENSORS-KEYS-ROTATE": {
+      "status": "ready",
+      "report": "sprints/<日期>/sensors-keys-rotate/REPORT.md",
+      "evidence": [
+        "sprints/20261214/elish-weather-display/REPORT.md"
+      ]
+    },
+    "LOCATION-GNSS": {
+      "status": "ready",
+      "report": "sprints/<日期>/location-gnss/REPORT.md",
+      "evidence": []
+    },
+    "USB-OTG-PERIPH": {
+      "status": "ready",
+      "report": "sprints/<日期>/usb-otg-periph/REPORT.md",
+      "evidence": []
+    },
+    "BOOT-STABILITY": {
+      "status": "pending",
+      "report": "sprints/<日期>/boot-stability/REPORT.md",
+      "evidence": []
+    }
+  },
+  "attended_no_watchdog": false,
+  "nodes": [
+    "P0-UPSTREAM-GFX",
+    "P0-UPSTREAM-CORE",
+    "P0-HIL-PIPELINE"
+  ],
+  "ready": [
+    "P0-UPSTREAM-GFX",
+    "P0-UPSTREAM-CORE"
+  ],
+  "human_steps": [],
+  "auto_probes": [
+    "核对提交、补丁与实际产物，逐项检查变更证据。",
+    "原神开门动画使用 R45 的 900 秒看门狗，确认画面出现后连续观测 300 秒，分别记录游戏渲染帧、合成帧和面板刷新次数。",
+    "保存同场景图像、应用帧、合成帧、刷新、输入、音频和资源时间线。",
+    "记录真实并发耗时、异常与设备返回身份。"
+  ]
+}
