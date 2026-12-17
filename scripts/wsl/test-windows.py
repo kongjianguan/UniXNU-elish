@@ -67,13 +67,49 @@ class WindowsTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'hash slot'):
                     macho_sign.signature(damaged)
 
+    def test_metal_dependencies(self):
+        tools = runpy.run_path(str(ROOT / 'scripts/wsl/verify-metal.py'))
+        self.assertEqual(len(tools['indirect_headers']()), 18)
+        header = self.folder / 'bridge header.h'
+        header.write_text('valid')
+        deps = self.folder / 'unit.d'
+        deps.write_text('unit.o: \\\n ' + str(header).replace(' ', '\\ ') + '\n')
+        sources = {header.name: tools['metal'].digest(header)}
+        check = tools['check_dependencies']
+        check(deps, self.folder, sources, {}, {})
+        with self.assertRaisesRegex(ValueError, 'unrecorded compiler input'):
+            check(deps, self.folder, {}, {}, {})
+        header.write_text('changed')
+        with self.assertRaisesRegex(ValueError, 'unrecorded compiler input'):
+            check(deps, self.folder, sources, {}, {})
+
+    def test_nohoist_isolated(self):
+        tools = runpy.run_path(str(ROOT / 'scripts/wsl/verify-metal.py'))
+        profile = tools['door_profile']
+        receipt = json.loads((ROOT / '.local/gfx-work/yuanshen/profile73reuse/readback/build.json').read_bytes())
+        results = []
+        with profile.reserve(16):
+            for mode in ('offset', 'nohoist'):
+                folder = self.folder / mode
+                folder.mkdir()
+                with patch.object(profile.rust_bridge, 'patches', profile.rust_bridge.patches.copy()):
+                    patches = tools['prepare_sources'](folder, mode, receipt)
+                    source = (folder / tools['metal'].frontend.name).read_bytes()
+                    results.append((patches, source, profile.rust_bridge.patches))
+        (control, before, rust), (experiment, after, updated) = results
+        self.assertEqual(experiment, [*control, tools['BRIDGE'] / 'metal-render-nohoist.patch'])
+        self.assertEqual(rust, updated)
+        self.assertEqual(before.count(b'"noearlypreamble"'), 1)
+        self.assertEqual(after, before.replace(b'"noearlypreamble"', b'"noearlypreamble,nopreamble"'))
+
     def test_render_binding_transitions(self):
         tools = runpy.run_path(str(ROOT / 'scripts/wsl/verify-metal.py'))
         profile = tools['door_profile']
         metal = tools['metal']
         with profile.reserve(16):
             receipt = ROOT / '.local/gfx-work/yuanshen/profile73reuse/readback/build.json'
-            tools['prepare_sources'](self.folder, 'offset', json.loads(receipt.read_bytes()))
+            with patch.object(profile.rust_bridge, 'patches', profile.rust_bridge.patches.copy()):
+                tools['prepare_sources'](self.folder, 'offset', json.loads(receipt.read_bytes()))
             source = (self.folder / metal.frontend.name).read_text()
 
             def section(first, last):

@@ -89,9 +89,9 @@ def aspect_driver(additions):
     return driver
 
 def configure(mode):
-    if mode=='offset':
-        additions,patches=configure('reuse')
-        return [*additions,mode],[*patches,bridge/'metal-render-offset.patch']
+    if mode in ('offset','nohoist'):
+        additions,patches=configure('offset' if mode=='nohoist' else 'reuse')
+        return [*additions,mode],[*patches,bridge/f'metal-render-{mode}.patch']
     stages=('bindings','routing','lanes','steady','progress','fragment','pages')
     stage={'heap':'progress','slices':'pages','sections':'pages','depthsync':'pages','preload':'pages','guarded':'pages','closed':'pages','preamble':'pages','push':'pages','hostmem':'pages','covered':'pages','waves':'pages','reuse':'pages'}.get(mode,mode)
     additions={'sweep':['sweep'],'samples':['sweep','samples'],'aspect':['aspect'],

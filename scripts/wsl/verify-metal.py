@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import plistlib
+import shlex
 import shutil
 import subprocess
 import sys
@@ -17,9 +18,52 @@ import door_profile
 import memory_source
 import metal_bundle as metal
 
+BASE_IR3 = b'noearlypreamble'
+TEST_IR3 = BASE_IR3 + b',nopreamble'
+
 
 def run(*args, **kwargs):
     subprocess.run(args, check=True, **kwargs)
+
+
+def vulkan_headers():
+    include = metal.base / 'include'
+    paths = [include / 'vulkan/vulkan_core.h', include / 'vulkan/vk_platform.h',
+             *(include / 'vk_video').glob('*.h')]
+    require(all(path.resolve() == path and path.is_file() for path in paths), 'Vulkan headers')
+    headers = {str(path.relative_to(include)): metal.digest(path) for path in paths}
+    fingerprint = hashlib.sha256(json.dumps(headers, sort_keys=True).encode()).hexdigest()
+    require(fingerprint == 'f9c74da449ce8945365d4a1385328e6bf92e73580fdaed6b6b1216ce8fc99934',
+            'KhronosGroup/Vulkan-Headers v1.4.363')
+    return {str(include.relative_to(ROOT) / name): digest for name, digest in headers.items()}
+
+
+def indirect_headers():
+    headers = vulkan_headers()
+    locked = json.loads((ROOT / 'scripts/upstream/graphics.lock.json').read_bytes())['sources']['adrenometal']['files']
+    for name in ('FrontendChecks.h', 'NativeMetalBridge.h'):
+        headers[str(metal.header.parent.relative_to(ROOT) / name)] = locked['bridge/' + name]
+    gop = metal.base.relative_to(ROOT) / 'drivers/GopFramebuffer'
+    headers[str(gop / 'NativeGOPWire.h')] = 'c2dc30e003045211fb6107ad783f750ce41ca1906738a1c899e7dc7b980829d0'
+    headers[str(gop / 'NativeHalfCodes.h')] = 'a7271b437deb79b1c5e2fc59e6d06a70ba07edca7155ba408222de978c48dcef'
+    for name, expected in headers.items():
+        path = ROOT / name
+        require(path.resolve() == path and metal.digest(path) == expected, name)
+    return headers
+
+
+def check_dependencies(deps, work, sources, inputs, memory_files):
+    paths = shlex.split(deps.read_text().replace('\\\n', ' ').split(':', 1)[1])
+    require(paths, 'empty compiler dependencies')
+    for name in paths:
+        path = Path(name).resolve(strict=True)
+        if path in memory_files:
+            expected = memory_files[path]
+        elif path.is_relative_to(work):
+            expected = sources.get(str(path.relative_to(work)))
+        else:
+            expected = inputs.get(str(path.relative_to(ROOT)))
+        require(expected and metal.digest(path) == expected, 'unrecorded compiler input ' + name)
 
 
 def restore(work):
@@ -60,10 +104,18 @@ def prepare_sources(work, mode, reference):
     for path in [metal.plugin, metal.frontend, *source.glob('*.h')]:
         shutil.copyfile(path, work / path.name)
     changes = [metal.cache_patch, metal.drawable_patch, BRIDGE / 'metal-adreno-upstream.patch', *patches]
+    frontend = work / metal.frontend.name
+    experiment = BRIDGE / 'metal-render-nohoist.patch'
+    require((changes[-1] == experiment) == (mode == 'nohoist'), 'IR3 patch order')
     for patch in changes:
         if patch.name == 'metal-render-offset.patch':
-            require(metal.digest(work / metal.frontend.name) == reference['sources'][metal.frontend.name], 'reuse source')
+            require(metal.digest(frontend) == reference['sources'][metal.frontend.name], 'reuse source')
+        if patch == experiment:
+            control = frontend.read_bytes()
+            require(control.count(BASE_IR3) == 1, 'IR3 control')
         run('git', 'apply', '--directory=' + str(work.relative_to(ROOT)), patch, cwd=ROOT)
+        if patch == experiment:
+            require(frontend.read_bytes() == control.replace(BASE_IR3, TEST_IR3), 'IR3 source delta')
     return changes
 
 
@@ -72,13 +124,14 @@ def compile_metal(work, mode, output):
     changes = prepare_sources(work, mode, reference)
     source = metal.base / 'drivers/AdrenoMetal'
     pm4 = metal.base / 'kits/AdrenoPM4'
-    memory, options = memory_source.prepare(work)
+    memory, memory_options = memory_source.prepare(work)
     sources = {str(path.relative_to(work)): metal.digest(path) for path in work.rglob('*')
                if path.suffix in ('.h', '.mm') and path.is_file()}
     require(sources.keys() == reference['sources'].keys(), 'source inventory')
     changed = {name for name in sources if sources[name] != reference['sources'][name]}
-    require(changed == ({metal.frontend.name} if mode == 'offset' else set()), 'frontend source delta')
+    require(changed == (set() if mode == 'reuse' else {metal.frontend.name}), 'frontend source delta')
     inputs = dict(reference['inputs'])
+    inputs.update(indirect_headers())
     inputs.update({str(path.relative_to(ROOT)): metal.digest(path) for path in changes})
     identity = hashlib.sha256(json.dumps([sources, inputs], sort_keys=True).encode()).hexdigest()
     flags = ['-target', 'arm64-apple-ios17.0', '-isysroot', metal.sdk, '-O2', '-Wall', '-Wextra', '-Werror',
@@ -90,14 +143,16 @@ def compile_metal(work, mode, output):
             '-DMTLMathFloatingPointFunctionsFast=0', '-DMTLMathFloatingPointFunctionsPrecise=1',
             f'-DNATIVE_METAL_BUILD_ID="{identity}"', *['-I' + str(path) for path in include]]
     objects = []
-    for unit in [metal.frontend, metal.plugin]:
+    memory_files = {path: metal.digest(path) for path in memory.parent.rglob('*') if path.is_file()}
+    units = [(work / metal.frontend.name, 'clang++-20', objc), (work / metal.plugin.name, 'clang++-20', objc),
+             (pm4 / 'AdrenoPM4.c', 'clang-20', []), (memory, 'clang-20', memory_options)]
+    for unit, compiler, options in units:
         obj = work / (unit.stem + '.o')
-        run('clang++-20', *flags, *objc, '-c', work / unit.name, '-o', obj)
-        require(b'_objc_msgSend$' not in subprocess.check_output(['llvm-nm-20', '-u', obj]), 'selector stubs')
-        objects.append(obj)
-    for unit, extra in [(pm4 / 'AdrenoPM4.c', []), (memory, options)]:
-        obj = work / (unit.stem + '.o')
-        run('clang-20', *flags, *extra, '-c', unit, '-o', obj)
+        deps = obj.with_suffix('.d')
+        run(compiler, *flags, *options, '-MMD', '-MF', deps, '-c', unit, '-o', obj)
+        check_dependencies(deps, work, sources, inputs, memory_files)
+        if unit.suffix == '.mm':
+            require(b'_objc_msgSend$' not in subprocess.check_output(['llvm-nm-20', '-u', obj]), 'selector stubs')
         objects.append(obj)
     metadata = json.loads((base / 'gpu-build.json').read_bytes())
     require(metadata['metal_patch_sha256'] == metal.digest(metal.drawable_patch), 'drawable patch')
@@ -122,7 +177,12 @@ def compile_metal(work, mode, output):
     raw = binary.read_bytes()
     for marker in (b'tu_darwin_turn_plane_region', metadata['runtime'].encode(), b'BanGDream', b'NativeAdrenoMetal CB dump'):
         require(marker in raw, str(marker))
-    require(b'rgb_nonzero' not in raw and (b'detail offset moves=' in raw) == (mode == 'offset'), 'instrumentation')
+    require(b'rgb_nonzero' not in raw and (b'detail offset moves=' in raw) == (mode != 'reuse'), 'instrumentation')
+    expected = TEST_IR3 if mode == 'nohoist' else BASE_IR3
+    require(raw.count(BASE_IR3) == raw.count(expected + b'\0') == 1, 'IR3 frontend flags')
+    driver_bytes = (bundle / 'libvulkan_freedreno.dylib').read_bytes()
+    for option in [b'IR3_SHADER_DEBUG', *expected.split(b',')]:
+        require(b'\0' + option + b'\0' in driver_bytes, 'IR3 option ' + option.decode())
     resources = bundle / '_CodeSignature/CodeResources'
     resources.parent.mkdir()
     sealed = plistlib.loads((base / '_CodeSignature/CodeResources').read_bytes())
@@ -147,7 +207,7 @@ def compile_metal(work, mode, output):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('mode', choices=('reuse', 'offset'))
+    parser.add_argument('mode', choices=('reuse', 'offset', 'nohoist'))
     parser.add_argument('label')
     args = parser.parse_args()
     folder = ROOT / '.local/gfx-work/yuanshen'
