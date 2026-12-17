@@ -8,6 +8,7 @@ import statistics
 import subprocess
 import sys
 from collections import Counter,defaultdict
+from itertools import groupby
 
 root=Path(__file__).resolve().parents[3]
 sys.path[:0]=[str(root/'scripts/elish-hil'),str(root/'scripts/elish-performance-app')]
@@ -34,6 +35,81 @@ def fields(line):
         result[key]=int(val) if key!='hash' and val.lstrip('-').isdecimal() else val
     return result
 
+def work_cost(logs,passes,meters,start,end):
+    records=defaultdict(dict)
+    for line in logs:
+        if not line.startswith(('detail alu ','detail traffic ')):continue
+        v=fields(line[7:])
+        row=records[v['seq']]
+        require(row.setdefault(line.split()[1],v)==v,'硬件计数快照不一致')
+    if not records:return None
+    grouped=defaultdict(dict)
+    incomplete=set()
+    for p in passes:
+        seq=p['seq']
+        if seq not in records or not start<=p['time']<end:continue
+        row=records[seq]
+        if seq not in meters or len(row)!=2:
+            incomplete.add(seq)
+            continue
+        w=row['alu']|row['traffic']
+        require(not seq&224 and p['draws']>=10 and p['end']>p['begin']>0,'计数抽样步骤异常')
+        meter=meters[seq]
+        x,y=map(int,meter['cycles'].split('/'))
+        a,b=map(int,meter['ticks'].split('/'))
+        if y<=x or b<=a or not w['quads'] or not w['busy'] or max(w.values())>=1<<48:
+            incomplete.add(seq)
+            continue
+        area=math.prod(map(int,p['size'].split('x')))
+        # Mesa fd_pps_a6xx.cc 按四个片段一组计数，UCHE 每个总线传输单位为 32 字节。
+        pixels=w['quads']*4
+        v=dict(us=p['end']-p['begin'],mhz=19.2*(y-x)/(b-a),draws=p['draws'],per_sample=meter['perSample'],
+               fragments=pixels,fragments_per_pixel=pixels/area,texels_per_fragment=w['out']/pixels,
+               alu_per_quad=(w['full']+w['half']/2)/w['quads'],tp_read_bytes=w['tpBeats']*32,
+               **{k:n for k,n in w.items() if k!='seq'})
+        key=(p['size'],p['samples'],p['hash'],p['color'])
+        require(grouped[key].setdefault(seq,v)==v,'同一步骤出现多组硬件读数')
+    groups=[]
+    for (size,samples,shader,color),rows in sorted(grouped.items()):
+        values=list(rows.values())
+        groups.append(dict(size=size,samples=samples,shader=shader,color=color,sequence=sorted(rows),
+                           median={k:median(v[k] for v in values) for k in values[0]}))
+    return dict(groups=groups,incomplete=sorted(incomplete))
+
+def queue_cost(events,completions,start,end):
+    flow=[]
+    times=defaultdict(list)
+    for r in events:
+        line=r['detail']
+        if not start<=r['ticks']/19.2<end:continue
+        if line.startswith('detail flow '):
+            flow.append(fields(line[7:]))
+        if not line.startswith('detail threads '):continue
+        words=line.split()
+        info=fields(' '.join(words[1:5]))
+        t=info['time']
+        a=t-info['span']
+        if a<start or t>end:continue
+        n=sum(a<=c<t for c in completions)
+        if not n:continue
+        times['process'].append(info['total']/n)
+        for name in ('encoder','graphics','main','runtime','worker'):
+            values=[int(v.split('=')[1]) for v in words[5:] if v.startswith(name+'=')]
+            if values:times[name].append(sum(values)/n)
+    if not flow:return None
+    require(len(flow)>1 and all(b['time']>a['time'] for a,b in zip(flow,flow[1:])),'提交快照序列异常')
+    counters=('submit','done','failed','exits','blocks','returns','batches','drained','waitUs','schedUs','resUs')
+    counts={}
+    for key in counters:
+        rows=[v[key] for v in flow if key not in ('batches','drained') or v['batches']]
+        if not rows:continue
+        require(all(b>=a for a,b in zip(rows,rows[1:])),'累计值不连续 '+key)
+        counts[key]=rows[-1]-rows[0]
+    pairs=[('submit','done'),('done','exits'),('blocks','returns'),('batches','drained')]
+    return dict(samples=len(flow),window_us=[flow[0]['time'],flow[-1]['time']],delta=counts,
+                outstanding={a:max(v[a]-v[b] for v in flow) for a,b in pairs},
+                cpu_us_per_completion={k:distribution(v,pacing=True) for k,v in times.items()})
+
 def attachment_cost(rows):
     costs=Counter()
     for a in rows:
@@ -52,7 +128,29 @@ def attachment_cost(rows):
             costs['resolve']+=1
     return {k:costs[k] for k in ('discard','load','clear','store','resolve','memoryless','load_bytes','store_bytes','resolve_bytes')}
 
-def per_pass(rows,targets):
+def pass_meters(cluster,meters):
+    matching=[(p,meters[p['seq']]) for p in cluster if p['seq'] in meters]
+    if not matching:return {}
+    clocks=[]
+    skipped=0
+    for p,v in matching:
+        require(0<=v['perSample']<=p['draws'] and not v['linear']&v['ubwc'],'附件或逐采样计数异常')
+        if p['draws']<10:continue
+        x,y=map(int,v['cycles'].split('/'))
+        a,b=map(int,v['ticks'].split('/'))
+        # 命令处理器先后读取两个计数器，只取参考时钟跨度至少 1 毫秒的区间。
+        if not (0<x<y and 0<a<b and b-a>=19200):
+            skipped+=1
+            continue
+        clocks.append(((b-a)/19.2,19.2*(y-x)/(b-a)))
+    stats=dict(n=len(matching),short_or_invalid=skipped,
+               **{k:sorted({v[k] for _,v in matching}) for k in ('linear','ubwc','perSample')})
+    if clocks:
+        stats['cp_mhz']=distribution([f for t,f in clocks],pacing=True)
+        stats['cp_span_us']=distribution([t for t,f in clocks],pacing=True)
+    return {'meter':stats}
+
+def per_pass(rows,targets,meters):
     steps=defaultdict(list)
     for a in targets:steps[a['pass']].append(a)
     count=len(steps)
@@ -63,18 +161,26 @@ def per_pass(rows,targets):
         require(len({a['slot'] for a in items})==len(items) and
                 all(a['size']==sizes[j-1] and a['samples']==items[0]['samples'] for a in items),'附件大小或采样数不一致')
     frames=[]
-    previous=0
-    for seq,start in sorted(rows.items()):
-        if seq<=previous or start['size']!=sizes[0]:continue
-        frame=[rows.get(seq+j) for j in range(count)]
-        if None in frame or [r['size'] for r in frame]!=sizes:continue
+    between=[]
+    # 并行编码时记录顺序可以跨帧，只在序号连续的区间内按 GPU 时间还原执行顺序。
+    ordered=sorted(rows.values(),key=lambda r:r['seq'])
+    groups=groupby(enumerate(ordered),key=lambda x:x[1]['seq']-x[0])
+    for _,group in groups:
+        batch=sorted((r for i,r in group),key=lambda r:r['begin'])
+        require(all(b['begin']>=a['end'] for a,b in zip(batch,batch[1:])),'步骤计时重叠')
+        prev=None
+        for pos,start in enumerate(batch):
+            if start['size']!=sizes[0] or (prev is not None and pos<prev+count):continue
+            frame=batch[pos:pos+count]
+            if [r['size'] for r in frame]!=sizes:continue
+            if prev is not None and pos==prev+count:between.append(frame[0]['begin']-batch[pos-1]['end'])
+            frames.append(frame)
+            prev=pos
+    for frame in frames:
         require(all(p['mode'] in (0,1,2) and p['end']>p['begin']>0 for p in frame),'步骤时间错误')
-        require(all(b['begin']>=a['end'] for a,b in zip(frame,frame[1:])),'步骤计时重叠')
         for j,p in enumerate(frame,1):
             colors=[a for a in steps[j] if a['slot']<8]
             require(p['color']==len(colors) and (not colors or p['samples']==colors[0]['samples']),'颜色附件或采样数变化')
-        frames.append(frame)
-        previous=frame[-1]['seq']
     require(frames,'没有完整的 Turnip 帧')
     out=[]
     extra=('tiles','bin') if 'tiles' in frames[0][0] else ()
@@ -86,10 +192,9 @@ def per_pass(rows,targets):
                         gap_before_median_us=median(gaps),host_before_median_us=median(host),
                         **{k:sorted({p[k] for p in cluster}) for k in
                         ('samples','flags','hash','fs','tex','sy','ss','waves','regs','draws','verts','fmt','bw','ds',*extra)},
-                        attachments=steps[i+1],cost=attachment_cost(steps[i+1])))
+                        attachments=steps[i+1],cost=attachment_cost(steps[i+1]),**pass_meters(cluster,meters)))
     modes=[Counter(p['mode'] for p in frame) for frame in frames]
     gaps=[sum(b['begin']-a['end'] for a,b in zip(f,f[1:])) for f in frames]
-    between=[b[0]['begin']-a[-1]['end'] for a,b in zip(frames,frames[1:]) if b[0]['seq']==a[-1]['seq']+1]
     require(between and min(between)>=0,'缺少相邻完整帧')
     require(count==26 and sizes[8]==sizes[7] and sizes[3]==sizes[12]==sizes[13],'渲染顺序变化')
     costs=[sorted((p['end']-p['begin'] for p in f),reverse=True) for f in frames]
@@ -175,6 +280,11 @@ def analyze(folder,raw,window,profile,stages):
     failures=[round(r['ticks']/19.2) for r in events if 'OutOfMemory(Device)' in r['detail']]
     pacing=[fields(s) for s in logs if s.startswith('pacing time=')]
     passes=[fields(s) for s in logs if s.startswith('render seq=')]
+    meters={}
+    for line in logs:
+        if not line.startswith('detail meter '):continue
+        v=fields(line[7:])
+        require(meters.setdefault(v['seq'],v)==v,'同一渲染步骤的计数器读数不一致')
     target=[fields(s) for s in logs if s.startswith('attachment cb=')]
     result=[]
     for stage in stages:
@@ -200,17 +310,25 @@ def analyze(folder,raw,window,profile,stages):
         if window['window'].startswith(('door-samples','door-repeat')):
             require(all(r['matched'] for r in shots),'画面匹配失败')
         stats=dict(stage=stage,screens=proof,oom_us=[t for t in failures if a<=t<b],
-                   **segment(raw,pid,a,b),**per_pass(rows,attachments))
+                   **segment(raw,pid,a,b),**per_pass(rows,attachments,meters))
         require(all(r['requested']==60 and r['view']=='1280x800' for r in pacing if a<=r['uptime']<b),
                 '帧率请求或视图变化')
         require(stats['steps'][-1]['samples']==[1],'输出目标采样数变化')
         hosts=[fields(r['detail'][7:]) for r in events if a<=r['ticks']/19.2<b and r['detail'].startswith('detail host ')]
         if hosts:
-            require(all(h['same']==1 and 0<h['cpu']<=h['age']+1000 for h in hosts),'命令创建与提交线程或计时异常')
-            stats['host_us']={k:distribution([h[k] for h in hosts],pacing=True) for k in ('age','cpu','scheduled','gpu')}
+            valid=[h for h in hosts if h['same']==1 and 0<h['cpu']<=h['age']+1000]
+            stats['host_invalid']=[h for h in hosts if h not in valid]
+            require(valid,'无有效的同线程 CPU 记录')
+            stats['host_us']={k:distribution([h[k] for h in valid],pacing=True) for k in ('age','cpu','scheduled','gpu')}
         result.append(stats)
     summary=dict(input=digest(profile),pid=pid,window=[start,end],idle_tail_us=tail,interrupted=interrupted,
                  completions=len(completions),oom_us=failures,stages=result)
+    queue=queue_cost(events,completions,start,end)
+    if queue:summary['queue']=queue
+    work=work_cost(logs,passes,meters,start,end)
+    if work:summary['work']=work
+    lowering=[fields(r['detail'][7:]) for r in events if start<=r['ticks']/19.2<end and r['detail'].startswith('detail lowering ')]
+    if lowering:summary['lowering']=dict(count=len(lowering),first=lowering[0],last=lowering[-1])
     refusals=[int(n) for n in re.findall(r'\[c3-gpu-memory\].*? refused=(\d+)',raw.split('event=start name='+window['window']+' ')[0])]
     during=raw.split('event=start name='+window['window']+' ')[1].split('event=end name='+window['window']+' ')[0]
     summary['refused_before']=refusals[-1]
@@ -221,10 +339,12 @@ def analyze(folder,raw,window,profile,stages):
         require(len(quiet)>=2,'停帧后的线程采样不足')
         summary['stopped']=dict(count=len(quiet),**{k:sorted({r[k] for r in quiet})
             for k in ('pc','pending','submit','done','failed','draw')})
+        cursor=[r['detail'] for r in events if r['detail'].startswith('detail cursor')
+                and completions[-1]+1_000_000<r['ticks']/19.2<end]
+        if cursor:summary['stopped']['cursor']=cursor
     return summary
 
-def scene(folder,window):
-    reference=RUNS/'door73i/117.png'
+def scene(folder,window,reference=RUNS/'door73i/117.png'):
     original,=[json.loads(s) for s in (reference.parent/'door-samples.jsonl').read_text().splitlines()
                if json.loads(s)['file']==reference.name]
     require(digest(reference)==original['sha256'],'参照截图变化')
@@ -285,12 +405,17 @@ def run(name):
         actual=formal(folder,'door-samples.jsonl',False,None,None,None)
         start,end=actual['start_us'],actual['end_us']
         out['formal']=actual
-        out['scene']=scene(folder,w)
+        image=Path(info['path']).parent
+        manifest=read(root/image/(image.name+'.manifest.json'))
+        require(manifest['image_sha256']==info['sha256'] and manifest['commit']==record['commit'],'构建清单变化')
+        patches={Path(p).name for p in manifest['inputs'] if p.endswith('.patch')}
+        reference='door73p/110.png' if 'metal-door-flow.patch' in patches else 'door73i/117.png'
+        out['scene']=scene(folder,w,RUNS/reference)
         out['full_window']=segment(raw,w['pid'],start,end,idle_tail_us=actual['last_completion_to_end_us'])
         require(actual['completions']==out['full_window']['n'] and actual['panel_hz']==120,'计数或刷新率变化')
         profile=folder/'door-state/profile.json'
         events=read(profile)
-        if info['path'].startswith('.local/images/door-73aspect/'):
+        if 'metal-door-aspect.patch' in patches:
             out['direct']=direct(events,w['pid'],start,end)
             data=analyze(folder,raw,w,profile,[1])
             frame,=data['stages']
@@ -301,6 +426,18 @@ def run(name):
                 warm=read(folder/'repeat4-window.json')
                 require(warm['pid']!=w['pid'] and warm['window']=='door-repeat4','复测进程异常')
                 out['runs'].append(analyze(folder,raw,warm,folder/'repeat4/profile.json',[1]))
+    elif (folder/'repeat4-window.json').exists() and not (folder/'door-ready.json').exists():
+        require(result['problem'] and (folder/'observe-error.txt').exists(),'缺少异常窗口记录')
+        warm=read(folder/'repeat4-window.json')
+        matches=[json.loads(line) for line in (folder/'ui-match.jsonl').read_text().splitlines()]
+        failed=[r for r in matches if r['stage']=='door']
+        require(failed and not any(r['matched'] for r in failed),'开门阶段已匹配')
+        cold=read(folder/'door-state/profile.json')
+        pid,={e['pid'] for e in cold if 'OutOfMemory(Device)' in e['detail']}
+        require(pid!=warm['pid'] and warm['window']=='door-repeat4','诊断复测进程异常')
+        out['rejected_launch']=dict(pid=pid,unmatched=len(failed),input=digest(folder/'door-state/profile.json'),
+            oom_messages=sum('OutOfMemory(Device)' in e['detail'] for e in cold if e['pid']==pid))
+        out['runs'].append(analyze(folder,raw,warm,folder/'repeat4/profile.json',[1]))
     elif (folder/'sweep-window.json').exists():
         w=read(folder/'sweep-window.json')
         require(not result['problem'] and w['window']=='door-sweep' and len(w['samples'])==21 and w['duration_s']>=300,'画布诊断窗口不完整')
