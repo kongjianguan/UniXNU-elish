@@ -1,0 +1,196 @@
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -842,4 +842,24 @@
+  }
+ }
++static std::atomic_uint64_t exits{0},blocks{0},returns{0};
++static std::atomic_uint64_t lanes[64]{};
++enum Stage:uint32_t {Schedule=1,Complete,WaitGPU,WaitCallbacks,WaitSchedule,WaitScheduledCallbacks,Drain,Resource};
++class Activity {
++ std::atomic_uint64_t *slot=nullptr;
++ uint64_t tag=0;
++public:
++ Activity(Stage stage,uint32_t index) {
++  if(!enabled)return;
++  tag=(uint64_t(threadIdLow())<<32)|(index&0xffffff);
++  uint64_t marker=tag|(uint32_t(stage)<<24);
++  for(auto &cell:lanes) {
++   uint64_t empty=0;
++   if(cell.compare_exchange_strong(empty,marker,std::memory_order_relaxed)){slot=&cell;break;}
++  }
++ }
++ void move(Stage stage) {if(slot)slot->store(tag|(uint32_t(stage)<<24),std::memory_order_relaxed);}
++ ~Activity() {if(slot)slot->store(0,std::memory_order_relaxed);}
++};
++static void queueDetails(bool stalled);
+ static void observe() {
+  const auto start=nowUs();
+@@ -847,5 +867,12 @@
+   sleep(i<25?2:4);
+   if(i%2==1 && DoorPacing::phase.load())details();
+-  bool previous=waiting.exchange(true);if(!previous)dispatch_async(dispatch_get_main_queue(),^{
++  bool previous=waiting.exchange(true);
++  static uint64_t last=0;
++  static unsigned stuck=0;
++  const auto commits=gCommits.load();
++  if(previous && commits==last && commits>0)++stuck;else stuck=0;
++  last=commits;
++  queueDetails(stuck==1 || stuck==4 || stuck==12);
++  if(!previous)dispatch_async(dispatch_get_main_queue(),^{
+    mainThread.store(pthread_mach_thread_np(pthread_self()));
+    DoorPacing::tune(nowUs()-start);
+@@ -2749,5 +2776,5 @@
+ // on 40% more CPU a frame). Switches read when a process starts: /private/var/ngpu/debug/encode-thread puts every process on one,
+ // no-encode-thread none.
+-static const bool gEncodeThread=access("/private/var/ngpu/debug/no-encode-thread",F_OK)!=0 &&
++static bool gEncodeThread=access("/private/var/ngpu/debug/no-encode-thread",F_OK)!=0 &&
+                                 (isRenderServer() || access("/private/var/ngpu/debug/encode-thread",F_OK)==0);
+ // One thread of its own runs the work, in batches a calling thread hands over at 64 calls, at an encoder's end, at a commit and before a
+@@ -2825,5 +2852,5 @@
+   pthread_t id;pthread_attr_t attr;pthread_attr_init(&attr);
+   pthread_attr_set_qos_class_np(&attr,QOS_CLASS_USER_INTERACTIVE,0);
+-  pthread_create(&id,&attr,[](void *arg)->void * {
++  if(pthread_create(&id,&attr,[](void *arg)->void * {
+    EncodeThread &t=*(EncodeThread *)arg;tOnEncodeThread=true;
+    pthread_setname_np("native-metal-encode");traceThread(2);
+@@ -2842,5 +2869,5 @@
+    }
+    return nullptr;
+-  },t);
++  },t))abort();
+   pthread_attr_destroy(&attr);
+   return t;
+@@ -2878,4 +2905,6 @@
+  std::unique_lock<std::mutex> lock(t.lock);
+  const uint64_t target=t.queued;
++ if(t.done>=target)return;
++ LaunchProfile::Activity draining(LaunchProfile::Drain,uint32_t(target));
+  t.idle.wait(lock,[&]{return t.done>=target;});
+ }
+@@ -2895,5 +2924,5 @@
+ };
+ template<class F> static void encodeLater(F &&work,const char *label,uint32_t line,uint64_t command) {
+- if(!diagOn()){encodeLaterRaw(std::forward<F>(work));return;}
++ if(!diagOn() || LaunchProfile::enabled){encodeLaterRaw(std::forward<F>(work));return;}
+  using Closure=std::decay_t<F>;
+  encodeLaterRaw(TracedEncodeCall<Closure>{std::optional<Closure>(std::forward<F>(work)),label,line,
+@@ -2904,4 +2933,5 @@
+ static std::mutex gRuntimeHandleLock;
+ static void waitForResource(id resource) {
++ LaunchProfile::Activity resourceWait(LaunchProfile::Resource,0);
+  encodeDrain();   // every committed command buffer's uses recorded
+  const uint64_t began=nowUs();
+@@ -4342,4 +4372,5 @@
+  }
+  void (^run)(void)=^{
++  LaunchProfile::Activity active(LaunchProfile::Schedule,(uint32_t)self.commitIndex);
+   for(MTLCommandBufferHandler block in handlers)block((id<MTLCommandBuffer>)self);
+   dispatch_group_leave(self->_schedulingHandlers);
+@@ -4413,7 +4444,14 @@
+   frontStage(self->traceNumber,self.commitIndex,12);
+   DetailCommandScope commandScope(self->traceNumber);
+-  for(MTLCommandBufferHandler block in completedHandlers){DetailSpan timing(3,(uintptr_t)(__bridge void *)block,blockInvoke(block),true);block((id<MTLCommandBuffer>)self);}
++  LaunchProfile::Activity active(LaunchProfile::Complete,(uint32_t)self.commitIndex);
++  for(MTLCommandBufferHandler block in completedHandlers) {
++   DetailSpan timing(3,(uintptr_t)(__bridge void *)block,blockInvoke(block),true);
++   if(LaunchProfile::enabled)++LaunchProfile::blocks;
++   block((id<MTLCommandBuffer>)self);
++   if(LaunchProfile::enabled)++LaunchProfile::returns;
++  }
+   frontStage(self->traceNumber,self.commitIndex,13);
+   dispatch_group_leave(self->_handlers);
++  if(LaunchProfile::enabled)++LaunchProfile::exits;
+   if(lost)endRenderServerAfterGpuLoss();
+  };
+@@ -4505,4 +4543,5 @@
+ - (void)waitUntilCompleted {
+  if(!self.committed)return;
++ LaunchProfile::Activity active(LaunchProfile::WaitGPU,uint32_t(self.commitIndex));
+  encodeDrain();
+  const uint64_t began=nowUs();
+@@ -4514,4 +4553,5 @@
+  }
+  const uint32_t cpuStart=threadCpuUs();
++ active.move(LaunchProfile::WaitCallbacks);
+  dispatch_group_wait(_handlers,DISPATCH_TIME_FOREVER);
+  {
+@@ -4524,4 +4564,5 @@
+ - (void)waitUntilScheduled {
+  if(!self.committed)return;
++ LaunchProfile::Activity active(LaunchProfile::WaitSchedule,uint32_t(self.commitIndex));
+  encodeDrain();
+  const uint64_t began=nowUs();
+@@ -4530,4 +4571,5 @@
+  }
+  const uint32_t cpuStart=threadCpuUs();
++ active.move(LaunchProfile::WaitScheduledCallbacks);
+  dispatch_group_wait(_schedulingHandlers,DISPATCH_TIME_FOREVER);
+  {
+@@ -6193,4 +6235,5 @@
+   setenv("ELISH_OPTIMIZED_HDR","1",1);
+   if(setenv("ELISH_DIRECT_ASPECT","1",1))abort();
++  gEncodeThread=access("/private/var/ngpu/debug/no-encode-thread",F_OK)!=0;
+  }
+  if(capture || LaunchProfile::applies())setenv("SHENG_DIAG","1",1);
+@@ -6438,4 +6481,61 @@
+  return n;
+ }
++static void LaunchProfile::queueDetails(bool stalled) {
++ using U=unsigned long long;
++ char line[360];
++ uint64_t queued=0,done=0;
++ if(gEncodeThread) {
++  auto &t=encodeThread();
++  std::unique_lock<std::mutex> guard(t.lock,std::try_to_lock);
++  if(guard){queued=t.queued;done=t.done;}
++ }
++ snprintf(line,sizeof line,"detail flow time=%llu submit=%llu done=%llu failed=%llu exits=%llu blocks=%llu returns=%llu batches=%llu drained=%llu waitUs=%llu schedUs=%llu resUs=%llu",
++  U(nowUs()),U(gCommits.load()),U(gCompleted.load()),U(gCommitFailures.load()),U(exits.load()),U(blocks.load()),U(returns.load()),
++  U(queued),U(done),U(gTimeWaitCompleted.total.load()),U(gTimeWaitScheduled.total.load()),U(gTimeResourceWait.total.load()));
++ write(line);
++ ThreadCpu top[8]{};
++ uint64_t window=0,total=0;
++ const unsigned n=threadCpuTop(top,8,&total,&window);
++ if(window && n) {
++  std::string times;
++  for(unsigned i=0;i<n;++i) {
++   const char *v=top[i].name;
++   const char *kind=!strncmp(v,"native-metal-en",15)?"encoder":
++    !strncmp(v,"UnityGfx",8)?"graphics":!strncmp(v,"UnityMain",9)?"main":
++    !strncmp(v,"m2v-",4)?"runtime":!strncmp(v,"Job.Worker",10)?"worker":"other";
++   times+=" "+std::string(kind)+"="+std::to_string(top[i].us);
++  }
++  snprintf(line,sizeof line,"detail threads time=%llu span=%llu total=%llu%s",U(nowUs()),U(window),U(total),times.c_str());
++  write(line);
++ }
++ if(!stalled)return;
++ for(auto &cell:lanes) {
++  const uint64_t tag=cell.load(std::memory_order_relaxed);
++  if(!tag)continue;
++  snprintf(line,sizeof line,"detail waiting thread=%u stage=%u id=%u",uint32_t(tag>>32),uint32_t(tag>>24)&255,uint32_t(tag)&0xffffff);
++  write(line);
++ }
++ thread_act_array_t list=nullptr;
++ mach_msg_type_number_t count=0;
++ if(task_threads(mach_task_self(),&list,&count)!=KERN_SUCCESS)return;
++ for(mach_msg_type_number_t i=0;i<count;i++) {
++  thread_identifier_info_data_t id{};
++  thread_basic_info_data_t basic{};
++  arm_thread_state64_t regs{};
++  mach_msg_type_number_t a=THREAD_IDENTIFIER_INFO_COUNT,b=THREAD_BASIC_INFO_COUNT,c=ARM_THREAD_STATE64_COUNT;
++  if(thread_info(list[i],THREAD_IDENTIFIER_INFO,(thread_info_t)&id,&a)==KERN_SUCCESS &&
++     thread_info(list[i],THREAD_BASIC_INFO,(thread_info_t)&basic,&b)==KERN_SUCCESS &&
++     thread_get_state(list[i],ARM_THREAD_STATE64,(thread_state_t)&regs,&c)==KERN_SUCCESS) {
++   Dl_info pc{},lr{};
++   dladdr((const void *)arm_thread_state64_get_pc(regs),&pc);
++   dladdr((const void *)arm_thread_state64_get_lr(regs),&lr);
++   snprintf(line,sizeof line,"detail stuck thread=%u main=%d state=%d pc=%.72s caller=%.72s",
++    uint32_t(id.thread_id),list[i]==mainThread.load(),basic.run_state,pc.dli_sname?:"-",lr.dli_sname?:"-");
++   write(line);
++  }
++  mach_port_deallocate(mach_task_self(),list[i]);
++ }
++ vm_deallocate(mach_task_self(),(vm_address_t)list,count*sizeof(thread_act_t));
++}
+ // The telemetry table the plugin streams to the kernel's log: newline-separated rows of at most 90 characters. The kernel keeps the
+ // first 48 rows, so the rows come in the order of what a boot is read for: where the GPU memory is, what was compiled and what it

@@ -1,0 +1,123 @@
+--- a/src/freedreno/vulkan/tu_cmd_buffer.h
++++ b/src/freedreno/vulkan/tu_cmd_buffer.h
+@@ -331,4 +331,5 @@
+    /* The pass's heaviest fragment shader (by ir3 instruction count) and the vertices of its non-indirect draws: what the host's pass record
+     * (tu_pass_rec) says about why a pass took long. Counted only with SHENG_DIAG set. */
++   uint32_t sample_shaded_draws;
+    uint16_t fs_instrs, fs_tex, fs_systall, fs_sstall;
+    int8_t fs_waves, fs_regs;
+--- a/src/freedreno/vulkan/tu_cmd_buffer.cc
++++ b/src/freedreno/vulkan/tu_cmd_buffer.cc
+@@ -4126,4 +4126,6 @@
+ }
+ static uint32_t tu_pass_seq;
++static uint64_t tu_layout_stats[512];
++static constexpr unsigned tu_stamp_words = 6;
+ static struct tu_device *tu_pass_ts_dev;
+ static struct tu_bo *tu_pass_ts_bo;
+@@ -4142,7 +4144,7 @@
+          tu_pass_ts_dev = dev;
+          struct tu_bo *bo = NULL;
+-         if (tu_bo_init_new(dev, NULL, &bo, 512 * 16, TU_BO_ALLOC_INTERNAL_RESOURCE, "pass timestamps") == VK_SUCCESS) {
++         if (tu_bo_init_new(dev, NULL, &bo, 512 * tu_stamp_words * sizeof(uint64_t), TU_BO_ALLOC_INTERNAL_RESOURCE, "pass timestamps") == VK_SUCCESS) {
+             if (tu_bo_map(dev, bo, NULL) == VK_SUCCESS) {
+-               memset(bo->map, 0, 512 * 16);
++               memset(bo->map, 0, 512 * tu_stamp_words * sizeof(uint64_t));
+                p_atomic_set(&tu_pass_ts_bo, bo);
+             } else {
+@@ -4156,7 +4158,7 @@
+    if (!bo || tu_pass_ts_dev != dev)
+       return 0;
+-   uint64_t *words = (uint64_t *) bo->map + (seq % 512) * 2;
+-   words[0] = words[1] = 0;
+-   return bo->iova + (seq % 512) * 16;
++   uint64_t *words = (uint64_t *) bo->map + (seq % 512) * tu_stamp_words;
++   memset(words, 0, tu_stamp_words * sizeof(*words));
++   return bo->iova + (seq % 512) * tu_stamp_words * sizeof(*words);
+ }
+
+@@ -4213,4 +4215,33 @@
+
+ static uint64_t tu_pass_tiles[512];
++
++static void
++tu_read_clocks(struct tu_cs *cs, uint64_t address)
++{
++   // 内核已用 CP0 计数 GPU 周期。与固定参考时钟成对读取，保持流水线运行。
++   tu_cs_emit_pkt7(cs, CP_REG_TO_MEM, 3);
++   tu_cs_emit(cs, CP_REG_TO_MEM_0_REG(REG_A6XX_RBBM_PERFCTR_CP(0)) | CP_REG_TO_MEM_0_64B);
++   tu_cs_emit_qw(cs, address);
++   tu_cs_emit_pkt7(cs, CP_REG_TO_MEM, 3);
++   tu_cs_emit(cs, CP_REG_TO_MEM_0_REG(__CP_ALWAYS_ON_COUNTER<A6XX>({}).reg) |
++                  CP_REG_TO_MEM_0_CNT(2) | CP_REG_TO_MEM_0_64B);
++   tu_cs_emit_qw(cs, address + 8);
++}
++
++extern "C" __attribute__((visibility("default"))) bool tu_darwin_pass_stats(uint32_t seq, uint64_t *data);
++extern "C" bool
++tu_darwin_pass_stats(uint32_t seq, uint64_t *data)
++{
++   const uint32_t slot = seq % 512;
++   const uint64_t key = __atomic_load_n(&tu_layout_stats[slot], __ATOMIC_ACQUIRE);
++   const struct tu_bo *bo = p_atomic_read(&tu_pass_ts_bo);
++   if (!bo || !seq || key >> 32 != seq)
++      return false;
++   const volatile uint64_t *v = (const volatile uint64_t *)bo->map + slot * tu_stamp_words;
++   for (unsigned i = 0; i < 4; ++i)
++      data[i] = v[2 + i];
++   data[4] = uint32_t(key);
++   return v[0] && v[1] && key == __atomic_load_n(&tu_layout_stats[slot], __ATOMIC_ACQUIRE);
++}
+
+ extern "C" __attribute__((visibility("default"))) uint32_t tu_darwin_pass_tiles(uint32_t seq);
+@@ -4268,4 +4299,14 @@
+    const uint32_t seq = p_atomic_inc_return(&tu_pass_seq);
+    rec.seq = seq;
++   uint32_t mask = MIN2(cmd->state.rp.sample_shaded_draws, 65535u) << 16;
++   for (unsigned i = 0; i < MIN2(8u, subpass->color_count); ++i) {
++      const uint32_t a = subpass->color_attachments[i].attachment;
++      if (a == VK_ATTACHMENT_UNUSED || !cmd->state.attachments[a])
++         continue;
++      const auto &layout = cmd->state.attachments[a]->image->layout[0];
++      if (layout.tile_mode == TILE6_LINEAR) mask |= 1u << i;
++      if (layout.ubwc) mask |= 1u << (8 + i);
++   }
++   __atomic_store_n(&tu_layout_stats[seq % 512], (uint64_t(seq) << 32) | mask, __ATOMIC_RELEASE);
+    if (!sysmem) {
+       const auto *tiling = tu_framebuffer_get_tiling_config(cmd->state.framebuffer, cmd->device,
+@@ -4321,5 +4362,5 @@
+       struct tu_bo *bo = p_atomic_read(&tu_pass_ts_bo);
+       if (bo) {
+-         const volatile uint64_t *words = (const volatile uint64_t *) bo->map + (s % 512) * 2;
++         const volatile uint64_t *words = (const volatile uint64_t *) bo->map + (s % 512) * tu_stamp_words;
+          const uint64_t begin = words[0], end = words[1];
+          if (begin && end) {
+@@ -4378,4 +4419,8 @@
+    const uint32_t seq = tu_pass_trace_on() ? tu_note_render_mode(cmd_buffer, sysmem) : 0;
+    const uint64_t stamps = seq ? tu_pass_ts_slot(cmd_buffer, seq) : 0;
++   static const bool measure = getenv("ELISH_DIRECT_ASPECT") != nullptr;
++   const bool clocks = CHIP == A6XX && measure && stamps && cmd_buffer->state.rp.drawcall_count >= 10;
++   if (clocks)
++      tu_read_clocks(&cmd_buffer->cs, stamps + 16);
+    if (stamps)
+       tu_pass_stamp<CHIP>(&cmd_buffer->cs, stamps);
+@@ -4384,4 +4429,6 @@
+    else
+       tu_cmd_render_tiles<CHIP>(cmd_buffer, rp_ctx, fdm_offsets);
++   if (clocks)
++      tu_read_clocks(&cmd_buffer->cs, stamps + 32);
+    if (stamps)
+       tu_pass_stamp<CHIP>(&cmd_buffer->cs, stamps + 8);
+@@ -6516,4 +6563,5 @@
+
+    dst->drawcall_count += src->drawcall_count;
++   dst->sample_shaded_draws += src->sample_shaded_draws;
+    if (src->fs_instrs >= dst->fs_instrs) {
+       dst->fs_instrs = src->fs_instrs;
+@@ -8696,4 +8744,6 @@
+    if (tu_pass_trace_on()) {
+       const struct tu_shader *fs = cmd->state.shaders[MESA_SHADER_FRAGMENT];
++      if (fs && fs->fs.sample_shading)
++         ++rp->sample_shaded_draws;
+       if (fs && fs->variant && fs->variant->info.instrs_count >= rp->fs_instrs) {
+          const struct ir3_info *info = &fs->variant->info;

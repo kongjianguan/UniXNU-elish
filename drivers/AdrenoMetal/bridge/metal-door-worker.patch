@@ -1,0 +1,67 @@
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -868,4 +868,52 @@
+  ~Activity() {if(slot)slot->store(0,std::memory_order_relaxed);}
+ };
++static std::atomic_uint worker{0};
++static void sampleWorker() {
++ const auto thread=worker.load();
++ if(!thread)return;
++ auto tag=[](uintptr_t pc)->std::string {
++  Dl_info d{};
++  if(!pc || !dladdr((const void *)pc,&d) || !d.dli_fname || !d.dli_fbase)return "-";
++  const char *base=strrchr(d.dli_fname,'/');
++  if(!base)return "-";
++  const char *module=base+1;
++  const char kind=!strcmp(module,"NativeAdrenoMetal")?'m':
++   !strcmp(module,"libvulkan_freedreno.dylib")?'v':
++   !strcmp(module,"libsystem_kernel.dylib")?'k':
++   !strcmp(module,"libsystem_malloc.dylib")?'a':
++   !strcmp(module,"libsystem_platform.dylib")?'p':
++   !strcmp(module,"libobjc.A.dylib")?'o':'x';
++  if(kind!='m' && kind!='v')return std::string(1,kind);
++  char s[24];
++  snprintf(s,sizeof s,"%c%llx",kind,(unsigned long long)(pc-(uintptr_t)d.dli_fbase));
++  return s;
++ };
++ std::vector<std::string> lines;
++ std::string row;
++ unsigned kept=0,idle=0,unavailable=0;
++ const auto start=nowUs();
++ for(unsigned i=0;i<2048;++i) {
++  usleep(3000+(i*37)%2000);
++  thread_basic_info_data_t info{};
++  mach_msg_type_number_t n=THREAD_BASIC_INFO_COUNT;
++  if(thread_info(thread,THREAD_BASIC_INFO,(thread_info_t)&info,&n)!=KERN_SUCCESS){++unavailable;continue;}
++  if(info.run_state!=TH_STATE_RUNNING){++idle;continue;}
++  arm_thread_state64_t regs{};
++  n=ARM_THREAD_STATE64_COUNT;
++  if(thread_get_state(thread,ARM_THREAD_STATE64,(thread_state_t)&regs,&n)!=KERN_SUCCESS){++unavailable;continue;}
++  row+=" "+tag(arm_thread_state64_get_pc(regs))+"/"+tag(arm_thread_state64_get_lr(regs));
++  ++kept;
++  if(row.size()>204){lines.push_back(row);row.clear();}
++ }
++ if(!row.empty())lines.push_back(row);
++ char line[300];
++ snprintf(line,sizeof line,"detail worker start=%llu end=%llu samples=%u idle=%u unavailable=%u rows=%u",
++  (unsigned long long)start,(unsigned long long)nowUs(),kept,idle,unavailable,(unsigned)lines.size());
++ write(line);
++ for(unsigned i=0;i<lines.size();++i) {
++  snprintf(line,sizeof line,"detail workerPC part=%u%s",i,lines[i].c_str());
++  write(line);
++ }
++}
+ static void queueDetails(bool stalled);
+ static void observe() {
+@@ -921,4 +969,5 @@
+   if(pthread_main_np())mainThread.store(pthread_mach_thread_np(pthread_self()));
+   write("start");
++  dispatch_after(dispatch_time(DISPATCH_TIME_NOW,152*NSEC_PER_SEC),dispatch_get_global_queue(QOS_CLASS_UTILITY,0),^{sampleWorker();});
+   dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0),^{observe();});
+  });
+@@ -2861,4 +2910,5 @@
+   if(pthread_create(&id,&attr,[](void *arg)->void * {
+    EncodeThread &t=*(EncodeThread *)arg;tOnEncodeThread=true;
++   if(LaunchProfile::enabled)LaunchProfile::worker.store(pthread_mach_thread_np(pthread_self()));
+    pthread_setname_np("native-metal-encode");traceThread(2);
+    std::unique_lock<std::mutex> lock(t.lock);

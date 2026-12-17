@@ -72,7 +72,7 @@
 +    if(wired) {
          /* Only a caller that needs one physical run gets the kernel's contiguous allocation (XNU scans physical memory for it). */
          status=entry->memory.allocate((size_t)request->bytes,output_bits_,request->contiguous!=0,(size_t)request->bytes);
-@@ -286,10 +301,10 @@
+@@ -286,10 +301,11 @@
      }
      else {
 -        status=entry->memory.allocateSystem((size_t)request->bytes,output_bits_,(size_t)request->bytes,write_combined,offered_pages_);
@@ -86,10 +86,11 @@
 +        if(!status) {
 +            const unsigned index=charged?0:1;
 +            native_t970_bo_owner[index]=native_t970_bo_owner[index]+1;
++            if(!owned_peak_ && charged && !server)reportBoBudget("charged",stats_slot_,owned,want,total,clientLimit);
 +            if(extended && !charged)status=refuse("ownership",baseLimit);
          }
      }
-@@ -305,4 +320,6 @@
+@@ -305,4 +321,6 @@
      entry->mapped=0;entry->iova=0;entry->mapped_state=false;
      reply->handle=entry->handle;
 +    if(extended && (owned_peak_<=((uint64_t)baseLimit<<20) || (owned_peak_>>26)<((owned_bytes_+entry->memory.bytes())>>26)))
@@ -109,28 +110,29 @@
 +    charged=false;
      if(write_combined)options|=kIOMapWriteCombineCache;
      /* Pageable pages arrive one by one (a BO averaged 69 spans); from `gpu-bo-contig` KiB up to 128 KiB a BO first asks for one
-@@ -157,4 +158,6 @@
+@@ -157,4 +158,7 @@
      }
++    // XNU 创建内核专用的非易失内存条目时登记归属。GPU 持有期间保持 VM_PURGABLE_NONVOLATILE。
++    options|=static_cast<IOOptionBits>(kIOMemoryPurgeable);
      IOBufferMemoryDescriptor *descriptor=IOBufferMemoryDescriptor::inTaskWithOptions(nullptr,options,bytes,4096);
-+    // XNU 仅允许在首次驻留前为普通 VM 对象设置图形内存归属。
 +    if(descriptor)charged=descriptor->setOwnership(current_task(),4,0)==kIOReturnSuccess;
      if(made)*made=mach_absolute_time();
      if(descriptor && descriptor->prepare()!=kIOReturnSuccess) {descriptor->release();descriptor=nullptr;}
-@@ -166,5 +169,5 @@
+@@ -166,5 +170,5 @@
      if(!out || out->descriptor || !bytes || (bytes&4095))return kIOReturnBadArgument;
      uint64_t made=0,wired=0;
 -    IOBufferMemoryDescriptor *descriptor=systemDescriptor(bytes,write_combined,&made,&wired);
 +    IOBufferMemoryDescriptor *descriptor=systemDescriptor(bytes,write_combined,out->charged,&made,&wired);
      if(!descriptor)return kIOReturnNoMemory;
      if(!made)made=wired=mach_absolute_time();   /* a contiguous run: made and wired in one step */
-@@ -194,5 +197,5 @@
+@@ -194,5 +198,5 @@
      *pages=NativeAdrenoSystemPages{};
  }
 -IOReturn NativeAdrenoMemory::allocateSystem(size_t bytes,unsigned bits,size_t budget,bool write_combined,NativeAdrenoSystemPages *prepared)
 +IOReturn NativeAdrenoMemory::allocateSystem(size_t bytes,unsigned bits,size_t budget,bool write_combined,bool &charged,NativeAdrenoSystemPages *prepared)
  {
      if(descriptor_ || spans_ || quarantined_)return kIOReturnBusy;
-@@ -204,6 +207,6 @@
+@@ -204,6 +208,6 @@
      bool cleaned=false;
      if(prepared && prepared->descriptor && prepared->bytes==bytes && prepared->write_combined==write_combined) {
 -        descriptor_=prepared->descriptor;cleaned=prepared->cleaned;*prepared=NativeAdrenoSystemPages{};

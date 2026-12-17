@@ -1,0 +1,91 @@
+--- a/src/freedreno/vulkan/tu_cmd_buffer.cc
++++ b/src/freedreno/vulkan/tu_cmd_buffer.cc
+@@ -4128,5 +4128,30 @@
+ static uint32_t tu_pass_seq;
+ static uint64_t tu_layout_stats[512];
+-static constexpr unsigned tu_stamp_words = 6;
++static constexpr struct {
++   uint32_t select, counter, event;
++} tu_work_metrics[] = {
++   {REG_A6XX_HLSQ_PERFCTR_HLSQ_SEL(0), REG_A6XX_RBBM_PERFCTR_HLSQ(0), PERF_HLSQ_QUADS},
++   {REG_A6XX_SP_PERFCTR_SP_SEL(0), REG_A6XX_RBBM_PERFCTR_SP(0), PERF_SP_BUSY_CYCLES},
++   {REG_A6XX_SP_PERFCTR_SP_SEL(1), REG_A6XX_RBBM_PERFCTR_SP(1), PERF_SP_ALU_WORKING_CYCLES},
++   {REG_A6XX_SP_PERFCTR_SP_SEL(2), REG_A6XX_RBBM_PERFCTR_SP(2), PERF_SP_STALL_CYCLES_TP},
++   {REG_A6XX_SP_PERFCTR_SP_SEL(3), REG_A6XX_RBBM_PERFCTR_SP(3), PERF_SP_FS_STAGE_FULL_ALU_INSTRUCTIONS},
++   {REG_A6XX_SP_PERFCTR_SP_SEL(4), REG_A6XX_RBBM_PERFCTR_SP(4), PERF_SP_FS_STAGE_HALF_ALU_INSTRUCTIONS},
++   {REG_A6XX_SP_PERFCTR_SP_SEL(5), REG_A6XX_RBBM_PERFCTR_SP(5), PERF_SP_FS_STAGE_TEX_INSTRUCTIONS},
++   {REG_A6XX_SP_PERFCTR_SP_SEL(6), REG_A6XX_RBBM_PERFCTR_SP(6), PERF_SP_FS_STAGE_EFU_INSTRUCTIONS},
++   {REG_A6XX_SP_PERFCTR_SP_SEL(7), REG_A6XX_RBBM_PERFCTR_SP(7), PERF_SP_VS_STAGE_FULL_ALU_INSTRUCTIONS},
++   {REG_A6XX_TPL1_PERFCTR_TP_SEL(0), REG_A6XX_RBBM_PERFCTR_TP(0), PERF_TP_OUTPUT_PIXELS},
++   {REG_A6XX_TPL1_PERFCTR_TP_SEL(1), REG_A6XX_RBBM_PERFCTR_TP(1), PERF_TP_L1_CACHELINE_REQUESTS},
++   {REG_A6XX_TPL1_PERFCTR_TP_SEL(2), REG_A6XX_RBBM_PERFCTR_TP(2), PERF_TP_L1_CACHELINE_MISSES},
++   {REG_A6XX_UCHE_PERFCTR_UCHE_SEL(0), REG_A6XX_RBBM_PERFCTR_UCHE(0), PERF_UCHE_VBIF_READ_BEATS_TP},
++   {REG_A6XX_UCHE_PERFCTR_UCHE_SEL(1), REG_A6XX_RBBM_PERFCTR_UCHE(1), PERF_UCHE_VBIF_READ_BEATS_SP},
++   {REG_A6XX_UCHE_PERFCTR_UCHE_SEL(2), REG_A6XX_RBBM_PERFCTR_UCHE(2), PERF_UCHE_READ_REQUESTS_TP},
++   {REG_A6XX_RB_PERFCTR_RB_SEL(0), REG_A6XX_RBBM_PERFCTR_RB(0), PERF_RB_PS_INVOCATIONS},
++   {REG_A6XX_RB_PERFCTR_RB_SEL(1), REG_A6XX_RBBM_PERFCTR_RB(1), PERF_RB_BLENDED_FP16_COMPONENTS},
++   {REG_A6XX_RB_PERFCTR_RB_SEL(2), REG_A6XX_RBBM_PERFCTR_RB(2), PERF_RB_BLENDER_WORKING_CYCLES},
++   {REG_A6XX_RB_PERFCTR_RB_SEL(3), REG_A6XX_RBBM_PERFCTR_RB(3), PERF_RB_Z_FAIL},
++   {REG_A6XX_RB_PERFCTR_RB_SEL(4), REG_A6XX_RBBM_PERFCTR_RB(4), PERF_RB_3D_PIXELS},
++};
++static constexpr unsigned tu_metric_count = ARRAY_SIZE(tu_work_metrics);
++static constexpr unsigned tu_stamp_words = 6 + 2 * tu_metric_count;
+ static struct tu_device *tu_pass_ts_dev;
+ static struct tu_bo *tu_pass_ts_bo;
+@@ -4228,4 +4253,40 @@
+    tu_cs_emit_qw(cs, address + 8);
+ }
++
++static void
++tu_pass_work(struct tu_cs *cs, uint64_t address, bool start)
++{
++   tu_cs_emit_wfi(cs);
++   if (start) {
++      for (const auto &m : tu_work_metrics) {
++         tu_cs_emit_pkt4(cs, m.select, 1);
++         tu_cs_emit(cs, m.event);
++      }
++      tu_cs_emit_wfi(cs);
++   }
++   for (const auto &m : tu_work_metrics) {
++      tu_cs_emit_pkt7(cs, CP_REG_TO_MEM, 3);
++      tu_cs_emit(cs, CP_REG_TO_MEM_0_REG(m.counter) | CP_REG_TO_MEM_0_64B);
++      tu_cs_emit_qw(cs, address);
++      address += sizeof(uint64_t);
++   }
++}
++
++extern "C" __attribute__((visibility("default"))) bool tu_darwin_pass_work(uint32_t seq, uint64_t *data, unsigned count);
++extern "C" bool
++tu_darwin_pass_work(uint32_t seq, uint64_t *data, unsigned count)
++{
++   const uint32_t slot = seq % 512;
++   const uint64_t key = __atomic_load_n(&tu_layout_stats[slot], __ATOMIC_ACQUIRE);
++   const struct tu_bo *bo = p_atomic_read(&tu_pass_ts_bo);
++   if (!bo || !seq || (seq & 224) || key >> 32 != seq || count != tu_metric_count)
++      return false;
++   const volatile uint64_t *p = (const volatile uint64_t *)bo->map + slot * tu_stamp_words;
++   if (!p[0] || !p[1] || !p[2] || !p[4])
++      return false;
++   for (unsigned i = 0; i < tu_metric_count; ++i)
++      data[i] = p[i + 6 + tu_metric_count] - p[i + 6];
++   return key == __atomic_load_n(&tu_layout_stats[slot], __ATOMIC_ACQUIRE);
++}
+
+ extern "C" __attribute__((visibility("default"))) bool tu_darwin_pass_stats(uint32_t seq, uint64_t *data);
+@@ -4421,4 +4482,8 @@
+    static const bool measure = getenv("ELISH_DIRECT_ASPECT") != nullptr;
+    const bool clocks = CHIP == A6XX && measure && stamps && cmd_buffer->state.rp.drawcall_count >= 10;
++   // A650 诊断镜像每 256 个渲染步骤抽取连续 32 个。等待只在硬件计数时启用。
++   const bool sample = clocks && !(seq & 224) && cmd_buffer->device->physical_device->dev_id.gpu_id == 650;
++   if (sample)
++      tu_pass_work(&cmd_buffer->cs, stamps + 48, true);
+    if (clocks)
+       tu_read_clocks(&cmd_buffer->cs, stamps + 16);
+@@ -4429,4 +4494,6 @@
+    else
+       tu_cmd_render_tiles<CHIP>(cmd_buffer, rp_ctx, fdm_offsets);
++   if (sample)
++      tu_pass_work(&cmd_buffer->cs, stamps + 48 + tu_metric_count * sizeof(uint64_t), false);
+    if (clocks)
+       tu_read_clocks(&cmd_buffer->cs, stamps + 32);
