@@ -1,0 +1,229 @@
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -886,6 +886,8 @@
+  }
+ }
+ static std::atomic_uint64_t renderCount{0},queryBuffers{0},queryEnables{0},unusedQueries{0},pendingQueries{0};
++enum BindingKind { Considered,Buffer,Texture,Sampler,RenderState,BindingKinds };
++static std::atomic_uint64_t bindingCounts[BindingKinds]{};
+ static void drawTimes() {
+  static uint32_t emitted=0;
+  static unsigned checks=0;
+@@ -926,6 +928,12 @@
+   (unsigned long long)renderCount.load(),(unsigned long long)queryBuffers.load(),(unsigned long long)queryEnables.load(),
+   (unsigned long long)unusedQueries.load(),(unsigned long long)pendingQueries.load());
+  write(occlusion);
++ char bindings[224];
++ snprintf(bindings,sizeof bindings,"detail reuse checked=%llu buffers=%llu textures=%llu samplers=%llu states=%llu",
++  (unsigned long long)bindingCounts[Considered].load(),(unsigned long long)bindingCounts[Buffer].load(),
++  (unsigned long long)bindingCounts[Texture].load(),(unsigned long long)bindingCounts[Sampler].load(),
++  (unsigned long long)bindingCounts[RenderState].load());
++ write(bindings);
+  using U=unsigned long long;
+  uint64_t pages[8]={},work[10]={},mc[10]={};
+  if(!nmb_device_texture_counts(gDevice,pages) || !nmb_device_work_stats(gDevice,work) ||
+@@ -3304,8 +3312,45 @@
+  if([object isKindOfClass:[NBEncoder class]])return ((NBEncoder *)object).commandBuffer->traceNumber;
+  return 0;
+ }
++struct NBRenderBindings {
++ struct Slot {
++  id __strong object=nil;
++  bool set=false;
++  bool bind(id next) {
++   if(set && object==next)return true;
++   object=next;set=true;return false;
++  }
++ };
++ struct Stage {
++  Slot buffers[31],textures[32],samplers[16];
++  NSUInteger offsets[31];
++ } stages[2];
++ Slot pipeline,depth;
++ std::array<double,6> viewport;
++ std::array<uint64_t,4> scissor;
++ std::array<float,3> bias;
++ std::array<NSUInteger,3> raster;
++ bool hasViewport=false,hasScissor=false,hasBias=false,hasRaster=false;
++ uint32_t counts[LaunchProfile::BindingKinds]={};
++ bool record(LaunchProfile::BindingKind kind,bool match) {
++  ++counts[LaunchProfile::Considered];
++  if(match)++counts[kind];
++  return match;
++ }
++ template<class T> bool same(T &last,bool &set,const T &value) {
++  const bool match=set && !memcmp(last.data(),value.data(),sizeof(value));
++  if(!match){last=value;set=true;}
++  return record(LaunchProfile::RenderState,match);
++ }
++ void report() const {
++  for(unsigned i=0;i<LaunchProfile::BindingKinds;++i)
++   if(counts[i])LaunchProfile::bindingCounts[i].fetch_add(counts[i],std::memory_order_relaxed);
++ }
++};
+ @implementation NBEncoder {
+  std::unique_ptr<DrawStateNote> _drawNote;
++ @protected
++ std::unique_ptr<NBRenderBindings> _bindings;
+ }
+ - (void)dealloc {DetailSpan timing(16,(uintptr_t)_handle);if(_handle)nmb_encoder_discard(_handle);}
+ // A setter of `kind` at `key` (UINT32_MAX: one not compared) binding `object` with `value`, for the draw-stats tally.
+@@ -3403,6 +3448,16 @@
+ // Stage 0 compute, 1 vertex, 2 fragment (the bridge's numbering).
+ - (void)buffer:(id<MTLBuffer>)buffer offset:(NSUInteger)offset index:(NSUInteger)index stage:(uint32_t)stage {
+  if(buffer && ![(id)buffer isKindOfClass:[NBBuffer class]]){[_commandBuffer refuse:@"foreign buffer"];return;}
++ if(_bindings && (stage==1 || stage==2) && index<31) {
++  auto &table=_bindings->stages[stage-1];
++  auto &slot=table.buffers[index];
++  if(buffer && buffer.heap)slot.set=false;
++  else {
++   const bool same=slot.bind(buffer) && table.offsets[index]==offset;
++   table.offsets[index]=offset;
++   if(_bindings->record(LaunchProfile::Buffer,same))return;
++  }
++ }
+  if(buffer)[_commandBuffer own:buffer];
+  if(gDrawStats)[self noteState:kDSBuffer key:stage<<8|(uint32_t)index object:(__bridge const void *)buffer value:offset];
+  if(dumpMaybe(_commandBuffer))[self dumpBind:buffer?@[buffer,@(offset)]:nil index:index stage:stage];
+@@ -3410,6 +3465,11 @@
+ }
+ - (void)texture:(id<MTLTexture>)texture index:(NSUInteger)index stage:(uint32_t)stage {
+  if(texture && ![(id)texture isKindOfClass:[NBTexture class]]){[_commandBuffer refuse:@"foreign texture"];return;}
++ if(_bindings && (stage==1 || stage==2) && index<32) {
++  auto &slot=_bindings->stages[stage-1].textures[index];
++  if(texture && (texture.heap || [(NBTexture *)texture surface]))slot.set=false;
++  else if(_bindings->record(LaunchProfile::Texture,slot.bind(texture)))return;
++ }
+  if(gDrawStats)[self noteState:kDSTexture key:stage<<8|(uint32_t)index object:(__bridge const void *)texture value:0];
+  static const bool captureInputs=getenv("NATIVE_METAL_DUMP_INPUTS")!=nullptr;
+  const bool captureInput=stage==2 && captureInputs;
+@@ -3445,6 +3505,8 @@
+ }
+ - (void)sampler:(id<MTLSamplerState>)sampler index:(NSUInteger)index stage:(uint32_t)stage {
+  if(sampler && ![(id)sampler isKindOfClass:[NBSampler class]]){[_commandBuffer refuse:@"foreign sampler"];return;}
++ if(_bindings && (stage==1 || stage==2) && index<16 &&
++    _bindings->record(LaunchProfile::Sampler,_bindings->stages[stage-1].samplers[index].bind(sampler)))return;
+  [self dumpBind:sampler index:index stage:stage+8];
+  if(gDrawStats)[self noteState:kDSSampler key:stage<<8|(uint32_t)index object:(__bridge const void *)sampler value:0];
+  ENCODE([self check:nmb_encoder_set_sampler(self->_handle,stage,sampler?[(NBSampler *)sampler handle]:nullptr,(uint32_t)index) what:"setSamplerState"]);
+@@ -3456,6 +3518,7 @@
+  [self sampler:(id<MTLSamplerState>)clamped index:index stage:stage];
+ }
+ - (void)bytes:(const void *)bytes length:(NSUInteger)length index:(NSUInteger)index stage:(uint32_t)stage {
++ if(_bindings && (stage==1 || stage==2) && index<31)_bindings->stages[stage-1].buffers[index].set=false;
+  if(dumpMaybe(_commandBuffer))[self dumpBind:[NSData dataWithBytes:bytes length:length] index:index stage:stage];
+  if(gDrawStats)[self noteState:kDSBytes key:stage<<8|(uint32_t)index object:nullptr value:hashBytes(bytes,length)];
+  if(!gEncodeThread){[self check:nmb_encoder_set_bytes(_handle,stage,bytes,length,(uint32_t)index) what:"setBytes"];return;}
+@@ -3477,6 +3540,7 @@
+ - (void)updateFence:(id<MTLFence>)fence {[self fence:fence stages:0 update:true];}
+ - (void)waitForFence:(id<MTLFence>)fence {[self fence:fence stages:0 update:false];}
+ - (void)offset:(NSUInteger)offset index:(NSUInteger)index stage:(uint32_t)stage {
++ if(_bindings && (stage==1 || stage==2) && index<31)_bindings->stages[stage-1].buffers[index].set=false;
+  id bound=_dumpBound[@(stage<<8|(uint32_t)index)];
+  if(gDrawStats)[self noteState:kDSOffset key:stage<<8|(uint32_t)index object:nullptr value:offset];
+  if([bound isKindOfClass:[NSArray class]])[self dumpBind:@[bound[0],@(offset)] index:index stage:stage];
+@@ -3542,6 +3606,9 @@
+  @public
+  std::atomic_bool _unusedVisibility;
+  bool _calledVisibility;
++ MTLCullMode _cull;
++ MTLWinding _winding;
++ MTLTriangleFillMode _fill;
+  // The pass's target size, its current scissor (x0, y0, x1, y1; the whole target until set) and the bounding box of the scissors its
+  // draws ran under (empty until a draw), for the SA row.
+  uint32_t _targetW,_targetH,_scissor[4],_drawn[4];
+@@ -3550,6 +3617,12 @@
+ @property(nonatomic) uint64_t passKey;   // colour 0 format | load << 16 | surface << 18 | big << 19
+ @end
+ @implementation NBRenderEncoder
++- (instancetype)init {
++ self=[super init];
++ if(self && LaunchProfile::enabled && !gDrawStats && !dumpRange().first && !gWatchSources)
++  _bindings.reset(new NBRenderBindings);
++ return self;
++}
+ - (void)noteDrawArea {
+  if(!_targetW)return;
+  if(_drawn[2]<=_drawn[0] || _drawn[3]<=_drawn[1]){memcpy(_drawn,_scissor,sizeof _drawn);return;}
+@@ -3567,6 +3640,7 @@
+  memcpy(_scissor,box,sizeof _scissor);
+ }
+ - (void)endEncoding {
++ if(_bindings){_bindings->report();_bindings.reset();}
+  if(LaunchProfile::enabled && !_calledVisibility)_unusedVisibility.store(true,std::memory_order_release);
+  if(_targetW) {
+   const uint64_t target=(uint64_t)_targetW*_targetH;
+@@ -3580,6 +3654,7 @@
+ }
+ - (void)setRenderPipelineState:(id<MTLRenderPipelineState>)state {
+  if(![(id)state isKindOfClass:[NBRenderPipeline class]]){[self.commandBuffer refuse:@"foreign render pipeline"];return;}
++ if(_bindings && _bindings->record(LaunchProfile::RenderState,_bindings->pipeline.bind(state)))return;
+  if(dumpRange().first)self.dumpPipeline=state;
+  noteFormats(self.passKey|((uint64_t)((NBRenderPipeline *)state).stateFormat<<32));
+  if(gDrawStats)[self noteState:kDSPipeline key:0 object:(__bridge const void *)state value:0];
+@@ -3620,12 +3695,14 @@
+ }
+ - (void)setDepthStencilState:(id<MTLDepthStencilState>)state {
+  if(state && ![(id)state isKindOfClass:[NBDepthStencil class]]){[self.commandBuffer refuse:@"foreign depth/stencil state"];return;}
++ if(_bindings && _bindings->record(LaunchProfile::RenderState,_bindings->depth.bind(state)))return;
+  if(dumpRange().first)self.dumpDepth=state;
+  if(gDrawStats)[self noteState:kDSDepth key:0 object:(__bridge const void *)state value:0];
+  ENCODE([self check:nmb_render_set_depth_stencil(self.handle,state?[(NBDepthStencil *)state handle]:nullptr) what:"setDepthStencilState"]);
+ }
+ - (void)setViewport:(MTLViewport)v {
+  const std::array<double,6> values={v.originX,v.originY,v.width,v.height,v.znear,v.zfar};
++ if(_bindings && _bindings->same(_bindings->viewport,_bindings->hasViewport,values))return;
+  if(dumpMaybe(self.commandBuffer) && dumpShown(self.dumpDraws+1))dumpLine(self.commandBuffer,[NSString stringWithFormat:@"pass %u viewport %g,%g %gx%g depth %g..%g",self.commandBuffer.dumpPasses,
+                                                  v.originX,v.originY,v.width,v.height,v.znear,v.zfar]);
+  if(gDrawStats)[self noteState:kDSViewport key:0 object:nullptr value:hashBytes(values.data(),sizeof values)];
+@@ -3633,6 +3710,7 @@
+ }
+ - (void)setViewports:(const MTLViewport *)v count:(NSUInteger)count {
+  if(!v || !count || count>16){[self.commandBuffer refuse:@"invalid viewport array"];return;}
++ if(_bindings)_bindings->hasViewport=false;
+  std::vector<double> values;values.reserve(count*6);
+  for(NSUInteger i=0;i<count;i++)values.insert(values.end(),{v[i].originX,v[i].originY,v[i].width,v[i].height,v[i].znear,v[i].zfar});
+  encodeLater([=,values=std::move(values)]{
+@@ -3641,6 +3719,7 @@
+ }
+ - (void)setScissorRects:(const MTLScissorRect *)r count:(NSUInteger)count {
+  if(!r || !count || count>16){[self.commandBuffer refuse:@"invalid scissor array"];return;}
++ if(_bindings)_bindings->hasScissor=false;
+  [self noteScissor:r count:count];
+  std::vector<uint64_t> values;values.reserve(count*4);
+  for(NSUInteger i=0;i<count;i++)values.insert(values.end(),{r[i].x,r[i].y,r[i].width,r[i].height});
+@@ -3650,6 +3729,7 @@
+ }
+ - (void)setScissorRect:(MTLScissorRect)r {
+  const std::array<uint64_t,4> values={r.x,r.y,r.width,r.height};
++ if(_bindings && _bindings->same(_bindings->scissor,_bindings->hasScissor,values))return;
+  [self noteScissor:&r count:1];
+  if(dumpMaybe(self.commandBuffer) && dumpShown(self.dumpDraws+1))dumpLine(self.commandBuffer,[NSString stringWithFormat:@"pass %u scissor %lu,%lu %lux%lu",self.commandBuffer.dumpPasses,
+                                                  (unsigned long)r.x,(unsigned long)r.y,(unsigned long)r.width,(unsigned long)r.height]);
+@@ -3658,15 +3738,18 @@
+ }
+ // The runtime takes cull mode, winding and fill mode together; this encoder keeps Metal's defaults until each is set.
+ - (void)raster {
+- NSNumber *cull=objc_getAssociatedObject(self,"cull"),*winding=objc_getAssociatedObject(self,"winding"),*fill=objc_getAssociatedObject(self,"fill");
+- if(dumpMaybe(self.commandBuffer) && dumpShown(self.dumpDraws+1))dumpLine(self.commandBuffer,[NSString stringWithFormat:@"pass %u cull %llu winding %llu fill %llu",self.commandBuffer.dumpPasses,
+-                                                 cull.unsignedLongLongValue,winding.unsignedLongLongValue,fill.unsignedLongLongValue]);
+- if(gDrawStats)[self noteState:kDSOther key:UINT32_MAX object:nullptr value:0];ENCODE([self check:nmb_render_set_raster(self.handle,cull.unsignedLongLongValue,winding.unsignedLongLongValue,fill.unsignedLongLongValue) what:"raster state"]);
+-}
+-- (void)setCullMode:(MTLCullMode)m {objc_setAssociatedObject(self,"cull",@(m),OBJC_ASSOCIATION_RETAIN);[self raster];}
+-- (void)setFrontFacingWinding:(MTLWinding)w {objc_setAssociatedObject(self,"winding",@(w),OBJC_ASSOCIATION_RETAIN);[self raster];}
+-- (void)setTriangleFillMode:(MTLTriangleFillMode)f {objc_setAssociatedObject(self,"fill",@(f),OBJC_ASSOCIATION_RETAIN);[self raster];}
++ const std::array<NSUInteger,3> values={_cull,_winding,_fill};
++ if(_bindings && _bindings->same(_bindings->raster,_bindings->hasRaster,values))return;
++ if(dumpMaybe(self.commandBuffer) && dumpShown(self.dumpDraws+1))dumpLine(self.commandBuffer,[NSString stringWithFormat:@"pass %u cull %lu winding %lu fill %lu",self.commandBuffer.dumpPasses,
++                                                 (unsigned long)_cull,(unsigned long)_winding,(unsigned long)_fill]);
++ if(gDrawStats)[self noteState:kDSOther key:UINT32_MAX object:nullptr value:0];
++ ENCODE([self check:nmb_render_set_raster(self.handle,values[0],values[1],values[2]) what:"raster state"]);
++}
++- (void)setCullMode:(MTLCullMode)m {_cull=m;[self raster];}
++- (void)setFrontFacingWinding:(MTLWinding)w {_winding=w;[self raster];}
++- (void)setTriangleFillMode:(MTLTriangleFillMode)f {_fill=f;[self raster];}
+ - (void)setDepthBias:(float)bias slopeScale:(float)slope clamp:(float)clamp {
++ if(_bindings && _bindings->same(_bindings->bias,_bindings->hasBias,std::array<float,3>{bias,slope,clamp}))return;
+  if(gDrawStats)[self noteState:kDSOther key:UINT32_MAX object:nullptr value:0];ENCODE([self check:nmb_render_set_depth_bias(self.handle,bias,slope,clamp) what:"setDepthBias"]);
+ }
+ - (void)setLineWidth:(float)width {ENCODE([self check:nmb_render_set_line_width(self.handle,width) what:"setLineWidth"]);}
