@@ -1,0 +1,365 @@
+{
+  "schema_version": 1,
+  "node": "BOOT-STABILITY",
+  "updated_at": "2026-12-15T17:02:26Z",
+  "state": "offline_tooling_ready_live_20_rounds_pending",
+  "formal_verdict": "NOT_RUN",
+  "completed_formal_rounds": 0,
+  "verification_scope": "源码核对与本机离线复算。未执行构建、真机启动或设备命令。",
+  "artifacts": {
+    "audit.py": {
+      "role": "独立离线复算和连续20轮聚合，纳入串口与已校验 klog 看门狗证据",
+      "sha256": "efc0648a2ba28fcf995b345966708b9f5e008f9c5635fddb14497c93def4c7a9"
+    },
+    "capture.py": {
+      "role": "供统一队列调用的 exercise(request, directory)、持续监测重试、klog 采集和 timing.json 合并入口",
+      "sha256": "6fb8615e230efcf295c99e865b4cc9461e14f6c24f6ffef8c1a4e0060895793c"
+    },
+    "classify_runs.py": {
+      "role": "离线分类整机提前返回、看门狗返回、调试服务重启和宿主任务失败",
+      "sha256": "ea75f47d039f5730f64aa503630d0c2a6579d3ab42764357074a7fee09d51fa1"
+    },
+    "hardware-sources.json": {
+      "role": "上游设备树、板级配置、CPU有效位和内存口径的受控摘要",
+      "sha256": "33127677620d4ae43f7a77e75b93b75ce3becf5acbcaa98f56def00ac913d807"
+    },
+    "evidence/capacity-03.json": {
+      "role": "capacity-03 实际离线复算的机器可查结果",
+      "sha256": "c580374e4bc699c85e38119204ad5deed18b39b44e25efacb7f5ae0efc728871"
+    },
+    "evidence/capacity-03.log": {
+      "role": "capacity-03 实际复算输出，退出码2",
+      "sha256": "a4db940f61232ccc6e912a3daa09bfe0404d06582b0824a7315b51b46d7cf98b"
+    },
+    "evidence/queue11-17-classification.json": {
+      "role": "六个队列的离线分类结果和原始来源摘要",
+      "sha256": "62e6a0b6a6cbdfa37429cbb0199380f4027828810efd4537ab34eef91a8968ba"
+    },
+    "BOOT-RESUME.md": {
+      "role": "看门狗、提前返回、调试服务重启和宿主任务失败的中文证据报告",
+      "sha256": "d4c028d51961b9b0c9b0de461acf018f99e0e252436c281af8606a9370c23a9d"
+    },
+    "scripts/wsl/performance/watchdog/elish-watchdog-klog.patch": {
+      "role": "在真实看门狗状态点同步写入内核日志环的生产补丁",
+      "sha256": "c7a100e1e69a008d5232f10d552895eadcd047b26714dedf7eb4bc17e5268c94"
+    },
+    "scripts/wsl/performance/watchdog/apply.sh": {
+      "role": "幂等应用并核对辅助函数出现5次",
+      "sha256": "da783a0ad4a4d2c83203c70b1c314d753999b3d7f3d5a0300b6067231e53dbc7"
+    },
+    "scripts/wsl/performance/watchdog/README.md": {
+      "role": "补丁基线、接入顺序与真机回执要求",
+      "sha256": "46a0865f54614edbe7e6dfacd5d2b736327df706a35c071b6a2830e8aaf421e1"
+    }
+  },
+  "offline_recompute": {
+    "command": ".local/elish-display/.pixvenv/bin/python -B sprints/20261215/boot-stability/audit.py --verify-sources --tag gfx-storage02 capacity-03",
+    "exit_code": 2,
+    "run": "capacity-03",
+    "tag": "gfx-storage02",
+    "image_sha256": "0b2b5ebe943628b44c6d731ea44c100a36bbaaff2401f27802d0c06b8006f50f",
+    "requests_sha256_verified": 70,
+    "screenshots_verified": 8,
+    "raw_sha256": {
+      "boot.log": "e2d7912223d122288267470b13bbb6757ac6f20338dc2ec37ecfd9dd0ca169a4",
+      "console.log": "fb65b37b661a6e878b23fb2ba3fd066405b8dbdc6fbf39c639cff475c5191a66",
+      "pregate.json": "2aa40982ceef538713c84998bbaef397df264f31a2ed11c4198aff812d52aeed"
+    },
+    "watchdog": {
+      "configured_seconds": 480,
+      "last_swap_sample_seconds": 480,
+      "returned_ms": 527500,
+      "deadline_reached": true,
+      "apss_handoff_armed": false,
+      "watchdog_start_line": false,
+      "evidence_klog_sources": [],
+      "evidence_result": "仅串口存在截止行，仍缺少交接行和启动行"
+    },
+    "timing": {
+      "first_frame_from_display_ms": 46069,
+      "desktop": null,
+      "desktop_note": "46.069秒是显示起点到首帧，不能当作从启动命令到桌面的耗时",
+      "host_monotonic_range_present": false
+    },
+    "hardware_inventory": {
+      "verified_categories": 7,
+      "required_categories": 8,
+      "cpu": {
+        "verified": false,
+        "reason": "capacity-03 没有 monitor-check，缺少八核 cpu_valid=255 的实际读取",
+        "expected_mask": 255,
+        "architecture_nodes": 8
+      },
+      "memory": {
+        "verified": true,
+        "managed_bytes": 5641994240,
+        "window_bytes": 3758096384,
+        "verified_pages": 459936,
+        "refused_pages": 0,
+        "model": "颗粒型号未识别，来源为内核页验收"
+      },
+      "ufs": {
+        "verified": true,
+        "apfs_data_volume_bytes": 91268055040,
+        "model": "UFS料号未识别，来源为 ElishUfs 与 storage-info"
+      },
+      "panel": {
+        "verified": true,
+        "configuration": "k81_42_02_0a 双 DSI CPHY",
+        "screenshot_pixels": [1600, 2560],
+        "scanout_hz": 120,
+        "model": "面板供应商未识别，来源为上游配置与实际截图"
+      },
+      "battery": {
+        "verified": true,
+        "master_mv": 4392,
+        "slave_mv": 4392,
+        "design_mah": 4300,
+        "model": "电芯型号未识别，来源为主副电量计"
+      },
+      "radio": {
+        "verified": true,
+        "model": "QCA6390 hw2.0",
+        "scope": "PCIe枚举和蓝牙控制器就绪，未核验联网或配对能力"
+      },
+      "camera": {
+        "verified": true,
+        "scope": "board_configuration",
+        "cci_controllers": 2,
+        "sensor_nodes": 3,
+        "capture_verified": false,
+        "model": "模组型号未识别，来源为上游设备树配置"
+      },
+      "sensors": {
+        "verified": true,
+        "configured_chip": "LSM6DSO",
+        "identity_independently_read": false,
+        "scope": "配置、加速度和角速度HID报告"
+      }
+    },
+    "invalid_reasons": [
+      "缺少主机单调时钟 timing.json，不能定稿精确桌面耗时",
+      "缺少硬件读取 cpu",
+      "缺少同一桌面的监测、解锁、截图与前后时标",
+      "需要完整看门狗交接、启动和截止行",
+      "历史资料，未绑定正式启动会话"
+    ],
+    "result": "BLOCK，历史资料不能改为PASS"
+  },
+  "resume_classification": {
+    "command": "python3 -B sprints/20261215/boot-stability/classify_runs.py",
+    "exit_code": 0,
+    "evidence": "sprints/20261215/boot-stability/evidence/queue11-17-classification.json",
+    "report": "sprints/20261215/boot-stability/BOOT-RESUME.md",
+    "rules": {
+      "watchdog_seconds": "镜像 manifest 的 elish-gui-probe-seconds 与 result.job.watchdog 交叉校验，job.seconds 只保留作记录",
+      "early_return": "recovery=returned、缺少 watchdog deadline reached、没有主机 reboot 或 shutdown 请求，并且返回耗时早于看门狗或最后 GUI 采样落后超过3秒",
+      "debug_process_restart": "同一启动周期内出现两个及以上 rc=0 的 [elish-debug] open pid，并且后一个 PID 在 [c3-procs] 中对应 adrenoprobed",
+      "host_task_failure": "从 failure.log、install.log、retries.jsonl 和 job.problems 单独分类",
+      "crash_report_attribution": "复制到证据目录的 .ips 只有在读取请求序号晚于重启窗口时才归入当前启动周期"
+    },
+    "runs": [
+      {
+        "run": "queue11-system-install",
+        "configured_watchdog_s": 480,
+        "elapsed_to_return_s": 238.073,
+        "last_gui_t_s": 195,
+        "device_recovery": "early_return",
+        "debug_process_restart": false,
+        "host_task_failure": "install_transfer_timeout"
+      },
+      {
+        "run": "queue12-system-install",
+        "configured_watchdog_s": 480,
+        "elapsed_to_return_s": 228.203,
+        "last_gui_t_s": 186,
+        "device_recovery": "early_return",
+        "debug_process_restart": false,
+        "host_task_failure": "install_transfer_timeout"
+      },
+      {
+        "run": "queue13-system-install",
+        "configured_watchdog_s": 480,
+        "elapsed_to_return_s": 531.393,
+        "last_gui_t_s": 480,
+        "device_recovery": "watchdog_return",
+        "debug_process_restart": false,
+        "host_task_failure": "install_signature_rejected"
+      },
+      {
+        "run": "queue15-textures",
+        "configured_watchdog_s": 300,
+        "elapsed_to_return_s": 218.871,
+        "last_gui_t_s": 189,
+        "device_recovery": "early_return",
+        "debug_process_restart": true,
+        "host_task_failure": "debug_cdc_response_timeout"
+      },
+      {
+        "run": "queue16-reports",
+        "configured_watchdog_s": 300,
+        "elapsed_to_return_s": 351.424,
+        "last_gui_t_s": 300,
+        "device_recovery": "watchdog_return",
+        "debug_process_restart": false,
+        "host_task_failure": "host_missing_task_script"
+      },
+      {
+        "run": "queue17-textures",
+        "configured_watchdog_s": 300,
+        "elapsed_to_return_s": 351.259,
+        "last_gui_t_s": 300,
+        "device_recovery": "watchdog_return",
+        "debug_process_restart": true,
+        "host_task_failure": "debug_tcp_closed"
+      }
+    ],
+    "formal_verdict": "NOT_RUN",
+    "formal_completed_rounds": 0,
+    "scope": "六轮历史队列的离线分类与识别器复算，没有启动正式20轮，也没有替代同轮桌面证据。"
+  },
+  "capture_entry": {
+    "function": "capture.exercise(request, directory)",
+    "invoke_after": "主队列确认 USB ready 后调用",
+    "device_access": "全部设备命令通过主队列传入的 request 适配器串行发送",
+    "runtime_writes": [
+      "<轮次目录>/capture.json",
+      "<轮次目录>/watchdog-evidence.json"
+    ],
+    "polling": "USB ready 后持续重试，最长180秒。每轮先 ping，再在最长30秒的窗口内按1秒间隔重试 monitor-check，并用 AX 首页状态确认桌面。每次 monitor-check 超时都记录后继续，不因一次超时退出。",
+    "monitor_attempts": "capture.json 的 monitor_attempts 逐次保存 label、attempt、sent_ns、done_ns、请求序号和错误。exit=0 或 exit=4 的完整健康JSON均按字段验收。",
+    "klog_collection": {
+      "command": ["klog", "65536"],
+      "labels": ["early", "ready", "deadline", "desktop"],
+      "recorded": "每次读取的 label、attempt、请求序号、文件和响应摘要写入 capture.json；来源是否完整写入 watchdog-evidence.json。"
+    },
+    "commands_after_ready": [
+      ["window-start", "desktop"],
+      ["ping"],
+      ["monitor-check"],
+      ["screenshot", "--scale", "2", "-o", "home.png"],
+      ["ax", "status"],
+      ["ping"],
+      ["storage-info"],
+      ["ax", "close"],
+      ["window-end", "desktop"]
+    ],
+    "return": {
+      "status": "captured",
+      "requests": "本次记录的命令数",
+      "desktop": "监测、AX和截图摘要",
+      "capture": "capture.json路径",
+      "watchdog_evidence": "watchdog-evidence.json路径"
+    },
+    "home_detection": "结合 monitor-check 的健康、有效CPU掩码和屏幕序号，解锁的 SpringBoard AX 状态，非空截图与前后 ping。当前 Foreground.mm 对 SpringBoard 主屏幕返回0号进程，monitor-check 可能以 exit=4 输出有效健康JSON，因此不要求首页报告 ok=true。",
+    "limitations_it_cannot_measure": [
+      "fastboot boot 发出的主机时标",
+      "boot.img 启动命令完成时标",
+      "设备自动返回 fastboot 并核验身份完成时标"
+    ]
+  },
+  "desktop_time_dependencies": {
+    "required_file": "<轮次目录>/timing.json",
+    "same_clock": "同一主机 time.monotonic_ns()",
+    "fields": {
+      "boot_start_ns": "发出 fastboot boot 之前的单调时钟纳秒",
+      "boot_ok_ns": "fastboot boot 返回成功后的单调时钟纳秒",
+      "returned_ns": "重新枚举 fastboot 并核验 product/USB 身份后的单调时钟纳秒",
+      "requests": "键为请求序号字符串，值为 [发送前纳秒, 收到完整回执后纳秒]"
+    },
+    "helper": "capture.finalize_timing(directory, boot_start_ns, boot_ok_ns, returned_ns, earlier_calls=())",
+    "helper_precondition": "在 exercise 之前没有未传入 earlier_calls 的额外请求",
+    "boot_log_format": "audit.py 按现有 perf-live 日志核对两次 fastboot 身份、镜像摘要行、Sending boot.img、returned 秒数以及每行请求序号与耗时；主队列改变这些格式时需在复算前明确适配。",
+    "strictness": "正式20轮聚合要求每轮有 timing.json；缺少时只能用 boot.log 的整秒记录给出上界，不能定稿精确P95",
+    "accepted_skew": "主机日志整秒时标与单调时钟允许1.5秒误差；boot.log 自动返回时长与 returned_ns 必须一致"
+  },
+  "watchdog_klog_evidence": {
+    "capture_scan": "capture.py 的 scan_watchdog_evidence 只读取原始 console.log 和 requests.jsonl 中 status=OK 的 klog 回执，先核对回执 SHA-256，再按内核时间戳去除后的规范行分组。",
+    "audit_scan": "audit.py 的 watchdog_evidence 对已通过 requests 摘要校验的全部回执重复扫描，只采用原始文本。",
+    "accepted_markers": [
+      "[c3-gui] APSS handoff en=0x1 bark=0xcfef2 bite=0xcfef2 armed=1",
+      "[c3-gui] watchdog start duration=<镜像配置的秒数>",
+      "[c3-gui] watchdog deadline reached"
+    ],
+    "deduplication": "同一规范行在串口和多次 klog 中重复出现时只计一条，同时保留每个来源文件、请求序号、行号、原始行和内核时间。",
+    "order": "交接行必须早于启动行，启动行必须早于截止行。",
+    "failure_rule": "两处来源都缺少行、出现多个不同值、时长与镜像不符或顺序错误时保持未通过。",
+    "shared_validator": "未修改 scripts/elish-live-test.py。串口已包含交接和启动行时继续调用其 check_telemetry；串口缺失而 klog 原始证据完整时由 audit.py 按相同原始证据要求判定。"
+  },
+  "kernel_patch": {
+    "baseline": "应用 scripts/wsl/patches/elish-performance.patch 后的 drivers/ElishUfs/ElishUfs.cpp",
+    "target": "drivers/ElishUfs/ElishUfs.cpp",
+    "change": "增加 watchdogKernelEvidenceLine，对实际 APSS 交接状态、启动状态和失败分支同时调用 IOLog 与 ramoopsWriteLine。",
+    "apply_script": "scripts/wsl/performance/watchdog/apply.sh",
+    "patch_file": "scripts/wsl/performance/watchdog/elish-watchdog-klog.patch",
+    "integration_order": [
+      "在主代理 WSL 源码树先运行 scripts/wsl/verify-elish-source.sh --install，完成既有补丁与输入检查。",
+      "在最终设备源码树执行 bash scripts/wsl/performance/watchdog/apply.sh /home/misaka/workspace/unixnu-elish-build/wifi-ajfix/wt。",
+      "确认回执为 applied 且该源文件中 watchdogKernelEvidenceLine 恰好出现5次。",
+      "随后运行现有 scripts/build-debug-hil.sh <tag> 构建新候选镜像。"
+    ],
+    "clean_integration_option": "若并入 verify-elish-source.sh 的暂存流程，必须在 git apply elish-performance.patch 之后、生成 performance-inputs.sha256 和安装到最终源码树之前应用。直接对最终源码树应用补丁后，不再用旧 performance-inputs.sha256 重跑 verify-elish-source.sh --install。",
+    "offline_apply_check": {
+      "source": ".local/gfx-work/input-k20/drivers/ElishUfs/ElishUfs.cpp",
+      "stage": ".local/gfx-work/boot-audit/watchdog-verify-20261215/drivers/ElishUfs/ElishUfs.cpp",
+      "first_apply": "applied",
+      "second_apply": "already applied",
+      "symbol_count": 5,
+      "staged_sha256": "b90b5d1b737a0681505a1b1a31745edca5dde9d0de49eba0e3f62b63f894e6fc",
+      "log": ".local/gfx-work/boot-audit/watchdog-apply.log"
+    },
+    "device_status": "未构建、未写入设备、未完成真机 klog 原文核验。"
+  },
+  "parallel_steps": {
+    "device_serial": [
+      "同一候选镜像逐轮启动、自动返回和身份核验",
+      "每一轮的 ping、monitor-check、截图、AX状态和 storage-info",
+      "由主队列统一持有设备独占权，不能并发调用设备"
+    ],
+    "parallel_offline": [
+      "镜像运行期间由其他主机任务准备和校验下一轮构建及硬件来源摘要",
+      "每轮结束后立即独立运行 audit.py 复算该轮，同时主队列启动下一轮",
+      "设备命令达到就绪后立即停止轮询，不等待固定时长",
+      "20轮结束后聚合桌面P95、硬件分类、自动返回和失败数"
+    ],
+    "avoid_during_boot_measurement": [
+      "memory-check，该命令会分配约640 MiB并影响启动与桌面耗时",
+      "会启动应用、写大文件、制造CPU/GPU负载或遮住桌面的附加测试"
+    ]
+  },
+  "blocking_gaps": [
+    {
+      "id": "telemetry-markers",
+      "blocking": true,
+      "detail": "现有镜像中的 ramoopsWriteLine 只写 RAMOOPS 与 USB 环，历史 console.log 和 klog 均缺少 APSS 交接行与启动行。生产补丁需由主代理合入、构建并在新镜像上产出唯一顺序正确的原始三行，未验证前保持未通过。"
+    },
+    {
+      "id": "host-timing",
+      "blocking": true,
+      "detail": "现有 capacity-03 没有 timing.json。主队列必须按同一单调时钟生成 timing.json，并在每轮返回后调用 capture.finalize_timing 或等价逻辑。"
+    },
+    {
+      "id": "desktop-live-proof",
+      "blocking": true,
+      "detail": "当前仓库没有解锁桌面上的同轮 monitor-check、AX、截图与 bracketed ping 证据；已有实际样本只验证了AX解锁首页状态解析。"
+    },
+    {
+      "id": "cpu-mask",
+      "blocking": true,
+      "detail": "capacity-03 缺少 monitor-check，cpu_valid=255 未实际读取。每一轮桌面检查都应包含该项。"
+    },
+    {
+      "id": "formal-session",
+      "blocking": true,
+      "detail": "capacity-03 是历史资料，未绑定 release-gate 会话和20个连续轮次，不能改为PASS。"
+    }
+  ],
+  "follow_up_for_main_queue": [
+    "在 WSL 中先运行 verify-elish-source.sh --install，再对最终源码树执行 scripts/wsl/performance/watchdog/apply.sh，确认 applied 和符号计数5，然后构建新候选镜像。",
+    "新镜像每次启动保留原始 console.log、boot.log、requests.jsonl、全部请求响应和 pregate.json，不补写缺失行。",
+    "把 capture.py 的 exercise(request, directory) 接入统一队列，在 USB ready 后调用，允许 monitor-check 超时后持续重试到180秒上限。",
+    "记录 boot_start_ns、boot_ok_ns、returned_ns，并为每个请求补充 sent_ns 和 done_ns，生成轮次目录 timing.json。",
+    "每轮回执至少确认 capture.json 无 desktop_not_confirmed、watchdog-evidence.json 显示三个实际标记来源、原始 klog 回执摘要与 requests.jsonl 一致。",
+    "完成20轮后从仓库根执行 audit.py --tag <镜像标签> --session <release-gate会话目录> --series <轮次前缀>，保留正式未通过或通过结论。"
+  ]
+}

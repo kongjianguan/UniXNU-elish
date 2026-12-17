@@ -1,0 +1,308 @@
+{
+  "schema": "elish.module-status.v1",
+  "module": "01",
+  "node": "GPU-SCHEDULING",
+  "updated_utc": "2026-12-15T14:23:42Z",
+  "state": "source_and_offline_verified_pending_integration_and_device",
+  "scope": [
+    "Adreno 650 运行时 GMU 频率档位控制",
+    "GMU 带宽投票档位对比",
+    "GPU 同步等待 sleep 与 spin 参数运行时调整",
+    "默认参数恢复与读回校验",
+    "真机单次启动采集入口与真实录制复算",
+    "高压游戏两阶段验证入口与 CPU、内存证据复算"
+  ],
+  "write_boundaries": {
+    "owned_paths": [
+      "scripts/wsl/performance/gpu/",
+      "scripts/elish-hil/gpu.py",
+      "sprints/20261215/gpu-scheduling/"
+    ],
+    "shared_entries_modified": false,
+    "kernel_compiled": false,
+    "device_operated": false,
+    "ssh_used": false,
+    "git_written": false
+  },
+  "deliverables": {
+    "control_abi_header": {
+      "path": "scripts/wsl/performance/gpu/ElishGpuControl.h",
+      "sha256": "91c48524e0c3bc01f73f9d7ba10fd33f3c5303dc954bb350aa8ee75d6c163b47"
+    },
+    "patches": {
+      "device_tree": {
+        "path": "scripts/wsl/performance/gpu/patches/gpu-runtime.patch",
+        "sha256": "85c516ef7c3e65a9fa22e9abf9397ff1030f4086dd5ba776d9959bcd50b73e06",
+        "apply_after": [
+          "scripts/wsl/patches/elish-display-pace.patch",
+          "scripts/wsl/patches/elish-display-sync.patch",
+          "scripts/wsl/patches/elish-performance.patch"
+        ],
+        "adds_headers": [
+          "package/ElishGpuControl.h",
+          "drivers/Adreno650/ElishGpuControl.h"
+        ],
+        "modifies": [
+          "package/CpuFreqProbe.cpp",
+          "package/GpuProbe.cpp",
+          "drivers/Adreno650/NativeAdrenoPublish.cpp"
+        ]
+      },
+      "sm8250_feed": {
+        "path": "scripts/wsl/performance/gpu/patches/A650Gmu-runtime.patch",
+        "sha256": "0e4eb470365d8e0ab812d083ce97b847116e196ead1c6a24e37fffcf62e21c0d",
+        "target": "sm8250 feed root: kits/Sm8250Platform/A650Gmu.c and kits/Sm8250Platform/A650Gmu.h",
+        "apply_timing": "在 readonly refs 挂载与编译 A650Gmu.c 之前应用到 feed 源目录，并纳入构建输入摘要"
+      },
+      "adrenoprobed": {
+        "path": "scripts/wsl/performance/gpu/patches/adrenoprobed-gpu-control.patch",
+        "sha256": "65bef25da9f0c18b08164601c3f9619d18349e8a993afb92314937b1cacba6f6",
+        "apply_after": "tools/adrenoprobed/elish-ax.patch",
+        "elish_ax_patch_sha256": "2a9f46e629ddb16e21d0ac1e8f6c0bc7e7dcedccecfd7d1eff51824879ae16c4",
+        "required_commands": [
+          "gpu-control state",
+          "gpu-control set",
+          "gpu-control restore"
+        ]
+      }
+    },
+    "sources": {
+      "controller": {
+        "path": "scripts/wsl/performance/gpu/parts/gpu-controller.inc",
+        "sha256": "e0cbc2f21eee41073e46e73f0bd781a345b4cbdc96c677802f6fcab114772b61"
+      },
+      "user_client_wrapper": {
+        "path": "scripts/wsl/performance/gpu/parts/gpu-control-wrapper.inc",
+        "sha256": "7e039826d9321fcd6642353711fbdecb52a8bddc070db0c21e6edea46946fa0d"
+      },
+      "gmu_frequency": {
+        "path": "scripts/wsl/performance/gpu/parts/A650GmuSetFrequency.inc",
+        "sha256": "469e72fe8ea01ca4df9b2f8463b1eaf500eca35424395be22315e1d68026d963"
+      },
+      "daemon_commands": {
+        "path": "scripts/wsl/performance/gpu/parts/daemon-gpu-control.inc",
+        "sha256": "22de7d44cb9a0dd7ec2b95a6f2862992b0e8d9cb91f47dbc7dbf65fe928e0797"
+      }
+    },
+    "generator": {
+      "path": "scripts/wsl/performance/gpu/instrument.py",
+      "sha256": "c4508edc3a30c198ade5bec1cf9752d08355c96a01e9a1ac6772bcbe7fef0232",
+      "verify_command": "python3 -B scripts/wsl/performance/gpu/instrument.py",
+      "write_command": "python3 -B scripts/wsl/performance/gpu/instrument.py --write"
+    },
+    "e2e_entry": {
+      "path": "scripts/elish-hil/gpu.py",
+      "signature": "exercise(request, directory, game=\"star-rail\", profile=None, bundle=None); exercise_genshin(request, directory, bundle=None)",
+      "sha256": "e0a17235bd962612a74ee59bf0abc80b7b0fc0c726eeb498accb33e95f6328c2",
+      "result_file": "gpu-exercise.json",
+      "status_values": [
+        "running",
+        "complete",
+        "failed",
+        "restore_failed"
+      ],
+      "profiles": {
+        "star-rail-compare": {
+          "entry": "exercise(request, directory)",
+          "stages": ["default", "bandwidth_down(optional)", "perf_down", "wait_fast"]
+        },
+        "genshin-pressure": {
+          "entry": "exercise_genshin(request, directory, bundle=None)",
+          "stages": ["default", "performance"],
+          "candidate_bundles": ["com.miHoYo.Yuanshen", "com.miHoYo.GenshinImpact"],
+          "parameters": {
+            "perf_index": "limits.perf_max",
+            "bandwidth_index": "limits.bandwidth_count - 1",
+            "wait_sleep_us": 25,
+            "wait_spin_us": 5
+          },
+          "scene_screenshots": "gpu-stage-<name>-before.png 与 gpu-stage-<name>-after.png"
+        }
+      }
+    },
+    "e2e_request": {
+      "path": "scripts/wsl/performance/gpu/e2e-request.json",
+      "sha256": "128156784c22259400178b63ca736dc9e9c9cdb048049a324c773cc32c4cdd41"
+    },
+    "e2e_request_genshin": {
+      "path": "scripts/wsl/performance/gpu/e2e-request-genshin.json",
+      "sha256": "20666ecf5fe597a67b4ddd5b1ad2e63b211a13aac286c0419e5b80611869ad33"
+    },
+    "recomputer": {
+      "path": "sprints/20261215/gpu-scheduling/recompute.py",
+      "sha256": "fd8980c56882adf9e03161f6603f989bfb2b1a3d6235adce7dfee4e08996e36b",
+      "command": "python3 -B sprints/20261215/gpu-scheduling/recompute.py <recording.elishperf> --exercise-json <run>/gpu-exercise.json -o <output.json>"
+    },
+    "high_pressure_evidence": {
+      "path": "sprints/20261215/gpu-scheduling/high-pressure-evidence.json",
+      "sha256": "de8999cc695858038683a35a5bb5ee70594c8a3d2d5b085c77e426d0cdff753d"
+    },
+    "documentation": "scripts/wsl/performance/gpu/README.md",
+    "documentation_sha256": "e3f8507d99273da2cf61faa5fa05a8dea25ceaae453ca46f5c9aa26329e67bcf"
+  },
+  "control_interface": {
+    "service": "IOAcceleratorES",
+    "open_type": "0x4147",
+    "selector": "0x7111",
+    "abi_version": 1,
+    "magic": "0x45475031",
+    "request_bytes": 32,
+    "response_bytes": 112,
+    "privilege": "kIOClientPrivilegeAdministrator",
+    "actions": {
+      "query": 1,
+      "apply": 2,
+      "restore": 3
+    },
+    "ranges": {
+      "perf_index": "1..min(7, gpu_count - 1)",
+      "bandwidth_index": "0..min(bandwidth_count - 1, A650GmuDdrVote ? 1 : 0)",
+      "wait_sleep_us": [10, 1000],
+      "wait_spin_us": [1, 100]
+    },
+    "defaults": {
+      "wait_sleep_us": 100,
+      "wait_spin_us": 20
+    },
+    "frequency_control": "GMU HFI GX_BW_PERF_VOTE message 30",
+    "required_capabilities": [
+      "published",
+      "gx_ready",
+      "thermal",
+      "hfi",
+      "wait"
+    ],
+    "required_kernel_symbols": [
+      "elish_performance_gpu_control",
+      "elish_performance_thermal",
+      "A650GmuSetFrequency"
+    ]
+  },
+  "verification": {
+    "generator_patch_reproduction": "pass",
+    "generator_patch_apply_and_readback": "pass",
+    "python_syntax": "pass",
+    "e2e_request_json": "pass",
+    "high_pressure_evidence_json": "pass",
+    "historical_real_recording_recompute": {
+      "status": "pass",
+      "compared_without_generated_timestamp": [
+        "sprints/20261215/gpu-scheduling/baseline/audio24-gpu.json",
+        "sprints/20261215/gpu-scheduling/baseline/audio19-gpu.json",
+        "sprints/20261215/gpu-scheduling/baseline/ui48-landscape-game-gpu.json"
+      ],
+      "evidence_checks": {
+        "gpu_saturation": "两份持续游戏窗口均以 670 MHz 运行，GPU 利用率 P50 为 94.433% 与 98.838%",
+        "cpu_pressure": "全机 CPU 平均为 41.477% 与 50.749%，P95 为 68.798% 与 81.122%，未显示全核饱和",
+        "memory_bandwidth": "缺少 DDR 带宽计数器；pipeline-01-title 仅有高内存容量与 normal 压力记录"
+      }
+    },
+    "genshin_target_recording": "missing_local_recording_pending_device",
+    "kernel_compile_link": "pending_owner",
+    "device_selector_test": "pending_owner",
+    "device_hfi_frequency_readback": "pending_owner",
+    "device_wait_ab": "pending_owner",
+    "device_restore_readback": "pending_owner",
+    "device_genshin_pressure_ab": "pending_owner"
+  },
+  "integration_order": [
+    {
+      "step": 1,
+      "owner_file": "scripts/build-performance-kernel.sh",
+      "action": "将第 29 行附近的 performance/* 枚举改为递归枚举 performance 下普通文件，避免新增子目录交给 shasum"
+    },
+    {
+      "step": 2,
+      "owner_file": "scripts/wsl/verify-elish-source.sh",
+      "action": "保持 elish-display-pace.patch、elish-display-sync.patch、elish-performance.patch 原顺序，随后在 work 树应用 gpu-runtime.patch"
+    },
+    {
+      "step": 3,
+      "owner_file": "scripts/wsl/verify-elish-source.sh",
+      "action": "把 package/ElishGpuControl.h 与 drivers/Adreno650/ElishGpuControl.h 加入 added 并显式安装到两个目标路径，随后纳入 performance-inputs.sha256 与原子安装校验"
+    },
+    {
+      "step": 4,
+      "owner_file": "sm8250 feed builder",
+      "action": "在只读 refs 挂载和编译平台库之前，将 A650Gmu-runtime.patch 应用到 sm8250 feed 根目录并复核补丁输入摘要"
+    },
+    {
+      "step": 5,
+      "owner_file": "tools/adrenoprobed/build.py",
+      "action": "在 elish-ax.patch 之后应用 adrenoprobed-gpu-control.patch，登记输入摘要并重新编译、签名、打包和更新信任校验"
+    },
+    {
+      "step": 6,
+      "owner_file": "scripts/elish-hil/scenarios.py",
+      "action": "注册原有 GPU 对比任务，在 execute 中调用 scripts/elish-hil/gpu.py 的 exercise(request, folder)，返回后按 recording.name 调用现有 export 导出录制"
+    },
+    {
+      "step": 7,
+      "owner_file": "scripts/elish-hil/scenarios.py",
+      "action": "增加原神高压任务，调用 exercise_genshin(request, folder, bundle)，使用真机实际应用标识，返回后按 recording.name 和 recording.game_pid 调用现有 export"
+    }
+  ],
+  "device_session": {
+    "game_bundle": "com.bilibili.star",
+    "monitor_bundle": "local.elish.Performance",
+    "target_fps": 120,
+    "stage_seconds": 45,
+    "stages_default": [
+      "default",
+      "perf_down",
+      "wait_fast"
+    ],
+    "optional_stage": "bandwidth_down",
+    "optional_stage_condition": "A650GmuDdrVote 启用且带宽表至少两档时执行",
+    "wait_fast": {
+      "sleep_us": 25,
+      "spin_us": 5
+    },
+    "post_run_export": "现有 scenarios.export 在 exercise 返回后导出 recording.name"
+  },
+  "high_pressure_session": {
+    "target_game": "原神",
+    "entry": "exercise_genshin(request, directory, bundle=None)",
+    "candidate_bundles": [
+      "com.miHoYo.Yuanshen",
+      "com.miHoYo.GenshinImpact"
+    ],
+    "monitor_bundle": "local.elish.Performance",
+    "target_fps": 120,
+    "stage_seconds": 45,
+    "stages": [
+      "default",
+      "performance"
+    ],
+    "performance_parameters": {
+      "perf_index": "limits.perf_max",
+      "bandwidth_index": "limits.bandwidth_count - 1",
+      "wait_sleep_us": 25,
+      "wait_spin_us": 5
+    },
+    "scene_screenshots": "gpu-stage-default-before.png、gpu-stage-default-after.png、gpu-stage-performance-before.png、gpu-stage-performance-after.png",
+    "requested_runtime_seconds": 180,
+    "suggested_watchdog_seconds": 300,
+    "restore": "finally 中执行 gpu-control restore 并核对频率档、带宽档、等待参数、GPU 频率与 GX 状态",
+    "post_run_export": "现有 scenarios.export 在 exercise_genshin 返回后导出 recording.name 与 recording.game_pid"
+  },
+  "pending_device_validation": [
+    "内核、A650Gmu 与 adrenoprobed 的完整编译、链接、签名和镜像门禁",
+    "IOAcceleratorES selector 0x7111 的查询、设置与恢复实测",
+    "HFI GX_BW_PERF_VOTE 后的实际频率读回与 GX 就绪",
+    "wait 25/5 us 对队列等待、帧间隔和慢帧的真实 A/B 结果",
+    "阶段切换后默认频率、带宽、等待参数与温控状态恢复",
+    "主代理统一集成后的录制导出和 recompute 端到端回执",
+    "原神真机同场景 default 与 performance 两阶段录制、截图核对和复算"
+  ],
+  "hardware_protection": {
+    "oob_power_handshake_modified": false,
+    "thermal_and_power_policies_modified": false,
+    "gpu_safety_registers_modified": false,
+    "watchdog_preserved": true,
+    "published_gpu_and_gx_ready_required": true,
+    "default_restore_required": true,
+    "overclock_or_voltage_tuning": false,
+    "direct_rpmh_ddr_vote_enabled": false
+  }
+}

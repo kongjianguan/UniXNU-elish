@@ -1,0 +1,42 @@
+--- a/drivers/ElishUfs/ElishUfs.cpp
++++ b/drivers/ElishUfs/ElishUfs.cpp
+@@ -267,6 +267,13 @@
+   usbLogRingAppend(text);
+ }
+ 
++static void watchdogKernelEvidenceLine(const char *text)
++{
++  if (!text) return;
++  IOLog("%s\n", text);
++  ramoopsWriteLine(text);
++}
++
+ static void ramoopsWriteChunked(const char *tag, const char *text)
+ {
+   if (!tag || !text) return;
+@@ -1434,21 +1441,21 @@
+         read32(watchdog, kWatchdogBite) == kWatchdogTicks;
+     snprintf(message, sizeof(message), "[c3-gui] APSS handoff en=%#x bark=%#x bite=%#x armed=%u",
+              enable, bark, bite, armed);
+-    ramoopsWriteLine(message);
++    watchdogKernelEvidenceLine(message);
+     if (!armed) {
+       writeWatchdog(watchdog, kWatchdogEnable, 0);
+       snprintf(message, sizeof(message), "[c3-gui] APSS arm failed en=%#x bark=%#x bite=%#x",
+                read32(watchdog, kWatchdogEnable), read32(watchdog, kWatchdogBark),
+                read32(watchdog, kWatchdogBite));
+-      ramoopsWriteLine(message);
++      watchdogKernelEvidenceLine(message);
+     }
+   } else {
+-    ramoopsWriteLine("[c3-gui] APSS watchdog register mapping failed");
++    watchdogKernelEvidenceLine("[c3-gui] APSS watchdog register mapping failed");
+   }
+ 
+   snprintf(message, sizeof(message), "[c3-gui] %s start duration=%u",
+            armed ? "watchdog" : "health probe", gGuiProbeSeconds);
+-  ramoopsWriteLine(message);
++  watchdogKernelEvidenceLine(message);
+   unsigned outsideMemory = 0;
+   if (PE_parse_boot_argn("memory-outside", &outsideMemory, sizeof(outsideMemory)) && outsideMemory == 1)
+     elish_memory_outside_report();

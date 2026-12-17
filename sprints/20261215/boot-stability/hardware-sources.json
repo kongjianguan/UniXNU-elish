@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "facts": {
+    "board": {
+      "radio": "qcom,qca6390",
+      "soc": "qcom,sm8250"
+    },
+    "camera": {
+      "cci_controllers": 2,
+      "sensor_nodes": 3
+    },
+    "cpu": {
+      "architecture_nodes": 8,
+      "family": "qcom,kryo",
+      "soc": "sm8250",
+      "valid_mask": 255
+    },
+    "memory": {
+      "managed_bytes": 5641994240
+    },
+    "panel": {
+      "configuration": "k81_42_02_0a",
+      "interfaces": 2,
+      "phy": "CPHY"
+    },
+    "radio": {
+      "chip": "QCA6390",
+      "revision": "hw2.0"
+    },
+    "sensors": {
+      "configured_chip": "LSM6DSO",
+      "identity_independently_read": false
+    }
+  },
+  "sources": {
+    "active_tree": {
+      "path": ".local/elish-display/b13-work/source/elish-active.dts",
+      "sha256": "7686bce4a5e8199237dd110d9fec8a0b275d6d3c6d6540a39d54dc29e41b9bc6"
+    },
+    "board": {
+      "path": ".local/elish-display/b27-implementation/dts/elish.dts",
+      "sha256": "d465c43668ac6f1d2549d341ace9ace2fa77b6e3ce8ea9a762ec17c050b089f2"
+    },
+    "cpu_mask": {
+      "path": "scripts/wsl/performance/PerformanceCPU.inc",
+      "sha256": "fe83e8c8f6a5331f4c02326e6fe30882d4fd2a434e431afa8d650cf3ef13ed15"
+    },
+    "managed_memory": {
+      "path": "sprints/20261215/managed-memory/results.json",
+      "sha256": "aa1e38b24c000bafe51e76da017f5d6e2ddfc5acab9e752f0449098a1b3666e9"
+    }
+  }
+}

@@ -1,0 +1,760 @@
+{
+  "schema": "elish.gpu.completion-attribution-audit.v1",
+  "generated_utc": "2026-12-15T17:09:06+00:00",
+  "capability": {
+    "game": {
+      "application_completion_events_supported": true,
+      "condition": "command buffer writes a drawable or registers a presentation completed handler, and status is MTLCommandBufferStatusCompleted",
+      "driver_scope": "scripts/wsl/performance/PerformanceDriver.inc records history only for the requested foreground PID and clears it on PID changes",
+      "limitations": "offscreen compute and blit command buffers do not emit ElishFrameNote"
+    },
+    "ep_texture_residency": {
+      "application_completion_events_supported": false,
+      "workload": "36 private 2048x2048 RGBA8 textures, 576 MiB total, uploaded and read back one at a time in 72 blit-only command buffers with waitUntilCompleted",
+      "frontend_gate": ".local/gfx-work/frontend.mm:3776 recordApplicationFrame returns when writesDrawable and _needsCompletedPresentation are false",
+      "measurable_with_current_collector": [
+        "system-wide GPU utilization and frequency",
+        "target process CPU and memory",
+        "EPTextureResidency result fields pid, textures, checked_bytes, alloc_us, elapsed_us when the UI returns them"
+      ],
+      "not_measurable_with_current_collector": [
+        "per-command-buffer completion timestamps",
+        "per-command GPU execution time and queue wait",
+        "per-command draw count"
+      ],
+      "screen_stream_warning": "screen_frames is a global display completion stream and cannot substitute for blit completion events"
+    }
+  },
+  "fixes": {
+    "scripts/elish-hil/gpu.py": [
+      "stage sample validation requires fps_source app for the foreground game PID",
+      "telemetry retains application and screen sequence counters plus sampled present and app_frame counts",
+      "stage snapshots record completion evidence and reject stages with zero sampled application completion events"
+    ],
+    "sprints/20261215/gpu-scheduling/recompute.py": [
+      "resolve_process rejects empty selections, invalid PIDs, and multi-PID selections",
+      "application present events are scoped to the target PID and restricted to app or primary source analysis",
+      "present completions are deduplicated by process and timestamp, with statistics computed on unique events",
+      "screen and compositor streams are marked global and never attributed to the target PID",
+      "completion counts are checked against application frame interval endpoints"
+    ]
+  },
+  "real_data_validation": {
+    "baseline_recordings": {
+      "audio24": {
+        "selection": {
+          "bundle": "com.bilibili.star",
+          "pid": 340,
+          "pid_requested": null,
+          "source": "primary",
+          "target_fps": 120,
+          "start_s": 0.0,
+          "end_s": null,
+          "first_us": 164873665,
+          "end_us": 349015209
+        },
+        "samples": 615,
+        "fps_sources": {
+          "app": 586,
+          "screen": 28,
+          "unknown": 1
+        },
+        "primary_frame_source": "app",
+        "foreground_app": {
+          "bundle": "com.bilibili.star",
+          "pid": 340,
+          "sample_count": 615,
+          "fps_source_samples": {
+            "app": 586,
+            "screen": 28,
+            "unknown": 1
+          },
+          "application_completion_events": 10855,
+          "application_completion_status": "measured",
+          "application_completion_available": true,
+          "application_frame_intervals": 10854,
+          "screen_frame_intervals": 37,
+          "screen_stream_attributed_to_target_pid": false,
+          "compositor_stream_attributed_to_target_pid": false
+        },
+        "app_fps": 74.187,
+        "app_intervals": 10854,
+        "screen_intervals": 37,
+        "present_status": "measured",
+        "present_count": 10855,
+        "present_raw_records": 10855,
+        "present_unique_timestamps": 10855,
+        "present_duplicates_excluded": 0,
+        "present_cross_process_excluded": 0,
+        "present_processes": {
+          "340": 10855
+        },
+        "interval_endpoints": 10854,
+        "interval_endpoints_missing_from_completions": 0,
+        "completions_without_interval_endpoint": 1,
+        "gpu_render_mean_us": 8311.183,
+        "gpu_queue_mean_us": 421.391,
+        "gpu_utilization_mean_pct": 83.42
+      },
+      "audio24_app_pid340": {
+        "selection": {
+          "bundle": "com.bilibili.star",
+          "pid": 340,
+          "pid_requested": 340,
+          "source": "app",
+          "target_fps": 120,
+          "start_s": 0.0,
+          "end_s": null,
+          "first_us": 164873665,
+          "end_us": 349015209
+        },
+        "samples": 586,
+        "fps_sources": {
+          "app": 586
+        },
+        "primary_frame_source": "app",
+        "foreground_app": {
+          "bundle": "com.bilibili.star",
+          "pid": 340,
+          "sample_count": 586,
+          "fps_source_samples": {
+            "app": 586
+          },
+          "application_completion_events": 10855,
+          "application_completion_status": "measured",
+          "application_completion_available": true,
+          "application_frame_intervals": 10854,
+          "screen_frame_intervals": 0,
+          "screen_stream_attributed_to_target_pid": false,
+          "compositor_stream_attributed_to_target_pid": false
+        },
+        "app_fps": 74.187,
+        "app_intervals": 10854,
+        "screen_intervals": 0,
+        "present_status": "measured",
+        "present_count": 10855,
+        "present_raw_records": 10855,
+        "present_unique_timestamps": 10855,
+        "present_duplicates_excluded": 0,
+        "present_cross_process_excluded": 0,
+        "present_processes": {
+          "340": 10855
+        },
+        "interval_endpoints": 10854,
+        "interval_endpoints_missing_from_completions": 0,
+        "completions_without_interval_endpoint": 1,
+        "gpu_render_mean_us": 8311.183,
+        "gpu_queue_mean_us": 421.391,
+        "gpu_utilization_mean_pct": 87.295
+      },
+      "audio19": {
+        "selection": {
+          "bundle": "com.bilibili.star",
+          "pid": 343,
+          "pid_requested": null,
+          "source": "primary",
+          "target_fps": 120,
+          "start_s": 0.0,
+          "end_s": null,
+          "first_us": 2636569814,
+          "end_us": 2820463836
+        },
+        "samples": 614,
+        "fps_sources": {
+          "app": 587,
+          "screen": 26,
+          "unknown": 1
+        },
+        "primary_frame_source": "app",
+        "foreground_app": {
+          "bundle": "com.bilibili.star",
+          "pid": 343,
+          "sample_count": 614,
+          "fps_source_samples": {
+            "app": 587,
+            "screen": 26,
+            "unknown": 1
+          },
+          "application_completion_events": 11432,
+          "application_completion_status": "measured",
+          "application_completion_available": true,
+          "application_frame_intervals": 11431,
+          "screen_frame_intervals": 40,
+          "screen_stream_attributed_to_target_pid": false,
+          "compositor_stream_attributed_to_target_pid": false
+        },
+        "app_fps": 78.035,
+        "app_intervals": 11431,
+        "screen_intervals": 40,
+        "present_status": "measured",
+        "present_count": 11432,
+        "present_raw_records": 11432,
+        "present_unique_timestamps": 11432,
+        "present_duplicates_excluded": 0,
+        "present_cross_process_excluded": 0,
+        "present_processes": {
+          "343": 11432
+        },
+        "interval_endpoints": 11431,
+        "interval_endpoints_missing_from_completions": 0,
+        "completions_without_interval_endpoint": 1,
+        "gpu_render_mean_us": 8155.77,
+        "gpu_queue_mean_us": 449.493,
+        "gpu_utilization_mean_pct": 86.26
+      },
+      "ui48": {
+        "selection": {
+          "bundle": "com.bilibili.star",
+          "pid": 327,
+          "pid_requested": null,
+          "source": "primary",
+          "target_fps": 120,
+          "start_s": 0.0,
+          "end_s": null,
+          "first_us": 154049317,
+          "end_us": 496746683
+        },
+        "samples": 100,
+        "fps_sources": {
+          "app": 68,
+          "screen": 31,
+          "unknown": 1
+        },
+        "primary_frame_source": "app",
+        "foreground_app": {
+          "bundle": "com.bilibili.star",
+          "pid": 327,
+          "sample_count": 100,
+          "fps_source_samples": {
+            "app": 68,
+            "screen": 31,
+            "unknown": 1
+          },
+          "application_completion_events": 712,
+          "application_completion_status": "measured",
+          "application_completion_available": true,
+          "application_frame_intervals": 711,
+          "screen_frame_intervals": 39,
+          "screen_stream_attributed_to_target_pid": false,
+          "compositor_stream_attributed_to_target_pid": false
+        },
+        "app_fps": 42.935,
+        "app_intervals": 711,
+        "screen_intervals": 39,
+        "present_status": "measured",
+        "present_count": 712,
+        "present_raw_records": 712,
+        "present_unique_timestamps": 712,
+        "present_duplicates_excluded": 0,
+        "present_cross_process_excluded": 0,
+        "present_processes": {
+          "327": 712
+        },
+        "interval_endpoints": 711,
+        "interval_endpoints_missing_from_completions": 0,
+        "completions_without_interval_endpoint": 1,
+        "gpu_render_mean_us": 6559.492,
+        "gpu_queue_mean_us": 587.723,
+        "gpu_utilization_mean_pct": 32.573
+      }
+    },
+    "source_isolation": {
+      "audio19_screen_before_fix": {
+        "primary_frame_source": "screen",
+        "present_count": 11432,
+        "gpu_render_mean_us": 8155.77
+      },
+      "audio19_screen_after_fix": {
+        "selection": {
+          "bundle": "com.bilibili.star",
+          "pid": 343,
+          "pid_requested": null,
+          "source": "screen",
+          "target_fps": 120,
+          "start_s": 0.0,
+          "end_s": null,
+          "first_us": 2636569814,
+          "end_us": 2820463836
+        },
+        "samples": 613,
+        "fps_sources": {
+          "app": 587,
+          "screen": 26
+        },
+        "primary_frame_source": "screen",
+        "foreground_app": {
+          "bundle": "com.bilibili.star",
+          "pid": 343,
+          "sample_count": 613,
+          "fps_source_samples": {
+            "app": 587,
+            "screen": 26
+          },
+          "application_completion_events": null,
+          "application_completion_status": "unavailable_for_source",
+          "application_completion_available": false,
+          "application_frame_intervals": 0,
+          "screen_frame_intervals": 11495,
+          "screen_stream_attributed_to_target_pid": false,
+          "compositor_stream_attributed_to_target_pid": false
+        },
+        "app_fps": null,
+        "app_intervals": 0,
+        "screen_intervals": 11495,
+        "present_status": "unavailable_for_source",
+        "present_count": 0,
+        "present_raw_records": 0,
+        "present_unique_timestamps": 0,
+        "present_duplicates_excluded": 0,
+        "present_cross_process_excluded": 0,
+        "present_processes": {},
+        "interval_endpoints": 0,
+        "interval_endpoints_missing_from_completions": 0,
+        "completions_without_interval_endpoint": 0,
+        "gpu_render_mean_us": null,
+        "gpu_queue_mean_us": null,
+        "gpu_utilization_mean_pct": 86.401
+      },
+      "audio24_screen_after_fix": {
+        "selection": {
+          "bundle": "com.bilibili.star",
+          "pid": 340,
+          "pid_requested": null,
+          "source": "screen",
+          "target_fps": 120,
+          "start_s": 0.0,
+          "end_s": null,
+          "first_us": 164873665,
+          "end_us": 349015209
+        },
+        "samples": 614,
+        "fps_sources": {
+          "app": 586,
+          "screen": 28
+        },
+        "primary_frame_source": "screen",
+        "foreground_app": {
+          "bundle": "com.bilibili.star",
+          "pid": 340,
+          "sample_count": 614,
+          "fps_source_samples": {
+            "app": 586,
+            "screen": 28
+          },
+          "application_completion_events": null,
+          "application_completion_status": "unavailable_for_source",
+          "application_completion_available": false,
+          "application_frame_intervals": 0,
+          "screen_frame_intervals": 10913,
+          "screen_stream_attributed_to_target_pid": false,
+          "compositor_stream_attributed_to_target_pid": false
+        },
+        "app_fps": null,
+        "app_intervals": 0,
+        "screen_intervals": 10913,
+        "present_status": "unavailable_for_source",
+        "present_count": 0,
+        "present_raw_records": 0,
+        "present_unique_timestamps": 0,
+        "present_duplicates_excluded": 0,
+        "present_cross_process_excluded": 0,
+        "present_processes": {},
+        "interval_endpoints": 0,
+        "interval_endpoints_missing_from_completions": 0,
+        "completions_without_interval_endpoint": 0,
+        "gpu_render_mean_us": null,
+        "gpu_queue_mean_us": null,
+        "gpu_utilization_mean_pct": 83.555
+      },
+      "audio24_monitor_primary": {
+        "selection": {
+          "bundle": "local.elish.Performance",
+          "pid": 268,
+          "pid_requested": null,
+          "source": "primary",
+          "target_fps": 120,
+          "start_s": 0.0,
+          "end_s": null,
+          "first_us": 164873665,
+          "end_us": 349015209
+        },
+        "samples": 34,
+        "fps_sources": {
+          "screen": 32,
+          "unknown": 2
+        },
+        "primary_frame_source": "screen",
+        "foreground_app": {
+          "bundle": "local.elish.Performance",
+          "pid": 268,
+          "sample_count": 34,
+          "fps_source_samples": {
+            "screen": 32,
+            "unknown": 2
+          },
+          "application_completion_events": 0,
+          "application_completion_status": "no_application_completions",
+          "application_completion_available": false,
+          "application_frame_intervals": 0,
+          "screen_frame_intervals": 56,
+          "screen_stream_attributed_to_target_pid": false,
+          "compositor_stream_attributed_to_target_pid": false
+        },
+        "app_fps": null,
+        "app_intervals": 0,
+        "screen_intervals": 56,
+        "present_status": "no_application_completions",
+        "present_count": 0,
+        "present_raw_records": 0,
+        "present_unique_timestamps": 0,
+        "present_duplicates_excluded": 0,
+        "present_cross_process_excluded": 0,
+        "present_processes": {
+          "268": 0
+        },
+        "interval_endpoints": 0,
+        "interval_endpoints_missing_from_completions": 0,
+        "completions_without_interval_endpoint": 0,
+        "gpu_render_mean_us": null,
+        "gpu_queue_mean_us": null,
+        "gpu_utilization_mean_pct": 7.918
+      }
+    },
+    "collector_gate": {
+      "recording": ".local/gfx-hil/audio24-title/B6D05518-CAA7-4E83-8606-C7FC4EF9DA9A.elishperf",
+      "accepted_app_sample": {
+        "seq": 164,
+        "t_us": 197306655,
+        "bundle": "com.bilibili.star",
+        "pid": 340,
+        "fps_source": "app",
+        "telemetry": {
+          "t_us": 197306655,
+          "span_us": 254909,
+          "bundle": "com.bilibili.star",
+          "pid": 340,
+          "orientation": 3,
+          "hz": 120,
+          "fps_source": "app",
+          "gpu_pct": 2.7283020607353996,
+          "gpu_mhz": 670,
+          "gpu_us": 5609,
+          "queue_us": 2547,
+          "temp_c": 74.8,
+          "cpu_pct": 45.833333333333336,
+          "app_cpu_pct": 135.20002481277632,
+          "app_sequence": 1,
+          "screen_sequence": 1036,
+          "present_events": 1,
+          "app_frame_intervals": 0
+        }
+      },
+      "rejected_screen_sample": {
+        "seq": 136,
+        "t_us": 190316280,
+        "bundle": "com.bilibili.star",
+        "pid": 340,
+        "fps_source": "screen",
+        "screen_samples_same_game_pid": 28,
+        "error": "('游戏阶段没有使用应用完成事件', 'screen')"
+      },
+      "monitor_samples_same_recording": {
+        "samples": 34,
+        "fps_sources": {
+          "screen": 32,
+          "unknown": 2
+        },
+        "present_events": 0,
+        "app_frame_intervals": 0
+      }
+    },
+    "all_recordings_scan": {
+      "files": 41,
+      "recordings_with_same_bundle_multiple_pids": {},
+      "game_present_events": 465579,
+      "game_present_duplicates_within_pid": 0,
+      "game_present_cross_pid_overlap": 0,
+      "monitor": {
+        "samples": 12405,
+        "present_events": 0,
+        "app_frame_intervals": 0
+      }
+    },
+    "texture_tasks": {
+      "queue15-textures": {
+        "state": "failed",
+        "problems": [
+          "CDC response timed out. The command may have taken effect.",
+          "缺少看门狗到期记录"
+        ],
+        "retries": [
+          {
+            "operation": "texture-residency",
+            "attempt": 1,
+            "host_ns": 448645907335541,
+            "error": "CDC response timed out. The command may have taken effect."
+          }
+        ],
+        "requested_operations": [
+          "ping",
+          "ping",
+          "window-start",
+          "ping",
+          "klog",
+          "window-end"
+        ],
+        "texture_result_present": false,
+        "textures_json_present": false,
+        "recording_files": [],
+        "display_window_events": [
+          "[c3-window] event=start name=textures us=3562401049 global_retires=2",
+          "[c3-window] event=end name=textures us=3602820100 start_us=3562401049 retires=132 intervals=131 on=101 one=21 multi=4 stall=5 long=3 missed=2844 max_us=22202321 mean_us=188875 hz=120 global_retires=134 gaps_over_50ms=5"
+        ],
+        "failure_log_sha256": "c1e275b523026ed04ac34eb3662aea1c6bbf50e6dd7542418d9e9f3a64f13d91",
+        "events_sha256": "efd255d8a46a1d25f5ebaa4422aa5fb309e2ca7ece30e5698ba6a8420e64c6ae"
+      },
+      "queue17-textures": {
+        "state": "failed",
+        "problems": [
+          "TCP connection closed prematurely"
+        ],
+        "retries": [
+          {
+            "operation": "texture-residency",
+            "attempt": 1,
+            "host_ns": 450152863677583,
+            "error": "TCP connection closed prematurely"
+          }
+        ],
+        "requested_operations": [
+          "ping",
+          "ping",
+          "window-start",
+          "ping",
+          "ps",
+          "storage-info",
+          "screenshot",
+          "ax",
+          "ax",
+          "ping",
+          "window-end",
+          "ls",
+          "stat",
+          "cat",
+          "ping",
+          "open-app",
+          "ax",
+          "ax",
+          "screenshot",
+          "ax",
+          "window-start",
+          "ping",
+          "klog",
+          "ping",
+          "window-end"
+        ],
+        "texture_result_present": false,
+        "textures_json_present": false,
+        "recording_files": [],
+        "display_window_events": [
+          "[c3-window] event=start name=textures us=644180865 global_retires=141",
+          "[c3-window] event=end name=textures us=645136832 start_us=644180865 retires=0 intervals=0 on=0 one=0 multi=0 stall=0 long=0 missed=0 max_us=0 mean_us=0 hz=120 global_retires=141 gaps_over_50ms=0"
+        ],
+        "failure_log_sha256": "6a8cfc5b1dbcf91c5c1cd199487bd907d4f614936c5ffa0549bd5674427e65c3",
+        "events_sha256": "f1a94f8340a607f1e9944134719684d10c21a4be98ea5f5b579f36e1f8916325"
+      }
+    }
+  },
+  "artifacts": {
+    "gpu.py_sha256": "9801e375fb2da39e69769a2e92d58ab862071372576281f5c924e323daade0cd",
+    "recompute.py_sha256": "c2c29b6f082aea631bdd94b9c5f7e912d537b63c2f1386ae333f0381f802b67e",
+    "baselines": {
+      "audio24-gpu.json": {
+        "sha256": "219fedfb1ce184c1f11a72800469f3e7978b3b51f1bf8a8471d270df24a6dd4c",
+        "selection": {
+          "bundle": "com.bilibili.star",
+          "pid": 340,
+          "pid_requested": null,
+          "source": "primary",
+          "target_fps": 120,
+          "start_s": 0.0,
+          "end_s": null,
+          "first_us": 164873665,
+          "end_us": 349015209
+        },
+        "samples": 615,
+        "fps_sources": {
+          "app": 586,
+          "screen": 28,
+          "unknown": 1
+        },
+        "primary_frame_source": "app",
+        "foreground_app": {
+          "bundle": "com.bilibili.star",
+          "pid": 340,
+          "sample_count": 615,
+          "fps_source_samples": {
+            "app": 586,
+            "screen": 28,
+            "unknown": 1
+          },
+          "application_completion_events": 10855,
+          "application_completion_status": "measured",
+          "application_completion_available": true,
+          "application_frame_intervals": 10854,
+          "screen_frame_intervals": 37,
+          "screen_stream_attributed_to_target_pid": false,
+          "compositor_stream_attributed_to_target_pid": false
+        },
+        "app_fps": 74.187,
+        "app_intervals": 10854,
+        "screen_intervals": 37,
+        "present_status": "measured",
+        "present_count": 10855,
+        "present_raw_records": 10855,
+        "present_unique_timestamps": 10855,
+        "present_duplicates_excluded": 0,
+        "present_cross_process_excluded": 0,
+        "present_processes": {
+          "340": 10855
+        },
+        "interval_endpoints": 10854,
+        "interval_endpoints_missing_from_completions": 0,
+        "completions_without_interval_endpoint": 1,
+        "gpu_render_mean_us": 8311.183,
+        "gpu_queue_mean_us": 421.391,
+        "gpu_utilization_mean_pct": 83.42
+      },
+      "audio19-gpu.json": {
+        "sha256": "c11b9b91e3fa17e1800ef4df75306c0746b251555bcca44ced810bcdc45c6a26",
+        "selection": {
+          "bundle": "com.bilibili.star",
+          "pid": 343,
+          "pid_requested": null,
+          "source": "primary",
+          "target_fps": 120,
+          "start_s": 0.0,
+          "end_s": null,
+          "first_us": 2636569814,
+          "end_us": 2820463836
+        },
+        "samples": 614,
+        "fps_sources": {
+          "app": 587,
+          "screen": 26,
+          "unknown": 1
+        },
+        "primary_frame_source": "app",
+        "foreground_app": {
+          "bundle": "com.bilibili.star",
+          "pid": 343,
+          "sample_count": 614,
+          "fps_source_samples": {
+            "app": 587,
+            "screen": 26,
+            "unknown": 1
+          },
+          "application_completion_events": 11432,
+          "application_completion_status": "measured",
+          "application_completion_available": true,
+          "application_frame_intervals": 11431,
+          "screen_frame_intervals": 40,
+          "screen_stream_attributed_to_target_pid": false,
+          "compositor_stream_attributed_to_target_pid": false
+        },
+        "app_fps": 78.035,
+        "app_intervals": 11431,
+        "screen_intervals": 40,
+        "present_status": "measured",
+        "present_count": 11432,
+        "present_raw_records": 11432,
+        "present_unique_timestamps": 11432,
+        "present_duplicates_excluded": 0,
+        "present_cross_process_excluded": 0,
+        "present_processes": {
+          "343": 11432
+        },
+        "interval_endpoints": 11431,
+        "interval_endpoints_missing_from_completions": 0,
+        "completions_without_interval_endpoint": 1,
+        "gpu_render_mean_us": 8155.77,
+        "gpu_queue_mean_us": 449.493,
+        "gpu_utilization_mean_pct": 86.26
+      },
+      "ui48-landscape-game-gpu.json": {
+        "sha256": "3e9275cf4fd210fed27270bd5ef310fe791ba2778847af732362c19b15686534",
+        "selection": {
+          "bundle": "com.bilibili.star",
+          "pid": 327,
+          "pid_requested": null,
+          "source": "primary",
+          "target_fps": 120,
+          "start_s": 0.0,
+          "end_s": null,
+          "first_us": 154049317,
+          "end_us": 496746683
+        },
+        "samples": 100,
+        "fps_sources": {
+          "app": 68,
+          "screen": 31,
+          "unknown": 1
+        },
+        "primary_frame_source": "app",
+        "foreground_app": {
+          "bundle": "com.bilibili.star",
+          "pid": 327,
+          "sample_count": 100,
+          "fps_source_samples": {
+            "app": 68,
+            "screen": 31,
+            "unknown": 1
+          },
+          "application_completion_events": 712,
+          "application_completion_status": "measured",
+          "application_completion_available": true,
+          "application_frame_intervals": 711,
+          "screen_frame_intervals": 39,
+          "screen_stream_attributed_to_target_pid": false,
+          "compositor_stream_attributed_to_target_pid": false
+        },
+        "app_fps": 42.935,
+        "app_intervals": 711,
+        "screen_intervals": 39,
+        "present_status": "measured",
+        "present_count": 712,
+        "present_raw_records": 712,
+        "present_unique_timestamps": 712,
+        "present_duplicates_excluded": 0,
+        "present_cross_process_excluded": 0,
+        "present_processes": {
+          "327": 712
+        },
+        "interval_endpoints": 711,
+        "interval_endpoints_missing_from_completions": 0,
+        "completions_without_interval_endpoint": 1,
+        "gpu_render_mean_us": 6559.492,
+        "gpu_queue_mean_us": 587.723,
+        "gpu_utilization_mean_pct": 32.573
+      }
+    },
+    "recordings": {
+      "audio24": {
+        "path": ".local/gfx-hil/audio24-title/B6D05518-CAA7-4E83-8606-C7FC4EF9DA9A.elishperf",
+        "sha256": "fbda14548f9cb6c60d2f2eceeb6d70a74ac015b745d10841c9caf9e95d7e22ac"
+      },
+      "audio19": {
+        "path": ".local/gfx-hil/audio19-title/4834C5C1-7D12-46FA-AC75-35A16BB5EE38.elishperf",
+        "sha256": "05ff971ed9dfde0c60056153512f1889c65465d06f31161a2a4242a8f495f1a0"
+      },
+      "pipeline01": {
+        "path": ".local/gfx-hil/pipeline-01-title/2F37E663-6C25-4D8A-9B06-D97EE510FFC9.elishperf",
+        "sha256": "4686fc56880c5e46a9131e9826c7382bc94b2f5127ee2eeea2b720208564eb7e"
+      },
+      "ui48": {
+        "path": ".local/gfx-hil/ui48-p2-landscape/70F235BA-1AFF-49E8-9E25-76CD2E64642D.elishperf",
+        "sha256": "3d578bc2b688d30cd3856afa6f6ab95502d90da11491648bd916648c1f54ef5e"
+      }
+    }
+  }
+}

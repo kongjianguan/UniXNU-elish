@@ -1,0 +1,592 @@
+--- a/package/T970AudioAbi.h
++++ b/package/T970AudioAbi.h
+@@ -13,7 +13,7 @@
+ 
+ #define T970_AUDIO_CLASS "T970Audio"
+ #define T970_AUDIO_MAGIC 0x54394155u        /* 'T9AU' */
+-#define T970_AUDIO_VERSION 4u
++#define T970_AUDIO_VERSION 5u
+ #define T970_AUDIO_RATE 48000u
+ #define T970_AUDIO_OUT_CHANNELS 2u
+ #define T970_AUDIO_IN_CHANNELS 1u
+@@ -25,7 +25,29 @@
+ /* Scalar input: the address of CoreAudio's host clock frequency constant in the caller (24 MHz, the timer of Apple's chips); the service
+  * sets it to this board's timer frequency. */
+ enum {T970AudioSetHostClock = 4};
+-enum {T970AudioOutputRunning = 1u << 0, T970AudioInputRunning = 1u << 1, T970AudioOutputReady = 1u << 2, T970AudioInputReady = 1u << 3};
++/* Runtime tuning through the same owner-only user client. Scalar input is action, id, value; scalar output is status, current,
++ * previous, minimum, maximum, step. Query has no side effect. Set validates the id's range and step before publishing a new generation.
++ * Reset restores every id to its built-in default. SchedBudget is a percentage of the IO thread's original time-constraint computation
++ * budget; period and constraint are preserved. The plug-in applies it and records the effective policy in T970AudioDiag. */
++enum {T970AudioTune = 5};
++enum {T970AudioTuneQuery = 0, T970AudioTuneSet = 1, T970AudioTuneReset = 2};
++enum {T970AudioTuneLead = 0, T970AudioTuneSchedBudget = 1};
++enum {
++    T970AudioLeadMin = T970_AUDIO_PERIOD_FRAMES,
++    T970AudioLeadMax = 10 * T970_AUDIO_PERIOD_FRAMES,
++    T970AudioLeadStep = T970_AUDIO_PERIOD_FRAMES,
++    T970AudioSchedMin = 50,
++    T970AudioSchedMax = 150,
++    T970AudioSchedStep = 5,
++};
++enum {
++    T970AudioOutputRunning = 1u << 0,
++    T970AudioInputRunning = 1u << 1,
++    T970AudioOutputReady = 1u << 2,
++    T970AudioInputReady = 1u << 3,
++    T970AudioOutputStarting = 1u << 4,
++    T970AudioOutputFailed = 1u << 5,
++};
+ 
+ typedef struct {
+     uint32_t magic, version;
+@@ -52,6 +74,8 @@
+     volatile uint32_t in_overruns;           /* overwritten unread periods or timeline discontinuities */
+     volatile uint64_t in_read;               /* last sample time consumed by the plug-in */
+     volatile int32_t in_drift_frames;        /* DSP elapsed samples minus host elapsed samples */
++    volatile uint32_t tune_generation;       /* incremented after tune_sched_pct is published */
++    volatile uint32_t tune_sched_pct;        /* desired computation-budget percentage, 100 restores the captured policy */
+ } T970AudioControl;
+ #define T970_AUDIO_MUTE_MDB (-200000)
+ 
+@@ -110,14 +134,31 @@
+      * distance of the read's end behind the captured end (frames) */
+     volatile uint32_t mic_reads, mic_short;
+     volatile int32_t mic_behind_min, mic_behind_max;
++    volatile uint32_t io_epoch, start_result, start_wait_us;
++    volatile uint32_t first_write_epoch, first_audio_epoch;
++    volatile uint64_t first_write_host, first_write_sample, first_write_end, first_write_frames;
++    volatile uint64_t first_audio_host, first_audio_sample;
++    volatile uint32_t first_audio_peak;
++    volatile uint32_t in_miss_frames, late_writes, late_frames;
++    volatile int32_t late_max_frames;
++    volatile uint32_t io_copy_max_us, io_copy_last_us;
++    volatile uint32_t tune_applied_generation, tune_result, tune_sched_pct, tune_base_computation;
++    volatile uint32_t tune_file_count, tune_file_result, tune_file_action, tune_file_id, tune_file_value;
++    volatile uint32_t tune_file_current, tune_file_previous, tune_file_path, tune_file_errno;
+ } T970AudioDiag;
+ /* After it, every distinct property access in the order the audio server made it: selector, then object << 24 | scope's first byte << 16 |
+  * kind (1 set, 0 get) | 2 if it failed. */
+-#define T970_AUDIO_TRACE_OFFSET 2560u
++#define T970_AUDIO_TRACE_OFFSET 2816u
+ #define T970_AUDIO_TRACE_SLOTS 128u
+ typedef struct {
+     volatile uint32_t count;
+     volatile uint32_t entry[T970_AUDIO_TRACE_SLOTS][2];
+ } T970AudioTrace;
+ 
++_Static_assert(sizeof(T970AudioControl) <= T970_AUDIO_CAP_OFFSET, "T970AudioControl overlaps capture");
++_Static_assert(T970_AUDIO_DIAG_OFFSET + sizeof(T970AudioDiag) <= T970_AUDIO_TRACE_OFFSET,
++               "T970AudioDiag overlaps trace");
++_Static_assert(T970_AUDIO_TRACE_OFFSET + sizeof(T970AudioTrace) <= 4096u,
++               "T970AudioTrace exceeds control page");
++
+ #endif
+--- a/package/T970Audio.cpp
++++ b/package/T970Audio.cpp
+@@ -150,6 +150,8 @@
+ void unmap(Window &w) {if (w.map) w.map->release(); w = {};}
+ void barrier() {__asm__ volatile("dsb sy" ::: "memory");}
+ uint64_t nowMs() {uint64_t ns; absolutetime_to_nanoseconds(mach_absolute_time(), &ns); return ns / 1000000;}
++uint64_t hostUs(uint64_t host) {uint64_t ns = 0; if (host) absolutetime_to_nanoseconds(host, &ns); return ns / 1000;}
++uint64_t hostSpanUs(uint64_t from, uint64_t to) {return to > from ? hostUs(to - from) : 0;}
+ void stage(int s) {t970_audio_stats[0] = s;}
+ bool fail(int s, int err) {
+     t970_audio_stats[0] = -s;
+@@ -936,7 +938,30 @@
+ uint32_t gReordered, gSendBusy;
+ uint64_t gMaxBehind;
+ bool gPrepared;
++bool gStartFailed;
++constexpr uint32_t kMaxLeadFrames = 10 * kOutFrames;
++constexpr uint64_t kNoPeriod = 0xffffffffffffffffull;
++uint32_t gRequestedLeadFrames = kLeadFrames;
++uint32_t gLeadChanges, gTuneSchedPct = 100;
++uint64_t gStartRequestedHost, gStartReadyHost, gFirstSubmitHost, gFirstSubmitPeriod;
++uint64_t gEpochFirst;
++uint64_t gOnsetPeriod = kNoPeriod, gOnsetTakenHost, gOnsetDoneHost;
++int32_t gQueueMin, gQueueMax, gLeadMin, gLeadMax;
++uint32_t gStarvedPeriods, gStarvedFrames, gQueueSamples, gLeadSamples;
++uint32_t gRunEpoch;
+ AmpCfg gCfg;
++
++uint32_t outputLeadFrames() {
++    const uint32_t frames = __atomic_load_n(&gRequestedLeadFrames, __ATOMIC_ACQUIRE);
++    return frames < kOutFrames ? kOutFrames : frames > kMaxLeadFrames ? kMaxLeadFrames : frames;
++}
++void resetRunMetrics() {
++    gQueueMin = INT32_MAX; gQueueMax = INT32_MIN; gLeadMin = INT32_MAX; gLeadMax = INT32_MIN;
++    gStarvedPeriods = gStarvedFrames = 0;
++    gQueueSamples = gLeadSamples = 0;
++    gFirstSubmitHost = gFirstSubmitPeriod = 0;
++    gOnsetPeriod = kNoPeriod; gOnsetTakenHost = gOnsetDoneHost = 0;
++}
+ 
+ constexpr uint16_t kMicSession = 2, kMicStream = (kMicSession << 8) | 1, kMicPort = AFE_PORT_ID_TX_CODEC_DMA_TX_3;
+ constexpr uint32_t kMicFrames = T970_AUDIO_PERIOD_FRAMES, kMicBytes = kMicFrames * sizeof(int16_t);
+@@ -992,8 +1017,9 @@
+     memset(gRingOut, 0, kRingFrames * kOutCh * 2);
+     T970AudioControl *c = gCtl;
+     c->rate = kRate; c->out_channels = kOutCh; c->in_channels = 0;
+-    c->period_frames = kOutFrames; c->ring_frames = kRingFrames; c->lead_frames = kLeadFrames;
++    c->period_frames = kOutFrames; c->ring_frames = kRingFrames; c->lead_frames = outputLeadFrames();
+     c->ticks_per_frame_q32 = kHostTicksPerFrame << 32;
++    c->tune_sched_pct = __atomic_load_n(&gTuneSchedPct, __ATOMIC_ACQUIRE);
+     gOutAnchor = mach_absolute_time();
+     c->out_anchor_host = gOutAnchor;
+     c->in_anchor_host = c->out_anchor_host;
+@@ -1478,9 +1504,11 @@
+     // combo1b's holes=7 over 5 runs counted those).
+     static bool soundBefore;
+     uint32_t zeroRun = 0, holes = 0, nonzero = 0;
++    bool hadAudio = false;
+     for (uint32_t f = 0; f < kOutFrames; ++f, at = (at + 1) % kRingFrames) {
+         int16_t *src = gRingOut + kOutCh * at;
+         int16_t l = src[0], r = src[1];
++        if (l || r) hadAudio = true;
+         src[0] = src[1] = 0;
+         if (gCapture && t970_audio_cap[3] < 2) {
+             const uint64_t pos = n * kOutFrames + f;
+@@ -1549,6 +1577,10 @@
+             if (w0) b[10] = b[10] + 1;
+         }
+     }
++    if (hadAudio && gOnsetPeriod == kNoPeriod) {
++        gOnsetPeriod = n;
++        gOnsetTakenHost = mach_absolute_time();
++    }
+     barrier();
+     if (holes) {gCtl->out_holes = gCtl->out_holes + holes; t970_audio_timing[7] = (int32_t)gCtl->out_holes;}
+     (void)nonzero;
+@@ -1571,9 +1603,29 @@
+     const uint64_t now = framesNow();
+     const uint64_t pendingFrame = gDoneP * kOutFrames;
+     if (now > pendingFrame && now - pendingFrame > gMaxBehind) gMaxBehind = now - pendingFrame;
+-    const uint64_t limit = (now + kLeadFrames) / kOutFrames;
++    const uint64_t leadFrames = outputLeadFrames();
++    const uint64_t limit = (now + leadFrames) / kOutFrames;
++    const bool halWanted = (__atomic_load_n(&gWant, __ATOMIC_ACQUIRE) & T970AudioOutputRunning) != 0;
+     while (gStreamInFlight < kStreamInFlight && gNext < limit) {
+         if (!gPrepared) {
++            const uint64_t start = gNext * kOutFrames;
++            const uint64_t end = start + kOutFrames;
++            const auto *diag = reinterpret_cast<const T970AudioDiag *>(
++                reinterpret_cast<const uint8_t *>(gCtl) + T970_AUDIO_DIAG_OFFSET);
++            const bool epochWrite = gRunEpoch && __atomic_load_n(&diag->first_write_epoch, __ATOMIC_ACQUIRE) == gRunEpoch;
++            if (epochWrite) {
++                const uint64_t available = __atomic_load_n(&gCtl->out_written, __ATOMIC_ACQUIRE);
++                if (halWanted && (gCfg.mode & 32) && !gSelfFrames && !gSweep && !gChirp && available < end) {
++                    const uint64_t provided = available <= start ? 0 : available - start;
++                    ++gStarvedPeriods;
++                    gStarvedFrames += (uint32_t)(kOutFrames - provided);
++                }
++                const int64_t ahead = (int64_t)available - (int64_t)start;
++                const int32_t bounded = ahead < INT32_MIN ? INT32_MIN : ahead > INT32_MAX ? INT32_MAX : (int32_t)ahead;
++                if (bounded < gQueueMin) gQueueMin = bounded;
++                if (bounded > gQueueMax) gQueueMax = bounded;
++                ++gQueueSamples;
++            }
+             prepareOutput(gNext);
+             gPrepared = true;
+         }
+@@ -1585,6 +1637,16 @@
+             ++gSendBusy;
+             return 1;
+         }
++        const uint64_t sentHost = mach_absolute_time();
++        if (!gFirstSubmitHost) {
++            gFirstSubmitHost = sentHost;
++            gFirstSubmitPeriod = gNext;
++        }
++        const int64_t scheduledLead = int64_t(gNext * kOutFrames) - int64_t(framesNow());
++        const int32_t leadNow = scheduledLead < INT32_MIN ? INT32_MIN : scheduledLead > INT32_MAX ? INT32_MAX : (int32_t)scheduledLead;
++        if (leadNow < gLeadMin) gLeadMin = leadNow;
++        if (leadNow > gLeadMax) gLeadMax = leadNow;
++        ++gLeadSamples;
+         t970_audio_stats[3] = t970_audio_stats[3] + 1;
+         t970_audio_stream[3] = t970_audio_stream[3] + 1;
+         gPrepared = false;
+@@ -1592,14 +1654,16 @@
+         ++gNext;
+         gCtl->out_taken = gNext * kOutFrames;
+     }
+-    const uint64_t next = (gNext + 1) * kOutFrames - kLeadFrames;
++    const uint64_t next = (gNext + 1) * kOutFrames - leadFrames;
+     const uint64_t current = framesNow();
+     if (next <= current) return 1;
+     return ((next - current) * 1000 + kRate - 1) / kRate;
+ }
+ void retirePeriod() {
+     --gStreamInFlight;
++    const uint64_t completed = gDoneP;
+     gDoneP++;
++    if (completed == gOnsetPeriod && !gOnsetDoneHost) gOnsetDoneHost = mach_absolute_time();
+     gCtl->out_frames = (gDoneP - gFirst) * kOutFrames;
+     if (gRunning && gDoneP - gFirst == 200) __atomic_or_fetch(&gCtl->test_flags, 1u << 8, __ATOMIC_ACQ_REL);   // steady (capture)
+     if (gRunning && gDoneP - gFirst == 100) {
+@@ -1631,9 +1695,14 @@
+     }
+ }
+ void startOutput() {
+-    if (gRunning) return;
++    if (gRunning) {
++        __atomic_and_fetch(&gCtl->state, ~(T970AudioOutputStarting | T970AudioOutputFailed), __ATOMIC_ACQ_REL);
++        return;
++    }
+     uint8_t p[APR_MAX_PACKET];
+     const int keep = t970_audio_stats[0];
++    const uint64_t requestedHost = gStartRequestedHost ? gStartRequestedHost : mach_absolute_time();
++    gStartRequestedHost = requestedHost;
+     gServing = false;   // the session's own answers first
+     bool ok = afeStart(gCfg.mode) && admOpen() && asmOpen();
+     gServing = true;
+@@ -1642,11 +1711,15 @@
+         for (unsigned i = 0; ok && i < 8; ++i) ok = ampPower(i, true);
+         if (!ok) fail(9, -5);
+     }
++    if (ok && !((__atomic_load_n(&gWant, __ATOMIC_ACQUIRE) & T970AudioOutputRunning) || gSelfFrames)) ok = false;
+     if (!ok || command(13, p, apr_asm_session(p, kSession, ASM_SESSION_CMD_RUN_V2), ASM_SESSION_CMD_RUN_V2)) {
+         t970_audio_stream[2] = t970_audio_stream[2] + 1;
+         t970_audio_stream[11] = (uint32_t)t970_audio_stats[0] << 16 | (uint32_t(t970_audio_stats[1]) & 0xffff);
+         closeSession(gCfg);
+         t970_audio_stats[0] = keep;
++        __atomic_and_fetch(&gCtl->state, ~T970AudioOutputStarting, __ATOMIC_ACQ_REL);
++        __atomic_or_fetch(&gCtl->state, T970AudioOutputFailed, __ATOMIC_ACQ_REL);
++        gStartFailed = true;
+         return;
+     }
+     t970_audio_stats[0] = keep;
+@@ -1656,20 +1729,37 @@
+     // the last run are cleared when it stops (stopOutput).
+     memset(gHpf, 0, sizeof gHpf);
+     gNext = gDoneP = gFirst = (framesNow() + kOutFrames - 1) / kOutFrames;
++    gEpochFirst = gNext;
+     gCtl->out_taken = gNext * kOutFrames;
+     t970_audio_timing[4] = t970_audio_timing[4] + 1;
+     gCtl->out_frames = 0;
+     gStreamInFlight = gReturnedMask = 0;
+     gReordered = gSendBusy = 0;
+     gMaxBehind = 0;
++    resetRunMetrics();
++    {
++        const auto *diag = reinterpret_cast<const T970AudioDiag *>(
++            reinterpret_cast<const uint8_t *>(gCtl) + T970_AUDIO_DIAG_OFFSET);
++        gRunEpoch = __atomic_load_n(&diag->io_epoch, __ATOMIC_ACQUIRE);
++    }
++    gStartFailed = false;
+     gRunning = true;
+     gAbSeg = 0xff;   // the A/B cycle sets its segment again (and announces it) on each run
+     gPrepared = false;
+     feedOutput();
+     resumeAmpWorker();
++    gStartReadyHost = mach_absolute_time();
+     __atomic_or_fetch(&gCtl->state, T970AudioOutputRunning, __ATOMIC_ACQ_REL);
++    __atomic_and_fetch(&gCtl->state, ~(T970AudioOutputStarting | T970AudioOutputFailed), __ATOMIC_ACQ_REL);
+     t970_audio_stream[0] = t970_audio_stream[0] + 1;
+     t970_audio_stream[13] = 0;
++    {
++        char line[176];
++        snprintf(line, sizeof(line), "[c3-audio-path] path_us=%llu frame=%llu lead=%u",
++            (unsigned long long)hostSpanUs(requestedHost, gStartReadyHost),
++            (unsigned long long)(gFirst * kOutFrames), outputLeadFrames());
++        elish_ramoops_log(line);
++    }
+ }
+ void stopOutput() {
+     if (!gRunning) return;
+@@ -1681,7 +1771,7 @@
+     // idle now (it stopped kKeepMs ago).
+     if (!(__atomic_load_n(&gWant, __ATOMIC_ACQUIRE) & T970AudioOutputRunning)) memset(gRingOut, 0, kRingFrames * kOutCh * 2);
+     gStreamInFlight = gReturnedMask = 0;
+-    __atomic_and_fetch(&gCtl->state, ~T970AudioOutputRunning, __ATOMIC_ACQ_REL);
++    __atomic_and_fetch(&gCtl->state, ~(T970AudioOutputRunning | T970AudioOutputStarting | T970AudioOutputFailed), __ATOMIC_ACQ_REL);
+     __atomic_and_fetch(&gCtl->test_flags, ~(1u << 8), __ATOMIC_ACQ_REL);
+     t970_audio_stream[1] = t970_audio_stream[1] + 1;
+ }
+@@ -1785,7 +1875,7 @@
+     const uint32_t curStream3 = t970_audio_stream[3];
+     if (gRunning || curStream3 != lastStream3) {
+         lastStream3 = curStream3;
+-        char line[128];
++        char line[512];
+         snprintf(line, sizeof(line),
+                  "[c3-audio-stream] stream[3]=%u stream[4]=%u out_late=%u peak=%u/%u",
+                  curStream3, t970_audio_stream[4], t970_audio_stream[6],
+@@ -1794,6 +1884,100 @@
+         snprintf(line, sizeof(line), "[c3-audio-flow] behind_frames=%llu busy=%u reordered=%u pending=%u mask=%x",
+                  (unsigned long long)gMaxBehind, gSendBusy, gReordered, gStreamInFlight, gReturnedMask);
+         elish_ramoops_log(line);
++        const uint32_t epoch = __atomic_load_n(&d->io_epoch, __ATOMIC_ACQUIRE);
++        if (!epoch) return;
++        const uint64_t firstWrite = __atomic_load_n(&d->first_write_epoch, __ATOMIC_ACQUIRE) == epoch
++            ? __atomic_load_n(&d->first_write_host, __ATOMIC_RELAXED) : 0;
++        const uint64_t firstAudio = __atomic_load_n(&d->first_audio_epoch, __ATOMIC_ACQUIRE) == epoch
++            ? __atomic_load_n(&d->first_audio_host, __ATOMIC_RELAXED) : 0;
++        const uint64_t firstWriteSample = firstWrite
++            ? __atomic_load_n(&d->first_write_sample, __ATOMIC_RELAXED) : 0;
++        const int64_t writeMargin = firstWrite
++            ? (int64_t)(gEpochFirst * kOutFrames) - (int64_t)firstWriteSample : 0;
++        snprintf(line, sizeof(line),
++                 "[c3-audio-start] epoch=%u result=%u wait_us=%u path_us=%llu first_write_us=%llu "
++                 "first_audio_us=%llu write_sample=%llu write_frames=%llu margin_frames=%lld skipped_frames=%lld lead=%u",
++                 epoch, d->start_result, d->start_wait_us,
++                 (unsigned long long)(gStartReadyHost && gStartRequestedHost
++                     ? hostSpanUs(gStartRequestedHost, gStartReadyHost) : 0),
++                 (unsigned long long)hostUs(firstWrite), (unsigned long long)hostUs(firstAudio),
++                 (unsigned long long)firstWriteSample,
++                 (unsigned long long)__atomic_load_n(&d->first_write_frames, __ATOMIC_RELAXED),
++                 (long long)writeMargin, (long long)(writeMargin > 0 ? writeMargin : 0),
++                 gCtl->lead_frames);
++        elish_ramoops_log(line);
++        int32_t queueMin = gQueueMin == INT32_MAX ? 0 : gQueueMin;
++        int32_t queueMax = gQueueMax == INT32_MIN ? 0 : gQueueMax;
++        int32_t leadMin = gLeadMin == INT32_MAX ? 0 : gLeadMin;
++        int32_t leadMax = gLeadMax == INT32_MIN ? 0 : gLeadMax;
++        snprintf(line, sizeof(line),
++                 "[c3-audio-runtime] epoch=%u lead=%u requested=%u queue_n=%u queue=%d/%d lead_n=%u sched=%d/%d "
++                 "starved=%u/%u inflight=%u mask=%x behind=%llu busy=%u reordered=%u",
++                 epoch, gCtl->lead_frames, outputLeadFrames(), gQueueSamples, queueMin, queueMax,
++                 gLeadSamples, leadMin, leadMax,
++                 gStarvedPeriods, gStarvedFrames, gStreamInFlight, gReturnedMask,
++                 (unsigned long long)gMaxBehind, gSendBusy, gReordered);
++        elish_ramoops_log(line);
++        snprintf(line, sizeof(line),
++                 "[c3-audio-hal] writes=%u frames=%llu io=%u intervals=%u/%u/%u/%u/%u/%u "
++                 "overlaps=%u/%u gaps=%u/%u miss=%u/%u late=%u/%u/%d skew=%d/%d ahead=%d/%d "
++                 "pri=%d/%d/%d pol=%d tc=%d/%llu/%llu/%llu copy=%u/%u hz=%u rc=%d "
++                 "tune=%u/%u/%u pct=%u base=%llu",
++                 d->writes, (unsigned long long)d->frames_total, d->io_frames,
++                 d->interval[0], d->interval[1], d->interval[2], d->interval[3], d->interval[4], d->interval[5],
++                 d->overlaps, d->overlap_max, d->gaps, d->gap_frames, d->in_misses, d->in_miss_frames,
++                 d->late_writes, d->late_frames, d->late_max_frames, d->skew_min, d->skew_max,
++                 d->ahead_min, d->ahead_max, d->io_pri, d->io_base, d->io_pri_min, d->io_policy, d->io_tc,
++                 (unsigned long long)hostUs(d->io_period), (unsigned long long)hostUs(d->io_computation),
++                 (unsigned long long)hostUs(d->io_constraint), d->io_copy_max_us, d->io_copy_last_us,
++                 d->host_clock, d->host_clock_result,
++                 __atomic_load_n(&d->tune_applied_generation, __ATOMIC_ACQUIRE), d->tune_result,
++                 gCtl->tune_generation, d->tune_sched_pct, (unsigned long long)hostUs(d->tune_base_computation));
++        elish_ramoops_log(line);
++        static uint32_t lastTuneGeneration = 0, lastTuneResult = 0;
++        const uint32_t applied = __atomic_load_n(&d->tune_applied_generation, __ATOMIC_ACQUIRE);
++        if (applied && (applied != lastTuneGeneration || d->tune_result != lastTuneResult)) {
++            lastTuneGeneration = applied;
++            lastTuneResult = d->tune_result;
++            snprintf(line, sizeof(line),
++                     "[c3-audio-tune-readback] generation=%u result=%u pct=%u base=%llu "
++                     "tc=%d/%llu/%llu/%llu",
++                     applied, d->tune_result, d->tune_sched_pct,
++                     (unsigned long long)hostUs(d->tune_base_computation), d->io_tc,
++                     (unsigned long long)hostUs(d->io_period), (unsigned long long)hostUs(d->io_computation),
++                     (unsigned long long)hostUs(d->io_constraint));
++            elish_ramoops_log(line);
++        }
++        static uint32_t lastFileCount = 0, lastFileResult = 0, lastFileErrno = 0;
++        const uint32_t files = __atomic_load_n(&d->tune_file_count, __ATOMIC_ACQUIRE);
++        const uint32_t fileResult = d->tune_file_result, fileError = d->tune_file_errno;
++        if (files != lastFileCount || fileResult != lastFileResult || fileError != lastFileErrno) {
++            lastFileCount = files;
++            lastFileResult = fileResult;
++            lastFileErrno = fileError;
++            snprintf(line, sizeof(line),
++                     "[c3-audio-control] count=%u path=%u errno=%u result=%d action=%u id=%u value=%u "
++                     "current=%u previous=%u",
++                     files, d->tune_file_path, fileError, (int32_t)fileResult, d->tune_file_action, d->tune_file_id,
++                     d->tune_file_value, d->tune_file_current, d->tune_file_previous);
++            elish_ramoops_log(line);
++        }
++        if (epoch && gOnsetTakenHost && gOnsetDoneHost) {
++            static uint32_t onsetEpoch;
++            if (onsetEpoch != epoch) {
++                onsetEpoch = epoch;
++                const uint64_t taken = gOnsetTakenHost, done = gOnsetDoneHost;
++                snprintf(line, sizeof(line),
++                         "[c3-audio-onset] epoch=%u period=%llu sample=%llu write_us=%llu taken_us=%llu "
++                         "done_us=%llu write_to_take_us=%lld take_to_done_us=%lld",
++                         epoch, (unsigned long long)gOnsetPeriod, (unsigned long long)(gOnsetPeriod * kOutFrames),
++                         (unsigned long long)hostUs(firstAudio), (unsigned long long)hostUs(taken),
++                         (unsigned long long)hostUs(done),
++                         (long long)(firstAudio ? (int64_t)hostUs(taken) - (int64_t)hostUs(firstAudio) : 0),
++                         (long long)((int64_t)hostUs(done) - (int64_t)hostUs(taken)));
++                elish_ramoops_log(line);
++            }
++        }
+     }
+ }
+ bool publishService() {
+@@ -1814,6 +1998,13 @@
+ void serveDevice(const AmpCfg &cfg) {
+     gCfg = cfg;
+     if (!setupShared()) {fail(20, -12); return;}
++    unsigned leadPeriods = 0;
++    if (PE_parse_boot_argn("t970-audio-lead", &leadPeriods, sizeof leadPeriods) &&
++        leadPeriods >= 1 && leadPeriods <= 10) {
++        __atomic_store_n(&gRequestedLeadFrames, leadPeriods * kOutFrames, __ATOMIC_RELEASE);
++        gCtl->lead_frames = leadPeriods * kOutFrames;
++        ++gLeadChanges;
++    }
+     unsigned micEnabled = 0;
+     if (PE_parse_boot_argn("t970-audio-mic", &micEnabled, sizeof micEnabled) && micEnabled == 1) qualifyInput();
+     gServing = true;
+@@ -1843,9 +2034,29 @@
+         if (gChirp && !gSelfFrames) gChirp = false;
+         const uint32_t want = __atomic_load_n(&gWant, __ATOMIC_ACQUIRE) | (gSelfFrames ? T970AudioOutputRunning : 0u);
+         // The path stays up kKeepMs after the plug-in stops: the amplifiers' power-up would cut the start of the next sound.
+-        if (want & T970AudioOutputRunning) {gStopAsked = 0; if (!gRunning) startOutput();}
+-        else if (gRunning && !gStopAsked) gStopAsked = nowMs();
+-        else if (gRunning && nowMs() - gStopAsked >= kKeepMs) {gStopAsked = 0; stopOutput();}
++        if (want & T970AudioOutputRunning) {
++            gStopAsked = 0;
++            if (gRunning) {
++                const auto *diag = reinterpret_cast<const T970AudioDiag *>(
++                    reinterpret_cast<const uint8_t *>(gCtl) + T970_AUDIO_DIAG_OFFSET);
++                const uint32_t epoch = __atomic_load_n(&diag->io_epoch, __ATOMIC_ACQUIRE);
++                if (epoch && epoch != gRunEpoch) {
++                    resetRunMetrics();
++                    gRunEpoch = epoch;
++                    gEpochFirst = gNext;
++                    if (!gStartRequestedHost) gStartRequestedHost = mach_absolute_time();
++                    gStartReadyHost = mach_absolute_time();
++                }
++            }
++            if (!gRunning && !gStartFailed) {
++                if (!gStartRequestedHost) gStartRequestedHost = mach_absolute_time();
++                startOutput();
++            }
++        } else {
++            gStartFailed = false;
++            if (gRunning && !gStopAsked) gStopAsked = nowMs();
++            else if (gRunning && nowMs() - gStopAsked >= kKeepMs) {gStopAsked = 0; stopOutput();}
++        }
+         const bool inputReady = gInputMem != nullptr;
+         if (inputReady) {
+             IOLockLock(gLock);
+@@ -1969,6 +2180,73 @@
+ }
+ }  // namespace
+ 
++static void tuneDescribe(uint32_t id, uint32_t *current, uint32_t *minimum, uint32_t *maximum, uint32_t *step) {
++    if (id == T970AudioTuneLead) {
++        *current = __atomic_load_n(&gRequestedLeadFrames, __ATOMIC_ACQUIRE);
++        *minimum = T970AudioLeadMin; *maximum = T970AudioLeadMax; *step = T970AudioLeadStep;
++    } else {
++        *current = __atomic_load_n(&gTuneSchedPct, __ATOMIC_ACQUIRE);
++        *minimum = T970AudioSchedMin; *maximum = T970AudioSchedMax; *step = T970AudioSchedStep;
++    }
++}
++extern "C" int t970_audio_tune_control(uint32_t action, uint32_t id, uint32_t value, uint32_t out[6]) {
++    uint32_t current = 0, minimum = 0, maximum = 0, step = 0;
++    if (action == T970AudioTuneReset) id = T970AudioTuneLead;
++    if (!__atomic_load_n(&gPublished, __ATOMIC_ACQUIRE) || id > T970AudioTuneSchedBudget ||
++        action > T970AudioTuneReset) {
++        if (out) {out[0] = (uint32_t)-1; out[1] = out[2] = out[3] = out[4] = out[5] = 0;}
++        return -1;
++    }
++    tuneDescribe(id, &current, &minimum, &maximum, &step);
++    const uint32_t previous = current;
++    const uint32_t previousSched = __atomic_load_n(&gTuneSchedPct, __ATOMIC_ACQUIRE);
++    int status = 0;
++    if (action == T970AudioTuneSet) {
++        if (value < minimum || value > maximum || (value - minimum) % step) {
++            status = -2;
++        } else if (id == T970AudioTuneLead) {
++            __atomic_store_n(&gRequestedLeadFrames, value, __ATOMIC_RELEASE);
++            __atomic_store_n(&gCtl->lead_frames, value, __ATOMIC_RELEASE);
++            __atomic_add_fetch(&gLeadChanges, 1u, __ATOMIC_RELAXED);
++        } else {
++            __atomic_store_n(&gTuneSchedPct, value, __ATOMIC_RELEASE);
++            __atomic_store_n(&gCtl->tune_sched_pct, value, __ATOMIC_RELEASE);
++            __atomic_add_fetch(&gCtl->tune_generation, 1u, __ATOMIC_RELEASE);
++        }
++    } else if (action == T970AudioTuneReset) {
++        __atomic_store_n(&gRequestedLeadFrames, kLeadFrames, __ATOMIC_RELEASE);
++        __atomic_store_n(&gCtl->lead_frames, kLeadFrames, __ATOMIC_RELEASE);
++        __atomic_store_n(&gTuneSchedPct, 100u, __ATOMIC_RELEASE);
++        __atomic_store_n(&gCtl->tune_sched_pct, 100u, __ATOMIC_RELEASE);
++        __atomic_add_fetch(&gCtl->tune_generation, 1u, __ATOMIC_RELEASE);
++        id = T970AudioTuneLead;
++    }
++    tuneDescribe(id, &current, &minimum, &maximum, &step);
++    if (out) {
++        out[0] = (uint32_t)status;
++        out[1] = current;
++        out[2] = previous;
++        out[3] = minimum;
++        out[4] = maximum;
++        out[5] = step;
++    }
++    if (action != T970AudioTuneQuery && status == 0) {
++        char line[192];
++        snprintf(line, sizeof(line),
++                 "[c3-audio-tune] action=%u id=%u previous=%u value=%u current=%u lead=%u sched=%u/%u generation=%u status=0",
++                 action, id, previous, value, current, __atomic_load_n(&gRequestedLeadFrames, __ATOMIC_ACQUIRE),
++                 previousSched, __atomic_load_n(&gTuneSchedPct, __ATOMIC_ACQUIRE), gCtl->tune_generation);
++        elish_ramoops_log(line);
++    }
++    return status;
++}
++extern "C" int t970_audio_tune(uint32_t id, uint32_t value, uint32_t *previous) {
++    uint32_t out[6] = {};
++    const int status = t970_audio_tune_control(T970AudioTuneSet, id, value, out);
++    if (previous) *previous = status == 0 ? out[2] : out[1];
++    return status;
++}
++
+ extern "C" void elish_performance_audio(ElishAudioStats *out) {
+     if (!__atomic_load_n(&gPublished, __ATOMIC_ACQUIRE)) return;
+     const auto *diag = reinterpret_cast<const T970AudioDiag *>(
+@@ -2028,8 +2306,23 @@
+ extern "C" int t970_audio_request(uint32_t selector) {
+     if (!__atomic_load_n(&gPublished, __ATOMIC_ACQUIRE)) return -1;
+     switch (selector) {
+-    case T970AudioStartOutput: __atomic_or_fetch(&gWant, T970AudioOutputRunning, __ATOMIC_ACQ_REL); break;
+-    case T970AudioStopOutput: __atomic_and_fetch(&gWant, ~T970AudioOutputRunning, __ATOMIC_ACQ_REL); break;
++    case T970AudioStartOutput: {
++        const uint32_t state = __atomic_load_n(&gCtl->state, __ATOMIC_ACQUIRE);
++        if (!(state & T970AudioOutputStarting)) gStartRequestedHost = mach_absolute_time();
++        if (!(state & T970AudioOutputRunning)) {
++            __atomic_and_fetch(&gCtl->state, ~T970AudioOutputFailed, __ATOMIC_ACQ_REL);
++            __atomic_or_fetch(&gCtl->state, T970AudioOutputStarting, __ATOMIC_ACQ_REL);
++        }
++        __atomic_or_fetch(&gWant, T970AudioOutputRunning, __ATOMIC_ACQ_REL);
++        break;
++    }
++    case T970AudioStopOutput: {
++        __atomic_and_fetch(&gWant, ~T970AudioOutputRunning, __ATOMIC_ACQ_REL);
++        const bool starting = (__atomic_load_n(&gCtl->state, __ATOMIC_ACQUIRE) & T970AudioOutputStarting) != 0;
++        __atomic_and_fetch(&gCtl->state, ~T970AudioOutputStarting, __ATOMIC_ACQ_REL);
++        if (starting) __atomic_or_fetch(&gCtl->state, T970AudioOutputFailed, __ATOMIC_ACQ_REL);
++        break;
++    }
+     case T970AudioStartInput:
+         if (!(__atomic_load_n(&gCtl->state, __ATOMIC_ACQUIRE) & T970AudioInputReady)) return -1;
+         __atomic_or_fetch(&gWant, T970AudioInputRunning, __ATOMIC_ACQ_REL);
+--- a/package/T970AudioService.cpp
++++ b/package/T970AudioService.cpp
+@@ -14,6 +14,7 @@
+ 
+ extern "C" IOBufferMemoryDescriptor *t970_audio_memory(uint32_t type);   // retained; null when absent
+ extern "C" int t970_audio_request(uint32_t selector);                     // 0 accepted
++extern "C" int t970_audio_tune_control(uint32_t action, uint32_t id, uint32_t value, uint32_t out[6]);
+ // [0] service state (1 published; negative: the step that failed), [1] opens, [2] closes, [3] requests, [4] refused requests,
+ // [5] memory maps
+ extern "C" {volatile int32_t t970_audio_service[8];}
+@@ -171,6 +172,19 @@
+         if (selector == T970AudioSetHostClock && current_task() == owner &&
+             args->scalarInputCount == 1 && !args->structureInputSize)
+             return setHostClock(owner, args->scalarInput[0]);
++        if (selector == T970AudioTune) {
++            if (current_task() != owner || closing || !args || args->scalarInputCount != 3 ||
++                args->scalarOutputCount != 6 || !args->scalarInput || !args->scalarOutput ||
++                args->structureInputSize || args->structureOutputSize ||
++                args->structureInputDescriptor || args->structureOutputDescriptor)
++                return kIOReturnBadArgument;
++            uint32_t out[6] = {};
++            const int status = t970_audio_tune_control(args->scalarInput[0], args->scalarInput[1],
++                                                       args->scalarInput[2], out);
++            for (unsigned i = 0; i < 6; ++i) args->scalarOutput[i] = out[i];
++            args->scalarOutputCount = 6;
++            return status == 0 ? kIOReturnSuccess : status == -2 ? kIOReturnBadArgument : kIOReturnNotReady;
++        }
+         if (selector > T970AudioStopInput || args->scalarInputCount || args->structureInputSize) return kIOReturnBadArgument;
+         t970_audio_service[3] = t970_audio_service[3] + 1;
+         const bool input = selector == T970AudioStartInput || selector == T970AudioStopInput;

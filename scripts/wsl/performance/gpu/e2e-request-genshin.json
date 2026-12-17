@@ -1,0 +1,110 @@
+{
+  "schema": "elish.e2e-request.v1",
+  "module": "01",
+  "node": "GPU-SCHEDULING",
+  "profile": "genshin-pressure",
+  "entry": {
+    "path": "scripts/elish-hil/gpu.py",
+    "function": "exercise_genshin",
+    "signature": "exercise_genshin(request, directory, bundle=None)",
+    "equivalent": "exercise(request, directory, game=\"genshin\", profile=\"pressure\", bundle=None)",
+    "sha256": "e0a17235bd962612a74ee59bf0abc80b7b0fc0c726eeb498accb33e95f6328c2"
+  },
+  "game": {
+    "title": "原神",
+    "candidate_bundles": [
+      "com.miHoYo.Yuanshen",
+      "com.miHoYo.GenshinImpact"
+    ],
+    "bundle_requirement": "主代理应在真机核对实际安装包标识并显式传入 bundle；内置候选用于自动尝试，本机现有录制不含原神",
+    "scene_requirement": "登录并进入高压游戏内场景后启动测量，两阶段保持同一场景、进程、方向和 120 Hz 刷新率"
+  },
+  "requested_runtime_seconds": 180,
+  "suggested_watchdog_seconds": 300,
+  "boot_requirements": {
+    "gpu_published": true,
+    "existing_gpu_modes": [11, 12],
+    "required_capabilities": ["published", "gx_ready", "thermal", "hfi", "wait"],
+    "optional_boot_args": ["pipa-gpu-bw=1"],
+    "bandwidth_note": "默认 A650GmuDdrVote=0 时带宽表只有 0 档，高压模式仍可验证等待参数；启用带宽表后性能阶段才使用第 1 档"
+  },
+  "session": {
+    "stage_seconds": 45,
+    "stages": [
+      {
+        "name": "default",
+        "parameters": "启动默认档位与等待 100/20 us"
+      },
+      {
+        "name": "performance",
+        "parameters": {
+          "perf_index": "limits.perf_max，A650 为 7 即 670 MHz",
+          "bandwidth_index": "limits.bandwidth_count - 1，带宽表存在时取最高可用档",
+          "wait_sleep_us": 25,
+          "wait_spin_us": 5
+        }
+      }
+    ],
+    "comparable_scene_screenshots": [
+      "gpu-stage-default-before.png",
+      "gpu-stage-default-after.png",
+      "gpu-stage-performance-before.png",
+      "gpu-stage-performance-after.png"
+    ],
+    "restore": "无论阶段是否成功，finally 中执行 gpu-control restore 并核对档位、带宽、等待参数、GPU 频率和 GX 状态",
+    "artifacts": [
+      "boot.log",
+      "console.log",
+      "requests.jsonl",
+      "gpu-exercise.json",
+      "gpu-game.png",
+      "<UUID>.elishperf"
+    ],
+    "post_exercise_export": "在 exercise_genshin 返回后，使用现有 scenarios.export(device, 'play-export.py', run_directory_name, recording.name, str(recording.game_pid)) 导出"
+  },
+  "kernel_integration": {
+    "using_module_request": "scripts/wsl/performance/gpu/e2e-request.json",
+    "device_tree_patch": "scripts/wsl/performance/gpu/patches/gpu-runtime.patch",
+    "soc_feed_patch": "scripts/wsl/performance/gpu/patches/A650Gmu-runtime.patch",
+    "adrenoprobed_patch": "scripts/wsl/performance/gpu/patches/adrenoprobed-gpu-control.patch"
+  },
+  "recompute": {
+    "path": "sprints/20261215/gpu-scheduling/recompute.py",
+    "sha256": "fd8980c56882adf9e03161f6603f989bfb2b1a3d6235adce7dfee4e08996e36b",
+    "command": "python3 -B sprints/20261215/gpu-scheduling/recompute.py <recording.elishperf> --exercise-json <run>/gpu-exercise.json --source primary --target-fps 120 -o sprints/20261215/gpu-scheduling/<run>.json",
+    "comparison_fields": [
+      "fps",
+      "gpu_utilization_mean_pct",
+      "gpu_utilization_p50_pct",
+      "gpu_utilization_p95_pct",
+      "gpu_busy_ge_90_pct",
+      "gpu_frequency_mean_mhz",
+      "gpu_at_max_frequency_pct",
+      "gpu_render_mean_us",
+      "gpu_render_p95_us",
+      "gpu_queue_mean_us",
+      "gpu_queue_p95_us",
+      "slow_frames",
+      "missed_refreshes",
+      "submit_mean_us",
+      "cpu_mean_pct",
+      "app_cpu_mean_pct",
+      "memory_used_mean_pct",
+      "hottest_mean_c"
+    ]
+  },
+  "hardware_safety": {
+    "stock_max_frequency_only": true,
+    "voltage_or_clock_overclock": false,
+    "gmu_frequency_path": "GMU HFI GX_BW_PERF_VOTE，不修改 OOB 上电握手",
+    "oob_power_handshake_modified": false,
+    "thermal_or_power_policy_modified": false,
+    "direct_rpmh_ddr_vote_exposed": false,
+    "requires_published_gpu": true,
+    "requires_gx_ready": true,
+    "requires_valid_thermal": true,
+    "requires_live_hfi": true,
+    "default_restore_required": true,
+    "watchdog_required": true
+  }
+}

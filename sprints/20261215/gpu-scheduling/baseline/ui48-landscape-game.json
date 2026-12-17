@@ -1,0 +1,1850 @@
+{
+  "schema": "elish.performance.analysis.v1",
+  "generated_utc": "2026-12-15T12:43:24+00:00",
+  "analysis_rules": {
+    "timebase": "CLOCK_UPTIME_RAW，单位微秒；.elishperf、P2 窗口与退役区间按同一时钟关联",
+    "percentiles": "排序后按包含端点的线性插值计算 P50、P90、P95、P99、P99.9，与性能应用 analyze.py 的 inclusive 分位数一致",
+    "physical_jank": "帧间隔严格超过当前刷新周期的 1.5 倍计为物理慢帧，错过刷新次数为四舍五入周期数减 1",
+    "perfdog_jank": "每个连续帧流在已有三个前序帧后，当前间隔大于前三个间隔均值的 2 倍且大于 83.333 毫秒为 Jank，大于 125 毫秒为 BigJank；分段、来源变化或覆盖后重置",
+    "display_counts": "应用完成、合成完成、屏幕呈现、内核显示退役分别计数；只有逐刷新像素摘要才能判定有效画面和重复帧",
+    "event_alignment": "逐帧事件与重叠采样区间对齐；硬件计数通常每 250 毫秒采样一次，不能把单帧事件等同于单次硬件计数",
+    "attribution": "精确显示退役区间为高可信；GPU 队列等待或渲染时间为中可信；利用率、内存压力、触控重合和音频异常为低可信候选"
+  },
+  "recording": {
+    "samples": 1372,
+    "checkpoints": 299,
+    "breaks": 0,
+    "lost_total": 0,
+    "bytes": 10705107,
+    "sha256": "0a3f2a911e7e6e047b3ea5fc5d83ad7bf4d9eef5b92a617c3a271d66c459e729",
+    "duration_us": 342697366,
+    "file_sha256": "3d578bc2b688d30cd3856afa6f6ab95502d90da11491648bd916648c1f54ef5e",
+    "path": ".local/gfx-hil/ui48-p2-landscape/70F235BA-1AFF-49E8-9E25-76CD2E64642D.elishperf",
+    "filename": "70F235BA-1AFF-49E8-9E25-76CD2E64642D.elishperf",
+    "started_utc": "2026-12-15T09:36:09.349Z",
+    "ended_utc": "2026-12-15T09:41:51.969Z",
+    "device": {
+      "machine": "iPad7,1",
+      "system_name": "Darwin",
+      "system_version": "Version 17.7.11 (Build 21H461)",
+      "kernel": "23.6.0",
+      "collector": "elish-performanced",
+      "period_us": 250000,
+      "abi": 1
+    },
+    "jank_rule": "以屏幕当前刷新周期为基准，帧间隔超过 1.5 倍周期计为慢帧。错过刷新数为四舍五入后的周期数减 1。切换前台、录制断点分段。无持续刷新证据时不推算慢帧。"
+  },
+  "version": {
+    "label": "gfx-scene48-debug-hil",
+    "source": "boot_log",
+    "image_tag": "gfx-scene48-debug-hil",
+    "image_sha256": "81ee764038a96915dad0edac79383f6081266c5fa653efeedc8a3c214e00d6fe"
+  },
+  "selection": {
+    "source": "primary",
+    "bundle": "com.bilibili.star",
+    "target_fps": 120,
+    "target_fps_source": "user",
+    "start_s": 0.0,
+    "end_s": null,
+    "pid": null
+  },
+  "coverage": {
+    "selected_samples": 100,
+    "segments": 3,
+    "samples_by_foreground": {
+      "com.bilibili.star": 100
+    },
+    "samples_by_primary_fps_source": {
+      "app": 68,
+      "screen": 31,
+      "unknown": 1
+    },
+    "hz_counts": {
+      "120": 100
+    },
+    "orientation_counts": {
+      "3": 100
+    },
+    "foreground_source_counts": {
+      "layout": 100
+    }
+  },
+  "official_check": {
+    "analyzer": "scripts/elish-performance-app/analyze.py",
+    "matched": true,
+    "sources_checked": [
+      "app",
+      "screen"
+    ]
+  },
+  "frames": {
+    "screen": {
+      "interval_us": {
+        "count": 39,
+        "mean": 15384.051,
+        "median": 8416,
+        "p99": 41674.9,
+        "maximum": 41787,
+        "p01": 8192.18,
+        "p95": 34500.8
+      },
+      "fps": 65.002,
+      "jitter_us": {
+        "count": 38,
+        "mean": 4271.974,
+        "median": 175.5,
+        "p99": 17225.83,
+        "maximum": 17389,
+        "p01": 8.96,
+        "p95": 16774.6
+      },
+      "changes_2x": 8,
+      "repeated_2x": 3,
+      "intervals": 39,
+      "duration_us": 599978,
+      "rated_intervals": 39,
+      "recovery_intervals": 0,
+      "recovery_us": 0,
+      "over_33333_us": 4,
+      "over_50000_us": 0,
+      "over_100000_us": 0,
+      "slow_frames": 16,
+      "missed_refreshes": 33,
+      "target": {
+        "fps": 120,
+        "source": "user",
+        "rated_intervals": 39,
+        "slow_frames": 16,
+        "missed_frames": 33
+      },
+      "interval_percentiles_us": {
+        "count": 39,
+        "mean": 15384.051,
+        "min": 8188.0,
+        "p50": 8416.0,
+        "p90": 33330.8,
+        "p95": 34500.8,
+        "p99": 41674.9,
+        "p999": 41775.79,
+        "max": 41787.0,
+        "unit": "us"
+      },
+      "jank": {
+        "rule": "帧间隔严格超过 1.5 倍当前刷新周期",
+        "count": 16,
+        "pct_of_intervals": 41.026,
+        "pct_of_rated_intervals": 41.026,
+        "max_consecutive_slow_intervals": 8,
+        "consecutive_slow_sequences_ge2": 4
+      },
+      "missed_refresh_pct": 45.833,
+      "perfdog": {
+        "rule": "帧间隔严格大于前三个连续帧间隔均值的 2 倍且大于 83.333 毫秒为 Jank，大于 125 毫秒为 BigJank",
+        "ratio_threshold": 2.0,
+        "jank_min_us_exclusive": 83333.333,
+        "big_jank_min_us_exclusive": 125000,
+        "classifiable_intervals": 36,
+        "unclassified_intervals": 3,
+        "jank": {
+          "count": 0,
+          "pct": 0.0
+        },
+        "big_jank": {
+          "count": 0,
+          "pct": 0.0
+        }
+      }
+    },
+    "app": {
+      "interval_us": {
+        "count": 711,
+        "mean": 23291.146,
+        "median": 9467,
+        "p99": 22146.5,
+        "maximum": 7175389,
+        "p01": 5935.0,
+        "p95": 15724.5
+      },
+      "fps": 42.935,
+      "jitter_us": {
+        "count": 708,
+        "mean": 4281.675,
+        "median": 2585.0,
+        "p99": 15996.23,
+        "maximum": 335471,
+        "p01": 18.0,
+        "p95": 9685.9
+      },
+      "changes_2x": 112,
+      "repeated_2x": 52,
+      "intervals": 711,
+      "duration_us": 16560005,
+      "rated_intervals": 711,
+      "recovery_intervals": 2,
+      "recovery_us": 8843067,
+      "over_33333_us": 6,
+      "over_50000_us": 5,
+      "over_100000_us": 4,
+      "slow_frames": 121,
+      "missed_refreshes": 1252,
+      "target": {
+        "fps": 120,
+        "source": "user",
+        "rated_intervals": 711,
+        "slow_frames": 121,
+        "missed_frames": 1252
+      },
+      "interval_percentiles_us": {
+        "count": 711,
+        "mean": 23291.146,
+        "min": 367.0,
+        "p50": 9467.0,
+        "p90": 14254.0,
+        "p95": 15724.5,
+        "p99": 22146.5,
+        "p999": 3264914.19,
+        "max": 7175389.0,
+        "unit": "us"
+      },
+      "jank": {
+        "rule": "帧间隔严格超过 1.5 倍当前刷新周期",
+        "count": 121,
+        "pct_of_intervals": 17.018,
+        "pct_of_rated_intervals": 17.018,
+        "max_consecutive_slow_intervals": 6,
+        "consecutive_slow_sequences_ge2": 7
+      },
+      "missed_refresh_pct": 63.78,
+      "perfdog": {
+        "rule": "帧间隔严格大于前三个连续帧间隔均值的 2 倍且大于 83.333 毫秒为 Jank，大于 125 毫秒为 BigJank",
+        "ratio_threshold": 2.0,
+        "jank_min_us_exclusive": 83333.333,
+        "big_jank_min_us_exclusive": 125000,
+        "classifiable_intervals": 708,
+        "unclassified_intervals": 3,
+        "jank": {
+          "count": 1,
+          "pct": 0.141
+        },
+        "big_jank": {
+          "count": 1,
+          "pct": 0.141
+        }
+      }
+    }
+  },
+  "frame_accounting": {
+    "app": {
+      "reported_samples": 99,
+      "empty_samples": 66,
+      "missing_samples": 1,
+      "selected_completion_timestamps": 711,
+      "all_foreground_completion_timestamps": 711
+    },
+    "screen": {
+      "reported_samples": 99,
+      "empty_samples": 59,
+      "missing_samples": 1,
+      "selected_completion_timestamps": 838,
+      "all_foreground_completion_timestamps": 24884
+    },
+    "compositor": {
+      "reported_samples": 0,
+      "empty_samples": 0,
+      "missing_samples": 100,
+      "selected_completion_timestamps": 0,
+      "all_foreground_completion_timestamps": 0
+    },
+    "present_records": {
+      "count": 712,
+      "unique_completion_timestamps": 712,
+      "flags": {
+        "7": 712
+      },
+      "gpu_us": {
+        "count": 712,
+        "mean": 6559.492,
+        "min": 5591.0,
+        "p50": 6567.0,
+        "p90": 6856.8,
+        "p95": 6902.45,
+        "p99": 7094.2,
+        "p999": 7638.24,
+        "max": 7752.0,
+        "unit": "us"
+      },
+      "queue_us": {
+        "count": 712,
+        "mean": 587.723,
+        "min": 172.0,
+        "p50": 417.0,
+        "p90": 1067.0,
+        "p95": 1450.85,
+        "p99": 3076.46,
+        "p999": 4292.446,
+        "max": 4729.0,
+        "unit": "us"
+      },
+      "draws": {
+        "count": 712,
+        "mean": 3.874,
+        "min": 2.0,
+        "p50": 4.0,
+        "p90": 4.0,
+        "p95": 4.0,
+        "p99": 4.0,
+        "p999": 4.0,
+        "max": 4.0,
+        "unit": "draws"
+      }
+    },
+    "display": {
+      "screen_presented_frames_selected": 838,
+      "screen_presented_frames_all_foreground": 24884,
+      "app_completed_frames_selected": 711,
+      "compositor_completed_frames_selected": 0,
+      "console_windows": [],
+      "display_retired_frames_total": null,
+      "screen_vs_retired_delta_total": null
+    }
+  },
+  "processors": {
+    "cpu": {
+      "utilization_pct": {
+        "count": 100,
+        "mean": 74.36,
+        "min": 12.121,
+        "p50": 83.003,
+        "p90": 93.66,
+        "p95": 97.463,
+        "p99": 98.477,
+        "p999": 99.113,
+        "max": 99.184,
+        "unit": "%"
+      },
+      "app_utilization_pct": {
+        "count": 99,
+        "mean": 120.894,
+        "min": 2.49,
+        "p50": 110.768,
+        "p90": 168.352,
+        "p95": 193.058,
+        "p99": 243.095,
+        "p999": 244.254,
+        "max": 244.382,
+        "unit": "%"
+      },
+      "cycles": {
+        "count": 63,
+        "mean": 572708211.429,
+        "min": 12887850.0,
+        "p50": 624387138.0,
+        "p90": 848644116.8,
+        "p95": 1220936584.3,
+        "p99": 1950437344.02,
+        "p999": 1978519882.002,
+        "max": 1981640164.0,
+        "unit": "cycles"
+      },
+      "cycles_samples": 63,
+      "cycles_coverage_pct": 63.0,
+      "cycles_measured_sum": 36080617320,
+      "cycles_missing": {
+        "baseline": 1,
+        "threads_changed": 23,
+        "pmu_incomplete": 12,
+        "thread_count_mismatch": 1
+      },
+      "cores": {
+        "0": {
+          "mhz": {
+            "count": 100,
+            "mean": 1491.4,
+            "min": 1248.0,
+            "p50": 1420.0,
+            "p90": 1612.0,
+            "p95": 1804.0,
+            "p99": 1804.0,
+            "p999": 1804.0,
+            "max": 1804.0,
+            "unit": "MHz"
+          },
+          "pct": {
+            "count": 100,
+            "mean": 85.0,
+            "min": 8.333,
+            "p50": 100.0,
+            "p90": 100.0,
+            "p95": 100.0,
+            "p99": 100.0,
+            "p999": 100.0,
+            "max": 100.0,
+            "unit": "%"
+          },
+          "cycles": {
+            "count": 100,
+            "mean": 301948603.36,
+            "min": 37076250.0,
+            "p50": 316971946.0,
+            "p90": 395277352.2,
+            "p95": 402506361.15,
+            "p99": 425610304.65,
+            "p999": 498628525.365,
+            "max": 506741661.0,
+            "unit": "cycles"
+          }
+        },
+        "1": {
+          "mhz": {
+            "count": 100,
+            "mean": 1491.4,
+            "min": 1248.0,
+            "p50": 1420.0,
+            "p90": 1612.0,
+            "p95": 1804.0,
+            "p99": 1804.0,
+            "p999": 1804.0,
+            "max": 1804.0,
+            "unit": "MHz"
+          },
+          "pct": {
+            "count": 100,
+            "mean": 84.229,
+            "min": 12.0,
+            "p50": 100.0,
+            "p90": 100.0,
+            "p95": 100.0,
+            "p99": 100.0,
+            "p999": 100.0,
+            "max": 100.0,
+            "unit": "%"
+          },
+          "cycles": {
+            "count": 100,
+            "mean": 299622875.33,
+            "min": 52106179.0,
+            "p50": 313577876.0,
+            "p90": 396715833.3,
+            "p95": 406560314.65,
+            "p99": 429602861.84,
+            "p999": 490426249.784,
+            "max": 497184404.0,
+            "unit": "cycles"
+          }
+        },
+        "2": {
+          "mhz": {
+            "count": 100,
+            "mean": 1491.4,
+            "min": 1248.0,
+            "p50": 1420.0,
+            "p90": 1612.0,
+            "p95": 1804.0,
+            "p99": 1804.0,
+            "p999": 1804.0,
+            "max": 1804.0,
+            "unit": "MHz"
+          },
+          "pct": {
+            "count": 100,
+            "mean": 84.713,
+            "min": 11.538,
+            "p50": 100.0,
+            "p90": 100.0,
+            "p95": 100.0,
+            "p99": 100.0,
+            "p999": 100.0,
+            "max": 100.0,
+            "unit": "%"
+          },
+          "cycles": {
+            "count": 100,
+            "mean": 300809484.47,
+            "min": 38796039.0,
+            "p50": 323997823.5,
+            "p90": 398636428.6,
+            "p95": 405411468.9,
+            "p99": 424588128.92,
+            "p999": 491023754.792,
+            "max": 498405491.0,
+            "unit": "cycles"
+          }
+        },
+        "3": {
+          "mhz": {
+            "count": 100,
+            "mean": 1491.4,
+            "min": 1248.0,
+            "p50": 1420.0,
+            "p90": 1612.0,
+            "p95": 1804.0,
+            "p99": 1804.0,
+            "p999": 1804.0,
+            "max": 1804.0,
+            "unit": "MHz"
+          },
+          "pct": {
+            "count": 100,
+            "mean": 83.327,
+            "min": 8.333,
+            "p50": 100.0,
+            "p90": 100.0,
+            "p95": 100.0,
+            "p99": 100.0,
+            "p999": 100.0,
+            "max": 100.0,
+            "unit": "%"
+          },
+          "cycles": {
+            "count": 100,
+            "mean": 296484394.87,
+            "min": 37111763.0,
+            "p50": 329298948.0,
+            "p90": 397216974.3,
+            "p95": 405719465.0,
+            "p99": 423576284.42,
+            "p999": 490192204.142,
+            "max": 497593973.0,
+            "unit": "cycles"
+          }
+        },
+        "4": {
+          "mhz": {
+            "count": 100,
+            "mean": 2119.68,
+            "min": 1862.0,
+            "p50": 2054.0,
+            "p90": 2246.0,
+            "p95": 2419.0,
+            "p99": 2419.0,
+            "p999": 2419.0,
+            "max": 2419.0,
+            "unit": "MHz"
+          },
+          "pct": {
+            "count": 100,
+            "mean": 73.019,
+            "min": 8.696,
+            "p50": 78.261,
+            "p90": 100.0,
+            "p95": 100.0,
+            "p99": 100.0,
+            "p999": 100.0,
+            "max": 100.0,
+            "unit": "%"
+          },
+          "cycles": {
+            "count": 100,
+            "mean": 365412744.55,
+            "min": 0.0,
+            "p50": 373639165.5,
+            "p90": 467384053.9,
+            "p95": 493453076.7,
+            "p99": 1408634465.78,
+            "p999": 1763198184.278,
+            "max": 1802594153.0,
+            "unit": "cycles"
+          }
+        },
+        "5": {
+          "mhz": {
+            "count": 100,
+            "mean": 2119.68,
+            "min": 1862.0,
+            "p50": 2054.0,
+            "p90": 2246.0,
+            "p95": 2419.0,
+            "p99": 2419.0,
+            "p999": 2419.0,
+            "max": 2419.0,
+            "unit": "MHz"
+          },
+          "pct": {
+            "count": 100,
+            "mean": 68.282,
+            "min": 12.0,
+            "p50": 74.457,
+            "p90": 95.833,
+            "p95": 96.008,
+            "p99": 100.0,
+            "p999": 100.0,
+            "max": 100.0,
+            "unit": "%"
+          },
+          "cycles": {
+            "count": 100,
+            "mean": 341570345.01,
+            "min": 74334918.0,
+            "p50": 371953290.5,
+            "p90": 484941570.5,
+            "p95": 518780335.25,
+            "p99": 595493089.52,
+            "p999": 668792854.652,
+            "max": 676937273.0,
+            "unit": "cycles"
+          }
+        },
+        "6": {
+          "mhz": {
+            "count": 100,
+            "mean": 2119.68,
+            "min": 1862.0,
+            "p50": 2054.0,
+            "p90": 2246.0,
+            "p95": 2419.0,
+            "p99": 2419.0,
+            "p999": 2419.0,
+            "max": 2419.0,
+            "unit": "MHz"
+          },
+          "pct": {
+            "count": 100,
+            "mean": 70.453,
+            "min": 8.333,
+            "p50": 76.462,
+            "p90": 96.0,
+            "p95": 100.0,
+            "p99": 100.0,
+            "p999": 100.0,
+            "max": 100.0,
+            "unit": "%"
+          },
+          "cycles": {
+            "count": 100,
+            "mean": 353778368.86,
+            "min": 0.0,
+            "p50": 373852277.5,
+            "p90": 486937839.9,
+            "p95": 527700404.4,
+            "p99": 727999291.6,
+            "p999": 1683288648.16,
+            "max": 1789431910.0,
+            "unit": "cycles"
+          }
+        },
+        "7": {
+          "mhz": {
+            "count": 100,
+            "mean": 2612.52,
+            "min": 2361.0,
+            "p50": 2553.0,
+            "p90": 2745.0,
+            "p95": 2841.0,
+            "p99": 2841.0,
+            "p999": 2841.0,
+            "max": 2841.0,
+            "unit": "MHz"
+          },
+          "pct": {
+            "count": 100,
+            "mean": 44.885,
+            "min": 0.0,
+            "p50": 51.0,
+            "p90": 79.327,
+            "p95": 91.667,
+            "p99": 92.32,
+            "p999": 93.426,
+            "max": 93.548,
+            "unit": "%"
+          },
+          "cycles": {
+            "count": 100,
+            "mean": 287134921.22,
+            "min": 6869001.0,
+            "p50": 341433810.5,
+            "p90": 501483692.3,
+            "p95": 553042601.05,
+            "p99": 597910772.81,
+            "p999": 766119972.881,
+            "max": 784809884.0,
+            "unit": "cycles"
+          }
+        }
+      }
+    },
+    "gpu": {
+      "utilization_pct": {
+        "count": 100,
+        "mean": 32.573,
+        "min": 0.0,
+        "p50": 1.585,
+        "p90": 95.384,
+        "p95": 96.36,
+        "p99": 99.103,
+        "p999": 99.694,
+        "max": 99.76,
+        "unit": "%"
+      },
+      "utilization_coverage": {
+        "reported_samples": 100,
+        "derived_from_busy_ticks_samples": 0,
+        "missing_samples": 0,
+        "adjusted_count": 0
+      },
+      "frequency_mhz": {
+        "count": 100,
+        "mean": 670.0,
+        "min": 670.0,
+        "p50": 670.0,
+        "p90": 670.0,
+        "p95": 670.0,
+        "p99": 670.0,
+        "p999": 670.0,
+        "max": 670.0,
+        "unit": "MHz"
+      },
+      "present": {
+        "count": 712,
+        "unique_completion_timestamps": 712,
+        "flags": {
+          "7": 712
+        },
+        "gpu_us": {
+          "count": 712,
+          "mean": 6559.492,
+          "min": 5591.0,
+          "p50": 6567.0,
+          "p90": 6856.8,
+          "p95": 6902.45,
+          "p99": 7094.2,
+          "p999": 7638.24,
+          "max": 7752.0,
+          "unit": "us"
+        },
+        "queue_us": {
+          "count": 712,
+          "mean": 587.723,
+          "min": 172.0,
+          "p50": 417.0,
+          "p90": 1067.0,
+          "p95": 1450.85,
+          "p99": 3076.46,
+          "p999": 4292.446,
+          "max": 4729.0,
+          "unit": "us"
+        },
+        "draws": {
+          "count": 712,
+          "mean": 3.874,
+          "min": 2.0,
+          "p50": 4.0,
+          "p90": 4.0,
+          "p95": 4.0,
+          "p99": 4.0,
+          "p999": 4.0,
+          "max": 4.0,
+          "unit": "draws"
+        }
+      },
+      "trace": null
+    },
+    "threads": {
+      "samples_with_threads": 100,
+      "max_thread_count": 76,
+      "state_counts": {
+        "1": 185,
+        "3": 6295,
+        "4": 39
+      },
+      "max_thread_pct": 104.453,
+      "sampled_thread_cpu_us": {
+        "count": 100,
+        "mean": 290923.26,
+        "min": 0.0,
+        "p50": 269402.0,
+        "p90": 406530.1,
+        "p95": 439476.75,
+        "p99": 578771.02,
+        "p999": 590266.702,
+        "max": 591544.0,
+        "unit": "us"
+      },
+      "busiest_threads": [
+        {
+          "pid": 327,
+          "tid": 5098,
+          "cpu_us": 16729979,
+          "cycles": 33864940979
+        },
+        {
+          "pid": 327,
+          "tid": 5330,
+          "cpu_us": 3850475,
+          "cycles": 7926699113
+        },
+        {
+          "pid": 327,
+          "tid": 5272,
+          "cpu_us": 2252177,
+          "cycles": 3214981237
+        },
+        {
+          "pid": 327,
+          "tid": 5268,
+          "cpu_us": 889960,
+          "cycles": 1858113460
+        },
+        {
+          "pid": 327,
+          "tid": 6002,
+          "cpu_us": 620490,
+          "cycles": 1228916774
+        },
+        {
+          "pid": 327,
+          "tid": 5267,
+          "cpu_us": 543457,
+          "cycles": 1062317221
+        },
+        {
+          "pid": 327,
+          "tid": 5138,
+          "cpu_us": 433851,
+          "cycles": 724027005
+        },
+        {
+          "pid": 327,
+          "tid": 5481,
+          "cpu_us": 387308,
+          "cycles": 418021583
+        },
+        {
+          "pid": 327,
+          "tid": 5934,
+          "cpu_us": 345503,
+          "cycles": 697595599
+        },
+        {
+          "pid": 327,
+          "tid": 5271,
+          "cpu_us": 274403,
+          "cycles": 223417700
+        }
+      ],
+      "sampled_top_thread_names": [
+        {
+          "pid": 327,
+          "tid": 5098,
+          "name": null,
+          "samples": 91,
+          "cpu_us": 16722610,
+          "cycles": 33850259529,
+          "max_pct": 104.45252656602393
+        },
+        {
+          "pid": 327,
+          "tid": 5330,
+          "name": "UnityGfxDeviceWorker",
+          "samples": 36,
+          "cpu_us": 3625784,
+          "cycles": 7463989980,
+          "max_pct": 66.0828841425388
+        },
+        {
+          "pid": 327,
+          "tid": 5272,
+          "name": "metal2vulkan-warm",
+          "samples": 25,
+          "cpu_us": 2212949,
+          "cycles": 3158901246,
+          "max_pct": 66.39159033130221
+        },
+        {
+          "pid": 327,
+          "tid": 5268,
+          "name": "metal2vulkan-scheduler",
+          "samples": 24,
+          "cpu_us": 772415,
+          "cycles": 1607942703,
+          "max_pct": 15.060917756066964
+        },
+        {
+          "pid": 327,
+          "tid": 5481,
+          "name": "Loading.PreloadManager",
+          "samples": 2,
+          "cpu_us": 387308,
+          "cycles": 418021583,
+          "max_pct": 77.7291428155328
+        },
+        {
+          "pid": 327,
+          "tid": 5271,
+          "name": "metal2vulkan-shader-cache",
+          "samples": 2,
+          "cpu_us": 274403,
+          "cycles": 223417700,
+          "max_pct": 66.10134605078177
+        },
+        {
+          "pid": 327,
+          "tid": 5138,
+          "name": null,
+          "samples": 8,
+          "cpu_us": 223252,
+          "cycles": 350186906,
+          "max_pct": 45.065145868803405
+        },
+        {
+          "pid": 327,
+          "tid": 6002,
+          "name": "AURemoteIO::IOThread",
+          "samples": 33,
+          "cpu_us": 212365,
+          "cycles": 446131446,
+          "max_pct": 5.430964387709734
+        },
+        {
+          "pid": 327,
+          "tid": 5213,
+          "name": "Loading.AsyncRead",
+          "samples": 2,
+          "cpu_us": 206582,
+          "cycles": 409819687,
+          "max_pct": 45.51544744390011
+        },
+        {
+          "pid": 327,
+          "tid": 5115,
+          "name": null,
+          "samples": 11,
+          "cpu_us": 94313,
+          "cycles": 167147115,
+          "max_pct": 9.259839231652574
+        }
+      ]
+    },
+    "processes": {
+      "ranking_snapshots": 26,
+      "top_processes": [
+        {
+          "pid": 327,
+          "name": "BanG Dream!",
+          "max_pct": 201.0187406487376,
+          "max_resident": 814018560
+        },
+        {
+          "pid": 164,
+          "name": "siriknowledged",
+          "max_pct": 161.31559216688672,
+          "max_resident": 13721600
+        },
+        {
+          "pid": 330,
+          "name": "com.apple.MapKit.SnapshotService",
+          "max_pct": 134.49464504111162,
+          "max_resident": 99221504
+        },
+        {
+          "pid": 350,
+          "name": "Calendar",
+          "max_pct": 114.07117945328704,
+          "max_resident": 18362368
+        },
+        {
+          "pid": 71,
+          "name": "dasd",
+          "max_pct": 110.23627428211101,
+          "max_resident": 18034688
+        },
+        {
+          "pid": 227,
+          "name": "searchd",
+          "max_pct": 98.83813644904683,
+          "max_resident": 35573760
+        },
+        {
+          "pid": 59,
+          "name": "backboardd",
+          "max_pct": 91.98296971044479,
+          "max_resident": 143228928
+        },
+        {
+          "pid": 213,
+          "name": "CalendarWidgetExtension",
+          "max_pct": 87.64785025462993,
+          "max_resident": 14827520
+        },
+        {
+          "pid": 112,
+          "name": "mobileassetd",
+          "max_pct": 86.94823953939326,
+          "max_resident": 20471808
+        },
+        {
+          "pid": 27,
+          "name": "SpringBoard",
+          "max_pct": 82.34207822825753,
+          "max_resident": 163024896
+        }
+      ]
+    }
+  },
+  "memory": {
+    "used_pct": {
+      "count": 100,
+      "mean": 80.52,
+      "min": 63.383,
+      "p50": 82.036,
+      "p90": 88.014,
+      "p95": 88.35,
+      "p99": 91.258,
+      "p999": 91.516,
+      "max": 91.545,
+      "unit": "%"
+    },
+    "pressure_counts": {
+      "normal": 100
+    },
+    "physical_bytes": {
+      "count": 100,
+      "mean": 5641994240.0,
+      "min": 5641994240.0,
+      "p50": 5641994240.0,
+      "p90": 5641994240.0,
+      "p95": 5641994240.0,
+      "p99": 5641994240.0,
+      "p999": 5641994240.0,
+      "max": 5641994240.0,
+      "unit": "bytes"
+    },
+    "free_bytes": {
+      "count": 100,
+      "mean": 1099066286.08,
+      "min": 477057024.0,
+      "p50": 1013542912.0,
+      "p90": 1820109209.6,
+      "p95": 1851865292.8,
+      "p99": 1953210449.92,
+      "p999": 2054674849.792,
+      "max": 2065948672.0,
+      "unit": "bytes"
+    },
+    "wired_bytes": {
+      "count": 100,
+      "mean": 1383963688.96,
+      "min": 1068007424.0,
+      "p50": 1417220096.0,
+      "p90": 1477030707.2,
+      "p95": 1511410073.6,
+      "p99": 1605828321.28,
+      "p999": 1638283644.928,
+      "max": 1641889792.0,
+      "unit": "bytes"
+    },
+    "file_backed_bytes": {
+      "count": 100,
+      "mean": 2655970672.64,
+      "min": 2147950592.0,
+      "p50": 2608586752.0,
+      "p90": 3062389145.6,
+      "p95": 3079988428.8,
+      "p99": 3104360611.84,
+      "p999": 3110396944.384,
+      "max": 3111067648.0,
+      "unit": "bytes"
+    },
+    "speculative_bytes": {
+      "count": 100,
+      "mean": 1044573675.52,
+      "min": 469663744.0,
+      "p50": 954339328.0,
+      "p90": 1618420121.6,
+      "p95": 1636353433.6,
+      "p99": 1641881149.44,
+      "p999": 1643665772.544,
+      "max": 1643864064.0,
+      "unit": "bytes"
+    },
+    "purgeable_bytes": {
+      "count": 100,
+      "mean": 30577172.48,
+      "min": 28581888.0,
+      "p50": 30668800.0,
+      "p90": 31350784.0,
+      "p95": 32355328.0,
+      "p99": 32724828.16,
+      "p999": 32892706.816,
+      "max": 32911360.0,
+      "unit": "bytes"
+    },
+    "compressor_bytes": {
+      "count": 100,
+      "mean": 0.0,
+      "min": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "p95": 0.0,
+      "p99": 0.0,
+      "p999": 0.0,
+      "max": 0.0,
+      "unit": "bytes"
+    },
+    "counter_deltas": {
+      "compressions": {
+        "delta": 0,
+        "rate_per_s": 0.0,
+        "intervals": 99,
+        "covered_us": 24758893
+      },
+      "decompressions": {
+        "delta": 0,
+        "rate_per_s": 0.0,
+        "intervals": 99,
+        "covered_us": 24758893
+      },
+      "pageins": {
+        "delta": 96286,
+        "rate_per_s": 3888.946,
+        "intervals": 99,
+        "covered_us": 24758893
+      },
+      "pageouts": {
+        "delta": 238,
+        "rate_per_s": 9.613,
+        "intervals": 99,
+        "covered_us": 24758893
+      },
+      "swapins": {
+        "delta": 0,
+        "rate_per_s": 0.0,
+        "intervals": 99,
+        "covered_us": 24758893
+      },
+      "swapouts": {
+        "delta": 0,
+        "rate_per_s": 0.0,
+        "intervals": 99,
+        "covered_us": 24758893
+      }
+    }
+  },
+  "storage": {
+    "app_disk_read_bps": {
+      "count": 99,
+      "mean": 13153859.597,
+      "min": 0.0,
+      "p50": 0.0,
+      "p90": 32751569.877,
+      "p95": 53897556.213,
+      "p99": 216856392.964,
+      "p999": 247731253.713,
+      "max": 251161793.796,
+      "unit": "bytes/s"
+    },
+    "app_disk_write_bps": {
+      "count": 99,
+      "mean": 152031.517,
+      "min": 0.0,
+      "p50": 0.0,
+      "p90": 301035.736,
+      "p95": 518400.394,
+      "p99": 2486939.762,
+      "p999": 6846886.64,
+      "max": 7331325.182,
+      "unit": "bytes/s"
+    }
+  },
+  "network": {
+    "rx_bps": {
+      "count": 80,
+      "mean": 15323.323,
+      "min": 0.0,
+      "p50": 0.0,
+      "p90": 20700.355,
+      "p95": 88738.778,
+      "p99": 264618.081,
+      "p999": 312174.243,
+      "max": 317458.261,
+      "unit": "bytes/s"
+    },
+    "tx_bps": {
+      "count": 80,
+      "mean": 2224.705,
+      "min": 0.0,
+      "p50": 0.0,
+      "p90": 7542.397,
+      "p95": 16082.084,
+      "p99": 22166.565,
+      "p999": 27283.49,
+      "max": 27852.037,
+      "unit": "bytes/s"
+    }
+  },
+  "power": {
+    "temp_c": {
+      "count": 100,
+      "mean": 76.608,
+      "min": 71.6,
+      "p50": 76.7,
+      "p90": 79.8,
+      "p95": 80.62,
+      "p99": 81.408,
+      "p999": 82.121,
+      "max": 82.2,
+      "unit": "C"
+    },
+    "battery_temp_c": {
+      "count": 100,
+      "mean": 33.331,
+      "min": 33.3,
+      "p50": 33.3,
+      "p90": 33.4,
+      "p95": 33.4,
+      "p99": 33.4,
+      "p999": 33.4,
+      "max": 33.4,
+      "unit": "C"
+    },
+    "battery_pct": {
+      "count": 100,
+      "mean": 98.0,
+      "min": 98.0,
+      "p50": 98.0,
+      "p90": 98.0,
+      "p95": 98.0,
+      "p99": 98.0,
+      "p999": 98.0,
+      "max": 98.0,
+      "unit": "%"
+    },
+    "battery_power_mw": {
+      "count": 100,
+      "mean": -186.02,
+      "min": -1092.612,
+      "p50": 0.0,
+      "p90": 391.511,
+      "p95": 391.511,
+      "p99": 391.511,
+      "p999": 391.511,
+      "max": 391.511,
+      "unit": "mW"
+    },
+    "discharge_power_mw": null,
+    "battery_voltage_mv": {
+      "count": 100,
+      "mean": 4392.59,
+      "min": 4388.0,
+      "p50": 4389.0,
+      "p90": 4399.0,
+      "p95": 4399.0,
+      "p99": 4399.0,
+      "p999": 4399.0,
+      "max": 4399.0,
+      "unit": "mV"
+    },
+    "battery_current_ma": {
+      "count": 100,
+      "mean": -42.48,
+      "min": -249.0,
+      "p50": 0.0,
+      "p90": 89.0,
+      "p95": 89.0,
+      "p99": 89.0,
+      "p999": 89.0,
+      "max": 89.0,
+      "unit": "mA"
+    }
+  },
+  "touch": {
+    "samples": 100,
+    "changes": 56,
+    "max_active": 1,
+    "by_source": {
+      "injected": {
+        "reports": 56,
+        "began": 2,
+        "restarts": 0,
+        "max_active": 1,
+        "edge_contacts": 2,
+        "lifts": 2,
+        "move_reports": 52,
+        "initial_contacts": 1,
+        "retouches": 1,
+        "retouch_gap_us": {
+          "count": 1,
+          "mean": 300693.0,
+          "median": 300693,
+          "p99": 300693,
+          "maximum": 300693,
+          "p01": 300693,
+          "p95": 300693
+        },
+        "frames": {
+          "app": {
+            "interval_us": {
+              "count": 56,
+              "mean": 1667678.0,
+              "median": 1667678.0,
+              "p99": 1667678.0,
+              "maximum": 1667678,
+              "p01": 1667678.0,
+              "p95": 1667678.0
+            },
+            "to_frame_end_us": {
+              "count": 56,
+              "mean": 1035094.268,
+              "median": 1034997.5,
+              "p99": 1406874.5,
+              "maximum": 1411555,
+              "p01": 662996.75,
+              "p95": 1388599.25
+            }
+          }
+        },
+        "move_interval_us": {
+          "count": 50,
+          "mean": 8320.32,
+          "median": 8220.5,
+          "p99": 10075.82,
+          "maximum": 10116,
+          "p01": 6852.33,
+          "p95": 9883.5
+        },
+        "inject_to_hid_us": {
+          "count": 56,
+          "mean": 169.107,
+          "median": 123.0,
+          "p99": 773.15,
+          "maximum": 777,
+          "p01": 84.75,
+          "p95": 406.75
+        }
+      }
+    },
+    "lifts": 2,
+    "initial_contacts": 1,
+    "began": 2,
+    "restarts": 0,
+    "retouches": 1,
+    "deltas": {
+      "reports": 56,
+      "forced_releases": 0,
+      "irq_gaps": 0,
+      "read_errors": 48,
+      "firmware_resets": 0,
+      "overflows": 0,
+      "hid_errors": 0,
+      "idle_read_errors": 48,
+      "signal_read_errors": 0,
+      "retries": 0,
+      "recovered_reads": 0,
+      "bad_reports": 48,
+      "out_of_range": 0,
+      "limit_clamps": 0,
+      "reenters": 0,
+      "continuous_reenters": 0,
+      "coalesced_moves": 0,
+      "injected_reports": 56
+    },
+    "frames": {
+      "app": {
+        "interval_us": {
+          "count": 56,
+          "mean": 1667678.0,
+          "median": 1667678.0,
+          "p99": 1667678.0,
+          "maximum": 1667678,
+          "p01": 1667678.0,
+          "p95": 1667678.0
+        },
+        "to_frame_end_us": {
+          "count": 56,
+          "mean": 1035094.268,
+          "median": 1034997.5,
+          "p99": 1406874.5,
+          "maximum": 1411555,
+          "p01": 662996.75,
+          "p95": 1388599.25
+        }
+      }
+    },
+    "retouch_gap_us": {
+      "count": 1,
+      "mean": 300693.0,
+      "median": 300693,
+      "p99": 300693,
+      "maximum": 300693,
+      "p01": 300693,
+      "p95": 300693
+    },
+    "irq_to_hid_us": null,
+    "event_correlation": {
+      "events_with_touch_report_inside_interval": 1,
+      "event_touch_report_overlap_note": "事件时间内存在 HID 上报仅表示时间重合，不能单独证明触控造成卡顿"
+    }
+  },
+  "audio": {
+    "samples": 100,
+    "timing_samples": 76,
+    "deltas": {
+      "sent": 1852,
+      "returned": 1852,
+      "errors": 0,
+      "late": 0,
+      "resyncs": 0,
+      "holes": 1
+    },
+    "written_minus_timeline_ms": {
+      "count": 76,
+      "mean": 44.232,
+      "median": 44.16666666666667,
+      "p99": 45.745,
+      "maximum": 45.791666666666664,
+      "p01": 42.057,
+      "p95": 45.552
+    },
+    "taken_minus_timeline_ms": {
+      "count": 76,
+      "mean": 13.405,
+      "median": 13.447916666666668,
+      "p99": 18.948,
+      "maximum": 19.166666666666668,
+      "p01": 8.312,
+      "p95": 18.312
+    },
+    "written_minus_taken_ms": {
+      "count": 76,
+      "mean": 30.827,
+      "median": 31.083333333333332,
+      "p99": 36.354,
+      "maximum": 36.416666666666664,
+      "p01": 24.896,
+      "p95": 34.583
+    },
+    "extended_percentiles": {
+      "snapshots": 100,
+      "timing_snapshots": 76,
+      "written_minus_timeline_ms": {
+        "count": 76,
+        "mean": 44.232,
+        "min": 41.604,
+        "p50": 44.167,
+        "p90": 45.302,
+        "p95": 45.552,
+        "p99": 45.745,
+        "p999": 45.787,
+        "max": 45.792,
+        "unit": "ms"
+      },
+      "taken_minus_timeline_ms": {
+        "count": 76,
+        "mean": 13.405,
+        "min": 8.25,
+        "p50": 13.448,
+        "p90": 17.292,
+        "p95": 18.312,
+        "p99": 18.948,
+        "p999": 19.145,
+        "max": 19.167,
+        "unit": "ms"
+      },
+      "written_minus_taken_ms": {
+        "count": 76,
+        "mean": 30.827,
+        "min": 24.333,
+        "p50": 31.083,
+        "p90": 34.417,
+        "p95": 34.583,
+        "p99": 36.354,
+        "p999": 36.41,
+        "max": 36.417,
+        "unit": "ms"
+      }
+    },
+    "event_correlation": {
+      "events_with_audio_interval_delta": 14,
+      "event_audio_snapshot_note": "事件归因使用覆盖事件采样区间的音频快照；短帧间隔通常没有独立音频快照"
+    }
+  },
+  "external_context": {
+    "directory": ".local/gfx-hil/ui48-p2-landscape",
+    "console": null,
+    "p2": null,
+    "display_trace": null,
+    "scanout": null
+  },
+  "attribution_summary": {
+    "events_considered": 137,
+    "physical_jank_events": 137,
+    "perfdog_jank_events": 1,
+    "perfdog_big_jank_events": 1,
+    "recovery_events": 2,
+    "events_with_overlapping_telemetry": 137,
+    "events_with_audio_interval_delta": 14,
+    "events_with_console_retirement_gap": 0,
+    "events_with_touch_report_inside_interval": 1,
+    "by_primary": {
+      "application_or_pipeline_gap": 15,
+      "cpu_saturation": 16,
+      "gpu_high_utilization": 97,
+      "recovery_after_no_source_update": 2,
+      "unattributed_pipeline_gap": 7
+    },
+    "by_confidence": {
+      "low": 137
+    },
+    "signal_presence": {
+      "audio_delivery_anomaly": {
+        "present": 1,
+        "absent": 13,
+        "unknown": 123
+      },
+      "cpu_saturation": {
+        "present": 35,
+        "absent": 102,
+        "unknown": 0
+      },
+      "display_retirement_gap": {
+        "present": 0,
+        "absent": 0,
+        "unknown": 137
+      },
+      "gpu_high_utilization": {
+        "present": 97,
+        "absent": 40,
+        "unknown": 0
+      },
+      "gpu_queue_wait": {
+        "present": 0,
+        "absent": 121,
+        "unknown": 16
+      },
+      "gpu_render_time": {
+        "present": 0,
+        "absent": 121,
+        "unknown": 16
+      },
+      "memory_pressure": {
+        "present": 0,
+        "absent": 137,
+        "unknown": 0
+      },
+      "touch_activity": {
+        "present": 1,
+        "absent": 136,
+        "unknown": 0
+      }
+    }
+  },
+  "aligned_events": [],
+  "field_availability": {
+    "frames.frame_intervals": {
+      "status": "present",
+      "detail": {
+        "intervals": 750
+      }
+    },
+    "frames.refresh_rate_jank_rule": {
+      "status": "present",
+      "detail": {
+        "rated_intervals": 750
+      }
+    },
+    "frames.missed_refreshes": {
+      "status": "present"
+    },
+    "frames.perfdog_jank_big_jank": {
+      "status": "present",
+      "detail": {
+        "classifiable_intervals": 744
+      }
+    },
+    "display.display_retirements": {
+      "status": "missing",
+      "reason": "console_log_unavailable_or_invalid"
+    },
+    "display.retirement_gaps": {
+      "status": "missing",
+      "reason": "console_log_unavailable_or_invalid"
+    },
+    "frames.effective_content_frames": {
+      "status": "missing",
+      "reason": "scanout_pixel_hashes_unavailable"
+    },
+    "frames.duplicate_frames": {
+      "status": "missing",
+      "reason": "scanout_pixel_hashes_unavailable"
+    },
+    "frames.effective_fps": {
+      "status": "missing",
+      "reason": "scanout_pixel_hashes_unavailable"
+    },
+    "cpu.utilization": {
+      "status": "present"
+    },
+    "cpu.core_frequency": {
+      "status": "present"
+    },
+    "cpu.core_utilization": {
+      "status": "present"
+    },
+    "cpu.core_cycles": {
+      "status": "present"
+    },
+    "cpu.process_cycles": {
+      "status": "partial",
+      "reason": "some_samples_lack_process_cycles",
+      "detail": {
+        "measured_samples": 63,
+        "missing_reasons": {
+          "baseline": 1,
+          "threads_changed": 23,
+          "pmu_incomplete": 12,
+          "thread_count_mismatch": 1
+        }
+      }
+    },
+    "cpu.scheduling_latency_and_ready_wait": {
+      "status": "missing",
+      "reason": "not_collected_by_elishperf_or_p2"
+    },
+    "gpu.utilization": {
+      "status": "present",
+      "detail": {
+        "reported_samples": 100,
+        "derived_from_busy_ticks_samples": 0,
+        "missing_samples": 0,
+        "total_samples": 100
+      }
+    },
+    "gpu.frequency": {
+      "status": "present"
+    },
+    "gpu.render_time": {
+      "status": "present"
+    },
+    "gpu.queue_wait": {
+      "status": "present"
+    },
+    "gpu.synchronization_wait": {
+      "status": "missing",
+      "reason": "needs_display_trace_or_p2_motion_evidence"
+    },
+    "gpu.queue_depth": {
+      "status": "missing",
+      "reason": "not_measured_by_available_instrumentation"
+    },
+    "display.compositor_submit_stages": {
+      "status": "missing",
+      "reason": "per_frame_compositor_stage_timing_unavailable"
+    },
+    "display.scanout_completion": {
+      "status": "missing",
+      "reason": "needs_console_or_p2_scanout_evidence"
+    },
+    "display.panel_vblank_timestamps": {
+      "status": "missing",
+      "reason": "not_directly_instrumented"
+    },
+    "memory.usage": {
+      "status": "present"
+    },
+    "memory.reclaim_and_page_io_counters": {
+      "status": "present"
+    },
+    "memory.page_faults": {
+      "status": "missing",
+      "reason": "minor_and_major_fault_counters_not_in_schema"
+    },
+    "memory.allocation_latency": {
+      "status": "missing",
+      "reason": "allocation_latency_not_in_schema"
+    },
+    "storage.app_disk_throughput": {
+      "status": "present"
+    },
+    "storage.ufs_latency_and_queue": {
+      "status": "missing",
+      "reason": "ufs_latency_and_queue_not_in_elishperf_or_p2"
+    },
+    "power.battery_and_thermal": {
+      "status": "present"
+    },
+    "power.discharge_power": {
+      "status": "missing",
+      "reason": "external_power_or_no_discharge_power_samples"
+    },
+    "touch.irq_to_hid": {
+      "status": "partial",
+      "reason": "physical_irq_timing_reports_absent",
+      "detail": {
+        "samples": 100
+      }
+    },
+    "touch.driver_reports": {
+      "status": "present",
+      "detail": {
+        "changes": 56
+      }
+    },
+    "touch.to_frame_end": {
+      "status": "present"
+    },
+    "touch.first_screen_change": {
+      "status": "missing",
+      "reason": "requires_touch_to_scanout_pixel_correlation"
+    },
+    "audio.submission_and_buffer": {
+      "status": "present",
+      "detail": {
+        "timing_samples": 76
+      }
+    },
+    "audio.delivery_counters": {
+      "status": "present"
+    },
+    "audio.actual_playback_and_acoustic_latency": {
+      "status": "missing",
+      "reason": "requires_external_acoustic_measurement"
+    },
+    "threads.runtime": {
+      "status": "present"
+    },
+    "threads.state": {
+      "status": "present"
+    },
+    "threads.ready_wait": {
+      "status": "missing",
+      "reason": "ready_wait_not_collected_by_elishperf"
+    },
+    "system.process_exit_or_kernel_fault_timeline": {
+      "status": "missing",
+      "reason": "not_collected_by_elishperf"
+    },
+    "gpu.console_faults": {
+      "status": "missing",
+      "reason": "console_log_unavailable_or_invalid"
+    }
+  },
+  "missing_fields": [
+    {
+      "field": "audio.actual_playback_and_acoustic_latency",
+      "status": "missing",
+      "reason": "requires_external_acoustic_measurement"
+    },
+    {
+      "field": "cpu.process_cycles",
+      "status": "partial",
+      "reason": "some_samples_lack_process_cycles",
+      "detail": {
+        "measured_samples": 63,
+        "missing_reasons": {
+          "baseline": 1,
+          "threads_changed": 23,
+          "pmu_incomplete": 12,
+          "thread_count_mismatch": 1
+        }
+      }
+    },
+    {
+      "field": "cpu.scheduling_latency_and_ready_wait",
+      "status": "missing",
+      "reason": "not_collected_by_elishperf_or_p2"
+    },
+    {
+      "field": "display.compositor_submit_stages",
+      "status": "missing",
+      "reason": "per_frame_compositor_stage_timing_unavailable"
+    },
+    {
+      "field": "display.display_retirements",
+      "status": "missing",
+      "reason": "console_log_unavailable_or_invalid"
+    },
+    {
+      "field": "display.panel_vblank_timestamps",
+      "status": "missing",
+      "reason": "not_directly_instrumented"
+    },
+    {
+      "field": "display.retirement_gaps",
+      "status": "missing",
+      "reason": "console_log_unavailable_or_invalid"
+    },
+    {
+      "field": "display.scanout_completion",
+      "status": "missing",
+      "reason": "needs_console_or_p2_scanout_evidence"
+    },
+    {
+      "field": "frames.duplicate_frames",
+      "status": "missing",
+      "reason": "scanout_pixel_hashes_unavailable"
+    },
+    {
+      "field": "frames.effective_content_frames",
+      "status": "missing",
+      "reason": "scanout_pixel_hashes_unavailable"
+    },
+    {
+      "field": "frames.effective_fps",
+      "status": "missing",
+      "reason": "scanout_pixel_hashes_unavailable"
+    },
+    {
+      "field": "gpu.console_faults",
+      "status": "missing",
+      "reason": "console_log_unavailable_or_invalid"
+    },
+    {
+      "field": "gpu.queue_depth",
+      "status": "missing",
+      "reason": "not_measured_by_available_instrumentation"
+    },
+    {
+      "field": "gpu.synchronization_wait",
+      "status": "missing",
+      "reason": "needs_display_trace_or_p2_motion_evidence"
+    },
+    {
+      "field": "memory.allocation_latency",
+      "status": "missing",
+      "reason": "allocation_latency_not_in_schema"
+    },
+    {
+      "field": "memory.page_faults",
+      "status": "missing",
+      "reason": "minor_and_major_fault_counters_not_in_schema"
+    },
+    {
+      "field": "power.discharge_power",
+      "status": "missing",
+      "reason": "external_power_or_no_discharge_power_samples"
+    },
+    {
+      "field": "storage.ufs_latency_and_queue",
+      "status": "missing",
+      "reason": "ufs_latency_and_queue_not_in_elishperf_or_p2"
+    },
+    {
+      "field": "system.process_exit_or_kernel_fault_timeline",
+      "status": "missing",
+      "reason": "not_collected_by_elishperf"
+    },
+    {
+      "field": "threads.ready_wait",
+      "status": "missing",
+      "reason": "ready_wait_not_collected_by_elishperf"
+    },
+    {
+      "field": "touch.first_screen_change",
+      "status": "missing",
+      "reason": "requires_touch_to_scanout_pixel_correlation"
+    },
+    {
+      "field": "touch.irq_to_hid",
+      "status": "partial",
+      "reason": "physical_irq_timing_reports_absent",
+      "detail": {
+        "samples": 100
+      }
+    }
+  ],
+  "field_availability_summary": {
+    "present": 22,
+    "partial": 2,
+    "missing": 20
+  }
+}

@@ -1,0 +1,228 @@
+{
+  "boot_ms": {
+    "display_start": 1104438,
+    "first_client": 1141545,
+    "first_frame": 1150507,
+    "first_swap": 1150506,
+    "probe": 1104445
+  },
+  "desktop": null,
+  "first_frame_from_display_ms": 46069,
+  "host_range_ns": null,
+  "image_sha256": "0b2b5ebe943628b44c6d731ea44c100a36bbaaff2401f27802d0c06b8006f50f",
+  "invalid": [
+    "缺少主机单调时钟 timing.json，不能定稿精确桌面耗时",
+    "缺少硬件读取 cpu",
+    "缺少同一桌面的监测、解锁、截图与前后时标",
+    "需要完整且顺序正确的看门狗交接、启动和截止行",
+    "历史资料，未绑定正式启动会话"
+  ],
+  "inventory": {
+    "battery": {
+      "cells": {
+        "master": {
+          "design_mah": 4300,
+          "mv": 4392,
+          "percent": 99
+        },
+        "slave": {
+          "design_mah": 4300,
+          "mv": 4392,
+          "percent": 98
+        }
+      },
+      "console_lines": {
+        "master": [
+          28
+        ],
+        "published": [
+          31
+        ],
+        "slave": [
+          29
+        ]
+      },
+      "detail": "分别列出主、副读数。",
+      "model": "电芯型号未知，来源为两路电量计",
+      "verified": true
+    },
+    "camera": {
+      "capture_verified": false,
+      "console_lines": {},
+      "detail": "两个 CCI 控制器，三个 cam-sensor 配置节点。只核对板型与配置，未验证模组在位或拍摄能力。",
+      "model": "模组型号未知，来源为上游 elish 设备树",
+      "runtime_probe_lines": [],
+      "scope": "board_configuration",
+      "sensor_nodes": [
+        0,
+        1,
+        2
+      ],
+      "verified": true
+    },
+    "cpu": {
+      "console_lines": {
+        "platform": [
+          94
+        ]
+      },
+      "detail": "设备树八个 Kryo 节点，监测服务 cpu_valid 各位对应周期计数有效的核心。",
+      "expected_mask": 255,
+      "model": "SM8250 系列，板级资料",
+      "monitor_requests": [],
+      "verified": false
+    },
+    "memory": {
+      "console_lines": {
+        "pages": [
+          804
+        ],
+        "summary": [
+          803
+        ]
+      },
+      "detail": "容量口径为 XNU 管理字节。",
+      "managed": 5641994240,
+      "model": "颗粒型号未知，来源为内核页验收",
+      "pages": 459936,
+      "refused": 0,
+      "verified": true,
+      "window": 3758096384
+    },
+    "panel": {
+      "console_lines": {
+        "clock": [
+          2
+        ]
+      },
+      "detail": "实际核对截图尺寸与显示时钟，面板供应商未知。",
+      "model": "K81 42 02 0a 双 DSI CPHY，来源为上游启动参数",
+      "pixels": [
+        1600,
+        2560
+      ],
+      "requests": [
+        13,
+        20,
+        25,
+        34,
+        41,
+        53,
+        60,
+        65
+      ],
+      "verified": true,
+      "vsync_hz": 120
+    },
+    "radio": {
+      "console_lines": {
+        "bt": [
+          501
+        ],
+        "pci": [
+          569
+        ],
+        "soc": [
+          484
+        ],
+        "wifi": [
+          598
+        ]
+      },
+      "detail": "Wi-Fi PCIe 标识及蓝牙控制器就绪，未检查联网或配对能力。",
+      "model": "QCA6390 hw2.0",
+      "verified": true
+    },
+    "sensors": {
+      "console_lines": {
+        "accel": [
+          905
+        ],
+        "config": [
+          94
+        ],
+        "gyro": [
+          903
+        ]
+      },
+      "detail": "配置文件、加速度和角速度实际 HID 报告。",
+      "model": "LSM6DSO 配置，芯片身份未直接读取",
+      "verified": true
+    },
+    "ufs": {
+      "console_lines": {
+        "data": [
+          17260
+        ],
+        "io": [
+          90
+        ]
+      },
+      "detail": "报告 APFS 数据卷容量，未读取 UFS 料号。",
+      "model": "设备型号未知，来源为 ElishUfs 与 storage-info",
+      "requests": [
+        3,
+        6,
+        22,
+        27,
+        43,
+        46,
+        62,
+        67
+      ],
+      "verified": true,
+      "volume_bytes": 91268055040
+    }
+  },
+  "ping_from_display_ms": {
+    "1": 67362
+  },
+  "raw_sha256": {
+    "boot.log": "e2d7912223d122288267470b13bbb6757ac6f20338dc2ec37ecfd9dd0ca169a4",
+    "console.log": "fb65b37b661a6e878b23fb2ba3fd066405b8dbdc6fbf39c639cff475c5191a66",
+    "pregate.json": "2aa40982ceef538713c84998bbaef397df264f31a2ed11c4198aff812d52aeed",
+    "requests.jsonl": "8fe41333e8faf3fd17edc7afac37f7ec607d14513f199fe266b6fa7f2bc883f6"
+  },
+  "requests": 70,
+  "run": "console.log",
+  "tag": "gfx-storage02",
+  "verified_categories": 7,
+  "watchdog": {
+    "console_lines": {
+      "armed": [],
+      "deadline": [
+        17261
+      ],
+      "start": []
+    },
+    "evidence_lines": {
+      "armed": [],
+      "deadline": [
+        "[c3-gui] watchdog deadline reached"
+      ],
+      "start": []
+    },
+    "evidence_references": {
+      "armed": [],
+      "deadline": [
+        {
+          "canonical": "[c3-gui] watchdog deadline reached",
+          "references": [
+            {
+              "file": "console.log",
+              "line": 17261,
+              "raw": "[c3-gui] watchdog deadline reached",
+              "seq": null,
+              "source": "console"
+            }
+          ]
+        }
+      ],
+      "start": []
+    },
+    "klog_sources": [],
+    "last_sample": 480,
+    "returned_ms": 527500,
+    "seconds": 480
+  }
+}

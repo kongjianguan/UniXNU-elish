@@ -1,0 +1,578 @@
+{
+  "kind": "boot-resume-classification",
+  "rules": {
+    "crash_report": "copied .ips is attributed to this boot only when its first request sequence does not precede the restart window",
+    "debug_process_restart": "multiple distinct rc=0 [elish-debug] open pid values in one boot and the later pid appears as adrenoprobed in [c3-procs]",
+    "early_return": "recovery=returned, no watchdog deadline marker, no host reboot request, and elapsed return before watchdog or last GUI sample short by more than 3 seconds",
+    "host_task_failure": "failure.log, install.log, retries.jsonl and job.problems classified independently from device recovery",
+    "watchdog_return": "recovery=watchdog, watchdog deadline marker present, and last GUI sample reaches configured watchdog within 3 seconds",
+    "watchdog_seconds": "image manifest elish-gui-probe-seconds, cross-checked with job.watchdog; job.seconds is retained only as metadata"
+  },
+  "runs": [
+    {
+      "boot": {
+        "accepted_swaps": 67,
+        "boot_cycles": 1,
+        "display_start_ms": 221060,
+        "fastboot_identity_receipts": 2,
+        "first_frame_ms": 266096,
+        "reached_desktop_frames": true,
+        "returned_receipts": 1
+      },
+      "crash_reports": [],
+      "debug_service": {
+        "basis": "same-boot [elish-debug] open pid changes and later pid appears as adrenoprobed in [c3-procs]",
+        "open_pids": [
+          58
+        ],
+        "pid_transition": null,
+        "proc_pids": [
+          58
+        ],
+        "proc_snapshots": [
+          {
+            "pid": 58,
+            "t": 60
+          },
+          {
+            "pid": 58,
+            "t": 150
+          }
+        ],
+        "restart_confirmed": false,
+        "unique_open_pids": [
+          58
+        ]
+      },
+      "device_recovery": "early_return",
+      "early_return": true,
+      "evidence_dir": ".local/gfx-hil/queue11-system-install",
+      "host_task_failure": {
+        "category": "install_transfer_timeout",
+        "failure_tail": "subprocess.CalledProcessError: Command '['/opt/homebrew/opt/python@3.15/bin/python3.15', '-Bu', PosixPath('/Users/he/workspace/git_repo/UniXNU-elish/scripts/elish-install.py'), PosixPath('/Users/he/Downloads/yuanshen_7.2.0.ipa'), '--tcp', '192.168.1.92:4822', '--launch']' returned non-zero exit status 1.",
+        "host_task_failed": true,
+        "job_problems": [
+          "Command '['/opt/homebrew/opt/python@3.15/bin/python3.15', '-Bu', PosixPath('/Users/he/workspace/git_repo/UniXNU-elish/scripts/elish-install.py'), PosixPath('/Users/he/Downloads/yuanshen_7.2.0.ipa'), '--tcp', '192.168.1.92:4822', '--launch']' returned non-zero exit status 1.",
+          "window markers are required: no complete [c3-window] sample",
+          "缺少看门狗到期记录"
+        ],
+        "job_state": "failed",
+        "retries": [],
+        "stage": "install"
+      },
+      "image_sha256": "e7f8a82b5a5fecd7ff3b35a8de839a1a64a72d36af4887626a155514d21487bf",
+      "run": "queue11-system-install",
+      "sources": {
+        "boot.log": "28d094dbfe099d7432370e2f6fba2df624386dcf813136cb894e74062552f2a6",
+        "console.log": "780ced6060b0efd0d40b98dd2763d9bc71bbf079dfe58fffcf8d8f11bf4b7688",
+        "events.jsonl": "c181ca212717ba5a2e3172362a377173425d00d083502e0d8c32ddf44524fae6",
+        "failure.log": "3afc638c58f7c7e6c6ea5142c555be6e46e1f7b105a80336820d7f4af9b4b956",
+        "install.log": "b27f2c316ed5673734517a1ed8710bf47cc6bf1a34127ffbb155327fd3fe8758",
+        "metrics.json": "3a17854c84e499ccced31304b9fccad3fd83df93ffd6b38052a4a4e6633bce8b",
+        "requests.jsonl": "9362058469c5e2ce2356ab5aebfbdefa6aa201133033ef74bb64c50861aa5950",
+        "result.json": "6e32d41d4c74ee60240f910498f25d9ce699f1b2d0220a6ae6f2bb74a21c4ea8",
+        "stages.json": "608cc89ba38d1c4001fc7ba7d71cf8f592323c8b8c5ea6c4846575a0ea3ecbd7",
+        "timing.json": "95f46f6eecae33fe4790002d6ebb374166eb258dcde581bae70e8bc55dd42a7c"
+      },
+      "tag": "gfx-upstream01",
+      "watchdog": {
+        "configured_seconds": 480,
+        "deadline_console_lines": 0,
+        "deadline_event_lines": 0,
+        "deadline_reached": false,
+        "elapsed_to_return_seconds": 238.073,
+        "host_reboot_requested": false,
+        "job_early_requested": false,
+        "job_seconds": 480,
+        "job_seconds_matches_watchdog": true,
+        "job_watchdog_seconds": 480,
+        "last_event_elapsed_seconds": 219.152,
+        "last_gui_shortfall_seconds": 285,
+        "last_gui_t_seconds": 195,
+        "recovery_flag": "returned",
+        "returned_after_boot_ok_seconds": 233.42,
+        "returned_before_watchdog_seconds": true,
+        "silence_before_return_seconds": 18.921,
+        "watchdog_complete": false
+      }
+    },
+    {
+      "boot": {
+        "accepted_swaps": 129,
+        "boot_cycles": 1,
+        "display_start_ms": 253463,
+        "fastboot_identity_receipts": 2,
+        "first_frame_ms": 299044,
+        "reached_desktop_frames": true,
+        "returned_receipts": 1
+      },
+      "crash_reports": [],
+      "debug_service": {
+        "basis": "same-boot [elish-debug] open pid changes and later pid appears as adrenoprobed in [c3-procs]",
+        "open_pids": [
+          58
+        ],
+        "pid_transition": null,
+        "proc_pids": [
+          58
+        ],
+        "proc_snapshots": [
+          {
+            "pid": 58,
+            "t": 60
+          },
+          {
+            "pid": 58,
+            "t": 150
+          }
+        ],
+        "restart_confirmed": false,
+        "unique_open_pids": [
+          58
+        ]
+      },
+      "device_recovery": "early_return",
+      "early_return": true,
+      "evidence_dir": ".local/gfx-hil/queue12-system-install",
+      "host_task_failure": {
+        "category": "install_transfer_timeout",
+        "failure_tail": "subprocess.CalledProcessError: Command '['/opt/homebrew/opt/python@3.15/bin/python3.15', '-Bu', PosixPath('/Users/he/workspace/git_repo/UniXNU-elish/scripts/elish-install.py'), PosixPath('/Users/he/Downloads/yuanshen_7.2.0.ipa'), '--tcp', '192.168.1.92:4822', '--launch']' returned non-zero exit status 1.",
+        "host_task_failed": true,
+        "job_problems": [
+          "Command '['/opt/homebrew/opt/python@3.15/bin/python3.15', '-Bu', PosixPath('/Users/he/workspace/git_repo/UniXNU-elish/scripts/elish-install.py'), PosixPath('/Users/he/Downloads/yuanshen_7.2.0.ipa'), '--tcp', '192.168.1.92:4822', '--launch']' returned non-zero exit status 1.",
+          "window install: missing end marker",
+          "window markers are required: no complete [c3-window] sample",
+          "line 1677: retirement gap falls outside window install",
+          "line 1680: retirement gap falls outside window install",
+          "line 1736: retirement gap falls outside window install",
+          "line 1795: retirement gap falls outside window install",
+          "缺少看门狗到期记录"
+        ],
+        "job_state": "failed",
+        "retries": [],
+        "stage": "install"
+      },
+      "image_sha256": "e7f8a82b5a5fecd7ff3b35a8de839a1a64a72d36af4887626a155514d21487bf",
+      "run": "queue12-system-install",
+      "sources": {
+        "boot.log": "715173afcb3523339ac5f37b7ea137d8c213ac3c20426eaa6d6e7dbf7486d391",
+        "console.log": "d7bb30c9549c538aeafda8b73e9ec495ddb3694e671f04091f5de6928fe23ed0",
+        "events.jsonl": "03538eba1c3cfd40fa82bd30718eb08f6af12b9ca58b90a5e1d4ce18f740cee8",
+        "failure.log": "d68206fd278500b15dd22dc1ba7ced1cbfd4814f5f3394bb5a241f667c402135",
+        "install.log": "bb30938a334f850c86929a9a37c698f67342b553987cc76011de82f8c310a4d8",
+        "metrics.json": "386a0ce929e7c4366685ec0e553c7fa47bb00934bf5b1631615b7e57778e9a43",
+        "requests.jsonl": "4dfb6cb39305f9c769121f93fcf8320f79e70a619752405a55b99743703adf0e",
+        "result.json": "dd35625205799c3383734ece19b7dbbc26091c6510e36a3b2e5cce8dd1c0555b",
+        "stages.json": "3f11049747dc7883b536375ec41512e57f200b27ecfcb864e7af58b81397d45e",
+        "timing.json": "d1975878d9799242193e149f05ce8054662fc0486ef82f28fc533c2fadc226b1"
+      },
+      "tag": "gfx-upstream01",
+      "watchdog": {
+        "configured_seconds": 480,
+        "deadline_console_lines": 0,
+        "deadline_event_lines": 0,
+        "deadline_reached": false,
+        "elapsed_to_return_seconds": 228.203,
+        "host_reboot_requested": false,
+        "job_early_requested": false,
+        "job_seconds": 480,
+        "job_seconds_matches_watchdog": true,
+        "job_watchdog_seconds": 480,
+        "last_event_elapsed_seconds": 210.118,
+        "last_gui_shortfall_seconds": 294,
+        "last_gui_t_seconds": 186,
+        "recovery_flag": "returned",
+        "returned_after_boot_ok_seconds": 223.56,
+        "returned_before_watchdog_seconds": true,
+        "silence_before_return_seconds": 18.085,
+        "watchdog_complete": false
+      }
+    },
+    {
+      "boot": {
+        "accepted_swaps": 270,
+        "boot_cycles": 1,
+        "display_start_ms": 682641,
+        "fastboot_identity_receipts": 2,
+        "first_frame_ms": 728266,
+        "reached_desktop_frames": true,
+        "returned_receipts": 1
+      },
+      "crash_reports": [],
+      "debug_service": {
+        "basis": "same-boot [elish-debug] open pid changes and later pid appears as adrenoprobed in [c3-procs]",
+        "open_pids": [
+          58
+        ],
+        "pid_transition": null,
+        "proc_pids": [
+          58
+        ],
+        "proc_snapshots": [
+          {
+            "pid": 58,
+            "t": 60
+          },
+          {
+            "pid": 58,
+            "t": 150
+          }
+        ],
+        "restart_confirmed": false,
+        "unique_open_pids": [
+          58
+        ]
+      },
+      "device_recovery": "watchdog_return",
+      "early_return": false,
+      "evidence_dir": ".local/gfx-hil/queue13-system-install",
+      "host_task_failure": {
+        "category": "install_signature_rejected",
+        "failure_tail": "subprocess.CalledProcessError: Command '['/opt/homebrew/opt/python@3.15/bin/python3.15', '-Bu', PosixPath('/Users/he/workspace/git_repo/UniXNU-elish/scripts/elish-install.py'), PosixPath('/Users/he/Downloads/yuanshen_7.2.0.ipa'), '--tcp', '192.168.1.92:4822', '--launch']' returned non-zero exit status 1.",
+        "host_task_failed": true,
+        "job_problems": [
+          "Command '['/opt/homebrew/opt/python@3.15/bin/python3.15', '-Bu', PosixPath('/Users/he/workspace/git_repo/UniXNU-elish/scripts/elish-install.py'), PosixPath('/Users/he/Downloads/yuanshen_7.2.0.ipa'), '--tcp', '192.168.1.92:4822', '--launch']' returned non-zero exit status 1."
+        ],
+        "job_state": "failed",
+        "retries": [],
+        "stage": "install"
+      },
+      "image_sha256": "e7f8a82b5a5fecd7ff3b35a8de839a1a64a72d36af4887626a155514d21487bf",
+      "run": "queue13-system-install",
+      "sources": {
+        "boot.log": "df505a1a5c482ee67900f5df6fb5f1e32665be4362f2144e2c691173c6828972",
+        "console.log": "f40a633706fe4f28c1012ce2307c9e3f466216aa4b2615e4fea752e0278e6c30",
+        "events.jsonl": "10c43f209d8b04d1f0ae7f8bdd69f29fb04d6bcee6721e953f62d4c082b0179a",
+        "failure.log": "111f53e0fa7f1cd285c35332cc262efdec5f9a3fffaf8b473630549e23b0c87a",
+        "install.log": "8034e4b2a0bb57cc5c38fd57b4e56595d6fdff025a0d6db0450f112b509774a1",
+        "metrics.json": "7c55714d07f4e4c831ced42a2695c8017a7bbc71aba3049da9e5e911bd10ff3b",
+        "requests.jsonl": "0a27df46f85745c48a5932f12fdaef2aaf0de7fb1bab6742ffeeff2a9548447c",
+        "result.json": "50d5085a6cf12ed821f8f37efbf7ca7176c4d2ebe2e70507fd74a9a97a799c13",
+        "stages.json": "3de4bed7bd5875a8be93b2153e1a7dbc416c83eb9bd1e2ea40823fc8c2abc7c8",
+        "timing.json": "36065eb7c3549b2c736a8eb0a6291e836b4f455ef64c48046a27ee7e583920f3"
+      },
+      "tag": "gfx-upstream01",
+      "watchdog": {
+        "configured_seconds": 480,
+        "deadline_console_lines": 1,
+        "deadline_event_lines": 1,
+        "deadline_reached": true,
+        "elapsed_to_return_seconds": 531.393,
+        "host_reboot_requested": false,
+        "job_early_requested": false,
+        "job_seconds": 480,
+        "job_seconds_matches_watchdog": true,
+        "job_watchdog_seconds": 480,
+        "last_event_elapsed_seconds": 504.134,
+        "last_gui_shortfall_seconds": 0,
+        "last_gui_t_seconds": 480,
+        "recovery_flag": "watchdog",
+        "returned_after_boot_ok_seconds": 526.757,
+        "returned_before_watchdog_seconds": false,
+        "silence_before_return_seconds": 27.258,
+        "watchdog_complete": true
+      }
+    },
+    {
+      "boot": {
+        "accepted_swaps": 134,
+        "boot_cycles": 1,
+        "display_start_ms": 3514206,
+        "fastboot_identity_receipts": 2,
+        "first_frame_ms": 3560984,
+        "reached_desktop_frames": true,
+        "returned_receipts": 1
+      },
+      "crash_reports": [],
+      "debug_service": {
+        "basis": "same-boot [elish-debug] open pid changes and later pid appears as adrenoprobed in [c3-procs]",
+        "open_pids": [
+          58,
+          158
+        ],
+        "pid_transition": "58->158",
+        "proc_pids": [
+          158
+        ],
+        "proc_snapshots": [
+          {
+            "pid": 158,
+            "t": 60
+          },
+          {
+            "pid": 158,
+            "t": 150
+          }
+        ],
+        "restart_confirmed": true,
+        "unique_open_pids": [
+          58,
+          158
+        ]
+      },
+      "device_recovery": "early_return",
+      "early_return": true,
+      "evidence_dir": ".local/gfx-hil/queue15-textures",
+      "host_task_failure": {
+        "category": "debug_cdc_response_timeout",
+        "failure_tail": "OSError: CDC response timed out. The command may have taken effect.",
+        "host_task_failed": true,
+        "job_problems": [
+          "CDC response timed out. The command may have taken effect.",
+          "缺少看门狗到期记录"
+        ],
+        "job_state": "failed",
+        "retries": [
+          {
+            "attempt": 1,
+            "error": "CDC response timed out. The command may have taken effect.",
+            "host_ns": 448645907335541,
+            "operation": "texture-residency"
+          }
+        ],
+        "stage": "textures"
+      },
+      "image_sha256": "a7052e2c6db696bfa36e0cb398be02fc72de96c3f9ff1a77f9172fcafe557493",
+      "run": "queue15-textures",
+      "sources": {
+        "boot.log": "5d21e331c9f5cd50ffacf9893df785d3808f5ec8d37ffe9a9302140a642cf66a",
+        "console.log": "b04586eca48cc46b1f79dd0033696009f3b25366acbf763cb8641b3ab093a558",
+        "events.jsonl": "efd255d8a46a1d25f5ebaa4422aa5fb309e2ca7ece30e5698ba6a8420e64c6ae",
+        "failure.log": "c1e275b523026ed04ac34eb3662aea1c6bbf50e6dd7542418d9e9f3a64f13d91",
+        "metrics.json": "0e73e59e58dc7734e0bc8455bbe227a26a3fa65f79287a574929148f1b1c098f",
+        "requests.jsonl": "37ad7a1ed42ca25ad57531bcc1598c27855c53f1a0e8de34df6e9106029b00c6",
+        "result.json": "134584fd9180a4816c73831385a27c381d0120f029bd7fed55447fec61451a7b",
+        "retries.jsonl": "18f613270bf412b10c0e686d5ab280f68e422def6b118f6e625d1c0ebc18daa7",
+        "stages.json": "a915a4db4d347de53341ae7e5262d31c3e2fc6433f1440d3ade99629ffce6410",
+        "timing.json": "c1d0bd3162c25502983a5fad923c1e8339bd804248ae5f6d214028df5dfa6304"
+      },
+      "tag": "gfx-budget03",
+      "watchdog": {
+        "configured_seconds": 300,
+        "deadline_console_lines": 0,
+        "deadline_event_lines": 0,
+        "deadline_reached": false,
+        "elapsed_to_return_seconds": 218.871,
+        "host_reboot_requested": false,
+        "job_early_requested": false,
+        "job_seconds": 480,
+        "job_seconds_matches_watchdog": false,
+        "job_watchdog_seconds": 300,
+        "last_event_elapsed_seconds": 213.146,
+        "last_gui_shortfall_seconds": 111,
+        "last_gui_t_seconds": 189,
+        "recovery_flag": "returned",
+        "returned_after_boot_ok_seconds": 214.215,
+        "returned_before_watchdog_seconds": true,
+        "silence_before_return_seconds": 5.725,
+        "watchdog_complete": false
+      }
+    },
+    {
+      "boot": {
+        "accepted_swaps": 138,
+        "boot_cycles": 1,
+        "display_start_ms": 437577,
+        "fastboot_identity_receipts": 2,
+        "first_frame_ms": 484773,
+        "reached_desktop_frames": true,
+        "returned_receipts": 1
+      },
+      "crash_reports": [],
+      "debug_service": {
+        "basis": "same-boot [elish-debug] open pid changes and later pid appears as adrenoprobed in [c3-procs]",
+        "open_pids": [
+          58
+        ],
+        "pid_transition": null,
+        "proc_pids": [
+          58
+        ],
+        "proc_snapshots": [
+          {
+            "pid": 58,
+            "t": 60
+          },
+          {
+            "pid": 58,
+            "t": 150
+          }
+        ],
+        "restart_confirmed": false,
+        "unique_open_pids": [
+          58
+        ]
+      },
+      "device_recovery": "watchdog_return",
+      "early_return": false,
+      "evidence_dir": ".local/gfx-hil/queue16-reports",
+      "host_task_failure": {
+        "category": "host_missing_task_script",
+        "failure_tail": "FileNotFoundError: [Errno 2] No such file or directory: '/Users/he/workspace/git_repo/UniXNU-elish/None'",
+        "host_task_failed": true,
+        "job_problems": [
+          "[Errno 2] No such file or directory: '/Users/he/workspace/git_repo/UniXNU-elish/None'",
+          "window markers are required: no complete [c3-window] sample"
+        ],
+        "job_state": "failed",
+        "retries": [],
+        "stage": "gpu-reports"
+      },
+      "image_sha256": "a7052e2c6db696bfa36e0cb398be02fc72de96c3f9ff1a77f9172fcafe557493",
+      "run": "queue16-reports",
+      "sources": {
+        "boot.log": "50f1f2e1c9d548ffd453b0dc899f894d31216c9572644131526bc918e2edc906",
+        "console.log": "e17985552b9dd877d0b6c6b6131fdbd3bbd69168c3ae2cbf091a541e4a1f584a",
+        "events.jsonl": "60cb3389e28a02f9caa39f23b5cb5d3da0111ba4ca6ad6b90ef86a4a52fc4b3b",
+        "failure.log": "8715a3a69ddcb4172da031735c84a8b79709e09d084ceaddb6531553ce6bd021",
+        "metrics.json": "46bf511ee2f37dfc1c499bc8f0e38eb7f0069c07f5846a4646d2818f49576b0d",
+        "requests.jsonl": "c7b8492abd8649e464bb05f20883fad3e88b8bc52a5ebb3af299b93ce7cc0425",
+        "result.json": "e02dcd778ec7fc9970b5472c168c1425f7b355a27f19e532e198a349067fc51f",
+        "stages.json": "887220f3c7224b1cfd4f6cbeed073127ceab653d033f3acab2d967d36e0957f2",
+        "timing.json": "5426e9b87208ee511f24184f2a2b44e17b891e26ca7285944c2b9dcfc58ace22"
+      },
+      "tag": "gfx-budget03",
+      "watchdog": {
+        "configured_seconds": 300,
+        "deadline_console_lines": 1,
+        "deadline_event_lines": 1,
+        "deadline_reached": true,
+        "elapsed_to_return_seconds": 351.424,
+        "host_reboot_requested": false,
+        "job_early_requested": false,
+        "job_seconds": 480,
+        "job_seconds_matches_watchdog": false,
+        "job_watchdog_seconds": 300,
+        "last_event_elapsed_seconds": 324.144,
+        "last_gui_shortfall_seconds": 0,
+        "last_gui_t_seconds": 300,
+        "recovery_flag": "watchdog",
+        "returned_after_boot_ok_seconds": 346.787,
+        "returned_before_watchdog_seconds": false,
+        "silence_before_return_seconds": 27.28,
+        "watchdog_complete": true
+      }
+    },
+    {
+      "boot": {
+        "accepted_swaps": 146,
+        "boot_cycles": 1,
+        "display_start_ms": 543760,
+        "fastboot_identity_receipts": 2,
+        "first_frame_ms": 595565,
+        "reached_desktop_frames": true,
+        "returned_receipts": 1
+      },
+      "crash_reports": [
+        {
+          "attributed_to_current_boot": false,
+          "capture_time": "2026-12-14 01:17:19.5592 +0800",
+          "exception": {
+            "codes": "0x0000000000000001, 0x0000000980c839d8",
+            "rawCodes": [
+              1,
+              40815311320
+            ],
+            "signal": "SIGSEGV",
+            "subtype": "KERN_INVALID_ADDRESS at 0x0000000980c839d8",
+            "type": "EXC_BAD_ACCESS"
+          },
+          "file": "adrenoprobed-2026-12-14-011720.ips",
+          "first_request_seq": 13,
+          "pid": 58,
+          "preexisting_before_restart_observation": true,
+          "proc_launch": "2026-12-12 03:17:48.1415 +0800",
+          "restart_window": "textures",
+          "restart_window_request_seq": 21,
+          "timestamp": "2026-12-14 01:17:20.00 +0800",
+          "used_as_restart_proof": false
+        }
+      ],
+      "debug_service": {
+        "basis": "same-boot [elish-debug] open pid changes and later pid appears as adrenoprobed in [c3-procs]",
+        "open_pids": [
+          58,
+          336
+        ],
+        "pid_transition": "58->336",
+        "proc_pids": [
+          58,
+          336
+        ],
+        "proc_snapshots": [
+          {
+            "pid": 58,
+            "t": 60
+          },
+          {
+            "pid": 336,
+            "t": 150
+          }
+        ],
+        "restart_confirmed": true,
+        "unique_open_pids": [
+          58,
+          336
+        ]
+      },
+      "device_recovery": "watchdog_return",
+      "early_return": false,
+      "evidence_dir": ".local/gfx-hil/queue17-textures",
+      "host_task_failure": {
+        "category": "debug_tcp_closed",
+        "failure_tail": "OSError: TCP connection closed prematurely",
+        "host_task_failed": true,
+        "job_problems": [
+          "TCP connection closed prematurely"
+        ],
+        "job_state": "failed",
+        "retries": [
+          {
+            "attempt": 1,
+            "error": "TCP connection closed prematurely",
+            "host_ns": 450152863677583,
+            "operation": "texture-residency"
+          }
+        ],
+        "stage": "textures"
+      },
+      "image_sha256": "a7052e2c6db696bfa36e0cb398be02fc72de96c3f9ff1a77f9172fcafe557493",
+      "run": "queue17-textures",
+      "sources": {
+        "boot.log": "97b68357548ac46ce4f511209400f0e32d89e082f97c854a2d1314243ae69125",
+        "console.log": "9783f97edd68b9eedf3293818a5c892b5507d0c2b23aaa3745ed255b16823188",
+        "events.jsonl": "f1a94f8340a607f1e9944134719684d10c21a4be98ea5f5b579f36e1f8916325",
+        "failure.log": "6a8cfc5b1dbcf91c5c1cd199487bd907d4f614936c5ffa0549bd5674427e65c3",
+        "metrics.json": "727bc75bece0e465f610d9456f410deedba65feab05543bad59562e73e3dba72",
+        "requests.jsonl": "275f4febedab8dd7a99bb77b72419a397538a1efebf7c0993563690e6fdbd226",
+        "result.json": "e49c7312a4422901078f6c9952c19224fd68c06e5a086f41133d322cb482556b",
+        "retries.jsonl": "083b7af2b57e8250bc9b51b8157bde90ae2fdb3003a9b554a2b3ce5f66c66996",
+        "stages.json": "175c75ee65a78f068c62fc188b176b2718e1b4d70a6df5bcd6ec1f9a7c0e336d",
+        "timing.json": "c5caae4363850d48ccedd6fab88d855094a599187b41e507da0e10048427fdf2"
+      },
+      "tag": "gfx-budget03",
+      "watchdog": {
+        "configured_seconds": 300,
+        "deadline_console_lines": 1,
+        "deadline_event_lines": 1,
+        "deadline_reached": true,
+        "elapsed_to_return_seconds": 351.259,
+        "host_reboot_requested": false,
+        "job_early_requested": false,
+        "job_seconds": 480,
+        "job_seconds_matches_watchdog": false,
+        "job_watchdog_seconds": 300,
+        "last_event_elapsed_seconds": 324.183,
+        "last_gui_shortfall_seconds": 0,
+        "last_gui_t_seconds": 300,
+        "recovery_flag": "watchdog",
+        "returned_after_boot_ok_seconds": 346.613,
+        "returned_before_watchdog_seconds": false,
+        "silence_before_return_seconds": 27.076,
+        "watchdog_complete": true
+      }
+    }
+  ],
+  "schema_version": 1,
+  "scope": "offline recomputation from existing queue evidence"
+}

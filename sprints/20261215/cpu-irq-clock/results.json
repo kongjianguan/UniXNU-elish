@@ -1,0 +1,2164 @@
+{
+  "node": "CPU-IRQ-CLOCK",
+  "done_means": "连续 300 至 600 秒内八核均执行负载并能唤醒，交互线程就绪延迟 P99 ≤5 ms，中断丢失 0、服务延迟 P99 ≤2 ms，时钟倒退 0。10 次重启必需服务全部存活，核对 launchd 管理的图形服务异常退出后重新启动",
+  "verdict": "BLOCK",
+  "checks": {
+    "window_seconds": {
+      "op": ">=",
+      "value": 300,
+      "unit": "s",
+      "observed": 300.037201,
+      "passes": true
+    },
+    "service_boots": {
+      "op": ">=",
+      "value": 10,
+      "unit": "count",
+      "observed": 13,
+      "passes": true
+    },
+    "service_restarts": {
+      "op": ">=",
+      "value": 1,
+      "unit": "count",
+      "observed": 0,
+      "passes": false
+    },
+    "scheduler_p99_us": {
+      "op": "<=",
+      "value": 5000,
+      "unit": "us",
+      "observed": null,
+      "passes": null
+    },
+    "irq_p99_us": {
+      "op": "<=",
+      "value": 2000,
+      "unit": "us",
+      "observed": null,
+      "passes": null
+    },
+    "active_cores": {
+      "op": "==",
+      "value": 8,
+      "unit": "count",
+      "observed": 8,
+      "passes": true
+    },
+    "lost_interrupts": {
+      "op": "==",
+      "value": 0,
+      "unit": "count",
+      "observed": null,
+      "passes": null
+    },
+    "clock_reversals": {
+      "op": "==",
+      "value": 0,
+      "unit": "count",
+      "observed": 0,
+      "passes": true
+    },
+    "missing_services": {
+      "op": "==",
+      "value": 0,
+      "unit": "count",
+      "observed": 1,
+      "passes": false
+    }
+  },
+  "primary": "owner-1412/1",
+  "coverage": {
+    "within_600_seconds": true,
+    "per_core_wake": null,
+    "required_service_list_confirmed": null,
+    "independent_clock": null
+  },
+  "service_scope": [
+    "launchd",
+    "logd",
+    "runningboardd",
+    "SpringBoard",
+    "backboardd",
+    "adrenoprobed",
+    "mediaserverd",
+    "thermalmonitord",
+    "powerd",
+    "configd",
+    "notifyd",
+    "wifid",
+    "BlueTool",
+    "bluetoothd"
+  ],
+  "snapshot_seconds": [
+    60,
+    150
+  ],
+  "stable_scope_boots": [
+    "ui38-scene",
+    "ui39-devices",
+    "ui41-flow",
+    "ui42-flow",
+    "ui44-library",
+    "ui45-flow",
+    "ui45-library",
+    "ui46-library",
+    "ui47-flow",
+    "ui48-flow"
+  ],
+  "missing_in_scope": [
+    "bluetoothd"
+  ],
+  "ui_boots": {
+    "ui38-scene": {
+      "boot_sha256": "0ececb6f48371d379354e4ca98d0371f961043934f3de975dde9c9ace72571d3",
+      "console_sha256": "ac84d9bae905075e7f2aa6836989c6fba5e141d2d394a6bea138850d45bb120c",
+      "counter_hz": 19200000,
+      "probe_ms": 2023521,
+      "bluetooth": {
+        "samples": 33,
+        "last_s": 456,
+        "BlueTool": {
+          "first_s": 17,
+          "absent_s": [],
+          "present_again_s": [],
+          "distinct_processes": 1
+        },
+        "bluetoothd": {
+          "first_s": 20,
+          "absent_s": [],
+          "present_again_s": [],
+          "distinct_processes": 1
+        }
+      },
+      "frequency_rows": 224,
+      "second_mhz_ranges": [
+        [
+          288,
+          1804
+        ],
+        [
+          2054,
+          2419
+        ],
+        [
+          844,
+          2841
+        ]
+      ],
+      "lines": [
+        [
+          1322,
+          1338
+        ],
+        [
+          4232,
+          4256
+        ]
+      ],
+      "totals": [
+        193,
+        281
+      ],
+      "missing": [
+        [],
+        []
+      ],
+      "changed": [],
+      "last_touch": {
+        "irq": 0,
+        "gaps": 0,
+        "read_errors": 623,
+        "samples": 0,
+        "max_us": 0
+      }
+    },
+    "ui39-devices": {
+      "boot_sha256": "7dbb1379cc5fe27a8774b146b3b11d6a8555cb14c8bf319754360021fd80b79a",
+      "console_sha256": "38dea23d1498f7048730a66789875520e1d6ad22305dc44deb112c6ce7c880a8",
+      "counter_hz": 19200000,
+      "probe_ms": 306805,
+      "bluetooth": {
+        "samples": 33,
+        "last_s": 455,
+        "BlueTool": {
+          "first_s": 17,
+          "absent_s": [],
+          "present_again_s": [],
+          "distinct_processes": 1
+        },
+        "bluetoothd": {
+          "first_s": 20,
+          "absent_s": [],
+          "present_again_s": [],
+          "distinct_processes": 1
+        }
+      },
+      "frequency_rows": 224,
+      "second_mhz_ranges": [
+        [
+          288,
+          1804
+        ],
+        [
+          2054,
+          2419
+        ],
+        [
+          844,
+          2841
+        ]
+      ],
+      "lines": [
+        [
+          1483,
+          1500
+        ],
+        [
+          3245,
+          3270
+        ]
+      ],
+      "totals": [
+        203,
+        295
+      ],
+      "missing": [
+        [],
+        []
+      ],
+      "changed": [],
+      "last_touch": {
+        "irq": 0,
+        "gaps": 0,
+        "read_errors": 622,
+        "samples": 0,
+        "max_us": 0
+      }
+    },
+    "ui40-final": {
+      "boot_sha256": "9135501ce42deb053d2ccf91b910ead25dcbc672cda8e798102aa92c4d82b70f",
+      "console_sha256": "b9b0b715499465ae27d58bcf6d73c6f1b1b5d53aec94f5f1f69e13820201b53f",
+      "counter_hz": 19200000,
+      "probe_ms": 1079351,
+      "bluetooth": {
+        "samples": 34,
+        "last_s": 461,
+        "BlueTool": {
+          "first_s": 17,
+          "absent_s": [],
+          "present_again_s": [],
+          "distinct_processes": 1
+        },
+        "bluetoothd": {
+          "first_s": 20,
+          "absent_s": [
+            58
+          ],
+          "present_again_s": [
+            71
+          ],
+          "distinct_processes": 2
+        }
+      },
+      "frequency_rows": 224,
+      "second_mhz_ranges": [
+        [
+          288,
+          1804
+        ],
+        [
+          2150,
+          2419
+        ],
+        [
+          844,
+          2841
+        ]
+      ],
+      "lines": [
+        [
+          1381,
+          1397
+        ],
+        [
+          4956,
+          4981
+        ]
+      ],
+      "totals": [
+        202,
+        293
+      ],
+      "missing": [
+        [],
+        []
+      ],
+      "changed": [
+        "bluetoothd"
+      ],
+      "last_touch": {
+        "irq": 0,
+        "gaps": 0,
+        "read_errors": 623,
+        "samples": 0,
+        "max_us": 0
+      }
+    },
+    "ui41-flow": {
+      "boot_sha256": "8abc597a6df6c358cfadfb2061b26b71e21408c31eb138b1ad46a9ea56adf734",
+      "console_sha256": "8ad9e4aedc4bad9a397dfaaf980285dd76b89a40289cfc39b2a29d386f070336",
+      "counter_hz": 19200000,
+      "probe_ms": 1323727,
+      "bluetooth": {
+        "samples": 33,
+        "last_s": 456,
+        "BlueTool": {
+          "first_s": 17,
+          "absent_s": [],
+          "present_again_s": [],
+          "distinct_processes": 1
+        },
+        "bluetoothd": {
+          "first_s": 20,
+          "absent_s": [],
+          "present_again_s": [],
+          "distinct_processes": 1
+        }
+      },
+      "frequency_rows": 224,
+      "second_mhz_ranges": [
+        [
+          288,
+          1804
+        ],
+        [
+          2150,
+          2419
+        ],
+        [
+          844,
+          2841
+        ]
+      ],
+      "lines": [
+        [
+          1333,
+          1348
+        ],
+        [
+          4624,
+          4648
+        ]
+      ],
+      "totals": [
+        192,
+        283
+      ],
+      "missing": [
+        [],
+        []
+      ],
+      "changed": [],
+      "last_touch": {
+        "irq": 0,
+        "gaps": 0,
+        "read_errors": 623,
+        "samples": 0,
+        "max_us": 0
+      }
+    },
+    "ui42-flow": {
+      "boot_sha256": "016abc92c1440a4968fc28cbd6af912c11e1186b3fae4e155710b181c6ae1a3f",
+      "console_sha256": "02e1ed6bf454ad5008ea36f8823816cbe0f01dfae0ae0a32320ba1fc5fea2d6d",
+      "counter_hz": 19200000,
+      "probe_ms": 23944086,
+      "bluetooth": {
+        "samples": 33,
+        "last_s": 455,
+        "BlueTool": {
+          "first_s": 17,
+          "absent_s": [],
+          "present_again_s": [],
+          "distinct_processes": 1
+        },
+        "bluetoothd": {
+          "first_s": 20,
+          "absent_s": [],
+          "present_again_s": [],
+          "distinct_processes": 1
+        }
+      },
+      "frequency_rows": 224,
+      "second_mhz_ranges": [
+        [
+          288,
+          1804
+        ],
+        [
+          2150,
+          2419
+        ],
+        [
+          844,
+          2841
+        ]
+      ],
+      "lines": [
+        [
+          1494,
+          1509
+        ],
+        [
+          4757,
+          4781
+        ]
+      ],
+      "totals": [
+        193,
+        280
+      ],
+      "missing": [
+        [],
+        []
+      ],
+      "changed": [],
+      "last_touch": {
+        "irq": 0,
+        "gaps": 0,
+        "read_errors": 623,
+        "samples": 0,
+        "max_us": 0
+      }
+    },
+    "ui43-flow": {
+      "boot_sha256": "7972d45880c52c4de06f7adde870619738f846df8dc8ae324e0e2815fa678f5a",
+      "console_sha256": "c6c717cdcb88ad61e19035accfe4825a545b599767eb354c067ba9ca7823cc82",
+      "counter_hz": 19200000,
+      "probe_ms": 910699,
+      "bluetooth": {
+        "samples": 33,
+        "last_s": 454,
+        "BlueTool": {
+          "first_s": 17,
+          "absent_s": [],
+          "present_again_s": [],
+          "distinct_processes": 1
+        },
+        "bluetoothd": {
+          "first_s": 21,
+          "absent_s": [
+            49
+          ],
+          "present_again_s": [
+            64
+          ],
+          "distinct_processes": 2
+        }
+      },
+      "frequency_rows": 224,
+      "second_mhz_ranges": [
+        [
+          288,
+          1804
+        ],
+        [
+          2150,
+          2419
+        ],
+        [
+          844,
+          2841
+        ]
+      ],
+      "lines": [
+        [
+          1348,
+          1364
+        ],
+        [
+          5087,
+          5111
+        ]
+      ],
+      "totals": [
+        198,
+        283
+      ],
+      "missing": [
+        [],
+        []
+      ],
+      "changed": [
+        "bluetoothd"
+      ],
+      "last_touch": {
+        "irq": 0,
+        "gaps": 0,
+        "read_errors": 623,
+        "samples": 0,
+        "max_us": 0
+      }
+    },
+    "ui44-library": {
+      "boot_sha256": "5edcfc02161d6c00a2a257c20e75dde1b3961962a7d2db5493a506a4baf359da",
+      "console_sha256": "196d03501fa8b7ffc78bccf43c4377f978b96ddc77f145a37c50433f05309403",
+      "counter_hz": 19200000,
+      "probe_ms": 175839,
+      "bluetooth": {
+        "samples": 33,
+        "last_s": 455,
+        "BlueTool": {
+          "first_s": 17,
+          "absent_s": [],
+          "present_again_s": [],
+          "distinct_processes": 1
+        },
+        "bluetoothd": {
+          "first_s": 20,
+          "absent_s": [],
+          "present_again_s": [],
+          "distinct_processes": 1
+        }
+      },
+      "frequency_rows": 224,
+      "second_mhz_ranges": [
+        [
+          288,
+          1804
+        ],
+        [
+          2054,
+          2419
+        ],
+        [
+          844,
+          2841
+        ]
+      ],
+      "lines": [
+        [
+          1332,
+          1348
+        ],
+        [
+          5267,
+          5292
+        ]
+      ],
+      "totals": [
+        194,
+        295
+      ],
+      "missing": [
+        [],
+        []
+      ],
+      "changed": [],
+      "last_touch": {
+        "irq": 10,
+        "gaps": 0,
+        "read_errors": 632,
+        "samples": 0,
+        "max_us": 0
+      }
+    },
+    "ui45-flow": {
+      "boot_sha256": "a66cb839c8a8da2f9fac5c6ed3cf451a8dafdfbeb63e5d31ba31bdd7c13398f5",
+      "console_sha256": "314e85f43b28821011af4bd3807a6de46ea713706d87d3691c0fb69c9a3fd6cd",
+      "counter_hz": 19200000,
+      "probe_ms": 755991,
+      "bluetooth": {
+        "samples": 33,
+        "last_s": 456,
+        "BlueTool": {
+          "first_s": 17,
+          "absent_s": [],
+          "present_again_s": [],
+          "distinct_processes": 1
+        },
+        "bluetoothd": {
+          "first_s": 21,
+          "absent_s": [],
+          "present_again_s": [],
+          "distinct_processes": 1
+        }
+      },
+      "frequency_rows": 224,
+      "second_mhz_ranges": [
+        [
+          288,
+          1804
+        ],
+        [
+          2054,
+          2419
+        ],
+        [
+          844,
+          2841
+        ]
+      ],
+      "lines": [
+        [
+          1332,
+          1349
+        ],
+        [
+          4863,
+          4887
+        ]
+      ],
+      "totals": [
+        211,
+        284
+      ],
+      "missing": [
+        [],
+        []
+      ],
+      "changed": [],
+      "last_touch": {
+        "irq": 0,
+        "gaps": 0,
+        "read_errors": 623,
+        "samples": 0,
+        "max_us": 0
+      }
+    },
+    "ui45-library": {
+      "boot_sha256": "feb99b1e9388d05bd88cfc0308b9963232c077280d68c2614bdf596e149b5f71",
+      "console_sha256": "a1e1e249243a197ac74d27e9765263e4d92104eeaa63261f544cbb4e577ba143",
+      "counter_hz": 19200000,
+      "probe_ms": 175929,
+      "bluetooth": {
+        "samples": 33,
+        "last_s": 455,
+        "BlueTool": {
+          "first_s": 16,
+          "absent_s": [],
+          "present_again_s": [],
+          "distinct_processes": 1
+        },
+        "bluetoothd": {
+          "first_s": 20,
+          "absent_s": [],
+          "present_again_s": [],
+          "distinct_processes": 1
+        }
+      },
+      "frequency_rows": 224,
+      "second_mhz_ranges": [
+        [
+          288,
+          1804
+        ],
+        [
+          2054,
+          2419
+        ],
+        [
+          844,
+          2841
+        ]
+      ],
+      "lines": [
+        [
+          1338,
+          1353
+        ],
+        [
+          5953,
+          5978
+        ]
+      ],
+      "totals": [
+        188,
+        291
+      ],
+      "missing": [
+        [],
+        []
+      ],
+      "changed": [],
+      "last_touch": {
+        "irq": 1122,
+        "gaps": 0,
+        "read_errors": 271,
+        "samples": 1097,
+        "max_us": 875
+      }
+    },
+    "ui46-library": {
+      "boot_sha256": "c61a21dc05854f1591dc4977d49e1dd584c311d8eb9b154aad4b57420c4d9d74",
+      "console_sha256": "567efb22729720a2e5b7bbdc43d727859c632e9e214495a3f50fc1b6e92b5dbb",
+      "counter_hz": 19200000,
+      "probe_ms": 868622,
+      "bluetooth": {
+        "samples": 33,
+        "last_s": 457,
+        "BlueTool": {
+          "first_s": 17,
+          "absent_s": [],
+          "present_again_s": [],
+          "distinct_processes": 1
+        },
+        "bluetoothd": {
+          "first_s": 22,
+          "absent_s": [],
+          "present_again_s": [],
+          "distinct_processes": 1
+        }
+      },
+      "frequency_rows": 224,
+      "second_mhz_ranges": [
+        [
+          288,
+          1804
+        ],
+        [
+          1958,
+          2419
+        ],
+        [
+          844,
+          2841
+        ]
+      ],
+      "lines": [
+        [
+          1482,
+          1498
+        ],
+        [
+          5077,
+          5101
+        ]
+      ],
+      "totals": [
+        201,
+        283
+      ],
+      "missing": [
+        [],
+        []
+      ],
+      "changed": [],
+      "last_touch": {
+        "irq": 0,
+        "gaps": 0,
+        "read_errors": 623,
+        "samples": 0,
+        "max_us": 0
+      }
+    },
+    "ui47-flow": {
+      "boot_sha256": "ccd788b707a25f100005e5d4cf3d3c78cdf531e3c91748a409b32689648fbf6a",
+      "console_sha256": "1973c25ea5b1cf4364d86ed3432fbf32a6bfd0b64867e8aa4b5b83f54ffc466b",
+      "counter_hz": 19200000,
+      "probe_ms": 597099,
+      "bluetooth": {
+        "samples": 33,
+        "last_s": 455,
+        "BlueTool": {
+          "first_s": 17,
+          "absent_s": [],
+          "present_again_s": [],
+          "distinct_processes": 1
+        },
+        "bluetoothd": {
+          "first_s": 20,
+          "absent_s": [],
+          "present_again_s": [],
+          "distinct_processes": 1
+        }
+      },
+      "frequency_rows": 224,
+      "second_mhz_ranges": [
+        [
+          288,
+          1804
+        ],
+        [
+          1958,
+          2419
+        ],
+        [
+          844,
+          2841
+        ]
+      ],
+      "lines": [
+        [
+          1304,
+          1320
+        ],
+        [
+          5033,
+          5057
+        ]
+      ],
+      "totals": [
+        198,
+        282
+      ],
+      "missing": [
+        [],
+        []
+      ],
+      "changed": [],
+      "last_touch": {
+        "irq": 0,
+        "gaps": 0,
+        "read_errors": 623,
+        "samples": 0,
+        "max_us": 0
+      }
+    },
+    "ui48-flow": {
+      "boot_sha256": "90092dffd699359f729b274a4fd91b016a3e44330580202cfa4f3631c7b9ae13",
+      "console_sha256": "07ee6b60b336a593e436c27e1aac244d8236c44cd145c738f32fdc80a28356e2",
+      "counter_hz": 19200000,
+      "probe_ms": 945062,
+      "bluetooth": {
+        "samples": 33,
+        "last_s": 455,
+        "BlueTool": {
+          "first_s": 17,
+          "absent_s": [],
+          "present_again_s": [],
+          "distinct_processes": 1
+        },
+        "bluetoothd": {
+          "first_s": 20,
+          "absent_s": [],
+          "present_again_s": [],
+          "distinct_processes": 1
+        }
+      },
+      "frequency_rows": 224,
+      "second_mhz_ranges": [
+        [
+          288,
+          1804
+        ],
+        [
+          1958,
+          2419
+        ],
+        [
+          844,
+          2841
+        ]
+      ],
+      "lines": [
+        [
+          1296,
+          1312
+        ],
+        [
+          5117,
+          5141
+        ]
+      ],
+      "totals": [
+        193,
+        283
+      ],
+      "missing": [
+        [],
+        []
+      ],
+      "changed": [],
+      "last_touch": {
+        "irq": 573,
+        "gaps": 0,
+        "read_errors": 581,
+        "samples": 509,
+        "max_us": 1174
+      }
+    },
+    "ui48-late-flow": {
+      "boot_sha256": "834c7989523523de9630ddcbeff6586db4acd7925c554d1003f9eabf0a32d4b9",
+      "console_sha256": "70c8ff2390329220e7fef1be8d343682b19ea69a47b8ab9554302159419cb665",
+      "counter_hz": 19200000,
+      "probe_ms": 1058571,
+      "bluetooth": {
+        "samples": 33,
+        "last_s": 455,
+        "BlueTool": {
+          "first_s": 16,
+          "absent_s": [],
+          "present_again_s": [],
+          "distinct_processes": 1
+        },
+        "bluetoothd": {
+          "first_s": 20,
+          "absent_s": [
+            48
+          ],
+          "present_again_s": [
+            65
+          ],
+          "distinct_processes": 2
+        }
+      },
+      "frequency_rows": 224,
+      "second_mhz_ranges": [
+        [
+          288,
+          1804
+        ],
+        [
+          2054,
+          2419
+        ],
+        [
+          844,
+          2841
+        ]
+      ],
+      "lines": [
+        [
+          1387,
+          1403
+        ],
+        [
+          3123,
+          3147
+        ]
+      ],
+      "totals": [
+        195,
+        283
+      ],
+      "missing": [
+        [],
+        []
+      ],
+      "changed": [
+        "bluetoothd"
+      ],
+      "last_touch": {
+        "irq": 0,
+        "gaps": 0,
+        "read_errors": 623,
+        "samples": 0,
+        "max_us": 0
+      }
+    }
+  },
+  "recordings": {
+    "ui38-scene": [
+      {
+        "sha256": "7719f88ecdc8d678bf7d4c27f1da521ef2bca0723b3f9cafd1de4a597286b559",
+        "proof": {
+          "samples": 973,
+          "checkpoints": 212,
+          "breaks": 0,
+          "lost_total": 0,
+          "bytes": 4595551,
+          "sha256": "f2a8ecc5e2dc79c709b30596001edfc58fb5d50d9ab669514de0abfcc320827c",
+          "duration_us": 243099726
+        },
+        "segments": 1,
+        "longest_us": 242940466,
+        "segment_sequences": [
+          [
+            72,
+            1044
+          ]
+        ],
+        "window": null,
+        "sample_reversals": 0,
+        "equal_timestamps": 0,
+        "utc_minus_uptime_us": -6726,
+        "touch_samples": 973,
+        "irq_to_hid_us": null,
+        "touch_irq_gaps": 0,
+        "touch_irq_delta": 0
+      }
+    ],
+    "ui39-devices": [
+      {
+        "sha256": "e281e552e0a7e2e92fb6636dc2adb099d07525a0c47ad9e09057589f729aae1c",
+        "proof": {
+          "samples": 241,
+          "checkpoints": 51,
+          "breaks": 0,
+          "lost_total": 0,
+          "bytes": 916856,
+          "sha256": "3b5d4b1e3e5c7ca7657d7d7b4a1dc1863733cec933ee035916e72e17fa2949e9",
+          "duration_us": 60028981
+        },
+        "segments": 1,
+        "longest_us": 59763439,
+        "segment_sequences": [
+          [
+            268,
+            508
+          ]
+        ],
+        "window": null,
+        "sample_reversals": 0,
+        "equal_timestamps": 0,
+        "utc_minus_uptime_us": -3981,
+        "touch_samples": 241,
+        "irq_to_hid_us": null,
+        "touch_irq_gaps": 0,
+        "touch_irq_delta": 0
+      }
+    ],
+    "ui40-final": [
+      {
+        "sha256": "68a93eb99357e64b54f517271dfe1e48fab127700d3cd6f1c93911d985c529f8",
+        "proof": {
+          "samples": 257,
+          "checkpoints": 55,
+          "breaks": 0,
+          "lost_total": 0,
+          "bytes": 1216019,
+          "sha256": "31d05ebc7afb73d2a95f06b7a5b370c05022a6a9393191aacbf14f69f0769b8f",
+          "duration_us": 63940577
+        },
+        "segments": 1,
+        "longest_us": 63745542,
+        "segment_sequences": [
+          [
+            71,
+            327
+          ]
+        ],
+        "window": null,
+        "sample_reversals": 0,
+        "equal_timestamps": 0,
+        "utc_minus_uptime_us": -2577,
+        "touch_samples": 257,
+        "irq_to_hid_us": null,
+        "touch_irq_gaps": 0,
+        "touch_irq_delta": 0
+      }
+    ],
+    "ui41-flow": [
+      {
+        "sha256": "e97def9c1c6f85736d52818c02d5d49add995041c40bddf15040192b6d1145c0",
+        "proof": {
+          "samples": 838,
+          "checkpoints": 183,
+          "breaks": 0,
+          "lost_total": 0,
+          "bytes": 4251910,
+          "sha256": "df18b9512b56ada217f7ed65b042c1cfaf22721d905e9b2fff8eeb15b9117797",
+          "duration_us": 209341211
+        },
+        "segments": 1,
+        "longest_us": 209155220,
+        "segment_sequences": [
+          [
+            116,
+            953
+          ]
+        ],
+        "window": null,
+        "sample_reversals": 0,
+        "equal_timestamps": 0,
+        "utc_minus_uptime_us": -4211,
+        "touch_samples": 838,
+        "irq_to_hid_us": null,
+        "touch_irq_gaps": 0,
+        "touch_irq_delta": 0
+      }
+    ],
+    "ui42-flow": [
+      {
+        "sha256": "fecf2658c7db1d0a7e3a467a54ae194d9b5d1be1290b9beb8f373a8fb4fe8605",
+        "proof": {
+          "samples": 856,
+          "checkpoints": 186,
+          "breaks": 0,
+          "lost_total": 0,
+          "bytes": 4279009,
+          "sha256": "ac74486fa49d54fb56bc81180133a05624f182459150085637c8f948355eb1af",
+          "duration_us": 213782334
+        },
+        "segments": 1,
+        "longest_us": 213538558,
+        "segment_sequences": [
+          [
+            106,
+            961
+          ]
+        ],
+        "window": null,
+        "sample_reversals": 0,
+        "equal_timestamps": 0,
+        "utc_minus_uptime_us": -2334,
+        "touch_samples": 856,
+        "irq_to_hid_us": null,
+        "touch_irq_gaps": 0,
+        "touch_irq_delta": 0
+      }
+    ],
+    "ui43-flow": [
+      {
+        "sha256": "d5dcfc2d25ded38e08c6122cbea353f9fa5e360d96e6e85b799e9b20ccdc1e48",
+        "proof": {
+          "samples": 485,
+          "checkpoints": 105,
+          "breaks": 0,
+          "lost_total": 0,
+          "bytes": 2705596,
+          "sha256": "f031376d5d28ba066c9b8baa006bb28a8432fa1c8fd242b535c7e409b3103661",
+          "duration_us": 120851140
+        },
+        "segments": 1,
+        "longest_us": 120816796,
+        "segment_sequences": [
+          [
+            113,
+            597
+          ]
+        ],
+        "window": null,
+        "sample_reversals": 0,
+        "equal_timestamps": 0,
+        "utc_minus_uptime_us": -6140,
+        "touch_samples": 485,
+        "irq_to_hid_us": null,
+        "touch_irq_gaps": 0,
+        "touch_irq_delta": 0
+      }
+    ],
+    "ui44-library": [
+      {
+        "sha256": "090f66d701df41e5f5fc2e6184ac4a01935944068566de85c45c93b0b785a05c",
+        "proof": {
+          "samples": 799,
+          "checkpoints": 174,
+          "breaks": 0,
+          "lost_total": 0,
+          "bytes": 3593769,
+          "sha256": "7ba98d54a3de2a5222f60af6c836775682cd94b0dd8e99962bc2b77b93eddacc",
+          "duration_us": 199372602
+        },
+        "segments": 1,
+        "longest_us": 199306544,
+        "segment_sequences": [
+          [
+            74,
+            872
+          ]
+        ],
+        "window": null,
+        "sample_reversals": 0,
+        "equal_timestamps": 0,
+        "utc_minus_uptime_us": -3602,
+        "touch_samples": 799,
+        "irq_to_hid_us": null,
+        "touch_irq_gaps": 0,
+        "touch_irq_delta": 10
+      }
+    ],
+    "ui45-flow": [
+      {
+        "sha256": "68f40996f7e833ead73d31ab4ccf0f43c335d84efd75b764b40580804b329f36",
+        "proof": {
+          "samples": 514,
+          "checkpoints": 111,
+          "breaks": 0,
+          "lost_total": 0,
+          "bytes": 2846352,
+          "sha256": "9b750e2aff68a0468def9185a19019809d7c3821d23f00df4272253bd322880b",
+          "duration_us": 128231887
+        },
+        "segments": 1,
+        "longest_us": 128125045,
+        "segment_sequences": [
+          [
+            115,
+            628
+          ]
+        ],
+        "window": null,
+        "sample_reversals": 0,
+        "equal_timestamps": 0,
+        "utc_minus_uptime_us": -6887,
+        "touch_samples": 514,
+        "irq_to_hid_us": null,
+        "touch_irq_gaps": 0,
+        "touch_irq_delta": 0
+      }
+    ],
+    "ui45-library": [
+      {
+        "sha256": "a1bbf43a03030972d2918509f61b7f449403e7ac1dd894199422d33f88c90e87",
+        "proof": {
+          "samples": 498,
+          "checkpoints": 109,
+          "breaks": 0,
+          "lost_total": 0,
+          "bytes": 2526151,
+          "sha256": "7812bd4767826a34f7256867084a3799924e9dd4b807d208f86365b39f9a9fc5",
+          "duration_us": 124314674
+        },
+        "segments": 1,
+        "longest_us": 124164060,
+        "segment_sequences": [
+          [
+            74,
+            571
+          ]
+        ],
+        "window": null,
+        "sample_reversals": 0,
+        "equal_timestamps": 0,
+        "utc_minus_uptime_us": -4674,
+        "touch_samples": 498,
+        "irq_to_hid_us": {
+          "count": 1097,
+          "mean": 266.834,
+          "median": 240,
+          "p99": 621.04,
+          "maximum": 874,
+          "p01": 201.0,
+          "p95": 448.2
+        },
+        "touch_irq_gaps": 0,
+        "touch_irq_delta": 1122
+      }
+    ],
+    "ui46-library": [
+      {
+        "sha256": "3feefb90bd6fa3b8e0ae604e13b38644e703681b82bc1a0f772019cd44b62597",
+        "proof": {
+          "samples": 517,
+          "checkpoints": 112,
+          "breaks": 0,
+          "lost_total": 0,
+          "bytes": 2464109,
+          "sha256": "288b70bca45645986e13d6dca4579c3ab17297b9b5a1f4b8900f2c3baf5c7a3d",
+          "duration_us": 129122069
+        },
+        "segments": 1,
+        "longest_us": 128950071,
+        "segment_sequences": [
+          [
+            75,
+            591
+          ]
+        ],
+        "window": null,
+        "sample_reversals": 0,
+        "equal_timestamps": 0,
+        "utc_minus_uptime_us": -5069,
+        "touch_samples": 517,
+        "irq_to_hid_us": null,
+        "touch_irq_gaps": 0,
+        "touch_irq_delta": 0
+      }
+    ],
+    "ui47-flow": [
+      {
+        "sha256": "961a2d364f9e0e9e7545a50f0149c42a4d9014b5b14bddefb376be02f3500415",
+        "proof": {
+          "samples": 514,
+          "checkpoints": 111,
+          "breaks": 0,
+          "lost_total": 0,
+          "bytes": 3014778,
+          "sha256": "e2dc084d2ed18a60a352ce2c5cef42fcde9d7e7659897e9a261b1049e4764646",
+          "duration_us": 128056817
+        },
+        "segments": 1,
+        "longest_us": 128040988,
+        "segment_sequences": [
+          [
+            104,
+            617
+          ]
+        ],
+        "window": null,
+        "sample_reversals": 0,
+        "equal_timestamps": 0,
+        "utc_minus_uptime_us": -3817,
+        "touch_samples": 514,
+        "irq_to_hid_us": null,
+        "touch_irq_gaps": 0,
+        "touch_irq_delta": 0
+      }
+    ],
+    "ui48-flow": [
+      {
+        "sha256": "135c807b0cf309ee4b0efb776393e77d04e414e75194db01f10a27d0f13c21f3",
+        "proof": {
+          "samples": 515,
+          "checkpoints": 111,
+          "breaks": 0,
+          "lost_total": 0,
+          "bytes": 3022229,
+          "sha256": "ecbf1579a0010a45ab788100039637080b09451b83285dba07ba1329b6234bd1",
+          "duration_us": 128590240
+        },
+        "segments": 1,
+        "longest_us": 128329826,
+        "segment_sequences": [
+          [
+            112,
+            626
+          ]
+        ],
+        "window": null,
+        "sample_reversals": 0,
+        "equal_timestamps": 0,
+        "utc_minus_uptime_us": -9240,
+        "touch_samples": 515,
+        "irq_to_hid_us": null,
+        "touch_irq_gaps": 0,
+        "touch_irq_delta": 0
+      }
+    ],
+    "ui48-late-flow": [
+      {
+        "sha256": "896dd93006f9a8f3b68e8cb4e24692ae065d5b11865f2207350372b9c688f30d",
+        "proof": {
+          "samples": 869,
+          "checkpoints": 192,
+          "breaks": 0,
+          "lost_total": 0,
+          "bytes": 4481137,
+          "sha256": "139698412b51749d65c8ae424c0f4eb3eca870b6a37065572a5d023ead2e00ea",
+          "duration_us": 217064096
+        },
+        "segments": 1,
+        "longest_us": 216873055,
+        "segment_sequences": [
+          [
+            113,
+            981
+          ]
+        ],
+        "window": null,
+        "sample_reversals": 0,
+        "equal_timestamps": 0,
+        "utc_minus_uptime_us": -5096,
+        "touch_samples": 869,
+        "irq_to_hid_us": null,
+        "touch_irq_gaps": 0,
+        "touch_irq_delta": 0
+      }
+    ],
+    "owner-1412": [
+      {
+        "sha256": "ef26d16d2c67a826a7ebb33d0fd6c88d0d94f296bee38b53c75a3b2e5454b242",
+        "proof": {
+          "samples": 9985,
+          "checkpoints": 2185,
+          "breaks": 1,
+          "lost_total": 0,
+          "bytes": 95914959,
+          "sha256": "34574b75f8000c2017c81797596769c01c9aa93f43b47e6dc3f01eee67d66725",
+          "duration_us": 2497328151
+        },
+        "segments": 2,
+        "longest_us": 2301788011,
+        "segment_sequences": [
+          [
+            23,
+            9231
+          ],
+          [
+            9232,
+            10007
+          ]
+        ],
+        "window": {
+          "start_seq": 23,
+          "end_seq": 1224,
+          "intervals": 1201,
+          "start_offset_us": 20608,
+          "end_offset_us": 300057809,
+          "duration_us": 300037201,
+          "clock_reversals": 0,
+          "max_interval_us": 280685,
+          "active_cores": 8,
+          "cores": [
+            {
+              "id": 0,
+              "load_samples": 1201,
+              "busy_with_cycles": 1183,
+              "idle_to_busy": 11,
+              "mhz_samples": 1201,
+              "mhz_range": [
+                1344,
+                1804
+              ]
+            },
+            {
+              "id": 1,
+              "load_samples": 1201,
+              "busy_with_cycles": 1179,
+              "idle_to_busy": 11,
+              "mhz_samples": 1201,
+              "mhz_range": [
+                1344,
+                1804
+              ]
+            },
+            {
+              "id": 2,
+              "load_samples": 1201,
+              "busy_with_cycles": 1180,
+              "idle_to_busy": 11,
+              "mhz_samples": 1201,
+              "mhz_range": [
+                1344,
+                1804
+              ]
+            },
+            {
+              "id": 3,
+              "load_samples": 1201,
+              "busy_with_cycles": 1183,
+              "idle_to_busy": 9,
+              "mhz_samples": 1201,
+              "mhz_range": [
+                1344,
+                1804
+              ]
+            },
+            {
+              "id": 4,
+              "load_samples": 1201,
+              "busy_with_cycles": 1197,
+              "idle_to_busy": 0,
+              "mhz_samples": 1201,
+              "mhz_range": [
+                1958,
+                2419
+              ]
+            },
+            {
+              "id": 5,
+              "load_samples": 1201,
+              "busy_with_cycles": 1201,
+              "idle_to_busy": 0,
+              "mhz_samples": 1201,
+              "mhz_range": [
+                1958,
+                2419
+              ]
+            },
+            {
+              "id": 6,
+              "load_samples": 1201,
+              "busy_with_cycles": 1197,
+              "idle_to_busy": 0,
+              "mhz_samples": 1201,
+              "mhz_range": [
+                1958,
+                2419
+              ]
+            },
+            {
+              "id": 7,
+              "load_samples": 1201,
+              "busy_with_cycles": 1179,
+              "idle_to_busy": 16,
+              "mhz_samples": 1201,
+              "mhz_range": [
+                2457,
+                2841
+              ]
+            }
+          ]
+        },
+        "sample_reversals": 0,
+        "equal_timestamps": 0,
+        "utc_minus_uptime_us": -10151,
+        "touch_samples": 0,
+        "irq_to_hid_us": null,
+        "touch_irq_gaps": null,
+        "touch_irq_delta": null
+      },
+      {
+        "sha256": "c8efaaf211248e75152175003a7691b5730198661de5109ebf26f4ce436b5bb3",
+        "proof": {
+          "samples": 4591,
+          "checkpoints": 1004,
+          "breaks": 0,
+          "lost_total": 0,
+          "bytes": 45343390,
+          "sha256": "514e41d28206115822a3952c1b7693413baa06922b568f1d6795a2cd71f7db43",
+          "duration_us": 1147568525
+        },
+        "segments": 1,
+        "longest_us": 1147445473,
+        "segment_sequences": [
+          [
+            10645,
+            15235
+          ]
+        ],
+        "window": {
+          "start_seq": 10645,
+          "end_seq": 11846,
+          "intervals": 1201,
+          "start_offset_us": 8878,
+          "end_offset_us": 300207142,
+          "duration_us": 300198264,
+          "clock_reversals": 0,
+          "max_interval_us": 261927,
+          "active_cores": 8,
+          "cores": [
+            {
+              "id": 0,
+              "load_samples": 1201,
+              "busy_with_cycles": 1129,
+              "idle_to_busy": 34,
+              "mhz_samples": 1201,
+              "mhz_range": [
+                1171,
+                1804
+              ]
+            },
+            {
+              "id": 1,
+              "load_samples": 1201,
+              "busy_with_cycles": 1126,
+              "idle_to_busy": 32,
+              "mhz_samples": 1201,
+              "mhz_range": [
+                1171,
+                1804
+              ]
+            },
+            {
+              "id": 2,
+              "load_samples": 1201,
+              "busy_with_cycles": 1123,
+              "idle_to_busy": 34,
+              "mhz_samples": 1201,
+              "mhz_range": [
+                1171,
+                1804
+              ]
+            },
+            {
+              "id": 3,
+              "load_samples": 1201,
+              "busy_with_cycles": 1131,
+              "idle_to_busy": 36,
+              "mhz_samples": 1201,
+              "mhz_range": [
+                1171,
+                1804
+              ]
+            },
+            {
+              "id": 4,
+              "load_samples": 1201,
+              "busy_with_cycles": 1197,
+              "idle_to_busy": 0,
+              "mhz_samples": 1201,
+              "mhz_range": [
+                1766,
+                2419
+              ]
+            },
+            {
+              "id": 5,
+              "load_samples": 1201,
+              "busy_with_cycles": 1199,
+              "idle_to_busy": 0,
+              "mhz_samples": 1201,
+              "mhz_range": [
+                1766,
+                2419
+              ]
+            },
+            {
+              "id": 6,
+              "load_samples": 1201,
+              "busy_with_cycles": 1189,
+              "idle_to_busy": 0,
+              "mhz_samples": 1201,
+              "mhz_range": [
+                1766,
+                2419
+              ]
+            },
+            {
+              "id": 7,
+              "load_samples": 1201,
+              "busy_with_cycles": 1146,
+              "idle_to_busy": 29,
+              "mhz_samples": 1201,
+              "mhz_range": [
+                2265,
+                2841
+              ]
+            }
+          ]
+        },
+        "sample_reversals": 0,
+        "equal_timestamps": 0,
+        "utc_minus_uptime_us": -525,
+        "touch_samples": 0,
+        "irq_to_hid_us": null,
+        "touch_irq_gaps": null,
+        "touch_irq_delta": null
+      }
+    ]
+  },
+  "owner": {
+    "boot_sha256": "1b5d271e6c8eda315e945aac43e3c99402212c79c50f11db18af96ff751c81a4",
+    "requests_sha256": "d6690043a29bc27b4788f50bf23d287b3181bb433488ca822ab319e36f6e66f0",
+    "ps": {
+      "032.txt": "75478baea0bffea4b088ae8361855b4b70d73ea1b50a07637565adda01410962",
+      "036.txt": "05fd78780207c9725c10616e603b3a8ee0ffc69daeb3cbaf373f95a4579b7073",
+      "039.txt": "3e80764a5fb019b6f20cbbeb22416c7a4b0811716063d2d963edf4a3f9d33692",
+      "053.txt": "ef12d844e2ee018c4afe821f6b179b8c50f07165995a2ed98f8645ac4dd8954b",
+      "059.txt": "be74c748dba46b09520cb90f0574545212a0f7f5461946be7c37220c3016a0ca",
+      "072.txt": "89037bcc1e5a9276a8e79cc885bc13c3684c3052c5627b1470c65efc36d758ee",
+      "077.txt": "d658bf67c7b03b66d99a06aabf9bae1c4d68546b2089e81512092387b72fbecf",
+      "080.txt": "37d5fccd9a23bb4835fc52abf23860ecb340dacd045f352936abad89bb01ebab"
+    },
+    "missing": [
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      []
+    ],
+    "changed": [],
+    "logs": {
+      "service-logs.jsonl": {
+        "sha256": "e85c6886da1468cde5896df9d4815859e5e1fa02ce2a6bf4cdab979f4ec10996",
+        "rows": 128035,
+        "mentions": 28
+      },
+      "current/service-logs.jsonl": {
+        "sha256": "bbc86626855e70abbfd3be20d7a388c6faf9138a3a48cf24fa5d2c494e3f2db5",
+        "rows": 187307,
+        "mentions": 28
+      }
+    },
+    "launchd": {
+      "archives": {
+        "weather.logarchive": {
+          "Info.plist": "1858fabea140b69fde8aaba74ad618ebf4a8ef0ac46c3c1ac91ac0e1b151ca2f",
+          "Persist/000000000000027e.tracev3": "4034f3c22ec1551e1aa063f6a3aa7fd6d54c02ca982b482b825f67fc64de6398",
+          "Persist/000000000000027f.tracev3": "52d1ec067e4f3cac2b949d197d8d341974f5b0bf8461313d59694b6a81fa215a",
+          "Persist/0000000000000280.tracev3": "6bd9e7f72a704924fe8c7e46bd423b7e8e35e66e5775a5f301d3b0f58bf8af49",
+          "Special/00000000000002ba.tracev3": "28e6cff492e8e5e4b8e151b8dccad5dc8f79ecf1006edd659e5f561d5b85da1a",
+          "Special/00000000000002bb.tracev3": "dd1d2cc7bd58d1b31d34d746c9df85f7e959e08b40eb6ec91b9aa8c06063c31b",
+          "Special/00000000000002bc.tracev3": "0977fa72a64371327901c4a5e7991b7936d9871803072c4d65515a7bc435ac9c",
+          "timesync/0000000000000002.timesync": "d1073c9e150808d1e933345876f78f4403fa7c50208aa5266f00ce90ee429b4c"
+        },
+        "current/weather.logarchive": {
+          "Info.plist": "5f3e7f14d2f58ca3d702cf5ed06ed1273a138f2fcfd2d9f04489bab903aaad13",
+          "Persist/000000000000027e.tracev3": "4034f3c22ec1551e1aa063f6a3aa7fd6d54c02ca982b482b825f67fc64de6398",
+          "Persist/000000000000027f.tracev3": "52d1ec067e4f3cac2b949d197d8d341974f5b0bf8461313d59694b6a81fa215a",
+          "Persist/0000000000000280.tracev3": "4a1bef844870101e2baf219c511431974df663e945592fd282979e38adece49f",
+          "Special/00000000000002ba.tracev3": "28e6cff492e8e5e4b8e151b8dccad5dc8f79ecf1006edd659e5f561d5b85da1a",
+          "Special/00000000000002bb.tracev3": "dd1d2cc7bd58d1b31d34d746c9df85f7e959e08b40eb6ec91b9aa8c06063c31b",
+          "Special/00000000000002bc.tracev3": "2afb5ef5953ddf995e99e36d2e74a54891e71b5426152bcf837206651bf432eb",
+          "timesync/0000000000000002.timesync": "d1073c9e150808d1e933345876f78f4403fa7c50208aa5266f00ce90ee429b4c"
+        },
+        "draw/weather.logarchive": {
+          "Info.plist": "ca0d297137256822d7fa6e7be8cedd145e9511209c6dfbbec021cea8f87fdb2a",
+          "Persist/000000000000027f.tracev3": "52d1ec067e4f3cac2b949d197d8d341974f5b0bf8461313d59694b6a81fa215a",
+          "Persist/0000000000000280.tracev3": "222f9f5e528dda3f9f188c5dd35c3dbbe7b8827baeb9edf25cf7625215dfea66",
+          "Persist/0000000000000281.tracev3": "241b73c26211aea2f658578d0eba7b106847fe8a1bb8af4375581a928f764523",
+          "Special/00000000000002bb.tracev3": "dd1d2cc7bd58d1b31d34d746c9df85f7e959e08b40eb6ec91b9aa8c06063c31b",
+          "Special/00000000000002bc.tracev3": "b8a91f1c2bc41238f1141ee7463a05196f7c20f5d3609bd3da0f3f4557cb06a6",
+          "Special/00000000000002bd.tracev3": "fef4824ecd58177b94dd276b774420852c104f4f5258e22fa866916de8ff988e",
+          "timesync/0000000000000002.timesync": "8ff99c5551e280bfcbcf493ba625a0a3cf587ce6549619810f46d38f0db6f62a"
+        },
+        "restart/weather.logarchive": {
+          "Info.plist": "0a5b343eba77e097cfda532bbd31106e412e3c4b1f0156315b41a70679df1a9d",
+          "Persist/000000000000027f.tracev3": "52d1ec067e4f3cac2b949d197d8d341974f5b0bf8461313d59694b6a81fa215a",
+          "Persist/0000000000000280.tracev3": "222f9f5e528dda3f9f188c5dd35c3dbbe7b8827baeb9edf25cf7625215dfea66",
+          "Persist/0000000000000281.tracev3": "7560894ae5869f7b223bfe9a5b83300d2ecea9fd73b61b406ebfa2649473e2ed",
+          "Special/00000000000002bb.tracev3": "dd1d2cc7bd58d1b31d34d746c9df85f7e959e08b40eb6ec91b9aa8c06063c31b",
+          "Special/00000000000002bc.tracev3": "b8a91f1c2bc41238f1141ee7463a05196f7c20f5d3609bd3da0f3f4557cb06a6",
+          "Special/00000000000002bd.tracev3": "28dfc7ea9f70c8083cdac1b36f2f1fb4b67ca7ba149ae7342901d7bc686901cb",
+          "timesync/0000000000000002.timesync": "d1073c9e150808d1e933345876f78f4403fa7c50208aa5266f00ce90ee429b4c"
+        }
+      },
+      "distinct_events": 26,
+      "target": 3,
+      "running": 1,
+      "exit_candidates": 0,
+      "other_mentions": 22,
+      "sender_only": 1
+    }
+  },
+  "perf": {
+    "hil": {
+      "perf09-game.hil.log": {
+        "sha256": "8e64c849e3c920e4f2696615aa047d4543c41e144bf12bb20959a250a45a4aea",
+        "boot": true,
+        "returned": true,
+        "process_totals": 0
+      },
+      "perf09-persist.hil.log": {
+        "sha256": "0fcd039a4350f02517c76aab4d91eba7c7019187f9381e030583c8f9a93d30df",
+        "boot": true,
+        "returned": true,
+        "process_totals": 0
+      },
+      "perf11-native.hil.log": {
+        "sha256": "f08606bc3b3d20a268343b32552385d2ae796bac852a88f3c07f702cb799c5f7",
+        "boot": true,
+        "returned": true,
+        "process_totals": 0
+      },
+      "perf11-widgets.hil.log": {
+        "sha256": "b6bc7d66da4c3e10f8d85817053e48d1ec0c5cb94472bc92c7655715327e8970",
+        "boot": true,
+        "returned": true,
+        "process_totals": 0
+      },
+      "perf11-widgetscold.hil.log": {
+        "sha256": "f5e0356b5dbc1392f3ff7e105671f498b0dc74d505f3b007055bc8eabd3ffbd7",
+        "boot": true,
+        "returned": true,
+        "process_totals": 0
+      },
+      "perf12-native.hil.log": {
+        "sha256": "e0a6362cc2eccad0a08f03ba2c35c99fa0db36adabdb97fdaaa6fdec0afdddf8",
+        "boot": true,
+        "returned": true,
+        "process_totals": 0
+      },
+      "perf12-weather.hil.log": {
+        "sha256": "cc294dde529e37086e31b73afd0d2d73be378f883f1050fe2ff646d13a781734",
+        "boot": false,
+        "returned": false,
+        "process_totals": 0
+      },
+      "perf13-weather-rx.hil.log": {
+        "sha256": "2664ffe6c66d571a898e8fc5e711c1753d40bee24d5892037d94cc164aae346c",
+        "boot": true,
+        "returned": true,
+        "process_totals": 0
+      },
+      "perf13-weather-service-lateusb.hil.log": {
+        "sha256": "60b00d1ae14254e4f67c9bb950e623d39080883c28d5a64967ee026b837e3a40",
+        "boot": true,
+        "returned": true,
+        "process_totals": 0
+      },
+      "perf13-weather-service.hil.log": {
+        "sha256": "6b6f6eee6e17ec73cbf9a417eba5543de92f2e3b36f4afb4543e5d337bdb5ff0",
+        "boot": true,
+        "returned": true,
+        "process_totals": 0
+      },
+      "perf13-weather.hil.log": {
+        "sha256": "a4a2ad577b110b62751b54b4d9f07b702d44b87b12d928458e67ab719b8f37b0",
+        "boot": true,
+        "returned": true,
+        "process_totals": 0
+      },
+      "perf13-weathercold.hil.log": {
+        "sha256": "a87a68af7a75a47c68c93acf67daff4368d0586400aa27038827a31a944a788d",
+        "boot": true,
+        "returned": true,
+        "process_totals": 0
+      },
+      "perf14-weather-service.hil.log": {
+        "sha256": "8370f8c7b86f1e5804f76d388b6ff9602b0815eabb12ef2aa2a7d7d64eed96f7",
+        "boot": true,
+        "returned": true,
+        "process_totals": 0
+      },
+      "perf15-weather-diagnose.hil.log": {
+        "sha256": "cc293f629f54e4b9e1a1b939e0c79973d92ad6f4ac22a6fefeca47ac0e7e7220",
+        "boot": true,
+        "returned": true,
+        "process_totals": 0
+      },
+      "perf15-weather-location.hil.log": {
+        "sha256": "9578fc73cbad8b94dba2f47b3438c37c31e05ae7cfa69f8db6ec926085bc1a9f",
+        "boot": true,
+        "returned": true,
+        "process_totals": 0
+      },
+      "perf15-weather-service-fresh.hil.log": {
+        "sha256": "f152d8b033c738ff8b0bd38d38715c17bf71e3016b2c841d35135e888eee2cbe",
+        "boot": true,
+        "returned": true,
+        "process_totals": 0
+      },
+      "perf15-weather-service.hil.log": {
+        "sha256": "f9b375d97f995fe307b780801f057551400d6d76659ad6987f281a5f1f796544",
+        "boot": true,
+        "returned": true,
+        "process_totals": 0
+      },
+      "perf16-city.hil.log": {
+        "sha256": "9a739fde0cdacf23de49fb16838b9e1744e295ea09640aeb617f737b167ad032",
+        "boot": true,
+        "returned": true,
+        "process_totals": 0
+      },
+      "perf16-replay.hil.log": {
+        "sha256": "b096b6d0df81754c2f577a7e2ac3cb7e9b355d814d3dc0498f176a4e2818503f",
+        "boot": true,
+        "returned": true,
+        "process_totals": 0
+      },
+      "perf16-weather-ready-service.hil.log": {
+        "sha256": "37cab11764a48a4236e84492a537d902cd8722bfa8126fc222d924a0f1b97f8e",
+        "boot": true,
+        "returned": true,
+        "process_totals": 0
+      },
+      "perf17-replay.hil.log": {
+        "sha256": "e60947ff01229d4ef35abed790d6c3ef780c0ecc45c6da6aa0f250a755bd3e4d",
+        "boot": true,
+        "returned": true,
+        "process_totals": 0
+      },
+      "perf18-engine-replay.hil.log": {
+        "sha256": "32f43ff22ddabedf7c160b0dcb5b62f0b6798376bf624d44e63dc73ec12f5fd4",
+        "boot": true,
+        "returned": true,
+        "process_totals": 0
+      },
+      "perf19-panel-engine-replay.hil.log": {
+        "sha256": "da99525ebc886d111785d0bf757578d827f03fc938a9971ffc0756e43f3dc5a0",
+        "boot": true,
+        "returned": true,
+        "process_totals": 0
+      },
+      "perf20-panel-engine-replay.hil.log": {
+        "sha256": "c0085950963172de3d57c38bedfbbe942ae78bf7f0b35f4ff379e2e843348110",
+        "boot": true,
+        "returned": true,
+        "process_totals": 0
+      },
+      "perf21a-font-panel-engine-replay.hil.log": {
+        "sha256": "797dedd0a0fff52657204507b880b11abb706b5054bdbb35cf606d72f8e48bd2",
+        "boot": true,
+        "returned": true,
+        "process_totals": 0
+      },
+      "perf22-panel-engine-replay.hil.log": {
+        "sha256": "4dbe710d8b750aea7a7f18941a87bffe749136a7d1a26f6a2f1b151e00232d9a",
+        "boot": true,
+        "returned": true,
+        "process_totals": 0
+      },
+      "perf23-panel-engine-replay.hil.log": {
+        "sha256": "9c683b191173f4e4c061f6bc70b85ddb7828354a96f93ae95df0a6c94d1fbd99",
+        "boot": true,
+        "returned": true,
+        "process_totals": 0
+      },
+      "perf24-filter-panel-engine-replay.hil.log": {
+        "sha256": "cdc29a6659e013afe0b7f7061b198b383a17dbcab1eee771d5fafa43435d766f",
+        "boot": true,
+        "returned": true,
+        "process_totals": 0
+      },
+      "perf25-panel-engine-replay.hil.log": {
+        "sha256": "6069cd01334bac96ad6bd552dcce2092ba6c237468d7b06d2158a2ad16c2698b",
+        "boot": true,
+        "returned": true,
+        "process_totals": 0
+      },
+      "perf26-filter-panel-engine-replay.hil.log": {
+        "sha256": "a1a97074ba102595c8201f2fbd03d7b6b80989e82e4f7433108108a659e6821d",
+        "boot": true,
+        "returned": true,
+        "process_totals": 0
+      },
+      "perf27-panel-engine-replay.hil.log": {
+        "sha256": "d55a13daf03489d0070b0d5bbb58f86a4d9df98030319a78779e406d8814287b",
+        "boot": true,
+        "returned": true,
+        "process_totals": 0
+      },
+      "perf28-panel-engine-replay.hil.log": {
+        "sha256": "b517b7f8e27efe740076fce8eec8bb7e8920fcd47358be9979a8be0b2bdcd336",
+        "boot": true,
+        "returned": true,
+        "process_totals": 0
+      },
+      "perf29-panel-engine-replay.hil.log": {
+        "sha256": "965fd0f219c734c446a809ede45fc7ef0b37bdc43f9fa3984baa45e3b724ca45",
+        "boot": true,
+        "returned": true,
+        "process_totals": 0
+      },
+      "perf30-panel-engine-replay.hil.log": {
+        "sha256": "ad0252a52e239d2d757ed0bf8bbd8971f3aa7d946b5edce7e02e2b8713bae40c",
+        "boot": true,
+        "returned": true,
+        "process_totals": 0
+      },
+      "perf31-duration-engine.hil.log": {
+        "sha256": "f8c53bf451d8a77bf0bc88e504d83c564b367ca8da2ad190832696250a15b45b",
+        "boot": true,
+        "returned": true,
+        "process_totals": 0
+      },
+      "perf32-duration-engine.hil.log": {
+        "sha256": "f5189ccfa5154b092a8f6c08ef977ac7e733b3ce809fdc369976c8f24990a867",
+        "boot": true,
+        "returned": true,
+        "process_totals": 0
+      },
+      "perf33-duration-engine.hil.log": {
+        "sha256": "596aaf36be7bd467368f654820865a47d24e519c987a67b1d0b60c65bbe2765b",
+        "boot": true,
+        "returned": true,
+        "process_totals": 0
+      },
+      "perf34-duration-engine.hil.log": {
+        "sha256": "cb4b57d415ac136a4f5b3cbc2eb7547d7f0c59e86d410f43ba11aa95fb43158c",
+        "boot": true,
+        "returned": true,
+        "process_totals": 0
+      },
+      "perf35-panel-engine-replay.hil.log": {
+        "sha256": "a8e6e47d6468c0b1c91f1b65306e2d6c2533311586b5d8bbc829bc618ffb8754",
+        "boot": true,
+        "returned": true,
+        "process_totals": 0
+      },
+      "perf36-waits-panel-engine-replay.hil.log": {
+        "sha256": "9bad08c3a389870508f63b2a3c5eb25c888c95aee5f2544acc3943f3647958c5",
+        "boot": true,
+        "returned": true,
+        "process_totals": 0
+      },
+      "perf37-home-waits-panel-engine-replay.hil.log": {
+        "sha256": "da868c1b2f3144456e91540e2f311dab00e662328da68c156e31fc65b41a38e0",
+        "boot": true,
+        "returned": true,
+        "process_totals": 0
+      },
+      "perf38a-adjacent-home-waits-panel-engine-replay.hil.log": {
+        "sha256": "5eda14632d6fa536c8776d2fddf98852ed8acfa9254ccd7b5e5d76dbbfb0c771",
+        "boot": true,
+        "returned": true,
+        "process_totals": 0
+      },
+      "perf39-widget-home-waits-panel-engine-replay.hil.log": {
+        "sha256": "07b3d115e8b8439bcd6b13b6838967210c90f27bd6a32cb8c75fffb0ea814b38",
+        "boot": true,
+        "returned": true,
+        "process_totals": 0
+      },
+      "perf40-widget-home-waits-panel-engine-replay.hil.log": {
+        "sha256": "4a23f3ba017fd2e913034866ec3c15d92a87c60163231705f9d8b466b50ad17a",
+        "boot": true,
+        "returned": true,
+        "process_totals": 0
+      }
+    },
+    "sources": {
+      "evidence.json": "cf2c7938121cc4ee2f54a2abdcb43155bbbcc136dc522c01c50e34d6686da81d",
+      "login-300s.json": "df88b1c73992a099782b869e23caaa387896cb714d2282219ef263423e9967b7",
+      "composition.json": "c6fe52d54fef971ce559d1d5ab661142dd4eb841a3f4342003c5fb18b743d109"
+    },
+    "summaries": {
+      "perf16-replay": {
+        "samples": 463,
+        "duration_us": 115375125,
+        "proof_sha256": "9d9e7ee61de0bfa1d878d09ec0510ee00cd0bc0cef2cb04c8d08813cd0d4cc68",
+        "original_available": false
+      },
+      "perf17-replay": {
+        "samples": 463,
+        "duration_us": 115529385,
+        "proof_sha256": "6df5942b89d65d7a83a822a641f5942847a3c9f10e11a91aa5a5c948087ecd8f",
+        "original_available": false
+      },
+      "perf18-engine-replay": {
+        "samples": 898,
+        "duration_us": 224310401,
+        "proof_sha256": "fb6dcef50e8fb3dd060f96ced4e6426f3823d27a7c35290a91957cfc0258e5c4",
+        "original_available": false
+      },
+      "perf19-panel-engine-replay": {
+        "samples": 779,
+        "duration_us": 194452943,
+        "proof_sha256": "b5fa2ef9eaf3c9a4c2dd1f7a11d9b807c0849f8ada988b334456e05084f9b82d",
+        "original_available": false
+      },
+      "perf20-panel-engine-replay": {
+        "samples": 779,
+        "duration_us": 194472936,
+        "proof_sha256": "ddb869ca112635ed1ee778f7bdc215c9eb3c853fcc12b198081ac4aa5086f214",
+        "original_available": false
+      },
+      "perf21a-font-panel-engine-replay": {
+        "samples": 817,
+        "duration_us": 204137820,
+        "proof_sha256": "a16d6c680b931e7eebe511c50e95122791014beead00e3dac6ad085165fce7f4",
+        "original_available": false
+      },
+      "perf22-panel-engine-replay": {
+        "samples": 782,
+        "duration_us": 195147577,
+        "proof_sha256": "45ca83ffa71a9467a066f6b9b78e17158f04c6cf0d6b76b354999a5f70f105cd",
+        "original_available": false
+      },
+      "perf23-panel-engine-replay": {
+        "samples": 789,
+        "duration_us": 196846526,
+        "proof_sha256": "2b0753e6a02888e9cb0e2c27b98c7e78dfc7059e982166bd6c080cc04ea33a8a",
+        "original_available": false
+      },
+      "perf24-filter-panel-engine-replay": {
+        "samples": 781,
+        "duration_us": 195292854,
+        "proof_sha256": "43988805a558cf20e7741d8478313db55abccd09e2dae9166bb68fa45e3f8a4a",
+        "original_available": false
+      },
+      "perf25-panel-engine-replay": {
+        "samples": 779,
+        "duration_us": 194810757,
+        "proof_sha256": "4c191bd0a4408e1fcea03d659a446dff10d39a5d9a53789dddea5a064cd7374f",
+        "original_available": false
+      },
+      "perf26-filter-panel-engine-replay": {
+        "samples": 782,
+        "duration_us": 195052090,
+        "proof_sha256": "d0100468a685256ab7ef4a4b44c59bba29967eaf51a2c19f3a4b407f73b24720",
+        "original_available": false
+      },
+      "perf27-panel-engine-replay": {
+        "samples": 786,
+        "duration_us": 196309009,
+        "proof_sha256": "85c4b2ebade735fe004653e3160885e4f24aaaee3f928b0e4d1a1999a043e0fe",
+        "original_available": false
+      },
+      "perf28-panel-engine-replay": {
+        "samples": 789,
+        "duration_us": 196905757,
+        "proof_sha256": "c538d3fa6338f8f0165f008878d7855188775119fb04eac257d5c32468ff112a",
+        "original_available": false
+      },
+      "perf29-panel-engine-replay": {
+        "samples": 782,
+        "duration_us": 195424454,
+        "proof_sha256": "8bdee6f72a52bee5aefbf90a3886c82b8c87f20059162bc638b702ace7cb15f0",
+        "original_available": false
+      },
+      "perf30-panel-engine-replay": {
+        "samples": 787,
+        "duration_us": 196353540,
+        "proof_sha256": "664777a57f04fe202abc318e5d2eaa8fd5f692d9389e8fbeeeb3e23f2ec4b9e9",
+        "original_available": false
+      },
+      "perf31-duration-engine": {
+        "samples": 184,
+        "duration_us": 45865260,
+        "proof_sha256": "0da1efd4fea33959fdf6244e854879f344f24ba944bc0a1b44f3144f6601718f",
+        "original_available": false
+      },
+      "perf32-duration-engine": {
+        "samples": 1431,
+        "duration_us": 357558665,
+        "proof_sha256": "508687d865e63041f286ec75c0c7b8b20dee5a9404a77aec16d699858c4f80b3",
+        "original_available": false,
+        "window_us": 300610975,
+        "cpu_samples": 1203,
+        "login_samples": 1203,
+        "host_elapsed_s": 301.0
+      },
+      "perf33-duration-engine": {
+        "samples": 1428,
+        "duration_us": 356795919,
+        "proof_sha256": "92fc8b2ac18771f4d3acc8b7cb91ad4539af095fdfb1b09958db9b26e6b67099",
+        "original_available": false,
+        "window_us": 300604021,
+        "cpu_samples": 1203,
+        "login_samples": 1203,
+        "host_elapsed_s": 301.0
+      },
+      "perf34-duration-engine": {
+        "samples": 1429,
+        "duration_us": 356843196,
+        "proof_sha256": "b0ef55c14ef1c326d0f6fe9ec974fcf580f29351b2af9f2c7d405605d86a26d2",
+        "original_available": false,
+        "window_us": 300597844,
+        "cpu_samples": 1202,
+        "login_samples": 1202,
+        "host_elapsed_s": 300.0
+      },
+      "perf35-panel-engine-replay": {
+        "samples": 789,
+        "duration_us": 197085810,
+        "proof_sha256": "6b7bc38ec89568d7378b8687f63cd6260be7fc26b6c53f48a905b0af0bdc5a05",
+        "original_available": false
+      },
+      "perf36-waits-panel-engine-replay": {
+        "samples": 622,
+        "duration_us": 155188354,
+        "proof_sha256": "85764cada54051dd2bced47fc3bd6fb947e6128732d53a617b0ab04f877e8900",
+        "original_available": false
+      },
+      "perf37-home-waits-panel-engine-replay": {
+        "samples": 830,
+        "duration_us": 207020863,
+        "proof_sha256": "7f9f0fa6d2b9bb26560c191676b3e8d18798f11ce93a6cd161831a823ea51dbe",
+        "original_available": false
+      },
+      "perf38a-adjacent-home-waits-panel-engine-replay": {
+        "samples": 646,
+        "duration_us": 161254981,
+        "proof_sha256": "40a978754eae540594573bb91af463a168dd7cfc2935c87e909d6a70e9dc18de",
+        "original_available": false
+      },
+      "perf39-widget-home-waits-panel-engine-replay": {
+        "samples": 1004,
+        "duration_us": 250631701,
+        "proof_sha256": "103cb80e17d1a0a5b748e776337425c37a73e5bdc15afef74996352c0f61eb93",
+        "original_available": false
+      },
+      "perf40-widget-home-waits-panel-engine-replay": {
+        "samples": 828,
+        "duration_us": 206796173,
+        "proof_sha256": "338bec2ea031b22c73273ce16913da508bf0391d1ddfefcb5c9badf4762356a3",
+        "original_available": false
+      },
+      "perf44-duration-confirm-engine": {
+        "samples": 1432,
+        "duration_us": 357782223,
+        "proof_sha256": "361ce0e56dfbf9600227faa7d2a948f2cb89eeb71c73feb6e94377842fc7fb22",
+        "original_available": false,
+        "window_us": 300622246,
+        "cpu_samples": 1203,
+        "login_samples": 1203
+      },
+      "perf45-panel-engine-replay": {
+        "samples": 1097,
+        "duration_us": 274179121,
+        "proof_sha256": "e01a28956df8da9f1f555f64c9b2a2fe10e833f4165e5707623246606913ea9e",
+        "original_available": false
+      },
+      "perf46-panel-engine-replay": {
+        "samples": 790,
+        "duration_us": 197253587,
+        "proof_sha256": "d56e0a0af70c374fc20fa9449462e3154f22a08eed1a089806ec99534ceb777b",
+        "original_available": false
+      },
+      "perf47-panel-engine-replay": {
+        "samples": 792,
+        "duration_us": 197645627,
+        "proof_sha256": "eedcee581f2c5d70b310d96028d3cb6f8d210510f9193ba4f0a9d3fbb72f0f9b",
+        "original_available": false
+      }
+    }
+  }
+}

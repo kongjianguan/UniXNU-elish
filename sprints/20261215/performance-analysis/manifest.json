@@ -1,0 +1,89 @@
+{
+  "schema": "elish.performance.batch.manifest.v1",
+  "description": "2026-12-15 现有真实录制的离线复算清单",
+  "entries": [
+    {
+      "id": "audio19-title",
+      "recording": ".local/gfx-hil/audio19-title/4834C5C1-7D12-46FA-AC75-35A16BB5EE38.elishperf",
+      "context_dir": ".local/gfx-hil/audio19-title",
+      "bundle": "com.bilibili.star",
+      "source": "primary",
+      "version": "perf-k19",
+      "top_events": 0
+    },
+    {
+      "id": "audio24-title",
+      "recording": ".local/gfx-hil/audio24-title/B6D05518-CAA7-4E83-8606-C7FC4EF9DA9A.elishperf",
+      "context_dir": ".local/gfx-hil/audio24-title",
+      "bundle": "com.bilibili.star",
+      "source": "primary",
+      "version": "perf-k24",
+      "top_events": 0
+    },
+    {
+      "id": "ui44-library",
+      "recording": ".local/gfx-hil/ui44-library/783F4B56-E3D8-43DA-A0B3-C28C2A3058ED.elishperf",
+      "context_dir": ".local/gfx-hil/ui44-library",
+      "bundle": "local.elish.Performance",
+      "source": "primary",
+      "version": "perf-k36",
+      "top_events": 0
+    },
+    {
+      "id": "ui45-library",
+      "recording": ".local/gfx-hil/ui45-library/6B77D837-C534-49C2-967C-93A5EFB4502C.elishperf",
+      "context_dir": ".local/gfx-hil/ui45-library",
+      "bundle": "local.elish.Performance",
+      "source": "primary",
+      "version": "perf-k36",
+      "top_events": 0
+    },
+    {
+      "id": "ui46-library",
+      "recording": ".local/gfx-hil/ui46-library/6B7C928C-0DA3-463E-AC6D-4691EAA9FE56.elishperf",
+      "context_dir": ".local/gfx-hil/ui46-library",
+      "bundle": "local.elish.Performance",
+      "source": "primary",
+      "version": "perf-k46",
+      "top_events": 0
+    },
+    {
+      "id": "ui48-p2-portrait",
+      "recording": ".local/gfx-hil/ui48-p2-portrait/4384C0C0-22AC-4FC6-BDFF-C65E489B17ED.elishperf",
+      "context_dir": ".local/gfx-hil/ui48-p2-portrait",
+      "bundle": "com.apple.springboard",
+      "source": "primary",
+      "version": "perf-k46",
+      "p2_run": "ui48-p2-portrait",
+      "top_events": 0
+    },
+    {
+      "id": "ui48-p2-landscape",
+      "recording": ".local/gfx-hil/ui48-p2-landscape/70F235BA-1AFF-49E8-9E25-76CD2E64642D.elishperf",
+      "context_dir": ".local/gfx-hil/ui48-p2-landscape",
+      "bundle": "com.apple.springboard",
+      "source": "primary",
+      "version": "perf-k46",
+      "p2_run": "ui48-p2-landscape",
+      "top_events": 0
+    }
+  ],
+  "comparisons": [
+    {
+      "id": "game-title-audio19-vs-audio24",
+      "baseline": "audio19-title",
+      "candidate": "audio24-title",
+      "baseline_label": "audio19-title",
+      "candidate_label": "audio24-title",
+      "tolerance_pct": 1.0
+    },
+    {
+      "id": "performance-app-ui45-vs-ui46",
+      "baseline": "ui45-library",
+      "candidate": "ui46-library",
+      "baseline_label": "ui45-library",
+      "candidate_label": "ui46-library",
+      "tolerance_pct": 1.0
+    }
+  ]
+}

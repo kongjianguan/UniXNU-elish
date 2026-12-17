@@ -1,0 +1,447 @@
+diff --git a/package/ElishGpuControl.h b/package/ElishGpuControl.h
+new file mode 100644
+--- /dev/null
++++ b/package/ElishGpuControl.h
+@@ -0,0 +1,54 @@
++#pragma once
++#include <stdint.h>
++
++enum : uint32_t {
++    ElishGpuControlVersion = 1,
++    ElishGpuControlMethod = 0x7111,
++    ElishGpuControlMagic = 0x45475031u,
++    ElishGpuControlQuery = 1,
++    ElishGpuControlApply = 2,
++    ElishGpuControlRestore = 3,
++    ElishGpuWaitSleepMinUs = 10,
++    ElishGpuWaitSleepMaxUs = 1000,
++    ElishGpuWaitSpinMinUs = 1,
++    ElishGpuWaitSpinMaxUs = 100,
++};
++
++enum : uint32_t {
++    ElishGpuControlOk = 0,
++    ElishGpuControlBadArgument = 1,
++    ElishGpuControlNotReady = 2,
++    ElishGpuControlThermalUnavailable = 3,
++    ElishGpuControlHfiFirmware = 4,
++    ElishGpuControlHfiTimeout = 5,
++    ElishGpuControlHfiTransport = 6,
++    ElishGpuControlGxOff = 7,
++    ElishGpuControlNoResources = 8,
++};
++
++enum : uint32_t {
++    ElishGpuCapPublished = 1u << 0,
++    ElishGpuCapGxReady = 1u << 1,
++    ElishGpuCapThermal = 1u << 2,
++    ElishGpuCapHfi = 1u << 3,
++    ElishGpuCapWait = 1u << 4,
++};
++
++struct ElishGpuControlRequest {
++    uint32_t version, magic, action, reserved;
++    uint32_t perfIndex, bandwidthIndex, waitSleepUs, waitSpinUs;
++};
++
++struct ElishGpuControlResponse {
++    uint32_t version, magic, status, capabilities;
++    uint32_t perfIndex, bandwidthIndex, waitSleepUs, waitSpinUs;
++    uint32_t defaultPerfIndex, defaultBandwidthIndex, defaultWaitSleepUs, defaultWaitSpinUs;
++    uint32_t gpuCount, bandwidthCount, gpuMHz, defaultGpuMHz;
++    uint32_t thermalValid, gxReady, gxStatus, hfiVoteStatus;
++    uint32_t hfiVoteError, hfiAttempted, reserved1, reserved2;
++    int32_t tempDeciC[2];
++    uint64_t generation;
++};
++
++static_assert(sizeof(ElishGpuControlRequest) == 32);
++static_assert(sizeof(ElishGpuControlResponse) == 112);
+diff --git a/drivers/Adreno650/ElishGpuControl.h b/drivers/Adreno650/ElishGpuControl.h
+new file mode 100644
+--- /dev/null
++++ b/drivers/Adreno650/ElishGpuControl.h
+@@ -0,0 +1,54 @@
++#pragma once
++#include <stdint.h>
++
++enum : uint32_t {
++    ElishGpuControlVersion = 1,
++    ElishGpuControlMethod = 0x7111,
++    ElishGpuControlMagic = 0x45475031u,
++    ElishGpuControlQuery = 1,
++    ElishGpuControlApply = 2,
++    ElishGpuControlRestore = 3,
++    ElishGpuWaitSleepMinUs = 10,
++    ElishGpuWaitSleepMaxUs = 1000,
++    ElishGpuWaitSpinMinUs = 1,
++    ElishGpuWaitSpinMaxUs = 100,
++};
++
++enum : uint32_t {
++    ElishGpuControlOk = 0,
++    ElishGpuControlBadArgument = 1,
++    ElishGpuControlNotReady = 2,
++    ElishGpuControlThermalUnavailable = 3,
++    ElishGpuControlHfiFirmware = 4,
++    ElishGpuControlHfiTimeout = 5,
++    ElishGpuControlHfiTransport = 6,
++    ElishGpuControlGxOff = 7,
++    ElishGpuControlNoResources = 8,
++};
++
++enum : uint32_t {
++    ElishGpuCapPublished = 1u << 0,
++    ElishGpuCapGxReady = 1u << 1,
++    ElishGpuCapThermal = 1u << 2,
++    ElishGpuCapHfi = 1u << 3,
++    ElishGpuCapWait = 1u << 4,
++};
++
++struct ElishGpuControlRequest {
++    uint32_t version, magic, action, reserved;
++    uint32_t perfIndex, bandwidthIndex, waitSleepUs, waitSpinUs;
++};
++
++struct ElishGpuControlResponse {
++    uint32_t version, magic, status, capabilities;
++    uint32_t perfIndex, bandwidthIndex, waitSleepUs, waitSpinUs;
++    uint32_t defaultPerfIndex, defaultBandwidthIndex, defaultWaitSleepUs, defaultWaitSpinUs;
++    uint32_t gpuCount, bandwidthCount, gpuMHz, defaultGpuMHz;
++    uint32_t thermalValid, gxReady, gxStatus, hfiVoteStatus;
++    uint32_t hfiVoteError, hfiAttempted, reserved1, reserved2;
++    int32_t tempDeciC[2];
++    uint64_t generation;
++};
++
++static_assert(sizeof(ElishGpuControlRequest) == 32);
++static_assert(sizeof(ElishGpuControlResponse) == 112);
+diff --git a/package/CpuFreqProbe.cpp b/package/CpuFreqProbe.cpp
+--- a/package/CpuFreqProbe.cpp
++++ b/package/CpuFreqProbe.cpp
+@@ -39,7 +39,7 @@
+ Window gTsens[2];
+ int gTsensDeciC[2] = {kInvalidTemp, kInvalidTemp};
+ unsigned gThrottle = kLutEntries - 1;
+-bool gThermalReady;
++uint32_t gThermalReady;
+ uint32_t gCapKHz;
+ 
+ uint32_t rd32(uintptr_t base, uint32_t reg) {return *reinterpret_cast<volatile uint32_t *>(base + reg);}
+@@ -68,10 +68,12 @@
+             if (temp & 0x800) temp -= 0x1000;
+             if (temp > hottest) hottest = temp;
+         }
+-        gTsensDeciC[b] = hottest;
+-    }
+-    const bool valid = gTsensDeciC[0] != kInvalidTemp && gTsensDeciC[1] != kInvalidTemp;
+-    const int hottest = gTsensDeciC[0] > gTsensDeciC[1] ? gTsensDeciC[0] : gTsensDeciC[1];
++        __atomic_store_n(&gTsensDeciC[b], hottest, __ATOMIC_RELAXED);
++    }
++    const int first = __atomic_load_n(&gTsensDeciC[0], __ATOMIC_RELAXED);
++    const int second = __atomic_load_n(&gTsensDeciC[1], __ATOMIC_RELAXED);
++    const bool valid = first != kInvalidTemp && second != kInvalidTemp;
++    const int hottest = first > second ? first : second;
+     if (!valid) {
+         gThrottle = kLutEntries - 1;
+     } else if (hottest < kCoolC * 10 && gThrottle) {
+@@ -80,7 +82,7 @@
+         const unsigned step = hottest >= kHotC * 10 ? 2 : 1;
+         gThrottle = gThrottle + step < kLutEntries ? gThrottle + step : kLutEntries - 1;
+     }
+-    gThermalReady = valid;
++    __atomic_store_n(&gThermalReady, valid ? 1u : 0u, __ATOMIC_RELEASE);
+ }
+ 
+ 
+@@ -271,6 +273,16 @@
+ }
+ }
+ 
++extern "C" int elish_performance_thermal(int32_t *temp0, int32_t *temp1) {
++    if (!temp0 || !temp1 || !__atomic_load_n(&gThermalReady, __ATOMIC_ACQUIRE)) return 0;
++    const int32_t first = __atomic_load_n(&gTsensDeciC[0], __ATOMIC_RELAXED);
++    const int32_t second = __atomic_load_n(&gTsensDeciC[1], __ATOMIC_RELAXED);
++    if (first == kInvalidTemp || second == kInvalidTemp) return 0;
++    *temp0 = first;
++    *temp1 = second;
++    return 1;
++}
++
+ extern "C" void elish_cpufreq_start(void) {
+     unsigned mode = 0, capMHz = 0;
+     PE_parse_boot_argn("cpufreq", &mode, sizeof(mode));
+diff --git a/package/GpuProbe.cpp b/package/GpuProbe.cpp
+--- a/package/GpuProbe.cpp
++++ b/package/GpuProbe.cpp
+@@ -47,6 +47,7 @@
+ #include <kern/thread.h>
+ #include <kern/clock.h>
+ #include "ElishPerformance.h"
++#include "ElishGpuControl.h"
+ // Firmware-style device mapping (KMA_IO). Declared at file scope: inside the anonymous
+ // namespace they would get internal linkage and never link.
+ extern "C" vm_offset_t ml_io_map_unmappable(vm_offset_t, vm_size_t, uint32_t);
+@@ -88,6 +89,7 @@
+ // Fence waits that slept until a GPU interrupt or spun.
+ volatile uint64_t native_gpu_idle_sleeps, native_gpu_idle_spins;
+ uint32_t native_elish_gpu_perf_level;
++int elish_performance_thermal(int32_t *, int32_t *) __attribute__((weak_import));
+ }
+ #include "NativeAdrenoGmuContext.h"
+ #include "NativeAdrenoGpuContext.h"
+@@ -135,6 +137,11 @@
+ }
+ 
+ namespace {
++constexpr uint32_t kGpuWaitSleepDefaultUs = 100, kGpuWaitSpinDefaultUs = 20;
++IOLock *gGpuControlLock;
++uint32_t gGpuCurrentPerf, gGpuDefaultPerf, gGpuCurrentBandwidth, gGpuDefaultBandwidth;
++uint32_t gGpuWaitSleepUs = kGpuWaitSleepDefaultUs, gGpuWaitSpinUs = kGpuWaitSpinDefaultUs;
++uint64_t gGpuControlGeneration;
+ unsigned gMode;
+ constexpr uint64_t kPhys[GPB_WINDOWS] = {GPB_GCC_GPU_PAGE, GPB_GCC_VOTE_PAGE, GPB_GPUCC_BASE, GPB_SMMU_BASE, GPB_GPU_BASE,
+                                          GPB_GMU_BASE, GPB_RSCC_BASE};
+@@ -632,6 +639,12 @@
+     } else {
+         native_gpu_step = 101;
+         native_elish_gpu_perf_level = perf;
++        gGpuControlLock = IOLockAlloc();
++        gGpuCurrentPerf = gGpuDefaultPerf = perf;
++        gGpuCurrentBandwidth = gGpuDefaultBandwidth = gStartup.bandwidth_count ? gStartup.bandwidth_count - 1 : 0;
++        gGpuWaitSleepUs = kGpuWaitSleepDefaultUs;
++        gGpuWaitSpinUs = kGpuWaitSpinDefaultUs;
++        __atomic_store_n(&gGpuControlGeneration, 0ull, __ATOMIC_RELAXED);
+         snprintf(row, cap, "GX on perf %u freq %llu Hz vote %u oob %u info %08x gx %08x>%08x gdscr %08x rbbm %08x gbif halt %x/%x rbbm halt %x/%x", perf,
+                  static_cast<unsigned long long>(gStartup.gpu[perf].hz), g.vote_status, g.oob_polls, g.oob_info,
+                  g.gx_before, g.gx_after, gdscr, gpuRead(kRbbmStatus), gpuRead(kGbifHalt),
+@@ -677,11 +690,13 @@
+ volatile uint32_t gIrqCount, gIrqSeen, gIrqLast, gIrqRepeat, gIrqMasked;
+ int naIdle(void *) {
+     if (gIrqAttached && ml_get_interrupts_enabled() && !ml_at_interrupt_context() && get_preemption_level() == 0) {
+-        assert_wait_timeout(event_t(&gIrqCount), THREAD_UNINT, 100, NSEC_PER_USEC);
++        const uint32_t sleepUs = __atomic_load_n(&gGpuWaitSleepUs, __ATOMIC_RELAXED);
++        assert_wait_timeout(event_t(&gIrqCount), THREAD_UNINT, sleepUs, NSEC_PER_USEC);
+         thread_block(THREAD_CONTINUE_NULL);
+         native_gpu_idle_sleeps = native_gpu_idle_sleeps + 1;
+     } else {
+-        IODelay(20);
++        const uint32_t spinUs = __atomic_load_n(&gGpuWaitSpinUs, __ATOMIC_RELAXED);
++        IODelay(spinUs);
+         native_gpu_idle_spins = native_gpu_idle_spins + 1;
+     }
+     return 0;
+@@ -1828,6 +1843,154 @@
+     return irq;
+ }
+ 
++constexpr uint32_t kGpuGxStatusDword = 0x50d0;
++constexpr uint32_t kGpuGxOffBits = 0xc0;
++constexpr uint32_t kGpuControlMaxPerf = 7;
++
++bool gpuControlThermal(int32_t *temp0, int32_t *temp1) {
++    if (!&elish_performance_thermal) return false;
++    int32_t first = 0, second = 0;
++    if (elish_performance_thermal(&first, &second) != 1) return false;
++    if (temp0) *temp0 = first;
++    if (temp1) *temp1 = second;
++    return true;
++}
++
++void gpuControlFill(ElishGpuControlResponse *out) {
++    out->perfIndex = __atomic_load_n(&gGpuCurrentPerf, __ATOMIC_RELAXED);
++    out->bandwidthIndex = __atomic_load_n(&gGpuCurrentBandwidth, __ATOMIC_RELAXED);
++    out->waitSleepUs = __atomic_load_n(&gGpuWaitSleepUs, __ATOMIC_RELAXED);
++    out->waitSpinUs = __atomic_load_n(&gGpuWaitSpinUs, __ATOMIC_RELAXED);
++    out->defaultPerfIndex = gGpuDefaultPerf;
++    out->defaultBandwidthIndex = gGpuDefaultBandwidth;
++    out->defaultWaitSleepUs = kGpuWaitSleepDefaultUs;
++    out->defaultWaitSpinUs = kGpuWaitSpinDefaultUs;
++    out->gpuCount = gStartup.gpu_count;
++    out->bandwidthCount = gStartup.bandwidth_count;
++    if (out->perfIndex < gStartup.gpu_count)
++        out->gpuMHz = uint32_t(gStartup.gpu[out->perfIndex].hz / 1000000);
++    if (out->defaultPerfIndex < gStartup.gpu_count)
++        out->defaultGpuMHz = uint32_t(gStartup.gpu[out->defaultPerfIndex].hz / 1000000);
++    uint32_t caps = 0;
++    const bool published = gSubmit && gColdOk && gStartup.gpu_count > 1;
++    if (published) caps |= ElishGpuCapPublished;
++    if (published && gDevice.startup.completed && !gDevice.poisoned && !gDevice.hfi.poisoned)
++        caps |= ElishGpuCapHfi;
++    uint32_t gx = 0;
++    const bool gxReadable = !gmuRead(nullptr, A650GmuCore, kGpuGxStatusDword * 4, &gx);
++    out->gxStatus = gx;
++    if (gxReadable && !(gx & kGpuGxOffBits)) {
++        out->gxReady = 1;
++        caps |= ElishGpuCapGxReady;
++    }
++    int32_t temp0 = 0, temp1 = 0;
++    if (gpuControlThermal(&temp0, &temp1)) {
++        out->thermalValid = 1;
++        out->tempDeciC[0] = temp0;
++        out->tempDeciC[1] = temp1;
++        caps |= ElishGpuCapThermal;
++    }
++    if (gGpuControlLock && published) caps |= ElishGpuCapWait;
++    out->capabilities = caps;
++    out->generation = __atomic_load_n(&gGpuControlGeneration, __ATOMIC_ACQUIRE);
++}
++
++uint32_t gpuControlVoteStatus(A650GmuStatus status, uint32_t hfiStatus) {
++    if (hfiStatus == AdrenoHfiFirmwareError) return ElishGpuControlHfiFirmware;
++    if (hfiStatus == AdrenoHfiTimeout) return ElishGpuControlHfiTimeout;
++    if (hfiStatus != AdrenoHfiSuccess) return ElishGpuControlHfiTransport;
++    if (status == A650GmuArgument) return ElishGpuControlBadArgument;
++    if (status == A650GmuTimeout) return ElishGpuControlHfiTimeout;
++    if (status == A650GmuStateMismatch) return ElishGpuControlGxOff;
++    if (status == A650GmuPoisoned) return ElishGpuControlNotReady;
++    if (status == A650GmuIoError) return ElishGpuControlNotReady;
++    if (status == A650GmuSuccess) return ElishGpuControlOk;
++    return ElishGpuControlHfiTransport;
++}
++
++void gpuControl(const ElishGpuControlRequest *request, ElishGpuControlResponse *response) {
++    if (request->version != ElishGpuControlVersion || request->magic != ElishGpuControlMagic ||
++        request->reserved != 0) {
++        response->status = ElishGpuControlBadArgument;
++        return;
++    }
++    IOLock *lock = gGpuControlLock;
++    if (!lock) {
++        response->status = ElishGpuControlNoResources;
++        return;
++    }
++    IOLockLock(lock);
++    uint32_t status = ElishGpuControlOk;
++    uint32_t hfiStatus = 0, hfiError = 0, hfiAttempted = 0;
++    const uint32_t action = request->action;
++    if (action == ElishGpuControlQuery) {
++        if (request->perfIndex || request->bandwidthIndex || request->waitSleepUs || request->waitSpinUs)
++            status = ElishGpuControlBadArgument;
++    } else if (action == ElishGpuControlApply || action == ElishGpuControlRestore) {
++        const bool apply = action == ElishGpuControlApply;
++        if (!apply && (request->perfIndex || request->bandwidthIndex || request->waitSleepUs || request->waitSpinUs)) {
++            status = ElishGpuControlBadArgument;
++        } else {
++            const uint32_t perf = apply ? request->perfIndex : gGpuDefaultPerf;
++            const uint32_t bandwidth = apply ? request->bandwidthIndex : gGpuDefaultBandwidth;
++            const uint32_t waitSleep = apply ? request->waitSleepUs : kGpuWaitSleepDefaultUs;
++            const uint32_t waitSpin = apply ? request->waitSpinUs : kGpuWaitSpinDefaultUs;
++            if (apply && (perf < 1 || perf > kGpuControlMaxPerf || perf >= gStartup.gpu_count ||
++                          bandwidth >= gStartup.bandwidth_count || bandwidth > (A650GmuDdrVote ? 1u : 0u) ||
++                          waitSleep < ElishGpuWaitSleepMinUs || waitSleep > ElishGpuWaitSleepMaxUs ||
++                          waitSpin < ElishGpuWaitSpinMinUs || waitSpin > ElishGpuWaitSpinMaxUs)) {
++                status = ElishGpuControlBadArgument;
++            } else if (!gSubmit || !gColdOk || gStartup.gpu_count < 2) {
++                status = ElishGpuControlNotReady;
++            }
++            uint32_t gx = 0;
++            const bool gxReadable = !gmuRead(nullptr, A650GmuCore, kGpuGxStatusDword * 4, &gx);
++            if (status == ElishGpuControlOk && !gxReadable) status = ElishGpuControlNotReady;
++            if (status == ElishGpuControlOk && (gx & kGpuGxOffBits)) status = ElishGpuControlGxOff;
++            int32_t temp0 = 0, temp1 = 0;
++            if (status == ElishGpuControlOk && apply && !gpuControlThermal(&temp0, &temp1))
++                status = ElishGpuControlThermalUnavailable;
++            if (status == ElishGpuControlOk) {
++                const bool needVote = perf != gGpuCurrentPerf || bandwidth != gGpuCurrentBandwidth;
++                if (needVote) {
++                    if (!gDevice.startup.completed || gDevice.poisoned || gDevice.hfi.poisoned) {
++                        status = ElishGpuControlNotReady;
++                    } else {
++                        A650GmuGxResult result{};
++                        hfiAttempted = 1;
++                        const A650GmuStatus vote = A650GmuSetFrequency(&gDevice, perf, bandwidth, &result);
++                        hfiStatus = result.vote_status;
++                        hfiError = result.vote_error;
++                        if (vote != A650GmuSuccess) {
++                            status = gpuControlVoteStatus(vote, result.vote_status);
++                        } else {
++                            __atomic_store_n(&gGpuCurrentPerf, perf, __ATOMIC_RELAXED);
++                            __atomic_store_n(&gGpuCurrentBandwidth, bandwidth, __ATOMIC_RELAXED);
++                            __atomic_store_n(&native_elish_gpu_perf_level, perf, __ATOMIC_RELEASE);
++                        }
++                    }
++                }
++                if (!apply) {
++                    __atomic_store_n(&gGpuWaitSleepUs, kGpuWaitSleepDefaultUs, __ATOMIC_RELEASE);
++                    __atomic_store_n(&gGpuWaitSpinUs, kGpuWaitSpinDefaultUs, __ATOMIC_RELEASE);
++                } else if (status == ElishGpuControlOk) {
++                    __atomic_store_n(&gGpuWaitSleepUs, waitSleep, __ATOMIC_RELEASE);
++                    __atomic_store_n(&gGpuWaitSpinUs, waitSpin, __ATOMIC_RELEASE);
++                }
++                if (status == ElishGpuControlOk)
++                    __atomic_add_fetch(&gGpuControlGeneration, 1ull, __ATOMIC_RELEASE);
++            }
++        }
++    } else {
++        status = ElishGpuControlBadArgument;
++    }
++    gpuControlFill(response);
++    response->status = status;
++    response->hfiVoteStatus = hfiStatus;
++    response->hfiVoteError = hfiError;
++    response->hfiAttempted = hfiAttempted;
++    IOLockUnlock(lock);
++}
+ void gpuThread(void *, wait_result_t) {
+     const bool irq = startGpuHardware();
+ #if PIPA_GPU_ACCELERATOR
+@@ -1842,6 +2005,17 @@
+ }
+ #include "PerformanceGPU.inc"
+ }  // namespace
++
++extern "C" void elish_performance_gpu_control(const ElishGpuControlRequest *request,
++                                              ElishGpuControlResponse *response) {
++    if (response) {
++        bzero(response, sizeof(*response));
++        response->version = ElishGpuControlVersion;
++        response->magic = ElishGpuControlMagic;
++    }
++    if (!request || !response) return;
++    gpuControl(request, response);
++}
+ 
+ extern "C" void native_gpu_probe(void) {
+     unsigned mode = 0;
+diff --git a/drivers/Adreno650/NativeAdrenoPublish.cpp b/drivers/Adreno650/NativeAdrenoPublish.cpp
+--- a/drivers/Adreno650/NativeAdrenoPublish.cpp
++++ b/drivers/Adreno650/NativeAdrenoPublish.cpp
+@@ -24,6 +24,7 @@
+ #include "NativeAdrenoGpuContext.h"
+ #include "NativeGpuTrace.inc"
+ #include "ElishPerformance.h"
++#include "ElishGpuControl.h"
+ 
+ extern "C" void proc_selfname(char *, int);
+ extern "C" volatile uint32_t native_adreno_table_switches[8];
+@@ -912,6 +913,21 @@
+     return fresh;
+ }
+ #include "PerformanceDriver.inc"
++extern "C" void elish_performance_gpu_control(const ElishGpuControlRequest *, ElishGpuControlResponse *);
++static IOReturn elishGpuControlCall(IOExternalMethodArguments *args) {
++    if (!args || !args->structureInput || !args->structureOutput ||
++        args->structureInputSize != sizeof(ElishGpuControlRequest) ||
++        args->structureOutputSize != sizeof(ElishGpuControlResponse) ||
++        args->structureInputDescriptor || args->structureOutputDescriptor ||
++        args->scalarInputCount || args->scalarOutputCount)
++        return kIOReturnBadArgument;
++    if (IOUserClient::clientHasPrivilege(current_task(), kIOClientPrivilegeAdministrator) != kIOReturnSuccess)
++        return kIOReturnNotPrivileged;
++    ElishGpuControlResponse response{};
++    elish_performance_gpu_control(static_cast<const ElishGpuControlRequest *>(args->structureInput), &response);
++    memcpy(args->structureOutput, &response, sizeof(response));
++    return kIOReturnSuccess;
++}
+ IOReturn AGXDeviceUserClient::runTimed(uint32_t method,const void *input,size_t input_size,void *output,size_t output_size,uint64_t *lockWait)
+ {
+     if(method==NativeGpuTraceMethod) {
+@@ -1023,6 +1039,7 @@
+     IOExternalMethodDispatch *,OSObject *target,void *reference)
+ {
+     if (selector == ElishPerformanceMethod) return elishReadPerformance(arguments);
++    if (selector == ElishGpuControlMethod) return elishGpuControlCall(arguments);
+     if(selector==NativeGpuTraceMethod && arguments)
+         return run(selector,arguments->structureInput,arguments->structureInputSize,
+                    arguments->structureOutput,arguments->structureOutputSize);

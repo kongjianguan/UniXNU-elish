@@ -1,0 +1,128 @@
+{
+  "schema": "elish.module-status.v1",
+  "module": "06",
+  "node": "AUDIO-SPEAKER-MIC",
+  "updated": "2026-12-15T21:32:00+08:00",
+  "state": "candidate_hal_offline_verified_pending_integration_and_device",
+  "scope": [
+    "音频起播时间线校准和缓冲诊断",
+    "HAL IO 调度与写入回执采集",
+    "同一次启动内缓冲与调度预算调整、读回和恢复默认",
+    "真机音频场景请求与真实录制复算"
+  ],
+  "write_boundaries": {
+    "owned_paths": [
+      "scripts/wsl/performance/audio/",
+      "scripts/elish-hil/audio.py",
+      "sprints/20261215/audio-latency/"
+    ],
+    "shared_entries_modified": false,
+    "device_operated": false,
+    "ssh_used": false,
+    "git_written": false
+  },
+  "deliverables": {
+    "xnu_patch": "scripts/wsl/performance/audio/patches/xnu-audio.patch",
+    "hal_patch": "scripts/wsl/performance/audio/patches/hal-audio.patch",
+    "generator": "scripts/wsl/performance/audio/instrument.py",
+    "offline_verifier": "scripts/wsl/performance/audio/verify.py",
+    "log_analyzer": "scripts/wsl/performance/audio/measure.py",
+    "e2e_entry": "scripts/elish-hil/audio.py:exercise(request, directory)",
+    "e2e_request": "scripts/wsl/performance/audio/e2e-request.json",
+    "offline_receipt": "scripts/wsl/performance/audio/verified.json",
+    "baseline_recomputer": "sprints/20261215/audio-latency/recompute.py",
+    "baseline_data": "sprints/20261215/audio-latency/baseline.json",
+    "report": "sprints/20261215/audio-latency/REPORT.md"
+  },
+  "implementation": {
+    "abi_version": 5,
+    "control_page_bytes": {
+      "control": 192,
+      "diag": 640,
+      "diag_offset": 2048,
+      "diag_end": 2688,
+      "trace": 1028,
+      "trace_offset": 2816,
+      "trace_end": 3844
+    },
+    "tuning": {
+      "selector": 5,
+      "mode": "owner-only scalar query, set, reset with range and step validation",
+      "lead_frames": {
+        "min": 480,
+        "max": 4800,
+        "step": 480,
+        "default": 960
+      },
+      "sched_budget_percent": {
+        "min": 50,
+        "max": 150,
+        "step": 5,
+        "default": 100
+      },
+      "control_file": "/System/Library/Extensions/audio/.elish-audio-tune",
+      "control_source": "/private/var/ngpu/addons/audio/.elish-audio-tune"
+    }
+  },
+  "verification": {
+    "xnu_patch_sha256": "d04e7afa3a603847d4b360bf3c0a93327cce2d7b84928b230b840f932354608b",
+    "hal_patch_sha256": "864b054765067909653e76f2e8322b2f471bb9ae0aaad20967a9797b4a8f6ff8",
+    "offline_receipt_sha256": "952fe3e097a3a6212512aad3f4555a51eb8ed76a5f47017e747afbe4ec9f92e4",
+    "baseline_sha256": "741b5ca6521b611fd15ae385a920705a34ad05a0c2de12615aa43886d1e528ab",
+    "patch_local_apply": "pass",
+    "abi_static_assert": "pass",
+    "abi_c_and_cxx_compile": "pass",
+    "hal_bundle_compile_link_sign_readback": "pass",
+    "hal_cdhash": "c51e5873b7c537649419ab59323c422fde7ccc70",
+    "hal_executable_sha256": "a4ef95f7497c25ce7ea68059f0e19988c7e08afff1fa64a92209cce0f000436b",
+    "python_syntax": "pass",
+    "baseline_real_data_recompute": "pass",
+    "kernel_compiled": false,
+    "device_tested": false
+  },
+  "verified_time_sources": {
+    "perf_sample_t_us": "性能录制采样时间戳，微秒",
+    "perf_write_us": "驱动由 mach_absolute_time 换算的写入时间，微秒",
+    "console_window_us": "显示窗口事件时间，微秒",
+    "candidate_host_us": "absolutetime_to_nanoseconds(mach_absolute_time()) / 1000",
+    "acoustic_output": null
+  },
+  "baseline_real_evidence": {
+    "audio19_title": {
+      "first_frame": 4848960,
+      "write_to_choice_ms": [148.864, 158.866],
+      "title_queue_ms_min_median_p95_max": [23.333, 32.667, 36.0, 36.667],
+      "title_delta_errors_late_holes": [0, 0, 0]
+    },
+    "audio24_title": {
+      "first_frame": 4900320,
+      "write_to_choice_ms": [151.8, 161.801],
+      "first_minus_written_ms": 116.083,
+      "title_queue_ms_min_median_p95_max": [25.25, 27.917, 31.283, 35.917],
+      "title_delta_errors_late_holes": [0, 0, 0]
+    }
+  },
+  "shared_entry_actions": [
+    "scripts/wsl/verify-elish-source.sh 在 elish-audio-hal.patch 后应用 hal-audio.patch，并在 elish-performance.patch 后应用 xnu-audio.patch",
+    "scripts/wsl/verify-elish-source.sh 的 replaced 列表加入 hal/T970AudioPlugIn.c、package/T970AudioAbi.h、package/T970AudioService.cpp",
+    "更新 scripts/wsl/pack-venus-hil.py 与发布配方中的音频源码摘要和构建产物摘要，重新签名 HAL 并正常追加 trust",
+    "scripts/elish-hil/scenarios.py 注册 audio 任务并调用 scripts/elish-hil/audio.py 的 exercise",
+    "主会话构建与 ABI 5 配对的内核、HAL、镜像，使用 t970-audio=32 排入真机队列"
+  ],
+  "open_metrics": [
+    "主构建机完整内核编译和镜像门禁",
+    "第一次真机启动的起播 result、wait_us、path_us、skipped_frames",
+    "mediaserverd 能否读取控制文件以及控制命令的 tune/readback/control 串口记录",
+    "lead 480、960、1440 和 sched 120、reset 下的 late、miss、starved、gap、overlap、copy_us",
+    "外部麦克风测量的触发到出声 P95 和真实音画偏差",
+    "八扬声器、四声道旋转、串音、180 秒麦克风、50 次混音打断和 200 次触发验收"
+  ],
+  "blockers": [],
+  "hardware_protection": {
+    "partition_writes": false,
+    "amplifier_register_changes": false,
+    "clock_or_thermal_changes": false,
+    "watchdog_preserved": true,
+    "default_restore": true
+  }
+}

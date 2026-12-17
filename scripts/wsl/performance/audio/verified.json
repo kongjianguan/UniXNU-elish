@@ -1,0 +1,56 @@
+{
+  "schema": "elish.audio.offline.v1",
+  "module": "06 audio latency and diagnostics",
+  "inputs": {
+    "baseline": {
+      "package/T970AudioAbi.h": "6f7e33aab4f740844877b05a21d0252e74348078f3bc80d79c4a844daf587a95",
+      "package/T970Audio.cpp": "1e2996224eb2318b9179e9583a898f07e2bf313702d0523a986f4bf0ca2f92b4",
+      "package/T970AudioService.cpp": "706a02212da157ba6c0c257482c63fb9f8316ff138e4a152244a1ac3949dfc6b",
+      "hal/T970AudioPlugIn.c": "6eb5ba741277dc52d75bbc069730d0e36ccc6c741145d8b9b7f64083a15f485f"
+    },
+    "candidate": {
+      "package/T970AudioAbi.h": "1095f2775030c8339ba1539b8b845ffe67c59a7790bc3f4e704ad674e92864da",
+      "package/T970Audio.cpp": "f68ed7b392277f67fce33f48670dccc255ab0dc2fbb8227933dc43ec8b65fb60",
+      "package/T970AudioService.cpp": "64e95b430e32ef6a94bc66890fe0a37df6a21f99099af872df4f2330ee017319",
+      "hal/T970AudioPlugIn.c": "8ace9ed2da9e028e9293b25eef6df1fcbaa4aa5bd8edaa87017cc99d80d94f1c"
+    },
+    "patches": {
+      "xnu-audio.patch": "d04e7afa3a603847d4b360bf3c0a93327cce2d7b84928b230b840f932354608b",
+      "hal-audio.patch": "864b054765067909653e76f2e8322b2f471bb9ae0aaad20967a9797b4a8f6ff8"
+    },
+    "perf_k46_source_manifest": "bf34f2c262594d63ad9691a2e45c3f057369c164877114d8353f792b83b8c500",
+    "info_plist": "f2197fc165381bdf29028559333c1446ab802d3c62bd1a95f886e418d64196fa"
+  },
+  "quota": {
+    "peak_mib": 24,
+    "allowed": true
+  },
+  "abi": {
+    "sizes": {
+      "version": 5,
+      "control": 192,
+      "diag": 640,
+      "trace": 1028,
+      "diag_offset": 2048,
+      "trace_offset": 2816,
+      "diag_end": 2688,
+      "trace_end": 3844
+    },
+    "cxx_object_sha256": "7eaeb3d4f0eaa0b1b78581377c596f3c5a659fa691e1df866d804303fdb34597"
+  },
+  "hal": {
+    "compiler": "Apple clang version 21.0.0 (clang-2100.4.1.1)",
+    "target": "arm64-apple-ios17.0",
+    "scope": "完整 HAL bundle 编译、链接、签名与读回检查，内核源码只能由主机构建机编译",
+    "bundle_executable_sha256": "a4ef95f7497c25ce7ea68059f0e19988c7e08afff1fa64a92209cce0f000436b",
+    "cdhash": "c51e5873b7c537649419ab59323c422fde7ccc70",
+    "architecture": [
+      "arm64"
+    ],
+    "platform_ios": true,
+    "codesign_strict": true,
+    "compile_stderr": ""
+  },
+  "kernel_compiled": false,
+  "device_tested": false
+}

@@ -1,0 +1,86 @@
+{
+  "schema": "elish.audio.e2e.request.v1",
+  "module": "06",
+  "node": "AUDIO-SPEAKER-MIC",
+  "entry": "scripts/elish-hil/audio.py:exercise(request, directory)",
+  "suggested_task_name": "audio",
+  "requested_seconds": 125,
+  "suggested_watchdog_seconds": 260,
+  "boot_args_required": [
+    "t970-audio=32"
+  ],
+  "boot_args_optional": [
+    "t970-audio-lead=1..10"
+  ],
+  "required_integration": {
+    "xnu_patch": {
+      "path": "scripts/wsl/performance/audio/patches/xnu-audio.patch",
+      "sha256": "d04e7afa3a603847d4b360bf3c0a93327cce2d7b84928b230b840f932354608b",
+      "apply_after": "scripts/wsl/patches/elish-performance.patch"
+    },
+    "hal_patch": {
+      "path": "scripts/wsl/performance/audio/patches/hal-audio.patch",
+      "sha256": "864b054765067909653e76f2e8322b2f471bb9ae0aaad20967a9797b4a8f6ff8",
+      "apply_after": "scripts/wsl/patches/elish-audio-hal.patch"
+    },
+    "abi_version": 5,
+    "rebuild_together": [
+      "package/T970Audio.cpp",
+      "package/T970AudioService.cpp",
+      "hal/T970AudioPlugIn.c"
+    ],
+    "scenario_adapter": "在 scripts/elish-hil/scenarios.py 注册 audio 任务，并在 execute 中调用 scripts/elish-hil/audio.py 的 exercise(request, folder)。"
+  },
+  "actions": [
+    "保存起始 uptime、进程表并核对 USB 调试服务",
+    "启动 com.bilibili.star，保存启动与标题阶段截图和进程表",
+    "在标题播放期间上传控制文件并依次核验 query、lead 480、lead 1440、sched 120、query sched、reset 的可见读回",
+    "切换到设置，往返滑动并再次枚举进程",
+    "返回游戏，保存截图与 AX 状态，关闭 AX 并核对结尾 uptime"
+  ],
+  "artifacts": [
+    "console.log",
+    "boot.log",
+    "requests.jsonl",
+    "capture.jsonl",
+    "audio-exercise.json",
+    "audio-loading-04.png",
+    "audio-loading-12.png",
+    "audio-title-22.png",
+    "audio-title-steady.png",
+    "audio-lead-480.png",
+    "audio-switch-settings.png",
+    "audio-return-game.png"
+  ],
+  "expected_console_prefixes": [
+    "[c3-audio-path]",
+    "[c3-audio-start]",
+    "[c3-audio-runtime]",
+    "[c3-audio-hal]",
+    "[c3-audio-onset]",
+    "[c3-audio-tune]",
+    "[c3-audio-tune-readback]",
+    "[c3-audio-control]",
+    "[c3-audio-stream]",
+    "[c3-audio-flow]"
+  ],
+  "analysis": [
+    "python3 -B scripts/wsl/performance/audio/measure.py <run>/console.log",
+    "python3 -B sprints/20261215/audio-latency/recompute.py --console <run>/console.log"
+  ],
+  "device_constraints": {
+    "partition_writes": false,
+    "device_reboot_by_exercise": false,
+    "account_or_server_changes": false,
+    "amplifier_or_thermal_register_changes": false,
+    "watchdog_required": true,
+    "restore_fastboot_required": true
+  },
+  "pending_device_checks": [
+    "mediaserverd 对 /System/Library/Extensions/audio/.elish-audio-tune 或源挂载路径的实际读取权限",
+    "首次起播和五秒保温期内重启的 start/path/wait 与 skipped_frames",
+    "lead 480、960、1440 下 queue、late、miss、starved、onset 的可听结果",
+    "sched 120 与 reset 后的实际 time-constraint computation 读回及掉音计数",
+    "外部麦克风测量的触发到出声 P95 与音画偏差"
+  ]
+}

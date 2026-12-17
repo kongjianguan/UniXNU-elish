@@ -1,0 +1,135 @@
+{
+  "schema": "elish.performance.module.status.v1",
+  "module": "performance-recording-analysis",
+  "task": "恢复性能采集后的离线复算、自动归因与跨版本比较",
+  "updated_utc": "2026-12-15T13:27:51Z",
+  "status": "partial",
+  "phase": "offline_recompute_and_comparison_complete_pending_device_collection",
+  "cli": {
+    "path": "scripts/elish-hil/performance.py",
+    "sha256": "38fac131a764e40c6451109160beb2ad7fdb29764575d34244fa67bf0e337ea2",
+    "commands": [
+      "analyze",
+      "compare",
+      "batch"
+    ],
+    "batch_command": ".local/elish-display/.pixvenv/bin/python scripts/elish-hil/performance.py batch sprints/20261215/performance-analysis/manifest.json --output-dir .local/gfx-work/perf-analysis -o .local/gfx-work/perf-analysis/batch.json"
+  },
+  "artifacts": {
+    "manifest": "sprints/20261215/performance-analysis/manifest.json",
+    "results": "sprints/20261215/performance-analysis/results.json",
+    "report": "sprints/20261215/performance-analysis/REPORT.md",
+    "result_builder": "sprints/20261215/performance-analysis/build_results.py",
+    "result_builder_sha256": "edc03ff27b54455a0900f174d1bcce3c74e547c34f35fe58408ca96937dc5a0e",
+    "results_sha256": "d48f20e787bbbe0976e1a349504cc0d5b7ae5ec6e21a30fca7ef72a54106df25",
+    "local_full_batch": ".local/gfx-work/perf-analysis/batch.json"
+  },
+  "completed": {
+    "real_recordings_recomputed": 7,
+    "cross_version_comparisons": 2,
+    "comparison_pairs": [
+      "audio19-title vs audio24-title",
+      "ui45-library vs ui46-library"
+    ],
+    "metrics": [
+      "1% Low 与 0.1% Low FPS，按每个帧来源的最慢间隔子集计算",
+      "P50、P90、P95、P99、P99.9、最大值、慢帧与错过刷新",
+      "PerfDog 公开规则的 Jank 与 BigJank，保留 Scene 精确规则未核实标记",
+      "冷启动与热启动显式侧车标记，自动触碰只保留候选窗口且不计算启动耗时",
+      "应用完成、系统合成、屏幕呈现、内核显示退役、Metal 命令流水与面板名义刷新率分别统计",
+      "CPU 周期覆盖率与各核频率、GPU 利用率与频率、音频缓冲时序、触控来源与注入延迟",
+      "逐事件时间重合与分层候选归因，缺少字段记录明确原因"
+    ]
+  },
+  "verification": {
+    "original_recording_hashes_matched": 7,
+    "official_analyzer_matches": 7,
+    "low_fps_formula_and_count_checks": 18,
+    "auto_startup_markers_without_launch_latency": 8,
+    "comparison_scenario_warnings": {
+      "game-title-audio19-vs-audio24": [
+        "display_trace_available_on_one_side"
+      ],
+      "performance-app-ui45-vs-ui46": [
+        "touch_sources_differ"
+      ]
+    },
+    "local_only": [
+      "原始 .elishperf 与完整事件",
+      "线程详细名称",
+      "设备原始上下文与私密日志"
+    ]
+  },
+  "measured_summary": {
+    "audio19-title": {
+      "app_fps": 78.035,
+      "app_1pct_low_fps": 8.525,
+      "app_0_1pct_low_fps": 1.063,
+      "screen_fps": 66.67,
+      "compositor_source": "missing",
+      "panel_refresh": "partial_nominal_120hz"
+    },
+    "audio24-title": {
+      "app_fps": 74.187,
+      "app_1pct_low_fps": 7.982,
+      "app_0_1pct_low_fps": 0.993,
+      "screen_fps": 61.673,
+      "compositor_source": "missing",
+      "panel_refresh": "partial_nominal_120hz"
+    },
+    "ui45-library": {
+      "screen_fps": 32.321,
+      "screen_1pct_low_fps": 0.773,
+      "screen_0_1pct_low_fps": 0.153
+    },
+    "ui46-library": {
+      "screen_fps": 24.235,
+      "screen_1pct_low_fps": 0.604,
+      "screen_0_1pct_low_fps": 0.129
+    },
+    "ui48-p2-portrait": {
+      "screen_fps": 71.554,
+      "screen_1pct_low_fps": 10.865,
+      "screen_0_1pct_low_fps": 7.719
+    },
+    "ui48-p2-landscape": {
+      "screen_fps": 77.608,
+      "screen_1pct_low_fps": 14.626,
+      "screen_0_1pct_low_fps": 9.929
+    }
+  },
+  "pending_measurements": [
+    {
+      "item": "冷启动与热启动耗时",
+      "reason": "七份录制没有显式进程生命周期标记，现有 boot.log 与前台观察只能形成候选窗口"
+    },
+    {
+      "item": "系统合成完成帧率与延迟",
+      "reason": "当前 Collector 未输出 compositor_frames，七份录制的 system_compositor 均为 missing"
+    },
+    {
+      "item": "面板物理 VBlank 刷新时序",
+      "reason": "实际面板 VBlank 时间戳未采集，当前只有驱动上报名义 120 Hz"
+    },
+    {
+      "item": "有效内容帧率与重复帧率",
+      "reason": "缺少带 recording_sha256、refresh_seq、t_us、rgb_sha256 的逐刷新 scanout.csv"
+    },
+    {
+      "item": "真实账号登录界面 120 FPS 验收",
+      "reason": "现有游戏录制仅覆盖标题界面"
+    },
+    {
+      "item": "Scene 外部 adb-monitor-fps 精确 Jank 规则",
+      "reason": "Scene APK 委托给外部二进制，当前使用 PerfDog 公开规则并保留未核实标记"
+    },
+    {
+      "item": "游戏内物理触控、驱动 IRQ 至 HID 与首次画面变化关联",
+      "reason": "两份游戏录制均没有触控报告，性能应用跨版本录制存在额外 IRQ 触控来源差异"
+    },
+    {
+      "item": "音频实际声学延迟、线程就绪等待、完整进程退出与内核故障时间线",
+      "reason": "现有 elishperf 与硬件采集未提供这些字段"
+    }
+  ]
+}

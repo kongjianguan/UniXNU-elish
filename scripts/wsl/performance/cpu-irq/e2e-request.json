@@ -1,0 +1,52 @@
+{
+  "schema": "elish.e2e-request.v1",
+  "module": "04",
+  "node": "CPU-IRQ-CLOCK",
+  "entry": {
+    "path": "scripts/wsl/performance/cpu-irq/exercise.py",
+    "function": "exercise",
+    "signature": "exercise(request, directory)"
+  },
+  "image_requirements": {
+    "xnu_patch": "scripts/wsl/performance/cpu-irq/patches/xnu-cpu-irq.patch",
+    "armcpu_patch": "scripts/wsl/performance/cpu-irq/patches/armcpu-cpu-irq.patch",
+    "boot_hook_patch": "scripts/wsl/performance/cpu-irq/patches/display-worker.patch",
+    "boot_hook_scope": "仅用于专用采集镜像"
+  },
+  "session": {
+    "duration_seconds": 350,
+    "requests": [
+      "ping",
+      "storage-info",
+      "open-app",
+      "swipe",
+      "ps",
+      "screenshot",
+      "ax tree",
+      "ax close"
+    ],
+    "artifacts": [
+      "boot.log",
+      "console.log",
+      "requests.jsonl",
+      "cpu-irq-exercise.json"
+    ]
+  },
+  "recompute": {
+    "path": "sprints/20261215/cpu-irq-clock/recompute.py",
+    "command": ".local/elish-display/.pixvenv/bin/python -B sprints/20261215/cpu-irq-clock/recompute.py .local/gfx-hil/<run>/console.log",
+    "expected_probe_records": 28
+  },
+  "hardware_safety": {
+    "reads": [
+      "CNTVCT_EL0",
+      "CNTV_CVAL_EL0",
+      "CNTV_CTL_EL0",
+      "CNTFRQ_EL0"
+    ],
+    "writes": [],
+    "interrupt_context_logging": false,
+    "gpu_pmu_thermal_changes": false,
+    "watchdog_and_recovery_required": true
+  }
+}

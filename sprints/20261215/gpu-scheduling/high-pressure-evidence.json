@@ -1,0 +1,216 @@
+{
+  "schema": "elish.gpu.high-pressure-evidence.v1",
+  "generated_utc": "2026-12-15T14:13:59Z",
+  "scope": {
+    "target_title": "原神",
+    "target_title_recording_available": false,
+    "observed_game_bundles_in_local_recordings": ["com.bilibili.star"],
+    "direct_memory_bandwidth_counter_available": false,
+    "interpretation_limit": "现有录制来自同源高负载 Unity 游戏 com.bilibili.star，可提供 Adreno 650、CPU 与内存容量压力实测；不能替代原神真机样本"
+  },
+  "recordings": [
+    {
+      "label": "audio24-title",
+      "path": ".local/gfx-hil/audio24-title/B6D05518-CAA7-4E83-8606-C7FC4EF9DA9A.elishperf",
+      "file_sha256": "fbda14548f9cb6c60d2f2eceeb6d70a74ac015b745d10841c9caf9e95d7e22ac",
+      "bundle": "com.bilibili.star",
+      "selection_seconds": [0.0, null],
+      "samples": 615,
+      "duration_s": 184.142,
+      "time_coverage_pct": 83.358,
+      "app_fps": 74.187,
+      "slow_frame_pct": 30.956,
+      "missed_refresh_pct": 31.958,
+      "gpu_utilization_pct": {
+        "valid_samples": 613,
+        "missing_samples": 2,
+        "mean": 83.42,
+        "p50": 94.433,
+        "p95": 99.584,
+        "samples_ge_90_pct": 79.282
+      },
+      "gpu_frequency_mhz": {
+        "min": 670,
+        "max": 670,
+        "histogram": {"670": 615}
+      },
+      "cpu": {
+        "total_pct_mean": 41.477,
+        "total_pct_p95": 68.798,
+        "app_pct_mean": 136.485,
+        "app_pct_p95": 160.961
+      },
+      "memory": {
+        "available_in_recording": false
+      },
+      "hottest_c": {
+        "mean": 76.605,
+        "max": 84.9
+      }
+    },
+    {
+      "label": "audio19-title",
+      "path": ".local/gfx-hil/audio19-title/4834C5C1-7D12-46FA-AC75-35A16BB5EE38.elishperf",
+      "file_sha256": "05ff971ed9dfde0c60056153512f1889c65465d06f31161a2a4242a8f495f1a0",
+      "bundle": "com.bilibili.star",
+      "selection_seconds": [0.0, null],
+      "samples": 614,
+      "duration_s": 183.894,
+      "time_coverage_pct": 83.333,
+      "app_fps": 78.035,
+      "slow_frame_pct": 24.084,
+      "missed_refresh_pct": 26.512,
+      "gpu_utilization_pct": {
+        "valid_samples": 586,
+        "missing_samples": 28,
+        "mean": 86.26,
+        "p50": 98.838,
+        "p95": 100.0,
+        "samples_ge_90_pct": 84.642
+      },
+      "gpu_frequency_mhz": {
+        "min": 670,
+        "max": 670,
+        "histogram": {"670": 614}
+      },
+      "cpu": {
+        "total_pct_mean": 50.749,
+        "total_pct_p95": 81.122,
+        "app_pct_mean": 146.302,
+        "app_pct_p95": 175.244
+      },
+      "memory": {
+        "available_in_recording": false
+      },
+      "hottest_c": {
+        "mean": 76.312,
+        "max": 84.1
+      }
+    },
+    {
+      "label": "pipeline-01-title",
+      "path": ".local/gfx-hil/pipeline-01-title/2F37E663-6C25-4D8A-9B06-D97EE510FFC9.elishperf",
+      "file_sha256": "4686fc56880c5e46a9131e9826c7382bc94b2f5127ee2eeea2b720208564eb7e",
+      "bundle": "com.bilibili.star",
+      "selection_seconds": [0.0, null],
+      "samples": 376,
+      "duration_s": 102.163,
+      "time_coverage_pct": 91.769,
+      "app_fps": 53.641,
+      "slow_frame_pct": 57.239,
+      "missed_refresh_pct": 53.843,
+      "gpu_utilization_pct": {
+        "valid_samples": 370,
+        "missing_samples": 6,
+        "mean": 66.82,
+        "p50": 91.51,
+        "p95": 100.0,
+        "samples_ge_90_pct": 52.973
+      },
+      "gpu_frequency_mhz": {
+        "min": 670,
+        "max": 670,
+        "histogram": {"670": 376}
+      },
+      "cpu": {
+        "total_pct_mean": 40.333,
+        "total_pct_p95": 73.903,
+        "app_pct_mean": 119.315,
+        "app_pct_p95": 181.088,
+        "core_mhz_ranges": {
+          "little_cluster": [1516, 1804],
+          "big_cluster": [2150, 2419],
+          "prime": [2649, 2841]
+        },
+        "console_thermal_observation": "同一运行目录 console.log 记录 throttle 0 至 6，最高观察值降至 1344/1958/2457 MHz；performance.py 因 c3-boot 计数不一致未将该 console 标为可用于精确时间对齐"
+      },
+      "memory": {
+        "available_in_recording": true,
+        "used_pct_mean": 94.785,
+        "used_pct_max": 99.83,
+        "free_bytes_min": 9568256,
+        "pressure_counts": {"normal": 376},
+        "compressor_bytes_max": 0,
+        "pageins_rate_per_s": 582.72,
+        "swapins": 0,
+        "swapouts": 0
+      },
+      "hottest_c": {
+        "mean": 76.014,
+        "max": 83.3
+      }
+    },
+    {
+      "label": "ui48-p2-landscape",
+      "path": ".local/gfx-hil/ui48-p2-landscape/70F235BA-1AFF-49E8-9E25-76CD2E64642D.elishperf",
+      "file_sha256": "3d578bc2b688d30cd3856afa6f6ab95502d90da11491648bd916648c1f54ef5e",
+      "bundle": "com.bilibili.star",
+      "selection_seconds": [0.0, null],
+      "samples": 100,
+      "duration_s": 342.697,
+      "time_coverage_pct": 7.225,
+      "baseline_usable": false,
+      "limitation": "游戏样本仅覆盖 100 个且夹有桌面阶段，只用于内存压力佐证",
+      "gpu_utilization_pct": {
+        "valid_samples": 100,
+        "p50": 1.585,
+        "p95": 96.36
+      },
+      "gpu_frequency_mhz": {
+        "min": 670,
+        "max": 670,
+        "histogram": {"670": 100}
+      },
+      "cpu": {
+        "total_pct_mean": 74.36,
+        "total_pct_p95": 97.463,
+        "app_pct_mean": 120.894,
+        "app_pct_p95": 193.058
+      },
+      "memory": {
+        "available_in_recording": true,
+        "used_pct_mean": 80.52,
+        "used_pct_max": 91.545,
+        "free_bytes_min": 477057024,
+        "pressure_counts": {"normal": 100},
+        "compressor_bytes_max": 0,
+        "pageins_rate_per_s": 3888.946,
+        "swapins": 0,
+        "swapouts": 0
+      },
+      "hottest_c": {
+        "mean": 76.608,
+        "max": 82.2
+      }
+    }
+  ],
+  "driver_source_observations": [
+    {
+      "source": ".local/gfx-work/perf-src/package/GpuProbe.cpp:518",
+      "finding": "历史启动统计记录 DDR 为 1555 MHz，LPDDR5 上限为 2736 MHz，GPU 拷贝约 16 GB/s，GMU 自带带宽投票没有改变该状态"
+    },
+    {
+      "source": ".local/gfx-work/perf-src/package/GpuProbe.cpp:524",
+      "finding": "2026-10-25 round 223524 的直接 APPS RSC DRV2 顶层 DDR 投票实测使 scanout copy 从 2.69 ms 降至 1.66 ms，全屏 pass 从 2.40 ms 降至 1.91 ms，渲染线程帧 CPU 从 13.3 ms 降至 10.8 ms，应用打开从 38 FPS 提升至 44 FPS"
+    },
+    {
+      "source": ".local/gfx-work/perf-src/package/GpuProbe.cpp:526",
+      "finding": "直接 RPMh DDR 投票依赖 APPS RSC DRV2 客户端共享锁且缺少运行时恢复路径，继续保留为默认关闭的独立实验，不纳入 gpu-control ABI 或高压默认配置"
+    },
+    {
+      "source": ".local/gfx-work/perf-src/package/CpuFreqProbe.cpp:30",
+      "finding": "CPU 温控阈值为 74/80/88 C；pipeline-01-title 的 console.log 观察到 throttle 最高到 6，但该日志未通过 performance.py 的时间对齐校验，仅作为 CPU 温控路径存在的旁证"
+    },
+    {
+      "source": ".local/elish-display/b13-work/source/refs/UniXNU-sm8250-common/kits/Sm8250Platform/A650Gmu.c:328",
+      "finding": "GMU 的 A650GmuDdrVote 默认关闭，带宽表默认只有 0 档；启用后只经 GMU HFI 消息 30 使用合法带宽档位"
+    }
+  ],
+  "conclusions": [
+    "现有纯游戏窗口中 Adreno 650 已在 670 MHz 最高常规频率运行，GPU 利用率 P50 达 94.433% 至 98.838%，P95 达 99.584% 至 100%，GPU 满载是首要证据",
+    "全机 CPU 平均占用 40% 至 51%，P95 为 68.798% 至 81.122%，未显示全核饱和；应用进程与主要工作线程占用较高，选窗内核心频率存在下探，console 旁证显示温控 throttle 路径可能参与",
+    "内存容量占用在长测中最高达 99.83%，压力始终为 normal，压缩内存和换页均为零；现有采集没有 DDR 带宽计数器，不能据此判定内存带宽饱和",
+    "驱动源码保留的 2026-10-25 实测说明显示 DDR 频率与带宽存在提升空间，但直接 RPMh 投票会抬高整机功耗并依赖共享锁，因此高压发布配置只使用现有温控、GX、HFI 检查下的最高 GPU 档位、最高可用 GMU 带宽档和更短的 fence 等待",
+    "当前没有原神本地录制；gpu.py 新增 exercise_genshin 入口用于同场景 default 与 performance 两阶段采集，实际收益待真机验证"
+  ]
+}

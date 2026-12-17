@@ -1,0 +1,422 @@
+{
+  "schema": "elish.audio.baseline.v1",
+  "runs": {
+    "audio19-title": {
+      "pid": 343,
+      "recording_us": 183894022,
+      "samples": 737,
+      "started_utc": "2026-12-14T15:52:55.359Z",
+      "sha256": {
+        "console.log": "069a64a8bc1fe526b0e1573b64c31364b1475580ca6c079095ad24b6d5275722",
+        "boot.log": "07c3e04b5a892b608ae2990f040dd1b6bd44269b803b837c26ea4f0c27739b9e",
+        "4834C5C1-7D12-46FA-AC75-35A16BB5EE38.elishperf": "05ff971ed9dfde0c60056153512f1889c65465d06f31161a2a4242a8f495f1a0"
+      },
+      "counters": {
+        "errors": 0,
+        "late": 0,
+        "holes": 3,
+        "resyncs": 0
+      },
+      "counter_changes": [
+        {
+          "start_us": 2669831142,
+          "end_us": 2670079856,
+          "errors": 0,
+          "late": 0,
+          "holes": 1,
+          "sent_delta": 25,
+          "returned_delta": 25
+        },
+        {
+          "start_us": 2673332769,
+          "end_us": 2673578760,
+          "errors": 0,
+          "late": 0,
+          "holes": 2,
+          "sent_delta": 24,
+          "returned_delta": 24
+        },
+        {
+          "start_us": 2682581431,
+          "end_us": 2682831899,
+          "errors": 0,
+          "late": 0,
+          "holes": 3,
+          "sent_delta": 25,
+          "returned_delta": 25
+        }
+      ],
+      "cold": {
+        "previous_sent": 777,
+        "first_frame": 4848960,
+        "first_active_us": 2667327187,
+        "choice_us": [
+          2667228275.26,
+          2667238275.57
+        ],
+        "pre_running_writes": [
+          {
+            "write_us": 2667079410,
+            "written": 4843520,
+            "first_minus_written_ms": 113.333,
+            "write_to_choice_ms": [
+              148.864,
+              158.866
+            ]
+          }
+        ]
+      },
+      "active": {
+        "n": 584,
+        "interval_us": [
+          2669331573,
+          2815079640
+        ],
+        "queue_ms": [
+          23.333,
+          29.333,
+          36.0,
+          36.667
+        ],
+        "write_lead_ms": [
+          41.917,
+          44.25,
+          45.438,
+          45.646
+        ],
+        "send_lead_ms": [
+          8.229,
+          15.385,
+          19.119,
+          19.625
+        ],
+        "unacknowledged": {
+          "0": 510,
+          "1": 74
+        },
+        "delta": {
+          "sent": 14575,
+          "returned": 14575,
+          "errors": 0,
+          "late": 0,
+          "holes": 3
+        }
+      },
+      "title": {
+        "n": 499,
+        "interval_us": [
+          2690079754,
+          2814580755
+        ],
+        "queue_ms": [
+          23.333,
+          32.667,
+          36.0,
+          36.667
+        ],
+        "write_lead_ms": [
+          42.375,
+          44.271,
+          45.438,
+          45.646
+        ],
+        "send_lead_ms": [
+          8.229,
+          10.771,
+          19.146,
+          19.625
+        ],
+        "unacknowledged": {
+          "0": 431,
+          "1": 68
+        },
+        "delta": {
+          "sent": 12450,
+          "returned": 12450,
+          "errors": 0,
+          "late": 0,
+          "holes": 0
+        }
+      },
+      "window_us": [
+        2689866398,
+        2814812238
+      ],
+      "display_retires": 10237,
+      "serial": {
+        "pre_game": {
+          "n": 9,
+          "first_line": 1648,
+          "last_line": 1881,
+          "sent": 777,
+          "returned": 777,
+          "late_max": 0,
+          "first_positive_peak_sent": 102,
+          "last_peak": 4244,
+          "flow": null
+        },
+        "game_session": {
+          "n": 156,
+          "first_line": 3215,
+          "last_line": 16702,
+          "sent": 15542,
+          "returned": 15542,
+          "late_max": 0,
+          "first_positive_peak_sent": 325,
+          "last_peak": 24843,
+          "flow": null
+        },
+        "sent": 16319,
+        "returned": 16319,
+        "title_rows": 125,
+        "title_first_last_sent": [
+          3106,
+          15521
+        ],
+        "title_first_last_returned": [
+          3106,
+          15521
+        ],
+        "configured": 8,
+        "failure_lines": []
+      },
+      "measured_out_frames": null,
+      "acoustic_latency_ms": null
+    },
+    "audio24-title": {
+      "pid": 340,
+      "recording_us": 184141544,
+      "samples": 737,
+      "started_utc": "2026-12-14T17:08:11.245Z",
+      "sha256": {
+        "console.log": "ea1eae3db59379a05362ee765e1acad2890ff5066018628c7e2abbed6f7ee16e",
+        "boot.log": "76781dc05569df0d9284ce5c75228b1d7de9806ba10eb9a32c3120e647b31494",
+        "B6D05518-CAA7-4E83-8606-C7FC4EF9DA9A.elishperf": "fbda14548f9cb6c60d2f2eceeb6d70a74ac015b745d10841c9caf9e95d7e22ac"
+      },
+      "counters": {
+        "errors": 0,
+        "late": 0,
+        "holes": 1,
+        "resyncs": 0
+      },
+      "counter_changes": [
+        {
+          "start_us": 198557257,
+          "end_us": 198805707,
+          "errors": 0,
+          "late": 0,
+          "holes": 1,
+          "sent_delta": 25,
+          "returned_delta": 25
+        }
+      ],
+      "cold": {
+        "previous_sent": 803,
+        "first_frame": 4900320,
+        "first_active_us": 196054917,
+        "choice_us": [
+          195950631.93,
+          195960632.08
+        ],
+        "pre_running_writes": [
+          {
+            "write_us": 195798831,
+            "written": 4894748,
+            "first_minus_written_ms": 116.083,
+            "write_to_choice_ms": [
+              151.8,
+              161.801
+            ]
+          }
+        ]
+      },
+      "active": {
+        "n": 582,
+        "interval_us": [
+          198306367,
+          343554430
+        ],
+        "queue_ms": [
+          25.25,
+          27.917,
+          33.25,
+          35.917
+        ],
+        "write_lead_ms": [
+          42.333,
+          44.198,
+          45.542,
+          45.792
+        ],
+        "send_lead_ms": [
+          8.0,
+          16.427,
+          17.895,
+          18.708
+        ],
+        "unacknowledged": {
+          "0": 576,
+          "1": 6
+        },
+        "delta": {
+          "sent": 14525,
+          "returned": 14525,
+          "errors": 0,
+          "late": 0,
+          "holes": 1
+        }
+      },
+      "title": {
+        "n": 500,
+        "interval_us": [
+          218303817,
+          343056692
+        ],
+        "queue_ms": [
+          25.25,
+          27.917,
+          31.283,
+          35.917
+        ],
+        "write_lead_ms": [
+          42.333,
+          44.167,
+          45.542,
+          45.792
+        ],
+        "send_lead_ms": [
+          8.0,
+          16.5,
+          17.896,
+          18.438
+        ],
+        "unacknowledged": {
+          "0": 495,
+          "1": 5
+        },
+        "delta": {
+          "sent": 12475,
+          "returned": 12475,
+          "errors": 0,
+          "late": 0,
+          "holes": 0
+        }
+      },
+      "window_us": [
+        218119009,
+        343071629
+      ],
+      "display_retires": 9687,
+      "serial": {
+        "pre_game": {
+          "n": 10,
+          "first_line": 1629,
+          "last_line": 1891,
+          "sent": 803,
+          "returned": 803,
+          "late_max": 0,
+          "first_positive_peak_sent": 101,
+          "last_peak": 4244,
+          "flow": {
+            "behind_frames": 83,
+            "behind_ms": 1.729,
+            "first_max_line": 1776,
+            "busy": 0,
+            "reordered": 0,
+            "pending": {
+              "0": 10
+            },
+            "masks": {
+              "0": 10
+            },
+            "last_two": [
+              {
+                "line": 1886,
+                "sent": 802,
+                "returned": 802,
+                "pending": 0,
+                "mask": 0,
+                "retired_inferred": 802
+              },
+              {
+                "line": 1891,
+                "sent": 803,
+                "returned": 803,
+                "pending": 0,
+                "mask": 0,
+                "retired_inferred": 803
+              }
+            ]
+          }
+        },
+        "game_session": {
+          "n": 156,
+          "first_line": 3195,
+          "last_line": 16274,
+          "sent": 15525,
+          "returned": 15525,
+          "late_max": 0,
+          "first_positive_peak_sent": 346,
+          "last_peak": 21418,
+          "flow": {
+            "behind_frames": 35,
+            "behind_ms": 0.729,
+            "first_max_line": 9726,
+            "busy": 0,
+            "reordered": 0,
+            "pending": {
+              "0": 156
+            },
+            "masks": {
+              "0": 156
+            },
+            "last_two": [
+              {
+                "line": 16264,
+                "sent": 16268,
+                "returned": 16268,
+                "pending": 0,
+                "mask": 0,
+                "retired_inferred": 15465
+              },
+              {
+                "line": 16274,
+                "sent": 16328,
+                "returned": 16328,
+                "pending": 0,
+                "mask": 0,
+                "retired_inferred": 15525
+              }
+            ]
+          }
+        },
+        "sent": 16328,
+        "returned": 16328,
+        "title_rows": 125,
+        "title_first_last_sent": [
+          3054,
+          15467
+        ],
+        "title_first_last_returned": [
+          3054,
+          15467
+        ],
+        "configured": 8,
+        "failure_lines": []
+      },
+      "measured_out_frames": null,
+      "acoustic_latency_ms": null
+    }
+  },
+  "time_sources": {
+    "perf_sample_t_us": "elish-performanced 采样时间戳，使用主机 uptime 的微秒计数",
+    "perf_write_us": "驱动从 mach_absolute_time 换算的微秒值，仅在采样与写入相差不超过 100 毫秒时用于积压计算",
+    "console_window_us": "显示窗口串口事件中的 us/start_us，已与同一录制的 perf 采样时间交叉核对",
+    "candidate_host_us": "新驱动与 HAL 统一使用 absolutetime_to_nanoseconds(mach_absolute_time()) / 1000",
+    "acoustic_output": null
+  },
+  "limits": {
+    "acoustic_trigger_to_sound": "未验证，现有文件没有外部麦克风波形和触发时间",
+    "audio_video_sync": "未验证，只有软件时间线、显示退役计数和音频回执"
+  }
+}

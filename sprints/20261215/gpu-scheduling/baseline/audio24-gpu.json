@@ -1,0 +1,677 @@
+{
+  "schema": "elish.gpu.analysis.v1",
+  "generated_utc": "2026-12-15T17:04:47+00:00",
+  "analysis_rules": {
+    "timebase": "CLOCK_UPTIME_RAW 微秒；窗口左端包含，右端不包含",
+    "percentiles": "与 scripts/elish-hil/performance.py 的 inclusive 分位算法一致",
+    "frames": "慢帧为帧间隔严格超过目标周期 1.5 倍；错过刷新为四舍五入周期数减 1",
+    "perfdog": "连续三个前序间隔均值的 2 倍且大于 83.333 毫秒为 Jank，大于 125 毫秒为 BigJank",
+    "submit_phases": "仅统计连续且序号相邻的采样区间内累计计数增量；每阶段均值为计数加权",
+    "attribution": "完成事件按目标 bundle 与唯一 PID 归属；app 为前台应用 Metal 命令缓冲完成流，screen 与 compositor 为整机流，不计入应用完成事件与 GPU 渲染耗时",
+    "system_evidence": "GPU 利用率为全机 GPU 忙碌比例，CPU 为全机与应用进程占用，内存为容量、压力与换页计数；当前采集不含 DDR 带宽计数器"
+  },
+  "recording": {
+    "path": "/Users/he/workspace/git_repo/UniXNU-elish/.local/gfx-hil/audio24-title/B6D05518-CAA7-4E83-8606-C7FC4EF9DA9A.elishperf",
+    "filename": "B6D05518-CAA7-4E83-8606-C7FC4EF9DA9A.elishperf",
+    "file_sha256": "fbda14548f9cb6c60d2f2eceeb6d70a74ac015b745d10841c9caf9e95d7e22ac",
+    "integrity_sha256": "09c38dbced29721170030880191827ac21038922b98edde7a4068e063c1c8235",
+    "duration_us": 184141544,
+    "samples": 737,
+    "checkpoints": 161,
+    "breaks": 0,
+    "lost_total": 0,
+    "origin_us": 164873665
+  },
+  "selection": {
+    "bundle": "com.bilibili.star",
+    "pid": 340,
+    "pid_requested": null,
+    "source": "primary",
+    "target_fps": 120,
+    "start_s": 0.0,
+    "end_s": null,
+    "first_us": 164873665,
+    "end_us": 349015209
+  },
+  "coverage": {
+    "samples": 615,
+    "window_us": 184141544,
+    "sample_span_us": 153497593,
+    "time_coverage_pct": 83.358,
+    "official_selected_samples": 615,
+    "segments": 3,
+    "bundles": {
+      "com.bilibili.star": 615
+    },
+    "hz": {
+      "120": 615
+    },
+    "orientation": {
+      "3": 615
+    },
+    "gpu_valid_samples": 613,
+    "gpu_missing_samples": 2,
+    "gpu_pct_adjusted_samples": 3,
+    "frequency_samples": 615,
+    "fps_sources": {
+      "app": 586,
+      "screen": 28,
+      "unknown": 1
+    },
+    "present_records": 10855,
+    "present_unique_timestamps": 10855,
+    "present_completions": 10855,
+    "present_cross_process_excluded": 0,
+    "present_duplicate_records_excluded": 0
+  },
+  "primary_frame_source": "app",
+  "foreground_app": {
+    "bundle": "com.bilibili.star",
+    "pid": 340,
+    "sample_count": 615,
+    "fps_source_samples": {
+      "app": 586,
+      "screen": 28,
+      "unknown": 1
+    },
+    "application_completion_events": 10855,
+    "application_completion_status": "measured",
+    "application_completion_available": true,
+    "application_frame_intervals": 10854,
+    "screen_frame_intervals": 37,
+    "screen_stream_attributed_to_target_pid": false,
+    "compositor_stream_attributed_to_target_pid": false
+  },
+  "frames": {
+    "app": {
+      "fps": 74.187,
+      "intervals": 10854,
+      "scope": "application_completions",
+      "attributed_to_target_pid": true,
+      "interval_us": {
+        "count": 10854,
+        "mean": 13479.389,
+        "min": 5840.0,
+        "p50": 12037.0,
+        "p90": 17045.0,
+        "p95": 20007.75,
+        "p99": 24023.35,
+        "p999": 42291.327,
+        "max": 6484434.0,
+        "unit": "us"
+      },
+      "rated_intervals": 10854,
+      "slow_frames": 3360,
+      "slow_pct": 30.956,
+      "missed_refreshes": 5098,
+      "missed_refresh_pct": 31.958,
+      "recovery_intervals": 4,
+      "max_consecutive_slow_intervals": 23,
+      "consecutive_slow_sequences_ge2": 425,
+      "perfdog": {
+        "classifiable_intervals": 10843,
+        "unclassified_intervals": 11,
+        "jank": 1,
+        "jank_pct": 0.009,
+        "big_jank": 1,
+        "big_jank_pct": 0.009
+      }
+    },
+    "screen": {
+      "fps": 61.673,
+      "intervals": 37,
+      "scope": "screen_global",
+      "attributed_to_target_pid": false,
+      "interval_us": {
+        "count": 37,
+        "mean": 16214.514,
+        "min": 8265.0,
+        "p50": 8406.0,
+        "p90": 33127.0,
+        "p95": 41715.4,
+        "p99": 52361.32,
+        "p999": 57687.232,
+        "max": 58279.0,
+        "unit": "us"
+      },
+      "rated_intervals": 37,
+      "slow_frames": 17,
+      "slow_pct": 45.946,
+      "missed_refreshes": 35,
+      "missed_refresh_pct": 48.611,
+      "recovery_intervals": 0,
+      "max_consecutive_slow_intervals": 10,
+      "consecutive_slow_sequences_ge2": 3,
+      "perfdog": {
+        "classifiable_intervals": 34,
+        "unclassified_intervals": 3,
+        "jank": 0,
+        "jank_pct": 0.0,
+        "big_jank": 0,
+        "big_jank_pct": 0.0
+      }
+    }
+  },
+  "gpu": {
+    "utilization_pct": {
+      "count": 613,
+      "mean": 83.42,
+      "min": 0.0,
+      "p50": 94.433,
+      "p90": 98.777,
+      "p95": 99.584,
+      "p99": 99.965,
+      "p999": 100.0,
+      "max": 100.0,
+      "unit": "%"
+    },
+    "frequency_mhz": {
+      "count": 615,
+      "mean": 670.0,
+      "min": 670.0,
+      "p50": 670.0,
+      "p90": 670.0,
+      "p95": 670.0,
+      "p99": 670.0,
+      "p999": 670.0,
+      "max": 670.0,
+      "unit": "MHz"
+    },
+    "frequency_histogram_mhz": {
+      "670": 615
+    },
+    "present": {
+      "completion_source": "app",
+      "pid": 340,
+      "flags": {
+        "7": 10855
+      },
+      "gpu_us": {
+        "count": 10855,
+        "mean": 8311.183,
+        "min": 5609.0,
+        "p50": 8510.0,
+        "p90": 8664.6,
+        "p95": 8710.0,
+        "p99": 8844.46,
+        "p999": 9243.752,
+        "max": 9727.0,
+        "unit": "us"
+      },
+      "queue_us": {
+        "count": 10855,
+        "mean": 421.391,
+        "min": 171.0,
+        "p50": 372.0,
+        "p90": 615.0,
+        "p95": 728.3,
+        "p99": 1295.38,
+        "p999": 2277.752,
+        "max": 4600.0,
+        "unit": "us"
+      },
+      "draws": {
+        "count": 10855,
+        "mean": 14.912,
+        "min": 2.0,
+        "p50": 16.0,
+        "p90": 16.0,
+        "p95": 16.0,
+        "p99": 16.0,
+        "p999": 16.0,
+        "max": 16.0,
+        "unit": "draws"
+      },
+      "status": "measured",
+      "count": 10855,
+      "unique_completion_timestamps": 10855,
+      "raw_records": 10855,
+      "outside_window_excluded": 0,
+      "cross_process_excluded": 0,
+      "duplicate_records_excluded": 0,
+      "processes": {
+        "340": 10855
+      },
+      "interval_endpoints": 10854,
+      "interval_endpoints_missing_from_completions": 0,
+      "completions_without_interval_endpoint": 1
+    }
+  },
+  "submit": {
+    "covered_intervals": 555,
+    "submissions": 21807,
+    "total_mean_us": 645.185,
+    "interval_total_mean_us": {
+      "count": 555,
+      "mean": 640.103,
+      "min": 260.782,
+      "p50": 633.709,
+      "p90": 728.524,
+      "p95": 763.916,
+      "p99": 846.433,
+      "p999": 955.004,
+      "max": 964.879,
+      "unit": "us"
+    },
+    "slowest_phase": "publish_mapped",
+    "phases": [
+      {
+        "name": "buffer_validation",
+        "definition": "NativeAdrenoSubmit::submit phase 0 to 1",
+        "total_ns": 44469323,
+        "mean_us": 2.039,
+        "interval_mean_us": {
+          "count": 555,
+          "mean": 2.043,
+          "min": 0.625,
+          "p50": 1.954,
+          "p90": 2.448,
+          "p95": 2.693,
+          "p99": 3.489,
+          "p999": 6.305,
+          "max": 8.988,
+          "unit": "us"
+        }
+      },
+      {
+        "name": "sweep_and_refs",
+        "definition": "NativeAdrenoSubmit::submit phase 1 to 2",
+        "total_ns": 56839844,
+        "mean_us": 2.606,
+        "interval_mean_us": {
+          "count": 555,
+          "mean": 2.597,
+          "min": 1.534,
+          "p50": 2.496,
+          "p90": 3.286,
+          "p95": 3.588,
+          "p99": 4.16,
+          "p999": 5.893,
+          "max": 6.625,
+          "unit": "us"
+        }
+      },
+      {
+        "name": "wc_reassert_audit",
+        "definition": "NativeAdrenoSubmit::submit phase 2 to 3",
+        "total_ns": 212733073,
+        "mean_us": 9.755,
+        "interval_mean_us": {
+          "count": 555,
+          "mean": 9.695,
+          "min": 0.729,
+          "p50": 9.329,
+          "p90": 12.563,
+          "p95": 14.178,
+          "p99": 18.94,
+          "p999": 23.171,
+          "max": 25.176,
+          "unit": "us"
+        }
+      },
+      {
+        "name": "publish_mapped",
+        "definition": "NativeAdrenoSubmit::submit phase 3 to 4",
+        "total_ns": 13554006094,
+        "mean_us": 621.544,
+        "interval_mean_us": {
+          "count": 555,
+          "mean": 616.541,
+          "min": 251.198,
+          "p50": 610.57,
+          "p90": 700.573,
+          "p95": 736.643,
+          "p99": 815.974,
+          "p999": 925.835,
+          "max": 942.083,
+          "unit": "us"
+        }
+      },
+      {
+        "name": "ring_select_and_ib_copy",
+        "definition": "NativeAdrenoSubmit::submit phase 4 to 5",
+        "total_ns": 13670313,
+        "mean_us": 0.627,
+        "interval_mean_us": {
+          "count": 555,
+          "mean": 0.627,
+          "min": 0.417,
+          "p50": 0.594,
+          "p90": 0.755,
+          "p95": 0.85,
+          "p99": 1.132,
+          "p999": 1.312,
+          "max": 1.414,
+          "unit": "us"
+        }
+      },
+      {
+        "name": "context_vm_and_ring_write",
+        "definition": "NativeAdrenoSubmit::submit phase 5 to 6",
+        "total_ns": 187837604,
+        "mean_us": 8.614,
+        "interval_mean_us": {
+          "count": 555,
+          "mean": 8.599,
+          "min": 6.25,
+          "p50": 8.418,
+          "p90": 9.868,
+          "p95": 10.459,
+          "p99": 12.697,
+          "p999": 14.927,
+          "max": 15.725,
+          "unit": "us"
+        }
+      }
+    ]
+  },
+  "cpu": {
+    "total_pct": {
+      "count": 615,
+      "mean": 41.477,
+      "min": 2.564,
+      "p50": 39.175,
+      "p90": 60.975,
+      "p95": 68.798,
+      "p99": 78.766,
+      "p999": 97.958,
+      "max": 98.964,
+      "unit": "%"
+    },
+    "app_pct": {
+      "count": 614,
+      "mean": 136.485,
+      "min": 2.28,
+      "p50": 140.597,
+      "p90": 157.412,
+      "p95": 160.961,
+      "p99": 177.231,
+      "p999": 227.465,
+      "max": 236.366,
+      "unit": "%"
+    },
+    "cores": {
+      "0": {
+        "pct": {
+          "count": 615,
+          "mean": 36.144,
+          "min": 0.0,
+          "p50": 29.167,
+          "p90": 70.326,
+          "p95": 83.533,
+          "p99": 99.462,
+          "p999": 100.0,
+          "max": 100.0,
+          "unit": "%"
+        },
+        "mhz": {
+          "count": 615,
+          "mean": 1485.405,
+          "min": 1420.0,
+          "p50": 1420.0,
+          "p90": 1612.0,
+          "p95": 1708.0,
+          "p99": 1804.0,
+          "p999": 1804.0,
+          "max": 1804.0,
+          "unit": "MHz"
+        }
+      },
+      "1": {
+        "pct": {
+          "count": 615,
+          "mean": 35.999,
+          "min": 0.0,
+          "p50": 32.0,
+          "p90": 68.738,
+          "p95": 80.783,
+          "p99": 99.462,
+          "p999": 100.0,
+          "max": 100.0,
+          "unit": "%"
+        },
+        "mhz": {
+          "count": 615,
+          "mean": 1485.405,
+          "min": 1420.0,
+          "p50": 1420.0,
+          "p90": 1612.0,
+          "p95": 1708.0,
+          "p99": 1804.0,
+          "p999": 1804.0,
+          "max": 1804.0,
+          "unit": "MHz"
+        }
+      },
+      "2": {
+        "pct": {
+          "count": 615,
+          "mean": 36.213,
+          "min": 0.0,
+          "p50": 29.167,
+          "p90": 70.833,
+          "p95": 86.03,
+          "p99": 100.0,
+          "p999": 100.0,
+          "max": 100.0,
+          "unit": "%"
+        },
+        "mhz": {
+          "count": 615,
+          "mean": 1485.405,
+          "min": 1420.0,
+          "p50": 1420.0,
+          "p90": 1612.0,
+          "p95": 1708.0,
+          "p99": 1804.0,
+          "p999": 1804.0,
+          "max": 1804.0,
+          "unit": "MHz"
+        }
+      },
+      "3": {
+        "pct": {
+          "count": 615,
+          "mean": 35.55,
+          "min": 0.0,
+          "p50": 29.167,
+          "p90": 68.738,
+          "p95": 82.826,
+          "p99": 100.0,
+          "p999": 100.0,
+          "max": 100.0,
+          "unit": "%"
+        },
+        "mhz": {
+          "count": 615,
+          "mean": 1485.405,
+          "min": 1420.0,
+          "p50": 1420.0,
+          "p90": 1612.0,
+          "p95": 1708.0,
+          "p99": 1804.0,
+          "p999": 1804.0,
+          "max": 1804.0,
+          "unit": "MHz"
+        }
+      },
+      "4": {
+        "pct": {
+          "count": 615,
+          "mean": 51.847,
+          "min": 4.167,
+          "p50": 52.0,
+          "p90": 62.5,
+          "p95": 68.497,
+          "p99": 90.273,
+          "p999": 100.0,
+          "max": 100.0,
+          "unit": "%"
+        },
+        "mhz": {
+          "count": 615,
+          "mean": 2118.54,
+          "min": 2054.0,
+          "p50": 2054.0,
+          "p90": 2246.0,
+          "p95": 2342.0,
+          "p99": 2419.0,
+          "p999": 2419.0,
+          "max": 2419.0,
+          "unit": "MHz"
+        }
+      },
+      "5": {
+        "pct": {
+          "count": 615,
+          "mean": 54.467,
+          "min": 4.348,
+          "p50": 54.167,
+          "p90": 65.217,
+          "p95": 73.913,
+          "p99": 100.0,
+          "p999": 100.0,
+          "max": 100.0,
+          "unit": "%"
+        },
+        "mhz": {
+          "count": 615,
+          "mean": 2118.54,
+          "min": 2054.0,
+          "p50": 2054.0,
+          "p90": 2246.0,
+          "p95": 2342.0,
+          "p99": 2419.0,
+          "p999": 2419.0,
+          "max": 2419.0,
+          "unit": "MHz"
+        }
+      },
+      "6": {
+        "pct": {
+          "count": 615,
+          "mean": 52.885,
+          "min": 4.167,
+          "p50": 52.174,
+          "p90": 62.5,
+          "p95": 70.833,
+          "p99": 90.909,
+          "p999": 100.0,
+          "max": 100.0,
+          "unit": "%"
+        },
+        "mhz": {
+          "count": 615,
+          "mean": 2118.54,
+          "min": 2054.0,
+          "p50": 2054.0,
+          "p90": 2246.0,
+          "p95": 2342.0,
+          "p99": 2419.0,
+          "p999": 2419.0,
+          "max": 2419.0,
+          "unit": "MHz"
+        }
+      },
+      "7": {
+        "pct": {
+          "count": 615,
+          "mean": 29.555,
+          "min": 0.0,
+          "p50": 29.167,
+          "p90": 37.5,
+          "p95": 44.0,
+          "p99": 57.528,
+          "p999": 93.669,
+          "max": 95.833,
+          "unit": "%"
+        },
+        "mhz": {
+          "count": 615,
+          "mean": 2614.034,
+          "min": 2553.0,
+          "p50": 2553.0,
+          "p90": 2745.0,
+          "p95": 2841.0,
+          "p99": 2841.0,
+          "p999": 2841.0,
+          "max": 2841.0,
+          "unit": "MHz"
+        }
+      }
+    }
+  },
+  "memory": {
+    "used_pct": null,
+    "pressure_counts": {},
+    "free_bytes": null,
+    "compressor_bytes": null,
+    "counter_deltas": {}
+  },
+  "evidence": {
+    "gpu_busy_p50_pct": 94.433,
+    "gpu_busy_p95_pct": 99.584,
+    "gpu_busy_samples_ge_90_pct": 79.282,
+    "gpu_frequency_min_mhz": 670,
+    "gpu_frequency_max_mhz": 670,
+    "gpu_frequency_at_max_pct": 100.0,
+    "cpu_utilization_p95_pct": 68.798,
+    "app_cpu_utilization_p95_pct": 160.961,
+    "memory_used_p95_pct": null,
+    "memory_pressure_counts": {},
+    "direct_memory_bandwidth_measured": false
+  },
+  "thermal": {
+    "hottest_c": {
+      "count": 615,
+      "mean": 76.605,
+      "min": 70.5,
+      "p50": 76.3,
+      "p90": 78.3,
+      "p95": 79.0,
+      "p99": 80.2,
+      "p999": 82.505,
+      "max": 84.9,
+      "unit": "C"
+    },
+    "valid_samples": 615
+  },
+  "collector": {
+    "cpu_pct": {
+      "count": 613,
+      "mean": 2.612,
+      "min": 0.832,
+      "p50": 2.414,
+      "p90": 3.566,
+      "p95": 4.003,
+      "p99": 5.637,
+      "p999": 10.748,
+      "max": 11.471,
+      "unit": "%"
+    },
+    "poll_us": {
+      "count": 615,
+      "mean": 5531.967,
+      "min": 2244.0,
+      "p50": 5256.0,
+      "p90": 7664.0,
+      "p95": 8231.9,
+      "p99": 9526.28,
+      "p999": 11493.312,
+      "max": 11734.0,
+      "unit": "us"
+    },
+    "peak_bytes": {
+      "count": 615,
+      "mean": 6862285.216,
+      "min": 4288512.0,
+      "p50": 7430144.0,
+      "p90": 7802880.0,
+      "p95": 7802880.0,
+      "p99": 7802880.0,
+      "p999": 7802880.0,
+      "max": 7802880.0,
+      "unit": "bytes"
+    }
+  }
+}

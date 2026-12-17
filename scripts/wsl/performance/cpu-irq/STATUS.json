@@ -1,0 +1,95 @@
+{
+  "schema": "elish.module-status.v1",
+  "module": "04",
+  "node": "CPU-IRQ-CLOCK",
+  "updated": "2026-12-15",
+  "state": "source_and_offline_verified_pending_integration",
+  "scope": [
+    "CPU scheduling",
+    "multicore idle and wake",
+    "ARM virtual timer PPI 27 interrupt latency",
+    "frequency response evidence through existing sampling"
+  ],
+  "write_boundaries": {
+    "owned_paths": [
+      "scripts/wsl/performance/cpu-irq/",
+      "sprints/20261215/cpu-irq-clock/"
+    ],
+    "shared_entries_modified": false,
+    "device_operated": false,
+    "git_written": false
+  },
+  "deliverables": {
+    "kernel_probe": "scripts/wsl/performance/cpu-irq/cpu_irq_probe.h",
+    "patches": {
+      "xnu": "scripts/wsl/performance/cpu-irq/patches/xnu-cpu-irq.patch",
+      "armcpu": "scripts/wsl/performance/cpu-irq/patches/armcpu-cpu-irq.patch",
+      "measurement_boot_hook": "scripts/wsl/performance/cpu-irq/patches/display-worker.patch",
+      "armcpu_build_hook": "scripts/wsl/performance/cpu-irq/patches/build-elish-venus.patch"
+    },
+    "generator": "scripts/wsl/performance/cpu-irq/instrument.py",
+    "offline_verifier": "scripts/wsl/performance/cpu-irq/verify.py",
+    "log_recomputer": "scripts/wsl/performance/cpu-irq/measure.py",
+    "e2e_entry": "scripts/wsl/performance/cpu-irq/exercise.py:exercise(request, directory)",
+    "e2e_request": "scripts/wsl/performance/cpu-irq/e2e-request.json",
+    "sprint_recomputer": "sprints/20261215/cpu-irq-clock/recompute.py",
+    "offline_receipt": "scripts/wsl/performance/cpu-irq/verified.json"
+  },
+  "verification": {
+    "perf_k46_kernel_sha256": "767b7eb151e08861437e39a61e42a98fff54d9cb85e7881bf423f2309a0cf0b6",
+    "xnu_commit": "d8b80295118ef25ac3a784134bcf95cd8e88109f",
+    "source_snapshots": "pass",
+    "patch_local_apply": "pass",
+    "perf_k46_target_instructions": "pass",
+    "component_compile_c_and_cxx": "pass",
+    "component_compile_scope": "arm64-apple-darwin 头文件独立对象编译，未链接 XNU",
+    "python_syntax": "pass",
+    "offline_receipt_sha256": "a9ec7ee63ec2fce17c77831a25e75a967a20659af4293b056bc25177ed743f50",
+    "real_log_negative_check": {
+      "path": ".local/gfx-hil/ui48-flow/console.log",
+      "sha256": "07ee6b60b336a593e436c27e1aac244d8236c44cd145c738f32fdc80a28356e2",
+      "result": "缺少 PPI 27 采集记录",
+      "meaning": "既有真实录制不含新探针记录，复算工具拒绝生成推测值"
+    },
+    "current_formal_node": {
+      "report": "sprints/20261215/cpu-irq-clock/REPORT.md",
+      "results": "sprints/20261215/cpu-irq-clock/results.json",
+      "verdict": "BLOCK"
+    },
+    "xnu_unified_build": "pending_owner",
+    "device_e2e": "pending_owner"
+  },
+  "shared_entry_actions": [
+    "scripts/build-performance-kernel.sh 第 29 行改为递归枚举 performance 下普通文件，避免 performance/cpu-irq 子目录导致 shasum 失败",
+    "scripts/wsl/verify-elish-source.sh 在 elish-managed-ram.patch 之后安装 xnu-cpu-irq.patch 到 patches/xnu/elish-cpu-irq.patch 并追加 series",
+    "scripts/wsl/verify-elish-source.sh 安装 armcpu-cpu-irq.patch 到 patches/components/armcpu-cpu-irq.patch 并登记进 added",
+    "scripts/wsl/verify-elish-source.sh 在 elish-performance.patch 之后应用 display-worker.patch 与 build-elish-venus.patch，并登记 package/LegacyDisplayProbe.cpp 与 scripts/build-elish-venus.py",
+    "scripts/build-elish-venus.py 在 elish-venus-armcpu-spi.patch 之后应用 armcpu-cpu-irq.patch，修改脚本后同步更新发布配方中的 build-venus 摘要"
+  ],
+  "coverage": {
+    "timer_ppi27_program_accounting": true,
+    "timer_ppi27_entry_delay": true,
+    "scheduler_user_interactive_wait": true,
+    "per_core_dispatch_and_idle_return": true,
+    "counter_mach_bracket": true,
+    "lost_interrupts": null,
+    "external_reference_clock": null,
+    "other_irq_sources": false
+  },
+  "open_metrics": [
+    "310 秒实机窗口内八核负载与空闲后唤醒",
+    "THREAD_QOS_USER_INTERACTIVE 就绪到调度的 P99",
+    "ARM 虚拟定时器 PPI 27 到期到 ArmCpu::interrupt 采集点的 P99",
+    "独立硬件源端产生计数与处理记录的丢失配对",
+    "外部参考时钟同步误差",
+    "服务存活、必需服务清单与图形服务异常恢复证据"
+  ],
+  "hardware_protection": {
+    "timer_writes": false,
+    "gpu_pmu_changes": false,
+    "thermal_and_power_changes": false,
+    "watchdog_preserved": true,
+    "interrupt_context_logging": false,
+    "existing_performance_abi_unchanged": true
+  }
+}

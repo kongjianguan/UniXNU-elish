@@ -1,0 +1,166 @@
+{
+  "schema": "elish.sprint-status.v1",
+  "module": "01",
+  "node": "GPU-SCHEDULING",
+  "updated_utc": "2026-12-15T17:09:20Z",
+  "state": "completion_attribution_fixed_real_data_verified_genshin_device_pending",
+  "entry": {
+    "recomputer": {
+      "path": "sprints/20261215/gpu-scheduling/recompute.py",
+      "sha256": "c2c29b6f082aea631bdd94b9c5f7e912d537b63c2f1386ae333f0381f802b67e",
+      "command": "python3 -B sprints/20261215/gpu-scheduling/recompute.py <recording.elishperf> [--exercise-json <run>/gpu-exercise.json] [--bundle <bundle>] [--pid <pid>] [--source primary|app|screen|compositor] [--target-fps 120] [--start <seconds>] [--end <seconds>] -o <output.json>"
+    },
+    "device_exercise": {
+      "path": "scripts/elish-hil/gpu.py",
+      "signature": "exercise(request, directory, game=\"star-rail\", profile=None, bundle=None)",
+      "genshin_wrapper": "exercise_genshin(request, directory, bundle=None)",
+      "sha256": "9801e375fb2da39e69769a2e92d58ab862071372576281f5c924e323daade0cd",
+      "completion_gate": "阶段采样必须来自目标 PID 的 app 完成流，并至少包含一条 sampled present 事件",
+      "profiles": [
+        "star-rail-compare",
+        "genshin-pressure"
+      ]
+    },
+    "completion_audit": {
+      "path": "sprints/20261215/gpu-scheduling/completion-attribution-audit.json",
+      "sha256": "ac0451dd06915fd09be0d726c115d7049bf96b4cad52c9321eb3723e431452d4"
+    },
+    "requests": {
+      "star_rail": {
+        "path": "scripts/wsl/performance/gpu/e2e-request.json",
+        "sha256": "128156784c22259400178b63ca736dc9e9c9cdb048049a324c773cc32c4cdd41"
+      },
+      "genshin": {
+        "path": "scripts/wsl/performance/gpu/e2e-request-genshin.json",
+        "sha256": "20666ecf5fe597a67b4ddd5b1ad2e63b211a13aac286c0419e5b80611869ad33"
+      }
+    }
+  },
+  "baseline_verification": {
+    "status": "pass",
+    "method": "当前 recompute.py 对三份真实历史 .elishperf 重新分析，忽略 generated_utc 后与已保存基线逐字段一致",
+    "files": {
+      "audio24-gpu.json": {
+        "sha256": "219fedfb1ce184c1f11a72800469f3e7978b3b51f1bf8a8471d270df24a6dd4c",
+        "recording_file_sha256": "fbda14548f9cb6c60d2f2eceeb6d70a74ac015b745d10841c9caf9e95d7e22ac",
+        "samples": 615,
+        "time_coverage_pct": 83.358,
+        "gpu_valid_samples": 613,
+        "gpu_missing_samples": 2,
+        "gpu_utilization_pct": {
+          "mean": 83.42,
+          "p50": 94.433,
+          "p95": 99.584,
+          "p99": 99.965
+        },
+        "gpu_frequency_histogram_mhz": {
+          "670": 615
+        },
+        "app_fps": 74.187,
+        "slow_frame_pct": 30.956,
+        "missed_refresh_pct": 31.958,
+        "submit_total_mean_us": 645.185,
+        "submit_slowest_phase": "publish_mapped",
+        "submit_slowest_phase_mean_us": 621.544,
+        "hottest_mean_c": 76.605,
+        "hottest_max_c": 84.9
+      },
+      "audio19-gpu.json": {
+        "sha256": "c11b9b91e3fa17e1800ef4df75306c0746b251555bcca44ced810bcdc45c6a26",
+        "recording_file_sha256": "05ff971ed9dfde0c60056153512f1889c65465d06f31161a2a4242a8f495f1a0",
+        "samples": 614,
+        "time_coverage_pct": 83.333,
+        "gpu_valid_samples": 586,
+        "gpu_missing_samples": 28,
+        "gpu_utilization_pct": {
+          "mean": 86.26,
+          "p50": 98.838,
+          "p95": 100.0,
+          "p99": 100.0
+        },
+        "gpu_frequency_histogram_mhz": {
+          "670": 614
+        },
+        "app_fps": 78.035,
+        "slow_frame_pct": 24.084,
+        "missed_refresh_pct": 26.512,
+        "submit_total_mean_us": 717.559,
+        "submit_slowest_phase": "publish_mapped",
+        "submit_slowest_phase_mean_us": 694.107,
+        "hottest_mean_c": 76.312,
+        "hottest_max_c": 84.1
+      },
+      "ui48-landscape-game-gpu.json": {
+        "sha256": "3e9275cf4fd210fed27270bd5ef310fe791ba2778847af732362c19b15686534",
+        "recording_file_sha256": "3d578bc2b688d30cd3856afa6f6ab95502d90da11491648bd916648c1f54ef5e",
+        "samples": 100,
+        "time_coverage_pct": 7.225,
+        "usable_as_continuous_game_baseline": false,
+        "reason": "录制总长 342.697 秒，游戏窗口只覆盖 100 个样本且混有桌面阶段"
+      }
+    }
+  },
+  "high_pressure_evidence": {
+    "path": "sprints/20261215/gpu-scheduling/high-pressure-evidence.json",
+    "sha256": "de8999cc695858038683a35a5bb5ee70594c8a3d2d5b085c77e426d0cdff753d",
+    "target_game": "原神",
+    "target_game_recording_available": false,
+    "real_recording_basis": "com.bilibili.star 高负载 Unity 游戏历史录制",
+    "direct_memory_bandwidth_measured": false,
+    "observed": {
+      "gpu_frequency_mhz": 670,
+      "gpu_utilization_p50_pct_range": [94.433, 98.838],
+      "gpu_utilization_p95_pct_range": [99.584, 100.0],
+      "cpu_total_mean_pct_range": [41.477, 50.749],
+      "cpu_total_p95_pct_range": [68.798, 81.122],
+      "memory_used_max_pct_pipeline_01": 99.83,
+      "memory_pressure_pipeline_01": "normal",
+      "memory_bandwidth_counter_available": false
+    },
+    "driver_history": {
+      "source": ".local/gfx-work/perf-src/package/GpuProbe.cpp:518",
+      "direct_rpmh_ddr_vote_enabled": false,
+      "reason": "直接 APPS RSC DRV2 顶层 DDR 投票依赖共享锁、改变整机功耗且缺少运行时恢复，未纳入 gpu-control ABI 或高压默认配置"
+    }
+  },
+  "analysis_findings": [
+    "历史游戏录制按目标 PID 的应用 present 完成事件复算，audio24、audio19、ui48 分别有 10855、11432、712 个唯一完成事件，均比帧间隔多 1 个首事件；41 份历史录制中的 465579 条游戏应用完成事件没有重复或跨 PID 重叠",
+    "EPTextureResidency 使用 36 张 2048x2048 RGBA8 私有纹理和 72 个 blit 命令缓冲逐张上传回读，不写 drawable 且不注册呈现完成处理器，前端 recordApplicationFrame 直接返回；现有采集器只能测量整机 GPU 利用率、频率与进程资源，无法给出该测试的应用 GPU 完成事件",
+    "queue15-textures 与 queue17-textures 均在 texture-residency 请求阶段失败，未产生纹理结果 JSON 和 .elishperf；性能应用历史录制的 12405 个样本均没有应用完成事件，仅存在整机 screen 流",
+    "修复后 --source screen 与 --source compositor 不再把应用 present 计入 GPU 渲染耗时；audio19 在修复前 screen 模式误报 11432 条应用完成事件与 8155.77 微秒均值，修复后该字段为不可用",
+    "两份历史持续游戏窗口中 Adreno 650 均运行在 670 MHz 最高常规频率，GPU 利用率 P50 为 94.433% 与 98.838%，P95 为 99.584% 与 100%，GPU 满载是首要证据",
+    "全机 CPU 平均占用为 41.477% 与 50.749%，P95 为 68.798% 与 81.122%，未显示全核 CPU 饱和；pipeline-01-title 的 console 温控旁证不能用于精确时间对齐",
+    "pipeline-01-title 内存占用均值 94.785%、最高 99.83%，压力均为 normal，压缩内存与 swap 为 0；现有采集缺少 DDR 带宽计数器，不能证明内存带宽饱和",
+    "历史驱动记录显示 DDR 频率与带宽存在提升空间，直接 RPMh 投票会影响整机功耗并依赖共享锁，因此保持默认关闭",
+    "本地没有原神录制；新增 genshin-pressure 入口用于真机同场景 default 与 performance 两阶段验证，尚不能声明原神收益"
+  ],
+  "integration_order": [
+    "主代理按 scripts/wsl/performance/gpu/STATUS.json 的七步顺序接入内核、sm8250 feed、adrenoprobed 与 HIL 任务",
+    "统一编译并签名包含 selector 0x7111、GMU 调频与 adrenoprobed gpu-control 命令的组件",
+    "在支持现有 GPU 发布模式的镜像上运行 exercise(request, directory)",
+    "导出 recording.name 对应的 .elishperf，并使用 --exercise-json gpu-exercise.json 复算各阶段差值",
+    "核对退出后默认频率、带宽、等待参数、GX 就绪和录制完整性",
+    "在同一镜像上运行 exercise_genshin(request, directory, bundle)，采集 default 与 performance 两阶段及四张场景截图，导出后使用 --exercise-json 复算"
+  ],
+  "pending_device_validation": [
+    "完整组件编译、链接、签名与镜像门禁",
+    "selector 0x7111 查询、设置、恢复和权限拒绝行为",
+    "GMU 频率与 GX 就绪真实读回",
+    "wait 25/5 us A/B 对队列等待、慢帧和帧间隔的真实影响",
+    "可选带宽阶段在 A650GmuDdrVote 启用时的实际效果",
+    "统一构建后的录制导出与 recompute 回执",
+    "EPTextureResidency 真机纹理结果、带应用 GPU 完成事件的新采集链路（现有 queue15/queue17 未产生纹理结果，现有前端不记录 blit 完成事件）",
+    "原神真机同场景两阶段录制、截图一致性、最高档与等待参数组合实测及恢复读回"
+  ],
+  "boundaries": {
+    "real_recordings_modified": false,
+    "kernel_built": false,
+    "device_operated": false,
+    "ssh_used": false,
+    "git_written": false,
+    "claimed_fps_improvement": false,
+    "genshin_device_recorded": false,
+    "texture_residency_device_verified": false,
+    "direct_rpmh_ddr_vote_enabled": false
+  }
+}

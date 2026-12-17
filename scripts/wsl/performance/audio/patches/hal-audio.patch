@@ -1,0 +1,346 @@
+--- a/hal/T970AudioPlugIn.c
++++ b/hal/T970AudioPlugIn.c
+@@ -5,6 +5,8 @@
+ #include <CoreFoundation/CoreFoundation.h>
+ #include <dispatch/dispatch.h>
+ #include <dlfcn.h>
++#include <errno.h>
++#include <fcntl.h>
+ #if __has_feature(ptrauth_calls)
+ #include <ptrauth.h>
+ #endif
+@@ -16,7 +18,11 @@
+ #include <stddef.h>
+ #include <pthread.h>
+ #include <stdatomic.h>
++#include <stdio.h>
+ #include <string.h>
++#include <sys/stat.h>
++#include <time.h>
++#include <unistd.h>
+ #include <os/log.h>
+ #include "T970AudioAbi.h"
+ 
+@@ -46,6 +52,13 @@
+ static void publishVolume(void);
+ static Float64 gHostTicksPerFrame;
+ static void setHostClock(void);
++static _Thread_local int gTuneBaseValid;
++static _Thread_local uint32_t gTuneThreadGeneration;
++static _Thread_local thread_time_constraint_policy_data_t gTuneBasePolicy;
++static char gTuneLastText[160];
++static size_t gTuneLastLength;
++static int gTuneLastPresent;
++static int gTuneLastErrno;
+ 
+ // ---- Kernel service ------------------------------------------------------------------------------------------------------------
+ static int mapType(uint32_t type, mach_vm_size_t required, void **out) {
+@@ -88,6 +101,166 @@
+     return 0;
+ }
+ static kern_return_t call(uint32_t selector) {return gConnect ? IOConnectCallScalarMethod(gConnect, selector, NULL, 0, NULL, NULL) : KERN_FAILURE;}
++static T970AudioDiag *diagPage(void) {
++    return gControl ? (T970AudioDiag *)((uint8_t *)gControl + T970_AUDIO_DIAG_OFFSET) : NULL;
++}
++static int tuneCall(uint32_t action, uint32_t id, uint32_t value, uint32_t out[6]) {
++    memset(out, 0, 6 * sizeof(*out));
++    if (!gConnect || !gControl) return -ENODEV;
++    const uint64_t input[3] = {action, id, value};
++    uint64_t result[6] = {};
++    uint32_t count = 6;
++    const kern_return_t kr = IOConnectCallScalarMethod(gConnect, T970AudioTune, input, 3, result, &count);
++    if (kr != KERN_SUCCESS) return kr == kIOReturnBadArgument ? -EINVAL : kr == kIOReturnNotReady ? -EAGAIN : (int)kr;
++    if (count != 6) return -EIO;
++    for (unsigned i = 0; i < 6; ++i) out[i] = (uint32_t)result[i];
++    return (int)(int32_t)out[0];
++}
++static void noteTuneThread(T970AudioDiag *diag, uint32_t generation) {
++    const uint32_t pct = __atomic_load_n(&gControl->tune_sched_pct, __ATOMIC_ACQUIRE);
++    thread_act_t self = mach_thread_self();
++    mach_msg_type_number_t count = THREAD_TIME_CONSTRAINT_POLICY_COUNT;
++    boolean_t isDefault = false;
++    thread_time_constraint_policy_data_t current = {};
++    kern_return_t kr = thread_policy_get(self, THREAD_TIME_CONSTRAINT_POLICY, (thread_policy_t)&current, &count, &isDefault);
++    if (kr == KERN_SUCCESS && (!current.period || !current.computation || !current.constraint)) kr = KERN_NOT_SUPPORTED;
++    if (kr == KERN_SUCCESS && !gTuneBaseValid) {
++        gTuneBasePolicy = current;
++        gTuneBaseValid = 1;
++    }
++    if (kr == KERN_SUCCESS && gTuneBaseValid) {
++        if (pct == 100) {
++            kr = thread_policy_set(self, THREAD_TIME_CONSTRAINT_POLICY, (thread_policy_t)&gTuneBasePolicy,
++                                   THREAD_TIME_CONSTRAINT_POLICY_COUNT);
++        } else {
++            thread_time_constraint_policy_data_t wanted = gTuneBasePolicy;
++            uint64_t computation = (uint64_t)wanted.computation * pct / 100;
++            if (!computation) computation = 1;
++            if (computation > wanted.constraint) computation = wanted.constraint;
++            wanted.computation = (natural_t)computation;
++            kr = thread_policy_set(self, THREAD_TIME_CONSTRAINT_POLICY, (thread_policy_t)&wanted,
++                                   THREAD_TIME_CONSTRAINT_POLICY_COUNT);
++        }
++        if (kr == KERN_SUCCESS) {
++            count = THREAD_TIME_CONSTRAINT_POLICY_COUNT;
++            kr = thread_policy_get(self, THREAD_TIME_CONSTRAINT_POLICY, (thread_policy_t)&current, &count, &isDefault);
++            if (kr == KERN_SUCCESS) {
++                diag->io_tc = isDefault ? 0 : 1;
++                diag->io_period = current.period;
++                diag->io_computation = current.computation;
++                diag->io_constraint = current.constraint;
++                diag->tune_base_computation = gTuneBasePolicy.computation;
++            }
++        }
++    }
++    diag->tune_sched_pct = pct;
++    diag->tune_result = kr == KERN_SUCCESS ? 0 : (kr == KERN_NOT_SUPPORTED ? EOPNOTSUPP : (uint32_t)kr);
++    __atomic_store_n(&diag->tune_applied_generation, generation, __ATOMIC_RELEASE);
++    mach_port_deallocate(mach_task_self(), self);
++}
++static void maybeApplyTune(T970AudioDiag *diag) {
++    const uint32_t generation = __atomic_load_n(&gControl->tune_generation, __ATOMIC_ACQUIRE);
++    if (generation == gTuneThreadGeneration) return;
++    gTuneThreadGeneration = generation;
++    if (generation) noteTuneThread(diag, generation);
++}
++static int tuneCommand(const char *text, uint32_t *action, uint32_t *id, uint32_t *value) {
++    char command[16] = {}, extra = 0;
++    unsigned first = 0, second = 0;
++    const int count = sscanf(text, "%15s %u %u %c", command, &first, &second, &extra);
++    if (count < 1) return -EINVAL;
++    if (!strcmp(command, "lead") && count == 2) {
++        *action = T970AudioTuneSet; *id = T970AudioTuneLead; *value = first; return 0;
++    }
++    if (!strcmp(command, "sched") && count == 2) {
++        *action = T970AudioTuneSet; *id = T970AudioTuneSchedBudget; *value = first; return 0;
++    }
++    if (!strcmp(command, "reset") && count == 1) {
++        *action = T970AudioTuneReset; *id = 0; *value = 0; return 0;
++    }
++    if (!strcmp(command, "query") && count == 2) {
++        if (first == T970AudioTuneLead) {*action = T970AudioTuneQuery; *id = T970AudioTuneLead; *value = 0; return 0;}
++        if (first == T970AudioTuneSchedBudget) {
++            *action = T970AudioTuneQuery; *id = T970AudioTuneSchedBudget; *value = 0; return 0;
++        }
++        return -EINVAL;
++    }
++    if (!strcmp(command, "query") && count == 1) {
++        *action = T970AudioTuneQuery; *id = T970AudioTuneLead; *value = 0; return 0;
++    }
++    return -EINVAL;
++}
++static void tunePoll(void *context) {
++    (void)context;
++    T970AudioDiag *diag = diagPage();
++    if (!diag || !gConnect) return;
++    static const char *const paths[] = {
++        "/System/Library/Extensions/audio/.elish-audio-tune",
++        "/private/var/ngpu/addons/audio/.elish-audio-tune",
++    };
++    int fd = -1, error = ENOENT, path = 0;
++    for (unsigned i = 0; i < sizeof(paths) / sizeof(paths[0]); ++i) {
++        fd = open(paths[i], O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
++        if (fd >= 0) {path = (int)i + 1; break;}
++        error = errno;
++    }
++    if (fd < 0) {
++        gTuneLastPresent = 0;
++        if (error != gTuneLastErrno) {
++            gTuneLastErrno = error;
++            diag->tune_file_errno = error == ENOENT || error == ENOTDIR ? 0 : (uint32_t)error;
++            diag->tune_file_path = 0;
++        }
++        return;
++    }
++    if (gTuneLastErrno) {
++        gTuneLastErrno = 0;
++        diag->tune_file_errno = 0;
++    }
++    char text[160];
++    ssize_t length = read(fd, text, sizeof(text) - 1);
++    if (length < 0) error = errno;
++    close(fd);
++    if (length < 0) {
++        gTuneLastPresent = 0;
++        gTuneLastErrno = error;
++        diag->tune_file_errno = (uint32_t)error;
++        return;
++    }
++    if (!length) return;
++    if (length >= (ssize_t)sizeof(text) - 1) {
++        diag->tune_file_result = (uint32_t)-EOVERFLOW;
++        diag->tune_file_errno = EOVERFLOW;
++        return;
++    }
++    text[length] = 0;
++    if (gTuneLastPresent && gTuneLastLength == (size_t)length && !memcmp(gTuneLastText, text, (size_t)length)) return;
++    memcpy(gTuneLastText, text, (size_t)length + 1);
++    gTuneLastLength = (size_t)length;
++    gTuneLastPresent = 1;
++    uint32_t action = 0, id = 0, value = 0, out[6] = {};
++    int result = tuneCommand(text, &action, &id, &value);
++    if (!result) result = tuneCall(action, id, value, out);
++    diag->tune_file_path = (uint32_t)path;
++    diag->tune_file_errno = 0;
++    diag->tune_file_result = (uint32_t)(int32_t)result;
++    diag->tune_file_action = action;
++    diag->tune_file_id = id;
++    diag->tune_file_value = value;
++    diag->tune_file_current = out[1];
++    diag->tune_file_previous = out[2];
++    __atomic_add_fetch(&diag->tune_file_count, 1u, __ATOMIC_RELEASE);
++}
++static void startTuneWatcher(void) {
++    static int started;
++    if (__atomic_exchange_n(&started, 1, __ATOMIC_ACQ_REL)) return;
++    dispatch_queue_t queue = dispatch_queue_create("org.unixnu.t970.audio.tune", DISPATCH_QUEUE_SERIAL);
++    dispatch_source_t timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, queue);
++    dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, 250 * NSEC_PER_MSEC),
++                              500 * NSEC_PER_MSEC, 100 * NSEC_PER_MSEC);
++    dispatch_source_set_event_handler_f(timer, tunePoll);
++    dispatch_resume(timer);
++}
+ 
+ // CoreAudio's host clock frequency is a constant of 24 MHz (Apple's timer) that its IO clock and IO thread read directly; this board's timer
+ // runs at 19.2 MHz, so the audio server's IO cycles came 25 % late (i546), and each recording fell silent from about 1.0 to 1.8 s until its
+@@ -164,6 +337,7 @@
+         diag->loads += 1;
+         diag->volume_milli = (UInt32)(gVolume * 1000.0f);
+     }
++    startTuneWatcher();
+     return 0;
+ }
+ static OSStatus CreateDevice(AudioServerPlugInDriverRef d, CFDictionaryRef desc, const AudioServerPlugInClientInfo *c, AudioObjectID *o) {(void)d; (void)desc; (void)c; (void)o; return kAudioHardwareUnsupportedOperationError;}
+@@ -603,8 +777,44 @@
+         else if (isMic && !inputAvailable()) r = kAudioHardwareNotRunningError;
+         else {
+             setHostClock();   // again: the shared page may have been read back from disk since
+-            if (call(isMic ? T970AudioStartInput : T970AudioStartOutput) != KERN_SUCCESS) r = kAudioHardwareNotRunningError;
+-            else {
++            T970AudioDiag *diag = (T970AudioDiag *)((uint8_t *)gControl + T970_AUDIO_DIAG_OFFSET);
++            if (!isMic) {
++                const uint32_t epoch = __atomic_load_n(&diag->io_epoch, __ATOMIC_RELAXED) + 1;
++                diag->start_result = 0xff;
++                diag->start_wait_us = 0;
++                __atomic_store_n(&diag->io_epoch, epoch, __ATOMIC_RELEASE);
++            }
++            if (call(isMic ? T970AudioStartInput : T970AudioStartOutput) != KERN_SUCCESS) {
++                r = kAudioHardwareNotRunningError;
++                if (!isMic) diag->start_result = 1;
++            } else if (!isMic) {
++                const uint64_t began = mach_absolute_time();
++                const uint64_t ticksPerSecond = (uint64_t)(gHostTicksPerFrame * kRate);
++                const uint64_t deadline = began + ticksPerSecond * 6 / 10;
++                for (;;) {
++                    const uint32_t state = __atomic_load_n(&gControl->state, __ATOMIC_ACQUIRE);
++                    if (state & T970AudioOutputRunning) {
++                        diag->start_result = 0;
++                        break;
++                    }
++                    if (state & T970AudioOutputFailed) {
++                        diag->start_result = 1;
++                        r = kAudioHardwareNotRunningError;
++                        break;
++                    }
++                    if (mach_absolute_time() >= deadline) {
++                        diag->start_result = 2;
++                        r = kAudioHardwareNotRunningError;
++                        break;
++                    }
++                    const struct timespec pause = {0, 1000000};
++                    nanosleep(&pause, NULL);
++                }
++                const uint64_t waited = mach_absolute_time() - began;
++                diag->start_wait_us = (uint32_t)(waited * 1000000ull / ticksPerSecond);
++                if (r) call(T970AudioStopOutput);
++            }
++            if (!r) {
+                 const uint64_t host = mach_absolute_time();
+                 const uint64_t anchor = isMic ? gControl->in_anchor_host : gControl->out_anchor_host;
+                 atomic_store(&gZeroOrigin[isMic], host > anchor ? (uint64_t)((Float64)(host - anchor) / gHostTicksPerFrame) : 0);
+@@ -685,18 +895,32 @@
+                               const AudioServerPlugInIOCycleInfo *info, void *main, void *secondary) {
+     (void)d; (void)client; (void)secondary;
+     if (!gControl) return 0;
++    T970AudioDiag *diag = (T970AudioDiag *)((uint8_t *)gControl + T970_AUDIO_DIAG_OFFSET);
++    if (o == kDevice && op == kAudioServerPlugInIOOperationWriteMix && stream == kOutStream)
++        maybeApplyTune(diag);
+     // The play position now, on the timeline GetZeroTimeStamp gives the audio server.
+     const uint64_t host = mach_absolute_time(), anchor = gControl->out_anchor_host;
+     const int64_t nowFrames = host > anchor ? (int64_t)((Float64)(host - anchor) / gHostTicksPerFrame) : 0;
+-    T970AudioDiag *diag = (T970AudioDiag *)((uint8_t *)gControl + T970_AUDIO_DIAG_OFFSET);
+     if (o == kDevice && op == kAudioServerPlugInIOOperationWriteMix && stream == kOutStream) {
+-        const int32_t ahead = (int32_t)((int64_t)info->mOutputTime.mSampleTime - nowFrames);
++        const int64_t ahead64 = (int64_t)info->mOutputTime.mSampleTime - nowFrames;
++        const int32_t ahead = ahead64 < INT32_MIN ? INT32_MIN : ahead64 > INT32_MAX ? INT32_MAX : (int32_t)ahead64;
+         // Where the audio server places now, against the timeline.
+-        const int32_t skew = (int32_t)((int64_t)info->mCurrentTime.mSampleTime - nowFrames);
++        const int64_t skew64 = (int64_t)info->mCurrentTime.mSampleTime - nowFrames;
++        const int32_t skew = skew64 < INT32_MIN ? INT32_MIN : skew64 > INT32_MAX ? INT32_MAX : (int32_t)skew64;
+         if (!diag->writes || skew < diag->skew_min) diag->skew_min = skew;
+         if (!diag->writes || skew > diag->skew_max) diag->skew_max = skew;
+         if (!diag->writes || ahead < diag->ahead_min) diag->ahead_min = ahead;
+         if (!diag->writes || ahead > diag->ahead_max) diag->ahead_max = ahead;
++        const UInt32 offeredFrames = frames;
++        const uint64_t offeredStart = (uint64_t)info->mOutputTime.mSampleTime;
++        const uint32_t epoch = __atomic_load_n(&diag->io_epoch, __ATOMIC_ACQUIRE);
++        if (epoch && __atomic_load_n(&diag->first_write_epoch, __ATOMIC_ACQUIRE) != epoch) {
++            diag->first_write_host = host;
++            diag->first_write_sample = offeredStart;
++            diag->first_write_end = offeredStart + offeredFrames;
++            diag->first_write_frames = offeredFrames;
++            __atomic_store_n(&diag->first_write_epoch, epoch, __ATOMIC_RELEASE);
++        }
+         diag->io_frames = frames;
+         if (diag->writes % 256 == 0) noteThread(diag);
+         diag->writes += 1;
+@@ -713,6 +937,12 @@
+         for (UInt32 i = 0; i < 2 * frames; ++i) {const Float32 v = fabsf(src[i]); if (v > peak) peak = v;}
+         const UInt32 p = (UInt32)(fminf(peak, 1.0f) * 32767.0f);
+         if (p > diag->mix_peak) diag->mix_peak = p;
++        if (p && epoch && __atomic_load_n(&diag->first_audio_epoch, __ATOMIC_ACQUIRE) != epoch) {
++            diag->first_audio_host = host;
++            diag->first_audio_sample = offeredStart;
++            diag->first_audio_peak = p;
++            __atomic_store_n(&diag->first_audio_epoch, epoch, __ATOMIC_RELEASE);
++        }
+         // The audio server runs more than one IO context on the device (i539: 65291 writes of 1024 frames in a 600 s run, 2.3 times the
+         // frames that played), each with its own mix. Each is added to what the ring holds, so a context writing silence does not replace
+         // another one's sound; the service clears every period it takes.
+@@ -746,7 +976,20 @@
+             }
+         }
+         // gts7xlwifi: a write that starts before the frame the service takes next lost its beginning (the service took it already).
+-        if (t < gControl->out_taken) diag->in_misses += 1;
++        const uint64_t taken = __atomic_load_n(&gControl->out_taken, __ATOMIC_ACQUIRE);
++        if (offeredStart < taken) {
++            diag->in_misses += 1;
++            uint64_t lost = taken - offeredStart;
++            if (lost > offeredFrames) lost = offeredFrames;
++            diag->in_miss_frames += (uint32_t)lost;
++        }
++        if (ahead < 0) {
++            diag->late_writes += 1;
++            uint64_t late = (uint64_t)(-(int64_t)ahead);
++            if (late > offeredFrames) late = offeredFrames;
++            diag->late_frames += (uint32_t)late;
++            if (ahead < diag->late_max_frames) diag->late_max_frames = ahead;
++        }
+         // test_flags bit 0 (t970-audio bit 1024): the plug-in's own 1 kHz sine at -18 dBFS in place of the mix, on these sample times.
+         // test_flags bit 1 (t970-audio bit 8192): the kernel's chirp (T970Audio.cpp chirpSample) generated here, through the ring:
+         // 4 s log sweep 100 Hz -> 16 kHz, 0.5 s silence, 2 s 440 + 3520 Hz, at 2000/32767, starting at the first write after load.
+@@ -795,8 +1038,13 @@
+             dst[0] = toS16(dst[0] / 32767.0f + src[2 * i] * g);
+             dst[1] = toS16(dst[1] / 32767.0f + src[2 * i + 1] * g);
+         }
+-        if (t > gControl->out_written) gControl->out_written = t;
+-        gControl->out_written_host = host;
++        if (t > __atomic_load_n(&gControl->out_written, __ATOMIC_RELAXED))
++            __atomic_store_n(&gControl->out_written, t, __ATOMIC_RELEASE);
++        __atomic_store_n(&gControl->out_written_host, host, __ATOMIC_RELEASE);
++        const uint64_t finished = mach_absolute_time();
++        const uint32_t copyUs = (uint32_t)((Float64)(finished - host) / gHostTicksPerFrame / (kRate / 1000000.0));
++        diag->io_copy_last_us = copyUs;
++        if (copyUs > diag->io_copy_max_us) diag->io_copy_max_us = copyUs;
+     } else if (o == kMicDevice && op == kAudioServerPlugInIOOperationReadInput && stream == kInStream) {
+         const int16_t *in = atomic_load_explicit(&gIn, memory_order_acquire);
+         Float32 *dst = main;

@@ -1,0 +1,13 @@
+--- a/scripts/build-elish-venus.py
++++ b/scripts/build-elish-venus.py
+@@ -51,6 +51,10 @@
+     "patch", "--batch", "--fuzz=0", "-p1", "-i",
+     DEVICE / "patches/components/elish-venus-armcpu-spi.patch",
+ ], cwd=OUT, check=True)
++subprocess.run([
++    "patch", "--batch", "--fuzz=0", "--forward", "-p1", "-i",
++    DEVICE / "patches/components/armcpu-cpu-irq.patch",
++], cwd=OUT, check=True)
+ armcpu_obj = OUT / "ArmCpu.o"
+ compile_source(armcpu_source, armcpu_obj, (ARMCPU,), ("-Wno-unused-but-set-global",))
+ armcpu_archive = BUILD / "armcpu/libArmCpu.a"

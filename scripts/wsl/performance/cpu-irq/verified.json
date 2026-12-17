@@ -1,0 +1,97 @@
+{
+  "module": "04 CPU-IRQ-CLOCK",
+  "sources": {
+    "osfmk/kern/sched_prim.c": "7a8a87dd5ee0d04b4284a3c16765b063e0ea328d147722cbc035d9880cb84a8c",
+    "osfmk/arm64/machine_routines.c": "251c881bca36738cce3ad576415a679fc10cca5d65f0ffa89938d8b5c48cb590",
+    "ArmCpu.cpp": "738581c3c1de1372b345c47b33aac46c018d406038882499e9cea6e0c55b0a2f",
+    "package/LegacyDisplayProbe.cpp": "7111d4f82145de2ae0e475689d9e7419869e32620e7337502960e49105e91f4d",
+    "scripts/build-elish-venus.py": "9cceb58b948a1b1df8d90195914aa048fd79c70b41da8366101ccda34f38a523"
+  },
+  "perf_k46": {
+    "kernel_sha256": "767b7eb151e08861437e39a61e42a98fff54d9cb85e7881bf423f2309a0cf0b6",
+    "xnu_commit": "d8b80295118ef25ac3a784134bcf95cd8e88109f",
+    "build_order": [
+      "build-arm-driver.py ArmCpu",
+      "build-gop-legacy-display.py",
+      "build-elish-venus.py",
+      "build-xnu-4k-baseline.sh",
+      "emit_prelink.py"
+    ],
+    "symbols": {
+      "_ml_set_decrementer": "0xfffffff00ba9a4ec",
+      "__ZN6ArmCpu9interruptEv": "0xfffffff00c04ede4",
+      "_rtclock_intr": "0xfffffff00ba9e9ec",
+      "_thread_dispatch": "0xfffffff00b92fbc4",
+      "_proc_get_effective_thread_policy": "0xfffffff00b9642d8",
+      "_elish_ramoops_log": "0xfffffff00c0511f4",
+      "_native_legacy_display_late_probe": "0xfffffff00c09792c",
+      "_elish_cpufreq_start": "0xfffffff00c099f28"
+    },
+    "tval_write": "0xfffffff00ba9a510",
+    "compare_27": "0xfffffff00c04eed4",
+    "tval_read": "0xfffffff00c04ef1c",
+    "call_rtclock": "0xfffffff00c04efd8",
+    "cpufreq_call": "0xfffffff00c09795c",
+    "spi_patch_sha256": "5107c01c3122b9389814d02e5ed4c877541b3caf5f585c6888b960935f57c6db"
+  },
+  "local_apply": {
+    "before": {
+      "osfmk/kern/sched_prim.c": "7a8a87dd5ee0d04b4284a3c16765b063e0ea328d147722cbc035d9880cb84a8c",
+      "osfmk/arm64/machine_routines.c": "251c881bca36738cce3ad576415a679fc10cca5d65f0ffa89938d8b5c48cb590",
+      "ArmCpu.cpp": "738581c3c1de1372b345c47b33aac46c018d406038882499e9cea6e0c55b0a2f",
+      "package/LegacyDisplayProbe.cpp": "7111d4f82145de2ae0e475689d9e7419869e32620e7337502960e49105e91f4d",
+      "scripts/build-elish-venus.py": "9cceb58b948a1b1df8d90195914aa048fd79c70b41da8366101ccda34f38a523"
+    },
+    "outputs": {
+      "osfmk/kern/cpu_irq_probe.h": "5088a693d303dd0454c896333e8ccdd92d6fdc5934384bc3cfac655db70c5cb6",
+      "osfmk/kern/sched_prim.c": "4eba989862673ec30bb59d9cfad7f3682e67cb7fc0b6d0e29930a6644c46b132",
+      "osfmk/arm64/machine_routines.c": "764ab7c710966747a454f746c1871e9f33c9f745e40b8ba67435b53a618540a5",
+      "ArmCpu.cpp": "d8fddb3e391040c385555ea4ac1e04f62f53ce7ee80f45062053a18f575ab350",
+      "package/LegacyDisplayProbe.cpp": "ed9c7330b86ef69739e10b4db90c97965ed33178539c05bd842dfd73df96b14b",
+      "scripts/build-elish-venus.py": "c2aea01a35f9fc6a5f786d07e84aa304ea4b9e9092baec13c804e93f94e86fa2"
+    },
+    "patches": {
+      "xnu-cpu-irq.patch": "9ab60de58f819c2fc747136d409e25af8c8152983f56df41b2b092579c3008e4",
+      "armcpu-cpu-irq.patch": "4cde13141d96737fdb45d0d688590b9c946fb081c80d814530f50658559577ae",
+      "display-worker.patch": "336143a0cd0906eabbe7076da31f9fc015d70c43114dae56a9ba7ceae242a9dc",
+      "build-elish-venus.patch": "f0bda667587284b3e1ec1c6c59c917cef8ab5597eefda06a8210feff23b679ef"
+    },
+    "quota": {
+      "profile": "local",
+      "peak_mib": 4,
+      "allowed": true
+    },
+    "compiled": {
+      "scope": "独立头文件编译检查，未链接内核，也不能替代 XNU 统一构建",
+      "target": "arm64-apple-darwin",
+      "compiler": "Apple clang version 21.0.0 (clang-2100.4.1.1)",
+      "c": {
+        "source_sha256": "0ccec888cc54b3c61b0b6998dfec20a0f1f4e4c47632e0caacceefab53294cb7",
+        "object_sha256": "06bcd54f9881765ffd406cb088968d9919a370e2012c6dff025a3ccfafa22a99",
+        "symbols": [
+          "_ci_after_set",
+          "_ci_arm",
+          "_ci_before_set",
+          "_ci_dispatch",
+          "_ci_finish",
+          "_ci_idle_return",
+          "_ci_ppi27"
+        ]
+      },
+      "cxx": {
+        "object_sha256": "e623083b215ef57708cbd240ee91dec5833333cf803daf433e97afb1da0be142",
+        "symbols": [
+          "_ci_after_set",
+          "_ci_arm",
+          "_ci_before_set",
+          "_ci_dispatch",
+          "_ci_finish",
+          "_ci_idle_return",
+          "_ci_ppi27"
+        ]
+      }
+    }
+  },
+  "xnu_linked": false,
+  "device_tested": false
+}

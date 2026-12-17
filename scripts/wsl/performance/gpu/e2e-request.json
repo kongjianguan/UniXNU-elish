@@ -1,0 +1,150 @@
+{
+  "schema": "elish.e2e-request.v1",
+  "module": "01",
+  "node": "GPU-SCHEDULING",
+  "entry": {
+    "path": "scripts/elish-hil/gpu.py",
+    "function": "exercise",
+    "signature": "exercise(request, directory)",
+    "optional_arguments": "game=\"star-rail\"|\"genshin\", profile=\"compare\"|\"pressure\", bundle=<应用标识>",
+    "genshin_wrapper": "exercise_genshin(request, directory, bundle=None)",
+    "sha256": "e0a17235bd962612a74ee59bf0abc80b7b0fc0c726eeb498accb33e95f6328c2"
+  },
+  "profiles": {
+    "star-rail-compare": {
+      "call": "exercise(request, directory)",
+      "stages": ["default", "bandwidth_down(optional)", "perf_down", "wait_fast"],
+      "runtime_note": "默认时长约 230 秒，带宽表可用时约 280 秒"
+    },
+    "genshin-pressure": {
+      "call": "exercise_genshin(request, directory, bundle=None)",
+      "equivalent": "exercise(request, directory, game=\"genshin\", profile=\"pressure\", bundle=None)",
+      "candidate_bundles": ["com.miHoYo.Yuanshen", "com.miHoYo.GenshinImpact"],
+      "scene_screenshots": "每个阶段前后保存 gpu-stage-<name>-before.png 与 after.png",
+      "stages": ["default", "performance"],
+      "performance_parameters": {
+        "perf_index": "limits.perf_max，A650 为 7 即 670 MHz",
+        "bandwidth_index": "limits.bandwidth_count - 1",
+        "wait_sleep_us": 25,
+        "wait_spin_us": 5
+      },
+      "runtime_note": "两阶段各 45 秒，建议有效运行时间 180 秒、看门狗 300 秒",
+      "request_file": "scripts/wsl/performance/gpu/e2e-request-genshin.json"
+    }
+  },
+  "requested_runtime_seconds": 300,
+  "suggested_watchdog_seconds": 420,
+  "boot_requirements": {
+    "gpu_published": true,
+    "existing_gpu_modes": [11, 12],
+    "required_capabilities": ["published", "gx_ready", "thermal", "hfi", "wait"],
+    "optional_boot_args": ["pipa-gpu-bw=1"],
+    "bandwidth_note": "默认 A650GmuDdrVote=0 时带宽表只有 0 档，脚本跳过带宽阶段；只有 pipa-gpu-bw=1 时表长为 2 并执行 bandwidth_down 阶段"
+  },
+  "kernel_integration": {
+    "device_tree_patch": {
+      "path": "scripts/wsl/performance/gpu/patches/gpu-runtime.patch",
+      "sha256": "85c516ef7c3e65a9fa22e9abf9397ff1030f4086dd5ba776d9959bcd50b73e06",
+      "apply_after": [
+        "scripts/wsl/patches/elish-display-pace.patch",
+        "scripts/wsl/patches/elish-display-sync.patch",
+        "scripts/wsl/patches/elish-performance.patch"
+      ],
+      "new_tracked_files": [
+        "package/ElishGpuControl.h",
+        "drivers/Adreno650/ElishGpuControl.h"
+      ]
+    },
+    "soc_feed_patch": {
+      "path": "scripts/wsl/performance/gpu/patches/A650Gmu-runtime.patch",
+      "sha256": "0e4eb470365d8e0ab812d083ce97b847116e196ead1c6a24e37fffcf62e21c0d",
+      "target": "sm8250 feed 根目录下的 kits/Sm8250Platform/A650Gmu.c 与 A650Gmu.h",
+      "apply_before": "scripts/build-adreno650.py 编译 A650Gmu.c"
+    },
+    "adrenoprobed_patch": {
+      "path": "scripts/wsl/performance/gpu/patches/adrenoprobed-gpu-control.patch",
+      "sha256": "65bef25da9f0c18b08164601c3f9619d18349e8a993afb92314937b1cacba6f6",
+      "apply_after": "tools/adrenoprobed/elish-ax.patch",
+      "required_commands": ["gpu-control state", "gpu-control set", "gpu-control restore"],
+      "rebuild_and_resign": "tools/adrenoprobed/build.py"
+    },
+    "required_kernel_symbols": [
+      "elish_performance_gpu_control",
+      "elish_performance_thermal",
+      "A650GmuSetFrequency"
+    ]
+  },
+  "session": {
+    "stage_seconds": 45,
+    "stages_without_bandwidth": ["default", "perf_down", "wait_fast"],
+    "optional_stage": "bandwidth_down",
+    "requests": [
+      "ping",
+      "gpu-control state",
+      "gpu-control set",
+      "gpu-control restore",
+      "open-app",
+      "ls",
+      "stat",
+      "cat",
+      "ax press",
+      "ax close",
+      "window-start",
+      "window-end",
+      "screenshot"
+    ],
+    "artifacts": [
+      "boot.log",
+      "console.log",
+      "requests.jsonl",
+      "gpu-exercise.json",
+      "gpu-game.png",
+      "<UUID>.elishperf"
+    ],
+    "post_exercise_export": "使用现有 scenarios.export(device, 'play-export.py', run_directory_name, recording.name, str(recording.game_pid)) 或现有 .local/gfx-work/play-export.py 导出录制"
+  },
+  "recompute": {
+    "path": "sprints/20261215/gpu-scheduling/recompute.py",
+    "sha256": "fd8980c56882adf9e03161f6603f989bfb2b1a3d6235adce7dfee4e08996e36b",
+    "command": "python3 -B sprints/20261215/gpu-scheduling/recompute.py <recording.elishperf> --exercise-json <run>/gpu-exercise.json -o <output.json>",
+    "comparison_fields": [
+      "fps",
+      "gpu_utilization_mean_pct",
+      "gpu_utilization_p50_pct",
+      "gpu_utilization_p95_pct",
+      "gpu_busy_ge_90_pct",
+      "gpu_frequency_mean_mhz",
+      "gpu_at_max_frequency_pct",
+      "gpu_render_mean_us",
+      "gpu_render_p95_us",
+      "gpu_queue_mean_us",
+      "gpu_queue_p95_us",
+      "slow_frames",
+      "missed_refreshes",
+      "submit_mean_us",
+      "cpu_mean_pct",
+      "app_cpu_mean_pct",
+      "memory_used_mean_pct",
+      "hottest_mean_c"
+    ]
+  },
+  "hardware_safety": {
+    "selector": "0x7111",
+    "abi_version": 1,
+    "perf_range": "1..min(7, gpu_count - 1)",
+    "bandwidth_range": "0..min(bandwidth_count - 1, A650GmuDdrVote ? 1 : 0)",
+    "stock_max_frequency_only": true,
+    "voltage_or_clock_overclock": false,
+    "wait_sleep_us_range": [10, 1000],
+    "wait_spin_us_range": [1, 100],
+    "requires_published_gpu": true,
+    "requires_gx_ready": true,
+    "requires_valid_thermal": true,
+    "requires_live_hfi": true,
+    "oob_power_handshake_modified": false,
+    "thermal_or_power_policy_modified": false,
+    "direct_rpmh_ddr_vote_exposed": false,
+    "watchdog_required": true,
+    "default_restore_required": true
+  }
+}
