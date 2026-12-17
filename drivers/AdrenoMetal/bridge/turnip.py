@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import uuid
 
@@ -47,7 +48,45 @@ def identity(library):
     return dict(uuid=uuid.UUID(fields[1]).hex, sha256=digest(library))
 
 
-def compile_turnip(dest, patches, hashes):
+def stage_sources(src, patches):
+    mirror = base / 'mesa-source'
+    changed = set()
+    for patch in patches:
+        paths = subprocess.check_output(['git', 'apply', '--numstat', '-z', patch], cwd=root)
+        for row in paths.decode().split('\0')[:-1]:
+            changed.add(Path(row.split('\t', 2)[2]))
+    shared = {}
+    prefix = 'mesa-mirror-85fda3b36405bcaea8bffc64aa4f2651dc90770d'
+    with tarfile.open(archive, 'r|gz') as tree:
+        for item in tree:
+            name = Path(item.name).relative_to(prefix)
+            if '..' in name.parts:
+                raise ValueError(name)
+            if not name.parts:
+                continue
+            path = src / name
+            if item.isdir():
+                path.mkdir()
+            elif item.issym():
+                if not Path(os.path.normpath(path.parent / item.linkname)).is_relative_to(src):
+                    raise ValueError(item.linkname)
+                path.symlink_to(item.linkname)
+            elif item.isfile():
+                data = tree.extractfile(item).read()
+                origin = mirror / name
+                if (name not in changed and item.size >= 4096 and origin.is_file() and origin.resolve() == origin
+                        and origin.stat().st_mode & 0o111 == item.mode & 0o111 and origin.read_bytes() == data):
+                    shared[origin] = hashlib.sha256(data).hexdigest()
+                    path.symlink_to(origin)
+                else:
+                    path.write_bytes(data)
+                    path.chmod(item.mode & 0o777)
+            else:
+                raise ValueError(item.name)
+    return shared
+
+
+def compile_turnip(dest, patches, hashes, *, reuse=False):
     with tempfile.TemporaryDirectory(dir=work) as directory:
         scratch = Path(directory)
         src = scratch / 'mesa-source'
@@ -57,11 +96,23 @@ def compile_turnip(dest, patches, hashes):
         (scratch / 'abi').symlink_to(abi.parent)
         shutil.copyfile(builder, scratch / builder.name)
         (scratch / 'source-sha256.txt').write_text(json.dumps(hashes, sort_keys=True) + '\n')
-        run('tar', '-xf', archive, '--strip-components', '1', '-C', src)
+        if reuse:
+            shared = stage_sources(src, patches)
+        else:
+            run('tar', '-xf', archive, '--strip-components', '1', '-C', src)
         for patch in patches:
             subprocess.run(['git', 'apply', '--directory=' + str(src.relative_to(root)), patch], check=True, cwd=root)
+        if reuse:
+            size = int(subprocess.check_output(['du', '-sk', src]).split()[0])
+            print('Mesa shared', len(shared), 'staged KiB', size, flush=True)
+            if size > 96 * 1024:
+                raise ValueError('Mesa source staging exceeded 96 MiB')
         env = os.environ | {'NO_CCACHE': '1', 'PYTHONDONTWRITEBYTECODE': '1'}
         subprocess.run(['bash', scratch / builder.name], env=env, check=True)
+        if reuse:
+            for path, sha in shared.items():
+                if path.resolve() != path or digest(path) != sha:
+                    raise ValueError(path)
         dev = scratch / 'ios-build/src/freedreno/vulkan' / name
         exports = subprocess.check_output(['nm', '-gU', dev], text=True)
         for symbol in ('turn_plane_region', 'allocation_error', 'note'):
@@ -82,8 +133,7 @@ def compile_turnip(dest, patches, hashes):
         dest.rename(result_dir)
 
 
-def turnip(extra_patches=()):
-    work.mkdir(parents=True, exist_ok=True)
+def build_inputs(extra_patches):
     patches, hashes = inputs()
     for patch in extra_patches:
         key = str(patch.relative_to(root))
@@ -93,12 +143,27 @@ def turnip(extra_patches=()):
         hashes[key] = digest(patch)
     key = hashlib.sha256(json.dumps(hashes, sort_keys=True).encode()).hexdigest()
     dest = work / ('turnip-' + key[:16])
-    if not dest.exists():
-        compile_turnip(dest, patches, hashes)
+    return dest, patches, hashes
+
+
+def verified_driver(dest, hashes):
+    if dest.resolve() != dest:
+        raise ValueError(dest)
+    for path in (dest / 'turnip.json', dest / name, dest / 'turnip-symbols.dylib'):
+        if not path.is_file() or path.is_symlink():
+            raise ValueError(path)
     meta = json.loads((dest / 'turnip.json').read_text())
     if meta['inputs'] != hashes or meta['binary'] != identity(dest / name) or meta['symbols'] != digest(dest / 'turnip-symbols.dylib'):
         raise ValueError('Turnip build verification')
     return dest / name, meta
+
+
+def turnip(extra_patches=()):
+    work.mkdir(parents=True, exist_ok=True)
+    dest, patches, hashes = build_inputs(extra_patches)
+    if not dest.exists():
+        compile_turnip(dest, patches, hashes)
+    return verified_driver(dest, hashes)
 
 
 if __name__ == '__main__':

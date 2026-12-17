@@ -32,6 +32,15 @@ def rust_component():
         with reserve(1792):
             return rust_bridge.rust_bridge()
 
+def turnip_component(patches):
+    with reserve(16):
+        directory,ordered,inputs=turnip.build_inputs(patches)
+        if not directory.exists():
+            reuse=(turnip.base/'mesa-source').is_dir()
+            with reserve(512 if reuse else 896):
+                turnip.compile_turnip(directory,ordered,inputs,reuse=reuse)
+        return turnip.verified_driver(directory,inputs)
+
 def aspect_driver(additions):
     patches=[bridge/'turnip-aspect-copy.patch']
     names=['tu_darwin_copy_aspect','tu_darwin_pass_tiles']
@@ -43,7 +52,9 @@ def aspect_driver(additions):
         names.append('tu_darwin_pass_work')
     if 'ordered' in additions:
         patches.append(bridge/'turnip-ordered-inputs.patch')
-    driver=turnip.turnip(patches)
+    if 'depth' in additions:
+        patches.append(bridge/'turnip-a650-depth.patch')
+    driver=turnip_component(patches)
     exports=subprocess.check_output(['nm','-gU',driver[0]],text=True)
     for name in names:
         if ' T _'+name+'\n' not in exports:raise ValueError(name)
@@ -54,7 +65,8 @@ def build(mode,output):
                'flow':['aspect','flow'],'tiled':['aspect','flow','tiled','worker'],
                'counts':['aspect','flow','tiled','worker','work','cursor'],
                'atcall':['aspect','flow','tiled','worker','work','cursor','atcall'],
-               'ordered':['aspect','flow','tiled','worker','work','cursor','atcall','ordered']}[mode]
+               'ordered':['aspect','flow','tiled','worker','work','cursor','atcall','ordered'],
+               'depth':['aspect','flow','tiled','worker','work','cursor','atcall','ordered','depth']}[mode]
     names=['frame-profile','metal-turn-plane','metal-game-metrics','metal-app-frames','metal-layer-light',
            'metal-display-pass','metal-encoding','metal-yuanshen-profile']+['metal-door-'+n for n in additions]
     patches=[bridge/(n+'.patch') for n in names]
@@ -63,8 +75,7 @@ def build(mode,output):
     if 'tiled' in additions:rust_bridge.patches.append(bridge/'translator-tiled-targets.patch')
     if output.exists():raise FileExistsError(output)
     rust=rust_component()
-    with reserve(896):
-        driver=aspect_driver(additions) if 'aspect' in additions else turnip.turnip()
+    driver=aspect_driver(additions) if 'aspect' in additions else turnip_component([])
     with reserve(512):
         output.mkdir(exist_ok=False)
         return metal_bundle.build(output,drawable_store=True,vulkan=driver,rust=rust,extra_patches=patches)

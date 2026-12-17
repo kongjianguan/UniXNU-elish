@@ -1,0 +1,80 @@
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -843,8 +843,8 @@
+   if(p.mode>2 || !p.gpuBegin || p.gpuEnd<=p.gpuBegin)continue;
+   uint64_t v[5]={};
+   if(gPassStats(p.seq,v) && (p.draws>=10 || p.colors>1)) {
+-   snprintf(info,sizeof info,"detail meter seq=%u cycles=%llu/%llu ticks=%llu/%llu linear=%u ubwc=%u perSample=%u ordered=%u",
+-    p.seq,U(v[0]),U(v[2]),U(v[1]),U(v[3]),uint32_t(v[4])&255,uint32_t(v[4]>>8)&255,uint32_t(v[4]>>16)&65535,uint32_t(v[4]>>32));
++   snprintf(info,sizeof info,"detail meter seq=%u cycles=%llu/%llu ticks=%llu/%llu linear=%u ubwc=%u perSample=%u ordered=%u lateZ=%u",
++    p.seq,U(v[0]),U(v[2]),U(v[1]),U(v[3]),uint32_t(v[4])&255,uint32_t(v[4]>>8)&255,uint32_t(v[4]>>16)&65535,uint32_t(v[4]>>32)&65535,uint32_t(v[4]>>48));
+    write(info);
+    uint64_t w[20]={};
+    if(p.draws>=10 && gPassWork(p.seq,w,20)) {
+@@ -940,7 +940,7 @@
+  if(!thread)return;
+  std::vector<std::string> lines;
+  std::string row;
+- unsigned kept=0,idle=0,unavailable=0;
++ unsigned kept=0,idle=0,unavailable=0,advice=0;
+  const auto start=nowUs();
+  for(unsigned i=0;i<2048;++i) {
+   usleep(3000+(i*37)%2000);
+@@ -951,7 +951,9 @@
+   arm_thread_state64_t regs{};
+   n=ARM_THREAD_STATE64_COUNT;
+   if(thread_get_state(thread,ARM_THREAD_STATE64,(thread_state_t)&regs,&n)!=KERN_SUCCESS){++unavailable;continue;}
+-  row+=" "+tag(arm_thread_state64_get_pc(regs))+"/"+tag(arm_thread_state64_get_lr(regs));
++  const auto pc=tag(arm_thread_state64_get_pc(regs));
++  if(pc=="k.madvise" && (advice++&63)==0)inspectWorker(regs);
++  row+=" "+pc+"/"+tag(arm_thread_state64_get_lr(regs));
+   ++kept;
+   if(row.size()>178){lines.push_back(row);row.clear();}
+  }
+@@ -6552,15 +6554,16 @@
+ // what the process's CPU share in a process listing is made of, taken in the process itself, where a sampling tool on a loaded
+ // system got 15 to 47 samples in four seconds. Names lose "com.apple.", and "coreanimation." and "metal2vulkan-" become "ca." and
+ // "m2v-"; a thread without one is its id's low 16 bits.
+-struct ThreadCpu {uint64_t us;char name[16];};
++struct ThreadTime {uint64_t us,system;};
++struct ThreadCpu {uint64_t us,system;char name[16];};
+ static unsigned threadCpuTop(ThreadCpu *top,unsigned max,uint64_t *totalUs,uint64_t *windowUs) {
+  static std::mutex lock;
+- static std::unordered_map<uint64_t,uint64_t> last;
++ static std::unordered_map<uint64_t,ThreadTime> last;
+  static uint64_t lastAt;
+  std::lock_guard<std::mutex> hold(lock);
+  thread_act_array_t threads=nullptr;mach_msg_type_number_t count=0;
+  if(task_threads(mach_task_self(),&threads,&count)!=KERN_SUCCESS)return 0;
+- std::unordered_map<uint64_t,uint64_t> seen;
++ std::unordered_map<uint64_t,ThreadTime> seen;
+  std::vector<ThreadCpu> used;
+  uint64_t total=0;
+  for(mach_msg_type_number_t i=0;i<count;i++) {
+@@ -6569,12 +6572,14 @@
+   if(thread_info(threads[i],THREAD_IDENTIFIER_INFO,(thread_info_t)&id,&idCount)==KERN_SUCCESS &&
+      thread_info(threads[i],THREAD_EXTENDED_INFO,(thread_info_t)&info,&infoCount)==KERN_SUCCESS) {
+    const uint64_t us=(info.pth_user_time+info.pth_system_time)/1000;
+-   seen[id.thread_id]=us;
++   const uint64_t system=info.pth_system_time/1000;
++   seen[id.thread_id]={us,system};
+    const auto before=last.find(id.thread_id);
+-   const uint64_t delta=before==last.end()?us:us>before->second?us-before->second:0;
++   const ThreadTime prev=before==last.end()?ThreadTime{}:before->second;
++   const uint64_t delta=us>prev.us?us-prev.us:0;
+    total+=delta;
+    if(delta>=1000) {   // a millisecond or more: the rows show milliseconds
+-    ThreadCpu t={delta,{}};
++    ThreadCpu t={delta,system>prev.system?system-prev.system:0,{}};
+     const char *name=info.pth_name;
+     if(!strncmp(name,"com.apple.",10))name+=10;
+     if(!strncmp(name,"metal2vulkan-",13))snprintf(t.name,sizeof t.name,"m2v-%s",name+13);
+@@ -6620,6 +6625,8 @@
+     !strncmp(v,"UnityGfx",8)?"graphics":!strncmp(v,"UnityMain",9)?"main":
+     !strncmp(v,"m2v-",4)?"runtime":!strncmp(v,"Job.Worker",10)?"worker":"other";
+    times+=" "+std::string(kind)+"="+std::to_string(top[i].us);
++   if(!strcmp(kind,"encoder") || !strcmp(kind,"graphics"))
++    times+=" "+std::string(kind)+"System="+std::to_string(top[i].system);
+   }
+   snprintf(line,sizeof line,"detail threads time=%llu span=%llu total=%llu%s",U(nowUs()),U(window),U(total),times.c_str());
+   write(line);

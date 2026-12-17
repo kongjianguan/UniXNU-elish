@@ -1,0 +1,56 @@
+--- a/src/freedreno/vulkan/tu_cmd_buffer.h
++++ b/src/freedreno/vulkan/tu_cmd_buffer.h
+@@ -330,7 +330,7 @@
+
+    /* The pass's heaviest fragment shader (by ir3 instruction count) and the vertices of its non-indirect draws: what the host's pass record
+     * (tu_pass_rec) says about why a pass took long. Counted only with SHENG_DIAG set. */
+-   uint32_t sample_shaded_draws, ordered_draws;
++   uint32_t sample_shaded_draws, ordered_draws, late_z_changes;
+    uint16_t fs_instrs, fs_tex, fs_systall, fs_sstall;
+    int8_t fs_waves, fs_regs;
+    uint32_t fs_hash;   /* its tu_hash32 */
+--- a/src/freedreno/vulkan/tu_cmd_buffer.cc
++++ b/src/freedreno/vulkan/tu_cmd_buffer.cc
+@@ -2249,7 +2249,7 @@
+    tu_cs_emit_regs(cs, A6XX_VFD_MODE_CNTL(.vertex = true, .instance = true));
+    tu_cs_emit_write_reg(cs, REG_A6XX_RB_MODE_CNTL, 0x00000010);
+
+-   tu_cs_emit_regs(cs, GRAS_MODE_CNTL(CHIP, CHIP >= A7XX ? 0x2 : 0));
++   tu_cs_emit_regs(cs, GRAS_MODE_CNTL(CHIP, (CHIP >= A7XX || phys_dev->dev_id.gpu_id == 650) ? 0x2 : 0));
+
+    tu_cs_emit_write_reg(cs, REG_A6XX_RB_UNKNOWN_8818, 0);
+
+@@ -4372,7 +4372,8 @@
+       if (layout.ubwc) mask |= 1u << (8 + i);
+    }
+    __atomic_store_n(&tu_ordered_stats[seq % 512],
+-                    (uint64_t(seq) << 32) | cmd->state.rp.ordered_draws, __ATOMIC_RELEASE);
++                    (uint64_t(seq) << 32) | (MIN2(cmd->state.rp.late_z_changes, 65535u) << 16) |
++                    MIN2(cmd->state.rp.ordered_draws, 65535u), __ATOMIC_RELEASE);
+    __atomic_store_n(&tu_layout_stats[seq % 512], (uint64_t(seq) << 32) | mask, __ATOMIC_RELEASE);
+    if (!sysmem) {
+       const auto *tiling = tu_framebuffer_get_tiling_config(cmd->state.framebuffer, cmd->device,
+@@ -6635,6 +6636,7 @@
+
+    dst->drawcall_count += src->drawcall_count;
+    dst->ordered_draws += src->ordered_draws;
++   dst->late_z_changes += src->late_z_changes;
+    dst->sample_shaded_draws += src->sample_shaded_draws;
+    if (src->fs_instrs >= dst->fs_instrs) {
+       dst->fs_instrs = src->fs_instrs;
+@@ -8487,6 +8489,15 @@
+        (cmd->state.stencil_written_on_depth_fail || fs->fs.sample_shading ||
+         !vk_format_has_depth(depth_format) || !ds_test_enable)) {
+       zmode = A6XX_LATE_Z;
++   }
++
++   // A650 的 QCTDD05884411 会在 D32S8 的混合深度测试模式切换模板测试时卡死。
++   if (CHIP == A6XX && cmd->device->physical_device->dev_id.gpu_id == 650 &&
++       zmode == A6XX_EARLY_Z_LATE_Z && depth_format == VK_FORMAT_D32_SFLOAT_S8_UINT &&
++       stencil_test_enable) {
++      zmode = A6XX_LATE_Z;
++      if (tu_pass_trace_on())
++         ++cmd->state.rp.late_z_changes;
+    }
+
+    if ((stencil_test_enable && depth_format == VK_FORMAT_S8_UINT) ||
