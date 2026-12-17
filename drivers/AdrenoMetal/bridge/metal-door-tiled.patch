@@ -1,0 +1,27 @@
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -708,4 +708,5 @@
+ static AspectCopy gAspectCopy;
+ static uint32_t (*gPassTiles)(uint32_t);
++static bool (*gPassStats)(uint32_t,uint64_t *);
+ static std::atomic_uint64_t gDepthCopies{0},gStencilCopies{0},gAspectBytes{0};
+ extern "C" void nmb_copy_aspect(uint64_t cmd,uint64_t src,uint64_t dst,uint32_t aspect,uint32_t width,uint32_t height) {
+@@ -835,4 +836,10 @@
+   const PassRec &p=rows[i];
+   if(p.mode>2 || !p.gpuBegin || p.gpuEnd<=p.gpuBegin)continue;
++  uint64_t v[5]={};
++  if(gPassStats(p.seq,v) && (p.draws>=10 || p.colors>1)) {
++   snprintf(info,sizeof info,"detail meter seq=%u cycles=%llu/%llu ticks=%llu/%llu linear=%u ubwc=%u perSample=%u",
++    p.seq,U(v[0]),U(v[2]),U(v[1]),U(v[3]),uint32_t(v[4])&255,uint32_t(v[4]>>8)&255,uint32_t(v[4]>>16));
++   write(info);
++  }
+   const uint32_t tiles=gPassTiles(p.seq);
+   snprintf(info,sizeof info,"render seq=%u time=%llu size=%ux%u mode=%u color=%u flags=%u swap=%u draws=%u fmt=%u begin=%llu end=%llu fs=%u tex=%u samples=%u ds=%u bw=%u verts=%u hash=%x sy=%u ss=%u waves=%d regs=%d stage=%u tiles=%u bin=%u",
+@@ -6245,5 +6252,6 @@
+  gAspectCopy=reinterpret_cast<AspectCopy>(dlsym(driver,"tu_darwin_copy_aspect"));
+  gPassTiles=reinterpret_cast<uint32_t (*)(uint32_t)>(dlsym(driver,"tu_darwin_pass_tiles"));
+- if(!gAspectCopy || !gPassTiles)abort();
++ gPassStats=reinterpret_cast<decltype(gPassStats)>(dlsym(driver,"tu_darwin_pass_stats"));
++ if(!gAspectCopy || !gPassTiles || !gPassStats)abort();
+  gLoaderPath=loader;
+  LaunchProfile::start();

@@ -12,21 +12,28 @@ bridge=Path(__file__).resolve().parent
 root=bridge.parents[2]
 reserve=runpy.run_path(str(root/'scripts/elish-hotupdate/common.py'))['disk_reservation']
 
-def aspect_driver():
-    driver=turnip.turnip([bridge/'turnip-aspect-copy.patch'])
+def aspect_driver(tiled):
+    patches=[bridge/'turnip-aspect-copy.patch']
+    names=['tu_darwin_copy_aspect','tu_darwin_pass_tiles']
+    if tiled:
+        patches.append(bridge/'turnip-pass-clocks.patch')
+        names.append('tu_darwin_pass_stats')
+    driver=turnip.turnip(patches)
     exports=subprocess.check_output(['nm','-gU',driver[0]],text=True)
-    for name in ('tu_darwin_copy_aspect','tu_darwin_pass_tiles'):
+    for name in names:
         if ' T _'+name+'\n' not in exports:raise ValueError(name)
     return driver
 
 def build(mode,output):
-    additions={'sweep':['sweep'],'samples':['sweep','samples'],'aspect':['aspect'],'flow':['aspect','flow']}[mode]
+    additions={'sweep':['sweep'],'samples':['sweep','samples'],'aspect':['aspect'],
+               'flow':['aspect','flow'],'tiled':['aspect','flow','tiled']}[mode]
     names=['frame-profile','metal-turn-plane','metal-game-metrics','metal-app-frames','metal-layer-light',
            'metal-display-pass','metal-encoding','metal-yuanshen-profile']+['metal-door-'+n for n in additions]
     patches=[bridge/(n+'.patch') for n in names]
     if mode=='samples':rust_bridge.patches.append(bridge/'translator-door-samples.patch')
     if 'aspect' in additions:rust_bridge.patches.append(bridge/'translator-aspect-copy.patch')
-    driver=aspect_driver() if 'aspect' in additions else turnip.turnip()
+    if 'tiled' in additions:rust_bridge.patches.append(bridge/'translator-tiled-targets.patch')
+    driver=aspect_driver('tiled' in additions) if 'aspect' in additions else turnip.turnip()
     rust=rust_bridge.rust_bridge()
     output.mkdir(exist_ok=False)
     return metal_bundle.build(output,drawable_store=True,vulkan=driver,rust=rust,extra_patches=patches)

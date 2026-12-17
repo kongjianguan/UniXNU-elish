@@ -1,0 +1,42 @@
+--- a/translator/crates/metal2vulkan-runtime/src/texture.rs
++++ b/translator/crates/metal2vulkan-runtime/src/texture.rs
+@@ -2072,5 +2072,5 @@
+
+ // Adreno 650 的 UBWC 与 STORAGE、HOST_TRANSFER 互斥。共享纹理的 CPU 读写使用队列复制。
+-fn sampled_hdr(descriptor: &TextureDescriptor) -> bool {
++fn tiled_target(descriptor: &TextureDescriptor) -> bool {
+     if !matches!(descriptor.resource_options.storage_mode(), Ok(StorageMode::Shared)) {
+         return false;
+@@ -2084,5 +2084,6 @@
+     }
+     static OPTIMIZED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+-    matches!(descriptor.pixel_format, PixelFormat::RG11B10Float | PixelFormat::RGBA16Float)
++    matches!(descriptor.pixel_format, PixelFormat::RG11B10Float | PixelFormat::RGBA16Float
++        | PixelFormat::BGRA8Unorm | PixelFormat::BGRA8UnormSRGB | PixelFormat::RGB10A2Unorm)
+         && descriptor.allow_gpu_optimized_contents
+         && usage == (sampled | TextureUsage::PIXEL_FORMAT_VIEW)
+@@ -2752,5 +2753,5 @@
+             .facts(self.compile_device().profile());
+         // 仅收窄内部图像的格式列表。其他格式视图仍由 view_shadow 同步原始位。
+-        let mut usage = if sampled_hdr(descriptor) {
++        let mut usage = if tiled_target(descriptor) {
+             TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ
+         } else {
+@@ -2765,5 +2766,9 @@
+                 .map_err(|refusal| image_error(call, refusal))?;
+         }
+-        let plan = if memoryless || sampled_hdr(descriptor) {
++        if tiled_target(descriptor) && matches!(plan.format, Format::B8G8R8A8_UNORM | Format::B8G8R8A8_SRGB) {
++            // A650 的 BGRA 与 RGBA 色序使用不同的 UBWC 类别，同色序的 sRGB 视图可以直接共享。
++            plan.view_formats.retain(|f| matches!(*f, Format::B8G8R8A8_UNORM | Format::B8G8R8A8_SRGB));
++        }
++        let plan = if memoryless || tiled_target(descriptor) {
+             plan
+         } else {
+@@ -4825,5 +4830,5 @@
+         let zeroed = !moved && self.shared().zero_initialize_device_memory;
+         let queue_copy = held || private || !one_sample || is_pvrtc(descriptor.pixel_format)
+-            || sampled_hdr(descriptor);
++            || tiled_target(descriptor);
+         let hosted = match queue_copy {
+             true => None,
