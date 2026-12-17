@@ -45,6 +45,12 @@ with tempfile.TemporaryDirectory(dir=root) as tmp:
     '''))
     corpus=[]
     images={}
+    if meta['covered']:
+        inline=f.parents[1]/'render/inline_first.rs'
+        marker='            self.kept_attachments = None;\n            for color in self.layout.colors.iter_mut().flatten() {'
+        txt=inline.read_text()
+        assert txt.count(marker)==1
+        inline.write_text(txt.replace(marker,'            eprintln!("inline-clear {:?}", area);\n'+marker))
     for title,content in [('before',before),('after',after)]:
         for item in ('encoder.rs','tracker.rs'):
             stale=f.parents[1]/item
@@ -62,8 +68,12 @@ with tempfile.TemporaryDirectory(dir=root) as tmp:
             raise SystemExit(result.returncode)
         binary=cache/'debug/conformance'
         policies=['exact','default','exact-repeat','default-repeat']
-        if title=='after':policies.extend(['system','system-default'])
+        if title=='after':
+            policies.extend(['system','system-default'])
+            if meta['covered']:policies.extend(['inline','inline-default','inline-repeat','inline-default-repeat'])
         for policy in policies:
+            env.pop('ELISH_INLINE_COLOR',None)
+            if policy.startswith('inline'):env['ELISH_INLINE_COLOR']='1'
             env.pop('ELISH_PIPELINE_FETCH',None)
             if title=='after' and not policy.startswith('system'):env['ELISH_PIPELINE_FETCH']='1'
             cmd=[binary,'replay','--cpu']+(['--default-policy'] if 'default' in policy else [])+meta['cases']
@@ -72,6 +82,9 @@ with tempfile.TemporaryDirectory(dir=root) as tmp:
             (output/(title+'-'+policy+'.stderr')).write_bytes(result.stderr)
             print(title,policy,sha(binary),result.returncode,len(result.stdout),len(result.stderr),flush=True)
             readings=sorted(line for line in result.stderr.decode().splitlines() if line.startswith('site-bytes '))
+            opens=[line for line in result.stderr.decode().splitlines() if line.startswith('inline-clear ')]
+            print('inline',len(opens),opens[:4],flush=True)
+            if bool(opens)!=policy.startswith('inline'):raise ValueError('未覆盖目标颜色附件路径')
             flags=[line for line in result.stderr.decode().splitlines() if line.startswith('raster-check ')]
             print('buffers',len(readings),sum(int(v.split()[3]) for v in readings),'flag counts',{v:flags.count(v) for v in set(flags)})
             old_flags=int('ELISH_PIPELINE_FETCH' not in env)

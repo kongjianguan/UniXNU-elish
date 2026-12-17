@@ -36,12 +36,14 @@ def restart_events(lines,pid,*additional):
         frames=frames[-1:]
     return events
 
-def recovered_range(active):
+def recovered_range(active,after=0):
     timing=[m.fields(e['detail']) for e in active if e['detail'].startswith('pacing time=')]
     i=next(j for j,p in enumerate(timing) if p['state']==1)
     require(all(p['state']==0 for p in timing[:i]),'准备阶段异常')
     require(all(p['state']==1 and p['requested']==60 and p['view']=='1280x800' for p in timing[i:]),'画布或帧率请求变化')
-    return timing[i]['uptime'],timing[-1]['uptime']
+    samples=[p['uptime'] for p in timing[i:] if p['uptime']>after]
+    require(len(samples)>1 and all(a<b for a,b in zip(samples,samples[1:])),'缺少恢复后连续计时')
+    return samples[0],samples[-1]
 
 def during_launch(folder,raw,result,out):
     require(result['problem'] and (folder/'observe-error.txt').exists(),'缺少启动故障凭据')
@@ -62,7 +64,7 @@ def during_launch(folder,raw,result,out):
     active=read(folder/'active/profile.json')
     require(all(r['pid']==pid for r in cold+active),'诊断进程变化')
     logs=[e['detail'] for e in active]
-    start,end=recovered_range(active)
+    start,end=recovered_range(active,rows[0]['after'][1])
     require(start>rows[0]['after'][1] and end-start>32_000_000,'恢复后诊断窗口不足')
     frames=m.segment(raw,pid,start,end)
     done=[int(p[3]) for line in raw.splitlines() if (p:=m.game.fullmatch(line)) and int(p[1])==pid and start<=int(p[3])<end]

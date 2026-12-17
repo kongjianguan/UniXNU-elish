@@ -34,7 +34,9 @@ def analyze(folder,window,profile):
     raw=(folder/'console.log').read_text(errors='replace')
     if profile=='active':
         pid,={row['pid'] for row in event}
-        a,b=recovered_range(event)
+        events=restart_events(raw.splitlines(),pid)
+        m.require(events,'缺少重启记录')
+        a,b=recovered_range(event,events[0]['after'][1])
         m.require((folder/'observe-error.txt').exists() and b-a>32_000_000,'缺少故障诊断窗口')
     elif profile=='door-state' and not (folder/window).exists():
         pid=m.read(folder/'door-ready.json')['pid']

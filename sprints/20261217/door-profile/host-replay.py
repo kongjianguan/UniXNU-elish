@@ -7,6 +7,8 @@ import remote_rust as cross
 import door_profile as door
 import rust_bridge as rust
 command=root/'scripts/elish-ssh.sh'
+if sys.argv[1:] not in ([],['covered']):raise ValueError(sys.argv[1:])
+covered=sys.argv[1:]==['covered']
 cases=['fetch-ordered-'+f+s for f in ('bgra8unorm','rgba8unorm') for s in ('','-red-alpha')]
 cases+=['a2c-on-4-alpha-50-mask-no-alpha','a2c-off-4-alpha-50-shadermask-5','a2one-on-1-blend-source-alpha','half-output-blends-rgba16f','blend-interaction-mask-blend']
 cases+=['pass-two-attachments-resolves','pass-two-attachments-loads']
@@ -20,6 +22,7 @@ def prepare(s):
     archive=root/'.local/upstream/translator/base-46e7cc96.tar.gz'
     cross.checked(archive,'d8be749ef8bef0bbb5e84b4da7162ff161391572a55a7fc5ba07c24579be94c2')
     door.configure('depth')
+    if covered:rust.patches.append(door.bridge/'translator-inline-color.patch')
     special=[p for p in rust.patches if p.name in ('translator-turn-plane.patch','translator-aspect-copy.patch')]
     rust.patches=[p for p in rust.patches if p not in special]
     spec=cross.assemble(s)
@@ -54,7 +57,7 @@ def prepare(s):
                 if not remaining:break
     if remaining:raise ValueError(remaining)
     shutil.copyfile(here/'host-run.py',s/'host-run.py')
-    meta=dict(cases=cases,paths=spec['compiled_sources'],graphics=new.relative_to(s/'delta').as_posix(),
+    meta=dict(cases=cases,covered=covered,paths=spec['compiled_sources'],graphics=new.relative_to(s/'delta').as_posix(),
               overlay={str(p.relative_to(s)):cross.digest(p) for p in s.rglob('*') if p.is_file()})
     assert sum(p.stat().st_size for p in s.rglob('*') if p.is_file())<11*1024**2
     (s/'meta.json').write_text(json.dumps(meta,sort_keys=True))

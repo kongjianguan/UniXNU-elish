@@ -6,15 +6,27 @@ import restart
 def report(name):
     root,raw,result,summary=m.session_inputs(name)
     interrupted=not (root/'door-window.json').exists()
+    profile='door-state/profile.json'
     if interrupted:
-        window=restart.failure(name)['interrupted_window']
-        start,end=window['window_us']
+        failure=restart.failure(name)
+        if 'startup_restart' in failure:
+            window=failure['startup_restart']
+            profile='late/profile.json'
+            m.require(profile in result['files'],'缺少恢复后的完整绘制采样')
+            late=m.read(root/profile)
+            active=m.read(root/'active/profile.json')
+            start,end=restart.recovered_range(late,window['restarts'][0]['after'][1])
+            m.require(late[:len(active)]==active and start>window['restarts'][0]['after'][1]
+                      and end>start+32_000_000,'恢复区间和原始采样不一致')
+        else:
+            window=failure['interrupted_window']
+            start,end=window['window_us']
     else:
         window=m.read(root/'door-window.json')
         start,end=[int(n) for n in re.findall(r'\[c3-window\] event=(?:start|end) name='+re.escape(window['window'])+r' us=(\d+) ',raw)]
         m.require(end>=start+300000000 and window['watchdog_s']==900,'观测未满 300 秒')
-    rows=m.read(root/'door-state/profile.json')
-    m.require('door-state/profile.json' in result['files'] and all(r['pid']==window['pid'] for r in rows),'诊断来源变化')
+    rows=m.read(root/profile)
+    m.require(profile in result['files'] and all(r['pid']==window['pid'] for r in rows),'诊断来源变化')
     table=defaultdict(list)
     slots=defaultdict(list)
     steps={}
@@ -45,6 +57,8 @@ def report(name):
             table[text.split()[1]].append(v)
     m.require(len(table['pages'])==len(table['memory'])>=2,'统计记录缺失')
     data=dict(interrupted=interrupted,window_us=[start,end])
+    if profile=='late/profile.json':
+        data.update(recovered=True,profile_sha256=result['files'][profile])
     for kind,series in table.items():
         data[kind]={k:[min(r[k] for r in series),max(r[k] for r in series),series[-1][k]-series[0][k]] for k in series[0]}
     data['snapshots']=len(table['pages'])
@@ -96,5 +110,5 @@ def report(name):
                                 **{k:group[0][k] for k in ('fs','regs','tex','sy','ss')}))
         data['slices'].append(dict(slot=slot,seq=seq,count=count,tiles=tiles,us=ns/1000,step=step,capture=capture,
                                   shaders=sorted(shaders,key=lambda row:-row['us'])))
-    print(json.dumps(data,ensure_ascii=False,indent=2))
-if __name__=='__main__':report(sys.argv[1])
+    return data
+if __name__=='__main__':print(json.dumps(report(sys.argv[1]),ensure_ascii=False,indent=2))

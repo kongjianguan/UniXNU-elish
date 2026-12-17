@@ -1,6 +1,6 @@
 # 原神 7.3.0 开门动画的渲染开销
 
-极高画质、原生画布下，door73ao 夜景完整窗口为 24.249 FPS，初始对照为 16.708 FPS。场景随时间变化。各场均未通过 P0-UPSTREAM-GFX，未修改 DAG 验收状态。
+极高画质、原生画布下，door73aq 夜景完整窗口为 24.911 FPS。door73ar 同时段完成 25.519 FPS，启动时另有一次 SpringBoard 异常。初始对照为 16.708 FPS。场景随时间变化。各场均未通过 P0-UPSTREAM-GFX。
 
 ## 测量条件
 
@@ -305,6 +305,16 @@ Mesa `c88b6ebd3835dfcf0c5764fc7444e6dd2765c08e` 在已有描述符失效操作�
 
 本场只用于诊断。设备时间 22:34:21，系统启动阶段的 SpringBoard 进程 268 因 SIGABRT 退出，异常记录指向 `SBApplicationController _loadApplications:remove:` 及 `__NSSetM removeObject:`。进程 288 接管桌面后才启动游戏。原神正式观测结束后正常退出，新增异常报告阻止独立热启动。未确认系统异常的根因。Metal 热更新状态查询返回签名认证错误 `-66996`。原始凭据位于 `.local/gfx-hil/door73ar/` 的 `door-state/SpringBoard-2026-12-17-223423.ips`、`hotupdate-status.json`、`console.log`、`door-window.json` 和 `door-state/profile.json`。
 
+在 WSL 的 `build/conformance-3c7f1c06c8f82ee/evidence-dskre853` 对 21 个 Metal 录制做了 14 次回放，包含精确、默认策略以及各自的重复观测。每次读取 129 个缓冲区，共 800,524 字节，排序后摘要均为 `480f76852fe076fec1a180d58b44e9d5387d8fc50efcfba4fbc11bc2dc72d151`。四次启用直接记录的回放各有一个 1728×1216 步骤实际经过该路径。每次回放均有 12 项已声明差异、7 项不一致和 2 项缺少能力，不能据此认定所有画面正确。
+
+## 线程组与帧时间预算
+
+[door73as](../live-upstream-door73as/REPORT.md) 使用 `IR3_SHADER_DEBUG=noearlypreamble,thread64`。进程 356 在开门画面确认前发生一次 GPU 重启，串口第 9869 至 9990 行的同步点为 6533，第 2304 至 2305 帧相隔 1.473324 秒。渲染序号 52606 在三次采样中均完成分箱，分块标记为 6，结束计数为零。这一步有 55 次绘制，粒子附件为 819×512 四倍采样。看门狗已自动返回 fastboot。
+
+恢复后的 157.262216 秒有 3,889 个完成事件，平均 24.729 FPS，只用于诊断。GPU 平均 30.002 毫秒，编码与游戏图形线程每帧 CPU 时间中位数分别为 29.406 和 15.307 毫秒。46 个完整渲染帧中，第 4、9、13、26 步耗时中位数分别为 4.603、6.358、5.847、2.297 毫秒。12 组分块采样的 441 次绘制均使用 64 线程。原始记录在 `.local/gfx-hil/door73as/` 的 `console.log`、`door-state/profile.json`、`active/profile.json`、`late/profile.json` 及 `diagnostic.jsonl`。
+
+在 door73ar 的完整区间内，GPU 和编码线程每帧平均时间各超出 60 FPS 预算 13.445 和 11.410 毫秒。两者可并行。抽样渲染步骤逐帧扣除最慢一步之后，其余步骤合计中位数仍有 19.352 毫秒。对照程序分别核实画布、主场景、四倍采样、逐帧完成事件、进程、截图及相同温控档位的耗时。
+
 ## 复核
 
 本机原始记录在 `.local/gfx-hil/door73*/`。每场的 `console.log`、截图、窗口、诊断数据和构建摘要均按 `result.json` 校验。会话报告在 `sprints/20261217/live-upstream-door73*/`，完整对照保存在前一日。原始设备文件只留在本机。
@@ -344,6 +354,7 @@ Mesa `c88b6ebd3835dfcf0c5764fc7444e6dd2765c08e` 在已有描述符失效操作�
 | door73ap | 809fe53 | 192 | `47039957c41feda5228c4ee26d6b1586ebaacaf094082a79e51de27eee8881e3` |
 | door73aq | 07e3a08 | 195 | `52690f2cb595e237021ebe215c2e0a736c0c0c4960624b4c2a2d4aedf61922a3` |
 | door73ar | 5c8cff7 | 197 | `c99da7186cc9aaa32425d55b0c86cd89fd9c1b478fed1b40e8ca30d0534302aa` |
+| door73as | c2637ac | 198 | `be310a2e0b72ba18b7cece2d6ac9713af3ff061a5d2b6e321b2de1d6f9b3475c` |
 
 在仓库根目录使用下列命令。逐步骤 CSV 的分块数和硬件分箱列仅在直接复制构建中采集。每行的 GPU 时间和前置间隔为中位数。首步的前置间隔不包含上一帧结束到本帧开始的时间。
 
@@ -400,6 +411,11 @@ python3 -B sprints/20261217/door-profile/host-cost.py door73aq
 python3 -B sprints/20261217/door-profile/measure.py door73ar
 python3 -B sprints/20261217/door-profile/draw-times.py door73ar
 python3 -B sprints/20261217/door-profile/host-cost.py door73ar
+python3 -B sprints/20261217/door-profile/throughput.py door73aq door73ar
+python3 -B sprints/20261217/door-profile/restart.py door73as
+python3 -B sprints/20261217/door-profile/draw-times.py door73as
+PYTHONPATH=.local/elish-display/.pixvenv/lib/python3.15/site-packages python3 -B sprints/20261217/door-profile/screens.py door73ar --replay
+python3 -B sprints/20261217/door-profile/host-replay.py covered
 python3 -B sprints/20261217/door-profile/host-replay.py
 python3 -B sprints/20261217/door-profile/measure.py --passes | cmp - sprints/20261217/door-profile/passes.csv
 ```
