@@ -1,0 +1,57 @@
+{
+  "session_sha256": "dc23a5f0c15332c89e301baeae45247fb2273d8633cc115bc3c2c01c8f778e99",
+  "human_observation": "",
+  "recovery": "early_fastboot",
+  "nodes": {
+    "P0-UPSTREAM-GFX": {
+      "verdict": "FAIL",
+      "observation": "原神已安装主程序的签名分页校验通过。未启动游戏，恢复检查未通过。",
+      "evidence": {},
+      "metrics": {
+        "priority_pr_reviews": null,
+        "unverified_changes": null,
+        "render_regressions": null,
+        "gpu_faults": 0,
+        "smmu_faults": 0,
+        "new_crashes": null
+      }
+    },
+    "P0-UPSTREAM-CORE": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "unverified_parameters": null,
+        "unverified_changes": null,
+        "gpu_faults": null,
+        "smmu_faults": null,
+        "new_crashes": null
+      }
+    },
+    "P0-HIL-PIPELINE": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "device_utilization": null,
+        "lost_runs": null,
+        "unsafe_updates": null,
+        "return_failures": null
+      }
+    }
+  },
+  "diagnostic_files": {
+    ".local/images/ipa-service01/door04/pregate.json": "482495abf15f933a5aaf06d693ec6b930f08d5f567aba4a5fafc285f4d3c9913",
+    ".local/gfx-hil/door04/result.json": "c843956f003ea6e834042a79af2819a818f7be7c51531fcf07b2315e4e9122f1",
+    ".local/gfx-hil/door04/boot.log": "3e987e948f7514628a5771d8a85f545e6ddea5a9cf4eb75de4af494917792f97",
+    ".local/gfx-hil/door04/console.log": "ba828a95159326356c5e344d5a8f732b90ced95e25a8e2e977bf7531ab1ca516",
+    ".local/gfx-hil/door04/metrics.json": "f8f3762f3879bb3c029545eb2540cfae94bce8464cd9a455da555300ea21cab0",
+    ".local/gfx-hil/door04/010.txt": "f8ea2f86cc83b75e0ab9092b5868076d8776cb6f74aa00ebc678a0d81be2f035",
+    ".local/gfx-hil/door04/011.png": "1b31e21e587f38ba216c829d4d1f3be8b9daa4cf15bfda521291926e4245a02e",
+    ".local/gfx-hil/door04/012.txt": "bc38ad54b0777430b7fa5f3cc917105d96b8db93c26022b1586a9516210dd738",
+    ".local/gfx-hil/door04/016.txt": "855a4622049a83cc554f89a39adaf83960cc37609a1f80fd84205e2181330abf",
+    ".local/gfx-hil/door04/018.txt": "f8ea2f86cc83b75e0ab9092b5868076d8776cb6f74aa00ebc678a0d81be2f035",
+    ".local/gfx-hil/door04/Yuanshen.json": "88cf9bd50ce3252f7da36fa8c52be956ff51fdb6eef176230334652a39aa860b",
+    ".local/gfx-hil/door04/recovery-logs.json": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570"
+  }
+}

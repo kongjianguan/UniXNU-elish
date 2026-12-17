@@ -1,0 +1,70 @@
+{
+  "session_sha256": "427cc55b77429bca88e28af707541efde7870d8f9b3d8b50f77c6454fdb1923f",
+  "human_observation": "",
+  "recovery": "watchdog",
+  "nodes": {
+    "P0-UPSTREAM-GFX": {
+      "verdict": "FAIL",
+      "observation": "恢复默认渲染路径后，原神继续提交命令，但三维背景保持黑色。",
+      "evidence": {
+        ".local/pregate.json": "9d1c2820614bf8cea6ca254526f9fb27b8e147584ffd44e25eb25f1fdcb513b7",
+        ".local/console.log": "643efb8785ff24867a572c78533dcb56034dd31bc365b540da69c15e1fc22d08",
+        ".local/boot.log": "315efcee0cc3b33090c2b78cff93110c634d1626c8ff2040828c09f35ddede12",
+        ".local/timing.json": "512722c6163d263b0aa370abf51d844bc02a439b469973ec62e04fd9a1c1b684",
+        ".local/054.png": "d3bb6614f5ee46e17a0e8cc4e8d0d61875fecf5f4184cd7575e2136ac7ac3d19",
+        ".local/060.png": "db5208f065789669fd8d42c9c4994e138f345641c8911e0741f62c06faa61191",
+        ".local/109.png": "dbe17d94772f4fe305203cfd614ed3c54b7a0e7ec7e7237cd676e12d95cb7698",
+        ".local/183.png": "dbe17d94772f4fe305203cfd614ed3c54b7a0e7ec7e7237cd676e12d95cb7698",
+        ".local/home.png": "faf7c3181d5c07f622e9a9e8f3dd866e38947cb5bc2506b0590ca37bc5d6431c"
+      },
+      "metrics": {
+        "priority_pr_reviews": null,
+        "unverified_changes": null,
+        "render_regressions": null,
+        "gpu_faults": 0,
+        "smmu_faults": 0,
+        "new_crashes": null
+      }
+    },
+    "P0-UPSTREAM-CORE": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "unverified_parameters": null,
+        "unverified_changes": null,
+        "gpu_faults": null,
+        "smmu_faults": null,
+        "new_crashes": null
+      }
+    }
+  },
+  "diagnostic_files": {
+    ".local/images/door-73probe/door73g/pregate.json": "9d1c2820614bf8cea6ca254526f9fb27b8e147584ffd44e25eb25f1fdcb513b7",
+    ".local/gfx-hil/door73g/console.log": "643efb8785ff24867a572c78533dcb56034dd31bc365b540da69c15e1fc22d08",
+    ".local/gfx-hil/door73g/boot.log": "315efcee0cc3b33090c2b78cff93110c634d1626c8ff2040828c09f35ddede12",
+    ".local/gfx-hil/door73g/result.json": "4a2bcecab945accde39447a61762770c90e0601953c5b009e7ac649b92a5218c",
+    ".local/gfx-hil/door73g/metrics.json": "4768d670297f3f5996934ca8828e87173953438d9650d54d75459ad654b71b55",
+    ".local/gfx-hil/door73g/timing.json": "512722c6163d263b0aa370abf51d844bc02a439b469973ec62e04fd9a1c1b684",
+    ".local/gfx-hil/door73g/requests.jsonl": "56605338814ffc20d180a14dc1f16c062642d3524f9af3e1587a3fd3f16016ae",
+    ".local/gfx-hil/door73g/app.json": "f862f39066f2ff0f294ba5f1beb4d3569481f2b10845374c2348e1bad0f36834",
+    ".local/gfx-hil/door73g/door-samples.jsonl": "4526d334466e618c3e73b9edba5d5d7003c173a7008d20e3ae823141c044da27",
+    ".local/gfx-hil/door73g/door-state/profile.json": "f0092eb58a8bc230059570c1c51995e5f650a1cea677c67bdc87daf0f2f8c463",
+    ".local/gfx-hil/door73g/door-state/new-reports.json": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+    ".local/gfx-hil/door73g/lock-ready.json": "84aff396c283fdb5b8fd3db8af74fe4cc4b06cdee092ecdc6b911427bd61d839",
+    ".local/gfx-hil/door73g/desktop-ready.json": "e9ef4325ef5a97c3f5d313d486cb74975affa81b232c83a4fc218b94d24a4ff1",
+    ".local/gfx-hil/door73g/054.png": "d3bb6614f5ee46e17a0e8cc4e8d0d61875fecf5f4184cd7575e2136ac7ac3d19",
+    ".local/gfx-hil/door73g/060.png": "db5208f065789669fd8d42c9c4994e138f345641c8911e0741f62c06faa61191",
+    ".local/gfx-hil/door73g/109.png": "dbe17d94772f4fe305203cfd614ed3c54b7a0e7ec7e7237cd676e12d95cb7698",
+    ".local/gfx-hil/door73g/183.png": "dbe17d94772f4fe305203cfd614ed3c54b7a0e7ec7e7237cd676e12d95cb7698",
+    ".local/gfx-hil/door73g/home.png": "faf7c3181d5c07f622e9a9e8f3dd866e38947cb5bc2506b0590ca37bc5d6431c",
+    ".local/gfx-hil/door73g/diagnostic.jsonl": "9ab5a511c9e9ba691c5d6f7656fe298e8ae0d0e285f05613fa5158757eee316d",
+    ".local/gfx-hil/door73g/probe/profile.json": "add11774712cb9d6fbdff78255f7c3a8e60a16e3ce699a007aa143d3449c470d",
+    ".local/gfx-hil/door73g/probe/shader-draws.json": "14adf8a3b347dc7c5c6000f1357adfac749c49894a5866bd67204f19602a821b"
+  },
+  "graphics_diagnostics": {
+    "gpu_restarts": 0,
+    "memory_refusals": 0,
+    "verified_window": false
+  }
+}

@@ -1,0 +1,56 @@
+{
+  "session_sha256": "003a91f95f1f143557aaf72f3c6a5a7ecca031675c220eab20866a78f3191869",
+  "human_observation": "",
+  "recovery": "watchdog",
+  "nodes": {
+    "P0-UPSTREAM-GFX": {
+      "verdict": "FAIL",
+      "observation": "系统在加载原神时拒绝了应用签名，未进入图形初始化。",
+      "evidence": {},
+      "metrics": {
+        "priority_pr_reviews": null,
+        "unverified_changes": null,
+        "render_regressions": null,
+        "gpu_faults": 0,
+        "smmu_faults": 0,
+        "new_crashes": null
+      }
+    },
+    "P0-UPSTREAM-CORE": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "unverified_parameters": null,
+        "unverified_changes": null,
+        "gpu_faults": null,
+        "smmu_faults": null,
+        "new_crashes": null
+      }
+    },
+    "P0-HIL-PIPELINE": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "device_utilization": null,
+        "lost_runs": null,
+        "unsafe_updates": null,
+        "return_failures": null
+      }
+    }
+  },
+  "diagnostic_files": {
+    ".local/images/gfx-budget03/door02/pregate.json": "61cbfc4657a1d977cd9fa313089ed4f2c4c8405f516029607375b43254519dac",
+    ".local/gfx-hil/door02/result.json": "c6182e8c56a5f206adbcb18bc76390ec1b1d1660af3dce6ce4a180a9a120e2c0",
+    ".local/gfx-hil/door02/boot.log": "e16d516916505a1b91f980f35f7d0db3f3928d89e8aba9ac4237d1ac4eabef82",
+    ".local/gfx-hil/door02/console.log": "c418eda0bff3d00bbcc2e05f1633b8a0249da2e7159a65d0a41bd771e3586b87",
+    ".local/gfx-hil/door02/metrics.json": "724f237ec2ebf6f80d4f0c2296e020b7efb4b2a56edea2de7aaa2d51e1a6e291",
+    ".local/gfx-hil/door02/launch.json": "9f5e3224aa180fbd35823476e766dc7ebe18c3dbbe4d3244df8f4b8796530ac7",
+    ".local/gfx-hil/door02/samples.jsonl": "ba05abd53b3bf117f8cdef6d8e66b94c79d5746c950ce183657ccf889ab9742b",
+    ".local/gfx-hil/door02/007.png": "f109c8bd70d1003868d224e89372820ffb855a5502c9c7867f3ffa24cf9c9847",
+    ".local/gfx-hil/door02/009.png": "00b1adc001dfbc2e2811519347a1d838584349021150f86dec4dad0e3660c592",
+    ".local/gfx-hil/door02/011.txt": "6e07a4960fb8a90ba2c50953bdbb3fd02ebc7017657209fe137e0d31c43f80b9",
+    ".local/gfx-hil/door02/013.txt": "f8ea2f86cc83b75e0ab9092b5868076d8776cb6f74aa00ebc678a0d81be2f035"
+  }
+}

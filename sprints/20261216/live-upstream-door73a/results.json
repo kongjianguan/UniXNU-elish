@@ -1,0 +1,75 @@
+{
+  "session_sha256": "35394ce75425e9f96241037fa0c88a0f54e4dcbf5f25ddded6002dff2f810fd2",
+  "human_observation": "",
+  "recovery": "watchdog",
+  "nodes": {
+    "P0-UPSTREAM-GFX": {
+      "verdict": "FAIL",
+      "observation": "开门动画出现后，三维背景变黑，菜单仍然可见。",
+      "evidence": {
+        ".local/pregate.json": "45460b61885175aaeede481d3fb7fb37973d42f460050c5178b0991a47f53149",
+        ".local/console.log": "328a50c339a65b13d594de0d23c2cc4bed8d7ca9fd53d30cefa08fdbdb06b9a2",
+        ".local/boot.log": "ad35cc6bc4cb433bda5b1bc9cfc300349cc67dd17aa324c0dca342ef69ee99d5",
+        ".local/timing.json": "263396a49b1c294a8e43e1e8c52708deebd70e15664ac4a69c0cf032d6372fad",
+        ".local/062.png": "4932f25c0f753caee6c1396e236f7b99b68eb27175d5a9479d92bef0808135f2",
+        ".local/065.png": "060646ba357b402c5d272a6d33dfabf855c16ab527b9a3ea5e270426d39aaed5",
+        ".local/119.png": "e30c362bc86239debcf0479f633cbe21f85d90ce68689f4b8044ad444d55cc68",
+        ".local/122.png": "0b5a67b45f81e308472bfdc4bbbebf5dfb08ee72f8fe79c9e8cb8e15e2be0465",
+        ".local/125.png": "df1af865e71a50ba4aa701f5e5a5172029bb83cc1cab2240928177cf781471c0",
+        ".local/134.png": "c135fe8dfa177087ce138c8c1572d73b3fc9048d73427a258009add25258612f",
+        ".local/137.png": "7f3250772acd823ccabb27b72f1a8cdb875b080d21cda6aea357e62b01c23cf1",
+        ".local/140.png": "df1af865e71a50ba4aa701f5e5a5172029bb83cc1cab2240928177cf781471c0",
+        ".local/173.png": "df1af865e71a50ba4aa701f5e5a5172029bb83cc1cab2240928177cf781471c0"
+      },
+      "metrics": {
+        "priority_pr_reviews": null,
+        "unverified_changes": null,
+        "render_regressions": null,
+        "gpu_faults": 0,
+        "smmu_faults": 0,
+        "new_crashes": null
+      }
+    },
+    "P0-UPSTREAM-CORE": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "unverified_parameters": null,
+        "unverified_changes": null,
+        "gpu_faults": null,
+        "smmu_faults": null,
+        "new_crashes": null
+      }
+    }
+  },
+  "diagnostic_files": {
+    ".local/images/door-73r45/door73a/pregate.json": "45460b61885175aaeede481d3fb7fb37973d42f460050c5178b0991a47f53149",
+    ".local/gfx-hil/door73a/console.log": "328a50c339a65b13d594de0d23c2cc4bed8d7ca9fd53d30cefa08fdbdb06b9a2",
+    ".local/gfx-hil/door73a/boot.log": "ad35cc6bc4cb433bda5b1bc9cfc300349cc67dd17aa324c0dca342ef69ee99d5",
+    ".local/gfx-hil/door73a/result.json": "72cfa37266b18b7821d16845db0f2baded867037dacd75a570b6881dbdba8fee",
+    ".local/gfx-hil/door73a/metrics.json": "daf26b8011ff454a428962a189d0660b8f562c266b1ea8749ce75556302f90b8",
+    ".local/gfx-hil/door73a/timing.json": "263396a49b1c294a8e43e1e8c52708deebd70e15664ac4a69c0cf032d6372fad",
+    ".local/gfx-hil/door73a/requests.jsonl": "f5c36f5b4c8d59ec53885f0ff1af81ddee64c8647a3d0c68ae9314c6205d21ea",
+    ".local/gfx-hil/door73a/app.json": "f862f39066f2ff0f294ba5f1beb4d3569481f2b10845374c2348e1bad0f36834",
+    ".local/gfx-hil/door73a/door-samples.jsonl": "ff6828c3861119aecaf4ac9770a603b5070157ae82f1bcd527bda98102b9945d",
+    ".local/gfx-hil/door73a/door-state/profile.json": "7b770c7306b61cae32181a9bfa839d51b4b9a3e8ce535d393089f3a46269568a",
+    ".local/gfx-hil/door73a/door-state/new-reports.json": "0a7e7b43da035bc8bbab3fb1fc94ea6baa6b3cb9dfbf06889ed75b0390041995",
+    ".local/gfx-hil/door73a/passive-window.json": "1cf01575062c130926b0bbeafb3b91361ffc0d759feb944148b698203eeaebf1",
+    ".local/gfx-hil/door73a/door-state/SpringBoard-2026-12-16-175043.ips": "669738a5d28b528496653653d2d64ce69faed2fd68dbac8ccdcc8a1d1b5bcf1d",
+    ".local/gfx-hil/door73a/062.png": "4932f25c0f753caee6c1396e236f7b99b68eb27175d5a9479d92bef0808135f2",
+    ".local/gfx-hil/door73a/065.png": "060646ba357b402c5d272a6d33dfabf855c16ab527b9a3ea5e270426d39aaed5",
+    ".local/gfx-hil/door73a/119.png": "e30c362bc86239debcf0479f633cbe21f85d90ce68689f4b8044ad444d55cc68",
+    ".local/gfx-hil/door73a/122.png": "0b5a67b45f81e308472bfdc4bbbebf5dfb08ee72f8fe79c9e8cb8e15e2be0465",
+    ".local/gfx-hil/door73a/125.png": "df1af865e71a50ba4aa701f5e5a5172029bb83cc1cab2240928177cf781471c0",
+    ".local/gfx-hil/door73a/134.png": "c135fe8dfa177087ce138c8c1572d73b3fc9048d73427a258009add25258612f",
+    ".local/gfx-hil/door73a/137.png": "7f3250772acd823ccabb27b72f1a8cdb875b080d21cda6aea357e62b01c23cf1",
+    ".local/gfx-hil/door73a/140.png": "df1af865e71a50ba4aa701f5e5a5172029bb83cc1cab2240928177cf781471c0",
+    ".local/gfx-hil/door73a/173.png": "df1af865e71a50ba4aa701f5e5a5172029bb83cc1cab2240928177cf781471c0"
+  },
+  "graphics_diagnostics": {
+    "gpu_restarts": 2,
+    "memory_refusals": 4342,
+    "verified_window": false
+  }
+}

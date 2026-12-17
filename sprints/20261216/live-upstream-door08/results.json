@@ -1,0 +1,57 @@
+{
+  "session_sha256": "31cac6ba57f2755ace084688867ef98103cdcfb514585c82555b3647b6bc9a92",
+  "human_observation": "",
+  "recovery": "watchdog",
+  "nodes": {
+    "P0-UPSTREAM-GFX": {
+      "verdict": "FAIL",
+      "observation": "原神仍然黑屏，确认存在旧版 Metal 文件读取失败及画面比例错误。",
+      "evidence": {},
+      "metrics": {
+        "priority_pr_reviews": null,
+        "unverified_changes": null,
+        "render_regressions": null,
+        "gpu_faults": 0,
+        "smmu_faults": 0,
+        "new_crashes": null
+      }
+    },
+    "P0-UPSTREAM-CORE": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "unverified_parameters": null,
+        "unverified_changes": null,
+        "gpu_faults": null,
+        "smmu_faults": null,
+        "new_crashes": null
+      }
+    },
+    "P0-HIL-PIPELINE": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "device_utilization": null,
+        "lost_runs": null,
+        "unsafe_updates": null,
+        "return_failures": null
+      }
+    }
+  },
+  "diagnostic_files": {
+    ".local/images/door-profile04/door08/pregate.json": "e82e4a753a78704a9e43458740c89e5f4248268755bed2774043e946da7bed49",
+    ".local/gfx-hil/door08/result.json": "c4b1f8c1f02902c18ecc75ffe6cba66b165d2aaae899d885e7a93814378127ef",
+    ".local/gfx-hil/door08/console.log": "459712cb30204bc9ff60051c8c3401ea576e92cb8f4735b8bbbb8877207ee2da",
+    ".local/gfx-hil/door08/boot.log": "e74283fe780fbf8cbd136007cb31aa46e25b7ef39fbb58c4afd6534ad068e4f0",
+    ".local/gfx-hil/door08/timing.json": "8be1dc10abacb420d4209f5268196eda78b2bf7e38349f255359136f3f334a71",
+    ".local/gfx-hil/door08/metrics.json": "dd1d7e5e188d6461b0c2a528b25da089fac793bebd7fea102eb8582e902b964e",
+    ".local/gfx-hil/door08/samples.jsonl": "803fcd0a246e535c24c558e8380ead61dd441c6f135c51f6249a269a16cd5dd9",
+    ".local/gfx-hil/door08/139.png": "94e97022b1fd1aabca56977db8d54ee993a54fb72418326648399bb70f756ee3",
+    ".local/gfx-hil/door08/new-reports.json": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+    ".local/gfx-hil/door08/during/profile.json": "f919f345cd7064849dd159beaabaf7590724683454f38abdd02ab9e9540372d6",
+    ".local/gfx-hil/door08/after/profile.json": "449f5d4cf264f1eaea26cb7e4743f8e67e8e7a15b6594ec4e666c17ee687706c",
+    ".local/gfx-hil/door08/ax-errors.jsonl": "eff63d1537cb523dee2560906a814c9d7749e52fd8e244a5de7cf5058e8a25a0"
+  }
+}

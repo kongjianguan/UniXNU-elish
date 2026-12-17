@@ -1,0 +1,73 @@
+{
+  "session_sha256": "100f7b857711c84f3f8ee7123fb11076e479f633954ad5c9a2aa2f4137f1e8b5",
+  "human_observation": "",
+  "recovery": "watchdog",
+  "nodes": {
+    "P0-UPSTREAM-GFX": {
+      "verdict": "FAIL",
+      "observation": "首次启动在应用更新进度 100% 时停止提交，重新打开游戏后显示动态大门。",
+      "evidence": {
+        ".local/pregate.json": "3720209216866b706497b30e417b05ca1d4b883a8910d21022c1541727ec487d",
+        ".local/console.log": "f9896d9638150c91e445a8d680d5a46b02e3a3d3f4bcd0af497ae7ef0bf55d39",
+        ".local/boot.log": "18017726c236c1abc33f0c5af6ecf8a624198120ec7f548086eafd7c62c4d12c",
+        ".local/timing.json": "d1e76cbb2427ae0a86e04262eb049e521ff110ccc68667448c5a6d36da76ba11",
+        ".local/101.png": "1a8c159f8d0c6ebec63128d758e1610afa058f43f8403949a3c39c8aafdd757d",
+        ".local/103.png": "1a8c159f8d0c6ebec63128d758e1610afa058f43f8403949a3c39c8aafdd757d",
+        ".local/179.png": "1a8c159f8d0c6ebec63128d758e1610afa058f43f8403949a3c39c8aafdd757d",
+        ".local/193.png": "1a8c159f8d0c6ebec63128d758e1610afa058f43f8403949a3c39c8aafdd757d"
+      },
+      "metrics": {
+        "priority_pr_reviews": null,
+        "unverified_changes": null,
+        "render_regressions": null,
+        "gpu_faults": 0,
+        "smmu_faults": 0,
+        "new_crashes": null
+      }
+    },
+    "P0-UPSTREAM-CORE": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "unverified_parameters": null,
+        "unverified_changes": null,
+        "gpu_faults": null,
+        "smmu_faults": null,
+        "new_crashes": null
+      }
+    }
+  },
+  "diagnostic_files": {
+    ".local/images/door-73msaa/door73j/pregate.json": "3720209216866b706497b30e417b05ca1d4b883a8910d21022c1541727ec487d",
+    ".local/gfx-hil/door73j/console.log": "f9896d9638150c91e445a8d680d5a46b02e3a3d3f4bcd0af497ae7ef0bf55d39",
+    ".local/gfx-hil/door73j/boot.log": "18017726c236c1abc33f0c5af6ecf8a624198120ec7f548086eafd7c62c4d12c",
+    ".local/gfx-hil/door73j/result.json": "65030ef5d5418571dd8df792f1727d562c48e9fceffe81927973e8bdccb95cda",
+    ".local/gfx-hil/door73j/metrics.json": "b0f45b8563333d60f9d8012090c29d4af73cc201212ae0092c597d78f2371bf1",
+    ".local/gfx-hil/door73j/timing.json": "d1e76cbb2427ae0a86e04262eb049e521ff110ccc68667448c5a6d36da76ba11",
+    ".local/gfx-hil/door73j/requests.jsonl": "328fcd52f4209b00afa43a922c22ae9596d303a3c19469686cab1715abcd7195",
+    ".local/gfx-hil/door73j/app.json": "f862f39066f2ff0f294ba5f1beb4d3569481f2b10845374c2348e1bad0f36834",
+    ".local/gfx-hil/door73j/door-samples.jsonl": "6f5fb6a61b020a3bb817584ed7cf64f02f0905801767ef252a9cca25deffb964",
+    ".local/gfx-hil/door73j/door-state/profile.json": "b03d0462d7513907dee2063d5505e2e157b3ad3f27db130116cf299650e0ccae",
+    ".local/gfx-hil/door73j/door-state/new-reports.json": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+    ".local/gfx-hil/door73j/lock-ready.json": "c4c72c22e96216d4496915dcccc6302e5a15006ba96fd4e2e426da090a7d0943",
+    ".local/gfx-hil/door73j/desktop-ready.json": "69c8229e8094ce46cbaa4f5e632ed9af29949c80a36c8369b4e45791c799cda9",
+    ".local/gfx-hil/door73j/101.png": "1a8c159f8d0c6ebec63128d758e1610afa058f43f8403949a3c39c8aafdd757d",
+    ".local/gfx-hil/door73j/103.png": "1a8c159f8d0c6ebec63128d758e1610afa058f43f8403949a3c39c8aafdd757d",
+    ".local/gfx-hil/door73j/179.png": "1a8c159f8d0c6ebec63128d758e1610afa058f43f8403949a3c39c8aafdd757d",
+    ".local/gfx-hil/door73j/193.png": "1a8c159f8d0c6ebec63128d758e1610afa058f43f8403949a3c39c8aafdd757d",
+    ".local/gfx-hil/door73j/diagnostic.jsonl": "6f9fb85630e1c3c2abf23c7fd25f3a2ec7b21875a3d3613ca271706e078d9d3a",
+    ".local/gfx-hil/door73j/loading/profile.json": "9b7afb89ed67dc2cfd42f57e54500485264d5346a5c40b05e477db1442653e92",
+    ".local/gfx-hil/door73j/native/before.png": "1a8c159f8d0c6ebec63128d758e1610afa058f43f8403949a3c39c8aafdd757d",
+    ".local/gfx-hil/door73j/native/process.json": "290e4acc236981040b7f3855f598afe96e34821e72511cddc313722791b26b30",
+    ".local/gfx-hil/door73j/native/009.png": "ca050c62cbe8fe07b297f55d4944f12c4bdb1b897a431f8c111ce5e823e517f3",
+    ".local/gfx-hil/door73j/native/011.png": "31c188082948a701e8efa3b2c2fb447bebe8066f0d8923e853583271a3242aa7",
+    ".local/gfx-hil/door73j/native/018.png": "a99391a6a2c575983a89e2d789b16161017e9ce583f65e45270afbbcf300320d",
+    ".local/gfx-hil/door73j/native/samples.jsonl": "285b2cfc8bfae75058aaee4dcc93f8bfc1bd8774d2ee63e55f70dc7026a5fa2a"
+  },
+  "graphics_diagnostics": {
+    "gpu_restarts": 0,
+    "memory_refusals": 0,
+    "verified_window": false
+  }
+}

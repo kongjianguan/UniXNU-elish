@@ -1,0 +1,59 @@
+{
+  "session_sha256": "ef8019a11968e8eaedeebd726008b608bb85df610730d20850027a7758ece51c",
+  "human_observation": "",
+  "recovery": "watchdog",
+  "nodes": {
+    "P0-UPSTREAM-GFX": {
+      "verdict": "FAIL",
+      "observation": "原神 7.2.0（1257）在白屏后退出，启动 8.3237 秒，未出现开门画面。",
+      "evidence": {},
+      "metrics": {
+        "priority_pr_reviews": null,
+        "unverified_changes": null,
+        "render_regressions": null,
+        "gpu_faults": 0,
+        "smmu_faults": 0,
+        "new_crashes": null
+      }
+    },
+    "P0-UPSTREAM-CORE": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "unverified_parameters": null,
+        "unverified_changes": null,
+        "gpu_faults": null,
+        "smmu_faults": null,
+        "new_crashes": null
+      }
+    },
+    "P0-HIL-PIPELINE": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "device_utilization": null,
+        "lost_runs": null,
+        "unsafe_updates": null,
+        "return_failures": null
+      }
+    }
+  },
+  "diagnostic_files": {
+    ".local/images/ipa-service01/door01/pregate.json": "91f1d78283f98fd7e60454d5459842138b4482d3123eb0aa60a0aeca4f715e8b",
+    ".local/gfx-hil/door01/result.json": "9d681ca353f2d8eb57170abfe298564ba8849aa99cccadccf64fad85bfba070d",
+    ".local/gfx-hil/door01/boot.log": "67042e7b25390cba28493dc20822e9c70de6694bb0ad765990416bb8c648bd51",
+    ".local/gfx-hil/door01/console.log": "97b2fc4df81535b5825181098d21e3dceee3dd939a532a113fce468f36cf919c",
+    ".local/gfx-hil/door01/metrics.json": "d1b32514656b19085654e8268d56d0411093f166fce26b1d7aa15b9e99b83f0f",
+    ".local/gfx-hil/door01/025.png": "4ca4ac88abdc0634a8d12e7144f945882ddcf25c85e6c14ea534018ee463bc70",
+    ".local/gfx-hil/door01/027.png": "9d6b544c691435674debb2b514e11c60f6200da0e2a2099b7f50b7d757d65105",
+    ".local/gfx-hil/door01/029.png": "9d6b544c691435674debb2b514e11c60f6200da0e2a2099b7f50b7d757d65105",
+    ".local/gfx-hil/door01/031.png": "077ed39924a5830b9998887a285e432abdb9cd215800717a3a37a5ae153194d6",
+    ".local/gfx-hil/door01/033.txt": "4c5bdaba18685dfd1b21ae03132a1d5c0c408ab2dfda6495115a933cdf7007fc",
+    ".local/gfx-hil/door01/Yuanshen-2026-12-16-121245.ips": "18e55308fb7911a7ab30cafce0ee942365076ce68ab55f5bbc2e48caccd9a09d",
+    ".local/gfx-hil/door01/graphics.json": "cd70816bec92dc175f5fbd3455ef9a8faf67d5ff6f03622f8a1c9b5e67bbea6a",
+    ".local/gfx-hil/door01/comparison-state.json": "5eba7991c0b0611751c51eb4c11a9e3bbe3f569028bcc2e20f6d0718838cdd6b",
+    ".local/gfx-hil/door01/samples.jsonl": "e6ef7c366fa1352845fd538c447277de4927c082114c958927da729786514f91"
+  }
+}

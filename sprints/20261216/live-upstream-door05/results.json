@@ -1,0 +1,57 @@
+{
+  "session_sha256": "b094b88e88a7a2a99dab2385b953d32e188d24b4f2b0934aaf9d9b621f2eed81",
+  "human_observation": "",
+  "recovery": "watchdog",
+  "nodes": {
+    "P0-UPSTREAM-GFX": {
+      "verdict": "FAIL",
+      "observation": "原神可以初始化 Adreno 650，之后因物理内存页不足被系统终止。",
+      "evidence": {},
+      "metrics": {
+        "priority_pr_reviews": null,
+        "unverified_changes": null,
+        "render_regressions": null,
+        "gpu_faults": 0,
+        "smmu_faults": 0,
+        "new_crashes": null
+      }
+    },
+    "P0-UPSTREAM-CORE": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "unverified_parameters": null,
+        "unverified_changes": null,
+        "gpu_faults": null,
+        "smmu_faults": null,
+        "new_crashes": null
+      }
+    },
+    "P0-HIL-PIPELINE": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "device_utilization": null,
+        "lost_runs": null,
+        "unsafe_updates": null,
+        "return_failures": null
+      }
+    }
+  },
+  "diagnostic_files": {
+    ".local/images/door-gpu01/door05/pregate.json": "10362a584917b11f32ac74fba51ebfa5ef18ce68554cbba3db9eb07899eac517",
+    ".local/gfx-hil/door05/result.json": "ab73ac21d10766e05f908fcd25370e7bffdd597d221727f837b2651834c65053",
+    ".local/gfx-hil/door05/console.log": "eeb27a3e9528f1d98e1ac220c71156dcd23b755c9e4591c8d0bddb9e3759a722",
+    ".local/gfx-hil/door05/boot.log": "9e9344310bdbdd99366b391f537bf1d1a0dfdc555591cddd23fbc9360b2f262d",
+    ".local/gfx-hil/door05/timing.json": "39a94bc2c5973d3e82bc9a8b47a710b09a5f0ff6e405423b4e14a638b24d7b21",
+    ".local/gfx-hil/door05/metrics.json": "6f6e365a9b3878bc88a897d346680f24bb1488983b4dba51ff6569fe49513b3d",
+    ".local/gfx-hil/door05/samples.jsonl": "d88fc266111b41f5e816bc69072b923609a2a040196e31f62849aa5f9ef3c441",
+    ".local/gfx-hil/door05/086.png": "94e97022b1fd1aabca56977db8d54ee993a54fb72418326648399bb70f756ee3",
+    ".local/gfx-hil/door05/failure.log": "f26ec06dbe09accb5109fe6746a2e908a29cfdf6483bf65f3aafaa722bd2ffc2",
+    ".local/gfx-hil/door05/during/graphics.json": "672221cd5cac48c4b6483082f2bd6d10346ca8665076f5a977e4dee27e0ffed3",
+    ".local/gfx-hil/door05/follow/samples.jsonl": "b081d8592a9cda707b70bd11c011024e3f317f7af7274129441db77786f6d2de",
+    ".local/gfx-hil/door05/after/graphics.json": "376c0a69f99d671794bff1c2c1764adcd4832deef62d09e85839a4df1ecc402f"
+  }
+}

@@ -1,0 +1,59 @@
+{
+  "session_sha256": "0a64bcbcf19a43e6d18606b03759a34fc9e36dc3832f6f62933353d5a1bc0e48",
+  "human_observation": "",
+  "recovery": "early_fastboot",
+  "nodes": {
+    "P0-UPSTREAM-GFX": {
+      "verdict": "FAIL",
+      "observation": "原神没有声明当前驱动认可的两项图形权限。本场只读取应用登记和签名信息，未测量开门画面。",
+      "evidence": {},
+      "metrics": {
+        "priority_pr_reviews": null,
+        "unverified_changes": null,
+        "render_regressions": null,
+        "gpu_faults": 0,
+        "smmu_faults": 0,
+        "new_crashes": null
+      }
+    },
+    "P0-UPSTREAM-CORE": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "unverified_parameters": null,
+        "unverified_changes": null,
+        "gpu_faults": null,
+        "smmu_faults": null,
+        "new_crashes": null
+      }
+    },
+    "P0-HIL-PIPELINE": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "device_utilization": null,
+        "lost_runs": null,
+        "unsafe_updates": null,
+        "return_failures": null
+      }
+    }
+  },
+  "diagnostic_files": {
+    ".local/images/ipa-service01/door03/pregate.json": "04e0a7910d10c806d9fddedb11b45a7b166b493926b019853543a4a88ccc4a38",
+    ".local/gfx-hil/door03/result.json": "a7c666de5b9ee325c2eb2b7757f9b73dac8076d4fd147928219663baa8367ba4",
+    ".local/gfx-hil/door03/boot.log": "49feddf2c714eed1f14448fc22d8f33729968ac62043c04b58c39f4ef3ffbaba",
+    ".local/gfx-hil/door03/console.log": "afa4223e5b5d748be2349771e4c3b17ef4574dd96a85b1d29cadd9409ca505c5",
+    ".local/gfx-hil/door03/metrics.json": "f25c75e3706d749f17a2e8683bf4ce8886e965b64375d9e2522b1d28dc8e0885",
+    ".local/gfx-hil/door03/008.txt": "f8ea2f86cc83b75e0ab9092b5868076d8776cb6f74aa00ebc678a0d81be2f035",
+    ".local/gfx-hil/door03/009.txt": "426be44eb9d3d2677bef6050735614bfd0100f844d99b20826877a6441d5488a",
+    ".local/gfx-hil/door03/010.png": "1b31e21e587f38ba216c829d4d1f3be8b9daa4cf15bfda521291926e4245a02e",
+    ".local/gfx-hil/door03/013.txt": "688b802fee9913678d3da08795167d1de6cec044107aff684b28723667e0566a",
+    ".local/gfx-hil/door03/014.txt": "855a4622049a83cc554f89a39adaf83960cc37609a1f80fd84205e2181330abf",
+    ".local/gfx-hil/door03/015.txt": "f8ea2f86cc83b75e0ab9092b5868076d8776cb6f74aa00ebc678a0d81be2f035",
+    ".local/gfx-hil/door03/BanGDream.json": "665dd3fd5cc1faf725b1f22ad518425287f79c9acc568502742ad366931ca5a3",
+    ".local/gfx-hil/door03/Yuanshen.json": "5a76f4d3aaf1470be2136eba1fc6d68c8f470f11cb251253beea4fe47d5dfcb1",
+    ".local/gfx-hil/door03/graphics-profiles.json": "c1a698a59996c05a591b3314b388c2593beffaebe95d013effe6a297e0c206de"
+  }
+}

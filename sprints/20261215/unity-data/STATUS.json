@@ -1,0 +1,244 @@
+{
+  "module": 14,
+  "scope": "邦多利、Unity、资源加载、字体、游戏兼容性",
+  "updated_utc": "2026-12-15T13:09:40Z",
+  "node": "UNITY-DATA",
+  "verdict": "FAIL",
+  "acceptance_summary": "真机 pipeline-01-title 与 queue02-ready 的安装资源均已复算为 74/74、427013457 字节且无失败项。正式节点仍未通过，历史三次到达主页的启动分别记录 15、0、0 条主数据加载错误，运行时主数据预期清单、覆盖率、缺失项、缺字数和轮廓匹配率仍未测。",
+  "collection": {
+    "entry": "sprints/20261215/unity-data/capture.py",
+    "api": "exercise(request, directory)",
+    "sha256": "67c3ea9c5e180a1a7cbd855fb296ab4c907e1150e39931b26be0579ff80b6edc",
+    "documentation": "sprints/20261215/unity-data/COLLECTION.md",
+    "documentation_sha256": "ac715f4464f4783a564f9426f2e68be4d7ad033919c7f674915a54597763ebd9",
+    "runtime_adapter": "exercise_runtime(request, directory)",
+    "runtime_adapter_verified_on_device": false,
+    "missing_device_command": "unity-audit <offset>",
+    "runtime_source": "sprints/20261215/unity-data/unity-audit.inc",
+    "runtime_source_sha256": "9f882f02c93cc3f1f95ba4dfb5736fcff852a4adb0d0b79500a14f8d461d1a80",
+    "runtime_source_integrated_in_shared_build": false,
+    "run_directory": ".local/gfx-hil/<运行名>",
+    "result_pattern": "sprints/20261215/unity-data/<运行名>-<首请求序号>-data.json",
+    "device_query_executed_this_round": true,
+    "device_reports": [
+      {
+        "run": "pipeline-01-title",
+        "report": "sprints/20261215/unity-data/pipeline-01-title-007-data.json",
+        "sha256": "fe278e804b77c55fdd9cd6a8bd34f4ac49deaa8367eed49f8c5a5072fb494c30",
+        "first_request": 7,
+        "last_request": 166,
+        "verified": 74,
+        "bytes_verified": 427013457,
+        "complete": true
+      },
+      {
+        "run": "queue02-ready",
+        "report": "sprints/20261215/unity-data/queue02-ready-011-data.json",
+        "sha256": "a7229bba486ee3c6f57150a48ef7967658387183956d82b847de0e201f22bab9",
+        "first_request": 11,
+        "last_request": 170,
+        "verified": 74,
+        "bytes_verified": 427013457,
+        "complete": true
+      }
+    ],
+    "read_only_queries": [
+      "ls-info",
+      "stat",
+      "ls",
+      "sha256"
+    ],
+    "planned_requests": 160,
+    "max_request_bytes": 174,
+    "expected_data_files": 74,
+    "expected_directories": 8,
+    "expected_data_bytes": 427013457,
+    "master_manifest_present": false,
+    "master_manifest_status": "expected_manifest_required"
+  },
+  "verification": {
+    "script": "sprints/20261215/unity-data/verify-collection.py",
+    "script_sha256": "bee41031e0330bff89fe70e113197afd25669d7222d89376d2b4243ce08ab4c0",
+    "offline": {
+      "passed": true,
+      "exit_code": 0,
+      "result": "sprints/20261215/unity-data/offline-results.json",
+      "sha256": "67abea5a4ff09bf87623384364dad5605cb501fb7bead5fe04bbcc4287c21476",
+      "fingerprint": "67abea5a4ff09bf87623384364dad5605cb501fb7bead5fe04bbcc4287c21476",
+      "local_files": 74,
+      "data_bytes": 427013457,
+      "directories": 8,
+      "planned_requests": 160,
+      "max_request_bytes": 174,
+      "historical_master_errors": [
+        15,
+        0,
+        0
+      ]
+    },
+    "historic_events": [
+      {
+        "run": "owner-1412",
+        "scopes": [
+          "current"
+        ],
+        "result": "owner-1412-eed6b4427376215d-events.json",
+        "sha256": "712277c384ceac1364c8e6775b5c0be2d0dec3af8795552b0cca01ad14f869b4",
+        "exit_code": 1,
+        "reached_home": true,
+        "observed_events": 200,
+        "master_errors": 15,
+        "wording_errors": 15
+      },
+      {
+        "run": "owner-1412",
+        "scopes": [
+          "restart",
+          "draw"
+        ],
+        "result": "owner-1412-56a58db882fbfdb8-events.json",
+        "sha256": "1a6d4a2a5fc2ca85d5b578a7faecc90485a5f1baaa97f8f616897391b5f8def6",
+        "exit_code": 0,
+        "reached_home": true,
+        "observed_events": 119,
+        "master_errors": 0,
+        "wording_errors": 0
+      },
+      {
+        "run": "sound-1412",
+        "scopes": [
+          "launch",
+          "live"
+        ],
+        "result": "sound-1412-7a4eff22e43d790e-events.json",
+        "sha256": "5f688384fb295fb053aa9bb023f896c8c736a8879861a033e17e1261e328e444",
+        "exit_code": 0,
+        "reached_home": true,
+        "observed_events": 119,
+        "master_errors": 0,
+        "wording_errors": 0
+      },
+      {
+        "run": "sound-1412",
+        "scopes": [
+          "launch"
+        ],
+        "result": "sound-1412-ae43fab4a51ac5e0-events.json",
+        "sha256": "22a7d033fa0ea8c1c255535760fcaa75a96c59d95da8ad15fc1c83ffe9260788",
+        "exit_code": 2,
+        "reached_home": false,
+        "observed_events": 83,
+        "master_errors": null,
+        "wording_errors": 0
+      }
+    ],
+    "replay_ready": true,
+    "replay_on_new_device_report": true,
+    "device_replay": {
+      "script": "sprints/20261215/unity-data/verify-collection.py",
+      "runs": [
+        {
+          "run": "pipeline-01-title",
+          "report": "sprints/20261215/unity-data/pipeline-01-title-007-data.json",
+          "exit_code": 2,
+          "recomputed_sha256": "fe278e804b77c55fdd9cd6a8bd34f4ac49deaa8367eed49f8c5a5072fb494c30",
+          "receipts": 160,
+          "failed_requests": [],
+          "data_complete": true,
+          "master_status": "expected_manifest_required"
+        },
+        {
+          "run": "queue02-ready",
+          "report": "sprints/20261215/unity-data/queue02-ready-011-data.json",
+          "exit_code": 2,
+          "recomputed_sha256": "a7229bba486ee3c6f57150a48ef7967658387183956d82b847de0e201f22bab9",
+          "receipts": 160,
+          "failed_requests": [],
+          "data_complete": true,
+          "master_status": "expected_manifest_required"
+        }
+      ],
+      "exit_code_meaning": "安装包资源完整，缺少可信运行时主数据预期清单"
+    }
+  },
+  "runtime_audit": {
+    "source": "sprints/20261215/unity-data/unity-audit.inc",
+    "sha256": "9f882f02c93cc3f1f95ba4dfb5736fcff852a4adb0d0b79500a14f8d461d1a80",
+    "interface": "Result unityAudit(std::string_view offsetText)",
+    "include": "#include \"unity-audit.inc\"",
+    "dispatch": "if (command == \"unity-audit\" && count == 2) return unityAudit(arg1);",
+    "output_fields": [
+      "bundle",
+      "version",
+      "build",
+      "resource_sha256",
+      "snapshot_sha256",
+      "offset",
+      "total",
+      "files",
+      "launches"
+    ],
+    "launch_fields": [
+      "start_sha256",
+      "complete",
+      "master_errors",
+      "wording_errors",
+      "null_configs"
+    ],
+    "syntax_check": "PASS, iOS 17 SDK strict fsyntax-only with patched NativeElishDebug.mm",
+    "device_build_verified": false,
+    "device_command_verified": false,
+    "expected_manifest_embedded": false,
+    "resource_aggregate_only": true,
+    "raw_logs_returned": false,
+    "log_window_hours": 72,
+    "max_launches": 3,
+    "host_entry": "exercise_runtime(request, directory)",
+    "host_snapshot_verification": "capture.py 复算并核对 snapshot_sha256"
+  },
+  "playback": {
+    "script": "sprints/20261215/unity-data/analyze-playback.py",
+    "script_sha256": "b06d74ec6b959964ceb050262a442091b4c2cef7ef31a2039f3342b92802f9f2",
+    "result": "sprints/20261215/unity-data/playback-results.json",
+    "sha256": "abf7c9883c444a8e4c2506724ac816664a51da969cb3ebbe094e1476723a139c",
+    "report": "sprints/20261215/unity-data/PLAYBACK.md",
+    "report_sha256": "47d9a40c830d7e07d965f03c0c190a4c1d4204f33407efab5a849df62b4070f0",
+    "player_run": "sound-1412",
+    "player_window_us": [
+      460000000,
+      500000000
+    ],
+    "app_fps": 69.651,
+    "screen_fps": 69.642,
+    "screen_slow_frames": 1701,
+    "screen_changes_2x": 981,
+    "screen_repeated_2x": 444,
+    "audio_snapshot_fields_in_player_recording": false,
+    "logged_pid_audio_errors": 0,
+    "note_positions_available": false,
+    "chart_timeline_available": false,
+    "direct_note_speed_correlation": null,
+    "title_reference_runs": [
+      "audio19-title",
+      "audio24-title"
+    ],
+    "title_audio_frame_correlations_near_zero": true
+  },
+  "ui_constraints": {
+    "collector_performs_gestures": false,
+    "collector_performs_restart": false,
+    "collector_confirms_screen": false,
+    "serialized_with_main_queue": true,
+    "gesture_rule": "主队列只能在无手势和无并发调试请求时调用采集。Session 发现回执偏移变化、序号中断、版本或应用目录变化会中止。",
+    "restart_rule": "应用重启后由主队列完成启动和打开游戏，并用截图或控件树确认当前界面，再调用 exercise。采集器不判断标题、登录、选曲或谱面。",
+    "runtime_rule": "unity-audit 实现后也应在到达主页后调用，完整启动统计要求覆盖标题启动至首次主页并保持日志连续。",
+    "analysis_rule": "谱面音符流速需要同一次开机同一进程的新版录制，包含音频、触摸、帧与音符轨迹或谱面时间线，标题数据不能代替谱面。"
+  },
+  "open_items": [
+    "主代理将 unity-audit.inc 纳入受控构建，在稳定主页调用 exercise_runtime 并保存真机 -runtime.json。",
+    "获取真实运行时主数据预期清单并提供 master-manifest.json，与设备端聚合摘要联合核对覆盖率。",
+    "消除既有 15 条主数据加载错误并完成连续三次到达主页且加载错误为 0 的启动验收。",
+    "完成 500 个真机字形的缺字、灰块与轮廓匹配实测。",
+    "在真实谱面游玩期间采集包含 audio、touch 与音符轨迹的完整录制，完成音符流速、音频和帧间隔的直接关联。"
+  ]
+}

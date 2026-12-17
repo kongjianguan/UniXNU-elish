@@ -1,0 +1,69 @@
+{
+  "session_sha256": "8412b727d26014a2e261bfee746c87f9ab21f9ef023a6f588f58785dc69a3f0a",
+  "human_observation": "",
+  "recovery": "watchdog",
+  "nodes": {
+    "P0-UPSTREAM-GFX": {
+      "verdict": "FAIL",
+      "observation": "开机画面尚未消失时请求打开游戏，游戏停在带黑边的白屏。",
+      "evidence": {
+        ".local/pregate.json": "20ac7b51964a4472da8d816166c60b3b1f8f848c04cc8e75703ec5812531f0dd",
+        ".local/console.log": "92aeb44396c9ae35a46b27690597343073a9adb9a1bf915f09631672a86a05fc",
+        ".local/boot.log": "b374ecb6dec4a9cec784bea7f2c058c9ac29fed34f5630a65ac19868067fe538",
+        ".local/timing.json": "ca296745ae3018eb1b32af5bfb691f7caea80cdda85765e6736cc166d134ab74",
+        ".local/040.png": "1b31e21e587f38ba216c829d4d1f3be8b9daa4cf15bfda521291926e4245a02e",
+        ".local/108.png": "9d6b544c691435674debb2b514e11c60f6200da0e2a2099b7f50b7d757d65105",
+        ".local/113.png": "9d6b544c691435674debb2b514e11c60f6200da0e2a2099b7f50b7d757d65105",
+        ".local/135.png": "9d6b544c691435674debb2b514e11c60f6200da0e2a2099b7f50b7d757d65105",
+        ".local/138.png": "9d6b544c691435674debb2b514e11c60f6200da0e2a2099b7f50b7d757d65105"
+      },
+      "metrics": {
+        "priority_pr_reviews": null,
+        "unverified_changes": null,
+        "render_regressions": null,
+        "gpu_faults": 0,
+        "smmu_faults": 0,
+        "new_crashes": null
+      }
+    },
+    "P0-UPSTREAM-CORE": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "unverified_parameters": null,
+        "unverified_changes": null,
+        "gpu_faults": null,
+        "smmu_faults": null,
+        "new_crashes": null
+      }
+    }
+  },
+  "diagnostic_files": {
+    ".local/images/door-73own/door73b/pregate.json": "20ac7b51964a4472da8d816166c60b3b1f8f848c04cc8e75703ec5812531f0dd",
+    ".local/gfx-hil/door73b/console.log": "92aeb44396c9ae35a46b27690597343073a9adb9a1bf915f09631672a86a05fc",
+    ".local/gfx-hil/door73b/boot.log": "b374ecb6dec4a9cec784bea7f2c058c9ac29fed34f5630a65ac19868067fe538",
+    ".local/gfx-hil/door73b/result.json": "275bae806f6a8d895c18debee6edeabf68ad5a7ab026955e53743e438431e60c",
+    ".local/gfx-hil/door73b/metrics.json": "fee433ab74192854de90a28b340f56e490555d2b37e575b93c20678200b3350d",
+    ".local/gfx-hil/door73b/timing.json": "ca296745ae3018eb1b32af5bfb691f7caea80cdda85765e6736cc166d134ab74",
+    ".local/gfx-hil/door73b/requests.jsonl": "bd74c61b174c226693e8e840ab26414d805155cd881eae4db59c597c9c19e8f7",
+    ".local/gfx-hil/door73b/app.json": "f862f39066f2ff0f294ba5f1beb4d3569481f2b10845374c2348e1bad0f36834",
+    ".local/gfx-hil/door73b/door-samples.jsonl": "038d8a38524bb082d59674a1292578730d98649c8393b8128f13acb0541904e4",
+    ".local/gfx-hil/door73b/door-state/profile.json": "95624dc47cf19b80fa766932af2f8efe3cb732f82814cbd5f9a72f41e28d3573",
+    ".local/gfx-hil/door73b/door-state/new-reports.json": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+    ".local/gfx-hil/door73b/springboard.jsonl": "c5f58faa97e63b896cf06ea4b281f4b75b4a6bddbbbf62616fe6be4959ee6949",
+    ".local/gfx-hil/door73b/040.png": "1b31e21e587f38ba216c829d4d1f3be8b9daa4cf15bfda521291926e4245a02e",
+    ".local/gfx-hil/door73b/108.png": "9d6b544c691435674debb2b514e11c60f6200da0e2a2099b7f50b7d757d65105",
+    ".local/gfx-hil/door73b/113.png": "9d6b544c691435674debb2b514e11c60f6200da0e2a2099b7f50b7d757d65105",
+    ".local/gfx-hil/door73b/127.txt": "fb2d1f9a862fb257b2f4f91c013a4ac3e9ff2680447a98b698f905113462829f",
+    ".local/gfx-hil/door73b/135.png": "9d6b544c691435674debb2b514e11c60f6200da0e2a2099b7f50b7d757d65105",
+    ".local/gfx-hil/door73b/138.png": "9d6b544c691435674debb2b514e11c60f6200da0e2a2099b7f50b7d757d65105",
+    ".local/gfx-hil/door73b/observe-error.txt": "59f9a1ffde92d94193627421c4f57a4c5d5115e072fcaa42ab47769253656f5d",
+    ".local/gfx-hil/door73b/failure.log": "cfcfd0234bb97b44a37383c4e8fbbda48dfc8d43c1718e7ae7000558221d287a"
+  },
+  "graphics_diagnostics": {
+    "gpu_restarts": 0,
+    "memory_refusals": 0,
+    "verified_window": false
+  }
+}

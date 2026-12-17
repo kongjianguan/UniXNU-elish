@@ -1,0 +1,657 @@
+{
+  "inputs": {
+    "audio_title_runs": [
+      "audio19-title",
+      "audio24-title"
+    ],
+    "implementation": "scripts/elish-performance-app/analyze.py",
+    "player_run": "sound-1412"
+  },
+  "player": {
+    "audio": {
+      "audio_events": 0,
+      "decoded_pid_events": 1696,
+      "game_events": 1394,
+      "pid_audio_errors": 0,
+      "snapshot_fields_present": false,
+      "touch_fields_present": false,
+      "window_event_dispatch": {
+        "delivered": 661,
+        "evaluated": 932
+      }
+    },
+    "cadence_refresh_slots": {
+      "app": {
+        "intervals": 2785,
+        "refresh_hz": 120,
+        "refresh_slots": {
+          "1": 341,
+          "2": 2341,
+          "3": 103
+        }
+      },
+      "screen": {
+        "intervals": 2784,
+        "refresh_hz": 120,
+        "refresh_slots": {
+          "1": 1083,
+          "2": 1408,
+          "3": 275,
+          "4": 17,
+          "5+": 1
+        }
+      }
+    },
+    "cycles_missing": {
+      "pmu_incomplete": 2,
+      "threads_changed": 3
+    },
+    "frames": {
+      "app": {
+        "changes_2x": 64,
+        "duration_us": 39985302,
+        "fps": 69.651,
+        "interval_us": {
+          "count": 2785,
+          "maximum": 27654,
+          "mean": 14357.38,
+          "median": 13912,
+          "p01": 9381.4,
+          "p95": 19395.4,
+          "p99": 23029.2
+        },
+        "intervals": 2785,
+        "jitter_us": {
+          "count": 2784,
+          "maximum": 15712,
+          "mean": 2497.094,
+          "median": 789.0,
+          "p01": 8.0,
+          "p95": 8706.3,
+          "p99": 12258.22
+        },
+        "missed_refreshes": 2547,
+        "over_100000_us": 0,
+        "over_33333_us": 0,
+        "over_50000_us": 0,
+        "repeated_2x": 10,
+        "slow_frames": 2444,
+        "target": {
+          "fps": 120,
+          "missed_frames": 2547,
+          "rated_intervals": 2785,
+          "slow_frames": 2444
+        }
+      },
+      "screen": {
+        "changes_2x": 981,
+        "duration_us": 39975708,
+        "fps": 69.642,
+        "interval_us": {
+          "count": 2784,
+          "maximum": 41609,
+          "mean": 14359.091,
+          "median": 16622.0,
+          "p01": 8230.0,
+          "p95": 25007.0,
+          "p99": 25099.0
+        },
+        "intervals": 2784,
+        "jitter_us": {
+          "count": 2783,
+          "maximum": 33239,
+          "mean": 6747.802,
+          "median": 8287,
+          "p01": 3.0,
+          "p95": 16708.9,
+          "p99": 16848.26
+        },
+        "missed_refreshes": 2013,
+        "over_100000_us": 0,
+        "over_33333_us": 9,
+        "over_50000_us": 0,
+        "repeated_2x": 444,
+        "slow_frames": 1701,
+        "target": {
+          "fps": 120,
+          "missed_frames": 2013,
+          "rated_intervals": 2784,
+          "slow_frames": 1701
+        }
+      }
+    },
+    "gpu_pct_adjusted": 3,
+    "log_hashes": {
+      "decoded": "805e4e7f381602794289d9a0bf0006290118aa1f93246ab447329f5b298141e0",
+      "dispatch": "7a2429701374632d8c1ca67ce77cbcb9dd3f2012574afc0ff9c1cdd43f21f2ab",
+      "game_summary": "ca813a3a9dfef27ee4b49a9784c96dc316397edc1f8684d0a4c7a90a484ede3f"
+    },
+    "metrics": {
+      "app_cpu_pct": {
+        "count": 160,
+        "maximum": 288.6249961739209,
+        "mean": 231.43,
+        "median": 231.3132680517011,
+        "p99": 266.36
+      },
+      "cpu_pct": {
+        "count": 160,
+        "maximum": 71.64179104477611,
+        "mean": 50.562,
+        "median": 49.341372396123425,
+        "p99": 70.497
+      },
+      "draws": {
+        "count": 2786,
+        "maximum": 98,
+        "mean": 53.878,
+        "median": 52.0,
+        "p99": 87.0
+      },
+      "gpu_mhz": {
+        "count": 160,
+        "maximum": 670,
+        "mean": 670.0,
+        "median": 670.0,
+        "p99": 670.0
+      },
+      "gpu_pct": {
+        "count": 160,
+        "maximum": 100,
+        "mean": 95.831,
+        "median": 96.28185726676648,
+        "p99": 100.0
+      },
+      "gpu_us": {
+        "count": 2786,
+        "maximum": 12894,
+        "mean": 10164.7,
+        "median": 10134.0,
+        "p99": 11896.55
+      },
+      "queue_us": {
+        "count": 2786,
+        "maximum": 3269,
+        "mean": 626.987,
+        "median": 499.0,
+        "p99": 2130.3
+      },
+      "temp_c": {
+        "count": 160,
+        "maximum": 81,
+        "mean": 77.064,
+        "median": 76.7,
+        "p99": 80.6
+      }
+    },
+    "note_speed": {
+      "chart_timeline_available": false,
+      "note_positions_available": false
+    },
+    "presentation_association": {
+      "correlations": {
+        "interval_us_vs_draws": {
+          "n": 2785,
+          "pearson": 0.2363,
+          "spearman": 0.3863
+        },
+        "interval_us_vs_gpu_us": {
+          "n": 2785,
+          "pearson": 0.3138,
+          "spearman": 0.4923
+        },
+        "interval_us_vs_queue_us": {
+          "n": 2785,
+          "pearson": 0.0348,
+          "spearman": 0.0947
+        }
+      },
+      "distributions": {
+        "draws": {
+          "count": 2785,
+          "maximum": 98,
+          "mean": 53.877,
+          "median": 52,
+          "p95": 73.0,
+          "p99": 87.0
+        },
+        "gpu_us": {
+          "count": 2785,
+          "maximum": 12894,
+          "mean": 10164.696,
+          "median": 10134,
+          "p95": 11150.4,
+          "p99": 11896.72
+        },
+        "interval_us": {
+          "count": 2785,
+          "maximum": 27654,
+          "mean": 14357.38,
+          "median": 13912,
+          "p95": 19395.4,
+          "p99": 23029.2
+        },
+        "queue_us": {
+          "count": 2785,
+          "maximum": 3269,
+          "mean": 626.932,
+          "median": 499,
+          "p95": 1347.0,
+          "p99": 2130.52
+        }
+      },
+      "intervals": 2785,
+      "matched": 2785
+    },
+    "recording": {
+      "breaks": 0,
+      "duration_us": 2877867043,
+      "lost_total": 0,
+      "samples": 11513,
+      "sha256": "e2230e6526b07dd935c048d1e147e48a91a46d2d111cbd92ad6beb0019fcf29e"
+    },
+    "run": "sound-1412",
+    "segments": 1,
+    "selected_samples": 160,
+    "window_us": [
+      460000000,
+      500000000
+    ]
+  },
+  "scope": {
+    "audio_player": "sound-1412 录制不含 audio 快照字段，只能核对日志中记录的游戏音频错误为零，不能推断声学延迟或断音次数。",
+    "note_speed": "现有录制不含逐帧音符位置、判定结果或谱面时间线，无法直接计算音符速度变化。",
+    "player_window": "sound-1412 真人在场游玩。指标窗口为已归档密集交互 40 秒，未以像素或谱面事件证明每个时刻的音符位置。",
+    "title_references": "audio19-title 与 audio24-title 是音乐标题画面，只用于检验音频字段与游戏帧间隔的可计算关联，不代表实际谱面。"
+  },
+  "title_references": [
+    {
+      "audio": {
+        "deltas": {
+          "errors": 0,
+          "holes": 3,
+          "late": 0,
+          "resyncs": 0,
+          "returned": 14752,
+          "sent": 14752
+        },
+        "distributions": {
+          "taken_minus_timeline_ms": {
+            "count": 592,
+            "maximum": 19.625,
+            "mean": 13.864,
+            "median": 15.302083333333332,
+            "p01": 8.515,
+            "p95": 19.102,
+            "p99": 19.46
+          },
+          "written_minus_taken_ms": {
+            "count": 592,
+            "maximum": 36.666666666666664,
+            "mean": 30.365,
+            "median": 29.333333333333332,
+            "p01": 24.0,
+            "p95": 36.0,
+            "p99": 36.0
+          },
+          "written_minus_timeline_ms": {
+            "count": 592,
+            "maximum": 45.75,
+            "mean": 44.228,
+            "median": 44.23958333333333,
+            "p01": 42.765,
+            "p95": 45.447,
+            "p99": 45.625
+          }
+        },
+        "samples": 614,
+        "timing_samples": 592
+      },
+      "correlations": {
+        "taken_minus_timeline_ms_vs_app_max_interval_us": {
+          "n": 545,
+          "pearson": 0.0267,
+          "spearman": 0.0124
+        },
+        "taken_minus_timeline_ms_vs_app_mean_interval_us": {
+          "n": 545,
+          "pearson": 0.0147,
+          "spearman": -0.0377
+        },
+        "taken_minus_timeline_ms_vs_screen_max_interval_us": {
+          "n": 545,
+          "pearson": 0.0141,
+          "spearman": -0.0218
+        },
+        "taken_minus_timeline_ms_vs_screen_mean_interval_us": {
+          "n": 545,
+          "pearson": 0.0262,
+          "spearman": 0.0289
+        },
+        "written_minus_taken_ms_vs_app_max_interval_us": {
+          "n": 545,
+          "pearson": -0.0462,
+          "spearman": -0.0327
+        },
+        "written_minus_taken_ms_vs_app_mean_interval_us": {
+          "n": 545,
+          "pearson": -0.0342,
+          "spearman": 0.0021
+        },
+        "written_minus_taken_ms_vs_screen_max_interval_us": {
+          "n": 545,
+          "pearson": -0.0276,
+          "spearman": 0.0211
+        },
+        "written_minus_taken_ms_vs_screen_mean_interval_us": {
+          "n": 545,
+          "pearson": -0.0406,
+          "spearman": -0.0382
+        },
+        "written_minus_timeline_ms_vs_app_max_interval_us": {
+          "n": 545,
+          "pearson": -0.1068,
+          "spearman": -0.0123
+        },
+        "written_minus_timeline_ms_vs_app_mean_interval_us": {
+          "n": 545,
+          "pearson": -0.106,
+          "spearman": -0.06
+        },
+        "written_minus_timeline_ms_vs_screen_max_interval_us": {
+          "n": 545,
+          "pearson": -0.074,
+          "spearman": 0.0069
+        },
+        "written_minus_timeline_ms_vs_screen_mean_interval_us": {
+          "n": 545,
+          "pearson": -0.0789,
+          "spearman": 0.0146
+        }
+      },
+      "frame_samples": {
+        "app": 545,
+        "screen": 545
+      },
+      "frames": {
+        "app": {
+          "changes_2x": 332,
+          "duration_us": 146486001,
+          "fps": 78.035,
+          "interval_us": {
+            "count": 11431,
+            "maximum": 6602778,
+            "mean": 12814.802,
+            "median": 11836,
+            "p01": 6418.5,
+            "p95": 15582.0,
+            "p99": 17596.3
+          },
+          "intervals": 11431,
+          "jitter_us": {
+            "count": 11425,
+            "maximum": 194078,
+            "mean": 2922.132,
+            "median": 2733,
+            "p01": 9.0,
+            "p95": 7366.0,
+            "p99": 9655.12
+          },
+          "missed_refreshes": 4124,
+          "over_100000_us": 7,
+          "over_33333_us": 19,
+          "over_50000_us": 10,
+          "repeated_2x": 108,
+          "slow_frames": 2753,
+          "target": {
+            "fps": 120,
+            "missed_frames": 4124,
+            "rated_intervals": 11431,
+            "slow_frames": 2753
+          }
+        },
+        "screen": {
+          "changes_2x": 4234,
+          "duration_us": 146727564,
+          "fps": 78.342,
+          "interval_us": {
+            "count": 11495,
+            "maximum": 6600101,
+            "mean": 12764.468,
+            "median": 8383,
+            "p01": 8125.94,
+            "p95": 24927.0,
+            "p99": 25070.06
+          },
+          "intervals": 11495,
+          "jitter_us": {
+            "count": 11488,
+            "maximum": 175037,
+            "mean": 6293.901,
+            "median": 8259.0,
+            "p01": 4.0,
+            "p95": 16678.0,
+            "p99": 16816.39
+          },
+          "missed_refreshes": 6113,
+          "over_100000_us": 5,
+          "over_33333_us": 21,
+          "over_50000_us": 8,
+          "repeated_2x": 2080,
+          "slow_frames": 4167,
+          "target": {
+            "fps": 120,
+            "missed_frames": 6113,
+            "rated_intervals": 11495,
+            "slow_frames": 4167
+          }
+        }
+      },
+      "paired_samples": 545,
+      "recording": {
+        "breaks": 0,
+        "duration_us": 183894022,
+        "lost_total": 0,
+        "samples": 737,
+        "sha256": "f5e7f6a1af58b9807e219a5ca037a45d527eb9c6ccbbfa36dd6f729fffe520f5"
+      },
+      "run": "audio19-title",
+      "segments": 3,
+      "selected_samples": 614
+    },
+    {
+      "audio": {
+        "deltas": {
+          "errors": 0,
+          "holes": 1,
+          "late": 0,
+          "resyncs": 0,
+          "returned": 14725,
+          "sent": 14725
+        },
+        "distributions": {
+          "taken_minus_timeline_ms": {
+            "count": 591,
+            "maximum": 18.875,
+            "mean": 15.91,
+            "median": 16.416666666666668,
+            "p01": 9.787,
+            "p95": 17.896,
+            "p99": 18.315
+          },
+          "written_minus_taken_ms": {
+            "count": 591,
+            "maximum": 35.916666666666664,
+            "mean": 28.313,
+            "median": 27.916666666666668,
+            "p01": 25.25,
+            "p95": 33.25,
+            "p99": 34.65
+          },
+          "written_minus_timeline_ms": {
+            "count": 591,
+            "maximum": 45.791666666666664,
+            "mean": 44.223,
+            "median": 44.1875,
+            "p01": 42.723,
+            "p95": 45.542,
+            "p99": 45.708
+          }
+        },
+        "samples": 615,
+        "timing_samples": 591
+      },
+      "correlations": {
+        "taken_minus_timeline_ms_vs_app_max_interval_us": {
+          "n": 545,
+          "pearson": -0.0207,
+          "spearman": -0.0476
+        },
+        "taken_minus_timeline_ms_vs_app_mean_interval_us": {
+          "n": 545,
+          "pearson": 0.0015,
+          "spearman": -0.036
+        },
+        "taken_minus_timeline_ms_vs_screen_max_interval_us": {
+          "n": 545,
+          "pearson": 0.0433,
+          "spearman": 0.06
+        },
+        "taken_minus_timeline_ms_vs_screen_mean_interval_us": {
+          "n": 545,
+          "pearson": 0.0411,
+          "spearman": 0.1325
+        },
+        "written_minus_taken_ms_vs_app_max_interval_us": {
+          "n": 545,
+          "pearson": -0.0051,
+          "spearman": 0.0003
+        },
+        "written_minus_taken_ms_vs_app_mean_interval_us": {
+          "n": 545,
+          "pearson": -0.0152,
+          "spearman": 0.0355
+        },
+        "written_minus_taken_ms_vs_screen_max_interval_us": {
+          "n": 545,
+          "pearson": -0.0341,
+          "spearman": -0.0162
+        },
+        "written_minus_taken_ms_vs_screen_mean_interval_us": {
+          "n": 545,
+          "pearson": -0.0094,
+          "spearman": -0.0772
+        },
+        "written_minus_timeline_ms_vs_app_max_interval_us": {
+          "n": 545,
+          "pearson": -0.0517,
+          "spearman": -0.0548
+        },
+        "written_minus_timeline_ms_vs_app_mean_interval_us": {
+          "n": 545,
+          "pearson": -0.0305,
+          "spearman": 0.0166
+        },
+        "written_minus_timeline_ms_vs_screen_max_interval_us": {
+          "n": 545,
+          "pearson": 0.0097,
+          "spearman": 0.0352
+        },
+        "written_minus_timeline_ms_vs_screen_mean_interval_us": {
+          "n": 545,
+          "pearson": 0.0597,
+          "spearman": 0.0421
+        }
+      },
+      "frame_samples": {
+        "app": 545,
+        "screen": 545
+      },
+      "frames": {
+        "app": {
+          "changes_2x": 1352,
+          "duration_us": 146305292,
+          "fps": 74.187,
+          "interval_us": {
+            "count": 10854,
+            "maximum": 6484434,
+            "mean": 13479.389,
+            "median": 12037.0,
+            "p01": 6557.53,
+            "p95": 20007.75,
+            "p99": 24023.35
+          },
+          "intervals": 10854,
+          "jitter_us": {
+            "count": 10847,
+            "maximum": 194719,
+            "mean": 4316.303,
+            "median": 3476,
+            "p01": 14.0,
+            "p95": 12594.6,
+            "p99": 15641.64
+          },
+          "missed_refreshes": 5098,
+          "over_100000_us": 7,
+          "over_33333_us": 21,
+          "over_50000_us": 9,
+          "repeated_2x": 554,
+          "slow_frames": 3360,
+          "target": {
+            "fps": 120,
+            "missed_frames": 5098,
+            "rated_intervals": 10854,
+            "slow_frames": 3360
+          }
+        },
+        "screen": {
+          "changes_2x": 3461,
+          "duration_us": 146494132,
+          "fps": 74.494,
+          "interval_us": {
+            "count": 10913,
+            "maximum": 6475185,
+            "mean": 13423.819,
+            "median": 8395,
+            "p01": 8198.0,
+            "p95": 24987.0,
+            "p99": 25078.0
+          },
+          "intervals": 10913,
+          "jitter_us": {
+            "count": 10905,
+            "maximum": 141814,
+            "mean": 5815.636,
+            "median": 8240,
+            "p01": 3.0,
+            "p95": 16670.8,
+            "p99": 16807.96
+          },
+          "missed_refreshes": 6666,
+          "over_100000_us": 5,
+          "over_33333_us": 23,
+          "over_50000_us": 10,
+          "repeated_2x": 1297,
+          "slow_frames": 4503,
+          "target": {
+            "fps": 120,
+            "missed_frames": 6666,
+            "rated_intervals": 10913,
+            "slow_frames": 4503
+          }
+        }
+      },
+      "paired_samples": 545,
+      "recording": {
+        "breaks": 0,
+        "duration_us": 184141544,
+        "lost_total": 0,
+        "samples": 737,
+        "sha256": "09c38dbced29721170030880191827ac21038922b98edde7a4068e063c1c8235"
+      },
+      "run": "audio24-title",
+      "segments": 3,
+      "selected_samples": 615
+    }
+  ]
+}

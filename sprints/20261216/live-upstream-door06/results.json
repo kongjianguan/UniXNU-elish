@@ -1,0 +1,55 @@
+{
+  "session_sha256": "33d1a5285be4e15a9c9b4787d91c8375ba8a9feed5bf38b65a58fcc07c5cad57",
+  "human_observation": "",
+  "recovery": "watchdog",
+  "nodes": {
+    "P0-UPSTREAM-GFX": {
+      "verdict": "FAIL",
+      "observation": "恢复完整内存配置后，原神保持运行，开门画面仍为黑色。",
+      "evidence": {},
+      "metrics": {
+        "priority_pr_reviews": null,
+        "unverified_changes": null,
+        "render_regressions": null,
+        "gpu_faults": 0,
+        "smmu_faults": 0,
+        "new_crashes": null
+      }
+    },
+    "P0-UPSTREAM-CORE": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "unverified_parameters": null,
+        "unverified_changes": null,
+        "gpu_faults": null,
+        "smmu_faults": null,
+        "new_crashes": null
+      }
+    },
+    "P0-HIL-PIPELINE": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "device_utilization": null,
+        "lost_runs": null,
+        "unsafe_updates": null,
+        "return_failures": null
+      }
+    }
+  },
+  "diagnostic_files": {
+    ".local/images/door-ram02/door06/pregate.json": "42a726b539ad7e2d6fe78a0140c33ab1f440cae103ea2db9e2ed3fbee66e83bd",
+    ".local/gfx-hil/door06/result.json": "16739506b46a100f91b18f6c7a3711c2d9f631a90310dc648db88215cc4f90cc",
+    ".local/gfx-hil/door06/console.log": "ee398379666bca544739624e09b8119588c9700ab7737c44fbbe3a1a37fc6ae1",
+    ".local/gfx-hil/door06/boot.log": "983f2ae29d21ca1eb82ab5219f81f98db0cbe375a51d3e8620ce4a2174338c45",
+    ".local/gfx-hil/door06/timing.json": "fef1e7cc01df3077b784966ed82bf107b6a14334fd07b1e12754f5a5928b200e",
+    ".local/gfx-hil/door06/metrics.json": "04dedf5575a3ff9405e83efbec965b3530f5c6ad1292ae7b402a7c1d721cff3e",
+    ".local/gfx-hil/door06/samples.jsonl": "e8f336ff18df54b7696e5ca8aa25fbff3d41fe6bd9fc3b71c28125fafa15cfcf",
+    ".local/gfx-hil/door06/158.png": "94e97022b1fd1aabca56977db8d54ee993a54fb72418326648399bb70f756ee3",
+    ".local/gfx-hil/door06/new-reports.json": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+    ".local/gfx-hil/door06/during/graphics.json": "353bb0a8703dd018799883e44e3b25e1f2ff0a88335c86d633c62b8bfbbdf04d"
+  }
+}
