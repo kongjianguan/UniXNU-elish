@@ -9,10 +9,3 @@
 +    p.seq,U(v[0]),U(v[2]),U(v[1]),U(v[3]),uint32_t(v[4])&255,uint32_t(v[4]>>8)&255,uint32_t(v[4]>>16)&65535,uint32_t(v[4]>>32));
     write(info);
     uint64_t w[20]={};
-@@ -6347,5 +6347,5 @@
-  if(LaunchProfile::applies()) {
-   setenv("ELISH_OPTIMIZED_HDR","1",1);
--  if(setenv("ELISH_DIRECT_ASPECT","1",1))abort();
-+  if(setenv("ELISH_DIRECT_ASPECT","1",1) || setenv("ELISH_ORDERED_INPUTS","1",1))abort();
-   gEncodeThread=access("/private/var/ngpu/debug/no-encode-thread",F_OK)!=0;
-   if(gEncodeThread && setenv("NATIVE_METAL_FLOW","6",1))abort();

@@ -1,0 +1,176 @@
+--- a/translator/crates/metal2vulkan-runtime/src/tracker.rs
++++ b/translator/crates/metal2vulkan-runtime/src/tracker.rs
+@@ -1985,6 +1985,5 @@
+     /// The summary of the ended encoder, its parts joined (an encoder of one part: its part's).
+     pub(super) fn finish(self) -> Summary<K> {
+-        self.finish_parts()
+-            .into_iter()
++        self.into_summaries().1
+             .reduce(|mut summary, part| {
+                 summary.join(part);
+@@ -1996,47 +1995,45 @@
+     /// The summaries of the ended encoder's parts, in order: the fence waits go with the first,
+     /// and the updates with the last.
++    #[cfg(test)]
+     pub(super) fn finish_parts(self) -> Vec<Summary<K>> {
++        self.into_summaries().1.collect()
++    }
++
++    pub(super) fn into_summaries(self) -> (Vec<K>, impl Iterator<Item = Summary<K>>) {
+         let EncoderUses {
+             parts,
+-            waits,
+-            updates,
+-            first: (waiting, _),
++            mut waits,
++            mut updates,
++            held,
++            first: (mut waiting, _),
+             lone,
+             ..
+         } = self;
+-        let mut summaries: Vec<Summary<K>> = parts
+-            .into_iter()
+-            .map(|part| Summary {
+-                uses: part_uses(&part),
+-                stages: part.stages,
+-                waits: Vec::new(),
+-                updates: Vec::new(),
+-            })
+-            .collect();
+-        // The last part's one command's, which its map does not hold (`lone`): summarized from
+-        // the uses it waited with, checked against those its map would have held in builds with
+-        // debug assertions.
+-        if let (true, Some(last)) = (lone, summaries.last_mut()) {
+-            debug_assert!(last.uses.is_empty(), "a part of one command with a map");
+-            #[cfg(debug_assertions)]
+-            let noted = {
+-                let mut part = Part::new();
+-                note_map(&mut part, &waiting);
++        let count = parts.len();
++        let summaries = parts.into_iter().enumerate().map(move |(index, part)| {
++            let last = index + 1 == count;
++            let uses = if last && lone {
++                debug_assert!(part.tracked.is_empty(), "a part of one command with a map");
++                #[cfg(debug_assertions)]
++                let noted = {
++                    let mut noted = Part::new();
++                    note_map(&mut noted, &waiting);
++                    part_uses(&noted)
++                };
++                let uses = lone_summary(std::mem::take(&mut waiting));
++                #[cfg(debug_assertions)]
++                assert!(uses == noted, "a part of one command summarized otherwise than its map would be");
++                uses
++            } else {
+                 part_uses(&part)
+             };
+-            last.uses = lone_summary(waiting);
+-            #[cfg(debug_assertions)]
+-            assert!(
+-                last.uses == noted,
+-                "a part of one command summarized otherwise than its map would be"
+-            );
+-        }
+-        if let Some(first) = summaries.first_mut() {
+-            first.waits = waits;
+-        }
+-        if let Some(last) = summaries.last_mut() {
+-            last.updates = updates;
+-        }
+-        summaries
++            Summary {
++                uses,
++                stages: part.stages,
++                waits: if index == 0 { std::mem::take(&mut waits) } else { Vec::new() },
++                updates: if last { std::mem::take(&mut updates) } else { Vec::new() },
++            }
++        });
++        (held, summaries)
+     }
+ }
+--- a/translator/crates/metal2vulkan-runtime/src/encoder.rs
++++ b/translator/crates/metal2vulkan-runtime/src/encoder.rs
+@@ -648,11 +648,17 @@
+ fn into_parts(
+     raws: Vec<vk::CommandBuffer>,
+-    segments: Vec<Segment>,
++    mut segments: Vec<Segment>,
+     base: usize,
+-) -> Vec<(Vec<vk::CommandBuffer>, Vec<Segment>)> {
++) -> (usize, impl Iterator<Item = (Vec<vk::CommandBuffer>, Vec<Segment>)>) {
++    let mut parts = Vec::new();
++    if !segments.iter().any(|segment| segment.host) {
++        for segment in &mut segments {
++            segment.executions_at += base;
++        }
++        return (1, parts.into_iter().chain(std::iter::once((raws, segments))));
++    }
+     let mut raws = raws.into_iter();
+     // The raws the parts before the current one took.
+     let mut taken = 0;
+-    let mut parts = Vec::new();
+     let mut current = Vec::new();
+     for mut segment in segments {
+@@ -667,6 +673,6 @@
+         current.push(segment);
+     }
+-    parts.push((raws.collect(), current));
+-    parts
++    let last = (raws.collect(), current);
++    (parts.len() + 1, parts.into_iter().chain(std::iter::once(last)))
+ }
+
+@@ -4105,5 +4111,6 @@
+         let command_buffer_id = open.command_buffer.object_id().get();
+         let trail = trail.map(|notes| notes.described(kind, command_buffer_id, encoder));
+-        state.encoder_holds(encoder, uses.held().to_vec());
++        let (held, mut summaries) = uses.into_summaries();
++        state.encoder_holds(encoder, held);
+         // Whether it may begin or go on in a group of encoders
+         // (`encoder_fold.rs`).
+@@ -4137,5 +4144,4 @@
+                 .replay_log_kept(bytes);
+         }
+-        let mut summaries = uses.finish_parts().into_iter();
+         // The parts a command-predication record left out run nothing, each with its fences'
+         // waits alone (`leave_out_recorded`), in the batch the encoder's first part joins.
+@@ -4161,7 +4167,6 @@
+             );
+         }
+-        let parts = into_parts(ended, segments, base);
++        let (count, parts) = into_parts(ended, segments, base);
+         // The writes into ASTC carriers go with the last part (a blit encoder's only one).
+-        let count = parts.len();
+         // What its batch's submission records after its part or judges by it: a group it begins
+         // or goes on in takes no encoder after it (`encoder_fold.rs`).
+@@ -4180,5 +4185,5 @@
+             _ => Some(Refusal::Parts),
+         };
+-        for (at, (raws, segments)) in parts.into_iter().enumerate() {
++        for (at, (raws, segments)) in parts.enumerate() {
+             let mut summary = summaries
+                 .next()
+@@ -4343,9 +4348,9 @@
+             ));
+         }
+-        let held = uses.held().to_vec();
+-        let summaries = uses.finish_parts();
++        let count = uses.parts();
++        let (held, summaries) = uses.into_summaries();
+         ended.push(raw);
+-        let split = into_parts(ended, segments, 0);
+-        if split.len() != summaries.len() {
++        let (actual, split) = into_parts(ended, segments, 0);
++        if actual != count {
+             return Err(internal("an encoder's part without its summary"));
+         }
+@@ -4354,6 +4359,6 @@
+         // encoding again, but work whose pipelines are being made, a splice's CPU part, a
+         // staged copy's steps, a gated copy in and a scrub, which keep their segments.
+-        let mut parts = Vec::with_capacity(split.len());
+-        for ((raws, mut segments), summary) in split.into_iter().zip(summaries) {
++        let mut parts = Vec::with_capacity(count);
++        for ((raws, mut segments), summary) in split.zip(summaries) {
+             for segment in &mut segments {
+                 // Work whose pipelines are being made, or whose making failed, is left as the

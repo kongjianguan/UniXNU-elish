@@ -1,0 +1,28 @@
+--- a/translator/crates/metal2vulkan-runtime/src/pipeline/graphics.rs
++++ b/translator/crates/metal2vulkan-runtime/src/pipeline/graphics.rs
+@@ -674,7 +674,7 @@
+                 .text(&(
+                     &graphics.color_attachments,
+                     key.fixed.masks_color,
+-                    key.pass.fetch_inputs,
++                    self.blend_flags.as_raw(),
+                     graphics.logic_op,
+                 ))
+                 .text(&multisample())
+@@ -1165,7 +1165,3 @@
+-        // In a pass whose draws fetch through input attachments every pipeline orders its color
+-        // attachment accesses by rasterization where the device has that access
+-        // (`framebuffer_fetch.rs`), so a fetch reads what an earlier fragment of any pipeline
+-        // wrote; without it the pass orders its draws by barriers alone.
+         if graphics.rasterization_order_attachment_access && !key.pass.fetch_inputs {
+             return Err(internal(
+                 "a pipeline fetching in rasterization order outside a pass that does",
+@@ -1174,7 +1170,4 @@
+-        let raster_order = crate::framebuffer_fetch::inputs_in_raster_order(
+-            self.device.compile_device().profile(),
+-        );
+-        let blend_flags = match key.pass.fetch_inputs && raster_order {
++        let blend_flags = match graphics.rasterization_order_attachment_access {
+             true => {
+                 vk::PipelineColorBlendStateCreateFlags::RASTERIZATION_ORDER_ATTACHMENT_ACCESS_EXT
+             }

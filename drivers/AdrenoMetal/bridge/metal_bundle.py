@@ -36,7 +36,8 @@ def run(*args):
     subprocess.run(args, check=True)
 
 
-def build(output, *, drawable_store=False, surface_store=False, extra_patches=(), vulkan=None, rust=None):
+def build(output, *, drawable_store=False, surface_store=False, extra_patches=(), vulkan=None, rust=None,
+          remote_receipt=None):
     started = time.perf_counter_ns()
     timings = {}
 
@@ -45,6 +46,10 @@ def build(output, *, drawable_store=False, surface_store=False, extra_patches=()
 
     input_check = time.perf_counter_ns()
     archive = original_archive if rust is None else rust[0]
+    if remote_receipt is not None:
+        receipt = json.loads(remote_receipt.read_bytes())
+        if not rust or receipt['key'] != rust[1] or receipt['sha256'] != digest(archive):
+            raise ValueError('Invalid cross-compiled archive')
     patch = drawable_patch if drawable_store else readback_patch
     out = output.resolve() / 'readback'
     out.mkdir(parents=True, exist_ok=True)
@@ -89,7 +94,7 @@ def build(output, *, drawable_store=False, surface_store=False, extra_patches=()
         pm4 = base / 'kits/AdrenoPM4'
         includes = [header.parents[1], base / 'drivers/AdrenoMetal', base / 'drivers/Adreno740', pm4, base / 'include']
         inputs = [Path(__file__).resolve(), Path(cache_store.__file__).resolve(), frontend, plugin, cache_patch,
-                  patch, archive, header, pm4 / 'AdrenoPM4.c']
+                  patch, remote_receipt or archive, header, pm4 / 'AdrenoPM4.c']
         if surface_store:
             inputs.append(store_patch)
         inputs.extend(extra_patches)
@@ -194,7 +199,7 @@ def build(output, *, drawable_store=False, surface_store=False, extra_patches=()
         bundle_key = cache_store.manifest_key(bundle_manifest)
         bundle_out = out / original.name
         lookup_start = time.perf_counter_ns()
-        frozen = cache_store.get_bundle(bundle_manifest, bundle_out)
+        frozen = cache_store.get_bundle(bundle_manifest, bundle_out) if remote_receipt is None else None
         mark('bundle_lookup', lookup_start)
         if frozen is None:
             link_start = time.perf_counter_ns()
@@ -219,9 +224,14 @@ def build(output, *, drawable_store=False, surface_store=False, extra_patches=()
             if not executable.stat().st_mode & 0o111:
                 raise ValueError('Metal executable lacks execute permission')
             freeze_start = time.perf_counter_ns()
-            frozen = cache_store.put_bundle(bundle_manifest, bundle, bundle_out)
+            if remote_receipt is None:
+                frozen = cache_store.put_bundle(bundle_manifest, bundle, bundle_out)
+                status = 'miss'
+            else:
+                frozen = dict(files={name: dict(sha256=digest(bundle / name)) for name in bundle_files})
+                bundle.rename(bundle_out)
+                status = 'cross'
             mark('cache_freeze', freeze_start)
-            status = 'miss'
         else:
             status = 'hit'
         verify_start = time.perf_counter_ns()
@@ -248,8 +258,9 @@ def build(output, *, drawable_store=False, surface_store=False, extra_patches=()
         total_ms = round((time.perf_counter_ns() - started) / 1_000_000, 3)
         timings['total'] = total_ms
         cache_status = dict(status=status, key=bundle_key, objects=objects)
-        cache_store.record_timing(status, bundle_key, timings, objects,
-                                  'bundle-hit' if status == 'hit' else 'bundle-miss')
+        if remote_receipt is None:
+            cache_store.record_timing(status, bundle_key, timings, objects,
+                                      'bundle-hit' if status == 'hit' else 'bundle-miss')
         receipt = dict(inputs=hashes, sources=sources, files=files, capture=not drawable_store,
                        compiler=compiler, component_cache=cache_status, timings_ms=timings)
         (out / 'build.json').write_text(json.dumps(receipt, indent=2, sort_keys=True) + '\n')
