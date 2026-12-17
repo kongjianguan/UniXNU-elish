@@ -386,15 +386,21 @@ def direct(profile,pid,start,end):
 
 def image_digest(path):
     receipt=path.parent/'artifact.json'
-    if not receipt.is_file():return digest(path)
+    archive=path.parent/'archive.json'
+    if not archive.exists() and not receipt.exists():return digest(path)
+    require(archive.exists()!=receipt.exists(),'镜像归档记录重复')
     import hashlib
     sys.path.insert(0,str(root/'.local/elish-display/sprint-20261130/hil-run10/audit-tools/python'))
-    import artifact
-    spec=read(receipt)
+    if archive.exists():
+        import compact
+        data,spec=compact.restored(path)
+    else:
+        import artifact
+        spec=read(receipt)
+        data=artifact.restored(path,spec['image'])
     manifest=read(path.parent/(path.parent.name+'.manifest.json'))
     require(manifest['image']==path.name and manifest['image_sha256']==spec['image']
             and read(path.parent/'invariants-receipt.json')['candidate_sha256']==spec['image'],'镜像归档身份异常')
-    data=artifact.restored(path,spec['image'])
     require(len(data)==manifest['image_bytes'],'镜像归档长度异常')
     return hashlib.sha256(data).hexdigest()
 

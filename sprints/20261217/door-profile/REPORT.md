@@ -315,6 +315,18 @@ Mesa `c88b6ebd3835dfcf0c5764fc7444e6dd2765c08e` 在已有描述符失效操作�
 
 在 door73ar 的完整区间内，GPU 和编码线程每帧平均时间各超出 60 FPS 预算 13.445 和 11.410 毫秒。两者可并行。抽样渲染步骤逐帧扣除最慢一步之后，其余步骤合计中位数仍有 19.352 毫秒。对照程序分别核实画布、主场景、四倍采样、逐帧完成事件、进程、截图及相同温控档位的耗时。
 
+## 单个渲染编码器内的重复设置
+
+`door_profile.py reuse` 采用 `covered` 的采样策略和命令记录方式。参考 UniXNU/AdrenoMetal 的 `1ec39241a3648ed18024d6434dc8797c32e93d82`，逐个编码器比较管线、深度、视口、裁剪、光栅化和深度偏移，另按顶点和片段阶段分别比较资源。缓冲区要求对象与偏移均相同。内联数据、独立偏移变更及多视口、多裁剪设置会使相关记录失效。堆资源和 IOSurface 继续逐次绑定。原有资源持有、绘制、结束和提交路径均保留。
+
+[door73at](../live-upstream-door73at/REPORT.md) 在 300.457596 秒内完成 7,940 帧，平均 26.426 FPS，1% Low 为 18.090 FPS，0.1% Low 为 12.394 FPS。帧间隔 P50、P95、P99 和最大值分别为 39.472、46.091、48.895 和 111.652 毫秒。合成每秒 26.430 次，面板 120 Hz。21 张截图均不同，GPU 重启、故障、图形内存拒绝和新增崩溃报告均为零。900 秒看门狗自动归还设备。未达到 60 FPS。
+
+正式窗口内有 33 份可连续比较的设置计数，覆盖 257.932 秒和 6,813 个完成事件。检查 19,461,742 次，省去缓冲区绑定 878,877 次和渲染状态设置 1,240,848 次，平均每帧 311.129 次，占 10.892%。纹理和采样器各命中零次。对比 `door73ar`，编码线程每帧平均 CPU 时间由 28.076 降至 25.224 毫秒，游戏图形线程由 14.633 降至 13.822 毫秒。温控档位 5 的相邻采样区间由 25.635 提至 26.388 FPS。两场的温度分布与启动过程不同。
+
+GPU 平均 29.976 毫秒，P50 为 29.974 毫秒。12 个抽样帧中，第 4、9、13、15、26 步的中位数分别为 4.526、6.320、5.830、2.029、2.175 毫秒。每帧扣除最慢一步后其余步骤合计中位数仍为 19.819 毫秒。画布为 2560×1600，主要场景为 1638×1024，粒子渲染为 819×512、4 倍采样。
+
+镜像以 `door-73waves` 的完整字节为 Zstandard 参考数据。两端分别还原并比对 SHA-256，保留 13,666,233 字节差分和 `archive.json`。临时开机前还原并检查完整镜像。只读复核时通过 `finalize --image-stdin` 读取完整镜像，按原始报告检查启动头、分区内容、启动参数、内核和看门狗，禁止在该模式写回验收结果。
+
 ## 复核
 
 本机原始记录在 `.local/gfx-hil/door73*/`。每场的 `console.log`、截图、窗口、诊断数据和构建摘要均按 `result.json` 校验。会话报告在 `sprints/20261217/live-upstream-door73*/`，完整对照保存在前一日。原始设备文件只留在本机。
@@ -355,6 +367,7 @@ Mesa `c88b6ebd3835dfcf0c5764fc7444e6dd2765c08e` 在已有描述符失效操作�
 | door73aq | 07e3a08 | 195 | `52690f2cb595e237021ebe215c2e0a736c0c0c4960624b4c2a2d4aedf61922a3` |
 | door73ar | 5c8cff7 | 197 | `c99da7186cc9aaa32425d55b0c86cd89fd9c1b478fed1b40e8ca30d0534302aa` |
 | door73as | c2637ac | 198 | `be310a2e0b72ba18b7cece2d6ac9713af3ff061a5d2b6e321b2de1d6f9b3475c` |
+| door73at | 18d8532 | 198 | `5670d5fd95c5af43027fcf399d36ac12405886218adf24cd7c55697cc9fde9c4` |
 
 在仓库根目录使用下列命令。逐步骤 CSV 的分块数和硬件分箱列仅在直接复制构建中采集。每行的 GPU 时间和前置间隔为中位数。首步的前置间隔不包含上一帧结束到本帧开始的时间。
 
@@ -414,6 +427,8 @@ python3 -B sprints/20261217/door-profile/host-cost.py door73ar
 python3 -B sprints/20261217/door-profile/throughput.py door73aq door73ar
 python3 -B sprints/20261217/door-profile/restart.py door73as
 python3 -B sprints/20261217/door-profile/draw-times.py door73as
+python3 -B sprints/20261217/door-profile/reuse.py door73at
+python3 -B sprints/20261217/door-profile/throughput.py door73aq door73ar door73at
 PYTHONPATH=.local/elish-display/.pixvenv/lib/python3.15/site-packages python3 -B sprints/20261217/door-profile/screens.py door73ar --replay
 python3 -B sprints/20261217/door-profile/host-replay.py covered
 python3 -B sprints/20261217/door-profile/host-replay.py

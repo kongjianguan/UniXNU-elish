@@ -1,0 +1,65 @@
+{
+  "session_sha256": "7a571aaa645db10d170d67c8e1e61cf8220710387737803c8239108a942a3d61",
+  "human_observation": "",
+  "recovery": "watchdog",
+  "nodes": {
+    "P0-UPSTREAM-GFX": {
+      "verdict": "FAIL",
+      "observation": "原生画布极高预设，连续 300.458 秒内完成 7940 帧，平均 26.426 FPS。",
+      "evidence": {
+        ".local/pregate.json": "259c750d7c96d20e059b72b08f5cd035376ddd9651045c3f5cb912023e3f0b3b",
+        ".local/console.log": "24653fddaf6fe2d62a0776305227f70c5539e92cce0d730008998086f150c713",
+        ".local/boot.log": "df49d325854f15932ee8ee672b3f3870fa41a22e45473da9e5f59d423dcae009",
+        ".local/timing.json": "052e3ddd2407dbf0a0c74eb5625fd76d96ccf58be919839ea3f77487bba08a25",
+        ".local/103.png": "f23f09038ce38c480699b89dd23addfd18e4e1f9c0274d65c66cca29720a8733",
+        ".local/105.png": "089db0fc38145654df536863dc170fc0a30b2b40644b57d37955140e6e635e26",
+        ".local/after-door.png": "0b8eea97e0047b9e74b798af6a980275ea076d50c6a5aa092a57e481a5e004d3",
+        ".local/home.png": "ba26fe85c217c595cc35a85fb232033b519b993850dd6ce813ec9e512f1963b5",
+        ".local/095.png": "7a7d5f92b71034715d738708ee18dfca59fe002293cc805fe3a9b98915dd4fa4",
+        ".local/115.png": "648d4fedf3acadcf48d9713053af01a09a5c7e8dd9093450ff5922792a792b02",
+        ".local/135.png": "282196259ff4564e1d708d1e4586d4abb3ec7ce532d0c89a839919071d933eb4"
+      },
+      "metrics": {
+        "priority_pr_reviews": null,
+        "unverified_changes": null,
+        "render_regressions": null,
+        "gpu_faults": 0,
+        "smmu_faults": 0,
+        "new_crashes": null
+      }
+    },
+    "P0-UPSTREAM-CORE": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "unverified_parameters": null,
+        "unverified_changes": null,
+        "gpu_faults": null,
+        "smmu_faults": null,
+        "new_crashes": null
+      }
+    }
+  },
+  "diagnostic_files": {
+    ".local/images/door-73reuse/door73at/pregate.json": "259c750d7c96d20e059b72b08f5cd035376ddd9651045c3f5cb912023e3f0b3b",
+    ".local/gfx-hil/door73at/console.log": "24653fddaf6fe2d62a0776305227f70c5539e92cce0d730008998086f150c713",
+    ".local/gfx-hil/door73at/boot.log": "df49d325854f15932ee8ee672b3f3870fa41a22e45473da9e5f59d423dcae009",
+    ".local/gfx-hil/door73at/timing.json": "052e3ddd2407dbf0a0c74eb5625fd76d96ccf58be919839ea3f77487bba08a25",
+    ".local/gfx-hil/door73at/result.json": "413b2262cc02d1c8f99adecd70d9c42bfdb1a2109da49a371993287db9681575",
+    ".local/gfx-hil/door73at/metrics.json": "006d14bf27569e26b9648b09187288787ba11fc7d4a3b5463065744b856919d0",
+    ".local/gfx-hil/door73at/app.json": "f862f39066f2ff0f294ba5f1beb4d3569481f2b10845374c2348e1bad0f36834",
+    ".local/gfx-hil/door73at/requests.jsonl": "bc239f09df248be9087ee7ec32d77eb7ead09b2cbdaef4335c0c491b9ae3867b",
+    ".local/gfx-hil/door73at/door-samples.jsonl": "78651192a1e5ea77d8ca2b713a7d0a35ec712cf67915c723394a01944a4ab041",
+    ".local/gfx-hil/door73at/door-state/new-reports.json": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+    ".local/gfx-hil/door73at/door-window.json": "1d500ebb439a957102e93b5969d7131a6286722a3fec4989fabbe9c3e1e53db7",
+    ".local/gfx-hil/door73at/door-state/profile.json": "b4c8a781a10d6a9bbc30bc40f96d866ea37712a3f95c1439794ef70f407ad151",
+    ".local/gfx-hil/door73at/103.png": "f23f09038ce38c480699b89dd23addfd18e4e1f9c0274d65c66cca29720a8733",
+    ".local/gfx-hil/door73at/105.png": "089db0fc38145654df536863dc170fc0a30b2b40644b57d37955140e6e635e26",
+    ".local/gfx-hil/door73at/after-door.png": "0b8eea97e0047b9e74b798af6a980275ea076d50c6a5aa092a57e481a5e004d3",
+    ".local/gfx-hil/door73at/home.png": "ba26fe85c217c595cc35a85fb232033b519b993850dd6ce813ec9e512f1963b5",
+    ".local/gfx-hil/door73at/095.png": "7a7d5f92b71034715d738708ee18dfca59fe002293cc805fe3a9b98915dd4fa4",
+    ".local/gfx-hil/door73at/115.png": "648d4fedf3acadcf48d9713053af01a09a5c7e8dd9093450ff5922792a792b02",
+    ".local/gfx-hil/door73at/135.png": "282196259ff4564e1d708d1e4586d4abb3ec7ce532d0c89a839919071d933eb4"
+  }
+}
