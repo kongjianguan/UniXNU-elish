@@ -5,12 +5,17 @@ from pathlib import Path
 import measure as m
 from device import digest,metrics,read,require
 
-def restart_events(lines,pid):
+def restart_events(lines,pid,*additional):
     last=None
     frames=[]
     events=[]
+    pids={pid,*additional}
+    current=None
     for i,line in enumerate(lines):
-        if (p:=m.game.fullmatch(line)) and int(p[1])==pid:
+        if (p:=m.game.fullmatch(line)) and int(p[1]) in pids:
+            if current!=int(p[1]):
+                current=int(p[1])
+                frames=[]
             frames.append((int(p[2]),int(p[3])))
         error=metrics['FAULT'].fullmatch(line)
         if not error:continue
@@ -19,12 +24,13 @@ def restart_events(lines,pid):
             stall=metrics['STALL'].fullmatch(lines[i-1])
             require(stall and n==len(events)+1 and last is not None,'缺少相邻重启采样')
             first=next(((j,(int(p[2]),int(p[3]))) for j in range(i+1,len(lines))
-                        if (p:=m.game.fullmatch(lines[j])) and int(p[1])==pid),None)
+                        if (p:=m.game.fullmatch(lines[j])) and int(p[1])==current),None)
             nearby=frames+[first[1]] if first else frames
+            require(len(nearby)>=2,'缺少同一进程的相邻出帧记录')
             gap=max((b[1]-a[1],a,b) for a,b in zip(nearby,nearby[1:]))
             require(gap[1][0]+1==gap[2][0] and gap[0]>0,'采样间隔异常')
             end=first[0]+1 if first and gap[2]==first[1] else i+1
-            events.append(dict(lines=[last+1,end],restart_line=i+1,fence=int(stall[1]),gap_us=gap[0],
+            events.append(dict(pid=current,lines=[last+1,end],restart_line=i+1,fence=int(stall[1]),gap_us=gap[0],
                                before=gap[1],after=gap[2],status=lines[i-1:i+1]))
         last=i
         frames=frames[-1:]
@@ -44,7 +50,13 @@ def during_launch(folder,raw,result,out):
     require(not (folder/'door-ready.json').exists() and not (folder/'door-window.json').exists(),'已有正式窗口')
     require(shots[-1]['pids']==[] and all(s['pids']==[pid] for s in shots[:-1]),'进程变化')
     require(all(digest(folder/s['file'])==s['sha256'] for s in shots),'故障采集截图变化')
-    rows=restart_events(raw.splitlines(),pid)
+    extra=[]
+    if (folder/'noubwc.jsonl').exists():
+        cases=[json.loads(row) for row in (folder/'noubwc.jsonl').read_text().splitlines()]
+        second,={row['pid'] for row in cases}
+        require(second!=pid and all(row['tag']=='noubwc' and digest(folder/row['file'])==row['sha256'] for row in cases),'独立复测截图异常')
+        extra.append(second)
+    rows=restart_events(raw.splitlines(),pid,*extra)
     require(len(rows)==out['gpu']['restarts'] and rows,'重启采样数不匹配')
     cold=read(folder/'door-state/profile.json')
     active=read(folder/'active/profile.json')
@@ -64,6 +76,21 @@ def during_launch(folder,raw,result,out):
     out.update(verdict='FAIL',startup_restart=dict(pid=pid,frames=frames,queue=queue,passes=work,
                meters=len(meters),late_z_changes=sum(v['lateZ'] for v in meters),
                input=digest(folder/'active/profile.json'),restarts=rows))
+    if extra:
+        path=folder/'noubwc/profile.json'
+        warm=read(path)
+        require(all(e['pid']==second for e in warm),'复测进程变化')
+        detail=[e['detail'] for e in warm]
+        driver,=[v for v in detail if v.startswith('proc=Yuanshen ')]
+        require('tu_debug= source=none ' in driver,'复测驱动选项变化')
+        begin,finish=recovered_range(warm)
+        samples={p['seq']:p for line in detail if line.startswith('render seq=') and begin<=(p:=m.fields(line))['time']<finish}
+        meters={p['seq']:p for line in detail if line.startswith('detail meter ') and (p:=m.fields(line[7:]))}
+        attachments=[m.fields(line) for line in detail if line.startswith('attachment cb=')]
+        passes=m.per_pass(samples,attachments,meters)
+        require(passes['canvas']=='2560x1600' and passes['steps'][8]['samples']==[4] and passes['steps'][8]['meter']['ubwc']==[1],'复测画布或压缩状态变化')
+        out['launch_repeat']=dict(pid=second,input=digest(path),frames=m.segment(raw,second,begin,finish),passes=passes,
+                                  screenshots=[row['file'] for row in cases[-3:]],option_applied=False)
     return out
 
 def interrupted(folder,raw,result,out):

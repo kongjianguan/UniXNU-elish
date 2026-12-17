@@ -1,0 +1,72 @@
+{
+  "session_sha256": "b49a4258e94648158d933b02067826f5b56ef8785de9b5578a336cac5ec99be2",
+  "human_observation": "",
+  "recovery": "watchdog",
+  "nodes": {
+    "P0-UPSTREAM-GFX": {
+      "verdict": "FAIL",
+      "observation": "开门画面确认前出现 GPU 重启，未能进入 300 秒正式窗口。进程 367 继续运行，现场采集后已退出原神。",
+      "evidence": {
+        ".local/pregate.json": "0efbab1a7a989baca98b6c7573cff624a66b4553c6e337a8c1a1934d5a374d40",
+        ".local/console.log": "171e3ca5cd430d2a107135a9b5e94f45db0726c101e4fd6dd41141079b606736",
+        ".local/boot.log": "676009bf8af4321435c1dee8cafb03f42b7159d07e09c0bca08d73f792e38923",
+        ".local/timing.json": "8ede717bd9f3a6e5f07faf785ce52c78f8290c692fca9503561d1a02b6dd5f98",
+        ".local/704.png": "0bda495860baee27a14915c2cb68d1412d3c28e976e77f55a5961c4a1b6668cc",
+        ".local/748.png": "cc0edb66d525f73302d2a43cc3b4e9831debbd4e0d6739b08111a60c6074c697",
+        ".local/750.png": "00a70e0d8dda1c35ec6d773b519d816fd63f9c336d7850b2858a23cd7a52edba",
+        ".local/752.png": "c6ddba9b2f8b0275bb406ef0a0d0b3c0ca7b6287844e36a708aab77f901fedb5",
+        ".local/home.png": "94e97022b1fd1aabca56977db8d54ee993a54fb72418326648399bb70f756ee3",
+        ".local/108.png": "2b6b7c14e201ddcd146d53de0db4fdc2759c2c70aeb9fb1abd2804508c98e41c",
+        ".local/126.png": "3db9397f3e0c0f63ef6a7bd3c11007f339eb007c662484a3ffb8b6e91fbc7649",
+        ".local/142.png": "5f93b7c2a982a817073cd2ea9e7f0866d67573a818573ebc0838c7f1297c57d2"
+      },
+      "metrics": {
+        "priority_pr_reviews": null,
+        "unverified_changes": null,
+        "render_regressions": null,
+        "gpu_faults": 2,
+        "smmu_faults": 0,
+        "new_crashes": null
+      }
+    },
+    "P0-UPSTREAM-CORE": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "unverified_parameters": null,
+        "unverified_changes": null,
+        "gpu_faults": null,
+        "smmu_faults": null,
+        "new_crashes": null
+      }
+    }
+  },
+  "diagnostic_files": {
+    ".local/images/door-73closed/door73an/pregate.json": "0efbab1a7a989baca98b6c7573cff624a66b4553c6e337a8c1a1934d5a374d40",
+    ".local/gfx-hil/door73an/console.log": "171e3ca5cd430d2a107135a9b5e94f45db0726c101e4fd6dd41141079b606736",
+    ".local/gfx-hil/door73an/boot.log": "676009bf8af4321435c1dee8cafb03f42b7159d07e09c0bca08d73f792e38923",
+    ".local/gfx-hil/door73an/timing.json": "8ede717bd9f3a6e5f07faf785ce52c78f8290c692fca9503561d1a02b6dd5f98",
+    ".local/gfx-hil/door73an/result.json": "c678a425653dd6c1a89583aae3b1b9e719610f76006190af82027a91c5cdceee",
+    ".local/gfx-hil/door73an/metrics.json": "341fc9f122b4fe96031d8676f125ccdd274a9fb93675691379c12948cab92ca5",
+    ".local/gfx-hil/door73an/app.json": "f862f39066f2ff0f294ba5f1beb4d3569481f2b10845374c2348e1bad0f36834",
+    ".local/gfx-hil/door73an/requests.jsonl": "5b3dd0fda6e30ea8d919ca8baf0059ee690cd848052baf00baee03bb528619ca",
+    ".local/gfx-hil/door73an/door-samples.jsonl": "2bd3b0e16c8cc6908c20a312ca7cf1e5bccd6dfa5e9b380046607eea40c2cfef",
+    ".local/gfx-hil/door73an/door-state/new-reports.json": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+    ".local/gfx-hil/door73an/noubwc.jsonl": "5afc861f6f5069354fdaaaa8ad7c99eecad45701b114edda27ca41dbaaab955f",
+    ".local/gfx-hil/door73an/noubwc/profile.json": "e0a9daea7b0bebedc6e5450cc7f8409b2d8fb5add1d97b2a4afa9312fc2b0710",
+    ".local/gfx-hil/door73an/704.png": "0bda495860baee27a14915c2cb68d1412d3c28e976e77f55a5961c4a1b6668cc",
+    ".local/gfx-hil/door73an/748.png": "cc0edb66d525f73302d2a43cc3b4e9831debbd4e0d6739b08111a60c6074c697",
+    ".local/gfx-hil/door73an/750.png": "00a70e0d8dda1c35ec6d773b519d816fd63f9c336d7850b2858a23cd7a52edba",
+    ".local/gfx-hil/door73an/752.png": "c6ddba9b2f8b0275bb406ef0a0d0b3c0ca7b6287844e36a708aab77f901fedb5",
+    ".local/gfx-hil/door73an/door-state/profile.json": "c2a7bc7065c72ad7a0300336a37429341e1613c2618888d9910640842657c5bf",
+    ".local/gfx-hil/door73an/active/profile.json": "b498842fd0e80a958560507bd34bd72e855dbce7ffdc0a1d15b8bc398000fa37",
+    ".local/gfx-hil/door73an/observe-error.txt": "b0eba948bc59724c5e1dc2b89428c92feab754189efd558139eeb231f37e8ce5",
+    ".local/gfx-hil/door73an/ui-match.jsonl": "7a9816c73b767ac84a8bf4f27efca064dbde95fc9f665645ac4328bae787201c",
+    ".local/gfx-hil/door73an/diagnostic.jsonl": "af0fdda163c63c33f100370e11d6a822e19854350bb84f3ce12a77d1e7d0a4c3",
+    ".local/gfx-hil/door73an/home.png": "94e97022b1fd1aabca56977db8d54ee993a54fb72418326648399bb70f756ee3",
+    ".local/gfx-hil/door73an/108.png": "2b6b7c14e201ddcd146d53de0db4fdc2759c2c70aeb9fb1abd2804508c98e41c",
+    ".local/gfx-hil/door73an/126.png": "3db9397f3e0c0f63ef6a7bd3c11007f339eb007c662484a3ffb8b6e91fbc7649",
+    ".local/gfx-hil/door73an/142.png": "5f93b7c2a982a817073cd2ea9e7f0866d67573a818573ebc0838c7f1297c57d2"
+  }
+}
