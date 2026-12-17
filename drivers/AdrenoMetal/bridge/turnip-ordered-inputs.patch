@@ -1,0 +1,83 @@
+--- a/src/freedreno/vulkan/tu_pipeline.cc
++++ b/src/freedreno/vulkan/tu_pipeline.cc
+@@ -4403,4 +4403,20 @@
+ }
+
++static bool
++tu_layout_may_read_attachment(const struct tu_pipeline_layout *layout)
++{
++   for (unsigned i = 0; i < layout->num_sets; ++i) {
++      const auto *set = layout->set[i].layout;
++      if (!set)
++         return true;
++      for (unsigned j = 0; j < set->binding_count; ++j) {
++         const auto type = set->binding[j].type;
++         if (type == VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT || type == VK_DESCRIPTOR_TYPE_MUTABLE_EXT)
++            return true;
++      }
++   }
++   return false;
++}
++
+ static void
+ tu_pipeline_builder_parse_multisample_and_color_blend(
+@@ -4440,4 +4456,11 @@
+          blend_info && (blend_info->flags &
+             VK_PIPELINE_COLOR_BLEND_STATE_CREATE_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_BIT_EXT);
++      // 缺少输入附件绑定的管线无法读取先前片段。保留读者及深度、模板的顺序要求。
++      static const bool ordered_inputs = getenv("ELISH_ORDERED_INPUTS") != nullptr;
++      if (ordered_inputs && pipeline->output.raster_order_attachment_access &&
++          pipeline->type != TU_PIPELINE_GRAPHICS_LIB && !builder->num_libraries &&
++          builder->create_info->layout && builder->create_info->renderPass &&
++          !tu_layout_may_read_attachment(&builder->layout))
++         pipeline->output.raster_order_attachment_access = false;
+    }
+ }
+--- a/src/freedreno/vulkan/tu_cmd_buffer.h
++++ b/src/freedreno/vulkan/tu_cmd_buffer.h
+@@ -331,5 +331,5 @@
+    /* The pass's heaviest fragment shader (by ir3 instruction count) and the vertices of its non-indirect draws: what the host's pass record
+     * (tu_pass_rec) says about why a pass took long. Counted only with SHENG_DIAG set. */
+-   uint32_t sample_shaded_draws;
++   uint32_t sample_shaded_draws, ordered_draws;
+    uint16_t fs_instrs, fs_tex, fs_systall, fs_sstall;
+    int8_t fs_waves, fs_regs;
+--- a/src/freedreno/vulkan/tu_cmd_buffer.cc
++++ b/src/freedreno/vulkan/tu_cmd_buffer.cc
+@@ -4126,5 +4126,5 @@
+ }
+ static uint32_t tu_pass_seq;
+-static uint64_t tu_layout_stats[512];
++static uint64_t tu_layout_stats[512], tu_ordered_stats[512];
+ static constexpr struct {
+    uint32_t select, counter, event;
+@@ -4302,5 +4302,8 @@
+    for (unsigned i = 0; i < 4; ++i)
+       data[i] = v[2 + i];
+-   data[4] = uint32_t(key);
++   const auto order = __atomic_load_n(&tu_ordered_stats[slot], __ATOMIC_ACQUIRE);
++   if (order >> 32 != seq)
++      return false;
++   data[4] = uint32_t(key) | (order << 32);
+    return v[0] && v[1] && key == __atomic_load_n(&tu_layout_stats[slot], __ATOMIC_ACQUIRE);
+ }
+@@ -4369,4 +4372,6 @@
+       if (layout.ubwc) mask |= 1u << (8 + i);
+    }
++   __atomic_store_n(&tu_ordered_stats[seq % 512],
++                    (uint64_t(seq) << 32) | cmd->state.rp.ordered_draws, __ATOMIC_RELEASE);
+    __atomic_store_n(&tu_layout_stats[seq % 512], (uint64_t(seq) << 32) | mask, __ATOMIC_RELEASE);
+    if (!sysmem) {
+@@ -6630,4 +6635,5 @@
+
+    dst->drawcall_count += src->drawcall_count;
++   dst->ordered_draws += src->ordered_draws;
+    dst->sample_shaded_draws += src->sample_shaded_draws;
+    if (src->fs_instrs >= dst->fs_instrs) {
+@@ -8811,4 +8817,6 @@
+    if (tu_pass_trace_on()) {
+       const struct tu_shader *fs = cmd->state.shaders[MESA_SHADER_FRAGMENT];
++      if (cmd->state.raster_order_attachment_access_valid && cmd->state.raster_order_attachment_access)
++         ++rp->ordered_draws;
+       if (fs && fs->fs.sample_shading)
+          ++rp->sample_shaded_draws;
