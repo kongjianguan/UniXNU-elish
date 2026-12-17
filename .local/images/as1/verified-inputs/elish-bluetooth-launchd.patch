@@ -1,0 +1,39 @@
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -7676,6 +7676,10 @@
+ 	native_gpu_addon_mount(p, scratch, 0x600, daemons_source, sizeof(daemons_source), daemons_point, sizeof(daemons_point),
+ 	    "/System/Library/LaunchDaemons/com.apple.backboardd.plist",
+ 	    "/System/Library/LaunchDaemons/org.blu-sharky.adrenoprobed.plist", &native_gpu_addon2_stage, &native_gpu_addon2_status);
++	if (native_gpu_addon2_stage != 5 || native_gpu_addon2_status != 0) {
++		panic("elish: LaunchDaemons union mount failed (stage %d, status %d)",
++		    native_gpu_addon2_stage, native_gpu_addon2_status);
++	}
+ 	/* The default iPadOS 17 wallpaper's layered animation with PNG images in place of its HEIC ones (no hardware HEVC decoder here).
+ 	 * The overlay carries the animation's documents and the PNG images; the sealed assets directory stays visible below it. */
+ 	static const char wallpaper_source[] = "/private/var/ngpu/wallpaper",
+@@ -8192,21 +8196,23 @@
+ static void
+ elish_launchd_policy_prepare(void)
+ {
+ 	static const char policy_format[] =
+ 	    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+ 	    "<plist version=\"1.0\"><dict>"
+ 	    "<key>com.apple.watchdogd</key><true/>"
+ 	    "<key>com.apple.identityservicesd</key><true/>"
+ 	    "%s"
+ 	    "<key>com.apple.CommCenter</key><true/>"
+-	    "<key>com.apple.bluetoothd</key><true/>"
++	    "%s"
+ 	    "</dict></plist>\n";
+ 
+ 	unsigned sensors = 0;
+ 	PE_parse_boot_argn("t970-sensors", &sensors, sizeof(sensors));
++	const bool bluetooth_ready = elish_bluetooth_launch_ready();
+ 	char policy[384];
+ 	int len = snprintf(policy, sizeof(policy), policy_format,
+-	    (sensors & 0x10) ? "" : "<key>com.apple.locationd</key><true/>");
++	    (sensors & 0x10) ? "" : "<key>com.apple.locationd</key><true/>",
++	    bluetooth_ready ? "" : "<key>com.apple.bluetoothd</key><true/>");
+ 	int e1 = elish_write_root_file("/private/var/db/com.apple.xpc.launchd/disabled.plist", policy, len);
+ 	int e2 = elish_write_root_file("/private/var/db/com.apple.xpc.launchd/disabled.migrated", "", 0);
+ 	printf("[elish-policy] disabled.plist=%d disabled.migrated=%d locationd=%u\n", e1, e2, !!(sensors & 0x10));

@@ -1,0 +1,187 @@
+--- a/osfmk/vm/pmap.h	2026-12-11 23:39:02
++++ b/osfmk/vm/pmap.h	2026-12-11 23:39:15
+@@ -119,6 +119,9 @@
+ #if defined(__arm64__)
+ /* gts7xlwifi: a page of DRAM outside the managed span becomes a managed page, mapped in the physical aperture. */
+ extern kern_return_t pmap_adopt_outside_page(ppnum_t pn);
++/* The same for the pages of [first_pn, last_pn) up to the first one that cannot be adopted, its bookkeeping batched:
++ * one atomic store a 64-page word rather than one a page, so the caller can hand the run to vm_page_create() once. */
++extern unsigned int pmap_adopt_outside_pages(ppnum_t first_pn, ppnum_t last_pn, ppnum_t *stopped_pn, boolean_t *foreign);
+ #endif /* defined(__arm64__) */
+ 
+ #if MACH_KERNEL_PRIVATE || BSD_KERNEL_PRIVATE
+--- a/osfmk/arm/pmap/pmap.c	2026-12-11 23:39:02
++++ b/osfmk/arm/pmap/pmap.c	2026-12-11 23:39:36
+@@ -7712,6 +7712,86 @@
+ 	}
+ 	os_atomic_or(&vm_outside_valid[page / 64], bit, release);
+ 	return KERN_SUCCESS;
++}
++
++/*
++ * gts7xlwifi: pmap_adopt_outside_page() for the pages of [first_pn, last_pn), up to the first page that cannot be
++ * adopted.
++ *
++ * A page costs the same here as there — the physical aperture's entry, then a load (ml_memory_probe) the platform
++ * error handler answers when the page belongs to another owner — but the bookkeeping is batched: the valid bits of a
++ * 64-page word are set with one atomic store instead of one a page, and the caller hands the adopted run to
++ * vm_page_create() in one call. On elish the memory outside the span is 308 704 pages and all of them are adopted at
++ * EARLY_BOOT, before IOKit starts, so that bookkeeping is on the boot path once for every page of it.
++ *
++ * *stopped_pn is the first page of the range not adopted, last_pn when the whole range was; *foreign says whether a
++ * load of that page was refused, which ends the run. Otherwise the page was adopted already: the caller skips it.
++ */
++unsigned int
++pmap_adopt_outside_pages(ppnum_t first_pn, ppnum_t last_pn, ppnum_t *stopped_pn, boolean_t *foreign)
++{
++	unsigned int adopted = 0;
++	unsigned int word = UINT_MAX;
++	uint64_t bits = 0;
++	const pt_attr_t * const pt_attr = pmap_get_pt_attr(kernel_pmap);
++
++	*foreign = FALSE;
++	*stopped_pn = last_pn;
++	for (ppnum_t pn = first_pn; pn < last_pn; pn++) {
++		const pmap_paddr_t pa = ptoa(pn);
++		if ((pa < vm_outside_first_phys) || (pa >= vm_outside_last_phys)) {
++			*stopped_pn = pn;
++			break;
++		}
++		const unsigned int page = (unsigned int)atop(pa - vm_outside_first_phys);
++		const unsigned int page_word = page / 64;
++		const uint64_t bit = 1ULL << (page % 64);
++		const vm_map_address_t va = phystokv(pa);
++		pt_entry_t *ptep;
++
++		if (page_word != word) {
++			if ((word != UINT_MAX) && (bits != 0)) {
++				os_atomic_or(&vm_outside_valid[word], bits, release);
++			}
++			word = page_word;
++			bits = 0;
++		}
++		if (((os_atomic_load(&vm_outside_valid[word], relaxed) | bits) & bit) != 0) {
++			*stopped_pn = pn;
++			break;
++		}
++		if ((ptep = pmap_pte(kernel_pmap, va)) == PT_ENTRY_NULL) {
++			if (pmap_expand(kernel_pmap, va, 0, pt_attr_leaf_level(pt_attr)) != KERN_SUCCESS ||
++			    (ptep = pmap_pte(kernel_pmap, va)) == PT_ENTRY_NULL) {
++				*stopped_pn = pn;
++				break;
++			}
++		}
++		if (__improbable(*ptep != ARM_PTE_EMPTY)) {
++			panic("%s: aperture address %p of page 0x%x is mapped: 0x%llx", __func__, (void *)va, pn, (unsigned long long)*ptep);
++		}
++		pt_entry_t pte = pa_to_pte(pa) | ARM_PTE_TYPE_VALID | ARM_PTE_AF | ARM_PTE_SH(SH_OUTER_MEMORY) |
++		    ARM_PTE_ATTRINDX(CACHE_ATTRINDX_DEFAULT) | ARM_PTE_AP(AP_RWNA) | ARM_PTE_NX | ARM_PTE_PNX;
++#if __ARM_KERNEL_PROTECT__
++		pte |= ARM_PTE_NG;
++#endif /* __ARM_KERNEL_PROTECT__ */
++		write_pte_strong(ptep, pte);
++		/* The loader's map called the page free; a load the system refuses says it is another owner's. */
++		extern bool ml_memory_probe(vm_offset_t va);
++		if (!ml_memory_probe(va)) {
++			write_pte_strong(ptep, ARM_PTE_EMPTY);
++			flush_mmu_tlb_region(va, PAGE_SIZE);
++			*stopped_pn = pn;
++			*foreign = TRUE;
++			break;
++		}
++		bits |= bit;
++		adopted++;
++	}
++	if ((word != UINT_MAX) && (bits != 0)) {
++		os_atomic_or(&vm_outside_valid[word], bits, release);
++	}
++	return adopted;
+ }
+ 
+ /*
+--- a/osfmk/arm64/machine_routines.c	2026-12-11 23:39:02
++++ b/osfmk/arm64/machine_routines.c	2026-12-11 23:39:54
+@@ -1945,6 +1945,22 @@
+ void elish_memory_outside_report(void);
+ 
+ static uint32_t elish_outside_range_pages[16];
++
++/*
++ * The boot clock, in milliseconds. CNTVCT is the counter the GUI probe's marks ([c3-boot] start=/probe=) are taken
++ * from, and it is readable here, at EARLY_BOOT, before mach_absolute_time has a timebase: a mark printed by this file
++ * and one printed by the display driver can be subtracted. cntfrq is read every call, which costs nothing next to the
++ * pages this measures.
++ */
++static uint64_t
++elish_boot_ms(void)
++{
++	uint64_t count, freq;
++
++	__asm__ volatile ("mrs %0, cntvct_el0" : "=r"(count));
++	__asm__ volatile ("mrs %0, cntfrq_el0" : "=r"(freq));
++	return freq ? (count * 1000ULL) / freq : 0;
++}
+ 
+ __startup_func
+ static void
+@@ -1952,25 +1968,34 @@
+ {
+ 	pmap_paddr_t base, end;
+ 	uint32_t adopted = 0, refused = 0;
++	const uint64_t began = elish_boot_ms();
+ 
+ 	for (unsigned int i = 0; arm_vm_outside_range(i, &base, &end); i++) {
+ 		const uint32_t start = adopted;
+-		for (pmap_paddr_t pa = base; pa < end; pa += PAGE_SIZE) {
+-			const ppnum_t pn = (ppnum_t)atop(pa);
++		pmap_paddr_t at = base;
+ 
+-			const kern_return_t kr = pmap_adopt_outside_page(pn);
+-
+-			if (kr == KERN_PROTECTION_FAILURE) {
++		while (at < end) {
++			const ppnum_t first_pn = (ppnum_t)atop(at);
++			const ppnum_t last_pn = (ppnum_t)atop(end);
++			ppnum_t stopped = last_pn;
++			boolean_t foreign = FALSE;
++			/* The run up to the first page that cannot be adopted, its valid bits set a 64-page word at a time. */
++			const unsigned int got = pmap_adopt_outside_pages(first_pn, last_pn, &stopped, &foreign);
++
++			if (got != 0) {
++				vm_page_create(first_pn, stopped);
++				adopted += got;
++			}
++			if (foreign) {
+ 				/* Another owner's memory: the rest of the run is left alone, so a run costs one refused load. */
+-				refused += (uint32_t)atop(end - pa);
++				refused += (uint32_t)(last_pn - stopped);
+ 				break;
+ 			}
+-			if (kr != KERN_SUCCESS) {
+-				refused++;
+-				continue;
++			if (stopped >= last_pn) {
++				break;
+ 			}
+-			vm_page_create(pn, pn + 1);
+-			adopted++;
++			/* Adopted already (the runs overlap): skip that page and carry on with the next. */
++			at = ptoa(stopped + 1);
+ 		}
+ 		elish_outside_range_pages[i] = adopted - start;
+ 	}
+@@ -1985,6 +2010,14 @@
+ 	}
+ 	ml_outside_memory_pages = adopted;
+ 	ml_outside_memory_refused = refused;
++	{
++		/* One line, the same clock as [c3-boot]: what this adoption costs the boot, which nothing measured before. */
++		const uint64_t done = elish_boot_ms();
++
++		kprintf("[elish-boot] outside pages=%u refused=%u began=%llums end=%llums cost=%llums\n",
++		    adopted, refused, (unsigned long long)began, (unsigned long long)done,
++		    (unsigned long long)(done - began));
++	}
+ }
+ STARTUP(EARLY_BOOT, STARTUP_RANK_MIDDLE, ml_adopt_outside_memory);
+ 

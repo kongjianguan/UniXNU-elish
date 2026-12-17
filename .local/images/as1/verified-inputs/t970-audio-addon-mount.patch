@@ -1,0 +1,45 @@
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -7225,5 +7225,7 @@
+ 	       PE_parse_boot_argn("t970-bt", &mode, sizeof(mode)) && (mode & 257) == 257;
+ }
++volatile int native_audio_addon_stage = 0;
++volatile int native_audio_addon_status = -1;
+ static void
+ native_gpu_addon_mount(proc_t p, user_addr_t scratch, user_addr_t offset, const char *source, size_t source_size,
+     const char *point, size_t point_size, const char *visible, const char *own, volatile int *stage, volatile int *status)
+@@ -7651,6 +7653,12 @@ native_gpu_addon_prepare(proc_t p, user_addr_t scratch)
+ 		return;
+ 	}
+ 	native_gpu_addon_install(p, scratch);
++	extern void t970_adsp_start(void);
++	extern void t970_audio_start(void);
++	extern void elish_venus_probe_start(void);
++	t970_adsp_start();
++	t970_audio_start();
++	elish_venus_probe_start();
+ 	static const char extensions_source[] = "/private/var/ngpu/addons", extensions_point[] = "/System/Library/Extensions";
+ 	static const char daemons_source[] = "/private/var/ngpu/daemons", daemons_point[] = "/System/Library/LaunchDaemons";
+ 	native_gpu_addon_mount(p, scratch, 0x400, extensions_source, sizeof(extensions_source), extensions_point,
+@@ -7695,6 +7703,21 @@ native_gpu_addon_prepare(proc_t p, user_addr_t scratch)
+ 		printf("elish: Wi-Fi/Bluetooth launchd cache mount stage %d status %d\n",
+ 		    elish_services_stage, elish_services_error);
+ 	}
++	unsigned audio_mode = 0;
++	if (PE_parse_boot_argn("t970-audio", &audio_mode, sizeof(audio_mode)) && (audio_mode & 32)) {
++		static const char audio_source[] = "/private/var/ngpu/audio";
++		static const char audio_point[] = "/System/Library/Audio/Plug-Ins/HAL";
++		native_gpu_addon_mount(p, scratch, 0xc00, audio_source, sizeof(audio_source), audio_point, sizeof(audio_point),
++		    "/System/Library/Audio/Plug-Ins/HAL/BuiltinAudioPlugin.driver",
++		    "/System/Library/Audio/Plug-Ins/HAL/T970Audio.driver/Info.plist",
++		    &native_audio_addon_stage, &native_audio_addon_status);
++		extern void elish_ramoops_log(const char *);
++		char line[100];
++		snprintf(line, sizeof(line), "[c3-audio] HAL union mount stage=%d status=%d",
++		    native_audio_addon_stage, native_audio_addon_status);
++		elish_ramoops_log(line);
++	}
++
+ 	native_cryptex_os_view(p, scratch);
+ 	native_gestalt_cache_drop(p, scratch);
+ 	native_ls_store_drop(p, scratch);
