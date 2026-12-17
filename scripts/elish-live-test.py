@@ -1,5 +1,5 @@
 import argparse
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
 import fcntl
 from functools import cache
@@ -144,10 +144,11 @@ class Plan:
         }
 
 
-def inspect_image(root, value, attended):
+def inspect_image(root, value, attended, archive=None):
     suffix = "-nodog.img" if attended else "-debug-hil.img"
     require(value and str(value).endswith(suffix), f"请使用 --img 指定 {suffix} 镜像")
-    path = checked_path(root, value)
+    path = checked_path(root, value, file=archive is None)
+    require(archive is None or not path.exists(), "归档复核仅适用于已经移除暂存文件的镜像")
     tag = path.name.removesuffix(suffix)
     manifest_path = checked_path(path.parent, tag + ".manifest.json")
     report_path = checked_path(path.parent, "report.json")
@@ -157,7 +158,8 @@ def inspect_image(root, value, attended):
     hashes, name, report = checks["stage1_evidence"](report_path)
     checks["check_target_variant_and_watchdog"](path, name, report)
     target = report["target"]
-    size = path.stat().st_size
+    raw = archive.read(invariants.MAX_IMAGE_BYTES + 1) if archive is not None else None
+    size = path.stat().st_size if raw is None else len(raw)
     require(manifest["tag"] == tag and name == manifest["image"] == path.name
             and size == target["image_bytes"] == manifest["image_bytes"] <= invariants.MAX_IMAGE_BYTES
             and hashes["baseline"] == manifest["baseline_sha256"]
@@ -179,7 +181,8 @@ def inspect_image(root, value, attended):
     markers = {key for _, key, value in invariants._iter_marker_entries(target["binary_markers"]) if value is True}
     require((seconds == 0) == attended and probes[0] in markers,
             "看门狗时长与二进制标记不一致")
-    with path.open("rb") as source, mmap.mmap(source.fileno(), 0, access=mmap.ACCESS_READ) as image:
+    with (path.open("rb") if raw is None else nullcontext()) as source, \
+         (mmap.mmap(source.fileno(), 0, access=mmap.ACCESS_READ) if raw is None else nullcontext(raw)) as image:
         sha256 = hashlib.sha256(image).hexdigest()
         require(sha256 == hashes["candidate"] == manifest["image_sha256"], "镜像 SHA-256 与报告或清单不一致")
         require(image.find(flags.encode()) >= 0, "镜像中缺少报告所列的完整启动参数")
@@ -189,7 +192,7 @@ def inspect_image(root, value, attended):
                     "镜像缺少早期看门狗标记")
     if seconds == elish_watchdog.SECONDS:
         pack=runpy.run_path(str(SCRIPTS / "elish-cache-pack.py"))
-        actual,kernel=pack["watchdog_image"](path)
+        actual,kernel=pack["watchdog_image"](path,raw)
         require(actual == manifest["args"] and kernel == manifest["kernel_sha256"] == manifest["payload"][pack["KERNEL"]],
                 "R45 镜像中的实际启动参数或内核与清单不一致")
     return {"path": str(path.relative_to(root)), "sha256": sha256, "watchdog_seconds": seconds,
@@ -314,10 +317,11 @@ def run_directory(root, suite, date, run_id):
     return checked_path(root, template.format(date=date, suite_id=suite["id"], run_id=run_id), file=False)
 
 
-def session_data(plan, suite, date, run_id, img, attended, created):
+def session_data(plan, suite, date, run_id, img, attended, created, archive=None):
     require(type(attended) is bool and (not attended or suite["requires_human"] is True),
             "只有本次明确在场的真人测试包可以使用免看门狗模式")
-    image = inspect_image(plan.root, img, attended) if img or attended else None
+    require(archive is None or img and not attended, "归档复核需要原始看门狗镜像记录")
+    image = inspect_image(plan.root, img, attended, archive) if img or attended else None
     limits = {key: window_problem(suite, plan.nodes[key], image) for key in suite["ready"]}
     ready = [key for key in suite["ready"] if not limits[key]]
     if image:
@@ -431,7 +435,7 @@ def initial_plan(plan, suite, session, hashes):
     return baseline
 
 
-def load_session(plan, suite, run):
+def load_session(plan, suite, run, archive=None):
     paths = [checked_path(run, name) for name in ("session.json", "REPORT.md", "results.json")]
     hashes = {path: digest(path) for path in paths}
     session_path, report_path, results_path = paths
@@ -443,7 +447,7 @@ def load_session(plan, suite, run):
     require(commit(plan.root) == session["commit"], "建档后的 Git 提交已变化")
     baseline = initial_plan(plan, suite, session, hashes)
     expected = session_data(baseline, baseline.describe(suite["id"]), session["date"], session["run_id"], img,
-                            session["attended_no_watchdog"], session["created_at"])
+                            session["attended_no_watchdog"], session["created_at"], archive)
     expected["plan_sha256"] = session["plan_sha256"]
     require(encode(expected) == session_path.read_bytes(), "会话、镜像、计划或 Git 提交已经变化")
     results = read_json(results_path)
@@ -666,7 +670,8 @@ def finalize(plan, suite, args):
     parts = run.relative_to(plan.root).parts
     require(run.is_dir() and len(parts) == 3 and parts[0] == "sprints"
             and parts[2].startswith(f"live-{suite['id']}-"), "需要本测试包的会话目录")
-    session, results, report, hashes, common = load_session(plan, suite, run)
+    require(not (args.apply and args.image_stdin), "从归档复核仅可用于只读验收")
+    session, results, report, hashes, common = load_session(plan, suite, run, sys.stdin.buffer if args.image_stdin else None)
     keys = selected_nodes(plan, session, results, args.pass_nodes, args.apply)
     evidence = {}
     hardware = False
@@ -790,6 +795,7 @@ def main():
             sub.add_argument("--date", default=datetime.now().strftime("%Y%m%d"))
         if name == "finalize":
             sub.add_argument("--run-dir", type=Path, required=True)
+            sub.add_argument("--image-stdin", action="store_true", help="从标准输入读取完整归档镜像进行只读复核")
             sub.add_argument("--pass-nodes", help="用逗号分隔的节点 ID")
             sub.add_argument("--apply", action="store_true", help="将通过的节点写入计划并生成 Markdown")
     try:

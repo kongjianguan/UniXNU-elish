@@ -35,7 +35,7 @@ TOOLS = {
 INVARIANTS = runpy.run_path(str(ROOT / 'scripts/verify-release-invariants.py'))
 read = INVARIANTS['read_json']
 sys.path.insert(0, str(LOCAL / 'elish-display/sprint-20261130/hil-run10/audit-tools/python'))
-from pyfatfs.PyFatFS import PyFatFS
+from pyfatfs.PyFatFS import PyFatBytesIOFS, PyFatFS
 sys.path.pop(0)
 
 
@@ -115,16 +115,17 @@ def segments(data):
     return items
 
 
-def boot(image):
+def boot(image, raw=None):
     spans = {}
+    length = image.stat().st_size if raw is None else len(raw)
 
     def section(offset, size, stream, name):
-        require(0 < offset < offset + size <= image.stat().st_size, '启动区段越界')
+        require(0 < offset < offset + size <= length, '启动区段越界')
         spans[Path(name).name] = (offset, size)
 
     unpack = parser('unpack_bootimg.py')['unpack_boot_image']
     unpack.__globals__['extract_image'] = section
-    with image.open('rb') as stream:
+    with (image.open('rb') if raw is None else BytesIO(raw)) as stream:
         header = unpack(stream, str(image.parent))
         require(header.boot_magic == 'ANDROID!' and header.header_version in (0, 1, 2), '启动头')
         update = parser('mkbootimg.py')['update_sha']
@@ -148,9 +149,9 @@ def boot(image):
                 id_offset=page.index(identity.digest()))
 
 
-def watchdog_image(image):
-    offset=boot(image)['sections']['ramdisk']['offset']
-    with PyFatFS(str(image),offset=offset,read_only=True) as fs:
+def watchdog_image(image,raw=None):
+    offset=boot(image,raw)['sections']['ramdisk']['offset']
+    with (PyFatFS(str(image),offset=offset,read_only=True) if raw is None else PyFatBytesIOFS(BytesIO(raw),offset=offset)) as fs:
         config=tomllib.loads(fs.readbytes('/EFI/UniXNU/unixnu.toml').decode())
         entry,=(row for row in config['entry'] if row['id']=='xnu')
         flags=entry['args'].split()
