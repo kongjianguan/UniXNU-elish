@@ -1,38 +1,57 @@
+--- a/src/freedreno/vulkan/tu_shader.h
++++ b/src/freedreno/vulkan/tu_shader.h
+@@ -117,4 +117,5 @@
+           */
+          uint8_t max_fdm_layers;
++         bool no_input_attachment;
+       } fs;
+    };
+@@ -146,4 +147,5 @@
+ struct tu_shader_info {
+    bool per_layer_viewport;
++   bool no_input_attachment;
+ };
+
+--- a/src/freedreno/vulkan/tu_shader.cc
++++ b/src/freedreno/vulkan/tu_shader.cc
+@@ -3229,5 +3229,7 @@
+             key->unscaled_input_fragcoord,
+       };
+-      NIR_PASS(_, nir, nir_lower_input_attachments, &att_options);
++      bool reads_input = false;
++      NIR_PASS(reads_input, nir, nir_lower_input_attachments, &att_options);
++      info->no_input_attachment = !reads_input && !key->dynamic_renderpass;
+
+       const nir_lower_sysvals_to_varyings_options sysval_options = {
+@@ -3373,4 +3375,6 @@
+
+    shader->per_layer_viewport = info->per_layer_viewport;
++   if (nir->info.stage == MESA_SHADER_FRAGMENT)
++      shader->fs.no_input_attachment = info->no_input_attachment;
+
+    if (nir->info.stage == MESA_SHADER_FRAGMENT &&
 --- a/src/freedreno/vulkan/tu_pipeline.cc
 +++ b/src/freedreno/vulkan/tu_pipeline.cc
-@@ -4403,4 +4403,20 @@
+@@ -1556,4 +1556,8 @@
+    }
+    _mesa_blake3_update(ctx, key, sizeof(*key));
++   if (nir ? nir->info.stage == MESA_SHADER_FRAGMENT : stage->stage == VK_SHADER_STAGE_FRAGMENT_BIT) {
++      static const char schema[] = "tu-fs-input-attachments-v1";
++      _mesa_blake3_update(ctx, schema, sizeof(schema));
++   }
  }
 
-+static bool
-+tu_layout_may_read_attachment(const struct tu_pipeline_layout *layout)
-+{
-+   for (unsigned i = 0; i < layout->num_sets; ++i) {
-+      const auto *set = layout->set[i].layout;
-+      if (!set)
-+         return true;
-+      for (unsigned j = 0; j < set->binding_count; ++j) {
-+         const auto type = set->binding[j].type;
-+         if (type == VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT || type == VK_DESCRIPTOR_TYPE_MUTABLE_EXT)
-+            return true;
-+      }
-+   }
-+   return false;
-+}
+@@ -4451,4 +4455,10 @@
+       return;
+
++   // 图形管线库在链接时才能同时确定片段程序与颜色状态。
++   static const bool ordered_inputs = getenv("ELISH_ORDERED_INPUTS") != nullptr;
++   const auto *fs = pipeline->shaders[MESA_SHADER_FRAGMENT];
++   if (ordered_inputs && fs && fs->fs.no_input_attachment && !fs->fs.dynamic_input_attachments_used)
++      pipeline->output.raster_order_attachment_access = false;
 +
- static void
- tu_pipeline_builder_parse_multisample_and_color_blend(
-@@ -4440,4 +4456,11 @@
-          blend_info && (blend_info->flags &
-             VK_PIPELINE_COLOR_BLEND_STATE_CREATE_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_BIT_EXT);
-+      // 缺少输入附件绑定的管线无法读取先前片段。保留读者及深度、模板的顺序要求。
-+      static const bool ordered_inputs = getenv("ELISH_ORDERED_INPUTS") != nullptr;
-+      if (ordered_inputs && pipeline->output.raster_order_attachment_access &&
-+          pipeline->type != TU_PIPELINE_GRAPHICS_LIB && !builder->num_libraries &&
-+          builder->create_info->layout && builder->create_info->renderPass &&
-+          !tu_layout_may_read_attachment(&builder->layout))
-+         pipeline->output.raster_order_attachment_access = false;
-    }
- }
+    bool raster_order_attachment_access =
+       pipeline->output.raster_order_attachment_access ||
 --- a/src/freedreno/vulkan/tu_cmd_buffer.h
 +++ b/src/freedreno/vulkan/tu_cmd_buffer.h
 @@ -331,5 +331,5 @@
