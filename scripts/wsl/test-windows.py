@@ -2,6 +2,7 @@ from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import subprocess
 import sys
@@ -101,6 +102,64 @@ class WindowsTests(unittest.TestCase):
         self.assertEqual(rust, updated)
         self.assertEqual(before.count(b'"noearlypreamble"'), 1)
         self.assertEqual(after, before.replace(b'"noearlypreamble"', b'"noearlypreamble,nopreamble"'))
+
+    def test_index_draw_abi(self):
+        tools = runpy.run_path(str(ROOT / 'scripts/wsl/verify-metal.py'))
+        profile = tools['door_profile']
+        receipt = json.loads((ROOT / '.local/gfx-work/yuanshen/profile73reuse/readback/build.json').read_bytes())
+        with profile.reserve(16):
+            with patch.object(profile.rust_bridge, 'patches', profile.rust_bridge.patches.copy()):
+                patches = tools['prepare_sources'](self.folder, 'indexfast', receipt)
+            self.assertEqual([path.name for path in patches[-2:]],
+                             ['metal-render-offset.patch', 'metal-render-indexfast.patch'])
+            source = (self.folder / tools['metal'].frontend.name).read_text()
+            helper = source[source.index('struct NBIndexDraw {'):source.index('struct NBRenderBindings {')]
+            start = source.index(' if(_bindings && NBIndexDraw::fits')
+            body = source[start:source.index(' ENCODE_KIND(Indexed,', start)]
+            self.assertIn('if(!args.run(self.handle,[(NBBuffer *)b handle]))', body)
+            self.assertIn('[self check:false what:"drawIndexedPrimitives"]', body)
+            self.assertEqual(body.count('encodeLater('), 1)
+            self.assertEqual(source.count('ENCODE_KIND(Indexed,[self check:nmb_render_draw_indexed('), 1)
+            capture = body[body.index('const NBIndexDraw'):body.index('auto draw=')]
+            fields = dict(zip('t k o n i v bi'.split(), 'primitive type offset count instances base first'.split()))
+            capture = re.sub(r'\b\w+\b', lambda token: fields.get(token[0], token[0]), capture)
+            program = '''
+#include <cassert>
+#include <cstdint>
+#include <initializer_list>
+#include <tuple>
+struct NmbEncoder {} encoder;
+struct NmbBuffer {} buffer;
+using Call = std::tuple<NmbEncoder*,uint64_t,uint32_t,uint64_t,NmbBuffer*,uint64_t,uint32_t,int32_t,uint32_t>;
+Call observed;
+unsigned calls=0;
+bool nmb_render_draw_indexed(NmbEncoder *handle,uint64_t primitive,uint32_t count,uint64_t type,
+                             NmbBuffer *indices,uint64_t offset,uint32_t instances,int32_t base,uint32_t first) {
+ observed={handle,primitive,count,type,indices,offset,instances,base,first};
+ ++calls;
+ return indices!=nullptr;
+}
+''' + helper + '''
+int main() {
+ const uint64_t wide=uint64_t{1}<<32;
+ assert(!NBIndexDraw::fits(wide,0) && !NBIndexDraw::fits(0,wide));
+ for(uint64_t primitive:{0u,3u,UINT32_MAX})for(uint64_t type:{0u,1u,UINT32_MAX})
+ for(uint64_t offset:{uint64_t{0},wide+3,UINT64_MAX})for(int64_t base:{INT32_MIN,-7,0,INT32_MAX}) {
+  assert(NBIndexDraw::fits(primitive,type));
+  const uint64_t count=offset, instances=wide+4, first=wide+9;
+''' + capture + '''
+  const unsigned before=calls;
+  assert(args.run(&encoder,&buffer));
+  assert(observed==Call(&encoder,primitive,uint32_t(count),type,&buffer,offset,4,int32_t(base),9));
+  assert(!args.run(&encoder,nullptr));
+  assert(calls==before+2);
+ }
+}
+'''
+            executable = self.folder / 'indexed'
+            subprocess.run(['clang++-20', '-std=c++17', '-x', 'c++', '-', '-o', executable],
+                           input=program, text=True, check=True, env=dict(os.environ, TMPDIR=str(self.folder)))
+            subprocess.run([executable], cwd=self.folder, check=True)
 
     def test_render_binding_transitions(self):
         tools = runpy.run_path(str(ROOT / 'scripts/wsl/verify-metal.py'))

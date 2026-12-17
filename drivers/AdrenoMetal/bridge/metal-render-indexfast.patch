@@ -1,0 +1,47 @@
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -889,2 +889,2 @@
+-enum BindingKind { Considered,Buffer,Texture,Sampler,RenderState,OffsetMove,BindingKinds };
++enum BindingKind { Considered,Buffer,Texture,Sampler,RenderState,OffsetMove,IndexCompact,IndexFallback,BindingKinds };
+ static std::atomic_uint64_t bindingCounts[BindingKinds]{};
+@@ -938,2 +938,6 @@
+  write(bindings);
++ snprintf(bindings,sizeof bindings,"detail indexed compact=%llu fallback=%llu",
++  (unsigned long long)bindingCounts[IndexCompact].load(std::memory_order_relaxed),
++  (unsigned long long)bindingCounts[IndexFallback].load(std::memory_order_relaxed));
++ write(bindings);
+  using U=unsigned long long;
+@@ -3316,2 +3320,16 @@
+ }
++struct NBIndexDraw {
++ uint64_t offset;
++ uint32_t primitive,indexType,count,instances;
++ int32_t baseVertex;
++ uint32_t baseInstance;
++ static bool fits(uint64_t primitive,uint64_t indexType) {
++  return primitive<=UINT32_MAX && indexType<=UINT32_MAX;
++ }
++ bool run(NmbEncoder *encoder,NmbBuffer *indices) const {
++  return nmb_render_draw_indexed(encoder,primitive,count,indexType,indices,offset,instances,baseVertex,baseInstance);
++ }
++};
++static_assert(sizeof(NBIndexDraw)==32);
++
+ struct NBRenderBindings {
+@@ -3800,3 +3818,16 @@
+  } else [self dumpDraw:@"indexed"];
++ if(_bindings && NBIndexDraw::fits(t,k)) {
++  const NBIndexDraw args{o,(uint32_t)t,(uint32_t)k,(uint32_t)n,(uint32_t)i,(int32_t)v,(uint32_t)bi};
++  auto draw=[=]{
++   if(!args.run(self.handle,[(NBBuffer *)b handle]))
++    [self check:false what:"drawIndexedPrimitives"];
++  };
++  static_assert(sizeof(draw)==48);
++  ++_bindings->counts[LaunchProfile::IndexCompact];
++  encodeLater(std::move(draw),__func__,__LINE__,0,LaunchProfile::Indexed);
++  return;
++ }
++ if(_bindings)++_bindings->counts[LaunchProfile::IndexFallback];
++
+  ENCODE_KIND(Indexed,[self check:nmb_render_draw_indexed(self.handle,t,(uint32_t)n,k,[(NBBuffer *)b handle],o,(uint32_t)i,(int32_t)v,(uint32_t)bi) what:"drawIndexedPrimitives"]);
+ }

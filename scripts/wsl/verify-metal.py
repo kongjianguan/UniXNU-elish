@@ -107,6 +107,7 @@ def prepare_sources(work, mode, reference):
     frontend = work / metal.frontend.name
     experiment = BRIDGE / 'metal-render-nohoist.patch'
     require((changes[-1] == experiment) == (mode == 'nohoist'), 'IR3 patch order')
+    require((changes[-1].name == 'metal-render-indexfast.patch') == (mode == 'indexfast'), 'index patch order')
     for patch in changes:
         if patch.name == 'metal-render-offset.patch':
             require(metal.digest(frontend) == reference['sources'][metal.frontend.name], 'reuse source')
@@ -178,6 +179,7 @@ def compile_metal(work, mode, output):
     for marker in (b'tu_darwin_turn_plane_region', metadata['runtime'].encode(), b'BanGDream', b'NativeAdrenoMetal CB dump'):
         require(marker in raw, str(marker))
     require(b'rgb_nonzero' not in raw and (b'detail offset moves=' in raw) == (mode != 'reuse'), 'instrumentation')
+    require((b'detail indexed compact=' in raw) == (mode == 'indexfast'), 'index instrumentation')
     expected = TEST_IR3 if mode == 'nohoist' else BASE_IR3
     require(raw.count(BASE_IR3) == raw.count(expected + b'\0') == 1, 'IR3 frontend flags')
     driver_bytes = (bundle / 'libvulkan_freedreno.dylib').read_bytes()
@@ -207,7 +209,7 @@ def compile_metal(work, mode, output):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('mode', choices=('reuse', 'offset', 'nohoist'))
+    parser.add_argument('mode', choices=('reuse', 'offset', 'nohoist', 'indexfast'))
     parser.add_argument('label')
     args = parser.parse_args()
     folder = ROOT / '.local/gfx-work/yuanshen'
