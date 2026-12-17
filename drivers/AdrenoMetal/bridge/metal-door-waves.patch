@@ -1,0 +1,11 @@
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -6568,7 +6568,7 @@
+   setenv("ELISH_OPTIMIZED_HDR","1",1);
+   if(setenv("ELISH_INLINE_COLOR","1",1))abort();
+   if(setenv("ELISH_DRAW_TIMES","1",1) || setenv("ELISH_PASS_COUNTERS","1",1))abort();
+-  if(setenv("IR3_SHADER_DEBUG","noearlypreamble",1) || setenv("ELISH_PUSH_STORAGE","1",1))abort();
++  if(setenv("IR3_SHADER_DEBUG","noearlypreamble,thread64",1) || setenv("ELISH_PUSH_STORAGE","1",1))abort();
+   if(setenv("ELISH_DIRECT_ASPECT","1",1) || setenv("ELISH_PIPELINE_FETCH","1",1))abort();
+   gEncodeThread=access("/private/var/ngpu/debug/no-encode-thread",F_OK)!=0;
+   if(gEncodeThread && setenv("NATIVE_METAL_FLOW","6",1))abort();
