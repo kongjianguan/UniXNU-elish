@@ -1,0 +1,97 @@
+--- a/translator/crates/metal2vulkan-runtime/src/release.rs
++++ b/translator/crates/metal2vulkan-runtime/src/release.rs
+@@ -22,6 +22,74 @@
+ use crate::generated_commands::{Commands, Handle};
+ use ash::vk;
+ use ash::vk::Handle as _;
++
++#[cfg(target_os="ios")]
++mod host_heap {
++    use ash::vk;
++    use std::ffi::{c_void,c_char,CStr};
++    use std::sync::{OnceLock,atomic::{AtomicU64,Ordering}};
++
++    unsafe extern "C" {
++        fn getprogname()->*const c_char;
++        fn mi_malloc_aligned(size:usize,alignment:usize)->*mut c_void;
++        fn mi_realloc_aligned(ptr:*mut c_void,size:usize,alignment:usize)->*mut c_void;
++        fn mi_free(ptr:*mut c_void);
++    }
++
++    static COUNTS:[AtomicU64;4]=[const { AtomicU64::new(0) };4];
++
++    #[unsafe(no_mangle)]
++    pub unsafe extern "C" fn nmb_vk_heap_counts(out:*mut u64) {
++        for (i,count) in COUNTS.iter().enumerate() {
++            unsafe { out.add(i).write(count.load(Ordering::Relaxed)) };
++        }
++    }
++
++    unsafe extern "system" fn allocate(_: *mut c_void,size:usize,alignment:usize,
++        _:vk::SystemAllocationScope)->*mut c_void {
++        COUNTS[0].fetch_add(1,Ordering::Relaxed);
++        COUNTS[1].fetch_add(size as u64,Ordering::Relaxed);
++        unsafe { mi_malloc_aligned(size,alignment.max(16)) }
++    }
++
++    unsafe extern "system" fn release(_: *mut c_void,ptr:*mut c_void) {
++        if !ptr.is_null() {
++            COUNTS[2].fetch_add(1,Ordering::Relaxed);
++            unsafe { mi_free(ptr) };
++        }
++    }
++
++    unsafe extern "system" fn resize(user:*mut c_void,ptr:*mut c_void,size:usize,alignment:usize,
++        scope:vk::SystemAllocationScope)->*mut c_void {
++        if size==0 {
++            unsafe { release(user,ptr) };
++            return std::ptr::null_mut();
++        }
++        if ptr.is_null() { return unsafe { allocate(user,size,alignment,scope) }; }
++        COUNTS[3].fetch_add(1,Ordering::Relaxed);
++        unsafe { mi_realloc_aligned(ptr,size,alignment.max(16)) }
++    }
++
++    pub(super) fn callbacks()->Option<vk::AllocationCallbacks<'static>> {
++        static ACTIVE:OnceLock<bool>=OnceLock::new();
++        ACTIVE.get_or_init(||unsafe {
++            let name=getprogname();
++            !name.is_null() && CStr::from_ptr(name)==c"Yuanshen"
++        }).then(||vk::AllocationCallbacks {
++            pfn_allocation:Some(allocate),
++            pfn_reallocation:Some(resize),
++            pfn_free:Some(release),
++            ..Default::default()
++        })
++    }
++}
++
++pub(crate) fn host_allocator()->Option<vk::AllocationCallbacks<'static>> {
++    #[cfg(target_os="ios")]
++    { host_heap::callbacks() }
++    #[cfg(not(target_os="ios"))]
++    { None }
++}
+ use std::panic::Location;
+ use std::sync::atomic::{AtomicBool, Ordering};
+ use std::sync::Mutex;
+@@ -123,7 +191,7 @@
+         return false;
+     };
+     // SAFETY: the caller's.
+-    unsafe { instance.destroy_instance(None) };
++    unsafe { instance.destroy_instance(host_allocator().as_ref()) };
+     exit_guard::called(Call::DestroyInstance);
+     true
+ }
+--- a/translator/crates/metal2vulkan-runtime/src/device/create.rs
++++ b/translator/crates/metal2vulkan-runtime/src/device/create.rs
+@@ -959,7 +959,7 @@
+     info: &vk::InstanceCreateInfo<'_>,
+ ) -> ash::prelude::VkResult<ash::Instance> {
+     // SAFETY: the caller's.
+-    let made = unsafe { entry.create_instance(info, None) };
++    let made = unsafe { entry.create_instance(info, release::host_allocator().as_ref()) };
+     exit_guard::instance_made();
+     made
+ }

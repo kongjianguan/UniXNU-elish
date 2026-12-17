@@ -1,0 +1,22 @@
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -800,6 +800,7 @@
+
+ extern "C" void nmb_sample_allocations(uint64_t *);
+ extern "C" void nmb_encode_begin();
++extern "C" void nmb_vk_heap_counts(uint64_t *);
+ extern "C" void nmb_encode_batch();
+ extern "C" void nmb_encode_totals(uint64_t *);
+ extern "C" bool nmb_render_costs(const NmbDevice *,uint64_t *,size_t);
+@@ -930,6 +931,11 @@
+  if(!nmb_device_texture_counts(gDevice,pages) || !nmb_device_work_stats(gDevice,work) ||
+     !nmb_device_memory_counts(gDevice,mc))abort();
+  char placement[340];
++ uint64_t host[4]={};
++ nmb_vk_heap_counts(host);
++ snprintf(placement,sizeof placement,"detail vkHeap allocated=%llu bytes=%llu freed=%llu resized=%llu",
++  U(host[0]),U(host[1]),U(host[2]),U(host[3]));
++ write(placement);
+  uint64_t push[4]={};
+  gPushStats(push);
+  snprintf(placement,sizeof placement,"detail pushStorage retained=%llu bytes=%llu allocated=%llu grown=%llu",
