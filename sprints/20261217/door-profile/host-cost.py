@@ -1,7 +1,7 @@
 from collections import Counter
 import json,re,sys
 import measure as m
-from restart import recovered_range
+from restart import recovered_range,restart_events
 
 methods=('state_and_other','make','end','indexed','draw','submit')
 bins=('1-64','65-256','257-1024','1025-16384','16385+')
@@ -36,6 +36,12 @@ def analyze(folder,window,profile):
         pid,={row['pid'] for row in event}
         a,b=recovered_range(event)
         m.require((folder/'observe-error.txt').exists() and b-a>32_000_000,'缺少故障诊断窗口')
+    elif profile=='door-state' and not (folder/window).exists():
+        pid=m.read(folder/'door-ready.json')['pid']
+        a,b=[int(t) for t in re.findall(r'\[c3-window\] event=(?:start|end) name=yuanshen-door us=(\d+) ',raw)]
+        interrupted=restart_events(raw.splitlines(),pid)
+        m.require((folder/'observe-error.txt').exists() and interrupted and
+                  a<interrupted[0]['before'][1]<interrupted[0]['after'][1]<b,'缺少故障中断窗口')
     else:
         w=m.read(folder/window)
         pid=w['pid']
@@ -73,6 +79,7 @@ def analyze(folder,window,profile):
                   '编码缓存计数异常')
         result['worker_cache']=dict(requests=n,hits=h,hit_percent=round(100*h/n,3),kept=sample['kept'],
             held_bytes=right['sample']['held'],lifetime_peak_bytes=peak,flushes=sample['flushes'])
+        if 'trimmed' in sample:result['worker_cache']['trimmed']=sample['trimmed']
     counts=Counter()
     for i,name in enumerate(methods):
         row=delta(left['method'][i],right['method'][i])

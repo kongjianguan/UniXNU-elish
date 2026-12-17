@@ -1,0 +1,38 @@
+--- a/src/freedreno/vulkan/tu_cmd_buffer.cc
++++ b/src/freedreno/vulkan/tu_cmd_buffer.cc
+@@ -4302,7 +4302,8 @@
+    const uint32_t slot = seq % 512;
+    const uint64_t key = __atomic_load_n(&tu_layout_stats[slot], __ATOMIC_ACQUIRE);
+    const struct tu_bo *bo = p_atomic_read(&tu_pass_ts_bo);
+-   if (!bo || !seq || (seq & 224) || key >> 32 != seq || count != tu_metric_count)
++   static const bool counters = getenv("ELISH_PASS_COUNTERS") != nullptr;
++   if (!counters || !bo || !seq || (seq & 224) || key >> 32 != seq || count != tu_metric_count)
+       return false;
+    const volatile uint64_t *p = (const volatile uint64_t *)bo->map + slot * tu_stamp_words;
+    if (!p[0] || !p[1] || !p[2] || !p[4])
+@@ -4449,8 +4450,9 @@
+       struct tu_pass_rec rec = tu_pass_ring[s % 512];
+       if (rec.seq != s)
+          continue;
++      static const bool measure = getenv("ELISH_DIRECT_ASPECT") != nullptr;
+       struct tu_bo *bo = p_atomic_read(&tu_pass_ts_bo);
+-      if (bo) {
++      if (bo && (!measure || rec.mode > 2 || s % 512 < 128)) {
+          const volatile uint64_t *words = (const volatile uint64_t *) bo->map + (s % 512) * tu_stamp_words;
+          const uint64_t begin = words[0], end = words[1];
+          if (begin && end) {
+@@ -4507,11 +4509,11 @@
+    tu_autotune::rp_ctx_t rp_ctx = NULL;
+    const bool sysmem = use_sysmem_rendering(cmd_buffer, &rp_ctx, rp_key);
+    const uint32_t seq = tu_pass_trace_on() ? tu_note_render_mode(cmd_buffer, sysmem) : 0;
+-   const uint64_t stamps = seq ? tu_pass_ts_slot(cmd_buffer, seq) : 0;
+    static const bool measure = getenv("ELISH_DIRECT_ASPECT") != nullptr;
++   const uint64_t stamps = seq && (!measure || seq % 512 < 128) ? tu_pass_ts_slot(cmd_buffer, seq) : 0;
+    const bool clocks = CHIP == A6XX && measure && stamps && cmd_buffer->state.rp.drawcall_count >= 10;
+-   // A650 诊断镜像每 256 个渲染步骤抽取连续 32 个。等待只在硬件计数时启用。
+-   const bool sample = clocks && !(seq & 224) && cmd_buffer->device->physical_device->dev_id.gpu_id == 650;
++   static const bool counters = getenv("ELISH_PASS_COUNTERS") != nullptr;
++   const bool sample = clocks && counters && !(seq & 224) && cmd_buffer->device->physical_device->dev_id.gpu_id == 650;
+    if (sample)
+       tu_pass_work(&cmd_buffer->cs, stamps + 48, true);
+    if (clocks)

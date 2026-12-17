@@ -1,0 +1,35 @@
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -804,7 +804,7 @@
+ struct HostSample {
+  uint64_t calls[KindCount]={},cost[KindCount]={},heap[30]={},ticks=0;
+ };
+-static std::atomic<uint64_t> sampledBatches{0},poolSnapshot[6],sampledTicks{0},sampledHeap[30],sampledCalls[KindCount],sampledCost[KindCount];
++static std::atomic<uint64_t> sampledBatches{0},poolSnapshot[7],sampledTicks{0},sampledHeap[30],sampledCalls[KindCount],sampledCost[KindCount];
+ static void publish(const HostSample &s) {
+  for(unsigned i=0;i<30;i++)sampledHeap[i].fetch_add(s.heap[i],std::memory_order_relaxed);
+  for(unsigned i=0;i<KindCount;i++) {
+@@ -812,9 +812,9 @@
+   sampledCost[i].fetch_add(s.cost[i],std::memory_order_relaxed);
+  }
+  sampledTicks.fetch_add(s.ticks,std::memory_order_relaxed);
+- uint64_t totals[6]={};
++ uint64_t totals[7]={};
+  nmb_encode_totals(totals);
+- for(unsigned i=0;i<6;i++)poolSnapshot[i].store(totals[i],std::memory_order_relaxed);
++ for(unsigned i=0;i<7;i++)poolSnapshot[i].store(totals[i],std::memory_order_relaxed);
+  sampledBatches.fetch_add(1,std::memory_order_release);
+ }
+ static void hostCosts() {
+@@ -828,9 +828,9 @@
+  mach_timebase_info_data_t tb{};
+  if(mach_timebase_info(&tb)!=KERN_SUCCESS || !tb.denom)abort();
+  const auto batches=sampledBatches.load(std::memory_order_acquire);
+- snprintf(s,sizeof s,"detail sample batches=%llu ticks=%llu num=%u den=%u requests=%llu hits=%llu kept=%llu held=%llu peak=%llu flushes=%llu",
++ snprintf(s,sizeof s,"detail sample batches=%llu ticks=%llu num=%u den=%u requests=%llu hits=%llu kept=%llu held=%llu peak=%llu flushes=%llu trimmed=%llu",
+   U(batches),U(sampledTicks.load()),tb.numer,tb.denom,U(poolSnapshot[0].load()),U(poolSnapshot[1].load()),
+-  U(poolSnapshot[2].load()),U(poolSnapshot[3].load()),U(poolSnapshot[4].load()),U(poolSnapshot[5].load()));
++  U(poolSnapshot[2].load()),U(poolSnapshot[3].load()),U(poolSnapshot[4].load()),U(poolSnapshot[5].load()),U(poolSnapshot[6].load()));
+  write(s);
+  for(unsigned i=0;i<KindCount;i++) {
+   snprintf(s,sizeof s,"detail method kind=%u calls=%llu ticks=%llu",i,U(sampledCalls[i].load()),U(sampledCost[i].load()));

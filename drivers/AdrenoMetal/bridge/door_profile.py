@@ -65,6 +65,8 @@ def aspect_driver(additions):
         patches.append(bridge/'turnip-inferred-feedback.patch')
     if 'lanes' in additions:
         patches.extend([bridge/'turnip-linear-load.patch',bridge/'turnip-ir3-jump-sync.patch'])
+    if 'steady' in additions:
+        patches.extend([bridge/'turnip-a650-cache-waits.patch',bridge/'turnip-sampled-clock.patch'])
     driver=turnip_component(patches)
     exports=subprocess.check_output(['nm','-gU',driver[0]],text=True)
     for name in names:
@@ -72,12 +74,13 @@ def aspect_driver(additions):
     return driver
 
 def configure(mode):
+    stages=('bindings','routing','lanes','steady')
     additions={'sweep':['sweep'],'samples':['sweep','samples'],'aspect':['aspect'],
                'flow':['aspect','flow'],'tiled':['aspect','flow','tiled','worker'],
                'counts':['aspect','flow','tiled','worker','work','cursor'],
                'atcall':['aspect','flow','tiled','worker','work','cursor','atcall'],
                'ordered':['aspect','flow','tiled','worker','work','cursor','atcall','ordered'],
-               'depth':['aspect','flow','tiled','worker','work','cursor','atcall','ordered','depth']}['depth' if mode in ('bindings','routing','lanes') else mode]
+               'depth':['aspect','flow','tiled','worker','work','cursor','atcall','ordered','depth']}['depth' if mode in stages else mode]
     names=['frame-profile','metal-turn-plane','metal-game-metrics','metal-app-frames','metal-layer-light',
            'metal-display-pass','metal-encoding','metal-yuanshen-profile']+['metal-door-'+n for n in additions]
     patches=[bridge/(n+'.patch') for n in names]
@@ -86,15 +89,16 @@ def configure(mode):
     if 'tiled' in additions:rust_bridge.patches.append(bridge/'translator-tiled-targets.patch')
     if 'ordered' in additions:rust_bridge.patches.append(bridge/'translator-ordered-inputs.patch')
     if 'depth' in additions:rust_bridge.patches.append(bridge/'translator-encoder-parts.patch')
-    if mode in ('bindings','routing','lanes'):additions.append('bindings')
-    if mode in ('routing','lanes'):
-        additions.append('routing')
+    if mode in stages:additions.extend(stages[:stages.index(mode)+1])
+    if 'routing' in additions:
         patches.append(bridge/'metal-door-routing.patch')
         rust_bridge.patches.append(bridge/'translator-encode-meter.patch')
-    if mode=='lanes':
-        additions.append('lanes')
+    if 'lanes' in additions:
         patches.append(bridge/'metal-door-lanes.patch')
         rust_bridge.patches.append(bridge/'translator-encode-cache.patch')
+    if 'steady' in additions:
+        patches.append(bridge/'metal-door-trim.patch')
+        rust_bridge.patches.append(bridge/'translator-encode-trim.patch')
     return additions,patches
 
 def build(mode,output):

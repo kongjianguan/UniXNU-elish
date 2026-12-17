@@ -82,6 +82,19 @@ def interrupted(folder,raw,result,out):
     out.update(verdict='FAIL',interrupted_window=dict(pid=pid,window_us=[start,end],duration_s=(end-start)/1e6,
                completions=data['n'],completion_rate=data['n']*1e6/(end-start),frames=data,
                screenshots=[ready['file'],shots[-1]['file']],restarts=rows))
+    profile=folder/'door-state/profile.json'
+    events=read(profile)
+    logs=[e['detail'] for e in events if e['pid']==pid]
+    targets=[m.fields(s) for s in logs if s.startswith('attachment cb=')]
+    passes=[m.fields(s) for s in logs if s.startswith('render seq=')]
+    meters=[m.fields(s[7:]) for s in logs if s.startswith('detail meter ')]
+    samples={p['seq']:p for p in passes if start<=p['time']<end}
+    if targets and samples:
+        work=m.per_pass(samples,targets,{r['seq']:r for r in meters})
+        require(work['canvas']=='2560x1600' and work['steps'][8]['samples']==[4],'原生配置变化')
+        out['interrupted_window']['passes']=work
+    done=[int(p[3]) for line in lines if (p:=m.game.fullmatch(line)) and int(p[1])==pid and start<=int(p[3])<end]
+    out['interrupted_window']['queue']=m.queue_cost([e for e in events if e['pid']==pid],done,start,end)
     return out
 
 def failure(name):

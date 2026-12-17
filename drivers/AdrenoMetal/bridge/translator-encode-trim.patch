@@ -1,0 +1,104 @@
+--- a/drivers/AdrenoMetal/bridge/NativeMetalBridge.rs
++++ b/drivers/AdrenoMetal/bridge/NativeMetalBridge.rs
+@@ -24,6 +24,7 @@
+         layout:Option<Layout>,
+         blocks:[*mut u8;24],
+         len:usize,
++        low:usize,
+     }
+
+     struct Pool {
+@@ -34,6 +35,8 @@
+         hits:u64,
+         kept:u64,
+         flushes:u64,
++        batches:u32,
++        trimmed:u64,
+     }
+
+     impl Pool {
+@@ -47,6 +50,7 @@
+             for slot in &mut self.groups[Self::group(layout)] {
+                 if slot.len!=0 && slot.layout==Some(layout) {
+                     slot.len-=1;
++                    slot.low=slot.low.min(slot.len);
+                     self.bytes-=layout.size();
+                     self.hits=self.hits.wrapping_add(1);
+                     return slot.blocks[slot.len];
+@@ -78,6 +82,27 @@
+             true
+         }
+
++        fn trim(&mut self) {
++            self.batches=self.batches.wrapping_add(1);
++            if self.batches&127!=0 { return; }
++            for slot in self.groups.iter_mut().flatten() {
++                if let Some(layout)=slot.layout {
++                    // 两次检查之间从未取出的块位于数组底部。
++                    let idle=slot.low;
++                    if idle!=0 {
++                        for &p in &slot.blocks[..idle] {
++                            unsafe { System.dealloc(p,layout) };
++                        }
++                        slot.blocks.copy_within(idle..slot.len,0);
++                        slot.len-=idle;
++                        self.bytes-=idle*layout.size();
++                        self.trimmed=self.trimmed.wrapping_add(idle as u64);
++                    }
++                    slot.low=slot.len;
++                }
++            }
++        }
++
+         fn clear(&mut self) {
+             for slot in self.groups.iter_mut().flatten() {
+                 if let Some(layout)=slot.layout {
+@@ -85,6 +110,7 @@
+                         unsafe { System.dealloc(p,layout) };
+                     }
+                     slot.len=0;
++                    slot.low=0;
+                 }
+             }
+             self.bytes=0;
+@@ -117,8 +143,8 @@
+
+     #[unsafe(no_mangle)]
+     pub unsafe extern "C" fn nmb_encode_begin() {
+-        const EMPTY:Bucket=Bucket{layout:None,blocks:[null_mut();24],len:0};
+-        let pool=Box::new(Pool{groups:[[EMPTY;WAYS];32],bytes:0,peak:0,requests:0,hits:0,kept:0,flushes:0});
++        const EMPTY:Bucket=Bucket{layout:None,blocks:[null_mut();24],len:0,low:0};
++        let pool=Box::new(Pool{groups:[[EMPTY;WAYS];32],bytes:0,peak:0,requests:0,hits:0,kept:0,flushes:0,batches:0,trimmed:0});
+         CACHE.with(|cache|cache.replace(Some(pool)));
+         WORKER.set(true);
+         ENABLED.store(true,Ordering::Relaxed);
+@@ -126,18 +152,23 @@
+
+     #[unsafe(no_mangle)]
+     pub unsafe extern "C" fn nmb_encode_batch() {
+-        if PRESSURE.load(Ordering::Acquire) && PRESSURE.swap(false,Ordering::AcqRel) {
+-            CACHE.with(|cache| {
+-                if let Some(pool)=cache.borrow_mut().as_deref_mut() { pool.clear(); }
+-            });
+-        }
++        CACHE.with(|cache| {
++            let mut entry=cache.borrow_mut();
++            if let Some(pool)=entry.as_deref_mut() {
++                if PRESSURE.load(Ordering::Acquire) && PRESSURE.swap(false,Ordering::AcqRel) {
++                    pool.clear();
++                } else {
++                    pool.trim();
++                }
++            }
++        });
+     }
+
+     #[unsafe(no_mangle)]
+     pub unsafe extern "C" fn nmb_encode_totals(out:*mut u64) {
+         CACHE.with(|cache| {
+             if let Some(p)=cache.borrow().as_deref() {
+-                let values=[p.requests,p.hits,p.kept,p.bytes as u64,p.peak as u64,p.flushes];
++                let values=[p.requests,p.hits,p.kept,p.bytes as u64,p.peak as u64,p.flushes,p.trimmed];
+                 unsafe { out.copy_from_nonoverlapping(values.as_ptr(),values.len()) };
+             }
+         });
