@@ -33,7 +33,7 @@ usage() {
 
 while [ $# -gt 0 ]; do
     case $1 in
-        --tag) [ $# -ge 2 ] || usage; TAG=$2; shift 2 ;;
+        --tag) [[ $# -ge 2 && $2 != -* ]] || usage; TAG=$2; shift 2 ;;
         --jobs) [ $# -ge 2 ] || usage; JOBS=$2; shift 2 ;;
         --no-pull) PULL=0; shift ;;
         --dry-run) DRY_RUN=1; shift ;;

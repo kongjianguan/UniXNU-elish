@@ -2,6 +2,14 @@
 set -euo pipefail
 scripts=$(cd -- "$(dirname -- "$0")" && pwd -P)
 cd "$scripts/.."
+if [[ ${1:-} == --dry-run && $# == 1 ]]; then
+    exec python3 -B scripts/elish_disk.py --dry-run --profile venus
+fi
+if [[ $# -lt 2 || $# -gt 3 || $1 == -* || $2 == -* ||
+      ( $# == 3 && $3 != --surface-store && $3 != --drawable-store ) ]]; then
+    printf 'Usage: %s --dry-run | SOURCE TAG [--surface-store|--drawable-store]\n' "$0" >&2
+    exit 2
+fi
 root=${UNIXNU_BUILD_ROOT:-/home/misaka/workspace/unixnu-elish-build}
 source_tag=${1:?expected kernel source tag}
 tag=${2:?expected output tag}

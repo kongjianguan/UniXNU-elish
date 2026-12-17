@@ -110,7 +110,7 @@ def sizes():
         if entry.is_symlink() or entry.is_dir():
             continue
         totals['protected'] += entry.stat().st_blocks * 512
-    listing = subprocess.check_output(['du', '-k', '-d', '1', LOCAL], text=True)
+    listing = disk.local_du('-k', '-d', '1', LOCAL)
     for line in listing.splitlines():
         blocks, folder = line.split('\t', 1)
         path = Path(folder)
