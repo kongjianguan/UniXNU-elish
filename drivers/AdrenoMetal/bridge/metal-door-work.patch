@@ -6,7 +6,7 @@
 +static bool (*gPassWork)(uint32_t,uint64_t *,unsigned);
  static std::atomic_uint64_t gDepthCopies{0},gStencilCopies{0},gAspectBytes{0};
 @@ -842,4 +843,13 @@
-    p.seq,U(v[0]),U(v[2]),U(v[1]),U(v[3]),uint32_t(v[4])&255,uint32_t(v[4]>>8)&255,uint32_t(v[4]>>16));
+     p.seq,U(v[0]),U(v[2]),U(v[1]),U(v[3]),uint32_t(v[4])&255,uint32_t(v[4]>>8)&255,uint32_t(v[4]>>16));
     write(info);
 +   uint64_t w[20]={};
 +   if(p.draws>=10 && gPassWork(p.seq,w,20)) {

@@ -1,0 +1,87 @@
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -879,8 +879,7 @@
+ };
+ static std::atomic_uint worker{0};
+-static void sampleWorker() {
+- const auto thread=worker.load();
+- if(!thread)return;
+- auto tag=[](uintptr_t pc)->std::string {
++static std::atomic_uintptr_t currentCall{0};
++static std::atomic_uint64_t currentBatch{0};
++static std::string tag(uintptr_t pc) {
+   Dl_info d{};
+   if(!pc || !dladdr((const void *)pc,&d) || !d.dli_fname || !d.dli_fbase)return "-";
+@@ -903,5 +902,36 @@
+   snprintf(s,sizeof s,"%c%llx",kind,(unsigned long long)(pc-(uintptr_t)d.dli_fbase));
+   return s;
+- };
++}
++static void inspectWorker(const arm_thread_state64_t &regs) {
++ const uint64_t batch=currentBatch.load(std::memory_order_relaxed);
++ const auto call=tag(currentCall.load(std::memory_order_relaxed));
++ const auto pc=tag(arm_thread_state64_get_pc(regs)),lr=tag(arm_thread_state64_get_lr(regs));
++ char line[256];
++ snprintf(line,sizeof line,"detail cursor batch=%llu call=%s pc=%s lr=%s",(unsigned long long)batch,call.c_str(),pc.c_str(),lr.c_str());
++ write(line);
++ uintptr_t fp=__darwin_arm_thread_state64_get_fp(regs);
++ const uintptr_t sp=__darwin_arm_thread_state64_get_sp(regs);
++ std::string row;
++ for(unsigned i=0;i<36 && fp>=sp && fp-sp<(1u<<20) && !(fp&15);++i) {
++  uintptr_t pair[2];
++  vm_size_t read=0;
++  if(vm_read_overwrite(mach_task_self(),fp,sizeof pair,(vm_address_t)pair,&read)!=KERN_SUCCESS || read!=sizeof pair)break;
++  row+=" "+tag(pair[1]&0x0000ffffffffffffull);
++  if(row.size()>164) {
++   snprintf(line,sizeof line,"detail cursorPC end=%u%s",i+1,row.c_str());
++   write(line);
++   row.clear();
++  }
++  if(pair[0]<=fp)break;
++  fp=pair[0];
++ }
++ if(!row.empty()) {
++  snprintf(line,sizeof line,"detail cursorPC tail%s",row.c_str());
++  write(line);
++ }
++}
++static void sampleWorker() {
++ const auto thread=worker.load();
++ if(!thread)return;
+  std::vector<std::string> lines;
+  std::string row;
+@@ -2885,4 +2915,5 @@
+    for(size_t offset=0;offset<chunk.used;) {
+     const Header &header=*reinterpret_cast<const Header *>(chunk.bytes.get()+offset);
++    if(LaunchProfile::enabled)LaunchProfile::currentCall.store((uintptr_t)header.run,std::memory_order_relaxed);
+     header.run(chunk.bytes.get()+offset+rounded(sizeof(Header)));
+     offset+=header.size;
+@@ -2935,7 +2966,12 @@
+     encodeAdoptReference();
+     batchStage(batch->serial,2,batch->enqueuedUs,tasks,depth);
+-    const uint64_t cpuBefore=diagOn()?threadCpuUs():0;
+-    @autoreleasepool {batch->run();}
+-    batchStage(batch->serial,3,batch->enqueuedUs,tasks,depth,diagOn()?(uint32_t)(threadCpuUs()-cpuBefore):0);tEncodeBatchId=0;
++    const uint64_t cpuBefore=diagOn() && traceWanted()?threadCpuUs():0;
++    if(LaunchProfile::enabled)LaunchProfile::currentBatch.store(batch->serial,std::memory_order_relaxed);
++    @autoreleasepool {
++     batch->run();
++     if(LaunchProfile::enabled)LaunchProfile::currentCall.store(0,std::memory_order_relaxed);
++    }
++    if(LaunchProfile::enabled)LaunchProfile::currentBatch.store(0,std::memory_order_relaxed);
++    batchStage(batch->serial,3,batch->enqueuedUs,tasks,depth,cpuBefore?(uint32_t)(threadCpuUs()-cpuBefore):0);tEncodeBatchId=0;
+     lock.lock();t.spare.push_back(batch);t.done++;t.idle.notify_all();
+    }
+@@ -6601,9 +6637,10 @@
+      thread_info(list[i],THREAD_BASIC_INFO,(thread_info_t)&basic,&b)==KERN_SUCCESS &&
+      thread_get_state(list[i],ARM_THREAD_STATE64,(thread_state_t)&regs,&c)==KERN_SUCCESS) {
++   if(list[i]==worker.load())inspectWorker(regs);
+    Dl_info pc{},lr{};
+    dladdr((const void *)arm_thread_state64_get_pc(regs),&pc);
+    dladdr((const void *)arm_thread_state64_get_lr(regs),&lr);
+-   snprintf(line,sizeof line,"detail stuck thread=%u main=%d state=%d pc=%.72s caller=%.72s",
+-    uint32_t(id.thread_id),list[i]==mainThread.load(),basic.run_state,pc.dli_sname?:"-",lr.dli_sname?:"-");
++   snprintf(line,sizeof line,"detail stuck thread=%u main=%d worker=%d state=%d pc=%.72s caller=%.72s",
++    uint32_t(id.thread_id),list[i]==mainThread.load(),list[i]==worker.load(),basic.run_state,pc.dli_sname?:"-",lr.dli_sname?:"-");
+    write(line);
+   }
