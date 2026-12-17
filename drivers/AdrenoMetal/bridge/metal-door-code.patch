@@ -1,0 +1,85 @@
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -386,7 +386,7 @@
+ }
+ // d: at a batch's end (phase 3), the CPU time the encoding thread spent in it, in us (the rest of its run was waiting).
+ static void batchStage(uint64_t batch,uint32_t phase,uint64_t queuedUs,uint32_t tasks,uint32_t depth,uint32_t cpuUs=0) {
+- if(!diagOn())return;
++ if(!diagOn() || !traceWanted())return;
+  TraceRec rec={};rec.type=14;rec.t0=nowUs();rec.t1=batch;rec.t2=queuedUs;rec.a=phase;rec.b=tasks;rec.c=depth;rec.d=cpuUs;rec.tid=threadIdLow();tracePush(rec);
+ }
+ static thread_local uint64_t tDetailCommand;
+@@ -884,6 +884,7 @@
+   write(s);
+  }
+ }
++static std::atomic_uint64_t renderCount{0},queryBuffers{0},queryEnables{0};
+ static void drawTimes() {
+  static uint32_t emitted=0;
+  static unsigned checks=0;
+@@ -892,7 +893,7 @@
+  ++checks;
+  for(unsigned slot=0;slot<12;++slot) {
+   if(emitted&(1u<<slot))continue;
+-  uint32_t v[18]={};
++  uint32_t v[34]={};
+   if(!gDrawTimes(slot,0,v))continue;
+   char info[256];
+   snprintf(info,sizeof info,"detail slicePass slot=%u seq=%u width=%u height=%u secondary=%u ns=%u",slot,v[0],v[14],v[15],v[16],v[17]);
+@@ -903,6 +904,9 @@
+    snprintf(line,sizeof line,"detail slice slot=%u seq=%u draw=%u count=%u tiles=%u seen=%u ns=%u peak=%u hash=%x flags=%u vertices=%u fs=%u regs=%u tex=%u sy=%u ss=%u",
+     slot,v[0],i,v[1],v[2],v[3],v[4],v[5],v[6],v[7],v[8],v[9],v[10],v[11],v[12],v[13]);
+    write(line);
++   snprintf(line,sizeof line,"detail code slot=%u seq=%u draw=%u hash=%x preamble=%u nops=%u mov=%u cov=%u cat2=%u cat3=%u cat4=%u cat6=%u ldp=%u stp=%u waves=%u group=%u halfRegs=%u early=%u loops=%u pending=%u",
++    slot,v[0],i,v[6],v[18],v[19],v[20],v[21],v[22],v[23],v[24],v[25],v[26],v[27],v[28],v[29],v[30],v[31],v[32],v[33]);
++   write(line);
+   }
+   emitted|=1u<<slot;
+  }
+@@ -915,6 +919,10 @@
+ static void details() {
+  hostCosts();
+  drawTimes();
++ char occlusion[192];
++ snprintf(occlusion,sizeof occlusion,"detail occlusion passes=%llu buffers=%llu enabled=%llu",
++  (unsigned long long)renderCount.load(),(unsigned long long)queryBuffers.load(),(unsigned long long)queryEnables.load());
++ write(occlusion);
+  using U=unsigned long long;
+  uint64_t pages[8]={},work[10]={},mc[10]={};
+  if(!nmb_device_texture_counts(gDevice,pages) || !nmb_device_work_stats(gDevice,work) ||
+@@ -3651,6 +3659,7 @@
+  if(mode!=MTLDepthClipModeClip && !told.exchange(true))NBLOG(@"native-metal: depth clamp requested; drawn with depth clipping");
+ }
+ - (void)setVisibilityResultMode:(MTLVisibilityResultMode)mode offset:(NSUInteger)offset {
++ if(LaunchProfile::enabled && mode!=MTLVisibilityResultModeDisabled)++LaunchProfile::queryEnables;
+  ENCODE([self check:nmb_render_set_visibility_mode(self.handle,mode,offset) what:"setVisibilityResultMode"]);
+ }
+ - (void)setFragmentTexture:(id<MTLTexture>)t atTextureIndex:(NSUInteger)ti samplerState:(id<MTLSamplerState>)s atSamplerIndex:(NSUInteger)si {
+@@ -4536,7 +4545,9 @@
+  pass.depth.resolve_filter=d.depthAttachment.depthResolveFilter;pass.stencil.resolve_filter=d.stencilAttachment.stencilResolveFilter;
+  pass.width=d.renderTargetWidth;pass.height=d.renderTargetHeight;pass.array_length=d.renderTargetArrayLength;pass.samples=singleSample() && d.defaultRasterSampleCount?1:d.defaultRasterSampleCount;
+  pass.tile_width=d.tileWidth;pass.tile_height=d.tileHeight;pass.imageblock_sample_length=d.imageblockSampleLength;pass.threadgroup_memory_length=d.threadgroupMemoryLength;
++ if(LaunchProfile::enabled)++LaunchProfile::renderCount;
+  if(d.visibilityResultBuffer) {
++  if(LaunchProfile::enabled)++LaunchProfile::queryBuffers;
+   if(![(id)d.visibilityResultBuffer isKindOfClass:[NBBuffer class]]){[self refuse:@"foreign visibility result buffer"];return nil;}
+   [self own:d.visibilityResultBuffer];
+   pass.visibility=[(NBBuffer *)d.visibilityResultBuffer handle];
+@@ -6525,7 +6536,7 @@
+  const bool capture=(nativeIsRenderServer() || game) && !gCacheRoot.empty();
+  if(LaunchProfile::applies()) {
+   setenv("ELISH_OPTIMIZED_HDR","1",1);
+-  if(setenv("ELISH_DRAW_TIMES","1",1))abort();
++  if(setenv("ELISH_DRAW_TIMES","1",1) || setenv("ELISH_PASS_COUNTERS","1",1))abort();
+   if(setenv("ELISH_DIRECT_ASPECT","1",1) || setenv("ELISH_PIPELINE_FETCH","1",1))abort();
+   gEncodeThread=access("/private/var/ngpu/debug/no-encode-thread",F_OK)!=0;
+   if(gEncodeThread && setenv("NATIVE_METAL_FLOW","6",1))abort();
+@@ -6542,7 +6553,7 @@
+  gPassWork=reinterpret_cast<decltype(gPassWork)>(dlsym(driver,"tu_darwin_pass_work"));
+  gBinUs=reinterpret_cast<decltype(gBinUs)>(dlsym(driver,"tu_darwin_bin_us"));
+  gPassProgress=reinterpret_cast<decltype(gPassProgress)>(dlsym(driver,"tu_darwin_pass_progress"));
+- gDrawTimes=reinterpret_cast<decltype(gDrawTimes)>(dlsym(driver,"tu_darwin_draw_times"));
++ gDrawTimes=reinterpret_cast<decltype(gDrawTimes)>(dlsym(driver,"tu_darwin_draw_code"));
+  if(!gAspectCopy || !gPassTiles || !gPassStats || !gPassWork || !gBinUs || !gPassProgress || !gDrawTimes)abort();
+  gLoaderPath=loader;
+  LaunchProfile::start();

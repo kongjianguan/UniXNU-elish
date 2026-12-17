@@ -235,6 +235,16 @@ Mesa `c88b6ebd3835dfcf0c5764fc7444e6dd2765c08e` 在已有描述符失效操作�
 
 转译器的 `render_passes_begun_instances` 记录由次级命令缓冲区执行绘制的渲染实例。`sections` 在单次提交的命令缓冲区中依据附件格式、采样和深度状态选择采样对象，合并命令时保留对应的采样编号。实际面积、分块次数和步骤首尾时间在主命令缓冲区记录。三个采样时段共十二组，逐组核实所有绘制的分块计时及步骤总时间。另行采集转译器的临时纹理、绘制复用、命令缓冲区和资源绑定计数。
 
+## 粒子分块与着色器开销
+
+[door73aj](../live-upstream-door73aj/REPORT.md) 在 240.029526 秒时中断。进程 358 已完成 5,277 帧，区间平均 21.985 FPS，GPU 平均 32.366 毫秒，编码线程每帧 CPU 时间中位数 35.588 毫秒。同步点 14171 发生一次 GPU 重启。帧序号 6231 至 6232 的间隔为 1.085432 秒。现场另有一份 SpringBoard 异常报告。镜像使用 900 秒看门狗，已确认自动返回 fastboot。该场只用于诊断。
+
+在 `.local/gfx-hil/door73aj/door-state/profile.json` 中，时间 738987242、739291600、739590223 微秒的进度均指向步骤序号 154733。该步骤有 64 次绘制，819×512、4 倍采样。分箱已完成，最近的分块标记为 12，结束时间戳仍为零。该编号表示最后发出的进度标记，无法直接确定卡住的绘制。抽样时第一个绘制写入逐采样深度，之后切换为逐像素测试。两者的依赖关系是需要验证的原因之一。
+
+12 组分块样本均完整。3 次粒子采样中，程序 `99641ee0` 每次均出现 33 次，合计间隔的中位数为 4.188 毫秒。第 4 步中 `9d6a2220` 的 38 次绘制合计中位数为 2.892 毫秒。第 13 步第一项 `da5d17b6` 的单次中位数为 1.741 毫秒。相邻时间戳差包含流水线中相邻工作的影响。
+
+27 组统计的首尾差折算为每次提交约 26 个次级命令缓冲区、210 次描述符推送、613 项描述符写入。布局检查是全部未直接在主命令缓冲区内编码的首个拒绝条件。未记录新的管线查询、临时纹理读入或写回。诊断构建 `depthsync` 在 A650 的 D32S8、4 倍采样 GMEM 绘制中，当逐采样深度写入切换到非逐采样绘制时等待此前的绘制完成。它额外记录程序指令构成、遮挡查询和硬件计数。
+
 ## 复核
 
 本机原始记录在 `.local/gfx-hil/door73*/`。每场的 `console.log`、截图、窗口、诊断数据和构建摘要均按 `result.json` 校验。会话报告在 `sprints/20261217/live-upstream-door73*/`，完整对照保存在前一日。原始设备文件只留在本机。
@@ -265,6 +275,7 @@ Mesa `c88b6ebd3835dfcf0c5764fc7444e6dd2765c08e` 在已有描述符失效操作�
 | door73ag | 06591f1 | 179 | `9d1083a67a601fa406f6a8883f4ba82b3d800488a01bb7fa68eadf460d7ac17f` |
 | door73ah | 0808582 | 180 | `3319bdb0e981f851d22c0d6c9b3394656d1d7cf836a50484ed71008bea49ffc5` |
 | door73ai | afe1579 | 182 | `01410402697ed052f3422987ea58ca7bd511e7c029a2ab9c1a9b8defe3ec4615` |
+| door73aj | 076ba63 | 184 | `83b9e4ca3691708ecc57618b77bfbe0499278a26baa70724f6d675b927676f2a` |
 
 在仓库根目录使用下列命令。逐步骤 CSV 的分块数和硬件分箱列仅在直接复制构建中采集。每行的 GPU 时间和前置间隔为中位数。首步的前置间隔不包含上一帧结束到本帧开始的时间。
 
@@ -302,6 +313,8 @@ python3 -B sprints/20261217/door-profile/pass-timing.py door73ah
 python3 -B sprints/20261217/door-profile/draw-times.py door73ah
 python3 -B sprints/20261217/door-profile/measure.py door73ai
 python3 -B sprints/20261217/door-profile/pass-timing.py door73ai
+python3 -B sprints/20261217/door-profile/restart.py door73aj
+python3 -B sprints/20261217/door-profile/draw-times.py door73aj
 python3 -B sprints/20261217/door-profile/host-replay.py
 python3 -B sprints/20261217/door-profile/measure.py --passes | cmp - sprints/20261217/door-profile/passes.csv
 ```
