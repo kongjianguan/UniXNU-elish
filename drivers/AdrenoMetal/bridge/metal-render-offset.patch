@@ -1,0 +1,38 @@
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -889,2 +889,2 @@
+-enum BindingKind { Considered,Buffer,Texture,Sampler,RenderState,BindingKinds };
++enum BindingKind { Considered,Buffer,Texture,Sampler,RenderState,OffsetMove,BindingKinds };
+ static std::atomic_uint64_t bindingCounts[BindingKinds]{};
+@@ -935,2 +935,5 @@
+  write(bindings);
++ snprintf(bindings,sizeof bindings,"detail offset moves=%llu",
++  (unsigned long long)bindingCounts[OffsetMove].load(std::memory_order_relaxed));
++ write(bindings);
+  using U=unsigned long long;
+@@ -3454,6 +3457,12 @@
+   if(buffer && buffer.heap)slot.set=false;
+   else {
+-   const bool same=slot.bind(buffer) && table.offsets[index]==offset;
++   const bool bound=slot.bind(buffer);
++   const bool same=bound && table.offsets[index]==offset;
+    table.offsets[index]=offset;
+    if(_bindings->record(LaunchProfile::Buffer,same))return;
++   if(bound && buffer) {
++    ++_bindings->counts[LaunchProfile::OffsetMove];
++    ENCODE([self check:nmb_encoder_set_buffer_offset(self->_handle,stage,offset,(uint32_t)index) what:"setBufferOffset"]);
++    return;
++   }
+   }
+@@ -3542,3 +3551,10 @@
+ - (void)offset:(NSUInteger)offset index:(NSUInteger)index stage:(uint32_t)stage {
+- if(_bindings && (stage==1 || stage==2) && index<31)_bindings->stages[stage-1].buffers[index].set=false;
++ if(_bindings && (stage==1 || stage==2) && index<31) {
++  auto &table=_bindings->stages[stage-1];
++  auto &slot=table.buffers[index];
++  if(slot.set && slot.object) {
++   if(_bindings->record(LaunchProfile::Buffer,table.offsets[index]==offset))return;
++   table.offsets[index]=offset;
++  } else slot.set=false;
++ }
+  id bound=_dumpBound[@(stage<<8|(uint32_t)index)];
