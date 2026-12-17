@@ -15,6 +15,8 @@ SCRIPTS = ROOT / 'scripts'
 CLIENT = SCRIPTS / 'elish-hotupdate/client.py'
 EXPERIMENT = 'drivers/AdrenoMetal/bridge/metal-render-nohoist.patch'
 EXPERIMENTS = {'nohoist': EXPERIMENT, 'indexfast': 'drivers/AdrenoMetal/bridge/metal-render-indexfast.patch'}
+ORDER = 'drivers/AdrenoMetal/bridge/render-hot.order'
+EXPERIMENTS.update(noubo='drivers/AdrenoMetal/bridge/metal-render-noubo.patch', hotorder=ORDER)
 sys.path[:0] = [str(SCRIPTS), str(SCRIPTS / 'wsl')]
 import elish_disk
 from macho_sign import SIGNER, SIGNER_SHA256, verify_metal
@@ -113,9 +115,18 @@ def compare(control, experiment, patch=EXPERIMENT):
     for key in ('rust', 'compiler', 'driver', 'reference'):
         check(control[key] == experiment[key], key)
     for key in ('inputs', 'patches'):
+        if patch == ORDER and key == 'patches':
+            check(control[key] == experiment[key], key)
+            continue
         check(control[key].items() < experiment[key].items() and
               experiment[key].keys() - control[key].keys() == {patch}, key)
-    for key, changes in [('sources', {'NativeBridgeMetalFrontend.mm'}),
+    if patch == ORDER:
+        names = (ROOT / ORDER).read_text().splitlines()
+        first, second = control['layout'], experiment['layout']
+        check(first.keys() == second.keys() == set(names) and first != second, 'render layout unchanged')
+        check(all(first[name][1] == second[name][1] > 0 for name in names), 'render function size')
+        check(all(sum(second[left]) == second[right][0] for left, right in zip(names, names[1:])), 'render order')
+    for key, changes in [('sources', set() if patch == ORDER else {'NativeBridgeMetalFrontend.mm'}),
                          ('files', {'NativeAdrenoMetal', 'gpu-build.json', '_CodeSignature/CodeResources'})]:
         check(control[key].keys() == experiment[key].keys() and
               {name for name in control[key] if control[key][name] != experiment[key][name]} == changes, key)
@@ -126,7 +137,7 @@ def main():
     parser.add_argument('labels', nargs='*', metavar='LABEL')
     parser.add_argument('--prepare', action='store_true')
     parser.add_argument('--build', action='store_true')
-    parser.add_argument('--experiment', choices=EXPERIMENTS, default='nohoist')
+    parser.add_argument('--experiment', choices=(*EXPERIMENTS, 'render'), default='nohoist')
     parser.add_argument('--key', type=Path)
     args = parser.parse_args()
     check(args.build == bool(args.key), '--build requires --key; omit both for verification')
@@ -141,8 +152,9 @@ def main():
                 fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
             prepare()
         return
-    check(len(args.labels) == len(set(args.labels)) == 2, f'two distinct labels required: offset, {args.experiment}')
-    targets = dict(zip(('offset', args.experiment), (WORK / name for name in args.labels)))
+    modes = ('offset', 'hotorder', 'noubo') if args.experiment == 'render' else ('offset', args.experiment)
+    check(len(args.labels) == len(set(args.labels)) == len(modes), f'distinct labels required: {modes}')
+    targets = dict(zip(modes, (WORK / name for name in args.labels)))
     for folder in targets.values():
         check(folder.parent == WORK and folder.resolve() == folder and (not args.build or not folder.exists()), folder)
     with (DONOR / 'scripts/elish_disk.py').open('rb') as guard:
@@ -152,10 +164,12 @@ def main():
                 run(SCRIPTS / 'wsl/verify-metal.py', mode, folder.name)
                 run(CLIENT, 'pack', '--component', 'metal-bundle', '--version', '7.3.0', '--key', args.key,
                     '--artifact', folder / 'NativeAdrenoMetal.bundle', '--output-package', folder / 'offline-package')
-        (control, first), (experiment, second) = [verify(folder, mode) for mode, folder in targets.items()]
-        check(first == second, 'GPU metadata')
-        compare(control, experiment, EXPERIMENTS[args.experiment])
-        print(f'PASS: offset / {args.experiment} offline pair')
+        control, first = verify(targets['offset'], 'offset')
+        for mode in modes[1:]:
+            experiment, second = verify(targets[mode], mode)
+            check(first == second, 'GPU metadata')
+            compare(control, experiment, EXPERIMENTS[mode])
+            print(f'PASS: offset / {mode} offline pair')
 
 
 if __name__ == '__main__':

@@ -84,24 +84,27 @@ class WindowsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'unrecorded compiler input'):
             check(deps, self.folder, sources, {}, {})
 
-    def test_nohoist_isolated(self):
+    def test_render_variants_isolated(self):
         tools = runpy.run_path(str(ROOT / 'scripts/wsl/verify-metal.py'))
         profile = tools['door_profile']
         receipt = json.loads((ROOT / '.local/gfx-work/yuanshen/profile73reuse/readback/build.json').read_bytes())
-        results = []
+        results = {}
         with profile.reserve(16):
-            for mode in ('offset', 'nohoist'):
+            for mode in ('offset', 'nohoist', 'noubo', 'hotorder'):
                 folder = self.folder / mode
                 folder.mkdir()
                 with patch.object(profile.rust_bridge, 'patches', profile.rust_bridge.patches.copy()):
                     patches = tools['prepare_sources'](folder, mode, receipt)
                     source = (folder / tools['metal'].frontend.name).read_bytes()
-                    results.append((patches, source, profile.rust_bridge.patches))
-        (control, before, rust), (experiment, after, updated) = results
-        self.assertEqual(experiment, [*control, tools['BRIDGE'] / 'metal-render-nohoist.patch'])
-        self.assertEqual(rust, updated)
+                    results[mode] = patches, source, profile.rust_bridge.patches
+        control, before, rust = results['offset']
+        self.assertEqual(results['hotorder'], results['offset'])
         self.assertEqual(before.count(b'"noearlypreamble"'), 1)
-        self.assertEqual(after, before.replace(b'"noearlypreamble"', b'"noearlypreamble,nopreamble"'))
+        for mode, option in [('nohoist', b'nopreamble'), ('noubo', b'nouboopt')]:
+            experiment, after, updated = results[mode]
+            self.assertEqual(experiment, [*control, tools['BRIDGE'] / f'metal-render-{mode}.patch'])
+            self.assertEqual(rust, updated)
+            self.assertEqual(after, before.replace(b'"noearlypreamble"', b'"noearlypreamble,' + option + b'"'))
 
     def test_index_draw_abi(self):
         tools = runpy.run_path(str(ROOT / 'scripts/wsl/verify-metal.py'))

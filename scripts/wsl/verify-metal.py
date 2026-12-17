@@ -20,6 +20,8 @@ import metal_bundle as metal
 
 BASE_IR3 = b'noearlypreamble'
 TEST_IR3 = BASE_IR3 + b',nopreamble'
+IR3_FLAGS = {'nohoist': TEST_IR3, 'noubo': BASE_IR3 + b',nouboopt'}
+ORDER = BRIDGE / 'render-hot.order'
 
 
 def run(*args, **kwargs):
@@ -97,7 +99,7 @@ def restore(work):
 
 
 def prepare_sources(work, mode, reference):
-    _, patches = door_profile.configure(mode)
+    _, patches = door_profile.configure('offset' if mode == 'hotorder' else mode)
     source = metal.base / 'drivers/AdrenoMetal'
     (work / 'bridge').mkdir()
     shutil.copyfile(metal.header, work / 'bridge' / metal.header.name)
@@ -105,19 +107,42 @@ def prepare_sources(work, mode, reference):
         shutil.copyfile(path, work / path.name)
     changes = [metal.cache_patch, metal.drawable_patch, BRIDGE / 'metal-adreno-upstream.patch', *patches]
     frontend = work / metal.frontend.name
-    experiment = BRIDGE / 'metal-render-nohoist.patch'
-    require((changes[-1] == experiment) == (mode == 'nohoist'), 'IR3 patch order')
+    experiments = {BRIDGE / f'metal-render-{name}.patch': flags for name, flags in IR3_FLAGS.items()}
+    require([experiments[path] for path in changes if path in experiments] ==
+            ([IR3_FLAGS[mode]] if mode in IR3_FLAGS else []) and
+            (changes[-1] in experiments) == (mode in IR3_FLAGS), 'IR3 patch order')
     require((changes[-1].name == 'metal-render-indexfast.patch') == (mode == 'indexfast'), 'index patch order')
     for patch in changes:
         if patch.name == 'metal-render-offset.patch':
             require(metal.digest(frontend) == reference['sources'][metal.frontend.name], 'reuse source')
-        if patch == experiment:
+        if patch in experiments:
             control = frontend.read_bytes()
             require(control.count(BASE_IR3) == 1, 'IR3 control')
         run('git', 'apply', '--directory=' + str(work.relative_to(ROOT)), patch, cwd=ROOT)
-        if patch == experiment:
-            require(frontend.read_bytes() == control.replace(BASE_IR3, TEST_IR3), 'IR3 source delta')
+        if patch in experiments:
+            require(frontend.read_bytes() == control.replace(BASE_IR3, experiments[patch]), 'IR3 source delta')
     return changes
+
+
+def render_layout(binary, ordered):
+    names = ORDER.read_text().splitlines()
+    require(len(set(names)) == len(names) == 8, 'render order inventory')
+    symbols = subprocess.check_output(['llvm-nm-20', '-n', binary], text=True)
+    positions = {}
+    for line in symbols.splitlines():
+        if line[16:19] in (' t ', ' T ') and line[19:] in names:
+            require(line[19:] not in positions, 'ambiguous render symbol')
+            positions[line[19:]] = int(line[:16], 16)
+    require(positions.keys() == set(names), 'missing render symbol')
+    starts = subprocess.check_output(['llvm-objdump-20', '--macho', '--function-starts', binary], text=True)
+    boundaries = [int(line, 16) for line in starts.splitlines()[1:]]
+    layout = {name: [positions[name], boundaries[boundaries.index(positions[name]) + 1] - positions[name]]
+              for name in names}
+    if ordered:
+        blocks = list(layout.values())
+        require(all(start + size == following[0] for (start, size), following in zip(blocks, blocks[1:])),
+                'linker did not form a contiguous render cluster')
+    return layout
 
 
 def compile_metal(work, mode, output):
@@ -134,6 +159,10 @@ def compile_metal(work, mode, output):
     inputs = dict(reference['inputs'])
     inputs.update(indirect_headers())
     inputs.update({str(path.relative_to(ROOT)): metal.digest(path) for path in changes})
+    link_options = []
+    if mode == 'hotorder':
+        inputs[str(ORDER.relative_to(ROOT))] = metal.digest(ORDER)
+        link_options = ['-order_file', ORDER]
     identity = hashlib.sha256(json.dumps([sources, inputs], sort_keys=True).encode()).hexdigest()
     flags = ['-target', 'arm64-apple-ios17.0', '-isysroot', metal.sdk, '-O2', '-Wall', '-Wextra', '-Werror',
              '-fstack-protector-strong', f'-ffile-prefix-map={work}=AdrenoMetal']
@@ -172,15 +201,16 @@ def compile_metal(work, mode, output):
     binary = bundle / 'NativeAdrenoMetal'
     frameworks = ['Foundation', 'Metal', 'IOSurface', 'CoreGraphics']
     run('ld64.lld-20', '-arch', 'arm64', '-platform_version', 'ios', '17.0', '17.5', '-syslibroot', metal.sdk,
-        '-bundle', '-no_adhoc_codesign', '-dead_strip', '-o', binary, *objects, archive,
+        '-bundle', '-no_adhoc_codesign', '-dead_strip', *link_options, '-o', binary, *objects, archive,
         *[arg for name in frameworks for arg in ('-framework', name)], '-lc++', '-lSystem', '-lobjc')
+    layout = render_layout(binary, mode == 'hotorder') if mode in ('offset', 'hotorder', 'noubo') else None
     run('llvm-strip-20', '-x', binary)
     raw = binary.read_bytes()
     for marker in (b'tu_darwin_turn_plane_region', metadata['runtime'].encode(), b'BanGDream', b'NativeAdrenoMetal CB dump'):
         require(marker in raw, str(marker))
     require(b'rgb_nonzero' not in raw and (b'detail offset moves=' in raw) == (mode != 'reuse'), 'instrumentation')
     require((b'detail indexed compact=' in raw) == (mode == 'indexfast'), 'index instrumentation')
-    expected = TEST_IR3 if mode == 'nohoist' else BASE_IR3
+    expected = IR3_FLAGS.get(mode, BASE_IR3)
     require(raw.count(BASE_IR3) == raw.count(expected + b'\0') == 1, 'IR3 frontend flags')
     driver_bytes = (bundle / 'libvulkan_freedreno.dylib').read_bytes()
     for option in [b'IR3_SHADER_DEBUG', *expected.split(b',')]:
@@ -200,6 +230,8 @@ def compile_metal(work, mode, output):
                   for name in reference['files']}, patches={str(path.relative_to(ROOT)): metal.digest(path) for path in changes},
                   rust=metal.digest(archive), reference=reference['files'],
                   compiler=subprocess.check_output(['clang++-20', '--version'], text=True).splitlines()[0])
+    if layout:
+        report['layout'] = layout
     output.mkdir()
     bundle.rename(output / bundle.name)
     require(verify_metal(output / bundle.name) == (main, driver), 'Metal readback')
@@ -209,7 +241,7 @@ def compile_metal(work, mode, output):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('mode', choices=('reuse', 'offset', 'nohoist', 'indexfast'))
+    parser.add_argument('mode', choices=('reuse', 'offset', 'nohoist', 'indexfast', 'noubo', 'hotorder'))
     parser.add_argument('label')
     args = parser.parse_args()
     folder = ROOT / '.local/gfx-work/yuanshen'
