@@ -74,7 +74,7 @@ def stage_sources(src, patches):
             elif item.isfile():
                 data = tree.extractfile(item).read()
                 origin = mirror / name
-                if (name not in changed and item.size >= 4096 and origin.is_file() and origin.resolve() == origin
+                if (name.suffix != '.py' and name not in changed and item.size >= 4096 and origin.is_file() and origin.resolve() == origin
                         and origin.stat().st_mode & 0o111 == item.mode & 0o111 and origin.read_bytes() == data):
                     shared[origin] = hashlib.sha256(data).hexdigest()
                     path.symlink_to(origin)

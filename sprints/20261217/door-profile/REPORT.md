@@ -253,6 +253,14 @@ Mesa `c88b6ebd3835dfcf0c5764fc7444e6dd2765c08e` 在已有描述符失效操作�
 
 `door_profile.py preload` 使用 `sections` 的测量条件。按 Mesa `cadc7e42fb721dca2531df1f80ff381a1d04134d` 在切换共享常量状态之前使图形和计算管线旧常量失效，按 `07f3b0b45d36bffd5853c3ec71f414633a41db86` 将每个着色阶段的组合采样器预加载限制为 16 项。所有采样器仍可按需读取。
 
+[door73al](../live-upstream-door73al/REPORT.md) 夜景在 225.029 秒内完成 5,164 帧，区间平均 22.948 FPS，GPU 均值 30.505 毫秒。编码与游戏图形线程每帧 CPU 时间中位数分别为 33.622 和 23.203 毫秒。CPU 温控档位 6 至 7，第一组温度 75.9 至 78.7 摄氏度。同步点 14332 发生 GPU 重启，6296 至 6297 帧间隔 1.449459 秒。没有新的崩溃报告、图形内存拒绝、有效 SMMU 故障或 VM 失败。原始记录位于 `.local/gfx-hil/door73al/`。检查 `134.png` 和 `143.png` 可见恢复后开门画面仍在变化。已核实 900 秒看门狗自动返回 fastboot。未达到 300 秒。
+
+三次进度记录的渲染序号均为 156347。819×512、4 倍采样的 55 次绘制完成分箱，分块标记为 7，结束计数为零。不同场次停顿的分块不同，不能据此锁定单次绘制。
+
+## 着色器的提前读取
+
+`door_profile.py guarded` 采用 Mesa 的 NIR、Turnip、IR3 变更 `2264e44e2a2`、`267c46e4351`、`e14b425cb70`、`f98021ee0c6`、`890f21aab60`、`2a841d0d1c5`、`cd6564aba7d`，以及向量常量边界处理 `2755d64a645`。遇到部分绑定的资源或可能越界的索引时，按描述符和数据各自的限制决定能否提前读取。合并常量区间时，两个区间都允许提前读取才保留该属性。编译时将 Python 生成器与修改后的 NIR 定义放在同一目录，更新管线缓存标识。此模式保留逐采样深度同步、共享常量失效、采样器预加载上限和逐绘制诊断。
+
 ## 复核
 
 本机原始记录在 `.local/gfx-hil/door73*/`。每场的 `console.log`、截图、窗口、诊断数据和构建摘要均按 `result.json` 校验。会话报告在 `sprints/20261217/live-upstream-door73*/`，完整对照保存在前一日。原始设备文件只留在本机。
@@ -285,6 +293,7 @@ Mesa `c88b6ebd3835dfcf0c5764fc7444e6dd2765c08e` 在已有描述符失效操作�
 | door73ai | afe1579 | 182 | `01410402697ed052f3422987ea58ca7bd511e7c029a2ab9c1a9b8defe3ec4615` |
 | door73aj | 076ba63 | 184 | `83b9e4ca3691708ecc57618b77bfbe0499278a26baa70724f6d675b927676f2a` |
 | door73ak | 554733c | 186 | `9efd37015748a44d615ca306ecd518659374a3e71de0cb52af3873b2c34efa51` |
+| door73al | e491099 | 185 | `e7cb26cd6f17abd402a32316a4fcbcba6c506eb947cc37af5fe4879449aeabff` |
 
 在仓库根目录使用下列命令。逐步骤 CSV 的分块数和硬件分箱列仅在直接复制构建中采集。每行的 GPU 时间和前置间隔为中位数。首步的前置间隔不包含上一帧结束到本帧开始的时间。
 
@@ -326,6 +335,8 @@ python3 -B sprints/20261217/door-profile/restart.py door73aj
 python3 -B sprints/20261217/door-profile/draw-times.py door73aj
 python3 -B sprints/20261217/door-profile/restart.py door73ak
 python3 -B sprints/20261217/door-profile/draw-times.py door73ak
+python3 -B sprints/20261217/door-profile/restart.py door73al
+python3 -B sprints/20261217/door-profile/draw-times.py door73al
 python3 -B sprints/20261217/door-profile/host-replay.py
 python3 -B sprints/20261217/door-profile/measure.py --passes | cmp - sprints/20261217/door-profile/passes.csv
 ```

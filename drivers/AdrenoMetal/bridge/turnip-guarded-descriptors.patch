@@ -1,0 +1,1013 @@
+--- a/src/compiler/nir/nir_intrinsics.py
++++ b/src/compiler/nir/nir_intrinsics.py
+@@ -1648,7 +1648,7 @@
+ # without the binding because the hardware expects a single flattened index
+ # rather than a (binding, index) pair. We may also want to use this with GL.
+ # Note that this doesn't actually turn into a HW instruction.
+-intrinsic("bindless_resource_ir3", [1], dest_comp=1, indices=[DESC_SET], flags=[CAN_ELIMINATE, CAN_REORDER])
++intrinsic("bindless_resource_ir3", [1], dest_comp=1, indices=[DESC_SET, ACCESS], flags=[CAN_ELIMINATE, CAN_REORDER])
+
+ # IR3-specific intrinsics for shader preamble. These are meant to be used like
+ # this:
+@@ -1680,12 +1680,12 @@
+ # IR3-specific intrinsic for ldc.k. Copies UBO to constant file.
+ # base is the const file base in components, range is the amount to copy in
+ # vec4's.
+-intrinsic("copy_ubo_to_uniform_ir3", [1, 1], indices=[BASE, RANGE])
++intrinsic("copy_ubo_to_uniform_ir3", [1, 1], indices=[ACCESS, BASE, RANGE])
+
+ # IR3-specific intrinsic for ldg.k.
+ # base is an offset to apply to the address in bytes, range_base is the
+ # const file base in components, range is the amount to copy in vec4's.
+-intrinsic("copy_global_to_uniform_ir3", [1], indices=[BASE, RANGE_BASE, RANGE])
++intrinsic("copy_global_to_uniform_ir3", [1], indices=[ACCESS, BASE, RANGE_BASE, RANGE])
+
+ # IR3-specific intrinsic for stsc. Loads from push consts to constant file
+ # Should be used in the shader preamble.
+@@ -1710,9 +1710,9 @@
+           bit_sizes=src0, flags=[CAN_ELIMINATE])
+
+ # IR3-specific intrinsics for prefetching descriptors in preambles.
+-intrinsic("prefetch_sam_ir3", [1, 1], flags=[CAN_REORDER])
+-intrinsic("prefetch_tex_ir3", [1], flags=[CAN_REORDER])
+-intrinsic("prefetch_ubo_ir3", [1], flags=[CAN_REORDER])
++intrinsic("prefetch_sam_ir3", [1, 1], indices=[ACCESS], flags=[CAN_REORDER])
++intrinsic("prefetch_tex_ir3", [1], indices=[ACCESS], flags=[CAN_REORDER])
++intrinsic("prefetch_ubo_ir3", [1], indices=[ACCESS], flags=[CAN_REORDER])
+
+ intrinsic("resbase_ir3", src_comp=[1], dest_comp=2, flags=[CAN_ELIMINATE, CAN_REORDER])
+
+--- a/src/freedreno/ir3/ir3.h
++++ b/src/freedreno/ir3/ir3.h
+@@ -2299,7 +2299,8 @@
+ bool ir3_lower_subgroups(struct ir3 *ir);
+
+ /* legalize: */
+-bool ir3_legalize(struct ir3 *ir, struct ir3_shader_variant *so, int *max_bary);
++bool ir3_legalize(struct ir3 *ir, struct ir3_shader_variant *so, int *max_bary,
++                  bool is_preamble_speculatable);
+ bool ir3_legalize_relative(struct ir3 *ir);
+
+ static inline bool
+--- a/src/freedreno/ir3/ir3_compiler_nir.c
++++ b/src/freedreno/ir3/ir3_compiler_nir.c
+@@ -5799,6 +5799,8 @@
+       goto out;
+    }
+
++   bool is_preamble_speculatable = ir3_nir_is_preamble_speculatable(ctx->s);
++
+    emit_instructions(ctx);
+
+    if (ctx->error) {
+@@ -6187,7 +6189,7 @@
+    /* We need to do legalize after (for frag shader's) the "bary.f"
+     * offsets (inloc) have been assigned.
+     */
+-   IR3_PASS(ir, ir3_legalize, so, &max_bary);
++   IR3_PASS(ir, ir3_legalize, so, &max_bary, is_preamble_speculatable);
+
+    if (ctx->compiler->cs_lock_unlock_quirk && ir3_shader_compute(so)) {
+       struct ir3_instruction *end = ir3_find_end(so->ir);
+--- a/src/freedreno/ir3/ir3_legalize.c
++++ b/src/freedreno/ir3/ir3_legalize.c
+@@ -2463,7 +2463,8 @@
+ }
+
+ bool
+-ir3_legalize(struct ir3 *ir, struct ir3_shader_variant *so, int *max_bary)
++ir3_legalize(struct ir3 *ir, struct ir3_shader_variant *so, int *max_bary,
++             bool can_speculate_preamble)
+ {
+    struct ir3_legalize_ctx *ctx = rzalloc(ir, struct ir3_legalize_ctx);
+    bool progress;
+@@ -2543,7 +2544,7 @@
+       }
+    }
+
+-   so->early_preamble = has_preamble && !gpr_in_preamble &&
++   so->early_preamble = can_speculate_preamble && has_preamble && !gpr_in_preamble &&
+       !pred_in_preamble && !relative_in_preamble &&
+       ir->compiler->info->props.has_early_preamble &&
+       !(ir3_shader_debug & IR3_DBG_NOEARLYPREAMBLE);
+--- a/src/freedreno/ir3/ir3_nir.c
++++ b/src/freedreno/ir3/ir3_nir.c
+@@ -90,6 +90,7 @@
+ {
+    return nir_load_ubo(b, components, 32, ubo,
+                        nir_imm_int(b, offset * sizeof(uint32_t)),
++                       .access = ACCESS_CAN_SPECULATE,
+                        .align_mul = 16,
+                        .align_offset = (offset % 4) * sizeof(uint32_t),
+                        .range_base = offset * sizeof(uint32_t),
+@@ -2085,3 +2086,57 @@
+       .shift = offset_shift,
+    };
+ }
++
++/* Early preamble may execute even if no shader invocations are dynamically
++ * executed. In order for this to be safe, every instruction must be
++ * speculatable, i.e. it cannot cause faults no matter what data the user throws
++ * at it. Generally this means descriptors are in-bounds and (if loading from
++ * descriptors) they contain valid data.
++ */
++
++bool
++ir3_nir_is_preamble_speculatable(nir_shader *s)
++{
++   nir_function_impl *entrypoint = nir_shader_get_entrypoint(s);
++
++   bool in_preamble = false;
++   nir_foreach_block (block, entrypoint) {
++      nir_foreach_instr (instr, block) {
++         if (instr->type != nir_instr_type_intrinsic)
++            continue;
++
++         nir_intrinsic_instr *intrin = nir_instr_as_intrinsic(instr);
++
++         if (intrin->intrinsic == nir_intrinsic_preamble_start_ir3) {
++            in_preamble = true;
++            continue;
++         }
++
++         /* We've reached the end of the preamble without finding a
++          * non-speculatable instruction.
++          */
++         if (intrin->intrinsic == nir_intrinsic_preamble_end_ir3)
++            return true;
++
++         /* As a special case, copy_push_const_to_uniform isn't marked
++          * can_reorder but it's speculatable anyway. We don't currently have
++          * a way to mark always-speculatable-but-not-reorderable intrinsics.
++          * Ignore elect_any_ir3 as it can only be part of the scaffolding we
++          * emit for the preamble.
++          */
++         if (intrin->intrinsic == nir_intrinsic_copy_push_const_to_uniform_ir3 ||
++             intrin->intrinsic == nir_intrinsic_elect_any_ir3)
++            continue;
++
++         /* Ignore anything outside the preamble. */
++         if (!in_preamble)
++            continue;
++
++         if (nir_intrinsic_has_access(intrin) &&
++             !(nir_intrinsic_access(intrin) & ACCESS_CAN_SPECULATE))
++            return false;
++      }
++   }
++
++   return true;
++}
+--- a/src/freedreno/ir3/ir3_nir.h
++++ b/src/freedreno/ir3/ir3_nir.h
+@@ -215,6 +215,20 @@
+                                         struct ir3_compiler *compiler,
+                                         nir_def *offset, unsigned offset_shift);
+
++/* Returns true if an intrinsic reading memory can be safely moved into the
++ * preamble. It's assumed the intrinsic is already reorderable. Either it must
++ * be always executed, or it must be safe to execute even if the original shader
++ * never executed it (i.e. it must be speculatable).
++ */
++static inline bool
++ir3_nir_is_prefetchable(nir_intrinsic_instr *intr)
++{
++   return intr->instr.block->cf_node.parent->type == nir_cf_node_function ||
++      (nir_intrinsic_access(intr) & ACCESS_CAN_SPECULATE);
++}
++
++bool ir3_nir_is_preamble_speculatable(nir_shader *s);
++
+ ENDC;
+
+ #endif /* IR3_NIR_H_ */
+--- a/src/freedreno/ir3/ir3_nir_analyze_ubo_ranges.c
++++ b/src/freedreno/ir3/ir3_nir_analyze_ubo_ranges.c
+@@ -114,6 +114,7 @@
+       /* Merge B into A. */
+       a->start = MIN2(a->start, b->start);
+       a->end = MAX2(a->end, b->end);
++      a->can_speculate &= b->can_speculate;
+
+       /* Swap the last enabled range into B's now unused slot */
+       *b = state->range[--state->num_enabled];
+@@ -161,6 +162,8 @@
+
+       plan_r->start = r.start;
+       plan_r->end = r.end;
++      plan_r->can_speculate &=
++         !!(nir_intrinsic_access(instr) & ACCESS_CAN_SPECULATE);
+       *upload_remaining -= added;
+
+       merge_neighbors(state, i);
+@@ -178,6 +181,7 @@
+    plan_r->ubo = ubo;
+    plan_r->start = r.start;
+    plan_r->end = r.end;
++   plan_r->can_speculate = nir_intrinsic_access(instr) & ACCESS_CAN_SPECULATE;
+    *upload_remaining -= added;
+ }
+
+@@ -410,7 +414,8 @@
+       for (unsigned offset = 0; offset < size; offset += 256 * 16) {
+          unsigned const_offset = range->offset / 4 + offset / 4;
+          nir_copy_global_to_uniform_ir3(
+-            b, base, .base = start + offset, .range_base = const_offset,
++            b, base, .access = range->can_speculate ? ACCESS_CAN_SPECULATE : 0,
++            .base = start + offset, .range_base = const_offset,
+             .range = MIN2(256, (size - offset) / 16));
+       }
+    }
+@@ -434,8 +439,11 @@
+       const struct ir3_ubo_range *range = &state->range[i];
+
+       nir_def *ubo = nir_imm_int(b, range->ubo.block);
++      enum gl_access_qualifier access =
++         range->can_speculate ? ACCESS_CAN_SPECULATE : 0;
+       if (range->ubo.bindless) {
+          ubo = nir_bindless_resource_ir3(b, 32, ubo,
++                                         .access = access,
+                                          .desc_set = range->ubo.bindless_base);
+       }
+
+@@ -446,6 +454,7 @@
+       for (unsigned offset = 0; offset < size; offset += 256) {
+          nir_copy_ubo_to_uniform_ir3(b, ubo, nir_imm_int(b, range->start / 16 +
+                                                          offset),
++                                     .access = access,
+                                      .base = range->offset / 4 + offset * 4,
+                                      .range = MIN2(size - offset, 256));
+       }
+@@ -465,7 +474,10 @@
+    /* nir_lower_ubo_vec4 happens after this pass. */
+    assert(op != nir_intrinsic_load_ubo_vec4);
+
+-   return op == nir_intrinsic_load_ubo;
++   if (op != nir_intrinsic_load_ubo)
++      return false;
++
++   return ir3_nir_is_prefetchable(nir_instr_as_intrinsic(instr));
+ }
+
+ static bool
+@@ -747,8 +759,9 @@
+    const unsigned base_offset_limit = (1 << 9); /* 9 bits */
+    unsigned base_offset = nir_intrinsic_base(intr);
+
+-   /* Or cases were base offset is lower than the hw limit: */
+-   if (base_offset < base_offset_limit)
++   /* Or cases where base offset for each component (because we scalarize the
++    * intrinsic when emitting ir3) fits in the hw limit: */
++   if (base_offset <= base_offset_limit - intr->num_components)
+       return NULL;
+
+    b->cursor = nir_before_instr(instr);
+@@ -775,6 +788,28 @@
+     */
+    unsigned new_base_offset = base_offset % base_offset_limit;
+
++   /* If the vector components straddle the hardware limit, we scalarize the
++    * intrinsic so that nir_opt_offsets is able to see which offset additions
++    * for individual components are safe to fold back into the base offset.
++    */
++   if (new_base_offset > base_offset_limit - intr->num_components) {
++      nir_def *results[NIR_MAX_VEC_COMPONENTS];
++      for (unsigned i = 0; i < intr->def.num_components; i++) {
++         unsigned component_base_offset = base_offset + i;
++         new_base_offset = component_base_offset % base_offset_limit;
++
++         results[i] = nir_load_const_ir3(
++            b, 1, intr->def.bit_size,
++            nir_iadd_imm(b, offset, component_base_offset - new_base_offset),
++            .base = new_base_offset);
++      }
++
++      nir_def *result = nir_vec(b, results, intr->def.num_components);
++
++      return result;
++   }
++
++   /* All components fit, just update the existing intrinsic: */
+    nir_intrinsic_set_base(intr, new_base_offset);
+    offset = nir_iadd_imm(b, offset, base_offset - new_base_offset);
+
+@@ -822,6 +857,7 @@
+
+    nir_def *result =
+       nir_load_ubo(b, num_components, bit_size, index, offset,
++                   .access = ACCESS_CAN_SPECULATE,
+                    .align_mul = nir_intrinsic_align_mul(instr),
+                    .align_offset = nir_intrinsic_align_offset(instr),
+                    .range_base = base, .range = nir_intrinsic_range(instr));
+--- a/src/freedreno/ir3/ir3_nir_opt_preamble.c
++++ b/src/freedreno/ir3/ir3_nir_opt_preamble.c
+@@ -160,11 +160,11 @@
+       nir_intrinsic_instr *intrin = nir_instr_as_intrinsic(instr);
+       switch (intrin->intrinsic) {
+       case nir_intrinsic_load_ubo: {
+-         /* If the UBO and offset are constant, then UBO lowering should do a
+-          * better job trying to lower this, and opt_preamble shouldn't try to
+-          * duplicate it. However if it has a non-constant offset then we can
+-          * avoid setting up a0.x etc. in the main shader and potentially have
+-          * to push less.
++         /* If the UBO and offset are constant and it is speculatable, then UBO
++          * lowering should do a better job trying to lower this, and
++          * opt_preamble shouldn't try to duplicate it. However if it has a
++          * non-constant offset then we can avoid setting up a0.x etc. in the
++          * main shader and potentially have to push less.
+           */
+          bool const_ubo = nir_src_is_const(intrin->src[0]);
+          if (!const_ubo) {
+@@ -173,7 +173,8 @@
+                const_ubo = nir_src_is_const(rsrc->src[0]);
+          }
+
+-         if (const_ubo && nir_src_is_const(intrin->src[1]))
++         if (const_ubo && nir_src_is_const(intrin->src[1]) &&
++             ir3_nir_is_prefetchable(intrin))
+             return 0;
+
+          /* TODO: get actual numbers for ldc */
+@@ -268,44 +269,6 @@
+    return intrin->intrinsic == nir_intrinsic_bindless_resource_ir3;
+ }
+
+-static bool
+-set_speculate(nir_builder *b, nir_instr *instr, UNUSED void *_)
+-{
+-   if (instr->type == nir_instr_type_tex) {
+-      nir_instr_as_tex(instr)->can_speculate = true;
+-      return true;
+-   }
+-
+-   if (instr->type != nir_instr_type_intrinsic)
+-      return false;
+-
+-   nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
+-
+-   switch (intr->intrinsic) {
+-   /* These instructions go through bounds-checked hardware descriptors so
+-    * should be safe to speculate.
+-    *
+-    * TODO: This isn't necessarily true in Vulkan, where descriptors don't need
+-    * to be filled out and bindless descriptor offsets aren't bounds checked.
+-    * We may need to plumb this information through from turnip for correctness
+-    * to avoid regressing freedreno codegen.
+-    */
+-   case nir_intrinsic_load_ubo:
+-   case nir_intrinsic_load_ubo_vec4:
+-   case nir_intrinsic_image_load:
+-   case nir_intrinsic_image_samples_identical:
+-   case nir_intrinsic_bindless_image_load:
+-   case nir_intrinsic_load_ssbo:
+-   case nir_intrinsic_load_ssbo_ir3:
+-      nir_intrinsic_set_access(intr, nir_intrinsic_access(intr) |
+-                                     ACCESS_CAN_SPECULATE);
+-      return true;
+-
+-   default:
+-      return false;
+-   }
+-}
+-
+ bool
+ ir3_nir_opt_preamble(nir_shader *nir, struct ir3_shader_variant *v)
+ {
+@@ -322,9 +285,6 @@
+
+    if (max_size == 0)
+       return false;
+-
+-   bool progress = nir_shader_instructions_pass(nir, set_speculate,
+-                                                nir_metadata_control_flow, NULL);
+
+    nir_opt_preamble_options options = {
+       .drawid_uniform = true,
+@@ -339,7 +299,7 @@
+    };
+
+    unsigned size = 0;
+-   progress |= nir_opt_preamble(nir, &options, &size);
++   bool progress = nir_opt_preamble(nir, &options, &size);
+
+    if (!v->binning_pass) {
+       uint32_t preamble_size_vec4 =
+@@ -366,16 +326,15 @@
+       nir_intrinsic_instr *intrin = nir_def_as_intrinsic(def);
+       switch (intrin->intrinsic) {
+       case nir_intrinsic_load_ubo:
+-         return ir3_def_is_rematerializable_for_preamble(intrin->src[0].ssa,
+-                                                         preamble_defs) &&
++         return ir3_nir_is_prefetchable(intrin) &&
++            ir3_def_is_rematerializable_for_preamble(intrin->src[0].ssa,
++                                                     preamble_defs) &&
+             ir3_def_is_rematerializable_for_preamble(intrin->src[1].ssa,
+-                                                     preamble_defs) &&
+-            (nir_def_block(def)->cf_node.parent->type ==
+-             nir_cf_node_function ||
+-             (nir_intrinsic_access(intrin) & ACCESS_CAN_SPECULATE));
++                                                     preamble_defs);
+       case nir_intrinsic_bindless_resource_ir3:
+-         return ir3_def_is_rematerializable_for_preamble(intrin->src[0].ssa,
+-                                                         preamble_defs);
++         return ir3_nir_is_prefetchable(intrin) &&
++            ir3_def_is_rematerializable_for_preamble(intrin->src[0].ssa,
++                                                     preamble_defs);
+       case nir_intrinsic_load_preamble:
+          return !!preamble_defs;
+       default:
+@@ -596,6 +555,23 @@
+    }
+ }
+
++static bool
++is_descriptor_prefetch_speculatable(nir_def *desc)
++{
++   nir_instr *instr = nir_def_instr(desc);
++
++   /* Non-bindless descriptors are always speculatable */
++   if (instr->type != nir_instr_type_intrinsic)
++      return true;
++
++   nir_intrinsic_instr *bindless = nir_instr_as_intrinsic(nir_def_instr(desc));
++
++   if (bindless->intrinsic != nir_intrinsic_bindless_resource_ir3)
++      return true;
++
++   return nir_intrinsic_access(bindless) & ACCESS_CAN_SPECULATE;
++}
++
+ #define MAX_PREFETCHES 32
+
+ struct prefetches {
+@@ -627,9 +603,11 @@
+
+ static bool
+ emit_descriptor_prefetch(nir_builder *b, nir_instr *instr, nir_def **descs,
+-                         struct prefetch_state *state)
++                         struct prefetch_state *state, bool can_speculate)
+ {
+    nir_block *insert_block = nir_def_block(descs[0]);
++
++   enum gl_access_qualifier access = can_speculate ? ACCESS_CAN_SPECULATE : 0;
+
+    if (descs[1]) {
+       insert_block = find_insert_block_for_defs(descs, 2);
+@@ -679,13 +657,13 @@
+          if (!sampler_already_prefetched)
+             add_prefetch(&state->sampler, descs[1]);
+
+-         nir_prefetch_sam_ir3(b, descs[0], descs[1]);
++         nir_prefetch_sam_ir3(b, descs[0], descs[1], .access = access);
+       } else {
+          if (tex_already_prefetched)
+             return false;
+
+          add_prefetch(&state->tex, descs[0]);
+-         nir_prefetch_tex_ir3(b, descs[0]);
++         nir_prefetch_tex_ir3(b, descs[0], .access = access);
+       }
+    } else {
+       assert(instr->type == nir_instr_type_intrinsic);
+@@ -700,9 +678,9 @@
+
+       nir_intrinsic_instr *intrin = nir_instr_as_intrinsic(instr);
+       if (intrin->intrinsic == nir_intrinsic_load_ubo)
+-         nir_prefetch_ubo_ir3(b, descs[0]);
++         nir_prefetch_ubo_ir3(b, descs[0], .access = access);
+       else
+-         nir_prefetch_tex_ir3(b, descs[0]);
++         nir_prefetch_tex_ir3(b, descs[0], .access = access);
+    }
+
+    return true;
+@@ -776,21 +754,6 @@
+                should_prefetch_descriptor(descs[1])))
+             continue;
+
+-         /* The instruction itself must be hoistable.
+-          * TODO: If the descriptor is statically referenced and in-bounds, then
+-          * we should be able to hoist the descriptor load even if the
+-          * descriptor contents aren't guaranteed. This would require more
+-          * plumbing.
+-          * TODO: Textures. This is broken in nir_opt_preamble at the moment and
+-          * handling them would also require more plumbing.
+-          */
+-         if (instr->type == nir_instr_type_intrinsic &&
+-             nir_intrinsic_has_access(nir_instr_as_intrinsic(instr)) &&
+-             !(nir_intrinsic_access(nir_instr_as_intrinsic(instr)) &
+-               ACCESS_CAN_SPECULATE) &&
+-             block->cf_node.parent->type != nir_cf_node_function)
+-            continue;
+-
+          /* Each descriptor must be rematerializable */
+          if (descs[0] &&
+              !ir3_def_is_rematerializable_for_preamble(descs[0], preamble_defs))
+@@ -798,6 +761,10 @@
+          if (descs[1] &&
+              !ir3_def_is_rematerializable_for_preamble(descs[1], preamble_defs))
+             continue;
++
++         bool is_speculatable =
++            (!descs[0] || is_descriptor_prefetch_speculatable(descs[0])) &&
++            (!descs[1] || is_descriptor_prefetch_speculatable(descs[1]));
+
+          /* If the preamble hasn't been created then this descriptor isn't a
+           * duplicate and we will definitely insert an instruction, so create
+@@ -849,7 +816,8 @@
+                                                   preamble_defs);
+          }
+
+-         progress |= emit_descriptor_prefetch(&b, instr, preamble_descs, &state);
++         progress |= emit_descriptor_prefetch(&b, instr, preamble_descs, &state,
++                                              is_speculatable);
+
+          if (state.sampler.num_prefetches == MAX_PREFETCHES &&
+              state.tex.num_prefetches == MAX_PREFETCHES)
+--- a/src/freedreno/ir3/ir3_shader.h
++++ b/src/freedreno/ir3/ir3_shader.h
+@@ -165,6 +165,7 @@
+    struct ir3_ubo_info ubo;
+    uint32_t offset;     /* start offset to push in the const register file */
+    uint32_t start, end; /* range of block that's actually used */
++   bool can_speculate;
+ };
+
+ struct ir3_ubo_analysis_state {
+--- a/src/freedreno/ir3/tests/delay.c
++++ b/src/freedreno/ir3/tests/delay.c
+@@ -184,7 +184,7 @@
+       }
+
+       int max_bary;
+-      ir3_legalize(ir, shader->variants, &max_bary);
++      ir3_legalize(ir, shader->variants, &max_bary, false);
+
+       unsigned n = calc_nops(block, last);
+
+--- a/src/freedreno/vulkan/tu_descriptor_set.cc
++++ b/src/freedreno/vulkan/tu_descriptor_set.cc
+@@ -196,6 +196,17 @@
+       set_layout->binding[b].offset = set_layout->size;
+       set_layout->binding[b].dynamic_offset_offset = dynamic_offset_size;
+       set_layout->binding[b].shader_stages = binding->stageFlags;
++      set_layout->binding[b].partially_bound =
++         /* Descriptor buffer implies PARTIALLY_BOUND. From a NOTE in the
++          * spec: "The requirements above imply that all descriptor bindings
++          * have been defined with the equivalent of ...
++          * VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT"
++          */
++         (pCreateInfo->flags &
++          VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT) ||
++         (variable_flags && j < variable_flags->bindingCount &&
++          (variable_flags->pBindingFlags[j] &
++           VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT));
+
+       bool has_subsampled_sampler = false;
+       if ((binding->descriptorType == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER ||
+@@ -473,6 +484,7 @@
+    BLAKE3_UPDATE_VALUE(ctx, layout->array_size);
+    BLAKE3_UPDATE_VALUE(ctx, layout->dynamic_offset_offset);
+    BLAKE3_UPDATE_VALUE(ctx, layout->immutable_samplers_offset);
++   BLAKE3_UPDATE_VALUE(ctx, layout->partially_bound);
+
+    const struct tu_sampler *samplers =
+       tu_immutable_samplers(set_layout, layout);
+--- a/src/freedreno/vulkan/tu_descriptor_set.h
++++ b/src/freedreno/vulkan/tu_descriptor_set.h
+@@ -61,6 +61,12 @@
+
+    /* Shader stages that use this binding */
+    uint32_t shader_stages;
++
++   /* Whether statically accessing this binding guarantees that the descriptor
++    * accessed is valid. If true, only dynamically accessed descriptors are
++    * valid and we cannot speculate descriptor access.
++    */
++   bool partially_bound;
+ };
+
+ struct tu_descriptor_set_layout
+--- a/src/freedreno/vulkan/tu_shader.cc
++++ b/src/freedreno/vulkan/tu_shader.cc
+@@ -423,6 +423,17 @@
+    nir_def_replace(&intrin->def, new_index);
+ }
+
++static nir_def *
++bindless_resource_ir3(nir_builder *b, unsigned base, nir_def *desc_offset,
++                      bool can_speculate_descriptor)
++{
++   return nir_bindless_resource_ir3(b, 32, desc_offset,
++                                    .desc_set = base,
++                                    .access = can_speculate_descriptor ?
++                                    ACCESS_CAN_SPECULATE :
++                                    (gl_access_qualifier)0);
++}
++
+ static bool
+ lower_ssbo_ubo_intrinsic(struct tu_device *dev,
+                          nir_builder *b, nir_intrinsic_instr *intrin)
+@@ -461,8 +472,10 @@
+    nir_def *results[MAX_SETS] = { NULL };
+
+    if (nir_scalar_is_const(scalar_idx)) {
++      bool can_speculate_descriptor = intrin->instr.pass_flags;
+       nir_def *bindless =
+-         nir_bindless_resource_ir3(b, 32, descriptor_idx, .desc_set = nir_scalar_as_uint(scalar_idx));
++         bindless_resource_ir3(b, nir_scalar_as_uint(scalar_idx),
++                               descriptor_idx, can_speculate_descriptor);
+       nir_src_rewrite(&intrin->src[buffer_src], bindless);
+       return true;
+    }
+@@ -472,8 +485,7 @@
+       /* if (base_idx == i) { ... */
+       nir_if *nif = nir_push_if(b, nir_ieq_imm(b, base_idx, i));
+
+-      nir_def *bindless =
+-         nir_bindless_resource_ir3(b, 32, descriptor_idx, .desc_set = i);
++      nir_def *bindless = bindless_resource_ir3(b, i, descriptor_idx, false);
+
+       nir_intrinsic_instr *copy =
+          nir_intrinsic_instr_create(b->shader, intrin->intrinsic);
+@@ -518,20 +530,46 @@
+    return true;
+ }
+
++/* Returns whether the descriptor contents can be speculatively prefetched.
++ *
++ * This is true whenever the access is definitely within bounds of the
++ * descriptor array, because the descriptor array must be backed by valid
++ * memory. If it wasn't definitely in bounds, then speculating that load
++ * outside of a potential bounds check conditional or executing it when the
++ * shader has 0 invocations could cause a fault from accessing outside of the
++ * descriptor set.
++ *
++ * This is necessary but not sufficient for the loaded descriptor to be used
++ * speculatively, see can_speculate_resource() for that.
++ */
++static bool
++can_speculate_descriptor_load(nir_src array_index,
++                              const struct tu_descriptor_set_layout *set_layout,
++                              unsigned binding)
++{
++   return nir_src_is_const(array_index) &&
++       (!set_layout->has_variable_descriptors ||
++        binding == set_layout->binding_count - 1) &&
++       nir_src_as_uint(array_index) < set_layout->binding[binding].array_size;
++}
++
+ static nir_def *
+ build_bindless(struct tu_device *dev, nir_builder *b,
+                nir_deref_instr *deref, unsigned combined_descriptor_offset,
+                struct tu_shader *shader,
+                const struct tu_pipeline_layout *layout,
+                uint32_t read_only_input_attachments,
+-               bool dynamic_renderpass)
++               bool dynamic_renderpass,
++               bool *descriptor_valid)
+ {
+    nir_variable *var = nir_deref_instr_get_variable(deref);
+
+    unsigned set = var->data.descriptor_set;
+    unsigned binding = var->data.binding;
++   const struct tu_descriptor_set_layout *set_layout =
++      layout->set[set].layout;
+    const struct tu_descriptor_set_binding_layout *bind_layout =
+-      &layout->set[set].layout->binding[binding];
++      &set_layout->binding[binding];
+
+    /* input attachments use non bindless workaround */
+    if (bind_layout->type == VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT &&
+@@ -590,15 +628,22 @@
+                   offset);
+    descriptor_stride = bind_layout->size / (4 * FDL6_TEX_CONST_DWORDS);
+
++   bool can_speculate_descriptor = true;
++
+    if (deref->deref_type != nir_deref_type_var) {
+       assert(deref->deref_type == nir_deref_type_array);
+
+       nir_def *arr_index = deref->arr.index.ssa;
+       desc_offset = nir_iadd(b, desc_offset,
+                              nir_imul_imm(b, arr_index, descriptor_stride));
+-   }
+-
+-   return nir_bindless_resource_ir3(b, 32, desc_offset, .desc_set = set);
++      can_speculate_descriptor =
++         can_speculate_descriptor_load(deref->arr.index, set_layout, binding);
++   }
++
++   *descriptor_valid = !bind_layout->partially_bound &&
++      can_speculate_descriptor;
++
++   return bindless_resource_ir3(b, set, desc_offset, can_speculate_descriptor);
+ }
+
+ static nir_def *
+@@ -680,8 +725,20 @@
+                   nir_intrinsic_instr *instr, struct tu_shader *shader,
+                   const struct tu_pipeline_layout *layout)
+ {
++   bool descriptor_valid = true;
+    nir_deref_instr *deref = nir_src_as_deref(instr->src[0]);
+-   nir_def *bindless = build_bindless(dev, b, deref, 0, shader, layout, 0, false);
++   nir_def *bindless = build_bindless(dev, b, deref, 0, shader, layout, 0, false,
++                                      &descriptor_valid);
++   if ((instr->intrinsic == nir_intrinsic_image_deref_load ||
++        instr->intrinsic == nir_intrinsic_image_deref_sparse_load ||
++        instr->intrinsic == nir_intrinsic_image_deref_size ||
++        instr->intrinsic == nir_intrinsic_image_deref_samples) &&
++       descriptor_valid) {
++      nir_intrinsic_set_access(instr,
++                               (gl_access_qualifier)(nir_intrinsic_access(instr) |
++                                                     ACCESS_CAN_SPECULATE));
++   }
++
+    nir_rewrite_image_intrinsic(instr, bindless,
+                                nir_image_intrinsic_type_bindless);
+
+@@ -808,13 +865,15 @@
+
+    b->cursor = nir_before_instr(&tex->instr);
+
++   bool descriptor_valid = true;
++
+    int tex_src_idx = nir_tex_instr_src_index(tex, nir_tex_src_texture_deref);
+    assert(tex_src_idx >= 0);
+    nir_deref_instr *deref = nir_src_as_deref(tex->src[tex_src_idx].src);
+    nir_def *bindless = build_bindless(dev, b, deref, 2, shader, layout,
+                                       0, /* read_only_input_attachments (not used) */
+-                                      false /* dynamic_renderpass (not used)*/
+-                                      );
++                                      false, /* dynamic_renderpass (not used)*/
++                                      &descriptor_valid);
+
+    nir_def *coord = nir_steal_tex_src(tex, nir_tex_src_coord);
+    nir_def *coord_xy = nir_channels(b, coord, 0x3);
+@@ -841,7 +900,8 @@
+    }
+
+    nir_def *transformed_coord_xy =
+-      tu_get_subsampled_coordinates(b, clamped_coord, bindless);
++      tu_get_subsampled_coordinates(b, clamped_coord, bindless,
++                                    descriptor_valid);
+
+    /* Due to VUID-VkSamplerCreateInfo-flags-02577 we only have to handle
+     * CLAMP_TO_EDGE and CLAMP_TO_BORDER. We implicitly do CLAMP_TO_EDGE to
+@@ -984,12 +1044,14 @@
+           uint32_t read_only_input_attachments, bool dynamic_renderpass,
+           bool ref)
+ {
++   bool descriptor_valid = true;
+    int sampler_src_idx = nir_tex_instr_src_index(tex, ref ? nir_tex_src_sampler_2_deref : nir_tex_src_sampler_deref);
+    if (sampler_src_idx >= 0) {
+       nir_deref_instr *deref = nir_src_as_deref(tex->src[sampler_src_idx].src);
+       nir_def *bindless = build_bindless(dev, b, deref, 1, shader, layout,
+                                          read_only_input_attachments,
+-                                         dynamic_renderpass);
++                                         dynamic_renderpass,
++                                         &descriptor_valid);
+       nir_src_rewrite(&tex->src[sampler_src_idx].src, bindless);
+       tex->src[sampler_src_idx].src_type = ref ? nir_tex_src_sampler_2_handle : nir_tex_src_sampler_handle;
+    }
+@@ -999,7 +1061,8 @@
+       nir_deref_instr *deref = nir_src_as_deref(tex->src[tex_src_idx].src);
+       nir_def *bindless = build_bindless(dev, b, deref, 0, shader, layout,
+                                          read_only_input_attachments,
+-                                         dynamic_renderpass);
++                                         dynamic_renderpass,
++                                         &descriptor_valid);
+       nir_src_rewrite(&tex->src[tex_src_idx].src, bindless);
+       tex->src[tex_src_idx].src_type = ref ? nir_tex_src_texture_2_handle : nir_tex_src_texture_handle;
+
+@@ -1012,6 +1075,9 @@
+        tex->sampler_dim == GLSL_SAMPLER_DIM_BUF) {
+       lower_tex_texel_buffer_to_image(b, tex, tex_src_idx);
+    }
++
++   if (!descriptor_valid)
++      tex->can_speculate = false;
+
+    return true;
+ }
+@@ -1021,6 +1087,8 @@
+           struct tu_shader *shader, const struct tu_pipeline_layout *layout,
+           uint32_t read_only_input_attachments, bool dynamic_renderpass)
+ {
++   tex->can_speculate = true;
++
+    if (tex->op == nir_texop_block_match_sad_qcom ||
+        tex->op == nir_texop_block_match_ssd_qcom ||
+        tex->op == nir_texop_sample_weighted_qcom) {
+@@ -1157,6 +1225,131 @@
+    return true;
+ }
+
++/* Returns whether we can speculatively access through a Vulkan descriptor.
++ * Used for SSBO/UBO accesses, where vtn produces
++ * vulkan_resource_index/load_vulkan_descriptor. See build_bindless() for the
++ * image case.
++ *
++ * Instructions using descriptors are all bounds-checked, so they are valid to
++ * speculate as long as the descriptor is valid. There are two cases:
++ *
++ * 1. If the descriptor set is fully bound (i.e. no PARTIALLY_BOUND_BIT), then
++ *    all descriptors statically used must be valid. That means the descriptor
++ *    and load using the descriptor is free to speculate as long as it
++ *    is always in-bounds.
++ * 2. If the descriptor set isn't fully bound, the descriptor contents may not
++ *    be valid if no shader invocation dynamically executes the access. This
++ *    is even true if the access post-dominates the exit, because early
++ *    preambles can execute speculative resource access even when there would
++ *    be no shader invocations dynamically executed. However it may still be
++ *    valid to speculatively prefetch the descriptor, as long as the
++ *    descriptor is always in-bounds, since descriptor sets must have memory
++ *    backing them if they are statically used.
++ */
++static bool
++can_speculate_resource(nir_def *def,
++                       const struct tu_pipeline_layout *layout,
++                       bool *can_speculate_descriptor)
++{
++   *can_speculate_descriptor = false;
++
++   /* We're looking for a pattern like this:
++    *
++    * %desc_index = vulkan_resource_index %const (desc_set=..., binding=...)
++    * %desc_with_offset = load_vulkan_descriptor %desc_index
++    * %desc = vec2 %desc_with_offset.x, %desc_with_offset.y
++    */
++   nir_scalar comp1 = nir_scalar_resolved(def, 0);
++   nir_scalar comp2 = nir_scalar_resolved(def, 1);
++
++   if (comp1.def != comp2.def || comp1.comp != 0 || comp2.comp != 1)
++      return false;
++
++   nir_instr *instr = nir_def_instr(comp1.def);
++
++   if (instr->type != nir_instr_type_intrinsic)
++      return false;
++
++   nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
++   if (intr->intrinsic != nir_intrinsic_load_vulkan_descriptor)
++      return false;
++
++   nir_instr *resource = nir_def_instr(intr->src[0].ssa);
++   if (resource->type != nir_instr_type_intrinsic)
++      return false;
++
++   nir_intrinsic_instr *resource_intr = nir_instr_as_intrinsic(resource);
++   if (resource_intr->intrinsic != nir_intrinsic_vulkan_resource_index)
++      return false;
++
++   unsigned set = nir_intrinsic_desc_set(resource_intr);
++   unsigned binding = nir_intrinsic_binding(resource_intr);
++   struct tu_descriptor_set_layout *set_layout = layout->set[set].layout;
++   struct tu_descriptor_set_binding_layout *bind_layout =
++      &set_layout->binding[binding];
++
++   *can_speculate_descriptor =
++      can_speculate_descriptor_load(resource_intr->src[0], set_layout,
++                                    binding);
++
++   return *can_speculate_descriptor && !bind_layout->partially_bound;
++}
++
++static bool
++set_speculate_intrinsic(nir_intrinsic_instr *intrin,
++                        const struct tu_pipeline_layout *layout)
++{
++   bool can_speculate = false, can_speculate_descriptor = false;
++   switch (intrin->intrinsic) {
++   case nir_intrinsic_load_ubo:
++   case nir_intrinsic_load_ssbo:
++   case nir_intrinsic_load_uav_ir3:
++   case nir_intrinsic_ssbo_atomic:
++   case nir_intrinsic_ssbo_atomic_swap:
++   case nir_intrinsic_get_ssbo_size:
++      can_speculate = can_speculate_resource(intrin->src[0].ssa, layout,
++                                             &can_speculate_descriptor);
++      break;
++
++   case nir_intrinsic_store_ssbo:
++      can_speculate = can_speculate_resource(intrin->src[1].ssa, layout,
++                                             &can_speculate_descriptor);
++      break;
++
++   default:
++      return false;
++   }
++
++   if ((intrin->intrinsic == nir_intrinsic_load_ubo ||
++        intrin->intrinsic == nir_intrinsic_load_ssbo ||
++        intrin->intrinsic == nir_intrinsic_load_uav_ir3 ||
++        intrin->intrinsic == nir_intrinsic_get_ssbo_size) &&
++       can_speculate) {
++      nir_intrinsic_set_access(intrin,
++                               (gl_access_qualifier)(nir_intrinsic_access(intrin) |
++                                                     ACCESS_CAN_SPECULATE));
++   }
++
++   /* We need to communicate this to descriptor lowering, which happens in a
++    * separate pass afterwards and which destroys load_vulkan_descriptor
++    * intrinsics. We stuff the information in the pass_flags.
++    */
++   intrin->instr.pass_flags = can_speculate_descriptor;
++   return true;
++}
++
++static bool
++set_speculate_instr(nir_builder *b, nir_instr *instr, void *cb_data)
++{
++   struct lower_instr_params *params = (struct lower_instr_params *) cb_data;
++   if (instr->type == nir_instr_type_intrinsic) {
++      return set_speculate_intrinsic(nir_instr_as_intrinsic(instr),
++                                     params->layout);
++   }
++
++   return false;
++}
++
+ /* Figure out the range of push constants that we're actually going to push to
+  * the shader, and tell the backend to reserve this range when pushing UBO
+  * constants.
+@@ -1398,6 +1591,11 @@
+                                                nir_metadata_none,
+                                                &params);
+    }
++
++   progress |= nir_shader_instructions_pass(shader,
++                                            set_speculate_instr,
++                                            nir_metadata_none,
++                                            &params);
+
+    progress |= nir_shader_instructions_pass(shader,
+                                             lower_instr,
+@@ -1555,7 +1753,8 @@
+       descriptor_idx = nir_iadd_imm(b, descriptor_idx, 1);
+       nir_def *new_buffer =
+          nir_bindless_resource_ir3(b, 32, descriptor_idx,
+-                                   .desc_set = nir_intrinsic_desc_set(bindless));
++                                   .desc_set = nir_intrinsic_desc_set(bindless),
++                                   .access = nir_intrinsic_access(bindless));
+       nir_src_rewrite(&intrin->src[buffer_src], new_buffer);
+
+       return true;
+--- a/src/freedreno/vulkan/tu_subsampled_image.cc
++++ b/src/freedreno/vulkan/tu_subsampled_image.cc
+@@ -123,8 +123,10 @@
+ nir_def *
+ tu_get_subsampled_coordinates(nir_builder *b,
+                               nir_def *coords,
+-                              nir_def *descriptor)
+-{
++                              nir_def *descriptor,
++                              bool can_speculate)
++{
++   gl_access_qualifier access = can_speculate ? ACCESS_CAN_SPECULATE : (gl_access_qualifier)0;
+    nir_def *layer;
+    if (coords->num_components > 2)
+       layer = nir_f2u16(b, nir_channel(b, coords, 2));
+@@ -137,11 +139,13 @@
+    nir_def *hdr0 =
+       nir_load_ubo(b, 4, 32, descriptor,
+                    nir_ishl_imm(b, nir_u2u32(b, layer_offset), 4),
++                   .access = access,
+                    .align_mul = 16,
+                    .align_offset = 0,
+                    .range = TU_SUBSAMPLED_MAX_LAYERS * sizeof(struct tu_subsampled_metadata));
+    nir_def *bin_stride =
+       nir_load_ubo(b, 1, 32, descriptor, nir_ishl_imm(b, nir_u2u32(b, nir_iadd_imm(b, layer_offset, 1)), 4),
++                   .access = access,
+                    .align_mul = 16,
+                    .align_offset = 0,
+                    .range = TU_SUBSAMPLED_MAX_LAYERS * sizeof(struct tu_subsampled_metadata));
+@@ -159,6 +163,7 @@
+
+    nir_def *bin_data =
+       nir_load_ubo(b, 4, 32, descriptor, nir_ishl_imm(b, nir_u2u32(b, bin_idx), 4),
++                   .access = access,
+                    .align_mul = 16,
+                    .align_offset = 0,
+                    .range = TU_SUBSAMPLED_MAX_LAYERS * sizeof(struct tu_subsampled_metadata));
+--- a/src/freedreno/vulkan/tu_subsampled_image.h
++++ b/src/freedreno/vulkan/tu_subsampled_image.h
+@@ -85,4 +85,5 @@
+ nir_def *
+ tu_get_subsampled_coordinates(nir_builder *b,
+                               nir_def *coords,
+-                              nir_def *descriptor);
++                              nir_def *descriptor,
++                              bool can_speculate);
+--- a/src/freedreno/vulkan/tu_device.cc
++++ b/src/freedreno/vulkan/tu_device.cc
+@@ -100,7 +100,7 @@
+    if (!tu_device_get_build_id(&ctx))
+       return -1;
+
+-   static const char ir3_revision[] = "ir3-a4a7807c0c5a";
++   static const char ir3_revision[] = "ir3-2755d64a645-merge";
+    _mesa_blake3_update(&ctx, ir3_revision, sizeof(ir3_revision));
+    _mesa_blake3_update(&ctx, &chip_id, sizeof(chip_id));
+    _mesa_blake3_update(&ctx, &driver_flags, sizeof(driver_flags));
