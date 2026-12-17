@@ -4,6 +4,7 @@
 #include <cstring>
 #include <time.h>
 #include <unistd.h>
+#include <os/proc.h>
 
 namespace {
 constexpr NSUInteger side = 2048;
@@ -63,6 +64,8 @@ extern "C" NSDictionary *elishTextureResidency()
     NSMutableArray<NSNumber *> *allocation = [NSMutableArray arrayWithCapacity:count];
     uint64_t start = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
     for (NSUInteger i = 0; i < count; ++i) @autoreleasepool {
+        size_t available = os_proc_available_memory();
+        if (available && available < bytes * 4) return @{@"error":@"pressure", @"index":@(i)};
         uint64_t begin = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
         id<MTLTexture> texture = [device newTextureWithDescriptor:desc];
         [allocation addObject:@((clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - begin) / 1000)];

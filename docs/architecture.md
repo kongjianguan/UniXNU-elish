@@ -6,6 +6,10 @@
 
 ## 应用安装
 
+帧率监测的“安装 IPA”从系统文件选择器取得文件访问权限。安装页面通过 libarchive 与 Foundation 读取主应用信息，向系统安装服务提交文件。提交需要宿主具有安装权限。成功后再检查系统登记的应用标识、版本和构建号。用户点击“在 App Store 中查看”时，客户端才向 Apple 查询应用标识。[安装页](../scripts/elish-performance-app/EPApplicationInstall.m) · [安装包信息](../scripts/elish-performance-app/EPInstallCatalog.m)
+
+项目自有组件使用[更新策略](../tools/adrenoprobed/hotupdate-policy.json)定义文件清单和依赖。[更新工具](../scripts/elish-hotupdate/transfer.py)通过 USB 或加密 TCP 传输已验签的更新包，由设备核查当前组件身份、候选文件签名和依赖。每次验证同时记录启动提交、镜像摘要和系统返回值。[安装与更新验证](../sprints/20261216/system-install-reload/REPORT.md)
+
 目标设备为 Wi-Fi 版 `elish`。2026 年 12 月 14 日的调研报告收录了各机型的公开资料、应用签名与安装流程、更新和重启验证方法。报告中的 `sheng` 案例使用 iPadOS 27.0.1，本机使用 17.7.11。[小米平板 5 Pro 的 IPA 安装调研](research/UniXNU_iPadOS_IPA_Research_Pad5Pro.md)
 
 ## 补丁清单

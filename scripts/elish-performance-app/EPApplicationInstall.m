@@ -1,4 +1,5 @@
 #import "EPApplicationInstall.h"
+#import "EPInstallCatalog.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <dlfcn.h>
 #import <errno.h>
@@ -6,8 +7,6 @@
 @protocol EPInstallWorkspace <NSObject>
 - (BOOL)installApplication:(NSURL *)url withOptions:(NSDictionary *)options error:(NSError **)error;
 - (BOOL)openApplicationWithBundleID:(NSString *)bundleID;
-- (void)addObserver:(id)observer;
-- (void)removeObserver:(id)observer;
 @end
 
 @protocol EPInstallWorkspaceClass <NSObject>
@@ -115,16 +114,15 @@ static EPInstallErrorTraits EPInstallAnalyzeError(NSError * _Nullable error) {
         NSString *text = current.localizedDescription;
         if (current.localizedFailureReason.length)
             text = [text stringByAppendingFormat:@"\n%@",current.localizedFailureReason];
-        if ([text localizedCaseInsensitiveContainsString:@"ApplicationVerificationFailed"] ||
-            [text localizedCaseInsensitiveContainsString:@"0xe8008019"] ||
+        if ([text localizedCaseInsensitiveContainsString:@"0xe8008019"] ||
             [text localizedCaseInsensitiveContainsString:@"-402620391"] ||
             [text localizedCaseInsensitiveContainsString:@"does not have a valid signature"] ||
-            [text localizedCaseInsensitiveContainsString:@"invalid signature"] ||
-            [text localizedCaseInsensitiveContainsString:@"code signature"])
+            [text localizedCaseInsensitiveContainsString:@"invalid signature"])
+            traits.misSignatureInvalid = YES;
+        if ([text localizedCaseInsensitiveContainsString:@"ApplicationVerificationFailed"])
             traits.verificationFailed = YES;
         BOOL installEntitlement = [text localizedCaseInsensitiveContainsString:@"allowedSPI"] ||
-                                  [text localizedCaseInsensitiveContainsString:@"InstallForLaunchServices"] ||
-                                  [text localizedCaseInsensitiveContainsString:@"mobileinstall"];
+                                  [text localizedCaseInsensitiveContainsString:@"InstallForLaunchServices"];
         if (installEntitlement || ([text localizedCaseInsensitiveContainsString:@"not entitled"] &&
                                    [text localizedCaseInsensitiveContainsString:@"install"]))
             traits.missingInstallSPI = YES;
@@ -170,36 +168,6 @@ static NSString * _Nullable EPInstallIdentifierFromObject(id item) {
     }
     return nil;
 }
-
-@interface EPInstallObservation : NSObject
-@property (nonatomic, strong, readonly) NSMutableArray<NSString *> *identifiers;
-@property (nonatomic, strong, readonly) dispatch_semaphore_t signal;
-@end
-
-@implementation EPInstallObservation
-- (instancetype)init {
-    if ((self = [super init])) {
-        _identifiers = [NSMutableArray array];
-        _signal = dispatch_semaphore_create(0);
-    }
-    return self;
-}
-- (void)recordApplications:(NSArray *)applications {
-    @synchronized(self) {
-        for (id item in applications) {
-            NSString *identifier = EPInstallIdentifierFromObject(item);
-            if (identifier.length && ![_identifiers containsObject:identifier]) [_identifiers addObject:identifier];
-        }
-    }
-    dispatch_semaphore_signal(_signal);
-}
-- (void)applicationsWillInstall:(NSArray *)applications {
-    [self recordApplications:applications];
-}
-- (void)applicationsDidInstall:(NSArray *)applications {
-    [self recordApplications:applications];
-}
-@end
 
 @implementation EPApplicationInstallResult
 - (instancetype)initWithSuccessful:(BOOL)successful
@@ -273,9 +241,11 @@ static void EPInstallComplete(NSURL *url, BOOL scoped, void (^completion)(EPAppl
     NSURL *url = [proxy respondsToSelector:@selector(bundleURL)] ? proxy.bundleURL : nil;
     if (!url.path.length) return nil;
     NSDictionary *plist = [NSDictionary dictionaryWithContentsOfURL:[url URLByAppendingPathComponent:@"Info.plist"]];
+    if (![plist[@"CFBundleIdentifier"] isEqual:identifier]) return nil;
     NSMutableDictionary<NSString *, NSString *> *info = [NSMutableDictionary dictionary];
     NSString *resolved = EPInstallIdentifierFromObject(proxy);
-    info[@"bundleIdentifier"] = resolved.length ? resolved : identifier;
+    if (resolved.length && ![resolved isEqual:identifier]) return nil;
+    info[@"bundleIdentifier"] = plist[@"CFBundleIdentifier"];
     info[@"bundlePath"] = url.path;
     if ([plist[@"CFBundleShortVersionString"] isKindOfClass:NSString.class])
         info[@"shortVersion"] = plist[@"CFBundleShortVersionString"];
@@ -318,29 +288,30 @@ static void EPInstallComplete(NSURL *url, BOOL scoped, void (^completion)(EPAppl
     if (traits.localFailure && error.localizedDescription.length) return error.localizedDescription;
     if (traits.missingInstallSPI)
         return @"当前应用缺少 com.apple.private.mobileinstall.allowedSPI 安装授权，系统拒绝直接发起安装。请通过具备该授权的系统宿主服务提交安装。";
-    if (traits.verificationFailed || traits.misSignatureInvalid)
-        return @"系统报告 IPA 代码签名无效（ApplicationVerificationFailed / 0xe8008019），在解压后停止安装。请使用具有有效签名且与当前设备授权匹配的安装包，原始 IPA 未被改写。";
+    if (traits.misSignatureInvalid)
+        return @"iPadOS 无法验证这个安装包的代码签名。请选择签名有效的安装包，或从 App Store 获取应用。";
     if (traits.fileAccessDenied)
         return @"系统无法读取所选 IPA，可能是文件选择器的沙盒读取权限失效或文件位置已变化。请重新选择本地 IPA 后再试。";
     if (traits.outOfSpace)
         return @"设备可用空间不足，iPadOS 无法解压或写入应用容器。请释放空间后重新提交安装。";
     if (traits.accountRestricted)
-        return @"该安装包需要有效的 App Store 账号授权，或包含受 FairPlay 保护的可执行文件。系统会继续执行账号与内容限制，当前界面不会绕过这些限制。";
-    if (traits.installer13)
-        return @"iPadOS 安装服务拒绝了该应用包（MIInstallerErrorDomain 13）。请检查代码签名、描述文件、系统版本与设备授权是否符合要求。";
+        return @"请使用有权下载这款应用的账号在 App Store 获取应用。";
+    if (traits.installer13 || traits.verificationFailed)
+        return @"iPadOS 未通过应用验证。请根据系统错误码检查代码签名、描述文件、系统版本与设备授权。";
     return @"系统安装服务没有完成本次安装。下方保留了原始错误码与系统返回信息，可据此确认签名、授权、文件或系统服务问题。";
 }
 + (EPApplicationInstallResult *)failureResultForError:(NSError *)error fileName:(NSString *)fileName {
     EPInstallErrorTraits traits = EPInstallAnalyzeError(error);
     NSString *title = @"系统安装服务拒绝安装";
     if (!error) title = @"系统安装服务未返回结果";
-    else if (traits.localFailure) title = @"无法提交安装请求";
+    else if (traits.localFailure) title = error.code == EACCES ? @"无法读取安装包" :
+                                         error.code == EINVAL ? @"安装包信息无效" : @"安装未确认";
     else if (traits.missingInstallSPI) title = @"当前应用缺少系统安装授权";
-    else if (traits.verificationFailed || traits.misSignatureInvalid) title = @"IPA 代码签名无效，系统未安装";
+    else if (traits.misSignatureInvalid) title = @"IPA 代码签名无效";
     else if (traits.fileAccessDenied) title = @"无法读取所选 IPA";
     else if (traits.outOfSpace) title = @"设备空间不足，系统未安装";
     else if (traits.accountRestricted) title = @"系统拒绝账号或内容授权";
-    else if (traits.installer13) title = @"系统拒绝应用包";
+    else if (traits.installer13 || traits.verificationFailed) title = @"系统未通过应用验证";
     NSString *reason = [self localizedReasonForError:error fileName:fileName];
     NSMutableArray<NSString *> *detailLines = [NSMutableArray array];
     if (fileName.length) [detailLines addObject:[NSString stringWithFormat:@"File=%@",fileName]];
@@ -384,9 +355,6 @@ static void EPInstallComplete(NSURL *url, BOOL scoped, void (^completion)(EPAppl
                  completion:(void (^)(EPApplicationInstallResult *))completion {
     NSMutableDictionary *installOptions = [options mutableCopy] ?: [NSMutableDictionary dictionary];
     if (!installOptions[@"PackageType"]) installOptions[@"PackageType"] = @"Developer";
-    NSDictionary *effectiveOptions = installOptions.copy;
-    NSString *requestedIdentifier = [effectiveOptions[@"CFBundleIdentifier"] isKindOfClass:NSString.class]
-        ? effectiveOptions[@"CFBundleIdentifier"] : nil;
     dispatch_async(_queue,^{
         @autoreleasepool {
             void (^report)(NSString *, double) = ^(NSString *phase, double fraction) {
@@ -432,7 +400,15 @@ static void EPInstallComplete(NSURL *url, BOOL scoped, void (^completion)(EPAppl
                                                                                         fileName:url.lastPathComponent]);
                 return;
             }
-            report([NSString stringWithFormat:@"已检查 IPA · %@",EPBytes(size.unsignedLongLongValue)],.16);
+            NSDictionary *package = EPInstallPackageInfo(url);
+            NSString *identifier = package[@"CFBundleIdentifier"];
+            if (!identifier.length || (installOptions[@"CFBundleIdentifier"] && ![installOptions[@"CFBundleIdentifier"] isEqual:identifier])) {
+                NSError *error = EPInstallLocalError(EINVAL,@"安装包缺少有效的主应用信息，或应用标识不匹配。",nil);
+                EPInstallComplete(url,scoped,completion,[EPApplicationInstaller failureResultForError:error fileName:url.lastPathComponent]);
+                return;
+            }
+            installOptions[@"CFBundleIdentifier"] = identifier;
+            report([NSString stringWithFormat:@"%@ · %@",identifier,EPBytes(size.unsignedLongLongValue)],.16);
             Class workspaceClass = EPInstallLoadWorkspaceClass();
             id<EPInstallWorkspace> workspace = workspaceClass &&
                 [workspaceClass respondsToSelector:@selector(defaultWorkspace)]
@@ -443,39 +419,29 @@ static void EPInstallComplete(NSURL *url, BOOL scoped, void (^completion)(EPAppl
                                                                                         fileName:url.lastPathComponent]);
                 return;
             }
-            EPInstallObservation *observer = [EPInstallObservation new];
-            BOOL observing = [workspace respondsToSelector:@selector(addObserver:)] &&
-                             [workspace respondsToSelector:@selector(removeObserver:)];
-            if (observing) [workspace addObserver:observer];
-            report(@"正在交给系统安装服务",.30);
-            report(@"系统正在执行签名校验、解包与安装",.48);
+            report(@"正在等待系统安装服务完成校验与安装",.5);
             NSError *installError = nil;
-            BOOL installed = [workspace installApplication:url withOptions:effectiveOptions error:&installError];
-            if (installed && observing && !requestedIdentifier.length) {
-                dispatch_time_t deadline = dispatch_time(DISPATCH_TIME_NOW,2*NSEC_PER_SEC);
-                for (;;) {
-                    BOOL received = NO;
-                    @synchronized(observer) { received = observer.identifiers.count > 0; }
-                    if (received || dispatch_semaphore_wait(observer.signal,deadline) != 0) break;
-                }
-            }
-            if (observing) [workspace removeObserver:observer];
+            BOOL installed = [workspace installApplication:url withOptions:installOptions.copy error:&installError];
             if (!installed) {
                 NSError *failure = installError ?: EPInstallLocalError(EIO,@"系统安装接口返回失败，且没有提供 NSError",nil);
                 EPInstallComplete(url,scoped,completion,[EPApplicationInstaller failureResultForError:failure
                                                                                         fileName:url.lastPathComponent]);
                 return;
             }
-            NSArray<NSString *> *observed = nil;
-            @synchronized(observer) { observed = observer.identifiers.copy; }
-            NSString *identifier = observed.lastObject;
-            if (!identifier.length) identifier = requestedIdentifier;
-            NSDictionary<NSString *, NSString *> *info = identifier.length
-                ? [EPApplicationInstaller installedApplicationInfoForBundleIdentifier:identifier] : nil;
-            report(@"系统安装完成",.92);
-            EPInstallComplete(url,scoped,completion,
-                [EPApplicationInstaller successResultWithBundleIdentifier:identifier installedPath:info[@"bundlePath"]
-                                                                 launched:NO launchError:nil]);
+            report(@"正在核对已安装的应用与版本",.9);
+            for (NSUInteger attempt=0;attempt<20;attempt++) {
+                NSDictionary *info = [EPApplicationInstaller installedApplicationInfoForBundleIdentifier:identifier];
+                NSString *version = package[@"CFBundleShortVersionString"];
+                if ([info[@"bundleIdentifier"] isEqual:identifier] && [info[@"bundleVersion"] isEqual:package[@"CFBundleVersion"]] &&
+                    (!version || [info[@"shortVersion"] isEqual:version])) {
+                    EPInstallComplete(url,scoped,completion,[EPApplicationInstaller successResultWithBundleIdentifier:identifier
+                                                   installedPath:info[@"bundlePath"] launched:NO launchError:nil]);
+                    return;
+                }
+                [NSThread sleepForTimeInterval:.25];
+            }
+            NSError *pending = EPInstallLocalError(EAGAIN,@"系统已接受安装，尚未查到对应版本。请在主屏幕核对应用。",nil);
+            EPInstallComplete(url,scoped,completion,[EPApplicationInstaller failureResultForError:pending fileName:url.lastPathComponent]);
         }
     });
 }
@@ -570,9 +536,8 @@ static void EPInstallSetButtonTitle(UIButton *button, NSString *title) {
     UIStackView *_content;
     UILabel *_fileLabel, *_fileDetail, *_phaseStep, *_elapsed, *_phaseDetail, *_authorizationLabel;
     UILabel *_resultTitle, *_resultReason, *_resultDetail, *_errorTitle, *_errorReason, *_errorCodes, *_errorDetail;
-    UIProgressView *_progressView;
     UIActivityIndicatorView *_activity;
-    UIButton *_pickButton, *_installButton, *_launchButton, *_copyButton;
+    UIButton *_pickButton, *_installButton, *_launchButton, *_copyButton, *_storeButton;
     EPCard *_resultCard, *_errorCard;
     NSDate *_started;
     NSTimer *_timer;
@@ -646,7 +611,10 @@ static void EPInstallSetButtonTitle(UIButton *button, NSString *title) {
     _installButton.enabled = NO;
     UIStackView *fileButtons = EPInstallGroup(@[_pickButton,_installButton],UILayoutConstraintAxisHorizontal);
     fileButtons.distribution = UIStackViewDistributionFillEqually;
-    [_content addArrangedSubview:EPInstallCard(@"安装包",@[_fileLabel,_fileDetail,fileButtons])];
+    _storeButton = EPInstallButton(@"在 App Store 中查看",@"arrow.up.right.square",NO,self,@selector(openStore));
+    _storeButton.accessibilityIdentifier = @"ep.install.store";
+    _storeButton.hidden = YES;
+    [_content addArrangedSubview:EPInstallCard(@"安装包",@[_fileLabel,_fileDetail,fileButtons,_storeButton])];
     _activity = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
     _activity.color = EPTheme.accent;
     _activity.hidesWhenStopped = YES;
@@ -658,18 +626,11 @@ static void EPInstallSetButtonTitle(UIButton *button, NSString *title) {
     [_elapsed setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
     UIStackView *phaseRow = EPInstallGroup(@[_activity,_phaseStep,_elapsed],UILayoutConstraintAxisHorizontal);
     phaseRow.alignment = UIStackViewAlignmentCenter;
-    _progressView = [[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleBar];
-    _progressView.translatesAutoresizingMaskIntoConstraints = NO;
-    _progressView.progress = 0;
-    _progressView.progressTintColor = EPTheme.accent;
-    _progressView.trackTintColor = EPTheme.divider;
-    _progressView.accessibilityIdentifier = @"ep.install.progress";
-    _progressView.accessibilityLabel = @"安装阶段";
-    [_progressView.heightAnchor constraintEqualToConstant:6].active = YES;
+    _activity.accessibilityIdentifier = @"ep.install.progress";
     _phaseDetail = EPInstallLabel(@"点击“开始安装”后，将由系统安装服务读取、校验并安装。",14,
                                   UIFontWeightRegular,EPTheme.subtext);
     _phaseDetail.accessibilityIdentifier = @"ep.install.detail";
-    [_content addArrangedSubview:EPInstallCard(@"安装进度",@[phaseRow,_progressView,_phaseDetail])];
+    [_content addArrangedSubview:EPInstallCard(@"安装进度",@[phaseRow,_phaseDetail])];
     UILabel *interfaceLabel = EPInstallLabel(@"LSApplicationWorkspace → installd",15,UIFontWeightSemibold,EPTheme.text);
     _authorizationLabel = EPInstallLabel(@"",14,UIFontWeightMedium,EPTheme.subtext);
     _authorizationLabel.accessibilityIdentifier = @"ep.install.authorization";
@@ -713,6 +674,9 @@ static void EPInstallSetButtonTitle(UIButton *button, NSString *title) {
 }
 - (void)refreshAuthorization {
     if (!_authorizationLabel) return;
+    _installButton.enabled = !_busy && _selectedURL && [self canInstall];
+    _storeButton.hidden = !_selectedURL || _result.installed;
+    _storeButton.enabled = !_busy;
     if (_backend != EPApplicationInstaller.sharedInstaller) {
         _authorizationLabel.text = @"已接入宿主安装服务。";
         _authorizationLabel.textColor = EPTheme.good;
@@ -724,12 +688,55 @@ static void EPInstallSetButtonTitle(UIButton *button, NSString *title) {
         _authorizationLabel.text = @"当前应用具备系统安装与启动权限。";
         _authorizationLabel.textColor = EPTheme.good;
     } else if (install) {
-        _authorizationLabel.text = @"当前应用具备安装权限；启动请求交由系统决定。";
+        _authorizationLabel.text = @"当前应用具备安装权限。启动请求交由系统决定。";
         _authorizationLabel.textColor = EPTheme.subtext;
     } else {
-        _authorizationLabel.text = @"当前应用缺少 mobileinstall.allowedSPI 安装授权；直接调用会被系统拒绝，需要系统宿主服务代装。";
+        _authorizationLabel.text = @"当前应用没有直接安装权限。选择 IPA 后可在 App Store 查找对应应用。";
         _authorizationLabel.textColor = EPTheme.warn;
     }
+}
+- (BOOL)canInstall {
+    return _backend && (_backend != EPApplicationInstaller.sharedInstaller || [EPApplicationInstaller processHasInstallEntitlement]);
+}
+- (void)openStore {
+    if (_busy || !_selectedURL) return;
+    _busy = YES;
+    _pickButton.enabled = NO;
+    [self refreshAuthorization];
+    [_activity startAnimating];
+    _phaseStep.text = @"查找 App Store 页面";
+    _phaseDetail.text = @"正在读取安装包中的应用标识";
+    NSURL *url = _selectedURL;
+    __weak EPApplicationInstallController *weak = self;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
+        BOOL scoped = [url startAccessingSecurityScopedResource];
+        NSString *identifier = EPInstallPackageInfo(url)[@"CFBundleIdentifier"];
+        if (scoped) [url stopAccessingSecurityScopedResource];
+        dispatch_async(dispatch_get_main_queue(),^{
+            EPApplicationInstallController *owner = weak;
+            if (!owner) return;
+            if (!identifier.length || !owner.view.window) {
+                [owner finishStoreLookup:nil reason:@"无法读取应用标识，请检查所选 IPA。"];
+                return;
+            }
+            owner->_phaseDetail.text = identifier;
+            EPFindStoreProduct(identifier,^(NSURL *product,NSString *reason) {
+                dispatch_async(dispatch_get_main_queue(),^{[weak finishStoreLookup:product reason:reason];});
+            });
+        });
+    });
+}
+- (void)finishStoreLookup:(NSURL *)product reason:(NSString *)reason {
+    _busy = NO;
+    _pickButton.enabled = YES;
+    [_activity stopAnimating];
+    [self refreshAuthorization];
+    _phaseStep.text = @"App Store";
+    _phaseDetail.text = reason;
+    if (!product || !self.view.window) return;
+    [UIApplication.sharedApplication openURL:product options:@{} completionHandler:^(BOOL opened) {
+        if (!opened) self->_phaseDetail.text = @"系统无法打开该应用的 App Store 页面。";
+    }];
 }
 - (void)pickIPA {
     if (_busy || self.presentedViewController) return;
@@ -753,6 +760,7 @@ static void EPInstallSetButtonTitle(UIButton *button, NSString *title) {
     if (urls.count != 1 || !url || !url.isFileURL || ![url.pathExtension.lowercaseString isEqualToString:@"ipa"]) {
         [self releaseSelectionScope];
         _selectedURL = nil;
+        _storeButton.hidden = YES;
         _installButton.enabled = NO;
         EPInstallSetButtonTitle(_installButton,@"开始安装");
         _launchButton.enabled = NO;
@@ -766,16 +774,14 @@ static void EPInstallSetButtonTitle(UIButton *button, NSString *title) {
     _selectedURL = url;
     _result = nil;
     _fileLabel.text = url.lastPathComponent ?: @"已选择 IPA";
-    _fileDetail.text = @"已选择 IPA，点击“开始安装”交给系统安装服务。";
-    _installButton.enabled = YES;
+    _fileDetail.text = @"在 App Store 查看时，仅向 Apple 查询应用标识。";
+    [self refreshAuthorization];
     EPInstallSetButtonTitle(_installButton,@"开始安装");
     _launchButton.enabled = NO;
     _resultCard.hidden = YES;
     _errorCard.hidden = YES;
-    _progressView.progress = 0;
-    _progressView.progressTintColor = EPTheme.accent;
     _phaseStep.text = @"步骤 1 / 4 · 已选择 IPA";
-    _phaseDetail.text = @"原始 IPA 保持不变，系统将独立执行签名验证、容器创建与注册。";
+    _phaseDetail.text = [self canInstall] ? @"点击“开始安装”交给系统安装服务。" : @"可在 App Store 查看该应用。";
     _elapsed.text = @"0 秒";
 }
 - (void)showSelectionFailure:(NSString *)reason {
@@ -784,8 +790,6 @@ static void EPInstallSetButtonTitle(UIButton *button, NSString *title) {
     _result = failure;
     EPInstallSetButtonTitle(_copyButton,@"复制错误详情");
     _resultCard.hidden = YES;
-    _progressView.progress = 0;
-    _progressView.progressTintColor = EPTheme.accent;
     _phaseStep.text = @"步骤 1 / 4 · 选择 IPA";
     _phaseDetail.text = reason;
     _elapsed.text = @"0 秒";
@@ -796,15 +800,14 @@ static void EPInstallSetButtonTitle(UIButton *button, NSString *title) {
     _errorCard.hidden = NO;
 }
 - (void)startInstall {
-    if (_busy || !_selectedURL) return;
+    if (_busy || !_selectedURL || ![self canInstall]) return;
     _busy = YES;
     _pickButton.enabled = NO;
     _installButton.enabled = NO;
     _launchButton.enabled = NO;
     _resultCard.hidden = YES;
     _errorCard.hidden = YES;
-    _progressView.progress = 0;
-    _progressView.progressTintColor = EPTheme.accent;
+    _storeButton.enabled = NO;
     _phaseStep.text = @"步骤 2 / 4 · 检查安装包";
     _phaseDetail.text = @"正在检查所选 IPA 文件";
     _elapsed.text = @"已等待 00:00";
@@ -827,11 +830,10 @@ static void EPInstallSetButtonTitle(UIButton *button, NSString *title) {
 }
 - (void)updateProgress:(NSString *)phase fraction:(double)fraction {
     double value = MAX(0,MIN(1,fraction));
-    _progressView.progress = (float)value;
     if (value < .1) _phaseStep.text = @"步骤 2 / 4 · 检查安装包";
     else if (value < .4) _phaseStep.text = @"步骤 2 / 4 · 交给系统安装服务";
     else if (value < .9) _phaseStep.text = @"步骤 3 / 4 · 系统校验与安装";
-    else _phaseStep.text = @"步骤 4 / 4 · 完成安装";
+    else _phaseStep.text = @"步骤 4 / 4 · 确认安装结果";
     _phaseDetail.text = phase;
 }
 - (void)startTimer {
@@ -858,7 +860,7 @@ static void EPInstallSetButtonTitle(UIButton *button, NSString *title) {
             if (owner) {
                 if (owner->_backgroundTask == task) owner->_backgroundTask = UIBackgroundTaskInvalid;
                 [UIApplication.sharedApplication endBackgroundTask:task];
-                if (owner->_busy) owner->_phaseDetail.text = @"后台运行时间已到，系统安装请求仍在继续。";
+                if (owner->_busy) owner->_phaseDetail.text = @"后台运行时间已到，等待系统返回安装结果。";
             } else {
                 [UIApplication.sharedApplication endBackgroundTask:task];
             }
@@ -903,7 +905,6 @@ static void EPInstallSetButtonTitle(UIButton *button, NSString *title) {
 - (void)launchResult:(EPApplicationInstallResult *)base {
     _phaseStep.text = @"步骤 4 / 4 · 正在启动应用";
     _phaseDetail.text = [NSString stringWithFormat:@"正在请求系统打开 %@",base.bundleIdentifier];
-    _progressView.progress = .96;
     __weak EPApplicationInstallController *weak = self;
     [_backend launchBundleIdentifier:base.bundleIdentifier completion:^(BOOL launched, NSError *error) {
         dispatch_async(dispatch_get_main_queue(),^{
@@ -925,13 +926,11 @@ static void EPInstallSetButtonTitle(UIButton *button, NSString *title) {
     [self releaseSelectionScope];
     _result = result;
     _pickButton.enabled = YES;
-    _installButton.enabled = _selectedURL != nil;
+    [self refreshAuthorization];
     EPInstallSetButtonTitle(_installButton,result.installed ? @"重新安装" : @"重试安装");
     _launchButton.enabled = result.installed && result.bundleIdentifier.length > 0 && !result.launched;
     if (result.installed) {
         BOOL launchFailed = result.title.length && [result.title containsString:@"启动失败"];
-        _progressView.progress = 1;
-        _progressView.progressTintColor = launchFailed ? EPTheme.orange : EPTheme.good;
         _phaseStep.text = launchFailed ? @"步骤 4 / 4 · 安装完成，启动失败" : @"步骤 4 / 4 · 安装完成";
         _phaseDetail.text = result.reason;
         _resultCard.hidden = NO;
@@ -942,7 +941,6 @@ static void EPInstallSetButtonTitle(UIButton *button, NSString *title) {
         _resultDetail.text = result.detail;
         _resultDetail.hidden = !result.detail.length;
     } else {
-        _progressView.progressTintColor = EPTheme.orange;
         _phaseStep.text = @"安装未完成";
         _phaseDetail.text = result.reason;
         _resultCard.hidden = YES;

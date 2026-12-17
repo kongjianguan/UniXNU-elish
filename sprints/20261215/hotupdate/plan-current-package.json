@@ -1,0 +1,56 @@
+{
+  "action": "noop",
+  "application": {
+    "executable": "ElishPerformance",
+    "path": "/private/var/containers/Bundle/Application/AB72BC81-7821-41F1-95F4-7042A7343044/ElishPerformance.app",
+    "version": "1.0"
+  },
+  "artifact_root": "ElishPerformance.app",
+  "build": "1",
+  "checks": {
+    "codesign": "PASS",
+    "dependencies": "PASS",
+    "hashes": "PASS",
+    "path": "PASS",
+    "signature": "PASS",
+    "version": "PASS"
+  },
+  "commit_window_seconds": 0,
+  "companion_binding": {
+    "build_app_cdhash": "d85ec710a1b53c7ba777bd77ef6dd21a392d8679",
+    "build_app_executable_sha256": "c4ca57ca5b9e60a871a72ab30d11ab381961154cabb686bc8b1cd73f4f9969db",
+    "build_service_sha256": "82ac1406c5d654440831fd35e209178cebce9544468f08e4925be40336dc7d71",
+    "component": "elish-performanced",
+    "package_matches_companion_pin": true,
+    "result": "PASS",
+    "service_binary_verified": true,
+    "service_identity_sha256": "0ab57abb36dbca57b61f8e6430b9f3d6ffc25f1d66cd12bcf66455a3a2b862cc"
+  },
+  "component": "elish-performance-app",
+  "dependencies_checked": [
+    {
+      "component": "elish-performanced",
+      "identity_sha256": "0ab57abb36dbca57b61f8e6430b9f3d6ffc25f1d66cd12bcf66455a3a2b862cc",
+      "installed": true,
+      "source": "requires_installed",
+      "version": "0.0.0"
+    }
+  ],
+  "format": "elish-hotupdate-plan/1",
+  "kind": "application",
+  "previous_identity_sha256": "e302e6bda0ec77367102c9dba8f3922b132a3169513582687fb9dc0a2ac535bd",
+  "previous_version": "1.0",
+  "reload_scope": "Restart the performance application; data containers remain untouched.",
+  "restart": "app",
+  "sequence": [],
+  "state": "already-installed",
+  "target": "live_application",
+  "target_identity_sha256": "e302e6bda0ec77367102c9dba8f3922b132a3169513582687fb9dc0a2ac535bd",
+  "target_version": "1.0",
+  "trust": {
+    "boot_arguments_modified": false,
+    "code_signature": "strict-with-pinned-cdhash",
+    "existing_amfi_allow_any_signature": "enabled",
+    "owner_signature": "ed25519-policy-key"
+  }
+}

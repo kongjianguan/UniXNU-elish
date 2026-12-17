@@ -21,7 +21,6 @@ original = archive / 'staging/adrenoprobed'
 permissions = archive / 'adrenoprobed-entitlements.plist'
 hotupdate = Path(__file__).resolve().with_name('ElishHotUpdate.inc')
 hotupdate_policy = Path(__file__).resolve().with_name('hotupdate-policy.json')
-texture_residency = Path(__file__).resolve().with_name('TextureResidency.mm')
 trust = root/'scripts/elish-performance-app/PerformanceTrust.h'
 
 
@@ -114,7 +113,6 @@ def build(output, patch, markers, *, ax=False, monitor=None, build_id='0000'):
         subprocess.run(['clang++', *flags, '-std=c++17', '-fobjc-arc', '-DELISH_DEBUG_HIL=1',
                         '-I', metal, '-I', base / 'drivers/Adreno740', '-I', base / 'include', '-I', pm4,
                         source / 'NativeAdrenoProbeDaemon.cpp', metal / 'NativeOsLogExport.mm', debug, obj,
-                        *([texture_residency, '-framework', 'Metal'] if ax else []),
                         '-framework', 'Foundation', '-framework', 'CoreFoundation', '-framework', 'Security',
                         '-framework', 'IOKit', '-lz', '-larchive',
                         '-Wl,-dead_strip', f'-Wl,-sectcreate,__TEXT,__elish_auth,{auth}', '-o', executable], check=True)
@@ -132,7 +130,7 @@ def build(output, patch, markers, *, ax=False, monitor=None, build_id='0000'):
         if ax:
             inputs.extend(Path(__file__).resolve().with_name(name) for name in
                           ('build.py', 'ElishAX.inc', 'ElishDiagnostics.inc', 'hotupdate-policy.json'))
-            inputs.extend([hotupdate,texture_residency,trust])
+            inputs.extend([hotupdate,trust])
         if monitor:
             if digest(monitor) != expected:
                 raise ValueError('Monitor changed during build')
@@ -152,7 +150,7 @@ if __name__ == '__main__':
     args = parser.parse_args()
     patch = Path(__file__).resolve().with_name('elish-ax.patch')
     receipt = build(args.output.resolve() / 'service', patch,
-                    (b'AXRuntime.framework', b'AX primaryApp', b'AX activate', b'AX scroll', b'texture-residency',
+                    (b'AXRuntime.framework', b'AX primaryApp', b'AX activate', b'AX scroll',
                      b'hotupdate-status', b'hotupdate-begin', b'hotupdate-prepare', b'hotupdate-activate',
                      b'hotupdate-commit', b'hotupdate-rollback', b'hotupdate-clean'), ax=True,
                     monitor=args.monitor.resolve() if args.monitor else None, build_id=args.build_id)

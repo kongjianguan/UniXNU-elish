@@ -229,6 +229,8 @@ static UILabel *screenLabel(NSString *title, CGFloat size, UIColor *color) {
 - (void)close { [self dismissViewControllerAnimated:YES completion:nil]; }
 @end
 
+extern NSDictionary *elishTextureResidency(void);
+
 @implementation EPDiagnostics {
     CAMetalLayer *_surface;
     UIStackView *_tests;
@@ -236,6 +238,7 @@ static UILabel *screenLabel(NSString *title, CGFloat size, UIColor *color) {
     CGSize _lastSize;
     NSString *_measured;
     BOOL _sampling;
+    UILabel *_textureResult;
 }
 - (void)viewDidLoad {
     [super viewDidLoad];
@@ -253,6 +256,15 @@ static UILabel *screenLabel(NSString *title, CGFloat size, UIColor *color) {
     [self.view addSubview:_tests];
     [self addTest:@"屏幕测试" action:@selector(screenTest)];
     [self addTest:@"触控测试" action:@selector(inputTest)];
+    [self addTest:@"纹理测试" action:@selector(textureTest:)];
+    _textureResult = [UILabel new];
+    _textureResult.translatesAutoresizingMaskIntoConstraints = NO;
+    _textureResult.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    _textureResult.textColor = EPTheme.text;
+    _textureResult.numberOfLines = 0;
+    _textureResult.accessibilityIdentifier = @"ep.textures.result";
+    _textureResult.text = @"纹理测试将同时保留 36 张 RGBA 纹理，逐张检查颜色和透明度。";
+    [self.view addSubview:_textureResult];
     _values = [UITextView new];
     _values.translatesAutoresizingMaskIntoConstraints = NO;
     _values.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
@@ -268,7 +280,10 @@ static UILabel *screenLabel(NSString *title, CGFloat size, UIColor *color) {
         [_tests.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16],
         [_tests.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16],
         [_tests.heightAnchor constraintGreaterThanOrEqualToConstant:50],
-        [_values.topAnchor constraintEqualToAnchor:_tests.bottomAnchor constant:4],
+        [_textureResult.topAnchor constraintEqualToAnchor:_tests.bottomAnchor constant:14],
+        [_textureResult.leadingAnchor constraintEqualToAnchor:_tests.leadingAnchor],
+        [_textureResult.trailingAnchor constraintEqualToAnchor:_tests.trailingAnchor],
+        [_values.topAnchor constraintEqualToAnchor:_textureResult.bottomAnchor constant:4],
         [_values.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],
         [_values.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
         [_values.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor]]];
@@ -292,6 +307,31 @@ static UILabel *screenLabel(NSString *title, CGFloat size, UIColor *color) {
 }
 - (void)inputTest {
     [self.navigationController pushViewController:[EPInputBench new] animated:YES];
+}
+- (void)textureTest:(UIButton *)sender {
+    sender.enabled = NO;
+    _textureResult.text = @"正在写入并读回 576 MiB 纹理";
+    _textureResult.accessibilityValue = nil;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
+        NSDictionary *result;
+        @autoreleasepool { result = elishTextureResidency(); }
+        dispatch_async(dispatch_get_main_queue(),^{
+            sender.enabled = YES;
+            UILabel *label = self->_textureResult;
+            if (result[@"error"]) {
+                NSString *step = @{@"pressure":@"内存不足",@"busy":@"测试正在运行",@"initialization":@"Metal 初始化失败",
+                                   @"allocation":@"纹理分配失败",@"upload":@"纹理上传失败",@"readback":@"纹理读回失败",
+                                   @"pixels":@"纹理像素不匹配"}[result[@"error"]];
+                label.text = result[@"index"] ? [NSString stringWithFormat:@"第 %ld 张纹理 · %@",(long)[result[@"index"] integerValue]+1,step] : step;
+            } else {
+                label.text = [NSString stringWithFormat:@"%@ 张纹理像素全部一致 · %lu MiB · %.2f 秒",result[@"textures"],
+                              (unsigned long)([result[@"checked_bytes"] unsignedLongLongValue] >> 20),[result[@"elapsed_us"] doubleValue]/1e6];
+            }
+            NSArray *durations = [result[@"alloc_us"] sortedArrayUsingSelector:@selector(compare:)];
+            if (durations.count) label.accessibilityValue = [NSString stringWithFormat:@"分配耗时中位数 %@ 微秒，最长 %@ 微秒",
+                                                              durations[durations.count/2],durations.lastObject];
+        });
+    });
 }
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];

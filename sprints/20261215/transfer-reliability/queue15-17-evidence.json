@@ -1,0 +1,1237 @@
+{
+  "schema": "elish.transfer-reliability.queue15-17.v1",
+  "scope": {
+    "device_access": false,
+    "git_operations": false,
+    "writes_only_to": [
+      "sprints/20261215/transfer-reliability/"
+    ],
+    "output": "sprints/20261215/transfer-reliability/queue15-17-evidence.json"
+  },
+  "image": {
+    "tag": "gfx-budget03",
+    "sha256": "a7052e2c6db696bfa36e0cb398be02fc72de96c3f9ff1a77f9172fcafe557493",
+    "manifest": {
+      "path": ".local/images/gfx-budget03/gfx-budget03.manifest.json",
+      "bytes": 71939,
+      "lines": 670,
+      "sha256": "cf1819a33256e7e04da56dad0ea443251fcd26943522c9d67934155d04bcba04"
+    },
+    "effective_watchdog_s": 300
+  },
+  "device_client": {
+    "source": {
+      "path": "scripts/elish-hil/device.py",
+      "bytes": 11062,
+      "lines": 259,
+      "sha256": "85d7d072105eb4ae627db25476eb23e75c1c818ab3eae870cad6244c57b0b4cd"
+    },
+    "matches_recorded_jobs": true,
+    "serial_transport": {
+      "path": "sprints/20261130/hil-run27-hotdebug-gfx/elish_dbg.py",
+      "bytes": 35360,
+      "lines": 856,
+      "sha256": "a00b47c16a58d41a5dd33b6a8f73a54ddba0fe86b3888e9e09b6c3459232009a"
+    },
+    "usb_path_ignores_call_deadline": true
+  },
+  "checks": {
+    "three_runs_share_gfx_budget03_image": true,
+    "effective_watchdog_is_300_in_manifest_and_jobs": true,
+    "recorded_seconds_is_480_in_all_jobs": true,
+    "queue15_premature_return_without_deadline_or_reboot": true,
+    "queue15_wifi_balanced_and_fault_counters_zero": true,
+    "queue15_usb_timeout_40s_while_request_asked_80s": true,
+    "queue15_debug_pid_changed_and_old_pid_absent_later": true,
+    "queue16_host_none_script_failure_before_transfer": true,
+    "queue16_watchdog_return": true,
+    "queue17_tcp_control_closed_prematurely": true,
+    "queue17_debug_service_pid_replaced": true,
+    "queue17_usb_stayed_responsive_and_watchdog_returned": true,
+    "current_device_py_matches_recorded_jobs_and_usb_timeout_default_40s": true,
+    "panic_markers_absent_in_all_three_logs": true
+  },
+  "runs": {
+    "queue15": {
+      "run_id": "queue15",
+      "evidence_dir": ".local/gfx-hil/queue15-textures",
+      "image_sha256": "a7052e2c6db696bfa36e0cb398be02fc72de96c3f9ff1a77f9172fcafe557493",
+      "files": {
+        "result.json": {
+          "path": ".local/gfx-hil/queue15-textures/result.json",
+          "bytes": 3258,
+          "lines": 80,
+          "sha256": "134584fd9180a4816c73831385a27c381d0120f029bd7fed55447fec61451a7b"
+        },
+        "timing.json": {
+          "path": ".local/gfx-hil/queue15-textures/timing.json",
+          "bytes": 539,
+          "lines": 32,
+          "sha256": "c1d0bd3162c25502983a5fad923c1e8339bd804248ae5f6d214028df5dfa6304"
+        },
+        "boot.log": {
+          "path": ".local/gfx-hil/queue15-textures/boot.log",
+          "bytes": 809,
+          "lines": 17,
+          "sha256": "5d21e331c9f5cd50ffacf9893df785d3808f5ec8d37ffe9a9302140a642cf66a"
+        },
+        "console.log": {
+          "path": ".local/gfx-hil/queue15-textures/console.log",
+          "bytes": 244705,
+          "lines": 2724,
+          "sha256": "b04586eca48cc46b1f79dd0033696009f3b25366acbf763cb8641b3ab093a558"
+        },
+        "events.jsonl": {
+          "path": ".local/gfx-hil/queue15-textures/events.jsonl",
+          "bytes": 30275,
+          "lines": 158,
+          "sha256": "efd255d8a46a1d25f5ebaa4422aa5fb309e2ca7ece30e5698ba6a8420e64c6ae"
+        },
+        "requests.jsonl": {
+          "path": ".local/gfx-hil/queue15-textures/requests.jsonl",
+          "bytes": 1079,
+          "lines": 6,
+          "sha256": "37ad7a1ed42ca25ad57531bcc1598c27855c53f1a0e8de34df6e9106029b00c6"
+        },
+        "failure.log": {
+          "path": ".local/gfx-hil/queue15-textures/failure.log",
+          "bytes": 1219,
+          "lines": 19,
+          "sha256": "c1e275b523026ed04ac34eb3662aea1c6bbf50e6dd7542418d9e9f3a64f13d91"
+        },
+        "metrics.json": {
+          "path": ".local/gfx-hil/queue15-textures/metrics.json",
+          "bytes": 5256,
+          "lines": 250,
+          "sha256": "0e73e59e58dc7734e0bc8455bbe227a26a3fa65f79287a574929148f1b1c098f"
+        },
+        "stages.json": {
+          "path": ".local/gfx-hil/queue15-textures/stages.json",
+          "bytes": 99,
+          "lines": 7,
+          "sha256": "a915a4db4d347de53341ae7e5262d31c3e2fc6433f1440d3ade99629ffce6410"
+        },
+        "retries.jsonl": {
+          "path": ".local/gfx-hil/queue15-textures/retries.jsonl",
+          "bytes": 148,
+          "lines": 1,
+          "sha256": "18f613270bf412b10c0e686d5ab280f68e422def6b118f6e625d1c0ebc18daa7"
+        }
+      },
+      "job": {
+        "state": "failed",
+        "active_s": 218.871,
+        "test_s": 40.472,
+        "watchdog_s": 300,
+        "recorded_seconds": 480,
+        "recovery": "returned",
+        "problems": [
+          "CDC response timed out. The command may have taken effect.",
+          "缺少看门狗到期记录"
+        ],
+        "scripts": {
+          "scripts/elish-hil/run.py": "a23285668cdfa0d50fe11e9228fb15ae16904936d9377d1a793e2c3cb7eafea4",
+          "scripts/elish-hil/device.py": "85d7d072105eb4ae627db25476eb23e75c1c818ab3eae870cad6244c57b0b4cd",
+          "scripts/elish-hil/scenarios.py": "eb1d34a06fd4220ef62ad649e77d408291f3c982ab67ffdfad251b96cdb743ba"
+        }
+      },
+      "timing": {
+        "origin_ns": 448533606435333,
+        "returned_ns": 448752477378875,
+        "elapsed_to_return_s": 218.870944,
+        "last_event_elapsed_s": 213.145905,
+        "last_gui_t": 189,
+        "last_gui_elapsed_s": 213.145483,
+        "silence_since_last_event_s": 5.725038,
+        "returned_before_configured_watchdog": true
+      },
+      "boot": {
+        "image_sha256": "a7052e2c6db696bfa36e0cb398be02fc72de96c3f9ff1a77f9172fcafe557493",
+        "returned_wall_time": "23:39:01",
+        "returned_line": "23:39:01 returned boot_ok_ns 214.215",
+        "host_reboot_requested": false,
+        "fastboot_launch_count": 1
+      },
+      "events": {
+        "count": 158,
+        "last_line": "[c3-boot] probe=3514213ms start=3514206ms open=3552267ms swap=3560984ms frame=3560984ms retires=134 on=101 one=21 multi=5 stall=6 long=4 missed=3122 max_us=22202321 mean_us=203542 hz=120"
+      },
+      "console": {
+        "lines": 2724,
+        "last_line": "[c3-usb] edb rx=4362 tx=105052 gen=7",
+        "watchdog_deadline_count": 0,
+        "queue_full_count": 0,
+        "receive_queue_full_count": 0,
+        "panic_markers": {
+          "panic": 0,
+          "data_abort": 0,
+          "kernel_trap": 0,
+          "assertion": 0,
+          "bug": 0,
+          "debugger": 0,
+          "oops": 0,
+          "unable_to_handle": 0,
+          "call_trace": 0
+        },
+        "packets": {
+          "in": 1878,
+          "out": 2071,
+          "frames_to_stack": 1878,
+          "refused": 0,
+          "direction": "balanced"
+        },
+        "tx_errors": {
+          "by_ring": [
+            0,
+            0,
+            0
+          ],
+          "misc": 0
+        },
+        "input_stalls": {
+          "stalls": 0,
+          "kicks": 0,
+          "cleared_after_kick": 0,
+          "longest_s": 0
+        },
+        "rx_no_buffer": {
+          "no_buffer": 0,
+          "chained": 0,
+          "longest_frame": 1506
+        },
+        "bpf": {
+          "tapped": 3949,
+          "dropped": 0
+        },
+        "buffers": {
+          "live": 7740,
+          "peak": 7740,
+          "dma_allocations": 7740,
+          "failed_allocations": 0
+        },
+        "dma_pool": {
+          "hits": 11232,
+          "misses": 7740,
+          "cached_bytes": 145312,
+          "cached_blocks": 67
+        },
+        "rx_bulk": {
+          "allocations": 978,
+          "pressure_retries": 0
+        },
+        "stage6": {
+          "msis": 8020,
+          "vectors_hex": "0060407f",
+          "dma_used": 50780096,
+          "dma_peak": 50780096,
+          "dma_limit": 67108864,
+          "dma_failures": 0
+        },
+        "edb_generation_changes": [
+          {
+            "sample": 1,
+            "gen": 4
+          },
+          {
+            "sample": 6,
+            "gen": 6
+          },
+          {
+            "sample": 7,
+            "gen": 7
+          }
+        ],
+        "debug": {
+          "opened": [
+            {
+              "pid": 58,
+              "rc": 0
+            },
+            {
+              "pid": 158,
+              "rc": 0
+            }
+          ],
+          "proc_snapshots": [
+            {
+              "t": 60,
+              "adrenoprobed_pids": [
+                158
+              ]
+            },
+            {
+              "t": 150,
+              "adrenoprobed_pids": [
+                158
+              ]
+            }
+          ]
+        }
+      },
+      "requests": {
+        "rows": [
+          {
+            "seq": 1,
+            "argv": [
+              "ping"
+            ],
+            "transport": "usb",
+            "status": "OK",
+            "ms": 56,
+            "start_s": 68.708053,
+            "end_s": 68.763779
+          },
+          {
+            "seq": 2,
+            "argv": [
+              "ping"
+            ],
+            "transport": "usb",
+            "status": "OK",
+            "ms": 49,
+            "start_s": 72.101786,
+            "end_s": 72.150362
+          },
+          {
+            "seq": 3,
+            "argv": [
+              "window-start",
+              "textures"
+            ],
+            "transport": "usb",
+            "status": "OK",
+            "ms": 55,
+            "start_s": 72.151535,
+            "end_s": 72.206414
+          },
+          {
+            "seq": 4,
+            "argv": [
+              "ping"
+            ],
+            "transport": "usb",
+            "status": "OK",
+            "ms": 5,
+            "start_s": 72.20683,
+            "end_s": 72.211565
+          },
+          {
+            "seq": 5,
+            "argv": [
+              "klog",
+              "65536"
+            ],
+            "transport": "usb",
+            "status": "OK",
+            "ms": 73,
+            "start_s": 72.211909,
+            "end_s": 72.285266
+          },
+          {
+            "seq": 6,
+            "argv": [
+              "window-end",
+              "textures"
+            ],
+            "transport": "usb",
+            "status": "OK",
+            "ms": 322,
+            "start_s": 112.301097,
+            "end_s": 112.623313
+          }
+        ],
+        "count": 6,
+        "statuses": {
+          "OK": 6
+        },
+        "transports": {
+          "usb": 6
+        }
+      },
+      "failure": {
+        "last_line": "OSError: CDC response timed out. The command may have taken effect.",
+        "has_cdc_timeout": true,
+        "has_tcp_closed": false,
+        "has_none_script": false,
+        "requested_texture_timeout_s": 80,
+        "retries": [
+          {
+            "operation": "texture-residency",
+            "attempt": 1,
+            "host_ns": 448645907335541,
+            "error": "CDC response timed out. The command may have taken effect."
+          }
+        ]
+      },
+      "retries_relative": [
+        {
+          "operation": "texture-residency",
+          "attempt": 1,
+          "relative_s": 112.3009,
+          "error": "CDC response timed out. The command may have taken effect.",
+          "previous_request_seq": 5,
+          "previous_request_argv": [
+            "klog",
+            "65536"
+          ],
+          "elapsed_since_previous_end_s": 40.015634
+        }
+      ],
+      "stages": [
+        {
+          "task": "textures",
+          "duration_s": 40.472224
+        }
+      ],
+      "premature_return": true,
+      "watchdog_return": false
+    },
+    "queue16": {
+      "run_id": "queue16",
+      "evidence_dir": ".local/gfx-hil/queue16-reports",
+      "image_sha256": "a7052e2c6db696bfa36e0cb398be02fc72de96c3f9ff1a77f9172fcafe557493",
+      "files": {
+        "result.json": {
+          "path": ".local/gfx-hil/queue16-reports/result.json",
+          "bytes": 2984,
+          "lines": 76,
+          "sha256": "e02dcd778ec7fc9970b5472c168c1425f7b355a27f19e532e198a349067fc51f"
+        },
+        "timing.json": {
+          "path": ".local/gfx-hil/queue16-reports/timing.json",
+          "bytes": 287,
+          "lines": 16,
+          "sha256": "5426e9b87208ee511f24184f2a2b44e17b891e26ca7285944c2b9dcfc58ace22"
+        },
+        "boot.log": {
+          "path": ".local/gfx-hil/queue16-reports/boot.log",
+          "bytes": 634,
+          "lines": 13,
+          "sha256": "50f1f2e1c9d548ffd453b0dc899f894d31216c9572644131526bc918e2edc906"
+        },
+        "console.log": {
+          "path": ".local/gfx-hil/queue16-reports/console.log",
+          "bytes": 342277,
+          "lines": 3831,
+          "sha256": "e17985552b9dd877d0b6c6b6131fdbd3bbd69168c3ae2cbf091a541e4a1f584a"
+        },
+        "events.jsonl": {
+          "path": ".local/gfx-hil/queue16-reports/events.jsonl",
+          "bytes": 47187,
+          "lines": 246,
+          "sha256": "60cb3389e28a02f9caa39f23b5cb5d3da0111ba4ca6ad6b90ef86a4a52fc4b3b"
+        },
+        "requests.jsonl": {
+          "path": ".local/gfx-hil/queue16-reports/requests.jsonl",
+          "bytes": 344,
+          "lines": 2,
+          "sha256": "c7b8492abd8649e464bb05f20883fad3e88b8bc52a5ebb3af299b93ce7cc0425"
+        },
+        "failure.log": {
+          "path": ".local/gfx-hil/queue16-reports/failure.log",
+          "bytes": 593,
+          "lines": 10,
+          "sha256": "8715a3a69ddcb4172da031735c84a8b79709e09d084ceaddb6531553ce6bd021"
+        },
+        "metrics.json": {
+          "path": ".local/gfx-hil/queue16-reports/metrics.json",
+          "bytes": 4463,
+          "lines": 227,
+          "sha256": "46bf511ee2f37dfc1c499bc8f0e38eb7f0069c07f5846a4646d2818f49576b0d"
+        },
+        "stages.json": {
+          "path": ".local/gfx-hil/queue16-reports/stages.json",
+          "bytes": 102,
+          "lines": 7,
+          "sha256": "887220f3c7224b1cfd4f6cbeed073127ceab653d033f3acab2d967d36e0957f2"
+        }
+      },
+      "job": {
+        "state": "failed",
+        "active_s": 351.424,
+        "test_s": 0.0,
+        "watchdog_s": 300,
+        "recorded_seconds": 480,
+        "recovery": "watchdog",
+        "problems": [
+          "[Errno 2] No such file or directory: '/Users/he/workspace/git_repo/UniXNU-elish/None'",
+          "window markers are required: no complete [c3-window] sample"
+        ],
+        "scripts": {
+          "scripts/elish-hil/run.py": "a23285668cdfa0d50fe11e9228fb15ae16904936d9377d1a793e2c3cb7eafea4",
+          "scripts/elish-hil/device.py": "85d7d072105eb4ae627db25476eb23e75c1c818ab3eae870cad6244c57b0b4cd",
+          "scripts/elish-hil/scenarios.py": "c986258f6d8fc794f692af02acd7ef59e94b951a521acb2f58f5a239b1801a44"
+        }
+      },
+      "timing": {
+        "origin_ns": 449161215668125,
+        "returned_ns": 449512639951125,
+        "elapsed_to_return_s": 351.424283,
+        "last_event_elapsed_s": 324.143928,
+        "last_gui_t": 300,
+        "last_gui_elapsed_s": 324.14366,
+        "silence_since_last_event_s": 27.280355,
+        "returned_before_configured_watchdog": false
+      },
+      "boot": {
+        "image_sha256": "a7052e2c6db696bfa36e0cb398be02fc72de96c3f9ff1a77f9172fcafe557493",
+        "returned_wall_time": "23:51:41",
+        "returned_line": "23:51:41 returned boot_ok_ns 346.787",
+        "host_reboot_requested": false,
+        "fastboot_launch_count": 1
+      },
+      "events": {
+        "count": 246,
+        "last_line": "[c3-gui] watchdog deadline reached"
+      },
+      "console": {
+        "lines": 3831,
+        "last_line": "",
+        "watchdog_deadline_count": 1,
+        "queue_full_count": 0,
+        "receive_queue_full_count": 0,
+        "panic_markers": {
+          "panic": 0,
+          "data_abort": 0,
+          "kernel_trap": 0,
+          "assertion": 0,
+          "bug": 0,
+          "debugger": 0,
+          "oops": 0,
+          "unable_to_handle": 0,
+          "call_trace": 0
+        },
+        "packets": {
+          "in": 4812,
+          "out": 3787,
+          "frames_to_stack": 4812,
+          "refused": 0,
+          "direction": "balanced"
+        },
+        "tx_errors": {
+          "by_ring": [
+            0,
+            0,
+            0
+          ],
+          "misc": 0
+        },
+        "input_stalls": {
+          "stalls": 0,
+          "kicks": 0,
+          "cleared_after_kick": 0,
+          "longest_s": 0
+        },
+        "rx_no_buffer": {
+          "no_buffer": 0,
+          "chained": 0,
+          "longest_frame": 1506
+        },
+        "bpf": {
+          "tapped": 8599,
+          "dropped": 0
+        },
+        "buffers": {
+          "live": 7841,
+          "peak": 7841,
+          "dma_allocations": 7841,
+          "failed_allocations": 0
+        },
+        "dma_pool": {
+          "hits": 21634,
+          "misses": 7841,
+          "cached_bytes": 357960,
+          "cached_blocks": 168
+        },
+        "rx_bulk": {
+          "allocations": 1724,
+          "pressure_retries": 0
+        },
+        "stage6": {
+          "msis": 13204,
+          "vectors_hex": "0060407f",
+          "dma_used": 50993216,
+          "dma_peak": 50993216,
+          "dma_limit": 67108864,
+          "dma_failures": 0
+        },
+        "edb_generation_changes": [
+          {
+            "sample": 1,
+            "gen": 4
+          }
+        ],
+        "debug": {
+          "opened": [
+            {
+              "pid": 58,
+              "rc": 0
+            }
+          ],
+          "proc_snapshots": [
+            {
+              "t": 60,
+              "adrenoprobed_pids": [
+                58
+              ]
+            },
+            {
+              "t": 150,
+              "adrenoprobed_pids": [
+                58
+              ]
+            }
+          ]
+        }
+      },
+      "requests": {
+        "rows": [
+          {
+            "seq": 1,
+            "argv": [
+              "ping"
+            ],
+            "transport": "usb",
+            "status": "OK",
+            "ms": 53,
+            "start_s": 68.684961,
+            "end_s": 68.7379
+          },
+          {
+            "seq": 2,
+            "argv": [
+              "ping"
+            ],
+            "transport": "usb",
+            "status": "OK",
+            "ms": 51,
+            "start_s": 72.090462,
+            "end_s": 72.141905
+          }
+        ],
+        "count": 2,
+        "statuses": {
+          "OK": 2
+        },
+        "transports": {
+          "usb": 2
+        }
+      },
+      "failure": {
+        "last_line": "FileNotFoundError: [Errno 2] No such file or directory: '/Users/he/workspace/git_repo/UniXNU-elish/None'",
+        "has_cdc_timeout": false,
+        "has_tcp_closed": false,
+        "has_none_script": true,
+        "requested_texture_timeout_s": null,
+        "retries": []
+      },
+      "retries_relative": [],
+      "stages": [
+        {
+          "task": "gpu-reports",
+          "duration_s": 0.00023
+        }
+      ],
+      "premature_return": false,
+      "watchdog_return": true
+    },
+    "queue17": {
+      "run_id": "queue17",
+      "evidence_dir": ".local/gfx-hil/queue17-textures",
+      "image_sha256": "a7052e2c6db696bfa36e0cb398be02fc72de96c3f9ff1a77f9172fcafe557493",
+      "files": {
+        "result.json": {
+          "path": ".local/gfx-hil/queue17-textures/result.json",
+          "bytes": 5034,
+          "lines": 108,
+          "sha256": "e49c7312a4422901078f6c9952c19224fd68c06e5a086f41133d322cb482556b"
+        },
+        "timing.json": {
+          "path": ".local/gfx-hil/queue17-textures/timing.json",
+          "bytes": 1752,
+          "lines": 108,
+          "sha256": "c5caae4363850d48ccedd6fab88d855094a599187b41e507da0e10048427fdf2"
+        },
+        "boot.log": {
+          "path": ".local/gfx-hil/queue17-textures/boot.log",
+          "bytes": 1787,
+          "lines": 36,
+          "sha256": "97b68357548ac46ce4f511209400f0e32d89e082f97c854a2d1314243ae69125"
+        },
+        "console.log": {
+          "path": ".local/gfx-hil/queue17-textures/console.log",
+          "bytes": 344093,
+          "lines": 3841,
+          "sha256": "9783f97edd68b9eedf3293818a5c892b5507d0c2b23aaa3745ed255b16823188"
+        },
+        "events.jsonl": {
+          "path": ".local/gfx-hil/queue17-textures/events.jsonl",
+          "bytes": 46960,
+          "lines": 242,
+          "sha256": "f1a94f8340a607f1e9944134719684d10c21a4be98ea5f5b579f36e1f8916325"
+        },
+        "requests.jsonl": {
+          "path": ".local/gfx-hil/queue17-textures/requests.jsonl",
+          "bytes": 4974,
+          "lines": 25,
+          "sha256": "275f4febedab8dd7a99bb77b72419a397538a1efebf7c0993563690e6fdbd226"
+        },
+        "failure.log": {
+          "path": ".local/gfx-hil/queue17-textures/failure.log",
+          "bytes": 1750,
+          "lines": 24,
+          "sha256": "6a8cfc5b1dbcf91c5c1cd199487bd907d4f614936c5ffa0549bd5674427e65c3"
+        },
+        "metrics.json": {
+          "path": ".local/gfx-hil/queue17-textures/metrics.json",
+          "bytes": 10086,
+          "lines": 500,
+          "sha256": "727bc75bece0e465f610d9456f410deedba65feab05543bad59562e73e3dba72"
+        },
+        "stages.json": {
+          "path": ".local/gfx-hil/queue17-textures/stages.json",
+          "bytes": 295,
+          "lines": 17,
+          "sha256": "175c75ee65a78f068c62fc188b176b2718e1b4d70a6df5bcd6ec1f9a7c0e336d"
+        },
+        "retries.jsonl": {
+          "path": ".local/gfx-hil/queue17-textures/retries.jsonl",
+          "bytes": 123,
+          "lines": 1,
+          "sha256": "083b7af2b57e8250bc9b51b8157bde90ae2fdb3003a9b554a2b3ce5f66c66996"
+        }
+      },
+      "job": {
+        "state": "failed",
+        "active_s": 351.259,
+        "test_s": 47.343,
+        "watchdog_s": 300,
+        "recorded_seconds": 480,
+        "recovery": "watchdog",
+        "problems": [
+          "TCP connection closed prematurely"
+        ],
+        "scripts": {
+          "scripts/elish-hil/run.py": "a23285668cdfa0d50fe11e9228fb15ae16904936d9377d1a793e2c3cb7eafea4",
+          "scripts/elish-hil/device.py": "85d7d072105eb4ae627db25476eb23e75c1c818ab3eae870cad6244c57b0b4cd",
+          "scripts/elish-hil/scenarios.py": "41c1275f653f229f99ac006f1cccc66e844f4f8b4d196bd196853f1a2d36d51c"
+        }
+      },
+      "timing": {
+        "origin_ns": 450027589527333,
+        "returned_ns": 450378848850541,
+        "elapsed_to_return_s": 351.259323,
+        "last_event_elapsed_s": 324.183347,
+        "last_gui_t": 300,
+        "last_gui_elapsed_s": 324.182286,
+        "silence_since_last_event_s": 27.075977,
+        "returned_before_configured_watchdog": false
+      },
+      "boot": {
+        "image_sha256": "a7052e2c6db696bfa36e0cb398be02fc72de96c3f9ff1a77f9172fcafe557493",
+        "returned_wall_time": "00:06:07",
+        "returned_line": "00:06:07 returned boot_ok_ns 346.613",
+        "host_reboot_requested": false,
+        "fastboot_launch_count": 1
+      },
+      "events": {
+        "count": 242,
+        "last_line": "[c3-gui] watchdog deadline reached"
+      },
+      "console": {
+        "lines": 3841,
+        "last_line": "",
+        "watchdog_deadline_count": 1,
+        "queue_full_count": 0,
+        "receive_queue_full_count": 0,
+        "panic_markers": {
+          "panic": 0,
+          "data_abort": 0,
+          "kernel_trap": 0,
+          "assertion": 0,
+          "bug": 0,
+          "debugger": 0,
+          "oops": 0,
+          "unable_to_handle": 0,
+          "call_trace": 0
+        },
+        "packets": {
+          "in": 3519,
+          "out": 3368,
+          "frames_to_stack": 3519,
+          "refused": 0,
+          "direction": "balanced"
+        },
+        "tx_errors": {
+          "by_ring": [
+            0,
+            0,
+            0
+          ],
+          "misc": 0
+        },
+        "input_stalls": {
+          "stalls": 0,
+          "kicks": 0,
+          "cleared_after_kick": 0,
+          "longest_s": 0
+        },
+        "rx_no_buffer": {
+          "no_buffer": 0,
+          "chained": 0,
+          "longest_frame": 1506
+        },
+        "bpf": {
+          "tapped": 6887,
+          "dropped": 0
+        },
+        "buffers": {
+          "live": 7768,
+          "peak": 7768,
+          "dma_allocations": 7768,
+          "failed_allocations": 0
+        },
+        "dma_pool": {
+          "hits": 19546,
+          "misses": 7768,
+          "cached_bytes": 258840,
+          "cached_blocks": 95
+        },
+        "rx_bulk": {
+          "allocations": 1758,
+          "pressure_retries": 0
+        },
+        "stage6": {
+          "msis": 13636,
+          "vectors_hex": "0060407f",
+          "dma_used": 50893632,
+          "dma_peak": 50893632,
+          "dma_limit": 67108864,
+          "dma_failures": 0
+        },
+        "edb_generation_changes": [
+          {
+            "sample": 1,
+            "gen": 4
+          },
+          {
+            "sample": 27,
+            "gen": 6
+          }
+        ],
+        "debug": {
+          "opened": [
+            {
+              "pid": 58,
+              "rc": 0
+            },
+            {
+              "pid": 336,
+              "rc": 0
+            }
+          ],
+          "proc_snapshots": [
+            {
+              "t": 60,
+              "adrenoprobed_pids": [
+                58
+              ]
+            },
+            {
+              "t": 150,
+              "adrenoprobed_pids": [
+                336
+              ]
+            }
+          ]
+        }
+      },
+      "requests": {
+        "rows": [
+          {
+            "seq": 1,
+            "argv": [
+              "ping"
+            ],
+            "transport": "usb",
+            "status": "OK",
+            "ms": 58,
+            "start_s": 68.725073,
+            "end_s": 68.7835
+          },
+          {
+            "seq": 2,
+            "argv": [
+              "ping"
+            ],
+            "transport": "usb",
+            "status": "OK",
+            "ms": 7,
+            "start_s": 78.027183,
+            "end_s": 78.034569
+          },
+          {
+            "seq": 3,
+            "argv": [
+              "window-start",
+              "inventory"
+            ],
+            "transport": "usb",
+            "status": "OK",
+            "ms": 56,
+            "start_s": 78.035542,
+            "end_s": 78.091914
+          },
+          {
+            "seq": 4,
+            "argv": [
+              "ping"
+            ],
+            "transport": "usb",
+            "status": "OK",
+            "ms": 56,
+            "start_s": 78.092481,
+            "end_s": 78.148366
+          },
+          {
+            "seq": 5,
+            "argv": [
+              "ps"
+            ],
+            "transport": "usb",
+            "status": "OK",
+            "ms": 10,
+            "start_s": 78.148693,
+            "end_s": 78.159036
+          },
+          {
+            "seq": 6,
+            "argv": [
+              "storage-info"
+            ],
+            "transport": "usb",
+            "status": "OK",
+            "ms": 635,
+            "start_s": 78.159384,
+            "end_s": 78.7942
+          },
+          {
+            "seq": 7,
+            "argv": [
+              "screenshot",
+              "--scale",
+              "4",
+              "-o",
+              "home.png"
+            ],
+            "transport": "usb",
+            "status": "OK",
+            "ms": 84,
+            "start_s": 78.794646,
+            "end_s": 78.879018
+          },
+          {
+            "seq": 8,
+            "argv": [
+              "ax",
+              "status"
+            ],
+            "transport": "usb",
+            "status": "OK",
+            "ms": 902,
+            "start_s": 78.879435,
+            "end_s": 79.781656
+          },
+          {
+            "seq": 9,
+            "argv": [
+              "ax",
+              "close"
+            ],
+            "transport": "usb",
+            "status": "OK",
+            "ms": 4,
+            "start_s": 79.782054,
+            "end_s": 79.786103
+          },
+          {
+            "seq": 10,
+            "argv": [
+              "ping"
+            ],
+            "transport": "usb",
+            "status": "OK",
+            "ms": 57,
+            "start_s": 79.786461,
+            "end_s": 79.843051
+          },
+          {
+            "seq": 11,
+            "argv": [
+              "window-end",
+              "inventory"
+            ],
+            "transport": "usb",
+            "status": "OK",
+            "ms": 57,
+            "start_s": 79.843678,
+            "end_s": 79.900326
+          },
+          {
+            "seq": 12,
+            "argv": [
+              "ls",
+              "/private/var/mobile/Library/Logs/CrashReporter"
+            ],
+            "transport": "usb",
+            "status": "OK",
+            "ms": 63,
+            "start_s": 79.901626,
+            "end_s": 79.964866
+          },
+          {
+            "seq": 13,
+            "argv": [
+              "stat",
+              "/private/var/mobile/Library/Logs/CrashReporter/adrenoprobed-2026-12-14-011720.ips"
+            ],
+            "transport": "usb",
+            "status": "OK",
+            "ms": 57,
+            "start_s": 79.965367,
+            "end_s": 80.02236
+          },
+          {
+            "seq": 14,
+            "argv": [
+              "cat",
+              "/private/var/mobile/Library/Logs/CrashReporter/adrenoprobed-2026-12-14-011720.ips",
+              "0",
+              "14691"
+            ],
+            "transport": "usb",
+            "status": "OK",
+            "ms": 42,
+            "start_s": 80.022723,
+            "end_s": 80.064741
+          },
+          {
+            "seq": 15,
+            "argv": [
+              "ping"
+            ],
+            "transport": "usb",
+            "status": "OK",
+            "ms": 8,
+            "start_s": 80.065035,
+            "end_s": 80.073432
+          },
+          {
+            "seq": 16,
+            "argv": [
+              "open-app",
+              "com.apple.Preferences"
+            ],
+            "transport": "usb",
+            "status": "OK",
+            "ms": 11813,
+            "start_s": 80.074244,
+            "end_s": 91.887008
+          },
+          {
+            "seq": 17,
+            "argv": [
+              "ax",
+              "find",
+              "--bundle",
+              "com.apple.Preferences",
+              "--visible",
+              "true",
+              "-o",
+              "foreground.json"
+            ],
+            "transport": "usb",
+            "status": "ERR",
+            "ms": 3640,
+            "start_s": 91.88849,
+            "end_s": 95.528759
+          },
+          {
+            "seq": 18,
+            "argv": [
+              "ax",
+              "find",
+              "--bundle",
+              "com.apple.Preferences",
+              "--visible",
+              "true",
+              "-o",
+              "foreground.json"
+            ],
+            "transport": "usb",
+            "status": "OK",
+            "ms": 20143,
+            "start_s": 95.930414,
+            "end_s": 116.073173
+          },
+          {
+            "seq": 19,
+            "argv": [
+              "screenshot",
+              "--scale",
+              "4",
+              "-o",
+              "before-textures.png"
+            ],
+            "transport": "usb",
+            "status": "OK",
+            "ms": 189,
+            "start_s": 121.074205,
+            "end_s": 121.262865
+          },
+          {
+            "seq": 20,
+            "argv": [
+              "ax",
+              "close"
+            ],
+            "transport": "usb",
+            "status": "OK",
+            "ms": 107,
+            "start_s": 121.264123,
+            "end_s": 121.371008
+          },
+          {
+            "seq": 21,
+            "argv": [
+              "window-start",
+              "textures"
+            ],
+            "transport": "usb",
+            "status": "OK",
+            "ms": 47,
+            "start_s": 124.376121,
+            "end_s": 124.422842
+          },
+          {
+            "seq": 22,
+            "argv": [
+              "ping"
+            ],
+            "transport": "usb",
+            "status": "OK",
+            "ms": 59,
+            "start_s": 124.423306,
+            "end_s": 124.481837
+          },
+          {
+            "seq": 23,
+            "argv": [
+              "klog",
+              "65536"
+            ],
+            "transport": "usb",
+            "status": "OK",
+            "ms": 31,
+            "start_s": 124.482262,
+            "end_s": 124.513263
+          },
+          {
+            "seq": 24,
+            "argv": [
+              "ping"
+            ],
+            "transport": "usb",
+            "status": "OK",
+            "ms": 47,
+            "start_s": 125.274893,
+            "end_s": 125.321696
+          },
+          {
+            "seq": 25,
+            "argv": [
+              "window-end",
+              "textures"
+            ],
+            "transport": "usb",
+            "status": "OK",
+            "ms": 57,
+            "start_s": 125.322268,
+            "end_s": 125.378884
+          }
+        ],
+        "count": 25,
+        "statuses": {
+          "ERR": 1,
+          "OK": 24
+        },
+        "transports": {
+          "usb": 25
+        }
+      },
+      "failure": {
+        "last_line": "OSError: TCP connection closed prematurely",
+        "has_cdc_timeout": false,
+        "has_tcp_closed": true,
+        "has_none_script": false,
+        "requested_texture_timeout_s": 80,
+        "retries": [
+          {
+            "operation": "texture-residency",
+            "attempt": 1,
+            "host_ns": 450152863677583,
+            "error": "TCP connection closed prematurely"
+          }
+        ]
+      },
+      "retries_relative": [
+        {
+          "operation": "texture-residency",
+          "attempt": 1,
+          "relative_s": 125.27415,
+          "error": "TCP connection closed prematurely",
+          "previous_request_seq": 23,
+          "previous_request_argv": [
+            "klog",
+            "65536"
+          ],
+          "elapsed_since_previous_end_s": 0.760887
+        }
+      ],
+      "stages": [
+        {
+          "task": "inventory",
+          "duration_s": 1.865404
+        },
+        {
+          "task": "gpu-reports",
+          "duration_s": 0.172243
+        },
+        {
+          "task": "textures",
+          "duration_s": 45.305103
+        }
+      ],
+      "premature_return": false,
+      "watchdog_return": true
+    }
+  },
+  "confirmed_findings": {
+    "early_returns_including_queue15": [
+      "queue11",
+      "queue12",
+      "queue15"
+    ],
+    "early_reset_root_cause_proven": false,
+    "sustained_wifi_tx_not_common_condition": true,
+    "usb_request_timeout_ignored": true,
+    "queue17_tcp_control_closed_during_debug_process_change": true,
+    "queue16_host_dispatch_failed_before_device_task": true,
+    "watchdog_controls": [
+      "queue10",
+      "queue13",
+      "queue16",
+      "queue17"
+    ]
+  }
+}

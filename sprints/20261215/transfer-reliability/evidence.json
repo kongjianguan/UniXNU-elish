@@ -1,0 +1,1062 @@
+{
+  "schema": 1,
+  "review_update": {
+    "baseline_scope": [
+      "queue10",
+      "queue11",
+      "queue12",
+      "queue13"
+    ],
+    "expanded_evidence": "queue15-17-evidence.json",
+    "early_return_runs_after_review": [
+      "queue11",
+      "queue12",
+      "queue15"
+    ],
+    "reset_root_cause_proven": false,
+    "sustained_wifi_tx_common_condition_proven": false
+  },
+  "scope": {
+    "read_only_evidence": true,
+    "device_access": false,
+    "writes_only_to": [
+      "scripts/wsl/performance/wifi/",
+      "sprints/20261215/transfer-reliability/"
+    ]
+  },
+  "verification": {
+    "one_image_for_four_runs": true,
+    "queue11_premature_return_after_last_host_event": true,
+    "queue12_premature_return_after_last_host_event": true,
+    "queue11_readback_bytes_verified": 772276224,
+    "queue12_readback_bytes_verified": 704905216,
+    "queue13_sampled_readback_bytes_verified": 18612224,
+    "queue13_signature_rejection_verified": true,
+    "queue10_watchdog_control_verified": true,
+    "host_reboot_absent_in_queue11_queue12": true,
+    "driver_fault_counters_zero_at_last_sample_all_runs": true,
+    "compiled_sources_match_manifest": true
+  },
+  "runs": {
+    "queue11": {
+      "run_id": "queue11",
+      "case": "device_to_host_readback_early_reset",
+      "evidence_dir": ".local/gfx-hil/queue11-system-install",
+      "image_sha256": "e7f8a82b5a5fecd7ff3b35a8de839a1a64a72d36af4887626a155514d21487bf",
+      "tag": "gfx-upstream01",
+      "job": {
+        "state": "failed",
+        "active_s": 238.073,
+        "watchdog_s": 480,
+        "recovery": "returned",
+        "early": false,
+        "problems": [
+          "Command '['/opt/homebrew/opt/python@3.15/bin/python3.15', '-Bu', PosixPath('/Users/he/workspace/git_repo/UniXNU-elish/scripts/elish-install.py'), PosixPath('/Users/he/Downloads/yuanshen_7.2.0.ipa'), '--tcp', '192.168.1.92:4822', '--launch']' returned non-zero exit status 1.",
+          "window markers are required: no complete [c3-window] sample",
+          "缺少看门狗到期记录"
+        ]
+      },
+      "timing": {
+        "origin_kind": "boot_start_ns",
+        "origin_ns": 443198578866000,
+        "boot_start_ns": 443198578866000,
+        "boot_ok_ns": 443203232344375,
+        "usb_ready_ns": 443267385692208,
+        "returned_ns": 443436651973916,
+        "elapsed_to_return_s": 238.073108,
+        "last_event_elapsed_s": 219.151814,
+        "host_event_gap_before_return_s": 18.921294,
+        "returned_before_configured_watchdog": true
+      },
+      "boot": {
+        "image_sha256": "e7f8a82b5a5fecd7ff3b35a8de839a1a64a72d36af4887626a155514d21487bf",
+        "returned_wall_time": "22:10:25",
+        "returned_line": "22:10:25 returned boot_ok_ns 233.42",
+        "host_reboot_requested": false,
+        "fastboot_launch_count": 1,
+        "usb_command_count": 20
+      },
+      "events": {
+        "total": 163,
+        "last_line": "[c3-boot] probe=221067ms start=221060ms open=259585ms swap=266095ms frame=266096ms retires=67 on=49 one=7 multi=4 stall=6 long=5 missed=2706 max_us=18504892 mean_us=349517 hz=120",
+        "last_gui_t": 195,
+        "last_gui_host_ns": 443417730379666,
+        "gui_t0_host_ns_estimate": 443222672582291,
+        "watchdog_deadline_in_events": false
+      },
+      "console": {
+        "lines": 2755,
+        "last_line": "[touch-latency] irq=0 gaps=0 read_err=379 fallback=0 n=0 max_us=0 bins=0/0/0/0/0/0/0/0 overflow=0 hid_err=0",
+        "watchdog_deadline_reached": false
+      },
+      "premature_return_before_watchdog": true,
+      "install": {
+        "event_counts": {
+          "ready": 1,
+          "readback": 1,
+          "checked": 24
+        },
+        "failure_has_timeout": true,
+        "failure_has_signature_rejection": false,
+        "readback": {
+          "offset": 0,
+          "end": 1575552000,
+          "start_host_s": 118.306035,
+          "first_checked": 524288,
+          "first_checked_host_s": 118.445701,
+          "last_checked": 772276224,
+          "last_checked_host_s": 216.669645,
+          "checked_count": 24,
+          "confirmed_since_start": 772276224,
+          "confirmed_mib": 736.5,
+          "remaining_to_end": 803275776,
+          "duration_s": 98.36361,
+          "confirmed_mib_per_s": 7.488,
+          "complete": false,
+          "failure_is_host_timeout": true,
+          "last_checked_to_last_event_s": 2.482169,
+          "last_checked_to_return_s": 21.403463,
+          "last_event_to_return_s": 18.921294
+        }
+      },
+      "requests": {
+        "count": 20,
+        "statuses": {
+          "OK": 20
+        },
+        "last_commands": [
+          "ping",
+          "ping",
+          "ping",
+          "ping",
+          "ping"
+        ],
+        "host_ns_first": null,
+        "sha256": "9362058469c5e2ce2356ab5aebfbdefa6aa201133033ef74bb64c50861aa5950"
+      },
+      "wifi": {
+        "packets": {
+          "packets_in": 35875,
+          "packets_out": 719243,
+          "frames_to_stack": 35875,
+          "refused": 0
+        },
+        "tx_errors": {
+          "by_ring": [
+            0,
+            0,
+            0
+          ],
+          "misc_fail": 0
+        },
+        "input_stalls": {
+          "stalls": 0,
+          "kicks": 0,
+          "cleared_after_kick": 0,
+          "longest_s": 0
+        },
+        "rx_no_buffer": {
+          "no_buffer": 0,
+          "chained": 0,
+          "longest_frame": 1506
+        },
+        "bpf": {
+          "tapped": 755118,
+          "dropped": 0
+        },
+        "buffers": {
+          "live": 8109,
+          "peak": 8208,
+          "dma_allocations": 9063,
+          "failed_allocations": 0
+        },
+        "dma_pool": {
+          "hits": 787785,
+          "misses": 9063,
+          "cached_bytes": 1032592,
+          "cached_blocks": 436
+        },
+        "rx_bulk": {
+          "allocations": 18599,
+          "pressure_retries": 0
+        },
+        "stage6": {
+          "msis": 53911,
+          "vectors_hex": "0060407f",
+          "dma_used": 51674048,
+          "dma_peak": 51913024,
+          "dma_limit": 67108864,
+          "dma_failures": 0
+        },
+        "link": {
+          "freq_mhz": 5220,
+          "rssi_dbm": -47,
+          "rate_mbps": 864.8,
+          "flags_hex": "10",
+          "mcs": 8,
+          "nss": 2,
+          "bandwidth_code": 4,
+          "guard_interval": 0
+        },
+        "direction": "device_to_host",
+        "queue_full_log_count": 1,
+        "queue_full_occurrences": [
+          {
+            "line": 2741,
+            "text": "[c3-wifi] wifi-net: a frame was dropped (queue full)",
+            "previous_gui_t": 192,
+            "next_gui_t": 195
+          }
+        ],
+        "watchdog_deadline_reached": false,
+        "panic_markers": {
+          "panic": 0,
+          "data_abort": 0,
+          "kernel_trap": 0,
+          "assertion": 0,
+          "bug": 0,
+          "debugger": 0,
+          "oops": 0,
+          "unable_to_handle": 0,
+          "call_trace": 0
+        },
+        "driver_faults_absent_at_last_sample": true
+      },
+      "files": {
+        "result.json": {
+          "path": ".local/gfx-hil/queue11-system-install/result.json",
+          "bytes": 4575,
+          "lines": 91,
+          "sha256": "6e32d41d4c74ee60240f910498f25d9ce699f1b2d0220a6ae6f2bb74a21c4ea8"
+        },
+        "timing.json": {
+          "path": ".local/gfx-hil/queue11-system-install/timing.json",
+          "bytes": 1432,
+          "lines": 88,
+          "sha256": "95f46f6eecae33fe4790002d6ebb374166eb258dcde581bae70e8bc55dd42a7c"
+        },
+        "boot.log": {
+          "path": ".local/gfx-hil/queue11-system-install/boot.log",
+          "bytes": 1218,
+          "lines": 31,
+          "sha256": "28d094dbfe099d7432370e2f6fba2df624386dcf813136cb894e74062552f2a6"
+        },
+        "console.log": {
+          "path": ".local/gfx-hil/queue11-system-install/console.log",
+          "bytes": 242053,
+          "lines": 2755,
+          "sha256": "780ced6060b0efd0d40b98dd2763d9bc71bbf079dfe58fffcf8d8f11bf4b7688"
+        },
+        "events.jsonl": {
+          "path": ".local/gfx-hil/queue11-system-install/events.jsonl",
+          "bytes": 30532,
+          "lines": 163,
+          "sha256": "c181ca212717ba5a2e3172362a377173425d00d083502e0d8c32ddf44524fae6"
+        },
+        "install.log": {
+          "path": ".local/gfx-hil/queue11-system-install/install.log",
+          "bytes": 3302,
+          "lines": 48,
+          "sha256": "b27f2c316ed5673734517a1ed8710bf47cc6bf1a34127ffbb155327fd3fe8758"
+        },
+        "requests.jsonl": {
+          "path": ".local/gfx-hil/queue11-system-install/requests.jsonl",
+          "bytes": 3456,
+          "lines": 20,
+          "sha256": "9362058469c5e2ce2356ab5aebfbdefa6aa201133033ef74bb64c50861aa5950"
+        }
+      }
+    },
+    "queue12": {
+      "run_id": "queue12",
+      "case": "device_to_host_readback_early_reset",
+      "evidence_dir": ".local/gfx-hil/queue12-system-install",
+      "image_sha256": "e7f8a82b5a5fecd7ff3b35a8de839a1a64a72d36af4887626a155514d21487bf",
+      "tag": "gfx-upstream01",
+      "job": {
+        "state": "failed",
+        "active_s": 228.203,
+        "watchdog_s": 480,
+        "recovery": "returned",
+        "early": false,
+        "problems": [
+          "Command '['/opt/homebrew/opt/python@3.15/bin/python3.15', '-Bu', PosixPath('/Users/he/workspace/git_repo/UniXNU-elish/scripts/elish-install.py'), PosixPath('/Users/he/Downloads/yuanshen_7.2.0.ipa'), '--tcp', '192.168.1.92:4822', '--launch']' returned non-zero exit status 1.",
+          "window install: missing end marker",
+          "window markers are required: no complete [c3-window] sample",
+          "line 1677: retirement gap falls outside window install",
+          "line 1680: retirement gap falls outside window install",
+          "line 1736: retirement gap falls outside window install",
+          "line 1795: retirement gap falls outside window install",
+          "缺少看门狗到期记录"
+        ]
+      },
+      "timing": {
+        "origin_kind": "boot_start_ns",
+        "origin_ns": 443648077429750,
+        "boot_start_ns": 443648077429750,
+        "boot_ok_ns": 443652720795875,
+        "usb_ready_ns": 443716688593458,
+        "returned_ns": 443876280636666,
+        "elapsed_to_return_s": 228.203207,
+        "last_event_elapsed_s": 210.118302,
+        "host_event_gap_before_return_s": 18.084905,
+        "returned_before_configured_watchdog": true
+      },
+      "boot": {
+        "image_sha256": "e7f8a82b5a5fecd7ff3b35a8de839a1a64a72d36af4887626a155514d21487bf",
+        "returned_wall_time": "22:17:45",
+        "returned_line": "22:17:45 returned boot_ok_ns 223.56",
+        "host_reboot_requested": false,
+        "fastboot_launch_count": 1,
+        "usb_command_count": 17
+      },
+      "events": {
+        "total": 153,
+        "last_line": "[c3-boot] probe=253470ms start=253463ms open=291603ms swap=299043ms frame=299044ms retires=129 on=98 one=20 multi=4 stall=6 long=4 missed=3252 max_us=23637085 mean_us=219793 hz=120",
+        "last_gui_t": 186,
+        "last_gui_host_ns": 443858195570333,
+        "gui_t0_host_ns_estimate": 443672612957041,
+        "watchdog_deadline_in_events": false
+      },
+      "console": {
+        "lines": 2753,
+        "last_line": "[c3-gpu-publish] publish_calls=0 publish_kib=0 publish_us=0",
+        "watchdog_deadline_reached": false
+      },
+      "premature_return_before_watchdog": true,
+      "install": {
+        "event_counts": {
+          "ready": 1,
+          "readback": 1,
+          "checked": 22
+        },
+        "failure_has_timeout": true,
+        "failure_has_signature_rejection": false,
+        "readback": {
+          "offset": 772276224,
+          "end": 1575552000,
+          "start_host_s": 98.926198,
+          "first_checked": 772538368,
+          "first_checked_host_s": 99.03017,
+          "last_checked": 1477181440,
+          "last_checked_host_s": 205.979216,
+          "checked_count": 22,
+          "confirmed_since_start": 704905216,
+          "confirmed_mib": 672.25,
+          "remaining_to_end": 98370560,
+          "duration_s": 107.053018,
+          "confirmed_mib_per_s": 6.28,
+          "complete": false,
+          "failure_is_host_timeout": true,
+          "last_checked_to_last_event_s": 4.139086,
+          "last_checked_to_return_s": 22.223991,
+          "last_event_to_return_s": 18.084905
+        }
+      },
+      "requests": {
+        "count": 17,
+        "statuses": {
+          "OK": 17
+        },
+        "last_commands": [
+          "ping",
+          "ping",
+          "ping",
+          "ping",
+          "window-start"
+        ],
+        "host_ns_first": null,
+        "sha256": "4dfb6cb39305f9c769121f93fcf8320f79e70a619752405a55b99743703adf0e"
+      },
+      "wifi": {
+        "packets": {
+          "packets_in": 37956,
+          "packets_out": 661505,
+          "frames_to_stack": 37956,
+          "refused": 0
+        },
+        "tx_errors": {
+          "by_ring": [
+            0,
+            0,
+            0
+          ],
+          "misc_fail": 0
+        },
+        "input_stalls": {
+          "stalls": 0,
+          "kicks": 0,
+          "cleared_after_kick": 0,
+          "longest_s": 0
+        },
+        "rx_no_buffer": {
+          "no_buffer": 0,
+          "chained": 0,
+          "longest_frame": 1506
+        },
+        "bpf": {
+          "tapped": 699461,
+          "dropped": 0
+        },
+        "buffers": {
+          "live": 7898,
+          "peak": 7898,
+          "dma_allocations": 7898,
+          "failed_allocations": 0
+        },
+        "dma_pool": {
+          "hits": 737000,
+          "misses": 7898,
+          "cached_bytes": 364416,
+          "cached_blocks": 158
+        },
+        "rx_bulk": {
+          "allocations": 21319,
+          "pressure_retries": 0
+        },
+        "stage6": {
+          "msis": 71360,
+          "vectors_hex": "0060407f",
+          "dma_used": 51161408,
+          "dma_peak": 51161408,
+          "dma_limit": 67108864,
+          "dma_failures": 0
+        },
+        "link": {
+          "freq_mhz": 5220,
+          "rssi_dbm": -45,
+          "rate_mbps": 960.7,
+          "flags_hex": "10",
+          "mcs": 9,
+          "nss": 2,
+          "bandwidth_code": 4,
+          "guard_interval": 0
+        },
+        "direction": "device_to_host",
+        "queue_full_log_count": 0,
+        "queue_full_occurrences": [],
+        "watchdog_deadline_reached": false,
+        "panic_markers": {
+          "panic": 0,
+          "data_abort": 0,
+          "kernel_trap": 0,
+          "assertion": 0,
+          "bug": 0,
+          "debugger": 0,
+          "oops": 0,
+          "unable_to_handle": 0,
+          "call_trace": 0
+        },
+        "driver_faults_absent_at_last_sample": true
+      },
+      "files": {
+        "result.json": {
+          "path": ".local/gfx-hil/queue12-system-install/result.json",
+          "bytes": 4625,
+          "lines": 93,
+          "sha256": "dd35625205799c3383734ece19b7dbbc26091c6510e36a3b2e5cce8dd1c0555b"
+        },
+        "timing.json": {
+          "path": ".local/gfx-hil/queue12-system-install/timing.json",
+          "bytes": 1240,
+          "lines": 76,
+          "sha256": "d1975878d9799242193e149f05ce8054662fc0486ef82f28fc533c2fadc226b1"
+        },
+        "boot.log": {
+          "path": ".local/gfx-hil/queue12-system-install/boot.log",
+          "bytes": 1143,
+          "lines": 28,
+          "sha256": "715173afcb3523339ac5f37b7ea137d8c213ac3c20426eaa6d6e7dbf7486d391"
+        },
+        "console.log": {
+          "path": ".local/gfx-hil/queue12-system-install/console.log",
+          "bytes": 244035,
+          "lines": 2753,
+          "sha256": "d7bb30c9549c538aeafda8b73e9ec495ddb3694e671f04091f5de6928fe23ed0"
+        },
+        "events.jsonl": {
+          "path": ".local/gfx-hil/queue12-system-install/events.jsonl",
+          "bytes": 29026,
+          "lines": 153,
+          "sha256": "03538eba1c3cfd40fa82bd30718eb08f6af12b9ca58b90a5e1d4ce18f740cee8"
+        },
+        "install.log": {
+          "path": ".local/gfx-hil/queue12-system-install/install.log",
+          "bytes": 3193,
+          "lines": 46,
+          "sha256": "bb30938a334f850c86929a9a37c698f67342b553987cc76011de82f8c310a4d8"
+        },
+        "requests.jsonl": {
+          "path": ".local/gfx-hil/queue12-system-install/requests.jsonl",
+          "bytes": 2958,
+          "lines": 17,
+          "sha256": "4dfb6cb39305f9c769121f93fcf8320f79e70a619752405a55b99743703adf0e"
+        }
+      }
+    },
+    "queue13": {
+      "run_id": "queue13",
+      "case": "host_to_device_upload_watchdog_return",
+      "evidence_dir": ".local/gfx-hil/queue13-system-install",
+      "image_sha256": "e7f8a82b5a5fecd7ff3b35a8de839a1a64a72d36af4887626a155514d21487bf",
+      "tag": "gfx-upstream01",
+      "job": {
+        "state": "failed",
+        "active_s": 531.393,
+        "watchdog_s": 480,
+        "recovery": "watchdog",
+        "early": false,
+        "problems": [
+          "Command '['/opt/homebrew/opt/python@3.15/bin/python3.15', '-Bu', PosixPath('/Users/he/workspace/git_repo/UniXNU-elish/scripts/elish-install.py'), PosixPath('/Users/he/Downloads/yuanshen_7.2.0.ipa'), '--tcp', '192.168.1.92:4822', '--launch']' returned non-zero exit status 1."
+        ]
+      },
+      "timing": {
+        "origin_kind": "boot_start_ns",
+        "origin_ns": 444516908177083,
+        "boot_start_ns": 444516908177083,
+        "boot_ok_ns": 444521543496250,
+        "usb_ready_ns": 444585694993125,
+        "returned_ns": 445048300756250,
+        "elapsed_to_return_s": 531.392579,
+        "last_event_elapsed_s": 504.134397,
+        "host_event_gap_before_return_s": 27.258182,
+        "returned_before_configured_watchdog": false
+      },
+      "boot": {
+        "image_sha256": "e7f8a82b5a5fecd7ff3b35a8de839a1a64a72d36af4887626a155514d21487bf",
+        "returned_wall_time": "22:37:17",
+        "returned_line": "22:37:17 returned boot_ok_ns 526.757",
+        "host_reboot_requested": false,
+        "fastboot_launch_count": 1,
+        "usb_command_count": 20
+      },
+      "events": {
+        "total": 380,
+        "last_line": "[c3-gui] watchdog deadline reached",
+        "last_gui_t": 480,
+        "last_gui_host_ns": 445021038286875,
+        "gui_t0_host_ns_estimate": 444540972977625,
+        "watchdog_deadline_in_events": true
+      },
+      "console": {
+        "lines": 5511,
+        "last_line": "",
+        "watchdog_deadline_reached": true
+      },
+      "premature_return_before_watchdog": false,
+      "install": {
+        "event_counts": {
+          "ready": 1,
+          "sampled": 2,
+          "transfer": 1,
+          "acknowledged": 47,
+          "installing": 1
+        },
+        "failure_has_timeout": false,
+        "failure_has_signature_rejection": true,
+        "sampled_readback": {
+          "events": [
+            {
+              "size": 1575552000,
+              "bytes": 6225920,
+              "blocks": 95,
+              "block_size": 65536,
+              "host_s": 108.137947
+            },
+            {
+              "size": 3151335076,
+              "bytes": 12386304,
+              "blocks": 189,
+              "block_size": 65536,
+              "host_s": 266.128946
+            }
+          ],
+          "total_bytes": 18612224,
+          "total_blocks": 284,
+          "total_mib": 17.75,
+          "complete": true
+        },
+        "upload_tail": {
+          "offset": 1575552000,
+          "size": 3151335076,
+          "covered_bytes": 1575783076,
+          "segments": 47,
+          "contiguous": true,
+          "complete": true
+        },
+        "failure_is_signature_rejection": true
+      },
+      "requests": {
+        "count": 20,
+        "statuses": {
+          "OK": 20
+        },
+        "last_commands": [
+          "ping",
+          "window-start",
+          "klog",
+          "oslog-query",
+          "window-end"
+        ],
+        "host_ns_first": null,
+        "sha256": "0a27df46f85745c48a5932f12fdaef2aaf0de7fb1bab6742ffeeff2a9548447c"
+      },
+      "wifi": {
+        "packets": {
+          "packets_in": 1498047,
+          "packets_out": 48120,
+          "frames_to_stack": 1498047,
+          "refused": 0
+        },
+        "tx_errors": {
+          "by_ring": [
+            0,
+            0,
+            0
+          ],
+          "misc_fail": 0
+        },
+        "input_stalls": {
+          "stalls": 0,
+          "kicks": 0,
+          "cleared_after_kick": 0,
+          "longest_s": 0
+        },
+        "rx_no_buffer": {
+          "no_buffer": 0,
+          "chained": 0,
+          "longest_frame": 1514
+        },
+        "bpf": {
+          "tapped": 1541682,
+          "dropped": 4485
+        },
+        "buffers": {
+          "live": 8068,
+          "peak": 8068,
+          "dma_allocations": 8068,
+          "failed_allocations": 0
+        },
+        "dma_pool": {
+          "hits": 1616304,
+          "misses": 8068,
+          "cached_bytes": 591792,
+          "cached_blocks": 395
+        },
+        "rx_bulk": {
+          "allocations": 112764,
+          "pressure_retries": 0
+        },
+        "stage6": {
+          "msis": 121401,
+          "vectors_hex": "0060407f",
+          "dma_used": 51228864,
+          "dma_peak": 51228864,
+          "dma_limit": 67108864,
+          "dma_failures": 0
+        },
+        "link": {
+          "freq_mhz": 5220,
+          "rssi_dbm": -37,
+          "rate_mbps": 1080.6,
+          "flags_hex": "10",
+          "mcs": 10,
+          "nss": 2,
+          "bandwidth_code": 4,
+          "guard_interval": 0
+        },
+        "direction": "host_to_device",
+        "queue_full_log_count": 0,
+        "queue_full_occurrences": [],
+        "watchdog_deadline_reached": true,
+        "panic_markers": {
+          "panic": 0,
+          "data_abort": 0,
+          "kernel_trap": 0,
+          "assertion": 0,
+          "bug": 0,
+          "debugger": 0,
+          "oops": 0,
+          "unable_to_handle": 0,
+          "call_trace": 0
+        },
+        "driver_faults_absent_at_last_sample": true
+      },
+      "files": {
+        "result.json": {
+          "path": ".local/gfx-hil/queue13-system-install/result.json",
+          "bytes": 4854,
+          "lines": 93,
+          "sha256": "50d5085a6cf12ed821f8f37efbf7ca7176c4d2ebe2e70507fd74a9a97a799c13"
+        },
+        "timing.json": {
+          "path": ".local/gfx-hil/queue13-system-install/timing.json",
+          "bytes": 1432,
+          "lines": 88,
+          "sha256": "36065eb7c3549b2c736a8eb0a6291e836b4f455ef64c48046a27ee7e583920f3"
+        },
+        "boot.log": {
+          "path": ".local/gfx-hil/queue13-system-install/boot.log",
+          "bytes": 1338,
+          "lines": 31,
+          "sha256": "df505a1a5c482ee67900f5df6fb5f1e32665be4362f2144e2c691173c6828972"
+        },
+        "console.log": {
+          "path": ".local/gfx-hil/queue13-system-install/console.log",
+          "bytes": 501992,
+          "lines": 5511,
+          "sha256": "f40a633706fe4f28c1012ce2307c9e3f466216aa4b2615e4fea752e0278e6c30"
+        },
+        "events.jsonl": {
+          "path": ".local/gfx-hil/queue13-system-install/events.jsonl",
+          "bytes": 74194,
+          "lines": 380,
+          "sha256": "10c43f209d8b04d1f0ae7f8bdd69f29fb04d6bcee6721e953f62d4c082b0179a"
+        },
+        "install.log": {
+          "path": ".local/gfx-hil/queue13-system-install/install.log",
+          "bytes": 14166,
+          "lines": 67,
+          "sha256": "8034e4b2a0bb57cc5c38fd57b4e56595d6fdff025a0d6db0450f112b509774a1"
+        },
+        "requests.jsonl": {
+          "path": ".local/gfx-hil/queue13-system-install/requests.jsonl",
+          "bytes": 3595,
+          "lines": 20,
+          "sha256": "0a27df46f85745c48a5932f12fdaef2aaf0de7fb1bab6742ffeeff2a9548447c"
+        }
+      }
+    },
+    "queue10": {
+      "run_id": "queue10",
+      "case": "control_task_watchdog_return",
+      "evidence_dir": ".local/gfx-hil/queue10-side-p2-landscape/install",
+      "image_sha256": "e7f8a82b5a5fecd7ff3b35a8de839a1a64a72d36af4887626a155514d21487bf",
+      "tag": "gfx-upstream01",
+      "job": {
+        "state": null,
+        "active_s": null,
+        "watchdog_s": null,
+        "recovery": null,
+        "early": null,
+        "problems": null
+      },
+      "timing": {
+        "origin_kind": "resumed_ns",
+        "origin_ns": 442675727849541,
+        "boot_start_ns": null,
+        "boot_ok_ns": null,
+        "usb_ready_ns": null,
+        "returned_ns": 443006178586541,
+        "elapsed_to_return_s": 330.450737,
+        "last_event_elapsed_s": 303.259973,
+        "host_event_gap_before_return_s": 27.190764,
+        "returned_before_configured_watchdog": null
+      },
+      "boot": {
+        "image_sha256": "e7f8a82b5a5fecd7ff3b35a8de839a1a64a72d36af4887626a155514d21487bf",
+        "returned_wall_time": "22:03:15",
+        "returned_line": "22:03:15 returned resumed_ns 330.451",
+        "host_reboot_requested": false,
+        "fastboot_launch_count": 0,
+        "usb_command_count": 4
+      },
+      "events": {
+        "total": 516,
+        "last_line": "[c3-gui] watchdog deadline reached",
+        "last_gui_t": 480,
+        "last_gui_host_ns": 442978987132250,
+        "gui_t0_host_ns_estimate": 442576829278666,
+        "watchdog_deadline_in_events": true
+      },
+      "console": {
+        "lines": 5347,
+        "last_line": "",
+        "watchdog_deadline_reached": true
+      },
+      "premature_return_before_watchdog": false,
+      "install": null,
+      "requests": {
+        "count": 4,
+        "statuses": {
+          "ERR": 1,
+          "OK": 3
+        },
+        "last_commands": [
+          "ping",
+          "storage-info",
+          "ax",
+          "ls-info"
+        ],
+        "host_ns_first": null,
+        "sha256": "c2e4c46351e91732ece072c1f78698c1b241a047d0e3b7ed92d9e136e6604b55"
+      },
+      "wifi": {
+        "packets": {
+          "packets_in": 1463193,
+          "packets_out": 27902,
+          "frames_to_stack": 1463193,
+          "refused": 0
+        },
+        "tx_errors": {
+          "by_ring": [
+            0,
+            0,
+            0
+          ],
+          "misc_fail": 0
+        },
+        "input_stalls": {
+          "stalls": 0,
+          "kicks": 0,
+          "cleared_after_kick": 0,
+          "longest_s": 0
+        },
+        "rx_no_buffer": {
+          "no_buffer": 0,
+          "chained": 0,
+          "longest_frame": 1514
+        },
+        "bpf": {
+          "tapped": 1491091,
+          "dropped": 4
+        },
+        "buffers": {
+          "live": 8096,
+          "peak": 8096,
+          "dma_allocations": 8096,
+          "failed_allocations": 0
+        },
+        "dma_pool": {
+          "hits": 1559614,
+          "misses": 8096,
+          "cached_bytes": 516304,
+          "cached_blocks": 423
+        },
+        "rx_bulk": {
+          "allocations": 110580,
+          "pressure_retries": 0
+        },
+        "stage6": {
+          "msis": 113385,
+          "vectors_hex": "0060407f",
+          "dma_used": 51153600,
+          "dma_peak": 51153600,
+          "dma_limit": 67108864,
+          "dma_failures": 0
+        },
+        "link": {
+          "freq_mhz": 5220,
+          "rssi_dbm": -43,
+          "rate_mbps": 1200.9,
+          "flags_hex": "10",
+          "mcs": 11,
+          "nss": 2,
+          "bandwidth_code": 4,
+          "guard_interval": 0
+        },
+        "direction": "host_to_device",
+        "queue_full_log_count": 0,
+        "queue_full_occurrences": [],
+        "watchdog_deadline_reached": true,
+        "panic_markers": {
+          "panic": 0,
+          "data_abort": 0,
+          "kernel_trap": 0,
+          "assertion": 0,
+          "bug": 0,
+          "debugger": 0,
+          "oops": 0,
+          "unable_to_handle": 0,
+          "call_trace": 0
+        },
+        "driver_faults_absent_at_last_sample": true
+      },
+      "files": {
+        "timing.json": {
+          "path": ".local/gfx-hil/queue10-side-p2-landscape/install/timing.json",
+          "bytes": 342,
+          "lines": 22,
+          "sha256": "9d07503caf3d00121a67c83a941d67f6a007cc577a7baa88ba4b9b0b11b566fc"
+        },
+        "boot.log": {
+          "path": ".local/gfx-hil/queue10-side-p2-landscape/install/boot.log",
+          "bytes": 292,
+          "lines": 7,
+          "sha256": "1fae16bf5ff04e55eb794602aed7d6c77288a3ac3dba903d8f8f7113f311c652"
+        },
+        "console.log": {
+          "path": ".local/gfx-hil/queue10-side-p2-landscape/install/console.log",
+          "bytes": 506889,
+          "lines": 5347,
+          "sha256": "209caa63015d55d2dc1422cc1f091005a4b143e06daa5dbc65955772c66c6650"
+        },
+        "events.jsonl": {
+          "path": ".local/gfx-hil/queue10-side-p2-landscape/install/events.jsonl",
+          "bytes": 86699,
+          "lines": 516,
+          "sha256": "3910ae57f5ef9e19b7ff34b2fc1dc91e66ae43ce9a5e20971004ee7b96269e1f"
+        },
+        "requests.jsonl": {
+          "path": ".local/gfx-hil/queue10-side-p2-landscape/install/requests.jsonl",
+          "bytes": 731,
+          "lines": 4,
+          "sha256": "c2e4c46351e91732ece072c1f78698c1b241a047d0e3b7ed92d9e136e6604b55"
+        }
+      }
+    }
+  },
+  "comparison": {
+    "early_reset_runs": [
+      "queue11",
+      "queue12"
+    ],
+    "watchdog_return_controls": [
+      "queue13",
+      "queue10"
+    ],
+    "early_reset_common": {
+      "direction": "device_to_host",
+      "last_host_event_gap_before_return_s": [
+        18.921,
+        18.085
+      ],
+      "host_watchdog_not_reached": true,
+      "host_reboot_requested": false,
+      "panic_markers": 0,
+      "driver_fault_counters_zero_at_last_sample": true
+    },
+    "control_watchdog_gap_s": {
+      "queue13": 27.258,
+      "queue10": 27.191
+    },
+    "diagnosis": {
+      "premature_exit_during_sustained_wifi_tx": true,
+      "whole_device_stall_proven": false,
+      "exact_internal_root_cause_proven": false,
+      "observed_facts": [
+        "host_received_timeout_after_last_host_timestamped_event",
+        "no_configured_480s_watchdog_deadline",
+        "no_host_reboot_request",
+        "last_sampled_driver_fault_counters_zero"
+      ],
+      "unresolved": [
+        "reset_source",
+        "apss_reset_reason_register_raw_value",
+        "complete_kernel_log_at_exit"
+      ]
+    },
+    "source_review": {
+      "async_bpf_tap_already_in_compiled_image": true,
+      "chunked_rx_copy_already_in_compiled_image": true,
+      "queue_full_log_is_ambiguous": true,
+      "proven_source_fix_available": false
+    }
+  },
+  "sources": {
+    "manifest": {
+      "path": ".local/images/perf-k46/perf-k46.source.sha256",
+      "bytes": 34812,
+      "lines": 336,
+      "sha256": "bf34f2c262594d63ad9691a2e45c3f057369c164877114d8353f792b83b8c500"
+    },
+    "compiled_sources": {
+      "package/T970WifiNet.cpp": {
+        "path": ".local/review/r45-stage2-alma-a938b7df/compiled/sources/package/T970WifiNet.cpp",
+        "bytes": 65714,
+        "lines": 1264,
+        "sha256": "1efc70569b363047d25474e626d32d2509d2ff3b0cb2ea769f9274023414ad67",
+        "manifest_sha256": "1efc70569b363047d25474e626d32d2509d2ff3b0cb2ea769f9274023414ad67",
+        "matches_manifest": true
+      },
+      "package/T970WifiStack.cpp": {
+        "path": ".local/review/r45-stage2-alma-a938b7df/compiled/sources/package/T970WifiStack.cpp",
+        "bytes": 63035,
+        "lines": 2242,
+        "sha256": "71a679154054779c37fccc44f3189d0affcf2288e0683526c92c9a1284154dec",
+        "manifest_sha256": "71a679154054779c37fccc44f3189d0affcf2288e0683526c92c9a1284154dec",
+        "matches_manifest": true
+      },
+      "package/T970Ath11k.c": {
+        "path": ".local/review/r45-stage2-alma-a938b7df/compiled/sources/package/T970Ath11k.c",
+        "bytes": 15547,
+        "lines": 520,
+        "sha256": "4a1b2783d203d2e1fa91cb6d26b6f9b9065cb7ad75cb7d9fbd5379a13266c840",
+        "manifest_sha256": "4a1b2783d203d2e1fa91cb6d26b6f9b9065cb7ad75cb7d9fbd5379a13266c840",
+        "matches_manifest": true
+      },
+      "package/T970WifiProbe.cpp": {
+        "path": ".local/review/r45-stage2-alma-a938b7df/compiled/sources/package/T970WifiProbe.cpp",
+        "bytes": 12210,
+        "lines": 295,
+        "sha256": "cd2427580a45d943b0dbaa688dd6b0f2941365af08f69bcb7b1ea8cbc7cb398a",
+        "manifest_sha256": "cd2427580a45d943b0dbaa688dd6b0f2941365af08f69bcb7b1ea8cbc7cb398a",
+        "matches_manifest": true
+      }
+    },
+    "reference_sources": {
+      "gts7xlwifi/T970WifiNet.cpp": {
+        "path": ".local/refs/gts7xlwifi/package/T970WifiNet.cpp",
+        "bytes": 64208,
+        "lines": 981,
+        "sha256": "9160612b757098ce103f39714a36dc3a7012af72f6edb8eafc2d66bb57e3586a"
+      },
+      "gts7xlwifi/T970WifiStack.cpp": {
+        "path": ".local/refs/gts7xlwifi/package/T970WifiStack.cpp",
+        "bytes": 70128,
+        "lines": 1146,
+        "sha256": "200238b294083d20f8f6ac84ec704a4230ed476b77df8ea0430952290b24a79d"
+      },
+      "gts7xlwifi/T970Ath11k.c": {
+        "path": ".local/refs/gts7xlwifi/package/T970Ath11k.c",
+        "bytes": 16450,
+        "lines": 265,
+        "sha256": "0c8899a195215a619d67e5dc637baec12dd0ebd15afcd1e42b6810db29706f40"
+      },
+      "Ath12kWifi/src/nw_mainline.c": {
+        "path": ".local/elish-display/b21-wifi-work/service/sources/Ath12kWifi/src/nw_mainline.c",
+        "bytes": 21717,
+        "lines": 400,
+        "sha256": "b2c98a7aa6786379bf1ad1baa90893fe17481a1c76184a08f5d15625aecfdb30"
+      },
+      "Ath12kWifi/src/nw_netdev.c": {
+        "path": ".local/elish-display/b21-wifi-work/service/sources/Ath12kWifi/src/nw_netdev.c",
+        "bytes": 21899,
+        "lines": 462,
+        "sha256": "c88597d6cd088a9043f45e7705f125f324346af920589ba2970572f4a6d177d8"
+      },
+      "Ath12kWifi/src/nw_net.c": {
+        "path": ".local/elish-display/b21-wifi-work/service/sources/Ath12kWifi/src/nw_net.c",
+        "bytes": 27159,
+        "lines": 526,
+        "sha256": "734477be9425471b0d64b24bb8ecbfb1d0471a465f9070b5d28b9c1f19c69472"
+      },
+      "Ath12kWifi/shim/src/lx_rt.c": {
+        "path": ".local/elish-display/b21-wifi-work/service/sources/Ath12kWifi/shim/src/lx_rt.c",
+        "bytes": 33559,
+        "lines": 597,
+        "sha256": "edb649e378d1c1121435c4aa2c06cc8a61239d278b7d9a3b86040252f852da12"
+      },
+      "Ath12kWifi/shim/include/lx.h": {
+        "path": ".local/elish-display/b21-wifi-work/service/sources/Ath12kWifi/shim/include/lx.h",
+        "bytes": 21717,
+        "lines": 441,
+        "sha256": "810ed28ec2b1c14424cf3f66ae73b4955223a9e50ae30244d88d1e4efb302236"
+      }
+    },
+    "compiled_findings": {
+      "compiled_has_async_bpf_tap": true,
+      "compiled_has_chunked_rx_copy": true,
+      "compiled_drop_log_conflates_tx_errors": true,
+      "reference_has_64_work_budget": true,
+      "reference_has_2ms_napi_deadline": true,
+      "reference_has_buffer_failure_counter": true,
+      "reference_has_transmit_work_budget": true
+    },
+    "reference_revisions": {
+      "Ath12kWifi_head": "28de7b91d7a880682b777e0e3564245a99dbc3f5",
+      "Ath12kWifi_fix_wake_branch": "f087c7ddac07e945f20d199dbaf6c95c6db3346a",
+      "gts7xlwifi_head": "88b34f97100a01aab4ea6b86dc9c748b2114c382"
+    }
+  }
+}

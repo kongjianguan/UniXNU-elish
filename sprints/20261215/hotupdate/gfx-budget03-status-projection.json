@@ -1,0 +1,65 @@
+{
+  "format": "elish-hotupdate-status/1",
+  "build_id": "0000",
+  "commands": [
+    "hotupdate-status",
+    "hotupdate-begin",
+    "hotupdate-prepare",
+    "hotupdate-activate",
+    "hotupdate-commit",
+    "hotupdate-rollback",
+    "hotupdate-clean"
+  ],
+  "owner_key_id": "28c5b6fe3e07af63f44a360dec6c4391eb401ebcb7efe838b97b5464e71f8c43",
+  "existing_amfi_allow_any_signature": "enabled",
+  "evidence_source": {
+    "kind": "static-projection-not-live-status",
+    "image_manifest": ".local/images/gfx-budget03/gfx-budget03.manifest.json",
+    "service_build": ".local/images/gfx-budget03/service/build.json",
+    "daemon_binary": ".local/images/gfx-budget03/service/adrenoprobed",
+    "app_build": ".local/scene-app/build.json",
+    "amfi_flag": "gfx-budget03 manifest args include amfi_allow_any_signature=1"
+  },
+  "components": {
+    "elish-performance-app": {
+      "id": "elish-performance-app",
+      "installed": true,
+      "managed": false,
+      "state_match": false,
+      "version": "1.0",
+      "live_version": "1.0",
+      "identity_sha256": "e302e6bda0ec77367102c9dba8f3922b132a3169513582687fb9dc0a2ac535bd",
+      "code_objects": [
+        {
+          "path": "ElishPerformance.app",
+          "kind": "bundle",
+          "identifier": "local.elish.Performance",
+          "cdhash": "d85ec710a1b53c7ba777bd77ef6dd21a392d8679"
+        }
+      ],
+      "restart_modes": [
+        "app"
+      ]
+    },
+    "elish-performanced": {
+      "id": "elish-performanced",
+      "installed": true,
+      "managed": false,
+      "state_match": false,
+      "version": "0.0.0",
+      "live_version": "0.0.0",
+      "identity_sha256": "0ab57abb36dbca57b61f8e6430b9f3d6ffc25f1d66cd12bcf66455a3a2b862cc",
+      "code_objects": [
+        {
+          "path": "elish-performanced",
+          "kind": "file",
+          "identifier": "local.elish.performanced",
+          "cdhash": "f0c5daad0f5b7dc32b40c9c90f07810a701dc63b"
+        }
+      ],
+      "restart_modes": [
+        "service"
+      ]
+    }
+  }
+}

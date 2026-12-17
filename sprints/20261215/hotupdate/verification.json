@@ -1,0 +1,518 @@
+{
+  "client_checks": {
+    "current_package_plan": {
+      "action": "noop",
+      "application": {
+        "executable": "ElishPerformance",
+        "path": "/private/var/containers/Bundle/Application/AB72BC81-7821-41F1-95F4-7042A7343044/ElishPerformance.app",
+        "version": "1.0"
+      },
+      "artifact_root": "ElishPerformance.app",
+      "build": "1",
+      "checks": {
+        "codesign": "PASS",
+        "dependencies": "PASS",
+        "hashes": "PASS",
+        "path": "PASS",
+        "signature": "PASS",
+        "version": "PASS"
+      },
+      "commit_window_seconds": 0,
+      "companion_binding": {
+        "build_app_cdhash": "d85ec710a1b53c7ba777bd77ef6dd21a392d8679",
+        "build_app_executable_sha256": "c4ca57ca5b9e60a871a72ab30d11ab381961154cabb686bc8b1cd73f4f9969db",
+        "build_service_sha256": "82ac1406c5d654440831fd35e209178cebce9544468f08e4925be40336dc7d71",
+        "component": "elish-performanced",
+        "package_matches_companion_pin": true,
+        "result": "PASS",
+        "service_binary_verified": true,
+        "service_identity_sha256": "0ab57abb36dbca57b61f8e6430b9f3d6ffc25f1d66cd12bcf66455a3a2b862cc"
+      },
+      "component": "elish-performance-app",
+      "dependencies_checked": [
+        {
+          "component": "elish-performanced",
+          "identity_sha256": "0ab57abb36dbca57b61f8e6430b9f3d6ffc25f1d66cd12bcf66455a3a2b862cc",
+          "installed": true,
+          "source": "requires_installed",
+          "version": "0.0.0"
+        }
+      ],
+      "format": "elish-hotupdate-plan/1",
+      "kind": "application",
+      "previous_identity_sha256": "e302e6bda0ec77367102c9dba8f3922b132a3169513582687fb9dc0a2ac535bd",
+      "previous_version": "1.0",
+      "reload_scope": "Restart the performance application; data containers remain untouched.",
+      "restart": "app",
+      "sequence": [],
+      "state": "already-installed",
+      "target": "live_application",
+      "target_identity_sha256": "e302e6bda0ec77367102c9dba8f3922b132a3169513582687fb9dc0a2ac535bd",
+      "target_version": "1.0",
+      "trust": {
+        "boot_arguments_modified": false,
+        "code_signature": "strict-with-pinned-cdhash",
+        "existing_amfi_allow_any_signature": "enabled",
+        "owner_signature": "ed25519-policy-key"
+      }
+    },
+    "negative": {
+      "archive_sha256": {
+        "error": "ValueError: archive digest mismatch",
+        "exit": 1
+      },
+      "bad_application_path": {
+        "error": "ValueError: application outside normal bundle container",
+        "exit": 1
+      },
+      "dependency_minimum_version": {
+        "error": "ValueError: dependency version too low: elish-performanced",
+        "exit": 1
+      },
+      "dependency_sha256": {
+        "error": "ValueError: dependency digest mismatch: elish-performanced",
+        "exit": 1
+      },
+      "file_sha256": {
+        "error": "ValueError: archive member digest mismatch: ElishPerformance.app/ElishPerformance",
+        "exit": 1
+      },
+      "manifest_signature": {
+        "error": "ValueError: manifest signature rejected",
+        "exit": 1
+      },
+      "manifest_version": {
+        "error": "ValueError: application version must match Info.plist",
+        "exit": 1
+      },
+      "missing_companion_build": {
+        "error": "ValueError: companion build record required for pinned application",
+        "exit": 1
+      },
+      "missing_required_dependency": {
+        "error": "ValueError: required component unavailable: elish-performanced",
+        "exit": 1
+      },
+      "path_traversal": {
+        "error": "ValueError: invalid application container path",
+        "exit": 1
+      }
+    },
+    "negative_other_build": {
+      "companion_app_pin_mismatch": {
+        "error": "ValueError: companion service pins a different application CDHash",
+        "exit": 1
+      },
+      "companion_service_identity_mismatch": {
+        "error": "ValueError: companion binary identity does not match status",
+        "exit": 1
+      }
+    },
+    "other_build_package": {
+      "archive_bytes": 434258,
+      "archive_sha256": "46b1d35cec00b13ece76bfd30f72605f7c7ad05dc97adb433a0e5031f977e543",
+      "build": "1",
+      "code_objects": [
+        {
+          "cdhash": "3fff39e01c62c48c5dddcc1a4dfbf7bf4124273e",
+          "identifier": "local.elish.Performance",
+          "kind": "bundle",
+          "path": "ElishPerformance.app"
+        }
+      ],
+      "component": "elish-performance-app",
+      "dependencies": [],
+      "files": 5,
+      "format": "elish-hotupdate-package/1",
+      "identity_sha256": "d57019d439ede1e46c98848c57a907cf882a78822805dadbba55049a66fb92e3",
+      "manifest_sha256": "4c6d3f9ea1460533b83cf41ebb682d80dd426f14b9e167c0b13da3e034f1877b",
+      "signature_sha256": "72dd284d4fb4ce1de68185f0bb12d220bc779e2eb67c98c1d5558646d0c289d3",
+      "target": "live_application",
+      "transaction": "hu-gfx-budget03-pin-probe",
+      "version": "1.0"
+    },
+    "other_build_verification": {
+      "application": {
+        "build": "1",
+        "executable": "ElishPerformance",
+        "executable_path": "ElishPerformance.app/ElishPerformance",
+        "identifier": "local.elish.Performance",
+        "version": "1.0"
+      },
+      "archive_bytes": 434258,
+      "archive_sha256": "46b1d35cec00b13ece76bfd30f72605f7c7ad05dc97adb433a0e5031f977e543",
+      "artifact_root": "ElishPerformance.app",
+      "build": "1",
+      "checks": {
+        "application": "PASS",
+        "codesign": "PASS",
+        "dependencies": "PASS",
+        "hashes": "PASS",
+        "manifest": "PASS",
+        "paths": "PASS",
+        "policy": "PASS",
+        "signature": "PASS",
+        "version": "PASS"
+      },
+      "code_objects": [
+        {
+          "cdhash": "3fff39e01c62c48c5dddcc1a4dfbf7bf4124273e",
+          "identifier": "local.elish.Performance",
+          "kind": "bundle",
+          "path": "ElishPerformance.app"
+        }
+      ],
+      "component": "elish-performance-app",
+      "dependencies": [],
+      "file_hashes": {
+        "ElishPerformance.app/ElishPerformance": "aa72287a37bd9116ef7e6bad768c9550ea6ffa6d08a2027f4535aee7842521f7",
+        "ElishPerformance.app/Icon-76@2x~ipad.png": "39e6a44d7400e626511e8af470007c2e57d677671e0f9f44f1a6e5c131cb1794",
+        "ElishPerformance.app/Icon-83.5@2x~ipad.png": "a1061d2d2cc326a4f33406da21e685c851a31970e79417444b10baf88eed2455",
+        "ElishPerformance.app/Info.plist": "68840ad4775bf1a517d41977da8570a927b7af2e8fdbbef9a2c0f56a1c4186f5",
+        "ElishPerformance.app/_CodeSignature/CodeResources": "7cb3bd905334648ebbfd7efac72b29f99e4be59cc8b556d737e05dd4633fc227"
+      },
+      "files": 5,
+      "format": "elish-hotupdate-verification/1",
+      "identity_sha256": "d57019d439ede1e46c98848c57a907cf882a78822805dadbba55049a66fb92e3",
+      "kind": "application",
+      "manifest_sha256": "4c6d3f9ea1460533b83cf41ebb682d80dd426f14b9e167c0b13da3e034f1877b",
+      "receipt": "PASS",
+      "requires_installed": [
+        "elish-performanced"
+      ],
+      "signature_sha256": "72dd284d4fb4ce1de68185f0bb12d220bc779e2eb67c98c1d5558646d0c289d3",
+      "target": "live_application",
+      "transaction": "hu-gfx-budget03-pin-probe",
+      "version": "1.0"
+    },
+    "package_receipt": {
+      "archive_bytes": 406140,
+      "archive_sha256": "1f967c488c9f1b0c35404affe2aae37d5af91507de2c601d52918d1fd8a4a08b",
+      "build": "1",
+      "code_objects": [
+        {
+          "cdhash": "d85ec710a1b53c7ba777bd77ef6dd21a392d8679",
+          "identifier": "local.elish.Performance",
+          "kind": "bundle",
+          "path": "ElishPerformance.app"
+        }
+      ],
+      "component": "elish-performance-app",
+      "dependencies": [],
+      "files": 5,
+      "format": "elish-hotupdate-package/1",
+      "identity_sha256": "e302e6bda0ec77367102c9dba8f3922b132a3169513582687fb9dc0a2ac535bd",
+      "manifest_sha256": "31f6c599e96d2a590d223ab55143f5b8ee7200f7727d03bf5eeb3d32c1473212",
+      "signature_sha256": "8b2caa4562319782507ef298a1255b268d1176cc3355d30d39423a0496f5d7b8",
+      "target": "live_application",
+      "transaction": "hu-gfx-budget03-probe",
+      "version": "1.0"
+    },
+    "package_verification": {
+      "application": {
+        "build": "1",
+        "executable": "ElishPerformance",
+        "executable_path": "ElishPerformance.app/ElishPerformance",
+        "identifier": "local.elish.Performance",
+        "version": "1.0"
+      },
+      "archive_bytes": 406140,
+      "archive_sha256": "1f967c488c9f1b0c35404affe2aae37d5af91507de2c601d52918d1fd8a4a08b",
+      "artifact_root": "ElishPerformance.app",
+      "build": "1",
+      "checks": {
+        "application": "PASS",
+        "codesign": "PASS",
+        "dependencies": "PASS",
+        "hashes": "PASS",
+        "manifest": "PASS",
+        "paths": "PASS",
+        "policy": "PASS",
+        "signature": "PASS",
+        "version": "PASS"
+      },
+      "code_objects": [
+        {
+          "cdhash": "d85ec710a1b53c7ba777bd77ef6dd21a392d8679",
+          "identifier": "local.elish.Performance",
+          "kind": "bundle",
+          "path": "ElishPerformance.app"
+        }
+      ],
+      "component": "elish-performance-app",
+      "dependencies": [],
+      "file_hashes": {
+        "ElishPerformance.app/ElishPerformance": "c4ca57ca5b9e60a871a72ab30d11ab381961154cabb686bc8b1cd73f4f9969db",
+        "ElishPerformance.app/Icon-76@2x~ipad.png": "39e6a44d7400e626511e8af470007c2e57d677671e0f9f44f1a6e5c131cb1794",
+        "ElishPerformance.app/Icon-83.5@2x~ipad.png": "a1061d2d2cc326a4f33406da21e685c851a31970e79417444b10baf88eed2455",
+        "ElishPerformance.app/Info.plist": "68840ad4775bf1a517d41977da8570a927b7af2e8fdbbef9a2c0f56a1c4186f5",
+        "ElishPerformance.app/_CodeSignature/CodeResources": "7cb3bd905334648ebbfd7efac72b29f99e4be59cc8b556d737e05dd4633fc227"
+      },
+      "files": 5,
+      "format": "elish-hotupdate-verification/1",
+      "identity_sha256": "e302e6bda0ec77367102c9dba8f3922b132a3169513582687fb9dc0a2ac535bd",
+      "kind": "application",
+      "manifest_sha256": "31f6c599e96d2a590d223ab55143f5b8ee7200f7727d03bf5eeb3d32c1473212",
+      "receipt": "PASS",
+      "requires_installed": [
+        "elish-performanced"
+      ],
+      "signature_sha256": "8b2caa4562319782507ef298a1255b268d1176cc3355d30d39423a0496f5d7b8",
+      "target": "live_application",
+      "transaction": "hu-gfx-budget03-probe",
+      "version": "1.0"
+    }
+  },
+  "conclusion": {
+    "failure_recovery": {
+      "activation_health_failure": "restore backup and restart old app",
+      "commit_timeout_seconds": 45,
+      "health_check_gap": "daemon health check only confirms the new app PID remains alive; it does not verify XPC authorization against elish-performanced",
+      "manual_rollback": "hotupdate-rollback swaps verified last_good after confirming both identities, restarts the app, and swaps back if restart fails",
+      "pending_commit_recovery": "hotupdate-commit if state matches; otherwise timeout watchdog or daemon startup recovery restores backup",
+      "rollback_failed": "manual intervention; client reports manual_intervention_required and does not overwrite"
+    },
+    "generic_live_application_protocol_in_gfx_budget03": true,
+    "live_device_update_executed": false,
+    "reason": "gfx-budget03 includes the generic hotupdate daemon and an elish-performance-app policy, but elish-performanced pins the app CDHash and binary SHA-256 at build time, checks both installed and bundled source binaries for XPC authorization, and its startup bootstrap replays the bundled source app. Replacing only the installed app bundle can launch a process that cannot authenticate to the collector and can be replaced again on service restart. The client requires companion build/binary evidence and rejects a package with a different app pin.",
+    "standalone_performance_app_hotupdate_feasible": false,
+    "support_verdict": "BLOCKED_BY_COMPANION_HASH_PINS"
+  },
+  "format": "elish-hotupdate-verification-evidence/1",
+  "gfx_budget03_evidence": {
+    "image_checks": {
+      "amfi_allow_any_signature": true,
+      "amfi_field_in_daemon": true,
+      "app_binary_sha256": "c4ca57ca5b9e60a871a72ab30d11ab381961154cabb686bc8b1cd73f4f9969db",
+      "app_cdhash": "d85ec710a1b53c7ba777bd77ef6dd21a392d8679",
+      "app_in_payload": true,
+      "hotupdate_in_daemon": true,
+      "manifest_sha256": "cf1819a33256e7e04da56dad0ea443251fcd26943522c9d67934155d04bcba04",
+      "report_sha256": "e611ff14a1fdf37efe0850c0096ee62376099ed3ac0edd5401caca6f37485114",
+      "service_binary_sha256": "47b3b6342c013ba48e83f5837f758c4a6d7c18d4d1d29a48f5340b21350a16a7",
+      "service_cdhash": "f0c5daad0f5b7dc32b40c9c90f07810a701dc63b",
+      "service_sha256": "82ac1406c5d654440831fd35e209178cebce9544468f08e4925be40336dc7d71"
+    },
+    "image_manifest": ".local/images/gfx-budget03/gfx-budget03.manifest.json",
+    "queues": {
+      "queue15-textures": {
+        "hotupdate_commands": 0,
+        "requests": 6
+      },
+      "queue16-reports": {
+        "hotupdate_commands": 0,
+        "requests": 2
+      },
+      "queue17-textures": {
+        "hotupdate_commands": 0,
+        "requests": 25
+      }
+    },
+    "service_build_inputs": {
+      ".local/dag-bangdream/adrenoprobed-entitlements.plist": "7feb23052268843afd275f6f9005eb66ee6fe6edc53b91503ea9c540c4756fec",
+      ".local/dag-bangdream/release/evidence/inputs/scripts/NativeAdrenoProbeDaemon.cpp": "81f1fb6eef1b500ba9152d807d3c559efe70aad8f2adebf67c997bd4ce82fb51",
+      ".local/dag-bangdream/release/evidence/inputs/scripts/NativeElishDebug.mm": "11e586b5765adfdf32a3a3b49f76da0ba8f165e5d04190278bb0e5a313e42a0c",
+      ".local/elish-display/sprint-20261130/hil-run8/metal-input/drivers/AdrenoMetal/NativeAdrenoUserTest.h": "6cd762e0dce1ab37b7365b45d97898e88bb0cb84effbd5443abcfabf4292795d",
+      ".local/elish-display/sprint-20261130/hil-run8/metal-input/drivers/AdrenoMetal/NativeOsLogExport.mm": "fcfb808fd7ddf742f626dcddbc2733b0335727b6c9b607f287fe2e46e7d659e4",
+      ".local/elish-display/sprint-20261130/hil-run8/metal-input/kits/AdrenoPM4/AdrenoPM4.c": "c4b0227859a1e771c5f349524b718b08444f518ef960bfa4b50f6fd4ab30ad2f",
+      ".local/scene-app/elish-performanced": "82ac1406c5d654440831fd35e209178cebce9544468f08e4925be40336dc7d71",
+      "tools/adrenoprobed/ElishAX.inc": "83486fc9e2979fcd4973314adc26cae2bee87a23bd9ab1c39fd74bed5d0b3400",
+      "tools/adrenoprobed/ElishDiagnostics.inc": "a2955455760cf57654f93c7f010a58ce8f61ba3cdc06b2942f8396d4fc2d70bc",
+      "tools/adrenoprobed/ElishHotUpdate.inc": "a8e2994e6f7654a751c73a3aa27a657774d8cc3789b8bee88435867e64e887ac",
+      "tools/adrenoprobed/TextureResidency.mm": "e2169a65ed2964bb2cfaadaaecccecc44543b116b12989ce0b84e24593c4a88b",
+      "tools/adrenoprobed/build.py": "dc979e4f860028f5e766234ce9e8f3e0c25038932c28aee77b36b628d35aab88",
+      "tools/adrenoprobed/elish-ax.patch": "13f4fce6fb81a3c7f7457a33de9d529842f2099a56beec592c3d53821971f69d",
+      "tools/adrenoprobed/hotupdate-policy.json": "354b12856ec65527421ca05e811eafd879d7d50eabbfc4b56ce4588946385400"
+    }
+  },
+  "recovery_state_matrix": {
+    "expected_transaction_mismatch": {
+      "error": "ValueError: active journal transaction mismatch",
+      "exit": 1
+    },
+    "plans": {
+      "activating": {
+        "actions": [],
+        "component": "elish-performance-app",
+        "format": "elish-hotupdate-recovery/1",
+        "journal_state": "activating",
+        "journal_transaction": "hu-recovery-probe",
+        "observe_seconds": 0,
+        "reason": "pending transaction is restored by the daemon timeout, watchdog, or startup recovery",
+        "state": "wait_automatic_rollback"
+      },
+      "actual_unmanaged_healthy": {
+        "actions": [],
+        "component": "elish-performance-app",
+        "format": "elish-hotupdate-recovery/1",
+        "journal_state": null,
+        "journal_transaction": null,
+        "last_good_identity_sha256": null,
+        "last_good_recorded": false,
+        "last_good_version": null,
+        "state": "healthy"
+      },
+      "healthy_with_last_good": {
+        "actions": [
+          {
+            "argv": [
+              "hotupdate-rollback",
+              "elish-performance-app"
+            ]
+          }
+        ],
+        "component": "elish-performance-app",
+        "format": "elish-hotupdate-recovery/1",
+        "journal_state": null,
+        "journal_transaction": null,
+        "last_good_identity_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+        "last_good_recorded": true,
+        "last_good_version": "0.9",
+        "state": "healthy"
+      },
+      "pending_commit_matching": {
+        "actions": [
+          {
+            "argv": [
+              "hotupdate-commit",
+              "elish-performance-app",
+              "hu-recovery-probe"
+            ]
+          }
+        ],
+        "component": "elish-performance-app",
+        "format": "elish-hotupdate-recovery/1",
+        "journal_state": "pending_commit",
+        "journal_transaction": "hu-recovery-probe",
+        "reason": "state already matches pending live component; finish commit",
+        "state": "complete_commit"
+      },
+      "pending_commit_mismatch": {
+        "actions": [],
+        "component": "elish-performance-app",
+        "format": "elish-hotupdate-recovery/1",
+        "journal_state": "pending_commit",
+        "journal_transaction": "hu-recovery-probe",
+        "observe_seconds": 45,
+        "reason": "pending transaction is restored by the daemon timeout, watchdog, or startup recovery",
+        "state": "wait_automatic_rollback"
+      },
+      "rollback_failed": {
+        "actions": [],
+        "component": "elish-performance-app",
+        "format": "elish-hotupdate-recovery/1",
+        "journal_state": "rollback_failed",
+        "journal_transaction": "hu-recovery-probe",
+        "reason": "rollback failed; do not overwrite live component automatically",
+        "state": "manual_intervention_required"
+      }
+    }
+  },
+  "result": "PASS",
+  "source_review": {
+    "hotupdate": [
+      {
+        "line": 58,
+        "snippet": "constexpr uint64_t kPendingCommitSeconds = 45;"
+      },
+      {
+        "line": 997,
+        "snippet": "Result checkDependencies(NSString *component, NSDictionary *manifest, NSDictionary *state)"
+      },
+      {
+        "line": 1723,
+        "snippet": "rollbackPendingRecord(component, journal, @\"activation health failed\", true, false)"
+      },
+      {
+        "line": 1614,
+        "snippet": "rollbackPendingRecord(component, journal, @\"commit timeout\", true, true)"
+      },
+      {
+        "line": 1597,
+        "snippet": "void expirePending(NSString *component, NSString *transaction)"
+      },
+      {
+        "line": 1805,
+        "snippet": "Result rollback(NSString *component)"
+      },
+      {
+        "line": 2313,
+        "snippet": "void recover()"
+      },
+      {
+        "line": 2358,
+        "snippet": "if (![state isEqual:@\"activating\"] && ![state isEqual:@\"pending_commit\"]) continue;"
+      },
+      {
+        "line": 1551,
+        "snippet": "updated[@\"state\"] = @\"rollback_failed\";"
+      },
+      {
+        "line": 926,
+        "snippet": "const std::string prefix = \"/private/var/containers/Bundle/Application/\";"
+      },
+      {
+        "line": 927,
+        "snippet": "const std::string suffix = \"/ElishPerformance.app\";"
+      }
+    ],
+    "service_bootstrap": [
+      {
+        "line": 21,
+        "snippet": "static NSString *const source = @\"/private/var/ngpu/apps/ElishPerformance.app\";"
+      },
+      {
+        "line": 73,
+        "snippet": "if (memcmp(pinned,digest,sizeof(digest))) return EAUTH;"
+      },
+      {
+        "line": 74,
+        "snippet": "if (same) return 0;"
+      },
+      {
+        "line": 88,
+        "snippet": "renamex_np(path,destination.fileSystemRepresentation,exists ? RENAME_SWAP : RENAME_EXCL)"
+      }
+    ],
+    "service_build": [
+      {
+        "line": 129,
+        "snippet": "pin = ','.join(str(b) for b in bytes.fromhex(app_hash))"
+      },
+      {
+        "line": 130,
+        "snippet": "image_pin = ','.join(str(b) for b in hashlib.sha256((app / name).read_bytes()).digest())"
+      },
+      {
+        "line": 133,
+        "snippet": "'-DEP_APP_HASH=' + pin"
+      },
+      {
+        "line": 133,
+        "snippet": "'-DEP_IMAGE_HASH=' + image_pin"
+      }
+    ],
+    "service_runtime": [
+      {
+        "line": 22,
+        "snippet": "static constexpr char bundled[] = \"/private/var/ngpu/apps/ElishPerformance.app/ElishPerformance\";"
+      },
+      {
+        "line": 88,
+        "snippet": "static constexpr uint8_t expected[] = {EP_IMAGE_HASH};"
+      },
+      {
+        "line": 140,
+        "snippet": "const unsigned char expected[] = {EP_APP_HASH};"
+      },
+      {
+        "line": 109,
+        "snippet": "int a = openBinary(installed.fileSystemRepresentation), b = openBinary(bundled);"
+      },
+      {
+        "line": 147,
+        "snippet": "return images(pid,application) ? 0 : 9;"
+      }
+    ]
+  }
+}

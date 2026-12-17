@@ -120,25 +120,19 @@
 +    BOOL ok = [(id<ElishWorkspace>)ws installApplication:url withOptions:opts error:&err];
      std::string detail = ok ? "installed=1" : ("installed=0 err=" + utf8(err.description ?: @"nil"));
      return {ok ? 0 : EIO, detail};
-@@ -1453,2 +1485,7 @@
-+extern "C" NSDictionary *elishTextureResidency();
+@@ -1453,2 +1485,6 @@
 +#include "ElishDiagnostics.inc"
 +#include "ElishAX.inc"
 +#include "ElishHotUpdate.inc"
 +
  Result execute(NSArray<NSString *> *args, const Connection &connection, uint32_t sequence)
  {
-@@ -1456,4 +1493,20 @@
+@@ -1456,4 +1493,15 @@
      const NSUInteger count = args.count;
      const std::string arg1 = count > 1 ? utf8(args[1]) : "";
 +    if (command == "ls-info" && count == 2) return applicationDetails(args[1]);
 +    if (command == "sha256" && count == 2) return fileDigest(arg1.c_str());
 +    if (command == "storage-info" && count == 1) return storageInfo();
-+    if (command == "texture-residency" && count == 1) {
-+        NSDictionary *report = elishTextureResidency();
-+        NSData *json = [NSJSONSerialization dataWithJSONObject:report options:0 error:nil];
-+        return {report[@"error"] ? EIO : 0, std::string((const char *)json.bytes, json.length)};
-+    }
 +    if (command == "storage-check" && count == 2) return storageCheck(arg1);
 +#ifdef ELISH_MONITOR_SHA
 +    if (command == "game-display" && count == 2) return nativeGameDisplay(args[1]);
