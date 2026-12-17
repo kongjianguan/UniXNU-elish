@@ -1,0 +1,72 @@
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -884,7 +884,7 @@
+   write(s);
+  }
+ }
+-static std::atomic_uint64_t renderCount{0},queryBuffers{0},queryEnables{0};
++static std::atomic_uint64_t renderCount{0},queryBuffers{0},queryEnables{0},unusedQueries{0},pendingQueries{0};
+ static void drawTimes() {
+  static uint32_t emitted=0;
+  static unsigned checks=0;
+@@ -919,9 +919,10 @@
+ static void details() {
+  hostCosts();
+  drawTimes();
+- char occlusion[192];
+- snprintf(occlusion,sizeof occlusion,"detail occlusion passes=%llu buffers=%llu enabled=%llu",
+-  (unsigned long long)renderCount.load(),(unsigned long long)queryBuffers.load(),(unsigned long long)queryEnables.load());
++ char occlusion[224];
++ snprintf(occlusion,sizeof occlusion,"detail occlusion passes=%llu buffers=%llu enabled=%llu unused=%llu retained=%llu",
++  (unsigned long long)renderCount.load(),(unsigned long long)queryBuffers.load(),(unsigned long long)queryEnables.load(),
++  (unsigned long long)unusedQueries.load(),(unsigned long long)pendingQueries.load());
+  write(occlusion);
+  using U=unsigned long long;
+  uint64_t pages[8]={},work[10]={},mc[10]={};
+@@ -3527,6 +3528,8 @@
+
+ @interface NBRenderEncoder : NBEncoder {
+  @public
++ std::atomic_bool _unusedVisibility;
++ bool _calledVisibility;
+  // The pass's target size, its current scissor (x0, y0, x1, y1; the whole target until set) and the bounding box of the scissors its
+  // draws ran under (empty until a draw), for the SA row.
+  uint32_t _targetW,_targetH,_scissor[4],_drawn[4];
+@@ -3552,6 +3555,7 @@
+  memcpy(_scissor,box,sizeof _scissor);
+ }
+ - (void)endEncoding {
++ if(LaunchProfile::enabled && !_calledVisibility)_unusedVisibility.store(true,std::memory_order_release);
+  if(_targetW) {
+   const uint64_t target=(uint64_t)_targetW*_targetH;
+   const uint64_t drawn=_drawn[2]>_drawn[0] && _drawn[3]>_drawn[1]?(uint64_t)(_drawn[2]-_drawn[0])*(_drawn[3]-_drawn[1]):0;
+@@ -3659,6 +3663,7 @@
+  if(mode!=MTLDepthClipModeClip && !told.exchange(true))NBLOG(@"native-metal: depth clamp requested; drawn with depth clipping");
+ }
+ - (void)setVisibilityResultMode:(MTLVisibilityResultMode)mode offset:(NSUInteger)offset {
++ _calledVisibility=true;
+  if(LaunchProfile::enabled && mode!=MTLVisibilityResultModeDisabled)++LaunchProfile::queryEnables;
+  ENCODE([self check:nmb_render_set_visibility_mode(self.handle,mode,offset) what:"setVisibilityResultMode"]);
+ }
+@@ -4554,7 +4559,20 @@
+  }
+  NmbCommandBuffer *handle=_handle;
+  const MTLPixelFormat format=d.colorAttachments[0].texture.pixelFormat;
+- id<MTLRenderCommandEncoder> made=[self encoder:[NBRenderEncoder new] make:^{return nmb_render_encoder_new(handle,&pass);} what:@"renderEncoder" format:format];
++ NBRenderEncoder *current=[NBRenderEncoder new];
++ current->_unusedVisibility.store(false,std::memory_order_relaxed);
++ id<MTLRenderCommandEncoder> made=[self encoder:current make:^{
++  if(LaunchProfile::enabled && pass.visibility) {
++   if(current->_unusedVisibility.load(std::memory_order_acquire)) {
++    ++LaunchProfile::unusedQueries;
++    auto desc=pass;
++    desc.visibility=nullptr;
++    return nmb_render_encoder_new(handle,&desc);
++   }
++   ++LaunchProfile::pendingQueries;
++  }
++  return nmb_render_encoder_new(handle,&pass);
++ } what:@"renderEncoder" format:format];
+  if(made) {
+   ((NBRenderEncoder *)made).resolveCopies=std::move(resolveCopies);
+   id<MTLTexture> t0=d.colorAttachments[0].texture;
