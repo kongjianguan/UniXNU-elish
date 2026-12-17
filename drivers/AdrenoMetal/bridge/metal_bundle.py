@@ -102,6 +102,12 @@ def build(output, *, drawable_store=False, surface_store=False, extra_patches=()
             includes.extend([root / 'scripts/wsl/performance', Path(__file__).resolve().parent])
         if rust is not None:
             inputs.extend(rust[2])
+        memory=[]
+        if any(p.name=='translator-encode-heap.patch' for p in inputs):
+            import memory_source
+            unit,options=memory_source.prepare(work)
+            inputs.extend([Path(memory_source.__file__).resolve(),memory_source.cache])
+            memory.append(('mimalloc.o','clang',options,unit))
         inputs.extend((original / 'Info.plist', original / 'gpu-build.json', driver))
         for directory in includes[1:]:
             inputs.extend(sorted(directory.glob('*.h')))
@@ -134,8 +140,10 @@ def build(output, *, drawable_store=False, surface_store=False, extra_patches=()
                      *['-I' + str(p) for p in includes]]
         dependency_start = time.perf_counter_ns()
         object_specs = []
+        memory=[(name,cc,flags+options,unit) for name,cc,options,unit in memory]
         for name, compiler_name, compiler_flags, source in [
             ('AdrenoPM4.o', 'clang', flags, pm4 / 'AdrenoPM4.c'),
+            *memory,
             (plugin.stem + '.o', 'clang++', obj_flags, work / plugin.name),
             (frontend.stem + '.o', 'clang++', obj_flags, work / frontend.name),
         ]:
@@ -178,6 +186,7 @@ def build(output, *, drawable_store=False, surface_store=False, extra_patches=()
         frontend_obj = work / (frontend.stem + '.o')
         link_args = ['clang++', '-target', 'arm64-apple-ios17.0', '-isysroot', sdk, '-bundle',
                      '-o', str(executable), str(plugin_obj), str(frontend_obj), str(pm4_obj), str(archive),
+                     *[str(work/name) for name,_,_,_ in memory],
                      *[arg for framework in frameworks for arg in ('-framework', framework)], '-Wl,-dead_strip']
         link_inputs_start = time.perf_counter_ns()
         link_inputs = cache_store.link_dependencies(toolchain, sdk, frameworks)
