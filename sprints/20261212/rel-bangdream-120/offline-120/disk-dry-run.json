@@ -1,0 +1,288 @@
+[
+  {
+    "command": "python3 -B scripts/elish_disk.py --dry-run",
+    "exit": 0,
+    "result": {
+      "mode": "dry-run",
+      "profile": "local",
+      "history_slots": 512,
+      "quotas": {
+        "mac": {
+          "status": "OK",
+          "allowed": true,
+          "used": 47537922048,
+          "limit": 53687091200,
+          "trigger": 48318382080,
+          "stop": 42949672960,
+          "peak": 0,
+          "free": 115785052160,
+          "deficit": 0,
+          "pressure": false,
+          "target_bytes": 0
+        }
+      },
+      "candidates": [],
+      "excluded": [],
+      "selected": [],
+      "planned_bytes": 0,
+      "remaining_to_stop": 0,
+      "blocked_by": []
+    }
+  },
+  {
+    "command": "scripts/build-debug-hil.sh --dry-run",
+    "exit": 0,
+    "result": {
+      "mode": "dry-run",
+      "profile": "debug",
+      "history_slots": 512,
+      "quotas": {
+        "mac": {
+          "status": "OK",
+          "allowed": true,
+          "used": 47537922048,
+          "limit": 53687091200,
+          "trigger": 48318382080,
+          "stop": 42949672960,
+          "peak": 536870912,
+          "free": 115784994816,
+          "deficit": 0,
+          "pressure": false,
+          "target_bytes": 0
+        },
+        "wsl_build": {
+          "status": "OK",
+          "allowed": true,
+          "used": 3660563439,
+          "limit": 16106127360,
+          "trigger": 14495514624,
+          "stop": 12884901888,
+          "peak": 4294967296,
+          "free": 966358474752,
+          "deficit": 0,
+          "pressure": false,
+          "target_bytes": 0
+        },
+        "vhdx": {
+          "status": "OK",
+          "allowed": true,
+          "used": 150530686976,
+          "limit": 236223201280,
+          "trigger": 212600881152,
+          "stop": 188978561024,
+          "peak": 6442450944,
+          "free": 214562975744,
+          "deficit": 0,
+          "pressure": false,
+          "target_bytes": 0
+        }
+      },
+      "candidates": [],
+      "excluded": [],
+      "selected": [],
+      "planned_bytes": 0,
+      "remaining_to_stop": 0,
+      "blocked_by": []
+    }
+  },
+  {
+    "command": "scripts/build-debug-hil.sh --no-pull --dry-run",
+    "exit": 0,
+    "result": {
+      "mode": "dry-run",
+      "profile": "no-pull",
+      "history_slots": 512,
+      "quotas": {
+        "mac": {
+          "status": "OK",
+          "allowed": true,
+          "used": 47537922048,
+          "limit": 53687091200,
+          "trigger": 48318382080,
+          "stop": 42949672960,
+          "peak": 16777216,
+          "free": 115784962048,
+          "deficit": 0,
+          "pressure": false,
+          "target_bytes": 0
+        },
+        "wsl_build": {
+          "status": "OK",
+          "allowed": true,
+          "used": 3660563439,
+          "limit": 16106127360,
+          "trigger": 14495514624,
+          "stop": 12884901888,
+          "peak": 4294967296,
+          "free": 966358474752,
+          "deficit": 0,
+          "pressure": false,
+          "target_bytes": 0
+        },
+        "vhdx": {
+          "status": "OK",
+          "allowed": true,
+          "used": 150530686976,
+          "limit": 236223201280,
+          "trigger": 212600881152,
+          "stop": 188978561024,
+          "peak": 6442450944,
+          "free": 214561906688,
+          "deficit": 0,
+          "pressure": false,
+          "target_bytes": 0
+        }
+      },
+      "candidates": [],
+      "excluded": [],
+      "selected": [],
+      "planned_bytes": 0,
+      "remaining_to_stop": 0,
+      "blocked_by": []
+    }
+  },
+  {
+    "command": "scripts/build-venus-hil.sh --dry-run",
+    "exit": 0,
+    "result": {
+      "mode": "dry-run",
+      "profile": "venus",
+      "history_slots": 512,
+      "quotas": {
+        "mac": {
+          "status": "OK",
+          "allowed": true,
+          "used": 47537922048,
+          "limit": 53687091200,
+          "trigger": 48318382080,
+          "stop": 42949672960,
+          "peak": 536870912,
+          "free": 115785789440,
+          "deficit": 0,
+          "pressure": false,
+          "target_bytes": 0
+        },
+        "wsl_build": {
+          "status": "OK",
+          "allowed": true,
+          "used": 3660563439,
+          "limit": 16106127360,
+          "trigger": 14495514624,
+          "stop": 12884901888,
+          "peak": 4294967296,
+          "free": 966358474752,
+          "deficit": 0,
+          "pressure": false,
+          "target_bytes": 0
+        },
+        "vhdx": {
+          "status": "OK",
+          "allowed": true,
+          "used": 150530686976,
+          "limit": 236223201280,
+          "trigger": 212600881152,
+          "stop": 188978561024,
+          "peak": 6442450944,
+          "free": 214561935360,
+          "deficit": 0,
+          "pressure": false,
+          "target_bytes": 0
+        }
+      },
+      "candidates": [],
+      "excluded": [],
+      "selected": [],
+      "planned_bytes": 0,
+      "remaining_to_stop": 0,
+      "blocked_by": []
+    }
+  },
+  {
+    "command": "scripts/build-bangdream-metal.sh --dry-run",
+    "exit": 0,
+    "result": {
+      "mode": "dry-run",
+      "profile": "venus",
+      "history_slots": 512,
+      "quotas": {
+        "mac": {
+          "status": "OK",
+          "allowed": true,
+          "used": 47537922048,
+          "limit": 53687091200,
+          "trigger": 48318382080,
+          "stop": 42949672960,
+          "peak": 536870912,
+          "free": 115787010048,
+          "deficit": 0,
+          "pressure": false,
+          "target_bytes": 0
+        },
+        "wsl_build": {
+          "status": "OK",
+          "allowed": true,
+          "used": 3660563439,
+          "limit": 16106127360,
+          "trigger": 14495514624,
+          "stop": 12884901888,
+          "peak": 4294967296,
+          "free": 966358474752,
+          "deficit": 0,
+          "pressure": false,
+          "target_bytes": 0
+        },
+        "vhdx": {
+          "status": "OK",
+          "allowed": true,
+          "used": 150530686976,
+          "limit": 236223201280,
+          "trigger": 212600881152,
+          "stop": 188978561024,
+          "peak": 6442450944,
+          "free": 214561955840,
+          "deficit": 0,
+          "pressure": false,
+          "target_bytes": 0
+        }
+      },
+      "candidates": [],
+      "excluded": [],
+      "selected": [],
+      "planned_bytes": 0,
+      "remaining_to_stop": 0,
+      "blocked_by": []
+    }
+  },
+  {
+    "command": "python3 -B scripts/elish_disk.py --dry-run --peak-mib 6144",
+    "exit": 1,
+    "result": {
+      "mode": "dry-run",
+      "profile": "local",
+      "history_slots": 512,
+      "quotas": {
+        "mac": {
+          "status": "OK",
+          "allowed": false,
+          "used": 47537922048,
+          "limit": 53687091200,
+          "trigger": 48318382080,
+          "stop": 42949672960,
+          "peak": 6442450944,
+          "free": 115787005952,
+          "deficit": 293281792,
+          "pressure": false,
+          "target_bytes": 0
+        }
+      },
+      "candidates": [],
+      "excluded": [],
+      "selected": [],
+      "planned_bytes": 0,
+      "remaining_to_stop": 0,
+      "blocked_by": [
+        "mac"
+      ]
+    }
+  }
+]

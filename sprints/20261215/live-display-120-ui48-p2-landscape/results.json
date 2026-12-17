@@ -1,0 +1,66 @@
+{
+  "session_sha256": "ff411244f17ad5d98ba44d1d5b36559f353c74f3f87643cf5ba19e65a37f5bd4",
+  "human_observation": "",
+  "recovery": "watchdog",
+  "nodes": {
+    "P2-DISPLAY-120HZ": {
+      "verdict": "FAIL",
+      "observation": "横屏在 120 Hz 配置下连续往返 148 次，含手势之间停留的整段平均间隔为 12687 微秒，超过 8500 微秒。",
+      "evidence": {
+        ".local/console.log": "baacb0d829b00756f31fce76ed8b3de95a9c4aed7fbfe0997017aa739af516f1",
+        ".local/pregate.json": "71d5b2ef20c45594d6b2de825bf3975f5896ddc3358ba98a1b23a9206404b0a0",
+        ".local/012.png": "1ea11d27348a90017b38b614c23939e2d9ef4535a0464371acf1c91e06000bf8",
+        "window.json": "9b222f7ec6c907fdf4d02e784db542185a2f0ffca44366287370c85b03085055"
+      },
+      "metrics": {
+        "portrait_seconds": null,
+        "landscape_seconds": 300.569648,
+        "on_time_pct": 62.62643290627107,
+        "mode_switches": null,
+        "color_samples": null,
+        "taps": null,
+        "swipes_to_home": null,
+        "swipes_from_home": null,
+        "mean_us": 12687,
+        "missed_pct": 31.505109404768778,
+        "p99_us": null,
+        "duplicate_pct": null,
+        "max_refresh_error_hz": null,
+        "blank_frames": null,
+        "mean_delta_e_2000": null,
+        "touch_p95_ms": null,
+        "wrong_vsync_configs": null,
+        "gray_inversions": null,
+        "lost_taps": null
+      }
+    },
+    "P2-ZEROCOPY-SCANOUT": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "portrait_seconds": null,
+        "landscape_seconds": null,
+        "portrait_direct_delta": null,
+        "landscape_direct_delta": null,
+        "mapping_cycles": null,
+        "fence_submissions": null,
+        "surface_round_trips": null,
+        "composition_frames_per_case": null,
+        "composition_cases": null,
+        "min_ssim": null,
+        "client_exits": null,
+        "desktop_recovery_ms": null,
+        "copied": null,
+        "gpu_faults": null,
+        "smmu_faults": null,
+        "visual_defects": null,
+        "mapping_errors": null,
+        "fence_errors": null,
+        "surface_errors": null,
+        "residual_layers": null,
+        "reboots": null
+      }
+    }
+  }
+}

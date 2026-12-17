@@ -1,0 +1,93 @@
+{
+  "suite_id": "display-120",
+  "date": "20261215",
+  "run_id": "ui48-p2-landscape",
+  "created_at": "2026-12-15T09:33:44.878022+00:00",
+  "commit": "3516d0cb359721cedb207d78de08dc8c58a6c32e",
+  "plan_sha256": "1ca10b1936382d96743e92d1b1e11ccceb333765dd88fcd299d37e135de9b48b",
+  "image": {
+    "path": ".local/images/gfx-scene48/gfx-scene48-debug-hil.img",
+    "sha256": "81ee764038a96915dad0edac79383f6081266c5fa653efeedc8a3c214e00d6fe",
+    "watchdog_seconds": 480,
+    "artifacts": {
+      "candidate": "81ee764038a96915dad0edac79383f6081266c5fa653efeedc8a3c214e00d6fe",
+      "baseline": "ed1e6dca411beafe5d5252c00b1684cb8c05df3402eb5101801bb39ca89f2d42",
+      "recipe": "11c64eef3b1e97bc32206c52bd4f5d2ad9aa403707c2afae7109123289817d72"
+    },
+    "manifest_sha256": "85f13cd145e4693df09ae68b9650d27ef7e3900f427b818bd318208346aa5afa",
+    "report_sha256": "f59b515b289bfd706e99849061a03750c864735791fd9c6ac437c75dd0f7fc05"
+  },
+  "canonical_sha256": "1ca10b1936382d96743e92d1b1e11ccceb333765dd88fcd299d37e135de9b48b",
+  "parallel_nodes": {
+    "UNITY-DATA": {
+      "status": "ready",
+      "report": "sprints/<日期>/unity-data/REPORT.md",
+      "evidence": [
+        "sprints/20261212/rel-bangdream-120/prior/data.json",
+        "sprints/20261212/rel-bangdream-120/unity/pid-406.log",
+        "sprints/20261212/rel-bangdream-120/REPORT.md",
+        "sprints/20261214/elish-weather-display/REPORT.md"
+      ]
+    },
+    "WIFI-PERF-ROAM": {
+      "status": "ready",
+      "report": "sprints/<日期>/wifi-perf-roam/REPORT.md",
+      "evidence": []
+    },
+    "BT-STACK-HID": {
+      "status": "ready",
+      "report": "sprints/<日期>/bt-stack-hid/REPORT.md",
+      "evidence": []
+    },
+    "STORAGE-FS-MEM": {
+      "status": "ready",
+      "report": "sprints/<日期>/storage-fs-mem/REPORT.md",
+      "evidence": []
+    },
+    "CPU-IRQ-CLOCK": {
+      "status": "ready",
+      "report": "sprints/<日期>/cpu-irq-clock/REPORT.md",
+      "evidence": []
+    },
+    "SENSORS-KEYS-ROTATE": {
+      "status": "ready",
+      "report": "sprints/<日期>/sensors-keys-rotate/REPORT.md",
+      "evidence": [
+        "sprints/20261214/elish-weather-display/REPORT.md"
+      ]
+    },
+    "LOCATION-GNSS": {
+      "status": "ready",
+      "report": "sprints/<日期>/location-gnss/REPORT.md",
+      "evidence": []
+    },
+    "USB-OTG-PERIPH": {
+      "status": "ready",
+      "report": "sprints/<日期>/usb-otg-periph/REPORT.md",
+      "evidence": []
+    },
+    "CACHE-PACK": {
+      "status": "ready",
+      "report": "sprints/<日期>/cache-pack/REPORT.md",
+      "evidence": []
+    }
+  },
+  "attended_no_watchdog": false,
+  "nodes": [
+    "P2-DISPLAY-120HZ",
+    "P2-ZEROCOPY-SCANOUT"
+  ],
+  "ready": [
+    "P2-DISPLAY-120HZ"
+  ],
+  "human_steps": [
+    "竖握平板，来回滑动两页桌面，留意返回首页时的小组件。",
+    "横握平板，等画面转好后轻点图标，再重复滑动。",
+    "切换刷新率并观察色卡，记录卡死、拉伸、闪烁、撕裂或触摸错位。"
+  ],
+  "auto_probes": [
+    "核对各份 board.toml 和面板实测刷新率，逐方向统计完整帧间隔与错过刷新次数。",
+    "读取 direct、copied、GPU 与 SMMU 计数，核对横竖屏录像、几何比例和触点。",
+    "按滑动方向统计首页与第二页之间的帧时间和最长停顿。"
+  ]
+}

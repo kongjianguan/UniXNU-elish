@@ -1,0 +1,232 @@
+--- a/crates/metal2vulkan-runtime/src/buffer_texture.rs
++++ b/crates/metal2vulkan-runtime/src/buffer_texture.rs
+@@ -2021,7 +2021,10 @@
+         let [stored_width, _] = rotated::stored_extent(rotation, extent);
+         let span = layout.end() - layout.offset;
+-        let limits = &self.buffer.generation().properties().description.limits;
+-        let direct = rotated::direct_plane_eligible(
+-            matches!(shadow_buffer, ShadowBuffer::Fixed(..)),
++        let device = self.buffer.generation();
++        let limits = &device.properties().description.limits;
++        let bindable = matches!(shadow_buffer, ShadowBuffer::Fixed(..))
++            || rotated::can_bind_current_plane(device, self.texel_bytes, layout.row_pitch);
++        let direct = rotated::direct_plane_eligible(
++            bindable,
+             self.tail.is_some(),
+             at,
+--- a/crates/metal2vulkan-runtime/src/owned_kernel.rs
++++ b/crates/metal2vulkan-runtime/src/owned_kernel.rs
+@@ -251,8 +251,9 @@
+     /// `blit_indirect.rs`, `host_ram/copy.rs`, `shadow_copy_back.rs`, `shadow_copy_in.rs`,
+     /// `shadow_merge.rs`).
+-    fn pushed(self, device: &Device) -> bool {
+-        matches!(
+-            self,
+-            OwnedModule::RowsCopy
++    pub(super) fn pushed(self, device: &Device) -> bool {
++        matches!(
++            self,
++            OwnedModule::RowsCopy
++                | OwnedModule::RotateTexelsTiled4
+                 | OwnedModule::IcbReset
+                 | OwnedModule::PagesCopy(_)
+--- a/crates/metal2vulkan-runtime/src/rotated.rs
++++ b/crates/metal2vulkan-runtime/src/rotated.rs
+@@ -32,15 +32,9 @@
+ //!   once per device (`Degradation::RotatedLoadTiles`). Which tiles a draw reaches depends on where
+ //!   the GPU places the vertices, as a `DontCare` load's (`clear_reach.rs`).
+-//! - **The copies** ([`RotatedCopies`]): the shadow framework's (`shadow.rs`), the plane's bytes
+-//!   the truth and the frame's image the shadow. Into the image: the bytes from the plane's first
+-//!   texel to its last into a staging buffer, the rotation kernel (`bind::rotate_texels_module`)
+-//!   turning them into a tight buffer of the frame's texels, and that buffer into the image. Back:
+-//!   the image into the tight buffer, the kernel turning it into the staging buffer, and each of
+-//!   its rows into the plane, so the bytes between rows stay. Each step is ordered after the one
+-//!   before by a full barrier, the buffers are the texture's for its life, and the kernel's sets
+-//!   bind only them, so a plane over host pages a rebind moves keeps them: the copies read its
+-//!   `VkBuffer` as they are recorded.
+-
+-use super::buffer::Buffer;
++//! - 紧密排列的平面可以直接参与旋转。可重新映射的主机内存只在记录命令时绑定，
++//!   其偏移和范围由 `rebind.rs` 保证不变。需要暂存的平面仍按行写回，保留行间数据。
++
++use super::binding::{self, Info, SetWrite};
++use super::buffer::Buffer;
+ use super::error::{internal, Error, RuntimeGap};
+ use super::owned_kernel::{OwnedKernel, OwnedModule, OwnedSets};
+@@ -72,8 +66,14 @@
+ }
+ 
+-/// Whether a rotated texture can bind its fixed plane buffer directly in [`RotatedCopies`],
+-/// omitting the staging buffer and both staging copies.
+-pub(super) fn direct_plane_eligible(
+-    fixed: bool,
++pub(super) fn can_bind_current_plane(device: &Device, texel_bytes: u64, row_pitch: u64) -> bool {
++    uses_tiled4(
++        texel_bytes,
++        row_pitch,
++        &device.properties().description.limits,
++    ) && OwnedModule::RotateTexelsTiled4.pushed(device)
++}
++
++pub(super) fn direct_plane_eligible(
++    bindable: bool,
+     tail: bool,
+     at: u64,
+@@ -84,6 +84,6 @@
+     limits: &Limits,
+ ) -> bool {
+-    fixed
+-        && !tail
++    bindable
++        && !tail
+         && at.is_multiple_of(limits.min_storage_buffer_offset_alignment.max(4))
+         && row_pitch == u64::from(stored_width) * texel_bytes
+@@ -167,5 +167,15 @@
+ }
+ 
+-/// A rotated texture's turns between its pass's frame and its plane's bytes (the module docs):
++enum RotationBindings {
++    Sets(OwnedSets),
++    Push {
++        command: vk::PFN_vkCmdPushDescriptorSetKHR,
++        plane_at: u64,
++        plane_bytes: u64,
++        tight_bytes: u64,
++    },
++}
++
++/// A rotated texture's turns between its pass's frame and its plane's bytes (the module docs):
+ /// the tight buffer, the shapes, and the kernel's two sets (into the frame, then back).
+ pub(super) struct RotatedCopies {
+@@ -188,5 +198,5 @@
+     apart: bool,
+     kernel: OwnedKernel,
+-    sets: OwnedSets,
++    bindings: RotationBindings,
+ }
+ 
+@@ -311,21 +321,28 @@
+         let shape_bytes = 4 * u64::from(RotateTexelsModule::SHAPE_WORDS);
+         let kernel = device.owned_kernel(module)?;
+-        // Each set binds the source, the destination and the shape, in binding order.
+-        let sets = OwnedSets::write(
+-            device,
+-            &kernel,
+-            &[
+-                [
+-                    (plane_raw, plane_at, staged_bytes),
+-                    (tight_raw, tight_at, tight_bytes),
+-                    (shapes_raw, moves[0].at, shape_bytes),
+-                ],
+-                [
+-                    (tight_raw, tight_at, tight_bytes),
+-                    (plane_raw, plane_at, staged_bytes),
+-                    (shapes_raw, moves[1].at, shape_bytes),
+-                ],
+-            ],
+-        )?;
++        let bindings = if kernel.pushed {
++            let command = device
++                .shared()
++                .vk()
++                .push_descriptor()
++                .ok_or_else(|| internal("missing rotation push command"))?;
++            RotationBindings::Push {
++                command,
++                plane_at,
++                plane_bytes: staged_bytes,
++                tight_bytes,
++            }
++        } else {
++            let plane = (plane_raw, plane_at, staged_bytes);
++            let tight = (tight_raw, tight_at, tight_bytes);
++            RotationBindings::Sets(OwnedSets::write(
++                device,
++                &kernel,
++                &[
++                    [plane, tight, (shapes_raw, moves[0].at, shape_bytes)],
++                    [tight, plane, (shapes_raw, moves[1].at, shape_bytes)],
++                ],
++            )?)
++        };
+         let regions = [vk::BufferImageCopy {
+             buffer_offset: tight_at,
+@@ -355,5 +372,5 @@
+             apart: loads_apart(rotation, [width, height]),
+             kernel,
+-            sets,
++            bindings,
+         })
+     }
+@@ -384,9 +401,11 @@
+     ) {
+         let into = turn != Turn::Store;
+-        let (step, shape, set) = match turn {
+-            Turn::Load => (&self.moves[0], &self.moves[0].shape, self.sets.sets[0]),
+-            Turn::Keep => (&self.moves[0], &self.keep, self.sets.sets[0]),
+-            Turn::Store => (&self.moves[1], &self.moves[1].shape, self.sets.sets[1]),
+-        };
++        let index = usize::from(!into);
++        let step = &self.moves[index];
++        let shape = if turn == Turn::Keep {
++            &self.keep
++        } else {
++            &step.shape
++        };
+         let general = vk::ImageLayout::GENERAL;
+         // SAFETY: the caller's contract; the copies lie in the buffers and the image (planned
+@@ -438,12 +457,46 @@
+                 self.kernel.pipeline,
+             );
+-            device.cmd_bind_descriptor_sets(
+-                command_buffer,
+-                vk::PipelineBindPoint::COMPUTE,
+-                self.kernel.layout,
+-                0,
+-                &[set],
+-                &[],
+-            );
++            let point = vk::PipelineBindPoint::COMPUTE;
++            match &self.bindings {
++                RotationBindings::Sets(sets) => device.cmd_bind_descriptor_sets(
++                    command_buffer,
++                    point,
++                    self.kernel.layout,
++                    0,
++                    &[sets.sets[index]],
++                    &[],
++                ),
++                RotationBindings::Push {
++                    command,
++                    plane_at,
++                    plane_bytes,
++                    tight_bytes,
++                } => {
++                    let plane = vk::DescriptorBufferInfo {
++                        buffer: staging.map_or(bytes, ShadowStaging::raw),
++                        offset: *plane_at,
++                        range: *plane_bytes,
++                    };
++                    let tight = vk::DescriptorBufferInfo {
++                        buffer: self.tight_raw,
++                        offset: self.regions[0].buffer_offset,
++                        range: *tight_bytes,
++                    };
++                    let params = vk::DescriptorBufferInfo {
++                        buffer: self.shapes_raw,
++                        offset: step.at,
++                        range: shape.len() as u64,
++                    };
++                    let write = |binding, info| SetWrite {
++                        binding,
++                        element: 0,
++                        ty: vk::DescriptorType::STORAGE_BUFFER,
++                        info: Info::Buffer(info),
++                    };
++                    let (src, dst) = if into { (plane, tight) } else { (tight, plane) };
++                    let writes = [write(0, src), write(1, dst), write(2, params)];
++                    binding::push_set(*command, command_buffer, point, self.kernel.layout, &writes);
++                }
++            }
+             device.cmd_dispatch(command_buffer, step.groups[0], step.groups[1], 1);
+             if into {

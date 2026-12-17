@@ -1,0 +1,152 @@
+{
+  "patch_sha256": "f735f95cde8e8d45d492cca9bdbec2472c7b59583315d49dd83661b520c8be83",
+  "files": {
+    "crates/metal2vulkan-runtime/src/buffer_texture.rs": {
+      "original": "62a8cff69c7b296afca9367e84401d5eb8878a1154850d9f3eea38c851b1197e",
+      "patched": "fd10cde0442fd04be80ea8e73cc3f5e4c77a5fe66e8e2ce39d5ba31ffdc4a6a8"
+    },
+    "crates/metal2vulkan-runtime/src/owned_kernel.rs": {
+      "original": "c27dd50ecca9f51c5276e753b24d33291c05211f9769b4447b56148e1cea1426",
+      "patched": "0e62b3f7ce737769e81b505434beb5028a38ffc5db8474783b5353176f7febbd"
+    },
+    "crates/metal2vulkan-runtime/src/rotated.rs": {
+      "original": "ba7a1782b9d11851cbf92b55d6c985c60eef44a6ca7a3b00b21ab2cac8a2a7af",
+      "patched": "c9b573b3d55704a2afb8780e1cad9609651c356dd1f59d5fb1d3ba69a32517d5"
+    }
+  },
+  "unchanged_source_sections": [
+    "pub(super) fn uses_tiled4",
+    "&& !tail",
+    "pub(super) fn source_map",
+    "if tight_bytes > range",
+    "let tiled4 = uses_tiled4",
+    "let general = vk::ImageLayout::GENERAL;",
+    "device.cmd_dispatch(",
+    "let staging = if direct",
+    ") && device.shared().vk().push_descriptor().is_some()"
+  ],
+  "pixel_reference": "ImageMagick",
+  "staged_round_trips": 12,
+  "samples": [
+    {
+      "run": "bd23-direct",
+      "scene": "title",
+      "width": 640,
+      "height": 400,
+      "rgba_sha256": "ea256281832f99a3e7c22b088adaf54702f8a9041eedf9965642891fd5fa4a02",
+      "plane_bytes": 1024000,
+      "padded_sha256": "ea256281832f99a3e7c22b088adaf54702f8a9041eedf9965642891fd5fa4a02",
+      "counterclockwise_sha256": "5834c86899d6660da9315623c46eb676f5043ee470de2672a3b46e919fdad055"
+    },
+    {
+      "run": "bd23-direct",
+      "scene": "title",
+      "width": 2560,
+      "height": 1600,
+      "rgba_sha256": "ca3a14dda01126e0f79549394409f91cba945cd6f7d698928178ab0d4a0f8dd6",
+      "plane_bytes": 16384000,
+      "padded_sha256": "ca3a14dda01126e0f79549394409f91cba945cd6f7d698928178ab0d4a0f8dd6",
+      "counterclockwise_sha256": "4f3cbd90a6b5e383c183b6ca71b01b3dbb81cf14fc3744ac81994f376d2e0544"
+    },
+    {
+      "run": "bd23-direct",
+      "scene": "title",
+      "width": 639,
+      "height": 399,
+      "rgba_sha256": "7c7de6afd55c6c161a644aa908147ce66739b8ad4dd64cde023e28ade9e92e6c",
+      "plane_bytes": 1019844,
+      "padded_sha256": "7c7de6afd55c6c161a644aa908147ce66739b8ad4dd64cde023e28ade9e92e6c",
+      "counterclockwise_sha256": "1be974181aa3929aee5780afb824780f61b38bf24a0c7c5bef6a516279c8ea48"
+    },
+    {
+      "run": "bd23-direct",
+      "scene": "maintenance",
+      "width": 640,
+      "height": 400,
+      "rgba_sha256": "ac30c28588b3bfb982f07a643d99f0ab846144a75920a4f9dbba46a0c40c2eab",
+      "plane_bytes": 1024000,
+      "padded_sha256": "ac30c28588b3bfb982f07a643d99f0ab846144a75920a4f9dbba46a0c40c2eab",
+      "counterclockwise_sha256": "ff8c70aab79f1570fa34832d8b9e99dc489c1294480d57aea4c5789352f119e6"
+    },
+    {
+      "run": "bd23-direct",
+      "scene": "maintenance",
+      "width": 2560,
+      "height": 1600,
+      "rgba_sha256": "31e2378349c822fb157b8d1e595121ad580846b695e72dc0f0da3000e572e808",
+      "plane_bytes": 16384000,
+      "padded_sha256": "31e2378349c822fb157b8d1e595121ad580846b695e72dc0f0da3000e572e808",
+      "counterclockwise_sha256": "daffac953ec68091362ea8e76f020c1e8d79fa8d08bbccea1f411b52547df85b"
+    },
+    {
+      "run": "bd23-direct",
+      "scene": "maintenance",
+      "width": 639,
+      "height": 399,
+      "rgba_sha256": "91117f590711430057d279629c625c830480e0c356ab2f8994ebed7f7c3cc0b9",
+      "plane_bytes": 1019844,
+      "padded_sha256": "91117f590711430057d279629c625c830480e0c356ab2f8994ebed7f7c3cc0b9",
+      "counterclockwise_sha256": "19dfdb5f16a20c1e9e6c4be7ef043c666c945d3966e796cd9963cac5bd4a3a22"
+    },
+    {
+      "run": "bd24-repeat",
+      "scene": "title",
+      "width": 640,
+      "height": 400,
+      "rgba_sha256": "16f4ee7002a9f655a7fef594fe30c6baf4d14d2afc6d4a575b0e15d0376b1051",
+      "plane_bytes": 1024000,
+      "padded_sha256": "16f4ee7002a9f655a7fef594fe30c6baf4d14d2afc6d4a575b0e15d0376b1051",
+      "counterclockwise_sha256": "c4c46772d13d911d51591afecbdb8bd19580c3edfcf5e3d18410705da28388e8"
+    },
+    {
+      "run": "bd24-repeat",
+      "scene": "title",
+      "width": 2560,
+      "height": 1600,
+      "rgba_sha256": "c5a4fd4d292336cb177f06079916682e3b5ab420113ccc2cbb9e2c4e16bdc9f3",
+      "plane_bytes": 16384000,
+      "padded_sha256": "c5a4fd4d292336cb177f06079916682e3b5ab420113ccc2cbb9e2c4e16bdc9f3",
+      "counterclockwise_sha256": "91c43021458e480cb41023ded99f8663301b94dfd3efa5856261a6f5737b5cd8"
+    },
+    {
+      "run": "bd24-repeat",
+      "scene": "title",
+      "width": 639,
+      "height": 399,
+      "rgba_sha256": "5a71d38634b9093ef1615d248073b0006186b20f7ae25078ae4aa38e013379b4",
+      "plane_bytes": 1019844,
+      "padded_sha256": "5a71d38634b9093ef1615d248073b0006186b20f7ae25078ae4aa38e013379b4",
+      "counterclockwise_sha256": "f718e3ddb4dd5c34fba09b3f83ce151f14cc6bf77f6177b5e16712702d7bf0b6"
+    },
+    {
+      "run": "bd24-repeat",
+      "scene": "maintenance",
+      "width": 640,
+      "height": 400,
+      "rgba_sha256": "1c1c99e7fceb6ba9d5e2120862a6b3949d7e6f575c44844e1ca3285746be631e",
+      "plane_bytes": 1024000,
+      "padded_sha256": "1c1c99e7fceb6ba9d5e2120862a6b3949d7e6f575c44844e1ca3285746be631e",
+      "counterclockwise_sha256": "388e2f38790bbf4becac167bd249eb549e478a391ad7309effc8d350de5a33dc"
+    },
+    {
+      "run": "bd24-repeat",
+      "scene": "maintenance",
+      "width": 2560,
+      "height": 1600,
+      "rgba_sha256": "526e611d944f70bb5ee69fe00775cdd9e3b89941339cdccd40800c76cd015ce2",
+      "plane_bytes": 16384000,
+      "padded_sha256": "526e611d944f70bb5ee69fe00775cdd9e3b89941339cdccd40800c76cd015ce2",
+      "counterclockwise_sha256": "f15a5ce7e2972d64982407b9721217a1c755d6162996025d69622804551d05de"
+    },
+    {
+      "run": "bd24-repeat",
+      "scene": "maintenance",
+      "width": 639,
+      "height": 399,
+      "rgba_sha256": "a46e8160511f8ce7fa0cf61b4148b199a50bd8eef5e9f4fa12a86dff69ad0d24",
+      "plane_bytes": 1019844,
+      "padded_sha256": "a46e8160511f8ce7fa0cf61b4148b199a50bd8eef5e9f4fa12a86dff69ad0d24",
+      "counterclockwise_sha256": "0191c65feb28262033de060143437d8c6fdc07f9ea0cf20144d232833b5004e3"
+    }
+  ]
+}

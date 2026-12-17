@@ -1,0 +1,1714 @@
+{
+  "methodology": {
+    "patch": "drivers/AdrenoMetal/bridge/metal-encoding.patch",
+    "patch_sha256": "158f1df3c7a50a6d77509ed4c12a397fba9e080373cb441fc1a9ea575b837f01",
+    "dpu": "与 measure.py 相同，使用完整落在手指运动起止内且桌面可用的 DPU 更新时间差。",
+    "trace": "完整落在相同运动区间内、可唯一关联到 Metal 提交与绘制批次的整屏完成记录；编码为命令 t1-t0，提交为提交记录 c。",
+    "pairing": "候选按方向截取与基线相同数量的可用手势，避免竖屏中断后的额外手势改变样本量。"
+  },
+  "baseline": {
+    "portrait": {
+      "run": "ui48-p2-portrait",
+      "layout": "portrait",
+      "image": "gfx-scene48-debug-hil.img",
+      "image_sha256": "81ee764038a96915dad0edac79383f6081266c5fa653efeedc8a3c214e00d6fe",
+      "manifest": ".local/images/gfx-scene48/gfx-scene48.manifest.json",
+      "encoding_patch_sha256": null,
+      "recording": {
+        "samples": 1273,
+        "checkpoints": 277,
+        "breaks": 0,
+        "lost_total": 0,
+        "bytes": 9710453,
+        "sha256": "b25e100d11da1acbe12b86e2d819cdedf5131a494cc71d88b80cf94a94b27cd4",
+        "duration_us": 317989058
+      },
+      "gpu_health": {
+        "faults": 0,
+        "fsr_values": [
+          0
+        ],
+        "restarts": 0,
+        "smmu_fault_samples": 0,
+        "stall_fence_max": 0,
+        "vm_failures": 0
+      },
+      "scanout": {
+        "cpu_failures": 0,
+        "cpu_frames": 0,
+        "direct_flips": 23602,
+        "gpu_failures": 0,
+        "gpu_frames": 0,
+        "hz": 120
+      },
+      "returned": true,
+      "coverage": {
+        "hz": 120,
+        "orientation": 1,
+        "excluded_seconds": 9.860433,
+        "missing_updates": 178,
+        "other_reports": 676,
+        "irq_downs": 49
+      },
+      "directions": {
+        "from_home": {
+          "motion": {
+            "gestures": 129,
+            "motion_seconds": 67.228286,
+            "dpu_motion": {
+              "intervals": 4500,
+              "total_us": 62034719,
+              "mean_us": 13785.493111111111,
+              "fps": 72.54002391789669,
+              "on_time": 2001,
+              "on_time_pct": 44.46666666666667,
+              "missed_refreshes": 2944,
+              "missed_pct": 39.54862976894143,
+              "p99_us": 49890.47,
+              "longest_us": 66700,
+              "over_12500_us": 2499
+            },
+            "thirds": [
+              {
+                "intervals": 1010,
+                "total_us": 18284526,
+                "mean_us": 18103.49108910891,
+                "fps": 55.237964604606105,
+                "on_time": 177,
+                "on_time_pct": 17.524752475247524,
+                "missed_refreshes": 1184,
+                "missed_pct": 53.96536007292616,
+                "p99_us": 58323.92,
+                "longest_us": 66700,
+                "over_12500_us": 833
+              },
+              {
+                "intervals": 1657,
+                "total_us": 22251823,
+                "mean_us": 13428.981894990948,
+                "fps": 74.46580893619368,
+                "on_time": 704,
+                "on_time_pct": 42.48642124321062,
+                "missed_refreshes": 1013,
+                "missed_pct": 37.940074906367045,
+                "p99_us": 25017.0,
+                "longest_us": 26021,
+                "over_12500_us": 953
+              },
+              {
+                "intervals": 1833,
+                "total_us": 21498370,
+                "mean_us": 11728.516093835242,
+                "fps": 85.26227802386879,
+                "on_time": 1120,
+                "on_time_pct": 61.10201854882706,
+                "missed_refreshes": 747,
+                "missed_pct": 28.953488372093023,
+                "p99_us": 24980.4,
+                "longest_us": 50048,
+                "over_12500_us": 713
+              }
+            ],
+            "swap_done": {
+              "intervals": 4506,
+              "total_us": 60298385,
+              "mean_us": 13381.798712827342,
+              "fps": 74.7283695906615,
+              "on_time": 2410,
+              "on_time_pct": 53.48424323124723,
+              "missed_refreshes": 2271,
+              "missed_pct": 33.510402833111996,
+              "p99_us": 25092.5,
+              "longest_us": 61187,
+              "over_12500_us": 2095
+            }
+          },
+          "trace": {
+            "commands": 4804,
+            "linked": 4801,
+            "anchors": 95,
+            "linked_pct": 99.938,
+            "all": {
+              "commands": 4801,
+              "pass_count_mix": {
+                "1": 95,
+                "6": 3072,
+                "11": 1634
+              },
+              "metrics": {
+                "encode_us": {
+                  "count": 4801,
+                  "mean": 1368.847,
+                  "p50": 1275.0,
+                  "p95": 1929.0,
+                  "p99": 3102.0,
+                  "max": 23354.0
+                },
+                "submit_call_us": {
+                  "count": 4801,
+                  "mean": 407.009,
+                  "p50": 370.0,
+                  "p95": 681.0,
+                  "p99": 744.0,
+                  "max": 1323.0
+                },
+                "commit_to_first_us": {
+                  "count": 4801,
+                  "mean": 2743.086,
+                  "p50": 3339.0,
+                  "p95": 9723.0,
+                  "p99": 10617.0,
+                  "max": 15412.0
+                },
+                "first_to_submit_us": {
+                  "count": 4801,
+                  "mean": 6469.935,
+                  "p50": 4193.0,
+                  "p95": 12167.0,
+                  "p99": 14750.0,
+                  "max": 23317.0
+                },
+                "last_to_submit_us": {
+                  "count": 4801,
+                  "mean": 495.699,
+                  "p50": 468.0,
+                  "p95": 767.0,
+                  "p99": 849.0,
+                  "max": 1473.0
+                },
+                "gpu_busy_us": {
+                  "count": 4801,
+                  "mean": 6255.901,
+                  "p50": 5840.0,
+                  "p95": 7674.0,
+                  "p99": 7803.0,
+                  "max": 8197.0
+                },
+                "gpu_span_us": {
+                  "count": 4801,
+                  "mean": 6283.906,
+                  "p50": 5862.0,
+                  "p95": 7716.0,
+                  "p99": 7842.0,
+                  "max": 8242.0
+                },
+                "draws": {
+                  "count": 4801,
+                  "mean": 144.46,
+                  "p50": 144.0,
+                  "p95": 174.0,
+                  "p99": 180.0,
+                  "max": 180.0
+                }
+              },
+              "gpu_gaps_us": {
+                "count": 31700,
+                "mean": 4.241,
+                "p50": 4.0,
+                "p95": 6.0,
+                "p99": 6.0,
+                "max": 9.0
+              },
+              "between_passes_us": {
+                "count": 31700,
+                "mean": 904.805,
+                "p50": 520.0,
+                "p95": 3994.15,
+                "p99": 5477.04,
+                "max": 12432.0
+              }
+            },
+            "by_passes": {
+              "1": {
+                "commands": 95,
+                "pass_count_mix": {
+                  "1": 95
+                },
+                "metrics": {
+                  "encode_us": {
+                    "count": 95,
+                    "mean": 504.095,
+                    "p50": 434.0,
+                    "p95": 1009.3,
+                    "p99": 1138.64,
+                    "max": 1603.0
+                  },
+                  "submit_call_us": {
+                    "count": 95,
+                    "mean": 445.789,
+                    "p50": 365.0,
+                    "p95": 711.3,
+                    "p99": 808.94,
+                    "max": 855.0
+                  },
+                  "commit_to_first_us": {
+                    "count": 95,
+                    "mean": 2882.589,
+                    "p50": 2154.0,
+                    "p95": 6160.0,
+                    "p99": 7767.92,
+                    "max": 15412.0
+                  },
+                  "first_to_submit_us": {
+                    "count": 95,
+                    "mean": 460.179,
+                    "p50": 420.0,
+                    "p95": 778.2,
+                    "p99": 862.78,
+                    "max": 875.0
+                  },
+                  "last_to_submit_us": {
+                    "count": 95,
+                    "mean": 460.179,
+                    "p50": 420.0,
+                    "p95": 778.2,
+                    "p99": 862.78,
+                    "max": 875.0
+                  },
+                  "gpu_busy_us": {
+                    "count": 95,
+                    "mean": 857.147,
+                    "p50": 389.0,
+                    "p95": 5056.2,
+                    "p99": 5516.24,
+                    "max": 5661.0
+                  },
+                  "gpu_span_us": {
+                    "count": 95,
+                    "mean": 857.147,
+                    "p50": 389.0,
+                    "p95": 5056.2,
+                    "p99": 5516.24,
+                    "max": 5661.0
+                  },
+                  "draws": {
+                    "count": 95,
+                    "mean": 40.568,
+                    "p50": 32.0,
+                    "p95": 121.6,
+                    "p99": 141.12,
+                    "max": 143.0
+                  }
+                },
+                "gpu_gaps_us": null,
+                "between_passes_us": null
+              },
+              "6": {
+                "commands": 3072,
+                "pass_count_mix": {
+                  "6": 3072
+                },
+                "metrics": {
+                  "encode_us": {
+                    "count": 3072,
+                    "mean": 1237.342,
+                    "p50": 1188.0,
+                    "p95": 1470.45,
+                    "p99": 2811.74,
+                    "max": 23354.0
+                  },
+                  "submit_call_us": {
+                    "count": 3072,
+                    "mean": 402.906,
+                    "p50": 367.0,
+                    "p95": 669.0,
+                    "p99": 731.58,
+                    "max": 1323.0
+                  },
+                  "commit_to_first_us": {
+                    "count": 3072,
+                    "mean": 4306.333,
+                    "p50": 3745.5,
+                    "p95": 10048.45,
+                    "p99": 10756.58,
+                    "max": 13430.0
+                  },
+                  "first_to_submit_us": {
+                    "count": 3072,
+                    "mean": 4058.593,
+                    "p50": 3982.0,
+                    "p95": 4681.9,
+                    "p99": 6786.25,
+                    "max": 11965.0
+                  },
+                  "last_to_submit_us": {
+                    "count": 3072,
+                    "mean": 487.714,
+                    "p50": 460.0,
+                    "p95": 744.0,
+                    "p99": 821.16,
+                    "max": 1117.0
+                  },
+                  "gpu_busy_us": {
+                    "count": 3072,
+                    "mean": 5746.288,
+                    "p50": 5716.0,
+                    "p95": 5928.0,
+                    "p99": 6047.0,
+                    "max": 6427.0
+                  },
+                  "gpu_span_us": {
+                    "count": 3072,
+                    "mean": 5767.531,
+                    "p50": 5737.0,
+                    "p95": 5950.0,
+                    "p99": 6067.87,
+                    "max": 6450.0
+                  },
+                  "draws": {
+                    "count": 3072,
+                    "mean": 137.236,
+                    "p50": 134.0,
+                    "p95": 158.0,
+                    "p99": 158.0,
+                    "max": 158.0
+                  }
+                },
+                "gpu_gaps_us": {
+                  "count": 15360,
+                  "mean": 4.249,
+                  "p50": 4.0,
+                  "p95": 6.0,
+                  "p99": 6.0,
+                  "max": 7.0
+                },
+                "between_passes_us": {
+                  "count": 15360,
+                  "mean": 714.176,
+                  "p50": 512.0,
+                  "p95": 1686.0,
+                  "p99": 1889.0,
+                  "max": 9480.0
+                }
+              },
+              "11": {
+                "commands": 1634,
+                "pass_count_mix": {
+                  "11": 1634
+                },
+                "metrics": {
+                  "encode_us": {
+                    "count": 1634,
+                    "mean": 1666.36,
+                    "p50": 1542.0,
+                    "p95": 2374.5,
+                    "p99": 4045.07,
+                    "max": 5951.0
+                  },
+                  "submit_call_us": {
+                    "count": 1634,
+                    "mean": 412.469,
+                    "p50": 374.0,
+                    "p95": 693.35,
+                    "p99": 753.03,
+                    "max": 1192.0
+                  },
+                  "commit_to_first_us": {
+                    "count": 1634,
+                    "mean": -204.004,
+                    "p50": -316.5,
+                    "p95": 1537.45,
+                    "p99": 2109.03,
+                    "max": 2909.0
+                  },
+                  "first_to_submit_us": {
+                    "count": 1634,
+                    "mean": 11352.78,
+                    "p50": 11084.5,
+                    "p95": 13389.7,
+                    "p99": 17378.35,
+                    "max": 23317.0
+                  },
+                  "last_to_submit_us": {
+                    "count": 1634,
+                    "mean": 512.776,
+                    "p50": 481.0,
+                    "p95": 811.35,
+                    "p99": 878.02,
+                    "max": 1473.0
+                  },
+                  "gpu_busy_us": {
+                    "count": 1634,
+                    "mean": 7527.879,
+                    "p50": 7523.5,
+                    "p95": 7754.35,
+                    "p99": 7905.34,
+                    "max": 8197.0
+                  },
+                  "gpu_span_us": {
+                    "count": 1634,
+                    "mean": 7570.225,
+                    "p50": 7566.0,
+                    "p95": 7797.05,
+                    "p99": 7947.01,
+                    "max": 8242.0
+                  },
+                  "draws": {
+                    "count": 1634,
+                    "mean": 164.083,
+                    "p50": 161.0,
+                    "p95": 180.0,
+                    "p99": 180.0,
+                    "max": 180.0
+                  }
+                },
+                "gpu_gaps_us": {
+                  "count": 16340,
+                  "mean": 4.235,
+                  "p50": 4.0,
+                  "p95": 6.0,
+                  "p99": 6.0,
+                  "max": 9.0
+                },
+                "between_passes_us": {
+                  "count": 16340,
+                  "mean": 1084.0,
+                  "p50": 534.0,
+                  "p95": 4969.05,
+                  "p99": 5726.0,
+                  "max": 12432.0
+                }
+              }
+            }
+          }
+        },
+        "to_home": {
+          "motion": {
+            "gestures": 128,
+            "motion_seconds": 66.708474,
+            "dpu_motion": {
+              "intervals": 5097,
+              "total_us": 60659586,
+              "mean_us": 11901.037080635668,
+              "fps": 84.02629058497037,
+              "on_time": 3148,
+              "on_time_pct": 61.76182067883069,
+              "missed_refreshes": 2182,
+              "missed_pct": 29.976645143563676,
+              "p99_us": 25027.0,
+              "longest_us": 75386,
+              "over_12500_us": 1949
+            },
+            "thirds": [
+              {
+                "intervals": 1486,
+                "total_us": 17058190,
+                "mean_us": 11479.266487213998,
+                "fps": 87.11358004571412,
+                "on_time": 1097,
+                "on_time_pct": 73.82234185733513,
+                "missed_refreshes": 561,
+                "missed_pct": 27.405959941377624,
+                "p99_us": 66637.4,
+                "longest_us": 75386,
+                "over_12500_us": 389
+              },
+              {
+                "intervals": 1841,
+                "total_us": 22135381,
+                "mean_us": 12023.56382400869,
+                "fps": 83.17001636429931,
+                "on_time": 1055,
+                "on_time_pct": 57.30581205866377,
+                "missed_refreshes": 815,
+                "missed_pct": 30.68524096385542,
+                "p99_us": 24992.6,
+                "longest_us": 25110,
+                "over_12500_us": 786
+              },
+              {
+                "intervals": 1770,
+                "total_us": 21466015,
+                "mean_us": 12127.69209039548,
+                "fps": 82.45591927518917,
+                "on_time": 996,
+                "on_time_pct": 56.271186440677965,
+                "missed_refreshes": 806,
+                "missed_pct": 31.288819875776397,
+                "p99_us": 24985.62,
+                "longest_us": 25235,
+                "over_12500_us": 774
+              }
+            ],
+            "swap_done": {
+              "intervals": 5116,
+              "total_us": 59776323,
+              "mean_us": 11684.191360437842,
+              "fps": 85.58572597381074,
+              "on_time": 4115,
+              "on_time_pct": 80.43393275996873,
+              "missed_refreshes": 1080,
+              "missed_pct": 17.430600387346676,
+              "p99_us": 21600.5,
+              "longest_us": 66720,
+              "over_12500_us": 1000
+            }
+          },
+          "trace": {
+            "commands": 5406,
+            "linked": 5406,
+            "anchors": 1274,
+            "linked_pct": 100.0,
+            "all": {
+              "commands": 5406,
+              "pass_count_mix": {
+                "1": 1274,
+                "6": 4007,
+                "11": 125
+              },
+              "metrics": {
+                "encode_us": {
+                  "count": 5406,
+                  "mean": 1172.334,
+                  "p50": 1141.0,
+                  "p95": 1691.25,
+                  "p99": 2734.55,
+                  "max": 6871.0
+                },
+                "submit_call_us": {
+                  "count": 5406,
+                  "mean": 401.287,
+                  "p50": 366.0,
+                  "p95": 665.0,
+                  "p99": 731.0,
+                  "max": 1136.0
+                },
+                "commit_to_first_us": {
+                  "count": 5406,
+                  "mean": 4348.335,
+                  "p50": 3856.0,
+                  "p95": 10151.0,
+                  "p99": 11018.3,
+                  "max": 14352.0
+                },
+                "first_to_submit_us": {
+                  "count": 5406,
+                  "mean": 3372.189,
+                  "p50": 3895.5,
+                  "p95": 4772.25,
+                  "p99": 10393.95,
+                  "max": 17603.0
+                },
+                "last_to_submit_us": {
+                  "count": 5406,
+                  "mean": 486.782,
+                  "p50": 464.0,
+                  "p95": 726.0,
+                  "p99": 808.95,
+                  "max": 1379.0
+                },
+                "gpu_busy_us": {
+                  "count": 5406,
+                  "mean": 5500.376,
+                  "p50": 5652.0,
+                  "p95": 5937.0,
+                  "p99": 7388.65,
+                  "max": 7778.0
+                },
+                "gpu_span_us": {
+                  "count": 5406,
+                  "mean": 5517.116,
+                  "p50": 5673.0,
+                  "p95": 5958.0,
+                  "p99": 7430.8,
+                  "max": 7821.0
+                },
+                "draws": {
+                  "count": 5406,
+                  "mean": 130.516,
+                  "p50": 130.0,
+                  "p95": 155.0,
+                  "p99": 158.0,
+                  "max": 167.0
+                }
+              },
+              "gpu_gaps_us": {
+                "count": 21285,
+                "mean": 4.252,
+                "p50": 4.0,
+                "p95": 6.0,
+                "p99": 6.0,
+                "max": 9.0
+              },
+              "between_passes_us": {
+                "count": 21285,
+                "mean": 732.841,
+                "p50": 516.0,
+                "p95": 1719.0,
+                "p99": 2065.16,
+                "max": 10215.0
+              }
+            },
+            "by_passes": {
+              "1": {
+                "commands": 1274,
+                "pass_count_mix": {
+                  "1": 1274
+                },
+                "metrics": {
+                  "encode_us": {
+                    "count": 1274,
+                    "mean": 856.556,
+                    "p50": 851.0,
+                    "p95": 1054.35,
+                    "p99": 1587.23,
+                    "max": 2415.0
+                  },
+                  "submit_call_us": {
+                    "count": 1274,
+                    "mean": 391.177,
+                    "p50": 356.0,
+                    "p95": 637.0,
+                    "p99": 711.05,
+                    "max": 951.0
+                  },
+                  "commit_to_first_us": {
+                    "count": 1274,
+                    "mean": 5048.309,
+                    "p50": 4493.0,
+                    "p95": 10912.1,
+                    "p99": 11361.51,
+                    "max": 14352.0
+                  },
+                  "first_to_submit_us": {
+                    "count": 1274,
+                    "mean": 483.535,
+                    "p50": 470.0,
+                    "p95": 647.0,
+                    "p99": 720.62,
+                    "max": 1087.0
+                  },
+                  "last_to_submit_us": {
+                    "count": 1274,
+                    "mean": 483.535,
+                    "p50": 470.0,
+                    "p95": 647.0,
+                    "p99": 720.62,
+                    "max": 1087.0
+                  },
+                  "gpu_busy_us": {
+                    "count": 1274,
+                    "mean": 4633.031,
+                    "p50": 4803.5,
+                    "p95": 4995.7,
+                    "p99": 5071.27,
+                    "max": 5307.0
+                  },
+                  "gpu_span_us": {
+                    "count": 1274,
+                    "mean": 4633.031,
+                    "p50": 4803.5,
+                    "p95": 4995.7,
+                    "p99": 5071.27,
+                    "max": 5307.0
+                  },
+                  "draws": {
+                    "count": 1274,
+                    "mean": 108.683,
+                    "p50": 111.0,
+                    "p95": 115.0,
+                    "p99": 115.0,
+                    "max": 122.0
+                  }
+                },
+                "gpu_gaps_us": null,
+                "between_passes_us": null
+              },
+              "6": {
+                "commands": 4007,
+                "pass_count_mix": {
+                  "6": 4007
+                },
+                "metrics": {
+                  "encode_us": {
+                    "count": 4007,
+                    "mean": 1251.327,
+                    "p50": 1182.0,
+                    "p95": 1609.1,
+                    "p99": 2817.76,
+                    "max": 6871.0
+                  },
+                  "submit_call_us": {
+                    "count": 4007,
+                    "mean": 404.412,
+                    "p50": 369.0,
+                    "p95": 671.0,
+                    "p99": 733.0,
+                    "max": 1136.0
+                  },
+                  "commit_to_first_us": {
+                    "count": 4007,
+                    "mean": 4271.1,
+                    "p50": 3715.0,
+                    "p95": 9958.7,
+                    "p99": 10610.16,
+                    "max": 12714.0
+                  },
+                  "first_to_submit_us": {
+                    "count": 4007,
+                    "mean": 4061.896,
+                    "p50": 3993.0,
+                    "p95": 4623.7,
+                    "p99": 6593.98,
+                    "max": 8525.0
+                  },
+                  "last_to_submit_us": {
+                    "count": 4007,
+                    "mean": 487.197,
+                    "p50": 463.0,
+                    "p95": 739.0,
+                    "p99": 814.0,
+                    "max": 1379.0
+                  },
+                  "gpu_busy_us": {
+                    "count": 4007,
+                    "mean": 5717.107,
+                    "p50": 5682.0,
+                    "p95": 5918.0,
+                    "p99": 6036.94,
+                    "max": 6405.0
+                  },
+                  "gpu_span_us": {
+                    "count": 4007,
+                    "mean": 5738.351,
+                    "p50": 5703.0,
+                    "p95": 5939.0,
+                    "p99": 6057.0,
+                    "max": 6427.0
+                  },
+                  "draws": {
+                    "count": 4007,
+                    "mean": 136.605,
+                    "p50": 133.0,
+                    "p95": 153.0,
+                    "p99": 158.0,
+                    "max": 158.0
+                  }
+                },
+                "gpu_gaps_us": {
+                  "count": 20035,
+                  "mean": 4.249,
+                  "p50": 4.0,
+                  "p95": 6.0,
+                  "p99": 6.0,
+                  "max": 9.0
+                },
+                "between_passes_us": {
+                  "count": 20035,
+                  "mean": 714.94,
+                  "p50": 515.0,
+                  "p95": 1706.0,
+                  "p99": 1910.0,
+                  "max": 5313.0
+                }
+              },
+              "11": {
+                "commands": 125,
+                "pass_count_mix": {
+                  "11": 125
+                },
+                "metrics": {
+                  "encode_us": {
+                    "count": 125,
+                    "mean": 1858.552,
+                    "p50": 1830.0,
+                    "p95": 2220.2,
+                    "p99": 2756.44,
+                    "max": 4673.0
+                  },
+                  "submit_call_us": {
+                    "count": 125,
+                    "mean": 404.168,
+                    "p50": 375.0,
+                    "p95": 692.8,
+                    "p99": 737.48,
+                    "max": 749.0
+                  },
+                  "commit_to_first_us": {
+                    "count": 125,
+                    "mean": -309.96,
+                    "p50": -449.0,
+                    "p95": 1314.8,
+                    "p99": 1972.24,
+                    "max": 2617.0
+                  },
+                  "first_to_submit_us": {
+                    "count": 125,
+                    "mean": 10704.128,
+                    "p50": 10319.0,
+                    "p95": 12441.8,
+                    "p99": 16243.4,
+                    "max": 17603.0
+                  },
+                  "last_to_submit_us": {
+                    "count": 125,
+                    "mean": 506.56,
+                    "p50": 473.0,
+                    "p95": 801.8,
+                    "p99": 840.28,
+                    "max": 851.0
+                  },
+                  "gpu_busy_us": {
+                    "count": 125,
+                    "mean": 7392.816,
+                    "p50": 7359.0,
+                    "p95": 7579.6,
+                    "p99": 7703.52,
+                    "max": 7778.0
+                  },
+                  "gpu_span_us": {
+                    "count": 125,
+                    "mean": 7435.776,
+                    "p50": 7404.0,
+                    "p95": 7622.4,
+                    "p99": 7747.8,
+                    "max": 7821.0
+                  },
+                  "draws": {
+                    "count": 125,
+                    "mean": 157.88,
+                    "p50": 155.0,
+                    "p95": 165.6,
+                    "p99": 167.0,
+                    "max": 167.0
+                  }
+                },
+                "gpu_gaps_us": {
+                  "count": 1250,
+                  "mean": 4.296,
+                  "p50": 4.0,
+                  "p95": 5.0,
+                  "p99": 6.0,
+                  "max": 6.0
+                },
+                "between_passes_us": {
+                  "count": 1250,
+                  "mean": 1019.757,
+                  "p50": 546.0,
+                  "p95": 3935.75,
+                  "p99": 4458.3,
+                  "max": 10215.0
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "landscape": {
+      "run": "ui48-p2-landscape",
+      "layout": "landscape",
+      "image": "gfx-scene48-debug-hil.img",
+      "image_sha256": "81ee764038a96915dad0edac79383f6081266c5fa653efeedc8a3c214e00d6fe",
+      "manifest": ".local/images/gfx-scene48/gfx-scene48.manifest.json",
+      "encoding_patch_sha256": null,
+      "recording": {
+        "samples": 1372,
+        "checkpoints": 299,
+        "breaks": 0,
+        "lost_total": 0,
+        "bytes": 10705107,
+        "sha256": "0a3f2a911e7e6e047b3ea5fc5d83ad7bf4d9eef5b92a617c3a271d66c459e729",
+        "duration_us": 342697366
+      },
+      "gpu_health": {
+        "faults": 0,
+        "fsr_values": [
+          0
+        ],
+        "restarts": 0,
+        "smmu_fault_samples": 0,
+        "stall_fence_max": 0,
+        "vm_failures": 0
+      },
+      "scanout": {
+        "cpu_failures": 0,
+        "cpu_frames": 0,
+        "direct_flips": 25184,
+        "gpu_failures": 0,
+        "gpu_frames": 0,
+        "hz": 120
+      },
+      "returned": true,
+      "coverage": {
+        "hz": 120,
+        "orientation": 3,
+        "excluded_seconds": 0.0,
+        "missing_updates": 0,
+        "other_reports": 0,
+        "irq_downs": 0
+      },
+      "directions": {
+        "from_home": {
+          "motion": {
+            "gestures": 148,
+            "motion_seconds": 77.136425,
+            "dpu_motion": {
+              "intervals": 5177,
+              "total_us": 74083855,
+              "mean_us": 14310.190264632027,
+              "fps": 69.8802728340743,
+              "on_time": 2100,
+              "on_time_pct": 40.56403322387483,
+              "missed_refreshes": 3713,
+              "missed_pct": 41.76602924634421,
+              "p99_us": 41650.16,
+              "longest_us": 58438,
+              "over_12500_us": 3077
+            },
+            "thirds": [
+              {
+                "intervals": 1206,
+                "total_us": 23716180,
+                "mean_us": 19665.157545605307,
+                "fps": 50.85135970464046,
+                "on_time": 121,
+                "on_time_pct": 10.033167495854062,
+                "missed_refreshes": 1640,
+                "missed_pct": 57.62473647224174,
+                "p99_us": 50006.95,
+                "longest_us": 58438,
+                "over_12500_us": 1085
+              },
+              {
+                "intervals": 2031,
+                "total_us": 25742533,
+                "mean_us": 12674.806991629739,
+                "fps": 78.89666490861642,
+                "on_time": 1015,
+                "on_time_pct": 49.9753815854259,
+                "missed_refreshes": 1058,
+                "missed_pct": 34.25056652638394,
+                "p99_us": 25001.2,
+                "longest_us": 25147,
+                "over_12500_us": 1016
+              },
+              {
+                "intervals": 1940,
+                "total_us": 24625142,
+                "mean_us": 12693.372164948454,
+                "fps": 78.78127159632217,
+                "on_time": 964,
+                "on_time_pct": 49.69072164948454,
+                "missed_refreshes": 1015,
+                "missed_pct": 34.34856175972927,
+                "p99_us": 24994.44,
+                "longest_us": 25103,
+                "over_12500_us": 976
+              }
+            ],
+            "swap_done": {
+              "intervals": 5156,
+              "total_us": 73447367,
+              "mean_us": 14245.028510473236,
+              "fps": 70.19992969931788,
+              "on_time": 2750,
+              "on_time_pct": 53.33591931730023,
+              "missed_refreshes": 2898,
+              "missed_pct": 35.98212068537373,
+              "p99_us": 37980.05,
+              "longest_us": 60957,
+              "over_12500_us": 2402
+            }
+          },
+          "trace": {
+            "commands": 5459,
+            "linked": 5459,
+            "anchors": 254,
+            "linked_pct": 100.0,
+            "all": {
+              "commands": 5459,
+              "pass_count_mix": {
+                "1": 254,
+                "6": 4157,
+                "11": 1048
+              },
+              "metrics": {
+                "encode_us": {
+                  "count": 5459,
+                  "mean": 1170.816,
+                  "p50": 1077.0,
+                  "p95": 1513.1,
+                  "p99": 3081.82,
+                  "max": 8400.0
+                },
+                "submit_call_us": {
+                  "count": 5459,
+                  "mean": 412.055,
+                  "p50": 362.0,
+                  "p95": 746.0,
+                  "p99": 883.42,
+                  "max": 1725.0
+                },
+                "commit_to_first_us": {
+                  "count": 5459,
+                  "mean": 3420.375,
+                  "p50": 3679.0,
+                  "p95": 9863.5,
+                  "p99": 10941.42,
+                  "max": 19317.0
+                },
+                "first_to_submit_us": {
+                  "count": 5459,
+                  "mean": 6361.534,
+                  "p50": 5157.0,
+                  "p95": 13297.3,
+                  "p99": 14914.6,
+                  "max": 20558.0
+                },
+                "last_to_submit_us": {
+                  "count": 5459,
+                  "mean": 534.785,
+                  "p50": 489.0,
+                  "p95": 837.1,
+                  "p99": 1203.52,
+                  "max": 1935.0
+                },
+                "gpu_busy_us": {
+                  "count": 5459,
+                  "mean": 8241.985,
+                  "p50": 7950.0,
+                  "p95": 10178.1,
+                  "p99": 10303.42,
+                  "max": 11104.0
+                },
+                "gpu_span_us": {
+                  "count": 5459,
+                  "mean": 9705.116,
+                  "p50": 9238.0,
+                  "p95": 12733.0,
+                  "p99": 12893.84,
+                  "max": 13773.0
+                },
+                "draws": {
+                  "count": 5459,
+                  "mean": 135.806,
+                  "p50": 131.0,
+                  "p95": 163.0,
+                  "p99": 173.0,
+                  "max": 173.0
+                }
+              },
+              "gpu_gaps_us": {
+                "count": 48436,
+                "mean": 164.903,
+                "p50": 4.0,
+                "p95": 1267.0,
+                "p99": 1316.0,
+                "max": 1706.0
+              },
+              "between_passes_us": {
+                "count": 31265,
+                "mean": 1017.375,
+                "p50": 671.0,
+                "p95": 2232.0,
+                "p99": 5986.0,
+                "max": 12808.0
+              }
+            },
+            "by_passes": {
+              "1": {
+                "commands": 254,
+                "pass_count_mix": {
+                  "1": 254
+                },
+                "metrics": {
+                  "encode_us": {
+                    "count": 254,
+                    "mean": 997.291,
+                    "p50": 881.5,
+                    "p95": 2122.05,
+                    "p99": 2861.74,
+                    "max": 3393.0
+                  },
+                  "submit_call_us": {
+                    "count": 254,
+                    "mean": 501.327,
+                    "p50": 377.5,
+                    "p95": 945.25,
+                    "p99": 1370.4,
+                    "max": 1488.0
+                  },
+                  "commit_to_first_us": {
+                    "count": 254,
+                    "mean": 6036.366,
+                    "p50": 5349.0,
+                    "p95": 12464.4,
+                    "p99": 15979.89,
+                    "max": 19317.0
+                  },
+                  "first_to_submit_us": {
+                    "count": 254,
+                    "mean": 572.417,
+                    "p50": 491.5,
+                    "p95": 969.95,
+                    "p99": 1664.04,
+                    "max": 1935.0
+                  },
+                  "last_to_submit_us": {
+                    "count": 254,
+                    "mean": 572.417,
+                    "p50": 491.5,
+                    "p95": 969.95,
+                    "p99": 1664.04,
+                    "max": 1935.0
+                  },
+                  "gpu_busy_us": {
+                    "count": 254,
+                    "mean": 5458.315,
+                    "p50": 5330.0,
+                    "p95": 6903.7,
+                    "p99": 7059.25,
+                    "max": 7360.0
+                  },
+                  "gpu_span_us": {
+                    "count": 254,
+                    "mean": 5459.138,
+                    "p50": 5331.0,
+                    "p95": 6904.05,
+                    "p99": 7060.78,
+                    "max": 7361.0
+                  },
+                  "draws": {
+                    "count": 254,
+                    "mean": 105.24,
+                    "p50": 104.0,
+                    "p95": 140.0,
+                    "p99": 140.47,
+                    "max": 152.0
+                  }
+                },
+                "gpu_gaps_us": {
+                  "count": 508,
+                  "mean": 0.411,
+                  "p50": 0.0,
+                  "p95": 1.0,
+                  "p99": 1.0,
+                  "max": 1.0
+                },
+                "between_passes_us": null
+              },
+              "6": {
+                "commands": 4157,
+                "pass_count_mix": {
+                  "6": 4157
+                },
+                "metrics": {
+                  "encode_us": {
+                    "count": 4157,
+                    "mean": 1099.915,
+                    "p50": 1056.0,
+                    "p95": 1257.2,
+                    "p99": 3098.4,
+                    "max": 8400.0
+                  },
+                  "submit_call_us": {
+                    "count": 4157,
+                    "mean": 407.377,
+                    "p50": 360.0,
+                    "p95": 739.0,
+                    "p99": 834.44,
+                    "max": 1725.0
+                  },
+                  "commit_to_first_us": {
+                    "count": 4157,
+                    "mean": 4144.642,
+                    "p50": 3802.0,
+                    "p95": 9995.2,
+                    "p99": 10726.64,
+                    "max": 12341.0
+                  },
+                  "first_to_submit_us": {
+                    "count": 4157,
+                    "mean": 5090.89,
+                    "p50": 5022.0,
+                    "p95": 6083.0,
+                    "p99": 8710.84,
+                    "max": 10738.0
+                  },
+                  "last_to_submit_us": {
+                    "count": 4157,
+                    "mean": 531.682,
+                    "p50": 484.0,
+                    "p95": 828.0,
+                    "p99": 1217.08,
+                    "max": 1856.0
+                  },
+                  "gpu_busy_us": {
+                    "count": 4157,
+                    "mean": 7939.944,
+                    "p50": 7923.0,
+                    "p95": 8154.2,
+                    "p99": 8235.64,
+                    "max": 9403.0
+                  },
+                  "gpu_span_us": {
+                    "count": 4157,
+                    "mean": 9221.157,
+                    "p50": 9205.0,
+                    "p95": 9453.2,
+                    "p99": 9568.0,
+                    "max": 10772.0
+                  },
+                  "draws": {
+                    "count": 4157,
+                    "mean": 131.242,
+                    "p50": 131.0,
+                    "p95": 143.0,
+                    "p99": 143.0,
+                    "max": 143.0
+                  }
+                },
+                "gpu_gaps_us": {
+                  "count": 33256,
+                  "mean": 160.152,
+                  "p50": 4.0,
+                  "p95": 1270.0,
+                  "p99": 1318.0,
+                  "max": 1706.0
+                },
+                "between_passes_us": {
+                  "count": 20785,
+                  "mean": 911.842,
+                  "p50": 717.0,
+                  "p95": 1898.8,
+                  "p99": 2563.12,
+                  "max": 6820.0
+                }
+              },
+              "11": {
+                "commands": 1048,
+                "pass_count_mix": {
+                  "11": 1048
+                },
+                "metrics": {
+                  "encode_us": {
+                    "count": 1048,
+                    "mean": 1494.111,
+                    "p50": 1412.5,
+                    "p95": 2228.75,
+                    "p99": 3084.13,
+                    "max": 7121.0
+                  },
+                  "submit_call_us": {
+                    "count": 1048,
+                    "mean": 408.975,
+                    "p50": 367.0,
+                    "p95": 749.65,
+                    "p99": 799.53,
+                    "max": 1138.0
+                  },
+                  "commit_to_first_us": {
+                    "count": 1048,
+                    "mean": -86.534,
+                    "p50": -210.0,
+                    "p95": 1632.9,
+                    "p99": 3449.22,
+                    "max": 9790.0
+                  },
+                  "first_to_submit_us": {
+                    "count": 1048,
+                    "mean": 12804.764,
+                    "p50": 12763.5,
+                    "p95": 15023.1,
+                    "p99": 19021.52,
+                    "max": 20558.0
+                  },
+                  "last_to_submit_us": {
+                    "count": 1048,
+                    "mean": 537.974,
+                    "p50": 508.0,
+                    "p95": 849.6,
+                    "p99": 938.0,
+                    "max": 1230.0
+                  },
+                  "gpu_busy_us": {
+                    "count": 1048,
+                    "mean": 10114.729,
+                    "p50": 10103.0,
+                    "p95": 10305.65,
+                    "p99": 10485.36,
+                    "max": 11104.0
+                  },
+                  "gpu_span_us": {
+                    "count": 1048,
+                    "mean": 12653.872,
+                    "p50": 12635.5,
+                    "p95": 12904.9,
+                    "p99": 13193.15,
+                    "max": 13773.0
+                  },
+                  "draws": {
+                    "count": 1048,
+                    "mean": 161.317,
+                    "p50": 162.0,
+                    "p95": 173.0,
+                    "p99": 173.0,
+                    "max": 173.0
+                  }
+                },
+                "gpu_gaps_us": {
+                  "count": 14672,
+                  "mean": 181.367,
+                  "p50": 4.0,
+                  "p95": 1262.0,
+                  "p99": 1314.0,
+                  "max": 1632.0
+                },
+                "between_passes_us": {
+                  "count": 10480,
+                  "mean": 1226.679,
+                  "p50": 618.5,
+                  "p95": 5562.15,
+                  "p99": 6673.42,
+                  "max": 12808.0
+                }
+              }
+            }
+          }
+        },
+        "to_home": {
+          "motion": {
+            "gestures": 148,
+            "motion_seconds": 77.159483,
+            "dpu_motion": {
+              "intervals": 6151,
+              "total_us": 71509877,
+              "mean_us": 11625.731913509999,
+              "fps": 86.0160897773604,
+              "on_time": 4106,
+              "on_time_pct": 66.75337343521379,
+              "missed_refreshes": 2430,
+              "missed_pct": 28.318377811443888,
+              "p99_us": 33345.5,
+              "longest_us": 66771,
+              "over_12500_us": 2045
+            },
+            "thirds": [
+              {
+                "intervals": 1911,
+                "total_us": 21058321,
+                "mean_us": 11019.529565672423,
+                "fps": 90.7479755864677,
+                "on_time": 1614,
+                "on_time_pct": 84.45839874411303,
+                "missed_refreshes": 616,
+                "missed_pct": 24.37673130193906,
+                "p99_us": 58387.2,
+                "longest_us": 66771,
+                "over_12500_us": 297
+              },
+              {
+                "intervals": 2262,
+                "total_us": 25692921,
+                "mean_us": 11358.497347480106,
+                "fps": 88.03981454658269,
+                "on_time": 1477,
+                "on_time_pct": 65.29619805481875,
+                "missed_refreshes": 821,
+                "missed_pct": 26.62990593577684,
+                "p99_us": 25001.12,
+                "longest_us": 25246,
+                "over_12500_us": 785
+              },
+              {
+                "intervals": 1978,
+                "total_us": 24758635,
+                "mean_us": 12517.004550050557,
+                "fps": 79.89131872576982,
+                "on_time": 1015,
+                "on_time_pct": 51.31445904954499,
+                "missed_refreshes": 993,
+                "missed_pct": 33.42308986873107,
+                "p99_us": 24984.15,
+                "longest_us": 25260,
+                "over_12500_us": 963
+              }
+            ],
+            "swap_done": {
+              "intervals": 6148,
+              "total_us": 69896411,
+              "mean_us": 11368.96730644112,
+              "fps": 87.95873653655836,
+              "on_time": 4702,
+              "on_time_pct": 76.48015614834092,
+              "missed_refreshes": 1586,
+              "missed_pct": 20.506852857512282,
+              "p99_us": 21889.76,
+              "longest_us": 65588,
+              "over_12500_us": 1444
+            }
+          },
+          "trace": {
+            "commands": 6517,
+            "linked": 6516,
+            "anchors": 3073,
+            "linked_pct": 99.985,
+            "all": {
+              "commands": 6516,
+              "pass_count_mix": {
+                "1": 3073,
+                "6": 3443
+              },
+              "metrics": {
+                "encode_us": {
+                  "count": 6516,
+                  "mean": 977.113,
+                  "p50": 954.0,
+                  "p95": 1396.25,
+                  "p99": 2185.6,
+                  "max": 4890.0
+                },
+                "submit_call_us": {
+                  "count": 6516,
+                  "mean": 392.363,
+                  "p50": 356.0,
+                  "p95": 719.0,
+                  "p99": 764.85,
+                  "max": 1280.0
+                },
+                "commit_to_first_us": {
+                  "count": 6516,
+                  "mean": 4734.411,
+                  "p50": 4367.5,
+                  "p95": 10284.25,
+                  "p99": 11681.55,
+                  "max": 13832.0
+                },
+                "first_to_submit_us": {
+                  "count": 6516,
+                  "mean": 2913.092,
+                  "p50": 3948.5,
+                  "p95": 5756.0,
+                  "p99": 8093.95,
+                  "max": 9720.0
+                },
+                "last_to_submit_us": {
+                  "count": 6516,
+                  "mean": 508.693,
+                  "p50": 487.0,
+                  "p95": 735.0,
+                  "p99": 855.85,
+                  "max": 1761.0
+                },
+                "gpu_busy_us": {
+                  "count": 6516,
+                  "mean": 7122.413,
+                  "p50": 7740.0,
+                  "p95": 7989.0,
+                  "p99": 8056.0,
+                  "max": 8595.0
+                },
+                "gpu_span_us": {
+                  "count": 6516,
+                  "mean": 7799.234,
+                  "p50": 8997.0,
+                  "p95": 9288.25,
+                  "p99": 9387.0,
+                  "max": 9878.0
+                },
+                "draws": {
+                  "count": 6516,
+                  "mean": 124.57,
+                  "p50": 125.0,
+                  "p95": 142.0,
+                  "p99": 143.0,
+                  "max": 143.0
+                }
+              },
+              "gpu_gaps_us": {
+                "count": 33690,
+                "mean": 130.904,
+                "p50": 3.0,
+                "p95": 1260.0,
+                "p99": 1310.0,
+                "max": 1680.0
+              },
+              "between_passes_us": {
+                "count": 17215,
+                "mean": 910.082,
+                "p50": 727.0,
+                "p95": 1875.0,
+                "p99": 2476.58,
+                "max": 5102.0
+              }
+            },
+            "by_passes": {
+              "1": {
+                "commands": 3073,
+                "pass_count_mix": {
+                  "1": 3073
+                },
+                "metrics": {
+                  "encode_us": {
+                    "count": 3073,
+                    "mean": 810.767,
+                    "p50": 804.0,
+                    "p95": 909.0,
+                    "p99": 1269.12,
+                    "max": 2625.0
+                  },
+                  "submit_call_us": {
+                    "count": 3073,
+                    "mean": 384.78,
+                    "p50": 349.0,
+                    "p95": 700.0,
+                    "p99": 748.56,
+                    "max": 1265.0
+                  },
+                  "commit_to_first_us": {
+                    "count": 3073,
+                    "mean": 5531.731,
+                    "p50": 5155.0,
+                    "p95": 11320.8,
+                    "p99": 11883.64,
+                    "max": 13148.0
+                  },
+                  "first_to_submit_us": {
+                    "count": 3073,
+                    "mean": 507.209,
+                    "p50": 491.0,
+                    "p95": 680.0,
+                    "p99": 766.68,
+                    "max": 1761.0
+                  },
+                  "last_to_submit_us": {
+                    "count": 3073,
+                    "mean": 507.209,
+                    "p50": 491.0,
+                    "p95": 680.0,
+                    "p99": 766.68,
+                    "max": 1761.0
+                  },
+                  "gpu_busy_us": {
+                    "count": 3073,
+                    "mean": 6274.005,
+                    "p50": 6295.0,
+                    "p95": 6380.0,
+                    "p99": 6432.28,
+                    "max": 6760.0
+                  },
+                  "gpu_span_us": {
+                    "count": 3073,
+                    "mean": 6274.796,
+                    "p50": 6295.0,
+                    "p95": 6381.0,
+                    "p99": 6433.0,
+                    "max": 6761.0
+                  },
+                  "draws": {
+                    "count": 3073,
+                    "mean": 117.78,
+                    "p50": 118.0,
+                    "p95": 130.0,
+                    "p99": 130.0,
+                    "max": 131.0
+                  }
+                },
+                "gpu_gaps_us": {
+                  "count": 6146,
+                  "mean": 0.396,
+                  "p50": 0.0,
+                  "p95": 1.0,
+                  "p99": 1.0,
+                  "max": 1.0
+                },
+                "between_passes_us": null
+              },
+              "6": {
+                "commands": 3443,
+                "pass_count_mix": {
+                  "6": 3443
+                },
+                "metrics": {
+                  "encode_us": {
+                    "count": 3443,
+                    "mean": 1125.583,
+                    "p50": 1052.0,
+                    "p95": 1521.9,
+                    "p99": 2769.12,
+                    "max": 4890.0
+                  },
+                  "submit_call_us": {
+                    "count": 3443,
+                    "mean": 399.132,
+                    "p50": 361.0,
+                    "p95": 728.0,
+                    "p99": 771.0,
+                    "max": 1280.0
+                  },
+                  "commit_to_first_us": {
+                    "count": 3443,
+                    "mean": 4022.775,
+                    "p50": 3691.0,
+                    "p95": 9721.9,
+                    "p99": 10631.16,
+                    "max": 13832.0
+                  },
+                  "first_to_submit_us": {
+                    "count": 3443,
+                    "mean": 5060.429,
+                    "p50": 5012.0,
+                    "p95": 5993.0,
+                    "p99": 8690.8,
+                    "max": 9720.0
+                  },
+                  "last_to_submit_us": {
+                    "count": 3443,
+                    "mean": 510.018,
+                    "p50": 482.0,
+                    "p95": 791.9,
+                    "p99": 881.0,
+                    "max": 1301.0
+                  },
+                  "gpu_busy_us": {
+                    "count": 3443,
+                    "mean": 7879.648,
+                    "p50": 7880.0,
+                    "p95": 8014.0,
+                    "p99": 8095.16,
+                    "max": 8595.0
+                  },
+                  "gpu_span_us": {
+                    "count": 3443,
+                    "mean": 9159.849,
+                    "p50": 9157.0,
+                    "p95": 9323.0,
+                    "p99": 9442.0,
+                    "max": 9878.0
+                  },
+                  "draws": {
+                    "count": 3443,
+                    "mean": 130.631,
+                    "p50": 131.0,
+                    "p95": 143.0,
+                    "p99": 143.0,
+                    "max": 143.0
+                  }
+                },
+                "gpu_gaps_us": {
+                  "count": 27544,
+                  "mean": 160.025,
+                  "p50": 4.0,
+                  "p95": 1269.0,
+                  "p99": 1315.0,
+                  "max": 1680.0
+                },
+                "between_passes_us": {
+                  "count": 17215,
+                  "mean": 910.082,
+                  "p50": 727.0,
+                  "p95": 1875.0,
+                  "p99": 2476.58,
+                  "max": 5102.0
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "candidate": null,
+  "comparison": null
+}

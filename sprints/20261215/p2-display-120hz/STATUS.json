@@ -1,0 +1,137 @@
+{
+  "module": "02/03 metal frontend and display pacing",
+  "task": "P2-DISPLAY-120HZ UI48 Metal encoding optimization",
+  "updated": "2026-12-15",
+  "phase": "patch_and_isolated_component_build_complete_pending_integration_and_device",
+  "patch": {
+    "path": "drivers/AdrenoMetal/bridge/metal-encoding.patch",
+    "sha256": "158f1df3c7a50a6d77509ed4c12a397fba9e080373cb441fc1a9ea575b837f01",
+    "scope": [
+      "Rust Program routing cache reuses Arc<RoutedColors> with Arc<Routing>",
+      "Metal frontend moves setBytes, viewports and scissor vectors into encodeLater without a second copy",
+      "Metal frontend snapshots attachment texture and clear color properties"
+    ]
+  },
+  "artifacts": [
+    "sprints/20261215/p2-display-120hz/ENCODING.md",
+    "sprints/20261215/p2-display-120hz/STATUS.json",
+    "sprints/20261215/p2-display-120hz/encoding.py",
+    "sprints/20261215/p2-display-120hz/encoding_recalc.py",
+    "sprints/20261215/p2-display-120hz/encoding_game_recalc.py",
+    "sprints/20261215/p2-display-120hz/encoding_baseline.json"
+  ],
+  "component_build": {
+    "quota_dry_run": {
+      "status": "OK",
+      "peak_mib": 1792,
+      "used_bytes": 62832209920,
+      "limit_bytes": 70866960384,
+      "free_bytes": 88468492288
+    },
+    "rust": {
+      "archive": ".local/gfx-work/p2-display/ui48-encoding-build/rust/libadreno_metal_bridge.a",
+      "sha256": "39e281ff1445e3a03513e8993666a825085744ba3993a1dd8f8a5c26c44abe15",
+      "component_key": "175c0f8b1d8f5f399b4e6d458b03afc3faa8529386c5a450cb296ae828b1ff8c",
+      "build_seconds": 106,
+      "symbol_check": "_nmb_turn_plane_region present"
+    },
+    "frontend": {
+      "bundle": ".local/gfx-work/p2-display/ui48-encoding-build/frontend/readback/NativeAdrenoMetal.bundle",
+      "executable_sha256": "acce4e81213c4bc5f9495ab69f903db5f7dac0645d63b77c63beb01a3f4cc3a2",
+      "frontend_source_sha256": "da5463345ee19c82a698b3a570e128c1c2921321c9412b4b0af802dedb7864d8",
+      "turnip_sha256": "46a4c964182767df9394795d2462b0d7df972895969d024858217bb14b1454db",
+      "clang": "Apple clang version 21.0.0 (clang-2100.4.1.1)",
+      "codesign": "verified"
+    },
+    "receipt": ".local/gfx-work/p2-display/encoding-compile.json",
+    "rust_log": ".local/gfx-work/p2-display/rust-build.log"
+  },
+  "baseline_recalc": {
+    "source_runs": [
+      "ui48-p2-portrait",
+      "ui48-p2-landscape"
+    ],
+    "file": "sprints/20261215/p2-display-120hz/encoding_baseline.json",
+    "tool": "sprints/20261215/p2-display-120hz/encoding_recalc.py",
+    "desktop_metrics": {
+      "portrait_from_home": {
+        "gestures": 129,
+        "dpu_mean_us": 13785.493,
+        "on_time_pct": 44.467,
+        "missed_pct": 39.549,
+        "p99_us": 49890.47,
+        "encode_mean_us": 1368.847,
+        "submit_call_mean_us": 407.009,
+        "linked_commands": 4801,
+        "total_commands": 4804
+      },
+      "portrait_to_home": {
+        "gestures": 128,
+        "dpu_mean_us": 11901.037,
+        "on_time_pct": 61.762,
+        "missed_pct": 29.977,
+        "p99_us": 25027.0,
+        "encode_mean_us": 1172.334,
+        "submit_call_mean_us": 401.287,
+        "linked_commands": 5406,
+        "total_commands": 5406
+      },
+      "landscape_from_home": {
+        "gestures": 148,
+        "dpu_mean_us": 14310.19,
+        "on_time_pct": 40.564,
+        "missed_pct": 41.766,
+        "p99_us": 41650.16,
+        "encode_mean_us": 1170.816,
+        "submit_call_mean_us": 412.055,
+        "linked_commands": 5459,
+        "total_commands": 5459
+      },
+      "landscape_to_home": {
+        "gestures": 148,
+        "dpu_mean_us": 11625.732,
+        "on_time_pct": 66.753,
+        "missed_pct": 28.318,
+        "p99_us": 33345.5,
+        "encode_mean_us": 977.113,
+        "submit_call_mean_us": 392.363,
+        "linked_commands": 6516,
+        "total_commands": 6517
+      }
+    }
+  },
+  "device_tasks": [
+    {
+      "kind": "desktop_ab",
+      "entry": "sprints/20261215/p2-display-120hz/capture.py:exercise(request, directory, run)",
+      "runs": [
+        "ui49-enc-p2-portrait",
+        "ui49-enc-p2-landscape"
+      ],
+      "recalc": "encoding_recalc.py --candidate ui49-enc-p2-portrait ui49-enc-p2-landscape",
+      "status": "pending"
+    },
+    {
+      "kind": "shared_game_ab",
+      "entry": "sprints/20261215/p2-display-120hz/encoding.py:exercise(request, directory, run)",
+      "runs": [
+        "ui49-base-enc-game",
+        "ui49-enc-game"
+      ],
+      "dispatch": "main runner adds endswith('-enc-game') branch",
+      "recalc": "encoding_game_recalc.py --baseline ui49-base-enc-game --candidate ui49-enc-game",
+      "status": "pending"
+    }
+  ],
+  "integration": [
+    "rust_bridge.py: append metal-encoding.patch and apply git patches with --include=translator/**",
+    "build-display.py: append metal-encoding.patch to build_metal extra patches after existing production chain",
+    "metal_bundle.py: apply frontend subset of metal-encoding.patch with git apply --include=NativeBridgeMetalFrontend.mm"
+  ],
+  "unverified": [
+    "Full image build and manifest inclusion",
+    "Candidate desktop portrait and landscape measurements",
+    "Shared game baseline and candidate trace comparison",
+    "Any actual performance improvement or P2-DISPLAY-120HZ acceptance"
+  ]
+}
