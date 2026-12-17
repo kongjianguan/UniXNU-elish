@@ -1,0 +1,16 @@
+--- a/crates/metal2vulkan/src/memory/views.rs
++++ b/crates/metal2vulkan/src/memory/views.rs
+@@ -20,9 +20,10 @@
+ //!
+ //! Uniform views exist only for read-only slots with a `Bounded` window whose descriptor range
+ //! fits `maxUniformBufferRange` ([`uniform_range`]), a texel one's also `maxTexelBufferElements`
+-//! texels, and only on profiles whose containment encoding emits no check: their size is that
+-//! range, a translation-time constant, because a `Uniform` block cannot end in a runtime array,
+-//! while the range actually bound may be shorter (the binder clamps it to the allocation) and no
++//! texels, and only on profiles whose containment encoding emits no check. Uniform buffer
++//! arrays span the device's aligned uniform range limit, so a shared descriptor's residual
++//! stays inside the declared array. A `Uniform` block cannot end in a runtime array, while
++//! the range actually bound may be shorter (the binder clamps it to the allocation) and no
+ //! in-shader check can read it. On a profile taking
+ //! `DriverWorkaround::UniformBufferPerLaneReadsSerialize`, a slot with a read whose address may
+ //! differ between the lanes that run it together (`SlotPlan::lane_read`) keeps its storage view,

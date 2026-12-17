@@ -1,0 +1,41 @@
+From 50623f710a3693375be1c210050d593a93bf4078 Mon Sep 17 00:00:00 2001
+From: Valentine Burley <valentine.burley@collabora.com>
+Date: Sat, 14 Nov 2026 12:35:02 +0100
+Subject: [PATCH] tu: Disable LRZ for imported depth images
+
+When depth images are imported with externally-provided plane layouts
+(e.g. AHB or explicit DMA-BUF), the external allocator doesn't reserve
+space for LRZ metadata. Appending LRZ metadata unconditionally causes
+writes past the end of the allocation, corrupting adjacent memory.
+
+Disabling LRZ matches blob behaviour.
+
+Fixes the following tests with the fallback/qcom gralloc:
+dEQP-VK.*multisample.multisampled_render_to_single_sampled.*.ahb_ds
+
+Cc: mesa-stable
+Assisted-by: LLM
+Signed-off-by: Valentine Burley <valentine.burley@collabora.com>
+Part-of: <https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/46301>
+---
+ src/freedreno/vulkan/tu_image.cc | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/src/freedreno/vulkan/tu_image.cc b/src/freedreno/vulkan/tu_image.cc
+index 478a63b71d4..5babdee3f1a 100644
+--- a/src/freedreno/vulkan/tu_image.cc
++++ b/src/freedreno/vulkan/tu_image.cc
+@@ -829,7 +829,12 @@ tu_image_init(struct tu_device *device, struct tu_image *image,
+    image->max_tile_h_constraint_fdm = ~0;
+ 
+    const struct util_format_description *desc = util_format_description(image->layout[0].format);
+-   if (util_format_has_depth(desc) && device->use_lrz) {
++
++   /* Disable LRZ for images with externally-provided plane layouts (AHB,
++    * explicit DMA-BUF imports). The external allocator doesn't reserve space
++    * for LRZ, so appending it would overflow past the allocation.
++    */
++   if (util_format_has_depth(desc) && device->use_lrz && !plane_layouts) {
+       /* If FDM offset is enabled, then the LRZ image will be shifted over. We
+        * have to overallocate it, but we have no idea how large the tiles it's
+        * used with will be. Try to calculate a maximum size of tile that would

@@ -1,0 +1,73 @@
+--- a/crates/metal2vulkan-runtime/src/shader_cache/chunks.rs
++++ b/crates/metal2vulkan-runtime/src/shader_cache/chunks.rs
+@@ -42,7 +42,7 @@
+ //!   retired frame (`driver::RETIRED`: the driver data of an older `driver::VERSION`, which no
+ //!   build of this one names), so an upgrade does not leave the old records beside the new.
+ 
+-use super::store::{create_private_dir_all, hex, new_private_file, unique};
++use super::store::{hex, unique, Directory};
+ use metal2vulkan::cache::Hash256;
+ use sha2::{Digest, Sha256};
+ use std::collections::{HashMap, HashSet};
+@@ -182,13 +182,15 @@
+ /// The chunk directory of a cache root (the module docs).
+ pub(crate) struct Chunks {
+     dir: PathBuf,
++    directory: Directory,
+ }
+ 
+ impl Chunks {
+-    /// The chunks of the cache directory `root`.
+-    pub(crate) fn of(root: &Path) -> Chunks {
++    /// The chunks of `directory`, with the same permissions as its records.
++    pub(crate) fn for_directory(directory: &Directory) -> Chunks {
+         Chunks {
+-            dir: root.join("chunks"),
++            dir: directory.root().join("chunks"),
++            directory: directory.clone(),
+         }
+     }
+ 
+@@ -200,7 +202,12 @@
+ 
+     /// The lock file, opened (made where missing).
+     fn lock(&self) -> io::Result<fs::File> {
+-        create_private_dir_all(&self.dir)?;
++        self.directory.create_dir_all(&self.dir)?;
++        match self.directory.new_file(&self.dir.join(LOCK)) {
++            Ok(file) => return Ok(file),
++            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
++            Err(error) => return Err(error),
++        }
+         fs::OpenOptions::new()
+             .read(true)
+             .write(true)
+@@ -233,7 +240,7 @@
+             let digest: Hash256 = Sha256::digest(chunk).into();
+             let path = self.path(&digest);
+             if !holds(&path, &digest) {
+-                write_chunk(&path, chunk)?;
++                write_chunk(&self.directory, &path, chunk)?;
+                 written += chunk.len() as u64;
+             }
+             listed.push((digest, chunk.len() as u32));
+@@ -428,16 +435,16 @@
+ }
+ 
+ /// Write `chunk` at `path`: a temporary file beside it, renamed over it.
+-fn write_chunk(path: &Path, chunk: &[u8]) -> io::Result<()> {
++fn write_chunk(directory: &Directory, path: &Path, chunk: &[u8]) -> io::Result<()> {
+     let parent = path.parent().expect("a chunk has a group directory");
+-    create_private_dir_all(parent)?;
++    directory.create_dir_all(parent)?;
+     let name = path
+         .file_name()
+         .and_then(|name| name.to_str())
+         .unwrap_or("chunk");
+     let temporary = parent.join(format!(".{name}.{}.tmp", unique()));
+     let written = (|| {
+-        let mut file = new_private_file(&temporary)?;
++        let mut file = directory.new_file(&temporary)?;
+         file.write_all(chunk)?;
+         drop(file);
+         fs::rename(&temporary, path)

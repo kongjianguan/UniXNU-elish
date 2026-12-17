@@ -1,0 +1,342 @@
+{
+  "baseline_commit": "85fda3b36405bcaea8bffc64aa4f2651dc90770d",
+  "applies_after": "sprints/20261215/upstream-mesa/patches/0001-0029",
+  "upstream_source": ".local/upstream/mesa/mesa.git",
+  "patch_count": 22,
+  "patches": [
+    {
+      "order": 30,
+      "file": "0030-tu-compressed-block-texel-view-flag.patch",
+      "upstream_commit": "ddd0c5516894b29d0f8af2e091b3337a9147a372",
+      "upstream_short": "ddd0c5516894",
+      "subject": "tu: Fix the block texel view check for force_disable_linear_fallback",
+      "category": "compressed-texture",
+      "adapted_to_baseline": false,
+      "files": [
+        "src/freedreno/vulkan/tu_image.cc"
+      ],
+      "rationale": "压缩纹理块视图兼容检查改用 pCreateInfo->flags。A650 没有 supports_linear_mipmap_threshold_in_blocks，类型化压缩纹理的线性回退路径会命中该检查。",
+      "bytes": 1315,
+      "sha256": "b5931dcd61169232370d28fc9819221f2ecbd2d2e8db183db1eed20da848eebc"
+    },
+    {
+      "order": 31,
+      "file": "0031-tu-compressed-formats-no-buffer-support.patch",
+      "upstream_commit": "42d6332b720dff22c14880d9203643a8311a9c0e",
+      "upstream_short": "42d6332b720d",
+      "subject": "tu: Don't advertise buffer support for compressed formats",
+      "category": "compressed-texture",
+      "adapted_to_baseline": false,
+      "files": [
+        "src/freedreno/vulkan/tu_formats.cc"
+      ],
+      "rationale": "块压缩格式不再声明 bufferFeatures。所有公开块压缩格式的格式属性查询共享该路径。",
+      "bytes": 1340,
+      "sha256": "6c0cec56af749c6b7e443b91e1c08e116f004492bf9b6944de9df60570a4970f"
+    },
+    {
+      "order": 32,
+      "file": "0032-fdl-lrz-fdm-extra-size-rewrite.patch",
+      "upstream_commit": "92b3cca824fd28908a802026fcedafdf06a6a495",
+      "upstream_short": "92b3cca824fd",
+      "subject": "freedreno/fdl: Rewrite fdl6_lrz_get_max_fdm_extra_size",
+      "category": "render-target",
+      "adapted_to_baseline": true,
+      "files": [
+        "src/freedreno/fdl/freedreno_lrz_layout.h"
+      ],
+      "rationale": "fdl6_lrz_get_max_fdm_extra_size 改为构建临时布局，为 fast-clear 大小计算重写提供前置条件。A650 开启 LRZ fast-clear。",
+      "bytes": 2817,
+      "sha256": "50989f7a67015480163168c2060d28c9c17bc5dab326d15e96a1177a45932ee5"
+    },
+    {
+      "order": 33,
+      "file": "0033-fdl-lrz-fast-clear-size.patch",
+      "upstream_commit": "77dbd3f4c2e42c1a5c0dcd5346bd885f7a10ed0c",
+      "upstream_short": "77dbd3f4c2e4",
+      "subject": "freedreno/lrz: Fix fast-clear size computation",
+      "category": "render-target",
+      "adapted_to_baseline": false,
+      "files": [
+        "src/freedreno/fdl/freedreno_lrz_layout.h"
+      ],
+      "rationale": "按硬件实际 macrotile 布局计算 LRZ fast-clear 层间距与总大小。A650 开启 enable_lrz_fast_clear，原有紧凑打包假设与硬件不一致。",
+      "bytes": 2611,
+      "sha256": "717264e11460912b1935c290b9becb06e848f0e4b3d193a0897952d8fb00da88"
+    },
+    {
+      "order": 34,
+      "file": "0034-tu-lrz-dir-write-only-with-z-write.patch",
+      "upstream_commit": "74865282cf8eb12a9b4e1ce5d001c7fa7f04358e",
+      "upstream_short": "74865282cf8e",
+      "subject": "tu: Don't write LRZ direction when not writing LRZ",
+      "category": "render-target",
+      "adapted_to_baseline": false,
+      "files": [
+        "src/freedreno/vulkan/tu_lrz.cc"
+      ],
+      "rationale": "在未写入深度时不再写 LRZ 方向位。A650 开启 has_lrz_dir_tracking，关闭深度写入时避免无意义的方向失效。",
+      "bytes": 1556,
+      "sha256": "1dff86722a4c69d85f4d3e6da2e775bbdc56cbe521ecb4b4dea0cd3eb2f372a8"
+    },
+    {
+      "order": 35,
+      "file": "0035-tu-lrz-disable-depth-resolve-dst.patch",
+      "upstream_commit": "84d36193fdfe344986fa93f76c67954136803c6d",
+      "upstream_short": "84d36193fdfe",
+      "subject": "tu: Disable LRZ for depth resolve targets",
+      "category": "render-target",
+      "adapted_to_baseline": true,
+      "files": [
+        "src/freedreno/vulkan/tu_clear_blit.cc",
+        "src/freedreno/vulkan/tu_lrz.cc"
+      ],
+      "rationale": "深度解析目标在解析完成后不再持有有效 LRZ，因此对该目标调用 tu_disable_lrz。A650 使用 LRZ，深度解析后复用过期 LRZ 会产生错误深度剔除。",
+      "bytes": 2164,
+      "sha256": "a3ea898baa27d128486bbb794dd235869140400bd7b10ac96883c58e172a3d6f"
+    },
+    {
+      "order": 36,
+      "file": "0036-tu-lrz-partial-render-area-no-reuse.patch",
+      "upstream_commit": "0cd184e94fc4233d72fba6b9b266a943df4da13a",
+      "upstream_short": "0cd184e94fc4",
+      "subject": "tu: Don't reuse LRZ when it is cleared with partial render area",
+      "category": "render-target",
+      "adapted_to_baseline": true,
+      "files": [
+        "src/freedreno/vulkan/tu_cmd_buffer.cc",
+        "src/freedreno/vulkan/tu_cmd_buffer.h",
+        "src/freedreno/vulkan/tu_lrz.cc"
+      ],
+      "rationale": "部分 render area 清空深度会改写整个 LRZ 图像，在 render area 外制造错误 LRZ 状态；新增 lrz_disable_for_next_rp 并在 render pass 结束时阻止后续复用。A650 使用 LRZ 方向跟踪。",
+      "bytes": 4165,
+      "sha256": "be73f6a045f96cec6de62360ff9c71dbc422e446f5635343440b05c9ec74fc2b"
+    },
+    {
+      "order": 37,
+      "file": "0037-tu-separate-ds-resolve-implicit-dep.patch",
+      "upstream_commit": "5ece56a815c9fc341ec92add086eeec1b2d358e9",
+      "upstream_short": "5ece56a815c9",
+      "subject": "tu: Fix condition for implicit dep of separate DS resolve",
+      "category": "render-target",
+      "adapted_to_baseline": false,
+      "files": [
+        "src/freedreno/vulkan/tu_pass.cc"
+      ],
+      "rationale": "独立深度模板解析的隐式依赖检查由 has_external_src 修正为 has_external_dst，修复复制粘贴错误。",
+      "bytes": 1173,
+      "sha256": "253a029baead93557423f21f0fd4dc447537cf645e2c9b11d9cc91af9bfbed3f"
+    },
+    {
+      "order": 38,
+      "file": "0038-tu-clear-attachments-blit-write-access.patch",
+      "upstream_commit": "a995eaeda4339adb0278b06dcc98136011feac36",
+      "upstream_short": "a995eaeda433",
+      "subject": "tu: Make CmdClearAttachments record TU_ACCESS_BLIT_WRITE_GMEM access",
+      "category": "render-target",
+      "adapted_to_baseline": false,
+      "files": [
+        "src/freedreno/vulkan/tu_clear_blit.cc"
+      ],
+      "rationale": "通用 CmdClearAttachments 通过 CP_EVENT_WRITE::BLIT 写 GMEM 后记录 TU_ACCESS_BLIT_WRITE_GMEM，保证后续缓存访问处理完整。A650 的 GMEM 清空路径命中。",
+      "bytes": 1040,
+      "sha256": "963121483dd95990e10a55f82d9dff48f8cdb2259f84b0fa24f561363cf8c8aa"
+    },
+    {
+      "order": 39,
+      "file": "0039-tu-gmem-resolve-packed-4444-1555.patch",
+      "upstream_commit": "51b547df50517d9956c49508db58476bce283f27",
+      "upstream_short": "51b547df5051",
+      "subject": "tu: Avoid GMEM blit-event resolves for 4444 and 1555 formats",
+      "category": "render-target",
+      "adapted_to_baseline": true,
+      "files": [
+        "src/freedreno/vulkan/tu_clear_blit.cc"
+      ],
+      "rationale": "GMEM blit-event store 对 4444 与 1555 打包格式不能正确平均样本，将这些格式排除出 blit-event resolve，走 CP_BLIT 回退路径。A650 的 GMEM resolve 路径命中。",
+      "bytes": 1577,
+      "sha256": "296f41fc67f99f9ca46c5eaadb0444df2b999d850a868b6da9a5b96598be71b8"
+    },
+    {
+      "order": 40,
+      "file": "0040-tu-clear-r64-non-generic-path.patch",
+      "upstream_commit": "a933c4fc2682aeac82e33731167d94855a59b7db",
+      "upstream_short": "a933c4fc2682",
+      "subject": "tu: fix R64 image clears via non-generic clear code path",
+      "category": "render-target",
+      "adapted_to_baseline": false,
+      "files": [
+        "src/freedreno/vulkan/tu_clear_blit.cc"
+      ],
+      "rationale": "非通用清空路径将 R64_SINT 与 R64_UINT 映射为 R32G32_UINT，避免进入断言并恢复清空功能。",
+      "bytes": 1417,
+      "sha256": "c00e415f49fd5e276b66318ade89c9619f963f2c0a204be023287adb3d4d71af"
+    },
+    {
+      "order": 41,
+      "file": "0041-tu-clear-msaa-e5b9g9r9-format.patch",
+      "upstream_commit": "cf2c11b5eeab86eb4a4650051cb3586350abc684",
+      "upstream_short": "cf2c11b5eeab",
+      "subject": "tu: Don't force R32_UINT when clearing MSAA E5B9G9R9 images",
+      "category": "render-target",
+      "adapted_to_baseline": false,
+      "files": [
+        "src/freedreno/vulkan/tu_clear_blit.cc"
+      ],
+      "rationale": "只在使用 r2d 清空 E5B9G9R9 时替换为 R32_UINT，MSAA 的 r3d 清空改用原始 R9G9B9E5_FLOAT 格式。",
+      "bytes": 2763,
+      "sha256": "dc455d33c0ea7e0e6bc7364d8eb80793fedfd5985b7a2da65a9053cda0c020f7"
+    },
+    {
+      "order": 42,
+      "file": "0042-tu-imported-depth-disable-lrz.patch",
+      "upstream_commit": "50623f710a3693375be1c210050d593a93bf4078",
+      "upstream_short": "50623f710a36",
+      "subject": "tu: Disable LRZ for imported depth images",
+      "category": "render-target",
+      "adapted_to_baseline": false,
+      "files": [
+        "src/freedreno/vulkan/tu_image.cc"
+      ],
+      "rationale": "带外部平面布局（显式 DMA-BUF 或 AHB）的深度图像没有为 LRZ 预留空间，禁用 LRZ 可避免追加 LRZ 区域越出分配范围。Darwin 无条件公开 EXT_image_drm_format_modifier，显式布局路径存在同样风险。",
+      "bytes": 1974,
+      "sha256": "47162188d5352faec5f1093aaf0ea05d6d3b0a3180a7953965c0b2febaa49c32"
+    },
+    {
+      "order": 43,
+      "file": "0043-tu-descriptor-layout-fail-unref.patch",
+      "upstream_commit": "579368895ab037535e071f4929ee2e2b71d2249b",
+      "upstream_short": "579368895ab0",
+      "subject": "tu: Free through the right allocator on vkCreateDescriptorSetLayout fail",
+      "category": "memory",
+      "adapted_to_baseline": false,
+      "files": [
+        "src/freedreno/vulkan/tu_descriptor_set.cc"
+      ],
+      "rationale": "vkCreateDescriptorSetLayout 失败路径改为 vk_descriptor_set_layout_unref，修正释放路径与分配器不匹配导致的内存泄漏。",
+      "bytes": 1823,
+      "sha256": "e28696d315ad37722f301742fcf9788bd754243acc865cacb7e0f9a055ec3624"
+    },
+    {
+      "order": 44,
+      "file": "0044-tu-inline-uniform-update-offset.patch",
+      "upstream_commit": "812098cb7e971724203091cd8746dc7d1969c23f",
+      "upstream_short": "812098cb7e97",
+      "subject": "tu: Fix inline uniform update offset",
+      "category": "memory",
+      "adapted_to_baseline": false,
+      "files": [
+        "src/freedreno/vulkan/tu_descriptor_set.cc"
+      ],
+      "rationale": "内联 uniform 更新去掉残留的 FDL6_TEX_CONST_DWORDS 指针偏移和大小扣减，避免从错误位置读取数据并发生越界访问。",
+      "bytes": 1891,
+      "sha256": "c6591b6d209d9bdaba72fda0fa46e503252ff488bf7f2fbc89f75369d1730687"
+    },
+    {
+      "order": 45,
+      "file": "0045-tu-descriptor-template-immutable-sampler-uaf.patch",
+      "upstream_commit": "59bb32c15b3eea4bb93e3ff0ce17a62981bec8b7",
+      "upstream_short": "59bb32c15b3e",
+      "subject": "tu: Remove tu_sampler reference in VkDescriptorUpdateTemplate",
+      "category": "memory",
+      "adapted_to_baseline": false,
+      "files": [
+        "src/freedreno/vulkan/tu_descriptor_set.cc",
+        "src/freedreno/vulkan/tu_descriptor_set.h"
+      ],
+      "rationale": "VkDescriptorUpdateTemplate 创建时复制不可变采样器的 flags 与 descriptor 数据，移除指向原描述符布局的 tu_sampler 指针，修复布局销毁后的 use-after-free。",
+      "bytes": 12865,
+      "sha256": "b984f15aa73acdd5b32133443763e6b1151e6b308d8913c0a66f4e6beb0aa5b2"
+    },
+    {
+      "order": 46,
+      "file": "0046-tu-3d-subresource-layout-size.patch",
+      "upstream_commit": "f8e5a587b99beed5a9bf40e24d2633b3d6c5bc5c",
+      "upstream_short": "f8e5a587b99b",
+      "subject": "tu: Fix 3D subresourceLayout.size and memcpy size.",
+      "category": "memory",
+      "adapted_to_baseline": true,
+      "files": [
+        "src/freedreno/vulkan/tu_image.cc"
+      ],
+      "rationale": "3D 图像的 subresourceLayout.size 使用当前 mip 的深度，host memcpy 大小同步使用该值。A650 的 3D 纹理布局与 host 拷贝路径命中。",
+      "bytes": 1774,
+      "sha256": "c9e9057ef4c9e9ed7bbcf7baed111d49e4fd23bae79b1bbc17d7bd1892fef755"
+    },
+    {
+      "order": 47,
+      "file": "0047-tu-suballoc-error-dangling-bo.patch",
+      "upstream_commit": "cfc8789c44692db2f0a73f97a2a19498930414d5",
+      "upstream_short": "cfc8789c4469",
+      "subject": "tu: Set `suballoc->bo` to `NULL` after finish in error path",
+      "category": "memory",
+      "adapted_to_baseline": false,
+      "files": [
+        "src/freedreno/vulkan/tu_suballoc.cc"
+      ],
+      "rationale": "tu_suballoc_bo_alloc 在 tu_bo_map 失败并完成 BO 销毁后清空 suballoc->bo，避免后续重复释放。",
+      "bytes": 958,
+      "sha256": "1106a2a4a04577655c115baf06724292419f4cf75271e74bfc5acd019529d484"
+    },
+    {
+      "order": 48,
+      "file": "0048-tu-memory-budget-heap-usage-atomic.patch",
+      "upstream_commit": "ea735758c4d881e9bffe91a1d8b26be87401c4df",
+      "upstream_short": "ea735758c4d8",
+      "subject": "tu: Fix data race on memory_budget_props->heapUsage.",
+      "category": "memory",
+      "adapted_to_baseline": false,
+      "files": [
+        "src/freedreno/vulkan/tu_device.cc"
+      ],
+      "rationale": "memory_budget_props->heapUsage 改为原子读取，并与 heapBudget 使用同一次读取结果，消除数据竞争。",
+      "bytes": 2103,
+      "sha256": "f4e23291aa0be4bda5f5da2c50c2dfc7ad6835ca4adee387f26ba7a02603d710"
+    },
+    {
+      "order": 49,
+      "file": "0049-tu-device-mutex-destroy-leaks.patch",
+      "upstream_commit": "f75d8bcd28634c15beea9cd36f30b60df19aec63",
+      "upstream_short": "f75d8bcd2863",
+      "subject": "tu: Fix leaks of a few device mutexes.",
+      "category": "memory",
+      "adapted_to_baseline": true,
+      "files": [
+        "src/freedreno/vulkan/tu_device.cc"
+      ],
+      "rationale": "设备销毁时补齐 vis_stream_mtx、vis_stream_suballocator_mtx、softfloat_mutex 的 mtx_destroy。基线已经初始化这三个互斥量，销毁函数遗漏对应调用。",
+      "bytes": 1234,
+      "sha256": "f915c70e8354bd78df3c17f94e441de5b9d3793ab662c1c7b620152e7d6e426b"
+    },
+    {
+      "order": 50,
+      "file": "0050-tu-vis-stream-patchpoint-ref-leak.patch",
+      "upstream_commit": "4f6314dc9cb11ee105a1cb6f656b4d1cadc736e4",
+      "upstream_short": "4f6314dc9cb1",
+      "subject": "tu: Drop reference taken with get_vis_stream_patchpoint_cs()",
+      "category": "memory",
+      "adapted_to_baseline": false,
+      "files": [
+        "src/freedreno/vulkan/tu_queue.cc"
+      ],
+      "rationale": "resolve_vis_stream_patchpoints 对 get_vis_stream_patchpoint_cs() 返回的局部 tu_cs 调用 tu_cs_finish，释放额外持有的 BO 引用，避免 BO 长时间不释放。",
+      "bytes": 1383,
+      "sha256": "2fc3623baa79110ae2fd6ca7a8d4668a3d2adcb8d828bd3bac6d74dde0234866"
+    },
+    {
+      "order": 51,
+      "file": "0051-tu-pass-stack-array-attachment-count.patch",
+      "upstream_commit": "9bd3a9cb432fab21affa31f3750d9328e04aa942",
+      "upstream_short": "9bd3a9cb432f",
+      "subject": "tu: Use STACK_ARRAY() for unbounded attachment_count-based allocations.",
+      "category": "memory",
+      "adapted_to_baseline": true,
+      "files": [
+        "src/freedreno/vulkan/tu_pass.cc"
+      ],
+      "rationale": "由 attachment_count 决定的数组改为 STACK_ARRAY，当附件数量较大时改走堆分配，避免 stack overflow。A650 的 render pass 初始化与 GMEM 配置路径共享该修复。",
+      "bytes": 4572,
+      "sha256": "d5248c48e94f25bac47994eb1e5c39cbc2103d0563655ecdbdee44debe7742fb"
+    }
+  ]
+}

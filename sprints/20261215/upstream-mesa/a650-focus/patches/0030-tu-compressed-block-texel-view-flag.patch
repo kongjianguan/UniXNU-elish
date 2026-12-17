@@ -1,0 +1,28 @@
+From ddd0c5516894b29d0f8af2e091b3337a9147a372 Mon Sep 17 00:00:00 2001
+From: Emma Anholt <anholt@igalia.com>
+Date: Tue, 25 Aug 2026 16:28:57 -0700
+Subject: [PATCH] tu: Fix the block texel view check for
+ force_disable_linear_fallback.
+
+This is a create flag, not a usage flag.
+
+Fixes: 580ce1c911c9 ("tu: Handle mismatch in mip layouts for reinterpreted compressed images")
+Part-of: <https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/44057>
+---
+ src/freedreno/vulkan/tu_image.cc | 3 +--
+ 1 file changed, 1 insertion(+), 2 deletions(-)
+
+diff --git a/src/freedreno/vulkan/tu_image.cc b/src/freedreno/vulkan/tu_image.cc
+index 6c68838e338..b82a0918ec1 100644
+--- a/src/freedreno/vulkan/tu_image.cc
++++ b/src/freedreno/vulkan/tu_image.cc
+@@ -672,8 +672,7 @@ tu_image_init(struct tu_device *device, struct tu_image *image,
+          if (!device->physical_device->info->props
+                  .supports_linear_mipmap_threshold_in_blocks &&
+              vk_format_is_compressed(image->vk.format) &&
+-             pCreateInfo->usage &
+-                VK_IMAGE_CREATE_BLOCK_TEXEL_VIEW_COMPATIBLE_BIT &&
++             pCreateInfo->flags & VK_IMAGE_CREATE_BLOCK_TEXEL_VIEW_COMPATIBLE_BIT &&
+              format_list_has_uncompressed_format(fmt_list)) {
+             force_disable_linear_fallback = true;
+          }

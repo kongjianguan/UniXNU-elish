@@ -1,0 +1,74 @@
+diff --git a/src/freedreno/registers/adreno/a6xx.xml b/src/freedreno/registers/adreno/a6xx.xml
+index 87b6e06fa..c26f1a950 100644
+--- a/src/freedreno/registers/adreno/a6xx.xml
++++ b/src/freedreno/registers/adreno/a6xx.xml
+@@ -2972,17 +2972,10 @@ by a particular renderpass/blit.
+ 		<bitfield name="DISCARD" pos="2" type="boolean"/>
+ 	</bitset>
+ 
+-	<reg32 offset="0x9980" name="VPC_RAST_STREAM_CNTL" type="a6xx_vpc_rast_stream_cntl" variants="A6XX" usage="draw"/>
+-	<reg32 offset="0x9107" name="VPC_RAST_STREAM_CNTL" type="a6xx_vpc_rast_stream_cntl" variants="A7XX" usage="draw"/>
++	<reg32 offset="0x9107" name="VPC_RAST_STREAM_CNTL" type="a6xx_vpc_rast_stream_cntl" variants="A6XX-A7XX" usage="draw"/>
+ 	<reg32 offset="0x930d" name="VPC_RAST_STREAM_CNTL" type="a6xx_vpc_rast_stream_cntl" variants="A8XX-" usage="draw"/>
+ 	<reg32 offset="0x9317" name="VPC_RAST_STREAM_CNTL_V2" type="a6xx_vpc_rast_stream_cntl" variants="A7XX" usage="draw"/>
+ 
+-	<reg32 offset="0x9107" name="VPC_UNKNOWN_9107" variants="A6XX" usage="draw">
+-		<!-- this mirrors VPC_RAST_STREAM_CNTL::DISCARD, although it seems it's unused -->
+-		<bitfield name="RASTER_DISCARD" pos="0" type="boolean"/>
+-		<bitfield name="UNK2" pos="2" type="boolean"/>
+-	</reg32>
+-
+ 	<reg32 offset="0x9108" name="VPC_RAST_CNTL" type="a6xx_rast_cntl" variants="A6XX-A7XX" usage="draw"/>
+ 	<reg32 offset="0x930e" name="VPC_RAST_CNTL" type="a6xx_rast_cntl" variants="A8XX-" usage="draw"/>
+ 	<bitset name="a6xx_pc_cntl" inline="yes">
+@@ -3402,6 +3395,8 @@ by a particular renderpass/blit.
+ 	<reg32 offset="0x9886" name="PC_TF_BUFFER_SIZE" variants="A7XX" usage="cmd"/>
+ 	<reg32 offset="0x9815" name="PC_TF_BUFFER_SIZE" variants="A8XX-" usage="cmd"/>
+ 
++	<reg32 offset="0x9980" name="PC_RAST_STREAM_CNTL" type="a6xx_vpc_rast_stream_cntl" variants="A6XX" usage="draw"/>
++
+ 	<!-- 0x9982-0x9aff invalid -->
+ 
+ 	<reg32 offset="0x9b00" name="PC_CNTL" type="a6xx_pc_cntl" variants="A6XX-A7XX" usage="draw"/>
+diff --git a/src/freedreno/vulkan/tu_clear_blit.cc b/src/freedreno/vulkan/tu_clear_blit.cc
+index c35567b43..9f8584599 100644
+--- a/src/freedreno/vulkan/tu_clear_blit.cc
++++ b/src/freedreno/vulkan/tu_clear_blit.cc
+@@ -1149,7 +1149,7 @@ r3d_common(struct tu_cmd_buffer *cmd, struct tu_cs *cs, enum r3d_type type,
+ 
+    tu_cs_emit_regs(cs, VPC_RAST_STREAM_CNTL(CHIP));
+    if (CHIP == A6XX) {
+-      tu_cs_emit_regs(cs, VPC_UNKNOWN_9107(CHIP));
++      tu_cs_emit_regs(cs, PC_RAST_STREAM_CNTL(CHIP));
+    } else {
+       if (CHIP == A7XX)
+          tu_cs_emit_regs(cs, VPC_RAST_STREAM_CNTL_V2(CHIP));
+diff --git a/src/freedreno/vulkan/tu_pipeline.cc b/src/freedreno/vulkan/tu_pipeline.cc
+index f7657e22b..7128700a1 100644
+--- a/src/freedreno/vulkan/tu_pipeline.cc
++++ b/src/freedreno/vulkan/tu_pipeline.cc
+@@ -3545,8 +3545,9 @@ tu6_emit_rast(struct tu_cs *cs,
+       .stream = rs->rasterization_stream,
+       .discard = rs->rasterizer_discard_enable));
+    if (CHIP == A6XX) {
+-      tu_cs_emit_regs(cs, VPC_UNKNOWN_9107(CHIP,
+-         .raster_discard = rs->rasterizer_discard_enable));
++      tu_cs_emit_regs(cs, PC_RAST_STREAM_CNTL(CHIP,
++         .stream = rs->rasterization_stream,
++         .discard = rs->rasterizer_discard_enable));
+    } else {
+       if (CHIP == A7XX) {
+          tu_cs_emit_regs(cs, VPC_RAST_STREAM_CNTL_V2(CHIP,
+diff --git a/src/gallium/drivers/freedreno/a6xx/fd6_emit.cc b/src/gallium/drivers/freedreno/a6xx/fd6_emit.cc
+index 2a7c16601..8310975cd 100644
+--- a/src/gallium/drivers/freedreno/a6xx/fd6_emit.cc
++++ b/src/gallium/drivers/freedreno/a6xx/fd6_emit.cc
+@@ -954,7 +954,7 @@ fd6_emit_static_context_regs(struct fd_context *ctx, fd_cs &cs)
+ 
+    crb.add(A6XX_VFD_MODE_CNTL(.vertex = true, .instance = true));
+    if (CHIP == A6XX)
+-      crb.add(VPC_UNKNOWN_9107(CHIP));
++      crb.add(PC_RAST_STREAM_CNTL(CHIP));
+    crb.add(A6XX_RB_MODE_CNTL(.dword = 0x00000010));
+    crb.add(GRAS_LRZ_PS_INPUT_CNTL(CHIP));
+    crb.add(A6XX_GRAS_LRZ_PS_SAMPLEFREQ_CNTL());

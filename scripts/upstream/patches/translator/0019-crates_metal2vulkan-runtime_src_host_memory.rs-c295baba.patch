@@ -1,0 +1,61 @@
+--- a/crates/metal2vulkan-runtime/src/host_memory.rs
++++ b/crates/metal2vulkan-runtime/src/host_memory.rs
+@@ -914,11 +914,36 @@
+     mappings_permitted(start, end, Access::Write, &mut 0) == Some(true)
+ }
+ 
+-/// [`mapped_writable`] on macOS: the regions of this task over `[start, end)`, without a gap,
+-/// each with write protection now (`mach_vm_region`, `VM_REGION_BASIC_INFO_64`); `false` where the
++/// [`mapped_writable`] on macOS and iOS ([`mapped_with`]).
++#[cfg(any(target_os = "macos", target_os = "ios"))]
++pub(super) fn mapped_writable(start: u64, end: u64) -> bool {
++    mapped_with(start, end, libc::VM_PROT_WRITE)
++}
++/// Whether a copied host buffer's comparison may read the pages of `[start, end)` now, and write
++/// them where `writes` (`copied.rs`, "Pages that go"). On macOS, whether this task maps every one
++/// with that protection, asked of the kernel at each comparison ([`mapped_with`]): a program
++/// there frees or remaps memory under a no-copy buffer it still holds (Core Animation's render
++/// server, whose buffers outlive their memory in its caches), which Metal keeps no address of
++/// after it wired the pages.
++#[cfg(any(target_os = "macos", target_os = "ios"))]
++pub(super) fn reachable_now(start: u64, end: u64, writes: bool) -> bool {
++    let needs = match writes {
++        true => libc::VM_PROT_READ | libc::VM_PROT_WRITE,
++        false => libc::VM_PROT_READ,
++    };
++    mapped_with(start, end, needs)
++}
++/// [`reachable_now`] off macOS: the pages stay mapped until their release runs
++/// (`HostMemory::new`), and no comparison asks.
++#[cfg(not(any(target_os = "macos", target_os = "ios")))]
++pub(super) fn reachable_now(_start: u64, _end: u64, _writes: bool) -> bool {
++    true
++}
++/// Whether the regions of this task over `[start, end)` cover it without a gap, each with all of
++/// the protection `needs` now (`mach_vm_region`, `VM_REGION_BASIC_INFO_64`); `false` where the
+ /// kernel answers no region.
+-#[cfg(target_os = "macos")]
+-pub(super) fn mapped_writable(start: u64, end: u64) -> bool {
++#[cfg(any(target_os = "macos", target_os = "ios"))]
++fn mapped_with(start: u64, end: u64, needs: libc::vm_prot_t) -> bool {
+     unsafe extern "C" {
+         /// `<mach/mach_init.h>`: the port of this process's task.
+         static mach_task_self_: libc::mach_port_t;
+@@ -959,7 +984,7 @@
+         if answer != libc::KERN_SUCCESS || address > covered || size == 0 {
+             return false;
+         }
+-        if info[0] & libc::VM_PROT_WRITE == 0 {
++        if info[0] & needs != needs {
+             return false;
+         }
+         covered = address.saturating_add(size);
+@@ -1042,7 +1067,7 @@
+ 
+ /// [`mapped_writable`] where the runtime does not ask the system for its mappings: `false` (and no
+ /// copy is made here: the runtime reads no caller's page, [`mapped_readable`]).
+-#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
++#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "ios", windows)))]
+ pub(super) fn mapped_writable(_start: u64, _end: u64) -> bool {
+     false
+ }

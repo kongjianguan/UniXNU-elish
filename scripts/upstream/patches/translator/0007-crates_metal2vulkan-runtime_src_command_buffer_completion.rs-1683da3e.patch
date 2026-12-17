@@ -1,0 +1,63 @@
+--- a/crates/metal2vulkan-runtime/src/command_buffer/completion.rs
++++ b/crates/metal2vulkan-runtime/src/command_buffer/completion.rs
+@@ -759,6 +759,11 @@
+         } = batch;
+         lists.gathered.extend(fence.map(|fence| (queue, fence)));
+         if last {
++            crate::stage_trace::mark(
++                Arc::as_ptr(&*buffer) as usize,
++                crate::stage_trace::Stage::Seen,
++                queue.min(255) as u32,
++            );
+             let mut state = lock(&buffer.state);
+             state.times.completed = seen;
+             state.keep_holds(holds);
+@@ -1168,6 +1173,8 @@
+     value: u64,
+     /// The fence its submission signals, where it has one.
+     fence: Option<vk::Fence>,
++    /// Its command buffer, for the stage trace (`stage_trace.rs`).
++    id: usize,
+ }
+ 
+ /// `VkQueue` `queue`'s waiter (the module docs): it waits for its queue's first pending batch
+@@ -1203,6 +1210,7 @@
+                         let front = Front {
+                             value: batch.value,
+                             fence: batch.fence,
++                            id: Arc::as_ptr(&*batch.buffer) as usize,
+                         };
+                         Some((front, batch.buffer.device().clone()))
+                     }
+@@ -1224,12 +1232,23 @@
+             continue;
+         };
+         device.shared().counts.completion_armed(slept);
++        crate::stage_trace::mark(
++            front.id,
++            crate::stage_trace::Stage::PollArmed,
++            (queue.min(255) as u32) | (u32::from(slept) << 8),
++        );
+         // The wait is a section of the exit guard; once the process is exiting the waiters end,
+         // and what is pending stays pending, as Metal's does.
+         let polled = match exit_guard::enter() {
+             Some(busy) => {
++                let id = front.id;
+                 let polled = poll(&device, queue, front);
+                 let polled = stalled(watch, &device, queue, front, polled);
++                crate::stage_trace::mark(
++                    id,
++                    crate::stage_trace::Stage::PollDone,
++                    queue.min(255) as u32,
++                );
+                 drop(busy);
+                 Some(polled)
+             }
+@@ -1521,6 +1540,7 @@
+ }
+ 
+ /// The command-buffer error of a failed wait, recording a lost device.
++#[track_caller]
+ fn failure(device: &Device, error: vk::Result) -> CommandBufferError {
+     match error {
+         vk::Result::ERROR_DEVICE_LOST => {

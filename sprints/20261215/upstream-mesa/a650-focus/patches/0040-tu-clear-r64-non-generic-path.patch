@@ -1,0 +1,33 @@
+From a933c4fc2682aeac82e33731167d94855a59b7db Mon Sep 17 00:00:00 2001
+From: Zan Dobersek <zdobersek@igalia.com>
+Date: Mon, 10 Aug 2026 10:27:42 +0200
+Subject: [PATCH] tu: fix R64 image clears via non-generic clear code path
+
+Like in Turnip's generic clear code path, R64 formats should be
+adjusted to R32G32 as a supported color format. This avoids an
+assert in tu6_format_color() and keeps clears for these color
+formats functional.
+
+Signed-off-by: Zan Dobersek <zdobersek@igalia.com>
+Fixes: 9e56c7bd8f4 ("tu: Support transfer commands for R64 formats")
+Closes: https://gitlab.freedesktop.org/mesa/mesa/-/work_items/15438
+Reviewed-by: Valentine Burley <valentine.burley@collabora.com>
+Part-of: <https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/43620>
+---
+ src/freedreno/vulkan/tu_clear_blit.cc | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/src/freedreno/vulkan/tu_clear_blit.cc b/src/freedreno/vulkan/tu_clear_blit.cc
+index e5bfd00abb5..5ca204b36a6 100644
+--- a/src/freedreno/vulkan/tu_clear_blit.cc
++++ b/src/freedreno/vulkan/tu_clear_blit.cc
+@@ -3875,6 +3875,9 @@ clear_image_cp_blit(struct tu_cmd_buffer *cmd,
+    } else {
+       format = tu_aspects_to_plane(image->vk.format, aspect_mask);
+    }
++   if (format == PIPE_FORMAT_R64_SINT || format == PIPE_FORMAT_R64_UINT) {
++      format = PIPE_FORMAT_R32G32_UINT;
++   }
+ 
+    if (image->layout[0].depth0 > 1) {
+       assert(layer_count == 1);

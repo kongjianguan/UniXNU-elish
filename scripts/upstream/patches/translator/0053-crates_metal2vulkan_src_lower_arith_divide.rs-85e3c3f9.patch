@@ -1,0 +1,25 @@
+--- a/crates/metal2vulkan/src/lower/arith/divide.rs
++++ b/crates/metal2vulkan/src/lower/arith/divide.rs
+@@ -54,6 +54,22 @@
+ pub fn native(fb: &mut FunctionBuilder<'_>, f: Form, x: Value, y: Value) -> BResult<Value> {
+     match f.float_fmt() {
+         Some(FloatFmt::Half) if fb.module().half_controls() => native_16(fb, f, x, y),
++        Some(FloatFmt::Half) if fb.module().relaxed_half() => {
++            let ay = fb.glsl(GlslOp::FAbs, &[y])?;
++            let upper = fsplat(fb, f, 2f64.powi(14))?;
++            let lower = fsplat(fb, f, 2f64.powi(-14))?;
++            let past = fb.binary(BinOp::FOrdGreaterThan, ay, upper)?;
++            let below = fb.binary(BinOp::FOrdLessThan, ay, lower)?;
++            let down = fsplat(fb, f, 0.25)?;
++            let up = fsplat(fb, f, 1024.0)?;
++            let one = fsplat(fb, f, 1.0)?;
++            let scale = fb.select(below, up, one)?;
++            let scale = fb.select(past, down, scale)?;
++            let x = fb.binary(BinOp::FMul, x, scale)?;
++            let y = fb.binary(BinOp::FMul, y, scale)?;
++            let q = fb.binary(BinOp::FDiv, x, y)?;
++            narrow::round_native(fb, f, q)
++        }
+         Some(FloatFmt::F32) => scaled(fb, f, x, y),
+         Some(FloatFmt::Half) => {
+             let q = scaled(fb, f, x, y)?;

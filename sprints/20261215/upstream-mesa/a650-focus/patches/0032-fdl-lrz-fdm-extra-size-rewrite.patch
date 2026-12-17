@@ -1,0 +1,63 @@
+From 92b3cca824fd28908a802026fcedafdf06a6a495 Mon Sep 17 00:00:00 2001
+From: Connor Abbott <cwabbott0@gmail.com>
+Date: Thu, 13 Aug 2026 15:09:56 -0400
+Subject: [PATCH] freedreno/fdl: Rewrite fdl6_lrz_get_max_fdm_extra_size
+
+Make it construct a layout. We will rewrite fdl6_lrz_get_fc_size() so
+that it can no longer call it directly.
+
+Part-of: <https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/43756>
+---
+Adapted to 85fda3b36405bcaea8bffc64aa4f2651dc90770d after 0001-0029.
+Context adapted: adds a forward declaration for fdl6_lrz_layout_init because the baseline header defines fdl6_lrz_get_max_fdm_extra_size before fdl6_lrz_layout_init.
+
+diff --git a/src/freedreno/fdl/freedreno_lrz_layout.h b/src/freedreno/fdl/freedreno_lrz_layout.h
+index 5e8070d..258d54d 100644
+--- a/src/freedreno/fdl/freedreno_lrz_layout.h
++++ b/src/freedreno/fdl/freedreno_lrz_layout.h
+@@ -79,6 +79,14 @@ struct fdl_lrz_fdm_extra_size {
+    uint32_t extra_height;
+ };
+ 
++template <chip CHIP>
++static void
++fdl6_lrz_layout_init(struct fdl_lrz_layout *lrz_layout,
++                     struct fdl_layout *layout, uint32_t extra_width,
++                     uint32_t extra_height,
++                     const struct fd_dev_info *dev_info, uint32_t lrz_offset,
++                     uint32_t array_layers);
++
+ /* Get maximum size of the extra tile for VK_QCOM_fragment_density_map_offset,
+  * that keeps LRZ fast-clear enabled, if possible.
+  */
+@@ -90,7 +98,15 @@ fdl6_lrz_get_max_fdm_extra_size(const struct fd_dev_info *dev_info,
+ {
+    constexpr uint32_t MIN_TILE_SIZE_FOR_FDM_OFFSET = 192;
+ 
+-   if (fdl6_lrz_get_fc_size<CHIP>(width, height, nr_samples, array_layers) == 0) {
++   struct fdl_layout layout = {
++      .width0 = width,
++      .height0 = height,
++      .nr_samples = nr_samples,
++   };
++   struct fdl_lrz_layout lrz_layout;
++   fdl6_lrz_layout_init<CHIP>(&lrz_layout, &layout, 0, 0, dev_info, 0,
++                              array_layers);
++   if (lrz_layout.lrz_fc_size == 0) {
+       return {dev_info->tile_max_w, dev_info->tile_max_h};
+    }
+ 
+@@ -99,10 +115,9 @@ fdl6_lrz_get_max_fdm_extra_size(const struct fd_dev_info *dev_info,
+    uint32_t min_extra_size = MAX2(step, MIN_TILE_SIZE_FOR_FDM_OFFSET);
+ 
+    while (max_extra_size > min_extra_size) {
+-      if (fdl6_lrz_get_fc_size<CHIP>(width + max_extra_size,
+-                                     height + max_extra_size, nr_samples,
+-                                     array_layers) != 0) {
+-
++      fdl6_lrz_layout_init<CHIP>(&lrz_layout, &layout, max_extra_size,
++                                 max_extra_size, dev_info, 0, array_layers);
++      if (lrz_layout.lrz_fc_size != 0) {
+          return {util_round_down_npot(max_extra_size, dev_info->gmem_align_w),
+                  util_round_down_npot(max_extra_size, dev_info->gmem_align_h)};
+       }

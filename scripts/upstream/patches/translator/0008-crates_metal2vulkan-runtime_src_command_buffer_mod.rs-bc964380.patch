@@ -1,0 +1,253 @@
+--- a/crates/metal2vulkan-runtime/src/command_buffer/mod.rs
++++ b/crates/metal2vulkan-runtime/src/command_buffer/mod.rs
+@@ -1139,6 +1139,9 @@
+     /// Its first batch was submitted: from then on it holds what its commands took and the
+     /// live buffers' table its resident set was made of until it completes.
+     submitted: bool,
++    /// Its last batch returned from `vkQueueSubmit`: every batch of the command buffer reached
++    /// the kernel queue (`publish` with `batch.last`).
++    all_submitted: bool,
+     /// The batches before this one lie in event groups judged as they were submitted
+     /// (`State::first_submission`, `State::later_group`): a rebind encodes again only encoders
+     /// of the groups from here (`reencode.rs`).
+@@ -1367,6 +1370,7 @@
+             stepped_tables: Vec::new(),
+             listing: None,
+             submitted: false,
++            all_submitted: false,
+             judged_to: 0,
+             protection: protection::Protection::default(),
+             failing: Vec::new(),
+@@ -1545,6 +1549,7 @@
+             stepped_tables,
+             listing,
+             submitted,
++            all_submitted,
+             judged_to,
+             protection,
+             failing,
+@@ -1674,6 +1679,7 @@
+         self.stepped_tables = stepped_tables;
+         self.listing = listing;
+         self.submitted = submitted;
++        self.all_submitted = all_submitted;
+         self.judged_to = judged_to;
+         self.protection = protection;
+         self.failing = failing;
+@@ -3092,6 +3098,11 @@
+ }
+ 
+ impl CommandBuffer {
++    /// Stable trace identity for this command buffer until its completion.
++    pub fn diagnostic_id(&self) -> u64 {
++        Arc::as_ptr(&self.0) as u64
++    }
++
+     /// A new command buffer of `root`, on its place `queue`, holding `slot` of it.
+     pub(super) fn new(queue: &QueueGen, root: &CommandQueue, slot: Slot) -> CommandBuffer {
+         // A state a released command buffer left, reset (`spare_states.rs`).
+@@ -4289,9 +4300,12 @@
+         let modified = &shared.modified;
+         let commit = modified.take_at_commit(|wanted, count| self.may_use(wanted, count));
+         self.state().commit = commit;
++        let id = Arc::as_ptr(&self.0) as usize;
++        crate::stage_trace::mark(id, crate::stage_trace::Stage::CommitCall, 0);
+         // Left to wait for the last render encoder's end, where its call left it to the device's
+         // lowering thread and the thread has not lowered it, or for the commits left so.
+         if failure.is_none() && self.queue_commit(call, hand)? {
++            crate::stage_trace::mark(id, crate::stage_trace::Stage::CommitQueued, 0);
+             return Ok(());
+         }
+         // The last render encoder's end, where its call left it to the device's lowering thread.
+@@ -4394,6 +4408,16 @@
+         run: CommitRun,
+         hand: Hand,
+     ) -> Result<(), Error> {
++        let run_kind = match run {
++            CommitRun::AtCall => 0,
++            CommitRun::Queued => 1,
++            CommitRun::Refused => 2,
++        };
++        crate::stage_trace::mark(
++            Arc::as_ptr(&self.0) as usize,
++            crate::stage_trace::Stage::CommitRun,
++            run_kind,
++        );
+         let _for = self.notices_for();
+         // The waiting fetched render targets take their storage form at this commit where it
+         // allows (`storage_form.rs`): one atomic read where none waits. The scheduler's thread
+@@ -4686,6 +4710,11 @@
+                 return Err(error);
+             }
+         };
++        crate::stage_trace::mark(
++            Arc::as_ptr(&self.0) as usize,
++            crate::stage_trace::Stage::Prepared,
++            prepared.len() as u32,
++        );
+         // The first segment a host step records, which the device announces (a loop's check, a
+         // staged scatter's CPU copy and a splice's record nothing).
+         let announced = segments
+@@ -5400,6 +5429,62 @@
+         Ok(())
+     }
+ 
++    /// Block until every batch of the command buffer (including any writeback) has been
++    /// submitted to the kernel queue (`publish` with `batch.last`), or it failed/refused/timed
++    /// out. Forces any held coalesced group containing this command buffer to submit without
++    /// waiting for GPU completion. Returns `0` on submission, `1` on timeout, `-1` on error.
++    pub fn wait_until_submitted_for(&self, timeout: Option<Duration>) -> i32 {
++        let deadline = timeout.and_then(|d| Instant::now().checked_add(d));
++        let submitted_now = {
++            let state = self.state();
++            if state.status == CommandBufferStatus::NotEnqueued && state.queued_commit.is_none() {
++                return -1;
++            }
++            all_submitted(&state)
++        };
++        let _blocked = match scheduled_wait(running(), self.0.target(), submitted_now) {
++            Answer::Refuse(_) => return -1,
++            Answer::Return | Answer::Wait => None,
++            Answer::Block(from) => match contexts::block(from, self.0.context()) {
++                Ok(blocked) => Some(blocked),
++                Err(_) => return -1,
++            },
++        };
++        self.settle_commit();
++        if self.state().status == CommandBufferStatus::NotEnqueued {
++            return -1;
++        }
++        self.0.waits_for_completion();
++        let mut state = self.state();
++        while !all_submitted(&state) {
++            if exit_guard::closed() {
++                return -1;
++            }
++            let slice = match deadline {
++                Some(deadline) => {
++                    let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
++                        return 1;
++                    };
++                    remaining.min(exit_guard::WAKE)
++                }
++                None => exit_guard::WAKE,
++            };
++            state.parked += 1;
++            state = self
++                .0
++                .changed
++                .wait_timeout(state, slice)
++                .unwrap_or_else(std::sync::PoisonError::into_inner)
++                .0;
++            state.parked -= 1;
++        }
++        if state.failure.is_some() || state.status == CommandBufferStatus::Error {
++            -1
++        } else {
++            0
++        }
++    }
++
+     /// `waitUntilCompleted`: block until the command buffer completed or failed and its
+     /// completed handlers ran. It returns on device loss (the status is then `Error`). Where a
+     /// batch of it is held for one kernel submission with later ones while its queue's earlier
+@@ -6779,6 +6864,8 @@
+                 Some(hang::Scheduling::Hang { taken: false, .. })
+             ) {
+                 state.hang_scheduling = None;
++            }
++            if state.parked > 0 {
+                 self.changed.notify_all();
+             }
+         }
+@@ -6997,6 +7084,7 @@
+         result: Result<(), CommandBufferError>,
+     ) {
+         let (contexts, queue) = (buffer.device.shared().contexts.clone(), buffer.queue.id());
++        let id = Arc::as_ptr(&*buffer) as usize;
+         let (signallers, own): (Vec<Arc<Follow>>, _) = {
+             let state = lock(&buffer.state);
+             let signallers = (state.waited.iter())
+@@ -7060,12 +7148,16 @@
+                 let ran = contexts.run_here(queue, item, may_run);
+                 drop(unheld);
+                 match ran {
+-                    Ok(()) => return,
++                    Ok(()) => {
++                        crate::stage_trace::mark(id, crate::stage_trace::Stage::Finished, 1);
++                        return;
++                    }
+                     Err(item) => item,
+                 }
+             }
+             None => item,
+         };
++        crate::stage_trace::mark(id, crate::stage_trace::Stage::Finished, 2);
+         posted(contexts.post(queue, item.whole()));
+     }
+ 
+@@ -7085,6 +7177,8 @@
+     /// The first part of [`complete`](Self::complete), to its completion-seen handlers: its
+     /// status final, they ran. What the rest needs is answered.
+     fn complete_seen(self: &Arc<Self>, result: Result<(), CommandBufferError>) -> Rest {
++        let trace = Arc::as_ptr(self) as usize;
++        crate::stage_trace::mark(trace, crate::stage_trace::Stage::CompleteBegin, 0);
+         // A thread sleeps on `changed`, as the state's lock below reads.
+         let parked;
+         // Its first command pool, where it settled, posted to the device's begin-ahead thread once
+@@ -7328,6 +7422,7 @@
+         }
+         // The holds taken above go here, with no lock of the command buffer's held, before any
+         // handler of its runs: a detach from one of them detaches (`detach.rs`).
++        crate::stage_trace::mark(trace, crate::stage_trace::Stage::CompleteState, 0);
+         drop(submitted_holds);
+         drop(held_to_submission);
+         #[cfg(unix)]
+@@ -7361,6 +7456,7 @@
+     /// handlers ran ([`complete_seen`](Self::complete_seen)): its completed handlers, its queue's
+     /// slot, its releases and its gate.
+     fn complete_rest(self: &Arc<Self>, rest: Rest) {
++        let trace = Arc::as_ptr(self) as usize;
+         let Rest {
+             settled_pool,
+             released_versions,
+@@ -7387,6 +7483,7 @@
+                 exit_guard::program(|| handler(&buffer));
+             }
+         }
++        crate::stage_trace::mark(trace, crate::stage_trace::Stage::CompleteHandlers, 0);
+         let handled = Instant::now();
+         drop(buffer);
+         // Its queue's slot comes back as its last completed handler returns, as Metal's does: a
+@@ -7492,6 +7589,7 @@
+         }
+         // The gate notifies its waiters only where it opened here, which this transition's own
+         // hold holds it from: the notify for them is that hold's, as it goes (`gate.rs`).
++        crate::stage_trace::mark(trace, crate::stage_trace::Stage::CompleteRetained, 0);
+         let notified = self.gate.finish();
+         self.device.shared().counts.command_buffer_wake(notified);
+         // Its pool's primaries begun ahead, where no command buffer took the pool since
+@@ -7502,6 +7600,7 @@
+             let shared = self.device.shared();
+             (shared.begin_ahead).post(pool, || shared.spares.begin_targets(shared));
+         }
++        crate::stage_trace::mark(trace, crate::stage_trace::Stage::CompleteEnd, 0);
+     }
+ }
+ 
+@@ -7755,6 +7854,15 @@
+ /// wait returns only then), or it finished, or failed without being scheduled.
+ fn scheduled(state: &State) -> bool {
+     state.scheduled_ran
++        || matches!(
++            state.status,
++            CommandBufferStatus::Completed | CommandBufferStatus::Error
++        )
++}
++
++fn all_submitted(state: &State) -> bool {
++    state.all_submitted
++        || state.failure.is_some()
+         || matches!(
+             state.status,
+             CommandBufferStatus::Completed | CommandBufferStatus::Error

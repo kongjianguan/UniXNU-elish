@@ -1,0 +1,10 @@
+--- a/crates/metal2vulkan/src/lower/emit.rs
++++ b/crates/metal2vulkan/src/lower/emit.rs
+@@ -107,6 +107,7 @@
+     // And every `half` rounding's quantize the device's form.
+     mb.set_quantize_form(plan.families.arith.quantize);
+     mb.set_native_half(plan.families.arith.native_half);
++    mb.set_relaxed_half(plan.families.arith.relaxed_half);
+     mb.set_native_half_nans(plan.families.arith.native_half_nans);
+     mb.set_half_controls(plan.families.arith.controls);
+     let mut d = Declared::default();

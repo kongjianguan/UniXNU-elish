@@ -1,0 +1,256 @@
+--- a/NativeAdrenoMetalPlugin.mm
++++ b/NativeAdrenoMetalPlugin.mm
+@@ -8,6 +8,7 @@
+ // gets its own native device too (its own driver connection, GPU address space and shader cache), as every process does with Apple's
+ // own GPU plugin.
+ #import <Foundation/Foundation.h>
++#include <memory>
+ #include <string>
+ #include <sys/stat.h>
+ #include <dirent.h>
+@@ -18,6 +19,7 @@
+ #include <pthread.h>
+ #include <thread>
+ #include <dlfcn.h>
++#include <fcntl.h>
+ #if __has_feature(ptrauth_calls)
+ #include <ptrauth.h>
+ #endif
+@@ -90,10 +92,25 @@
+     gpu->port = port;
+     return gpu;
+ }
++// The accelerator service publishes NativeMetalWithhold (GpuProbe.cpp); its value is the Metal frontend's family policy. The old
++// property reached no reader, so the frontend still answered the families the service had withheld.
++static std::string acceleratorString(unsigned port, CFStringRef key) {
++    void *iokit = dlopen("/System/Library/Frameworks/IOKit.framework/IOKit", RTLD_NOW | RTLD_LOCAL);
++    if (!iokit) return {};
++    auto property = (CFTypeRef (*)(unsigned, CFStringRef, CFAllocatorRef, unsigned))dlsym(iokit, "IORegistryEntryCreateCFProperty");
++    if (!property) return {};
++    CFTypeRef value = property(port, key, kCFAllocatorDefault, 0);
++    if (!value) return {};
++    std::string text;
++    if (CFGetTypeID(value) == CFStringGetTypeID()) {
++        char buffer[128] = {};
++        if (CFStringGetCString((CFStringRef)value, buffer, sizeof buffer, kCFStringEncodingUTF8)) text = buffer;
++    }
++    CFRelease(value);
++    return text;
++}
+ static std::string gCacheDirectory;   // the runtime's cache directory (the one that opened the device), exported by CacheExport.h
+ static bool gFillsSystemCache;        // the render server opened its device in the system shader cache's directory (SharedShaderCache.h)
+-// Progress markers 0x68xx (GPU6): 6800 entered, 6801 Turnip found, 6802 device made, 6803 returned to the discovery, 68f1 no Turnip, 68f2 no device.
+-static unsigned gDiagBits;
+ // Reads of the render server's own state for the framebuffer-format question (diagnostic only, for the exact QuartzCore of the target image; a read
+ // that fails or a build that differs reports zeros). Each value is one marker, 0x7Kvv: K picks the item, vv the value.
+ static bool readTask(uintptr_t address, void *out, size_t size) {
+@@ -192,6 +209,64 @@
+     return nullptr;
+ }
+ static unsigned gClientPort;
++static const char *gTuDebugSource = "none";
++static std::unique_ptr<Gpu> gElishDiagnosticGpu;
++
++extern "C" const char *native_bridge_elish_diagnostic_process(void) {
++    static const char *name = []() -> const char * {
++        const char *process = getprogname();
++        NSString *bundle = NSBundle.mainBundle.bundleIdentifier;
++        if (!strcmp(process, "WidgetRenderer_Default") ||
++            [bundle isEqualToString:@"com.apple.chrono.WidgetRenderer-Default"]) return "Widget";
++        if (!strcmp(process, "chronod") || [bundle isEqualToString:@"com.apple.chronoservices"]) return "chronod";
++        if (!strcmp(process, "com.apple.WebKit.GPU") ||
++            [bundle isEqualToString:@"com.apple.WebKit.GPU"]) return "WebKit.GPU";
++        return nullptr;
++    }();
++    return name;
++}
++
++extern "C" void native_bridge_elish_diagnostic(const char *text) {
++    if (!gElishDiagnosticGpu) return;
++    pthread_mutex_lock(&gStreamLock);
++    gElishDiagnosticGpu->mark(0x7ffd);
++    for (unsigned i = 0; i < 63 && text[i]; ++i)
++        gElishDiagnosticGpu->mark(0x7200 | static_cast<uint8_t>(text[i]));
++    gElishDiagnosticGpu->mark(0x7ffc);
++    pthread_mutex_unlock(&gStreamLock);
++}
++
++static void reportElishDevice(const char *cache, bool opened) {
++    const char *name = native_bridge_elish_diagnostic_process();
++    if (!name) return;
++    char text[64];
++    snprintf(text, sizeof text, "r26 cache=%s device=%s", cache, opened ? "open" : "nil");
++    native_bridge_elish_diagnostic(text);
++    const char *debug = getenv("TU_DEBUG");
++    snprintf(text, sizeof text, "r26 tu=%.32s via=%s", debug ? debug : "", gTuDebugSource);
++    native_bridge_elish_diagnostic(text);
++}
++
++// One bounded line per process: the effective settings, before a device's first open, and what the open produced. The A/B images
++// changed tu-debug= but none of their logs could say whether the target processes read it; this file answers that directly.
++static void writeEffectiveState(const char *cache, bool opened, const char *failure) {
++    const char *tuDebug = getenv("TU_DEBUG");
++    const char *withhold = getenv("NMB_WITHHOLD");
++    char line[768];
++    snprintf(line, sizeof line, "proc=%s pid=%d tu_debug=%s source=%s withhold=%s cache=%s device=%s failure=%s\n",
++             getprogname(), (int)getpid(), tuDebug ? tuDebug : "", gTuDebugSource, withhold ? withhold : "",
++             cache && cache[0] ? cache : "", opened ? "open" : "refused", failure ? failure : "");
++    os_log(OS_LOG_DEFAULT, "NativeAdrenoMetal state: %{public}s", line);
++    const char *directory = "/private/var/tmp/NativeAdrenoMetal.trace";
++    mkdir(directory, 0755);
++    char path[160];
++    snprintf(path, sizeof path, "%s/state-%d.log", directory, (int)getpid());
++    const int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
++    if (fd < 0) return;
++    const size_t length = strlen(line);
++    (void)!write(fd, line, length);
++    close(fd);
++}
+ static void clientFailure(unsigned port, const char *step, const char *detail) {
+     if (Gpu *gpu = makeGpu(port)) {
+         // The row holds 63 characters: the common prefix goes, and a long reason keeps its start (what was refused) and its end (why).
+@@ -218,7 +293,11 @@
+ }
+ static id clientDevice(unsigned port) {
+     char turnip[1024];
+-    if (!turnip::libraryPath(turnip, sizeof turnip) || access(turnip, R_OK) != 0) {clientFailure(port, "no-turnip", ""); return nil;}
++    if (!turnip::libraryPath(turnip, sizeof turnip) || access(turnip, R_OK) != 0) {
++        reportElishDevice("no-turnip", false);
++        clientFailure(port, "no-turnip", "");
++        return nil;
++    }
+     uint64_t registryID = 0;
+     if (void *iokit = dlopen("/System/Library/Frameworks/IOKit.framework/IOKit", RTLD_NOW | RTLD_LOCAL)) {
+         if (auto retain = (int (*)(unsigned))dlsym(iokit, "IOObjectRetain")) retain(port);
+@@ -234,23 +313,37 @@
+         return native_bridge_metal_open(turnip, root.c_str(), registryID, nullptr);
+     }
+ #endif
+-    char candidates[3][512] = {};
++    char candidates[4][512] = {};
+     if (!confstr(_CS_DARWIN_USER_CACHE_DIR, candidates[0], sizeof candidates[0] - 16)) candidates[0][0] = 0;
+     if (!confstr(_CS_DARWIN_USER_TEMP_DIR, candidates[1], sizeof candidates[1] - 16)) candidates[1][0] = 0;
+-    strlcpy(candidates[2], sharedShaderCacheDirectory().c_str(), sizeof candidates[2]);
++#if TARGET_OS_IOS
++    if ([NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.apple.chrono.WidgetRenderer-Default"]) {
++        // WidgetRenderer's signed sandbox allows writes under Library/Caches/com.apple.chrono.
++        NSString *caches = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject;
++        NSString *cache = [caches stringByAppendingPathComponent:@"com.apple.chrono/org.unixnu.metal.t970"];
++        if (![cache getFileSystemRepresentation:candidates[3] maxLength:sizeof candidates[3]] ||
++            ![NSFileManager.defaultManager createDirectoryAtPath:cache withIntermediateDirectories:YES
++                                                      attributes:@{NSFilePosixPermissions: @0700} error:nullptr])
++            candidates[3][0] = 0;
++    }
++#endif
+     id device = nil;
+-    const char *lastError = "";
++    std::string lastError;
+     unsigned usable = 0;
+-    for (unsigned i : {2u, 0u, 1u}) {
++    const char *cacheMode = "retry";
++    const char *const cacheModes[] = {"user", "temp", "shared", "chrono"};
++    char selected[512] = {};
++    for (unsigned i : {3u, 2u, 0u, 1u}) {
+         if (device) break;
++        if (i == 2) strlcpy(candidates[i], sharedShaderCacheDirectory().c_str(), sizeof candidates[i]);
+         if (!candidates[i][0]) continue;
+         // In the user cache directory the cache sits inside Metal's own shader cache directory (com.apple.metal): a sandboxed process may
+         // write there whenever its profile lets Metal cache shaders at all (macOS iconservicesagent: its profile allows METAL_CACHE_PATH
+         // and denied every write to <cache>/m2v, so each of its launches compiled every pipeline again and it was killed at its memory
+         // limit within seconds).
+         if (i == 0) {strlcat(candidates[i], "com.apple.metal", sizeof candidates[i]); mkdir(candidates[i], 0700); strlcat(candidates[i], "/", sizeof candidates[i]);}
+-        if (i != 2) strlcat(candidates[i], "m2v", sizeof candidates[i]);
+-        mkdir(candidates[i], 0700);
++        if (i < 2) strlcat(candidates[i], "m2v", sizeof candidates[i]);
++        if (i != 3) mkdir(candidates[i], 0700);
+         if (access(candidates[i], W_OK) != 0) continue;
+         ++usable;
+         @try {
+@@ -259,20 +352,27 @@
+             device = nil;
+             lastError = "exception";
+         }
+-        if (!device && !lastError[0]) lastError = nmb_last_error();
+-    }
+-    if (!device && !usable) {
++        if (device) {
++            strlcpy(selected, candidates[i], sizeof selected);
++            cacheMode = cacheModes[i];
++        }
++        if (!device && lastError.empty()) lastError = nmb_last_error();
++    }
++    if (!device) {
+         setenv("METAL2VULKAN_SHADER_CACHE_OPTIONAL", "1", 1);
+         const char *path = candidates[0][0] ? candidates[0] : candidates[1][0] ? candidates[1] : "/var/mobile/tmp/m2v";
++        strlcpy(selected, path, sizeof selected);
+         @try {
+             device = native_bridge_metal_open(turnip, path, registryID, nullptr);
++            if (!device) lastError = nmb_last_error();
+         } @catch (NSException *exception) {
+             device = nil;
+             lastError = "exception";
+         }
+-        if (!device && !lastError[0]) lastError = nmb_last_error();
+-    }
+-    if (!device) clientFailure(port, usable ? "no-device" : "no-cachedir", lastError);
++    }
++    reportElishDevice(cacheMode, device != nil);
++    writeEffectiveState(selected, device != nil, device ? nullptr : lastError.c_str());
++    if (!device) clientFailure(port, usable ? "no-device" : "no-cachedir", lastError.c_str());
+     // The client's first problem, once, on the same text line, sent from the thread that hit it: WidgetRenderer crashed on a nil render
+     // encoder with no reason anywhere readable (its own log lines need the plugin's format strings, which the device does not keep), and a
+     // once-a-second reader never ran before the crash (i568).
+@@ -326,12 +426,25 @@
+     @synchronized([NativeAdrenoMetalDeviceBase class]) {
+         if (tried) return device;
+         tried = true;
++        if (native_bridge_elish_diagnostic_process()) gElishDiagnosticGpu.reset(makeGpu(port));
+         exceptiondiag::start(); // the throw site of an uncaught exception, for the kernel's THROW row (ExceptionDiag.h)
++        gTuDebugSource = getenv("TU_DEBUG") ? "env" : "none";
++        const std::string turnipDebug = acceleratorString(port, CFSTR("NativeTurnipDebug"));
++        if (!turnipDebug.empty()) {
++            setenv("TU_DEBUG", turnipDebug.c_str(), 1);
++            gTuDebugSource = "registry";
++        }
+         // /private/var/ngpu/tu_debug, when present, holds TU_DEBUG for every Metal process (the boot argument tu-debug= comes after it).
+         if (FILE *flags = fopen("/private/var/ngpu/tu_debug", "r")) {
+             char line[128] = {};
+-            if (fgets(line, sizeof line, flags)) {line[strcspn(line, "\n")] = 0; setenv("TU_DEBUG", line, 1);}
++            if (fgets(line, sizeof line, flags)) {line[strcspn(line, "\n")] = 0; setenv("TU_DEBUG", line, 1); gTuDebugSource = "file";}
+             fclose(flags);
++        }
++        // The accelerator's family policy, into the frontend's one process-wide setting. An absent property clears an inherited value.
++        {
++            const std::string withhold = acceleratorString(port, CFSTR("NativeMetalWithhold"));
++            if (withhold.empty()) unsetenv("NMB_WITHHOLD");
++            else setenv("NMB_WITHHOLD", withhold.c_str(), 1);
+         }
+         // tu-debug=<flags>: TU_DEBUG for every Metal process (an experiment: sysmem renders without GMEM load and store, gmem always with them).
+         {
+@@ -343,6 +456,7 @@
+                     strlcpy(value, at + strlen("tu-debug="), sizeof value);
+                     value[strcspn(value, " ")] = 0;
+                     setenv("TU_DEBUG", value, 1);
++                    gTuDebugSource = "boot";
+                     // Turnip's log (what perf and the other flags print) goes to the system log and to a file of this process beside
+                     // the frame trace: a daemon's stderr goes nowhere, and the system log keeps warnings and errors only.
+                     setenv("MESA_LOG", "file,syslog", 0);
+@@ -495,7 +609,6 @@
+                 if (CFTypeRef caps = copyAnswer(CFSTR("AoKnINTLPoKML3ctoP0AZg"))) {bits |= 16; CFRelease(caps);}
+             }
+             if (getuid() != 0) bits |= 32;
+-            gDiagBits = bits;
+             gpu->mark(0x6A00 | bits);
+         }
+         // The render server compresses its framebuffer (an Apple/AGX layout this GPU does not write) unless told not to; the display driver takes plain rows.
+@@ -622,8 +735,10 @@
+             char text[64];
+             snprintf(text, sizeof text, "PUB no device: %.40s", nmb_last_error());
+             streamText(*gpu, text);
++            writeEffectiveState("", false, nmb_last_error());
+             return nil;
+         }
++        writeEffectiveState(gCacheDirectory.c_str(), true, nullptr);
+         gpu->mark(0x6802);
+         // The display hand-off client on its own thread: it only serves, not the discovery.
+         pthread_t scanout;

@@ -1,0 +1,128 @@
+--- a/crates/metal2vulkan-runtime/src/texture.rs
++++ b/crates/metal2vulkan-runtime/src/texture.rs
+@@ -91,7 +91,7 @@
+ use super::in_place::{self, PagesClass, Refusal, ShadowCause, Verdict};
+ use super::key_hash::KeyMap;
+ use super::linear_plan::{
+-    aliases, check_linear_limits, linear_lack, Between, LinearImage, LinearLack,
++    aliases, check_linear_limits, linear_lack, tile_store_fits, Between, LinearImage, LinearLack,
+ };
+ use super::memory::{BoundMemory, MemoryClass, Placement, FD_BLOCKS_HANDLE};
+ use super::nan_clear;
+@@ -138,6 +138,7 @@
+ use heap_two_planes::TwoPlaneHeapLayout;
+ use lazy_shadow::{LazyShadow, Over, ShadowRecipe, StorageCell, Stored};
+ use metal2vulkan::bind::{AstcDecode, EtcDecode, ImageViewDesc, PvrtcDecode, TextureFacts};
++use metal2vulkan::device::HostPageTexturePolicy;
+ use metal2vulkan::device::{
+     DeviceDescription, DeviceProfile, DriverFact, FormatSupport, VkFeature,
+ };
+@@ -209,7 +210,8 @@
+ pub(crate) use decoded_twin::TwinRead;
+ pub(crate) use texel_rows::RowsInPlace;
+ use view_shadow::ViewHold;
+-pub(crate) use ycbcr_image::{KeptImage, PlanesInPlace};
++pub use ycbcr_image::{ycbcr_surface_counts, YCbCrSurfaceCounts};
++pub(crate) use ycbcr_image::{ImageAlive, KeptImage, PlanesInPlace};
+ pub(crate) use ycbcr_planes::KeptTexels;
+ 
+ pub(crate) use attached_reads::{
+@@ -2948,6 +2950,32 @@
+                 self.host_shadowed(shadowed, (usage, &plan), descriptor, pending)?
+             }
+             Route::Device { holds } => {
++                // Rows that lie apart alias the buffer's bytes, written too, under
++                // `HostPageTexturePolicy::InPlaceWrites`: the bytes between them are no texel's,
++                // and a program that pads its framebuffers (a window server's) keeps nothing
++                // there. A written texture's tile stores must stay within its rows
++                // (`linear_plan::tile_store_fits`). Rows that share bytes stay refused.
++                let policy = self.compile_device().policy().host_page_textures;
++                let writes = usage.intersects(
++                    TextureUsage::RENDER_TARGET
++                        | TextureUsage::SHADER_WRITE
++                        | TextureUsage::SHADER_ATOMIC,
++                );
++                let holds = match holds {
++                    Err(_)
++                        if policy == HostPageTexturePolicy::InPlaceWrites
++                            && texels.layout.shared_bytes() == 0
++                            && (!writes
++                                || tile_store_fits(
++                                    &texels.layout,
++                                    u64::from(layout.extent[0]),
++                                    texels.buffer.length(),
++                                )) =>
++                    {
++                        Ok(Between::Unobserved)
++                    }
++                    holds => holds,
++                };
+                 let over = (&*texels, &holds, usage);
+                 match self.alias_over_device(&plan, (descriptor, layout), over, &facts)? {
+                     Ok((image, count)) => {
+@@ -4641,6 +4669,15 @@
+         Ok((raw, placement))
+     }
+ 
++    /// Let the parked images go whose time is up, or every one where `all` (`Recycler::aged`):
++    /// how many went.
++    pub(super) fn age_parked_images(&self, all: bool) -> usize {
++        let gone = lock(&self.shared().textures.recycled).aged(Instant::now(), all);
++        let count = gone.len();
++        self.let_go_parked(gone);
++        count
++    }
++
+     /// Destroy the parked images the recycler let go of, `gone`.
+     fn let_go_parked(&self, gone: recycle::Gone<vk::Image>) {
+         if gone.is_empty() {
+@@ -6122,6 +6159,7 @@
+     /// The buffer's bytes a texture buffer is, or `None` for a texture with an image.
+     pub(super) fn texels(&self) -> Option<&Texels> {
+         match self.stored() {
++            Stored::Made(Storage::Texels(_)) if self.image_later().is_some() => None,
+             Stored::Made(Storage::Texels(texels)) => Some(texels),
+             Stored::Made(Storage::Image(_) | Storage::Alias { .. } | Storage::Shadow { .. })
+             | Stored::Unmade(_) => None,
+@@ -7130,6 +7168,30 @@
+         }
+         self.0.heap.as_ref()?;
+         self.heap_place().map(|place| place.size)
++    }
++
++    /// The bytes placed for this texture's backing image, for a native frontend's
++    /// `MTLResource.allocatedSize` accounting. This reports Vulkan storage rather
++    /// than Apple's texture layout. Heap textures use their allocated range;
++    /// buffer textures share their buffer's length. Unowned and sparse images
++    /// return zero because their allocation is not owned by this texture.
++    pub fn backing_allocation_size(&self) -> u64 {
++        if let Some(size) = self.allocated_size() {
++            return size;
++        }
++        if let Some(texels) = self.buffer_texels() {
++            return texels.buffer.length();
++        }
++        let Ok(image) = self.image() else {
++            return 0;
++        };
++        match &image.owner {
++            Owner::Runtime { placement, .. } => placement.size(),
++            Owner::HeapShadow(shadow) => shadow.placement.size(),
++            Owner::HeapUnaliased(unaliased) => unaliased.placement.size(),
++            Owner::ViewShadow(shadow) => shadow.placement.size(),
++            _ => 0,
++        }
+     }
+ 
+     /// `makeAliasable`: a heap texture's bytes may be another resource's from now on. An
+@@ -7457,6 +7519,10 @@
+         id_use: IdUse,
+     ) -> Result<Texture, Error> {
+         self.check_viewable(call)?;
++        // A two-plane YCbCr texture over its planes alone makes no view.
++        if self.image_later().is_some() {
++            return Err(Error::NotImplemented(RuntimeGap::Textures));
++        }
+         if let IdUse::Program(placement) = id_use {
+             self.generation().check_texture_placement(
+                 call,

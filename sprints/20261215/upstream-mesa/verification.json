@@ -1,0 +1,355 @@
+{
+  "baseline": "85fda3b36405bcaea8bffc64aa4f2651dc90770d",
+  "files": [
+    "src/compiler/nir/nir_opt_peephole_select.c",
+    "src/freedreno/common/freedreno_dev_info.h",
+    "src/freedreno/common/freedreno_devices.py",
+    "src/freedreno/ir3/instr-a3xx.h",
+    "src/freedreno/ir3/ir3_context.c",
+    "src/freedreno/ir3/ir3_legalize.c",
+    "src/freedreno/ir3/ir3_nir_analyze_ubo_ranges.c",
+    "src/freedreno/ir3/ir3_ra.c",
+    "src/freedreno/ir3/ir3_ra.h",
+    "src/freedreno/ir3/ir3_sched.c",
+    "src/freedreno/qrisc/util.h",
+    "src/freedreno/registers/adreno/a6xx.xml",
+    "src/freedreno/vulkan/tu_clear_blit.cc",
+    "src/freedreno/vulkan/tu_cmd_buffer.cc",
+    "src/freedreno/vulkan/tu_descriptor_set.cc",
+    "src/freedreno/vulkan/tu_descriptor_set.h",
+    "src/freedreno/vulkan/tu_pass.cc",
+    "src/freedreno/vulkan/tu_pipeline.cc",
+    "src/freedreno/vulkan/tu_shader.cc",
+    "src/freedreno/vulkan/tu_util.cc",
+    "src/gallium/drivers/freedreno/a6xx/fd6_emit.cc"
+  ],
+  "forward_results": [
+    {
+      "ok": true,
+      "patch": "0001-freedreno-qrisc-a650-a660-ids.patch",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0002-freedreno-a650-tpl1-eco.patch",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0003-tu-a650-gras-mode.patch",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0004-tu-a6xx-d32s8-hang.patch",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0005-tu-a6xx-stencil-toggle.patch",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0006-nir-peephole-select-invocation.patch",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0007-ir3-algebraic-late-fixed-point.patch",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0008-ir3-fsat-float-only.patch",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0009-ir3-load-const-9bit-bound.patch",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0010-tu-texel-buffer-unsigned-bounds.patch",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0011-tu-descriptor-set-free-on-failure.patch",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0012-tu-descriptor-pool-error-kind.patch",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0013-tu-descriptor-set-uaf.patch",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0014-tu-descriptor-set-alignment.patch",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0015-tu-shared-consts-invalidate-order.patch",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0016-tu-impossible-gmem-layout.patch",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0017-tu-tile-division.patch",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0018-ir3-keep-jump-sync-flags.patch",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0019-ir3-register-bank-bounds.patch",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0020-tu-bindless-invalidate.patch",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0021-tu-wfi-before-reg-read.patch",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0022-tu-a6xx-transform-feedback-counter-offset.patch",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0023-tu-empty-fs-dynamic-offset.patch",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0024-tu-lrz-clear-wfi.patch",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0025-freedreno-vpc-rast-stream-register-layout.patch",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0026-ir3-barrier-wave-register-budget.patch",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0027-ir3-double-only-register-limit-unit.patch",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0028-ir3-sched-kill-other-block.patch",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0029-ir3-kill-after-bary-dag.patch",
+      "stderr": ""
+    }
+  ],
+  "forward_verified_count": 29,
+  "patch_count": 29,
+  "reverse_results": [
+    {
+      "ok": true,
+      "patch": "0029-ir3-kill-after-bary-dag.patch",
+      "sha256": "7820a2b73ac77bcab0803bdc297a8a3764c50ccee7b700933956649efee85515",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0028-ir3-sched-kill-other-block.patch",
+      "sha256": "bfa3a6370e962e391278fccf3c8d5c2f79b8e5940d87d12efdc4141c369c178f",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0027-ir3-double-only-register-limit-unit.patch",
+      "sha256": "e8a5cac0f49cd84d81f2c18a5af241c0466be8f3bfac3f411944e55d832759c1",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0026-ir3-barrier-wave-register-budget.patch",
+      "sha256": "a3885038370db5cc0f2a19bfb20ba8a80ae4605d8ab0ed570f167ee015db8a89",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0025-freedreno-vpc-rast-stream-register-layout.patch",
+      "sha256": "9d7ce8cdb420b4435dd63b86ba62c85273867bbca8d1960328f10eb3229f343e",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0024-tu-lrz-clear-wfi.patch",
+      "sha256": "73c529cfa87644032039d006b91bb1550a9ae08528642bcfba73b4630effdcbb",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0023-tu-empty-fs-dynamic-offset.patch",
+      "sha256": "cc8a716bf01acd91e09856e68b248318d38047755e821d85b593a249fe7d9b11",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0022-tu-a6xx-transform-feedback-counter-offset.patch",
+      "sha256": "bb231ca5d8711df42bc4ea7d30a4bad267077848e2b3eab85b74c3339d3df2bf",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0021-tu-wfi-before-reg-read.patch",
+      "sha256": "a8a299192283dfb0c5547737b711407c82d553596007941cf5fdc231b8bd04b3",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0020-tu-bindless-invalidate.patch",
+      "sha256": "8503844f56ae52e7ee10743bbc75977fa3f06d5a1664ad1871a92aab839a5181",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0019-ir3-register-bank-bounds.patch",
+      "sha256": "fc38713f9214602544acaf5be704e52fdd90dc7dc04cb2b9843cf3160e075e9c",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0018-ir3-keep-jump-sync-flags.patch",
+      "sha256": "43baf50840fc13f3fe180546a9b3d597719b79d624457ae0551b65cd940081cf",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0017-tu-tile-division.patch",
+      "sha256": "c32012c65f21b0243af3b1fad8fa71bffacc6355632e9d418d4d1d288aa805bd",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0016-tu-impossible-gmem-layout.patch",
+      "sha256": "a9f5d8b1c71bcb8ce761f157e6d4ef9bbf106271c13e5853b75a75690e4d75f7",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0015-tu-shared-consts-invalidate-order.patch",
+      "sha256": "794fea1720e821e1a4fe6a340cab9fad90df2e4784177ebaff51993101094789",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0014-tu-descriptor-set-alignment.patch",
+      "sha256": "8781503c559c8d3f6fa2688c7421e385523a2b76af25d018fc1eb7e2841cf5d7",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0013-tu-descriptor-set-uaf.patch",
+      "sha256": "1779cd7ca9c7af9b8903df393e581c8421695c35fd258824a3750785be80af04",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0012-tu-descriptor-pool-error-kind.patch",
+      "sha256": "efc8cc407b3b3970ad376d4ca2a1458779cf76673619b697b692c57871a19ba5",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0011-tu-descriptor-set-free-on-failure.patch",
+      "sha256": "25971511cf6dd7cf1a7162715299e46758e9df140a6e4d1fc9406031e64e10d4",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0010-tu-texel-buffer-unsigned-bounds.patch",
+      "sha256": "6fbb62dff6be62a45438dc9009d334ce1636ab7cdaa5c8c84bfbf2e8cd6dfd87",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0009-ir3-load-const-9bit-bound.patch",
+      "sha256": "3eb96d88268ce02f47eb8e7d7a297cab48f1f1fff078612cea383a0348b7a1f6",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0008-ir3-fsat-float-only.patch",
+      "sha256": "1159c75484baa4fdb8b44109d58b6c1abc81253a385472aab0d5888f1710c05a",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0007-ir3-algebraic-late-fixed-point.patch",
+      "sha256": "b86327f7726944a018bcbb5326f3dc7e03053a0a218b3a3115d8688cc85d776c",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0006-nir-peephole-select-invocation.patch",
+      "sha256": "8c7441adc6439775530cedcfc1447d3d84f78f79c65e13f6854e4d53870857af",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0005-tu-a6xx-stencil-toggle.patch",
+      "sha256": "3d6906ba712dd903503217489daa38dd04034116553f182bdff91babd3059dbb",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0004-tu-a6xx-d32s8-hang.patch",
+      "sha256": "1d4d06daab601d36b29bd999ab8b40f70a5333efaebf912c897675ce004758ca",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0003-tu-a650-gras-mode.patch",
+      "sha256": "6a850f4d66057ca6df712a8c88198eea2b051487cceb178504cd42d263d74288",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0002-freedreno-a650-tpl1-eco.patch",
+      "sha256": "16ea3f4883912527d6ca92db9be6a2a78cf56a1533e6ab1f0cc5d76a93282b2a",
+      "stderr": ""
+    },
+    {
+      "ok": true,
+      "patch": "0001-freedreno-qrisc-a650-a660-ids.patch",
+      "sha256": "7704b660cffd9bcffb6d3bfccae7a7d733a8f08e2398dbbe8e60fe15a17d2760",
+      "stderr": ""
+    }
+  ],
+  "reverse_verified_count": 29,
+  "roundtrip_matches_work_baseline": true,
+  "sequential_forward_apply_ok": true,
+  "sequential_reverse_apply_ok": true
+}

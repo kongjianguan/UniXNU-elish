@@ -1,0 +1,50 @@
+From 33e1ccbdc01a468db634ec8f6241743b627ede19 Mon Sep 17 00:00:00 2001
+From: UniXNU/GopFramebuffer PR 16 <unixnu@users.noreply.github.com>
+Subject: [PATCH] GopFramebuffer: recover transferred state after retireSwap failure
+Source-Repository: https://github.com/UniXNU/GopFramebuffer
+Source-Pull: https://github.com/UniXNU/GopFramebuffer/pull/16
+Source-Commit: 33e1ccbdc01a468db634ec8f6241743b627ede19
+Source-Parent: 5f5b8a108115abe96d76910414ff48158a3752ee
+Source-Base: f39d82b40cab5a77c9f54c78585e58a6b46dc28e
+Adapted-Base: run45 NativeLegacyDisplay.cpp bd66d12d144cf2250db610a9c9e71fad89e814b749de4fe079d8015e8305057f
+Target-File: NativeLegacyDisplay.cpp
+Target-Base-SHA256: bd66d12d144cf2250db610a9c9e71fad89e814b749de4fe079d8015e8305057f
+diff --git a/NativeLegacyDisplay.cpp b/NativeLegacyDisplay.cpp
+--- a/NativeLegacyDisplay.cpp
++++ b/NativeLegacyDisplay.cpp
+@@ -1001,12 +1001,16 @@
+         native_legacy_gpu_fallback_observed(status);
+         transferred=false;gpuBypass=true;kickSwapQueue();
+     }
+-    // Hands the pending head to the unchanged family's completion. Leaves transferred alone: the callers decide when the next frame may go.
+-    bool retireSwap(const OriginalLegacySwapRequest *request,bool force) {
++    bool retirementEnabled(bool force) const {
++        if(force)return true;
+         unsigned retire=0,cpuPresent=0;
+         PE_parse_boot_argn("offline-legacy-retire",&retire,sizeof(retire));
+         PE_parse_boot_argn("offline-legacy-cpu-present",&cpuPresent,sizeof(cpuPresent));
+-        if(!(retire==1 || cpuPresent==1 || force))return false;
++        return retire==1 || cpuPresent==1;
++    }
++    // Hands the pending head to the unchanged family's completion. Leaves transferred alone: the callers decide when the next frame may go.
++    bool retireSwap(const OriginalLegacySwapRequest *request,bool force) {
++        if(!retirementEnabled(force))return false;
+         if(!activateOnlyPendingSwap(request))return false;
+         stat(11);note(6,-1,request);
+         removeValidated(request);
+@@ -1019,7 +1023,14 @@
+     void finishTransfer(const OriginalLegacySwapRequest *request,bool force=false) {
+         // Only after the real copy and store barrier: select the actual pending head and let the unchanged family release it and wake
+         // waiters. This reports memory scanout completion, not a panel vblank or hardware fence.
+-        if(!retireSwap(request,force))return;
++        if(!retireSwap(request,force)) {
++            if(!retirementEnabled(force))return;
++            removeValidated(request);
++            transferred=false;
++            const OriginalLegacySwapRequest *head=pendingSwapRequest();
++            if(head && head!=request)kickSwapQueue();
++            return;
++        }
+         // The unchanged family has retired this generation and released its current reference. Permit the next independently validated
+         // single pending frame. Keep the latch set while completion can reenter this method, and whenever retirement remains disabled.
+         transferred=false;

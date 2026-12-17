@@ -1,0 +1,88 @@
+From efee2e57a4bd0a694244595c00213e6f92490141 Mon Sep 17 00:00:00 2001
+From: elish-XNU/GopFramebuffer <elish-xnu@users.noreply.github.com>
+Subject: [PATCH] GopFramebuffer: expire a delivered presenter frame after 250 ms
+Source-Repository: https://github.com/elish-XNU/GopFramebuffer
+Source-Commit: efee2e57a4bd0a694244595c00213e6f92490141
+Source-Parent: 0fcda4f137af70990f01457f53c654dc5725c4ab
+Target-File: NativeGOPPresenter.cpp
+Target-Base-SHA256: 6260912583decf8c4374085c5021cffa2f59898fd5c2873d75871196839dab66
+diff --git a/NativeGOPPresenter.cpp b/NativeGOPPresenter.cpp
+--- a/NativeGOPPresenter.cpp
++++ b/NativeGOPPresenter.cpp
+@@ -42,7 +42,7 @@
+     // GPU hand-off (fb-gpu=1): one offered frame at a time, from the display driver to the privileged client.
+     bool gpuMode=false,gpuClient=false;
+     struct {bool offered,delivered;uint64_t sequence;void *display;IOMemoryDescriptor *memory;IOMemoryMap *map;
+-            uint64_t stride;uint32_t width,height,format;} swap={};
++            uint64_t stride;uint32_t width,height,format;uint64_t deliveredAt;} swap={};
+     uint64_t swapSequence=0;
+     // The compositor swaps the same few surfaces. Each one's mapping into the client stays here under an id (NGPSwap reserved), so the client
+     // keeps its GPU import of those pages and neither side maps 12000 scattered pages again per frame (untagged-203fd45bf: a half-float
+@@ -54,6 +54,7 @@
+     void dropKept();
+     IOReturn waitSwap(task_t,uint64_t timeoutMs,NGPSwap *);
+     IOReturn completeSwap(uint64_t sequence,int status);
++    bool expireSwap();
+     void abandonSwap();
+ public:
+     void setMemorySource(IOService *source) {memorySource=source;}
+@@ -104,7 +105,9 @@
+     if(!mapping || !mapping->getVirtualAddress() || mapping->getPhysicalAddress()!=video.v_baseAddr ||
+        mapping->getLength()!=video.v_rowBytes*video.v_height)return false;
+     gate=IOLockAlloc();if(!gate)return false;
+-    {unsigned v=0;PE_parse_boot_argn("fb-gpu",&v,sizeof v);gpuMode=(v==1);}
++    unsigned gpu=0;
++    if(!PE_parse_boot_argn("fb-gpu",&gpu,sizeof gpu))PE_parse_boot_argn("sheng-fb-gpu",&gpu,sizeof gpu);
++    gpuMode=(gpu==1);
+     mode={NGP_VERSION,NGP_BGRX8888,video.v_width,video.v_height,video.v_rowBytes,mapping->getLength()};
+     native_gop_physical=mapping->getPhysicalAddress();native_gop_virtual=mapping->getVirtualAddress();
+     online=true;native_gop_ready=1;if(gpuMode)gHandoff=this;registerService();return true;
+@@ -147,7 +150,7 @@
+     bool accepted=online && gpuClient && !swap.offered;
+     if(accepted) {
+         memory->retain();
+-        swap={true,false,++swapSequence,display,memory,nullptr,stride,width,height,format};
++        swap={true,false,++swapSequence,display,memory,nullptr,stride,width,height,format,0};
+         native_gop_gpu_offers=native_gop_gpu_offers+1;
+         IOLockWakeup(gate,&swap,false);
+     }
+@@ -162,6 +165,8 @@
+     IOLockLock(gate);
+     gpuClient=true;
+     while(online && (!swap.offered || swap.delivered)) {
++        // A frame the client took but never completed must not keep the hand-off set forever (gts7xlwifi's rule).
++        if(expireSwap())continue;
+         const wait_result_t woke=IOLockSleepDeadline(gate,&swap,deadline,THREAD_ABORTSAFE);
+         if(woke!=THREAD_AWAKENED) {
+             const uint64_t state=(uint64_t)swap.offered<<32|(uint64_t)swap.delivered<<33|(uint64_t)online<<34|timeoutMs<<40;
+@@ -184,7 +189,7 @@
+     }
+     if(!online) {IOLockUnlock(gate);return kIOReturnNotReady;}
+     native_gop_wait_reasons[3]=native_gop_wait_reasons[3]+1;
+-    swap.delivered=true;
++    swap.delivered=true;swap.deliveredAt=mach_absolute_time();
+     IOMemoryDescriptor *memory=swap.memory;memory->retain();
+     const uint64_t sequence=swap.sequence,stride=swap.stride;const uint32_t width=swap.width,height=swap.height,format=swap.format;
+     IOMemoryMap *map=nullptr;uint32_t id=0;
+@@ -236,6 +241,21 @@
+     for(unsigned i=0;i<kKept;++i){all[i]=kept[i];kept[i]={};}
+     IOLockUnlock(gate);
+     for(Kept &k:all){OSSafeReleaseNULL(k.map);OSSafeReleaseNULL(k.memory);if(k.task)task_deallocate(k.task);}
++}
++// A delivered frame the client never completes kept swap.offered set, so every later offer was refused and the
++// compositor waited on its swap forever. After 250 ms the frame fails as abandonSwap() fails it, and the display
++// driver copies it itself. Called with the gate held; drops and retakes it around the driver's callback.
++bool NativeGOPPresenter::expireSwap() {
++    if(!swap.offered || !swap.delivered)return false;
++    uint64_t ns=0;absolutetime_to_nanoseconds(mach_absolute_time()-swap.deliveredAt,&ns);
++    if(ns<250000000ull)return false;
++    auto done=swap;swap={};
++    IOLockUnlock(gate);
++    OSSafeReleaseNULL(done.map);if(done.memory)done.memory->release();
++    __atomic_fetch_add(&native_gop_gpu_abandoned,1,__ATOMIC_RELAXED);
++    native_legacy_gpu_complete(done.display,kIOReturnTimeout);
++    IOLockLock(gate);
++    return true;
+ }
+ void NativeGOPPresenter::abandonSwap() {
+     if(!gate)return;

@@ -1,0 +1,748 @@
+{
+  "schema": 1,
+  "generated_for": "20261215/upstream-translator",
+  "canonical_patch": {
+    "path": "sprints/20261215/upstream-translator/translator-upgrade.patch",
+    "sha256": "2053df44548e5c586b9782b973d53494164ad2f328f39606278e0e2aee3fb729",
+    "bytes": 25025,
+    "base_commit": "bc99f219eaf4f500a2d41a6c13f843405ac7c6f3",
+    "base_tree": "147158b1314fbb80c7aafb59c926dfffeb8b2582",
+    "changed_files": 20,
+    "git_apply_check": "passed against index bc99f219eaf4f500a2d41a6c13f843405ac7c6f3",
+    "notes": "runtime/src/instance.rs 保持目标上游实现；桥接层通过 Instance::with_drivers(Some(Path::new(loader)), &[], &[]) 加载 Turnip。"
+  },
+  "upstream": {
+    "repository": "https://github.com/steelbrain/metal2vulkan",
+    "old_reference_commit": "46e7cc96a284150bdf19b4a6a7890b0a8bc0ef71",
+    "target_commit": "13d88d6e636b3b8052906604d8ec29a11eb212ec",
+    "target_replay_commit": "bc99f219eaf4f500a2d41a6c13f843405ac7c6f3",
+    "old_archive_sha256": "d8be749ef8bef0bbb5e84b4da7162ff161391572a55a7fc5ba07c24579be94c2",
+    "target_archive_sha256": "e78717ec816bacbb653333baee81697a397ce55466a22d1fa40fce534affb326"
+  },
+  "input_evidence": {
+    "inputs_json": {
+      "path": ".local/upstream/translator/evidence/inputs.json",
+      "sha256": "e7d04ab979637c036338ef0c2faf2cb7f5e4947adfeb8686c9f40ea8bded85cf"
+    },
+    "local_translator_patch": {
+      "path": ".local/upstream/translator/evidence/local-translator.patch",
+      "sha256": "2d08f9927a1330b444eec4d8393352f6ea0a5ecb9f7016e2c98511deb980736d"
+    },
+    "local_runtime_shared_patch": {
+      "path": ".local/upstream/translator/evidence/local-runtime-shared.patch",
+      "sha256": "91834d14ed48bbc3860d33696c35b9a85b7974db24b895d20adfe317dfa4e8c6"
+    },
+    "prior_adaptation_patch": {
+      "path": ".local/upstream/translator/evidence/translator-adapt.patch",
+      "sha256": "a2347f78fac058d90001b6eea93b5f30caecc31a79b2c9424cb03c402bc40ee6"
+    }
+  },
+  "counts": {
+    "local_changes": 72,
+    "target_present": 30,
+    "target_absent": 42,
+    "preserved": 18,
+    "covered_upstream": 1,
+    "superseded_upstream": 3,
+    "obsolete_upstream": 6,
+    "test_not_ported": 2,
+    "removed_or_refactored_upstream": 42
+  },
+  "local_input_rows": [
+    {
+      "index": 1,
+      "path": "Cargo.lock",
+      "status": "added",
+      "target_present": false,
+      "classification": "removed_or_refactored_upstream",
+      "note": "目标源码树不存在该路径或已重构。"
+    },
+    {
+      "index": 2,
+      "path": "crates/metal2vulkan-air/src/canon/mod.rs",
+      "status": "modified",
+      "target_present": true,
+      "classification": "preserved",
+      "note": "translator-upgrade.patch 增加 entry 预裁剪与 const_loads/SCCP 固定点循环，保留旧版 QuartzCore fixed_frag 性能修复。"
+    },
+    {
+      "index": 3,
+      "path": "crates/metal2vulkan-conformance/src/device.rs",
+      "status": "modified",
+      "target_present": true,
+      "classification": "obsolete_upstream",
+      "note": "目标已删除 DevicePolicy/Policy。"
+    },
+    {
+      "index": 4,
+      "path": "crates/metal2vulkan-runtime/src/batch_order.rs",
+      "status": "modified",
+      "target_present": false,
+      "classification": "removed_or_refactored_upstream",
+      "note": "目标源码树不存在该路径或已重构。"
+    },
+    {
+      "index": 5,
+      "path": "crates/metal2vulkan-runtime/src/buffer.rs",
+      "status": "modified",
+      "target_present": true,
+      "classification": "obsolete_upstream",
+      "note": "旧 parked buffer 回收器已删除。"
+    },
+    {
+      "index": 6,
+      "path": "crates/metal2vulkan-runtime/src/buffer_texture.rs",
+      "status": "modified",
+      "target_present": false,
+      "classification": "removed_or_refactored_upstream",
+      "note": "目标源码树不存在该路径或已重构。"
+    },
+    {
+      "index": 7,
+      "path": "crates/metal2vulkan-runtime/src/command_buffer/completion.rs",
+      "status": "modified",
+      "target_present": false,
+      "classification": "removed_or_refactored_upstream",
+      "note": "目标源码树不存在该路径或已重构。"
+    },
+    {
+      "index": 8,
+      "path": "crates/metal2vulkan-runtime/src/command_buffer/mod.rs",
+      "status": "modified",
+      "target_present": false,
+      "classification": "removed_or_refactored_upstream",
+      "note": "目标源码树不存在该路径或已重构。"
+    },
+    {
+      "index": 9,
+      "path": "crates/metal2vulkan-runtime/src/command_buffer/submit.rs",
+      "status": "modified",
+      "target_present": false,
+      "classification": "removed_or_refactored_upstream",
+      "note": "目标源码树不存在该路径或已重构。"
+    },
+    {
+      "index": 10,
+      "path": "crates/metal2vulkan-runtime/src/copied.rs",
+      "status": "modified",
+      "target_present": false,
+      "classification": "removed_or_refactored_upstream",
+      "note": "目标源码树不存在该路径或已重构。"
+    },
+    {
+      "index": 11,
+      "path": "crates/metal2vulkan-runtime/src/creation.rs",
+      "status": "modified",
+      "target_present": false,
+      "classification": "removed_or_refactored_upstream",
+      "note": "目标源码树不存在该路径或已重构。"
+    },
+    {
+      "index": 12,
+      "path": "crates/metal2vulkan-runtime/src/device/compiles.rs",
+      "status": "modified",
+      "target_present": false,
+      "classification": "removed_or_refactored_upstream",
+      "note": "目标源码树不存在该路径或已重构。"
+    },
+    {
+      "index": 13,
+      "path": "crates/metal2vulkan-runtime/src/device/mod.rs",
+      "status": "modified",
+      "target_present": false,
+      "classification": "removed_or_refactored_upstream",
+      "note": "目标源码树不存在该路径或已重构。"
+    },
+    {
+      "index": 14,
+      "path": "crates/metal2vulkan-runtime/src/device/prime.rs",
+      "status": "modified",
+      "target_present": false,
+      "classification": "removed_or_refactored_upstream",
+      "note": "目标源码树不存在该路径或已重构。"
+    },
+    {
+      "index": 15,
+      "path": "crates/metal2vulkan-runtime/src/device/room.rs",
+      "status": "added",
+      "target_present": false,
+      "classification": "removed_or_refactored_upstream",
+      "note": "目标源码树不存在该路径或已重构。"
+    },
+    {
+      "index": 16,
+      "path": "crates/metal2vulkan-runtime/src/device/submit.rs",
+      "status": "modified",
+      "target_present": false,
+      "classification": "removed_or_refactored_upstream",
+      "note": "目标源码树不存在该路径或已重构。"
+    },
+    {
+      "index": 17,
+      "path": "crates/metal2vulkan-runtime/src/elish_assert.rs",
+      "status": "added",
+      "target_present": false,
+      "classification": "removed_or_refactored_upstream",
+      "note": "目标源码树不存在该路径或已重构。"
+    },
+    {
+      "index": 18,
+      "path": "crates/metal2vulkan-runtime/src/exit_guard.rs",
+      "status": "modified",
+      "target_present": false,
+      "classification": "removed_or_refactored_upstream",
+      "note": "目标源码树不存在该路径或已重构。"
+    },
+    {
+      "index": 19,
+      "path": "crates/metal2vulkan-runtime/src/host_memory.rs",
+      "status": "modified",
+      "target_present": false,
+      "classification": "removed_or_refactored_upstream",
+      "note": "目标源码树不存在该路径或已重构。"
+    },
+    {
+      "index": 20,
+      "path": "crates/metal2vulkan-runtime/src/in_place.rs",
+      "status": "modified",
+      "target_present": false,
+      "classification": "removed_or_refactored_upstream",
+      "note": "目标源码树不存在该路径或已重构。"
+    },
+    {
+      "index": 21,
+      "path": "crates/metal2vulkan-runtime/src/lib.rs",
+      "status": "modified",
+      "target_present": true,
+      "classification": "obsolete_upstream",
+      "note": "旧 stage_trace、SystemLayer、MemoryKinds 与 shader cache 导出已删除。"
+    },
+    {
+      "index": 22,
+      "path": "crates/metal2vulkan-runtime/src/library.rs",
+      "status": "modified",
+      "target_present": false,
+      "classification": "removed_or_refactored_upstream",
+      "note": "目标源码树不存在该路径或已重构。"
+    },
+    {
+      "index": 23,
+      "path": "crates/metal2vulkan-runtime/src/linear_plan.rs",
+      "status": "modified",
+      "target_present": false,
+      "classification": "removed_or_refactored_upstream",
+      "note": "目标源码树不存在该路径或已重构。"
+    },
+    {
+      "index": 24,
+      "path": "crates/metal2vulkan-runtime/src/memory.rs",
+      "status": "modified",
+      "target_present": true,
+      "classification": "superseded_upstream",
+      "note": "目标使用固定 16 MiB 块和单池分配器；旧多池上限、回收时机和诊断由新结构和 DeviceOptions::host_memory_limit 取代。"
+    },
+    {
+      "index": 25,
+      "path": "crates/metal2vulkan-runtime/src/neutral.rs",
+      "status": "modified",
+      "target_present": false,
+      "classification": "removed_or_refactored_upstream",
+      "note": "目标源码树不存在该路径或已重构。"
+    },
+    {
+      "index": 26,
+      "path": "crates/metal2vulkan-runtime/src/range.rs",
+      "status": "modified",
+      "target_present": false,
+      "classification": "removed_or_refactored_upstream",
+      "note": "目标源码树不存在该路径或已重构。"
+    },
+    {
+      "index": 27,
+      "path": "crates/metal2vulkan-runtime/src/rebind.rs",
+      "status": "modified",
+      "target_present": false,
+      "classification": "removed_or_refactored_upstream",
+      "note": "目标源码树不存在该路径或已重构。"
+    },
+    {
+      "index": 28,
+      "path": "crates/metal2vulkan-runtime/src/recycle.rs",
+      "status": "modified",
+      "target_present": false,
+      "classification": "removed_or_refactored_upstream",
+      "note": "目标源码树不存在该路径或已重构。"
+    },
+    {
+      "index": 29,
+      "path": "crates/metal2vulkan-runtime/src/render.rs",
+      "status": "modified",
+      "target_present": true,
+      "classification": "superseded_upstream",
+      "note": "目标管线创建失败返回 Result，绑定前不会出现旧版 null VkPipeline 路径。"
+    },
+    {
+      "index": 30,
+      "path": "crates/metal2vulkan-runtime/src/scheduler/mod.rs",
+      "status": "modified",
+      "target_present": false,
+      "classification": "removed_or_refactored_upstream",
+      "note": "目标源码树不存在该路径或已重构。"
+    },
+    {
+      "index": 31,
+      "path": "crates/metal2vulkan-runtime/src/scheduler/steps.rs",
+      "status": "modified",
+      "target_present": false,
+      "classification": "removed_or_refactored_upstream",
+      "note": "目标源码树不存在该路径或已重构。"
+    },
+    {
+      "index": 32,
+      "path": "crates/metal2vulkan-runtime/src/shader_cache/chunks.rs",
+      "status": "modified",
+      "target_present": false,
+      "classification": "removed_or_refactored_upstream",
+      "note": "目标源码树不存在该路径或已重构。"
+    },
+    {
+      "index": 33,
+      "path": "crates/metal2vulkan-runtime/src/shader_cache/mod.rs",
+      "status": "modified",
+      "target_present": false,
+      "classification": "removed_or_refactored_upstream",
+      "note": "目标源码树不存在该路径或已重构。"
+    },
+    {
+      "index": 34,
+      "path": "crates/metal2vulkan-runtime/src/shader_cache/store.rs",
+      "status": "modified",
+      "target_present": false,
+      "classification": "removed_or_refactored_upstream",
+      "note": "目标源码树不存在该路径或已重构。"
+    },
+    {
+      "index": 35,
+      "path": "crates/metal2vulkan-runtime/src/shader_cache/system.rs",
+      "status": "added",
+      "target_present": false,
+      "classification": "removed_or_refactored_upstream",
+      "note": "目标源码树不存在该路径或已重构。"
+    },
+    {
+      "index": 36,
+      "path": "crates/metal2vulkan-runtime/src/shadow.rs",
+      "status": "modified",
+      "target_present": true,
+      "classification": "obsolete_upstream",
+      "note": "旧 ImageAlive 内部计数与 shadow 结构已重构。"
+    },
+    {
+      "index": 37,
+      "path": "crates/metal2vulkan-runtime/src/stage_trace.rs",
+      "status": "added",
+      "target_present": false,
+      "classification": "removed_or_refactored_upstream",
+      "note": "目标源码树不存在该路径或已重构。"
+    },
+    {
+      "index": 38,
+      "path": "crates/metal2vulkan-runtime/src/tests/copied.rs",
+      "status": "modified",
+      "target_present": false,
+      "classification": "removed_or_refactored_upstream",
+      "note": "目标源码树不存在该路径或已重构。"
+    },
+    {
+      "index": 39,
+      "path": "crates/metal2vulkan-runtime/src/texture.rs",
+      "status": "modified",
+      "target_present": true,
+      "classification": "superseded_upstream",
+      "note": "目标使用 VkImage 与 staging 队列复制，移除 host_placed_image、堆和 recycler；form 仅在 SHADER_WRITE 时加入 STORAGE，旧 sampled_hdr 条件已由新规划覆盖。"
+    },
+    {
+      "index": 40,
+      "path": "crates/metal2vulkan-runtime/src/texture/heap.rs",
+      "status": "modified",
+      "target_present": false,
+      "classification": "removed_or_refactored_upstream",
+      "note": "目标源码树不存在该路径或已重构。"
+    },
+    {
+      "index": 41,
+      "path": "crates/metal2vulkan-runtime/src/texture/surface_pairs.rs",
+      "status": "modified",
+      "target_present": false,
+      "classification": "removed_or_refactored_upstream",
+      "note": "目标源码树不存在该路径或已重构。"
+    },
+    {
+      "index": 42,
+      "path": "crates/metal2vulkan-runtime/src/texture/surface_two_planes.rs",
+      "status": "modified",
+      "target_present": false,
+      "classification": "removed_or_refactored_upstream",
+      "note": "目标源码树不存在该路径或已重构。"
+    },
+    {
+      "index": 43,
+      "path": "crates/metal2vulkan-runtime/src/texture/usage_shadow.rs",
+      "status": "modified",
+      "target_present": false,
+      "classification": "removed_or_refactored_upstream",
+      "note": "目标源码树不存在该路径或已重构。"
+    },
+    {
+      "index": 44,
+      "path": "crates/metal2vulkan-runtime/src/texture/ycbcr_image.rs",
+      "status": "modified",
+      "target_present": false,
+      "classification": "removed_or_refactored_upstream",
+      "note": "目标源码树不存在该路径或已重构。"
+    },
+    {
+      "index": 45,
+      "path": "crates/metal2vulkan-runtime/src/used_resources.rs",
+      "status": "modified",
+      "target_present": false,
+      "classification": "removed_or_refactored_upstream",
+      "note": "目标源码树不存在该路径或已重构。"
+    },
+    {
+      "index": 46,
+      "path": "crates/metal2vulkan-runtime/src/work_counts.rs",
+      "status": "modified",
+      "target_present": false,
+      "classification": "removed_or_refactored_upstream",
+      "note": "目标源码树不存在该路径或已重构。"
+    },
+    {
+      "index": 47,
+      "path": "crates/metal2vulkan-runtime/src/ycbcr.rs",
+      "status": "modified",
+      "target_present": false,
+      "classification": "removed_or_refactored_upstream",
+      "note": "目标源码树不存在该路径或已重构。"
+    },
+    {
+      "index": 48,
+      "path": "crates/metal2vulkan/src/cache/mod.rs",
+      "status": "modified",
+      "target_present": true,
+      "classification": "preserved",
+      "note": "SEMANTICS_VERSION 保留本地缓存隔离高位标记，目标基线版本为 2469。"
+    },
+    {
+      "index": 49,
+      "path": "crates/metal2vulkan/src/device/driver_facts.rs",
+      "status": "modified",
+      "target_present": false,
+      "classification": "removed_or_refactored_upstream",
+      "note": "目标源码树不存在该路径或已重构。"
+    },
+    {
+      "index": 50,
+      "path": "crates/metal2vulkan/src/device/policy.rs",
+      "status": "modified",
+      "target_present": false,
+      "classification": "removed_or_refactored_upstream",
+      "note": "目标源码树不存在该路径或已重构。"
+    },
+    {
+      "index": 51,
+      "path": "crates/metal2vulkan/src/lower/access/blob.rs",
+      "status": "modified",
+      "target_present": true,
+      "classification": "covered_upstream",
+      "note": "目标 addressed_global、memory.offset 与 wrapping 位移已覆盖常量 GEP/转换偏移。"
+    },
+    {
+      "index": 52,
+      "path": "crates/metal2vulkan/src/lower/access/mod.rs",
+      "status": "modified",
+      "target_present": true,
+      "classification": "obsolete_upstream",
+      "note": "目标描述符槽统一为 StorageBuffer 字数组，旧 Uniform 容量规则不再存在。"
+    },
+    {
+      "index": 53,
+      "path": "crates/metal2vulkan/src/lower/arith/divide.rs",
+      "status": "modified",
+      "target_present": true,
+      "classification": "preserved",
+      "note": "保留半精度宽松除法缩放路径。"
+    },
+    {
+      "index": 54,
+      "path": "crates/metal2vulkan/src/lower/arith/math.rs",
+      "status": "modified",
+      "target_present": true,
+      "classification": "preserved",
+      "note": "保留半精度 sqrt/rsqrt/exp2/log2 与 MulAdd 的 round_native 路径。"
+    },
+    {
+      "index": 55,
+      "path": "crates/metal2vulkan/src/lower/arith/mod.rs",
+      "status": "modified",
+      "target_present": true,
+      "classification": "preserved",
+      "note": "ArithPlan 增加 relaxed_half，并由能力查询决定。"
+    },
+    {
+      "index": 56,
+      "path": "crates/metal2vulkan/src/lower/arith/narrow.rs",
+      "status": "modified",
+      "target_present": true,
+      "classification": "preserved",
+      "note": "保留 relaxes 与 round_native；目标已删除 DriverDeviation/HalfChainPolicy，规则按能力决定。"
+    },
+    {
+      "index": 57,
+      "path": "crates/metal2vulkan/src/lower/arith/ops.rs",
+      "status": "modified",
+      "target_present": true,
+      "classification": "preserved",
+      "note": "半精度二元运算改用 round_native。"
+    },
+    {
+      "index": 58,
+      "path": "crates/metal2vulkan/src/lower/emit.rs",
+      "status": "modified",
+      "target_present": true,
+      "classification": "preserved",
+      "note": "把 relaxed_half 写入 ModuleBuilder。"
+    },
+    {
+      "index": 59,
+      "path": "crates/metal2vulkan/src/memory/plan.rs",
+      "status": "modified",
+      "target_present": true,
+      "classification": "preserved",
+      "note": "保留动态索引且大于 4096 字节的常量表走只读 blob 的规则。"
+    },
+    {
+      "index": 60,
+      "path": "crates/metal2vulkan/src/memory/views.rs",
+      "status": "modified",
+      "target_present": true,
+      "classification": "obsolete_upstream",
+      "note": "目标视图模型重写，旧 uniform_range 容量补丁无对应路径。"
+    },
+    {
+      "index": 61,
+      "path": "crates/metal2vulkan/src/pipeline/compile.rs",
+      "status": "modified",
+      "target_present": true,
+      "classification": "preserved",
+      "note": "RelaxedPrecision 结果仍记录 NativeHalfConversion。"
+    },
+    {
+      "index": 62,
+      "path": "crates/metal2vulkan/src/reflection/function.rs",
+      "status": "modified",
+      "target_present": true,
+      "classification": "preserved",
+      "note": "接受 [[patch(quad, 0)]] 的 0 control point 反射值。"
+    },
+    {
+      "index": 63,
+      "path": "crates/metal2vulkan/src/spirv/builder/module.rs",
+      "status": "modified",
+      "target_present": true,
+      "classification": "preserved",
+      "note": "ModuleBuilder 记录 relaxed 值并纳入内存计量。"
+    },
+    {
+      "index": 64,
+      "path": "crates/metal2vulkan/src/spirv/interp/sched.rs",
+      "status": "modified",
+      "target_present": true,
+      "classification": "preserved",
+      "note": "解释器按 f16 舍入模拟 RelaxedPrecision 结果。"
+    },
+    {
+      "index": 65,
+      "path": "crates/metal2vulkan/src/spirv/ir/edit.rs",
+      "status": "modified",
+      "target_present": true,
+      "classification": "preserved",
+      "note": "删除值时同步清理 relaxed 集合。"
+    },
+    {
+      "index": 66,
+      "path": "crates/metal2vulkan/src/spirv/ir/module.rs",
+      "status": "modified",
+      "target_present": true,
+      "classification": "preserved",
+      "note": "TypedModule 增加 relaxed 集合并提供访问器。"
+    },
+    {
+      "index": 67,
+      "path": "crates/metal2vulkan/src/spirv/roll/mod.rs",
+      "status": "modified",
+      "target_present": true,
+      "classification": "preserved",
+      "note": "循环比较时把 relaxed 标记纳入等价性。"
+    },
+    {
+      "index": 68,
+      "path": "crates/metal2vulkan/src/spirv/serialize/mod.rs",
+      "status": "modified",
+      "target_present": true,
+      "classification": "preserved",
+      "note": "序列化 RelaxedPrecision Decoration。"
+    },
+    {
+      "index": 69,
+      "path": "crates/metal2vulkan/src/spv.rs",
+      "status": "modified",
+      "target_present": true,
+      "classification": "preserved",
+      "note": "增加 Decoration::RelaxedPrecision = 0。"
+    },
+    {
+      "index": 70,
+      "path": "crates/metal2vulkan/src/tests/engine_arena.rs",
+      "status": "modified",
+      "target_present": true,
+      "classification": "test_not_ported",
+      "note": "旧单元测试依赖已删除接口；仓库规则禁止新增单元测试，未纳入生产补丁。"
+    },
+    {
+      "index": 71,
+      "path": "crates/metal2vulkan/src/tests/engine_native_half.rs",
+      "status": "modified",
+      "target_present": true,
+      "classification": "test_not_ported",
+      "note": "旧单元测试依赖已删除 DevicePolicy；仓库规则禁止新增单元测试，未纳入生产补丁。"
+    },
+    {
+      "index": 72,
+      "path": "crates/metal2vulkan/src/tests/fast_paths.rs",
+      "status": "modified",
+      "target_present": false,
+      "classification": "removed_or_refactored_upstream",
+      "note": "目标源码树不存在该路径或已重构。"
+    }
+  ],
+  "additional_bridge_patches": [
+    {
+      "path": "drivers/AdrenoMetal/bridge/translator-elish-resources.patch",
+      "sha256": "551568685f6781a7aba8dd94869569a5e8ddf91a225fb3925284ebb0706a3b3d",
+      "status": "partially_preserved",
+      "note": "A8_UNORM iOS 查询跳过已保留；旧 pooled_block_bytes/KEPT_EMPTY/InPlaceWrites/sampled_hdr 的多池、宿主页和共享纹理路径已被目标结构取代。"
+    },
+    {
+      "path": "drivers/AdrenoMetal/bridge/translator-adreno-upstream.patch",
+      "sha256": "3b14bc7c7af89b44a68e2c8a03698ef537f28754ceffaf55e688d2d30539c41d",
+      "status": "rewrite_required",
+      "note": "function_constants_slice 缓存、NativeMetalPurge Arc 容器、selector 参数计数修复均依赖旧 runtime 类型；target 已将 Library/Function 移入 translator crate。"
+    },
+    {
+      "path": "drivers/AdrenoMetal/bridge/translator-encoding.patch",
+      "sha256": "d47376f89177fe2347fe86cde930a5946abea03d64fce8895d1b788eb4cbe23c",
+      "status": "obsolete_upstream",
+      "note": "依赖旧 pipeline/render.rs 的 routed 缓存与已删除的 render/inline_first.rs。"
+    },
+    {
+      "path": "drivers/AdrenoMetal/bridge/translator-display-pass.patch",
+      "sha256": "244d52397805c76ebf90131b44654be4f317736d5887ae989df876f39a16ebc4",
+      "status": "obsolete_upstream",
+      "note": "直接修改已删除的 render/inline_first.rs。"
+    },
+    {
+      "path": "drivers/AdrenoMetal/bridge/translator-turn-plane.patch",
+      "sha256": "6d4beb0548b0ce753fc2338290393f8ae5311051f2600f151b3b3d5dd226b84d",
+      "status": "rewrite_required",
+      "note": "依赖已删除的 buffer_texture.rs、texture/rotation.rs 与旧 shadow.rs；目标不再暴露 descriptor.rotation/framebuffer_only，需在新 surface/display 路径实现。"
+    }
+  ],
+  "runtime_adaptations": [
+    {
+      "path": "crates/metal2vulkan-runtime/src/floor.rs",
+      "change": "将 StorageBuffer8BitAccess 从 REQUIRED 移到 OPTIONAL，设备支持时仍启用，不支持时由 translator 选择替代形式。",
+      "provenance": "目标 13d88d6e 的新 floor 清单与 A650 Turnip 能力；不能沿用旧 driver_facts/policy。"
+    },
+    {
+      "path": "crates/metal2vulkan/src/ash_interop/query.rs",
+      "change": "在 iOS 跳过 A8_UNORM 查询，让 A8 统一走 AlphaInRed。",
+      "provenance": "drivers/AdrenoMetal/bridge/translator-elish-resources.patch 中已验证的 A8 规则。"
+    }
+  ],
+  "bridge": {
+    "source_dir": ".local/upstream/translator/work/bridge",
+    "files": {
+      "NativeMetalBridge.rs": 367,
+      "NativeMetalObjects.rs": 3791,
+      "NativeMetalPurge.rs": 709
+    },
+    "compile_log": {
+      "path": ".local/upstream/translator/evidence/bridge-check-target.log",
+      "sha256": "f0ee26090a02685678309b21db7a44eed7dc3b495f4459c8cf2b2f6f276535e1",
+      "error_headings": 240,
+      "by_code": {
+        "E0599": 146,
+        "E0061": 26,
+        "missing_env": 17,
+        "E0433": 15,
+        "E0425": 13,
+        "E0609": 11,
+        "E0432": 5,
+        "E0308": 4,
+        "E0277": 2,
+        "E0610": 1
+      },
+      "status": "not_migrated"
+    },
+    "required_api_choice": "Instance::with_drivers(Some(Path::new(loader)), &[], &[])",
+    "located_air_inputs": {
+      "NMB_FIXTURE_AIR": {
+        "path": ".local/elish-display/mac-night-cache/run43-bridge-work/build/adreno-metal-bridge/runtime_examples.air",
+        "sha256": "3b29d516a021f39b04a4623839ac55115c6e0620da1379465ef844e378d33555",
+        "bytes": 8384
+      },
+      "NMB_SCANOUT_AIR": {
+        "path": ".local/elish-display/mac-night-cache/run43-bridge-work/build/adreno-metal-bridge/scanout_convert.air",
+        "sha256": "6b1da43e0616426f8f3cd76bc9dd7253db1c09743deb8fc08e0e347034021702",
+        "bytes": 5488
+      },
+      "NMB_FC_AIR": {
+        "path": ".local/elish-display/mac-night-cache/run43-bridge-work/build/adreno-metal-bridge/function_constant.air",
+        "sha256": "704c4a9c13849888643b8f794f40d31347bc1e1698ccd0ce97d3d5cf20938d45",
+        "bytes": 5512
+      }
+    },
+    "generated_env_inputs": [
+      "NMB_RUNTIME_ID"
+    ]
+  },
+  "verification": {
+    "compile_in_this_turn": false,
+    "reason": "用户明确禁止编译；本清单只记录静态核对、补丁可应用性检查和已有日志。",
+    "previous_compiler_logs": [
+      {
+        "path": ".local/upstream/translator/evidence/translator-check.log",
+        "sha256": "3997fc6790b8063b86c119e91f87ac7395ac6cf26135da637dcb229006bc32dc",
+        "scope": "上一轮 already-compiled target adaptation (aarch64-apple-ios release)"
+      },
+      {
+        "path": ".local/upstream/translator/evidence/runtime-check.log",
+        "sha256": "3c6134f74b675e9a8557e4ec0cafc1bc167f4be6bf6ee662e7ef61f57b580755",
+        "scope": "上一轮 already-compiled target adaptation (aarch64-apple-ios release)"
+      }
+    ],
+    "not_verified": [
+      "air/src/canon/mod.rs entry pruning 与固定点循环尚未在本轮编译或真机验证。",
+      "桥接层尚未迁移完成，尚不能构建 NativeAdrenoMetal 或执行 nmb_selftest。",
+      "无真机 GPU、显示或旋转平面验证。"
+    ]
+  },
+  "integration_commands": {
+    "check_full_patch_against_base_index": "git -C .local/upstream/translator/work/translator apply --check --cached /Users/he/workspace/git_repo/UniXNU-elish/sprints/20261215/upstream-translator/translator-upgrade.patch",
+    "apply_full_patch_to_clean_base_tree": "git -C <clean-translator-root-at-bc99f219> apply /Users/he/workspace/git_repo/UniXNU-elish/sprints/20261215/upstream-translator/translator-upgrade.patch",
+    "check_air_canon_patch_on_existing_worktree": "git -C .local/upstream/translator/work/translator apply --check --include='crates/metal2vulkan-air/src/canon/mod.rs' /Users/he/workspace/git_repo/UniXNU-elish/sprints/20261215/upstream-translator/translator-upgrade.patch",
+    "apply_missing_air_canon_to_existing_worktree": "git -C .local/upstream/translator/work/translator apply --include='crates/metal2vulkan-air/src/canon/mod.rs' /Users/he/workspace/git_repo/UniXNU-elish/sprints/20261215/upstream-translator/translator-upgrade.patch",
+    "compile_after_clearance": "CARGO_HOME=.local/upstream/translator/cargo-home python3 -B .local/upstream/translator/tools/locked.py 1152 -- cargo check --locked --offline --release --target aarch64-apple-ios --target-dir .local/upstream/translator/target/base --manifest-path .local/upstream/translator/work/translator/Cargo.toml -p metal2vulkan"
+  }
+}

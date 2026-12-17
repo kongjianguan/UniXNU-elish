@@ -1,0 +1,39 @@
+From f90dcfe413242be06e96e1cecacbead791fda6fe Mon Sep 17 00:00:00 2001
+From: shixiliya1/UniXNU-sheng <shixiliya1@users.noreply.github.com>
+Subject: [PATCH] T970WifiNet: post APPLE80211_M_SCAN_CACHE_UPDATED after scan done
+Source-Repository: https://github.com/shixiliya1/UniXNU-sheng
+Source-Branch: dualboot-unixnu
+Source-Commit: f90dcfe413242be06e96e1cecacbead791fda6fe
+Source-Parent: 7b884f22729ac8a2a9cfe11bd564904dde9a9868
+Source-File: package/WifiNet.cpp
+Target-File: package/T970WifiNet.cpp
+Target-Base-SHA256: 0f32ed5735a5832609d43e55dc98e0b38702745ff94c08898721122f5b3efbd9
+diff --git a/package/T970WifiNet.cpp b/package/T970WifiNet.cpp
+--- a/package/T970WifiNet.cpp
++++ b/package/T970WifiNet.cpp
+@@ -56,7 +56,7 @@
+   kDisassociate = 22, kSupportedChannels = 27, kLocale = 28, kDeauth = 29, kDriverVersion = 43, kHardwareVersion = 44, kCountryCode = 51,
+   kRadioInfo = 54, kScanReqMultiple = 86, kScanCacheClear = 90, kCurrentNetwork = 103, kChannelsInfo = 207, kHwSupportedChannels = 254,
+ };
+-enum { kEvPowerChanged = 1, kEvSsidChanged = 2, kEvBssidChanged = 3, kEvLinkChanged = 4, kEvAssocDone = 9, kEvScanDone = 10, kEvRssiChanged = 39 };
++enum { kEvPowerChanged = 1, kEvSsidChanged = 2, kEvBssidChanged = 3, kEvLinkChanged = 4, kEvAssocDone = 9, kEvScanDone = 10, kEvScanCacheUpdated = 15, kEvRssiChanged = 39 };
+ enum { kAssocPending = 0, kAssocOk = 1, kAssocFailed = 2, kAssocTimeout = 9, kAssocBadKey = 21 };
+ 
+ struct assoc_event27 {
+@@ -146,7 +146,7 @@
+   msg.dv[0].data_length = sizeof name; msg.dv[0].data_ptr = name;
+   msg.dv[1].data_length = static_cast<uint32_t>(length); msg.dv[1].data_ptr = const_cast<void *>(payload);
+   const int error = t970_kev_post(&msg);
+-  if (code != kEvScanDone || error) log(6, "wifi-net: event %u bytes %u -> %d", code, static_cast<unsigned>(length), error);
++  if ((code != kEvScanDone && code != kEvScanCacheUpdated) || error) log(6, "wifi-net: event %u bytes %u -> %d", code, static_cast<unsigned>(length), error);
+ }
+ void post_link(bool up) {
+   if (!gIf) return;
+@@ -215,6 +215,7 @@
+     }
+   }
+   post_event(kEvScanDone, nullptr, 0);
++  post_event(kEvScanCacheUpdated, nullptr, 0);
+ }
+ thread_call_t gCachedScan;
+ void cached_scan_done(thread_call_param_t, thread_call_param_t) { on_scan_done(); }

@@ -1,0 +1,68 @@
+diff --git a/src/freedreno/common/freedreno_dev_info.h b/src/freedreno/common/freedreno_dev_info.h
+index 4302b8a4b..587b101ba 100644
+--- a/src/freedreno/common/freedreno_dev_info.h
++++ b/src/freedreno/common/freedreno_dev_info.h
+@@ -141,6 +141,12 @@ struct fd_dev_info {
+        */
+       bool depth_bounds_require_depth_test_quirk;
+ 
++      /* Two back-to-back draws in EARLY_Z_LATE_Z mode with D32_SFLOAT_S8_UINT
++       * depth/stencil, which differ in whether stencil test is enabled, may
++       * hang the GPU.
++       */
++      bool QCTDD05884411_stencil_toggle;
++
+       bool has_tex_filter_cubic;
+ 
+       /* The blob driver does not support SEPARATE_RECONSTRUCTION_FILTER_BIT
+diff --git a/src/freedreno/common/freedreno_devices.py b/src/freedreno/common/freedreno_devices.py
+index e94f9de2d..e1e70531c 100644
+--- a/src/freedreno/common/freedreno_devices.py
++++ b/src/freedreno/common/freedreno_devices.py
+@@ -162,6 +162,7 @@ a6xx_gen1_low = GPUProps(
+         instr_cache_size = 64,
+         indirect_draw_wfm_quirk = True,
+         depth_bounds_require_depth_test_quirk = True,
++        QCTDD05884411_stencil_toggle = True,
+ 
+         has_gmem_fast_clear = False,
+         has_hw_multiview = False,
+@@ -180,6 +181,7 @@ a6xx_gen1 = GPUProps(
+         instr_cache_size = 64,
+         indirect_draw_wfm_quirk = True,
+         depth_bounds_require_depth_test_quirk = True,
++        QCTDD05884411_stencil_toggle = True,
+     )
+ 
+ a6xx_gen2 = GPUProps(
+@@ -189,6 +191,7 @@ a6xx_gen2 = GPUProps(
+         has_z24uint_s8uint = True,
+         indirect_draw_wfm_quirk = True,
+         depth_bounds_require_depth_test_quirk = True, # TODO: check if true
++        QCTDD05884411_stencil_toggle = True,
+         has_dp2acc = False, # TODO: check if true
+         has_8bpp_ubwc = False,
+     )
+@@ -204,6 +207,7 @@ a6xx_gen3 = GPUProps(
+         has_tex_filter_cubic = True,
+         has_separate_chroma_filter = True,
+         has_sample_locations = True,
++        QCTDD05884411_stencil_toggle = True,
+         has_8bpp_ubwc = False,
+         has_dp2acc = True,
+         has_lrz_dir_tracking = True,
+diff --git a/src/freedreno/vulkan/tu_cmd_buffer.cc b/src/freedreno/vulkan/tu_cmd_buffer.cc
+index 3ee9b225d..74926f285 100644
+--- a/src/freedreno/vulkan/tu_cmd_buffer.cc
++++ b/src/freedreno/vulkan/tu_cmd_buffer.cc
+@@ -8019,6 +8019,10 @@ tu6_build_depth_plane_z_mode(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
+        fs_kill_fragments)
+       zmode = A6XX_LATE_Z;
+ 
++   if (CHIP == A6XX && cmd->device->physical_device->info->props.QCTDD05884411_stencil_toggle &&
++       zmode == A6XX_EARLY_Z_LATE_Z && depth_format == VK_FORMAT_D32_SFLOAT_S8_UINT && stencil_test_enable)
++      zmode = A6XX_LATE_Z;
++
+    if ((stencil_test_enable && depth_format == VK_FORMAT_S8_UINT) ||
+        (ds_test_enable &&
+         (fs->fs.lrz.force_late_z || cmd->state.lrz.force_late_z)))

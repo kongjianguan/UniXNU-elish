@@ -1,0 +1,31 @@
+From 42d6332b720dff22c14880d9203643a8311a9c0e Mon Sep 17 00:00:00 2001
+From: Emma Anholt <anholt@igalia.com>
+Date: Tue, 1 Sep 2026 10:44:59 -0700
+Subject: [PATCH] tu: Don't advertise buffer support for compressed formats.
+
+Part-of: <https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/44152>
+---
+ src/freedreno/vulkan/tu_formats.cc | 9 ++++++++-
+ 1 file changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/src/freedreno/vulkan/tu_formats.cc b/src/freedreno/vulkan/tu_formats.cc
+index df9db3903dc..ef0da51fc53 100644
+--- a/src/freedreno/vulkan/tu_formats.cc
++++ b/src/freedreno/vulkan/tu_formats.cc
+@@ -363,8 +363,15 @@ tu_physical_device_get_format_properties(
+     *    VK_IMAGE_TYPE_2D
+     *    [...]
+     *    bufferFeatures must not support any features for these formats
++    *
++    * additionally, 1.4.349 spec, section 56.2 "Format Properties":
++    *
++    *
++    *     If format is block-compressed, requires sampler Y′CBCR conversion, or is
++    *     a depth/stencil format then bufferFeatures must not support any features
++    *     for the format"
+     */
+-   if (ycbcr_info || vk_format_is_depth_or_stencil(vk_format))
++   if (ycbcr_info || vk_format_is_depth_or_stencil(vk_format) || vk_format_is_compressed(vk_format))
+       buffer = 0;
+ 
+    /* D32_SFLOAT_S8_UINT is tiled as two images, so no linear format */

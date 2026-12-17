@@ -1,0 +1,64 @@
+--- a/GpuScanoutPresenter.h
++++ b/GpuScanoutPresenter.h
+@@ -55,6 +55,7 @@
+     Result present(const Frame &frame) {
+         if (!ready()) return kBadScanout;
+         if (frame.format == NGP_RGBA16F_LINEAR || frame.format == NGP_RGBA16F_ENCODED) return convert(frame);
++        if (frame.format == NGP_XR10) return convertXr(frame);
+         if (frame.format != NGP_BGRX8888) return kBadFrame;
+         const size_t page = (size_t)getpagesize(), row = (size_t)frame.width * 4;
+         if (!frame.base || ((uintptr_t)frame.base & (page - 1)) || !frame.bytes || (frame.bytes & (page - 1)) ||
+@@ -132,6 +133,41 @@
+         [commands waitUntilCompleted];
+         return commands.status == MTLCommandBufferStatusCompleted ? kOk : kGpuFailed;
+     }
++    // gts7xlwifi: plane 0 of a 'b3a8' frame (32-bit BGR10 XR, rows of width*4 bytes at frame.stride), one thread per pixel.
++    Result convertXr(const Frame &frame) {
++        const size_t page = (size_t)getpagesize(), row = (size_t)frame.width * 4;
++        if (!frame.base || ((uintptr_t)frame.base & (page - 1)) || !frame.bytes || (frame.bytes & (page - 1)) ||
++            frame.width != scanout_.width || frame.height != scanout_.height || frame.stride < row || (frame.stride & 3) ||
++            (scanout_.stride & 3) || frame.stride * (frame.height - 1) + row > frame.bytes) return kBadFrame;
++        if (!pipeline(xr_, xrFailed_, @"scanout_xr") || !xrTable()) return kNoResource;
++        id<MTLBuffer> source = sourceFor(frame);
++        if (!source) return kNoResource;
++        id<MTLCommandBuffer> commands = [queue_ commandBuffer];
++        id<MTLComputeCommandEncoder> encoder = commands ? [commands computeCommandEncoder] : nil;
++        if (!encoder) return kNoResource;
++        const uint32_t params[4] = {frame.width, frame.height, (uint32_t)(frame.stride / 4), (uint32_t)(scanout_.stride / 4)};
++        [encoder setComputePipelineState:xr_];
++        [encoder setBuffer:source offset:0 atIndex:0];
++        [encoder setBuffer:target_ offset:0 atIndex:1];
++        [encoder setBuffer:xrTable_ offset:0 atIndex:2];
++        [encoder setBytes:params length:sizeof params atIndex:3];
++        [encoder dispatchThreadgroups:MTLSizeMake((frame.width + 15) / 16, (frame.height + 7) / 8, 1)
++                threadsPerThreadgroup:MTLSizeMake(16, 8, 1)];
++        [encoder endEncoding];
++        [commands commit];
++        [commands waitUntilCompleted];
++        return commands.status == MTLCommandBufferStatusCompleted ? kOk : kGpuFailed;
++    }
++    // The 8-bit code of every 10-bit XR channel value (1024 words): 384..894 is 0..1, as the display driver's convertXrRows rounds it.
++    id<MTLBuffer> xrTable() {
++        if (xrTable_) return xrTable_;
++        id<MTLBuffer> buffer = [device_ newBufferWithLength:1024 * sizeof(uint32_t) options:MTLResourceStorageModeShared];
++        if (!buffer) return nil;
++        uint32_t *codes = (uint32_t *)buffer.contents;
++        for (int c = 0; c < 1024; ++c) {const int v = (c - 384) * 255 / 510; codes[c] = (uint32_t)(v < 0 ? 0 : v > 255 ? 255 : v);}
++        xrTable_ = buffer;
++        return buffer;
++    }
+     // A kernel of the scanout library, made once; a failure is not retried (every later half-float frame then goes back to the display
+     // driver's own path, every BGRA frame to the blit).
+     bool pipeline(__strong id<MTLComputePipelineState> &state, bool &failed, NSString *name) {
+@@ -187,8 +223,9 @@
+     Scanout scanout_;
+     id<MTLCommandQueue> queue_;
+     id<MTLBuffer> target_;
+-    id<MTLComputePipelineState> convert_ = nil, opaque_ = nil;
+-    bool convertFailed_ = false, opaqueFailed_ = false;
++    id<MTLComputePipelineState> convert_ = nil, opaque_ = nil, xr_ = nil;
++    bool convertFailed_ = false, opaqueFailed_ = false, xrFailed_ = false;
++    id<MTLBuffer> xrTable_ = nil;
+     id<MTLBuffer> tables_[2] = {nil, nil};
+     Source sources_[kSources] = {};
+     uint64_t uses_ = 0;

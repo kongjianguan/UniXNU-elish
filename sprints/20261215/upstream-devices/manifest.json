@@ -1,0 +1,326 @@
+{
+  "schema": 1,
+  "date": "2026-12-15",
+  "baseline": {
+    "snapshot_checked": "2026-12-15T13:32:18+00:00",
+    "since": "2026-12-14T15:04:19Z",
+    "notes": "notes/upstream-github-watch.md",
+    "snapshot_files": [
+      ".local/upstream/watch/2026-12-15T133218-0000.json",
+      ".local/upstream/watch/2026-12-15T133218-0000.changes.json"
+    ]
+  },
+  "scope": {
+    "allowed_write_roots": [
+      "sprints/20261215/upstream-devices/",
+      ".local/upstream/devices/"
+    ],
+    "max_added_bytes": 20971520,
+    "shared_files_modified": false,
+    "git_read_commands_run": true,
+    "git_mutation_commands_run": false,
+    "device_modified": false,
+    "windows_modified": false,
+    "cleanup_commands_run": false,
+    "verification_level": "source comparison and offline patch dry-run; no compile, link, or device test"
+  },
+  "evidence": {
+    "GopFramebuffer/0fcda4f/NativeGOPPresenter.cpp": "6260912583decf8c4374085c5021cffa2f59898fd5c2873d75871196839dab66",
+    "GopFramebuffer/f39d82b/NativeGOPPresenter.cpp": "6260912583decf8c4374085c5021cffa2f59898fd5c2873d75871196839dab66",
+    "GopFramebuffer/efee2e57/NativeGOPPresenter.cpp": "855eb145d96c748458468361d3215805e1a51e677ecf39e8f1d11e02d2b9da0e",
+    "GopFramebuffer/f39d82b/NativeLegacyDisplay.cpp": "e9e9d02f9971e8e2efc9301828573133f962bda13bd48512227eebc858463001",
+    "GopFramebuffer/pr16/NativeLegacyDisplay.cpp": "d25143d0ce44d7484e4bd38def7d03ead020f5cee652533b4289b68d0ce71637",
+    "GopFramebuffer/local/run45-NativeLegacyDisplay.cpp": "bd66d12d144cf2250db610a9c9e71fad89e814b749de4fe079d8015e8305057f",
+    "GopFramebuffer/local/periph-NativeLegacyDisplay.cpp": "c14c410bbfd9c40b5ed5ebe5aabc219e3b63d0ad906e0a62583bea4349b62a3d",
+    "AdrenoMetal/bfb49d4/NativeBridgeMetalFrontend.mm": "faf1a90ee27ea8cb3f578a7ca14384acad0d1ef7f53fa1424ad4dc970c97654e",
+    "AdrenoMetal/70e7cb95/NativeBridgeMetalFrontend.mm": "d7fa41dcfecaf816a6e079ea79f250a66a6b9c0efa87938d7125ed1ab296298b",
+    "T970WifiNet/b27/T970WifiNet.cpp": "0f32ed5735a5832609d43e55dc98e0b38702745ff94c08898721122f5b3efbd9",
+    "T970WifiNet/f90dcfe4/WifiNet.cpp": "49ba3fcbccd38d5e5522053407d3c59eadb7524f56b07d1a06050dc15a91a432",
+    "ElishBacklight/periph-rc/ElishBacklight.cpp": "2bfff858346090635f3dda9be7b14d5c15364c1172e6c940ccbfdd41312f6011",
+    "ElishBacklight/b27/ElishBacklight.cpp": "2408adbf1dd70ae25914e37689dc1ca0a43dbde324543ac6c8d6418b6502c681",
+    "ShengPr183/AppleARMBacklight.cpp": "caf5047eae3b85ee9731d82278365805cef03f931684c957ca98273af643e4a9"
+  },
+  "candidates": [
+    {
+      "id": "gop-presenter-expire-undelivered-frame",
+      "repository": "elish-XNU/GopFramebuffer",
+      "branch": "elish-gpu",
+      "commit": "efee2e57a4bd0a694244595c00213e6f92490141",
+      "parents": ["0fcda4f137af70990f01457f53c654dc5725c4ab"],
+      "upstream_repository": "UniXNU/GopFramebuffer",
+      "upstream_main": "f39d82b40cab5a77c9f54c78585e58a6b46dc28e",
+      "common_ancestor": "0fcda4f137af70990f01457f53c654dc5725c4ab",
+      "status": "community-fork-only",
+      "area": "graphics/display",
+      "summary": "Expire a GPU-delivered presenter frame after 250 ms without completion and complete it with kIOReturnTimeout so later offers are not blocked.",
+      "origin_note": "Ported from rui12366B/UniXNU-gts7xlwifi 88b34f97.",
+      "local_check": "Absent from local NativeGOPPresenter.cpp reference, which matches upstream f39d82b content.",
+      "patch": {
+        "path": "sprints/20261215/upstream-devices/patches/0001-gop-presenter-expire-undelivered-frame.patch",
+        "sha256": "1301a60dacb29aabd0f5a39a56667ae60c4639f4d0c9c0a847d07e1d72ed7071",
+        "target_file": "NativeGOPPresenter.cpp",
+        "target_base": ".local/upstream/devices/bases/GopFramebuffer/f39d82b/NativeGOPPresenter.cpp",
+        "target_base_sha256": "6260912583decf8c4374085c5021cffa2f59898fd5c2873d75871196839dab66",
+        "adapted": false,
+        "dry_run": [
+          {
+            "command": "patch --dry-run .local/upstream/devices/bases/GopFramebuffer/f39d82b/NativeGOPPresenter.cpp < sprints/20261215/upstream-devices/patches/0001-gop-presenter-expire-undelivered-frame.patch",
+            "exit_code": 0
+          },
+          {
+            "command": "patch -p1 --dry-run -d .local/upstream/devices/bases/GopFramebuffer/local < sprints/20261215/upstream-devices/patches/0001-gop-presenter-expire-undelivered-frame.patch",
+            "exit_code": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "gop-display-clear-transferred-after-retire-failure",
+      "repository": "UniXNU/GopFramebuffer",
+      "pull_request": "https://github.com/UniXNU/GopFramebuffer/pull/16",
+      "pr_state": "open",
+      "branch": "pull/16/head",
+      "commit": "33e1ccbdc01a468db634ec8f6241743b627ede19",
+      "parents": ["5f5b8a108115abe96d76910414ff48158a3752ee"],
+      "upstream_base": "f39d82b40cab5a77c9f54c78585e58a6b46dc28e",
+      "common_ancestor": "f39d82b40cab5a77c9f54c78585e58a6b46dc28e",
+      "status": "open-upstream-pr",
+      "area": "graphics/display",
+      "summary": "Clear transferred and remove the failed validated request when retireSwap fails with retirement enabled, then kick a distinct pending head. Preserves the single-frame latch when retirement is disabled.",
+      "local_check": "Local run45 and periph NativeLegacyDisplay copies retain transferred=true when finishTransfer returns from a failed retireSwap.",
+      "patch": {
+        "path": "sprints/20261215/upstream-devices/patches/0002-gop-display-clear-transferred-after-retire-failure.patch",
+        "sha256": "498429e4b6b9bad7abc8e733481f048fe8b51e3776c8b9f5a8424997ddc4f7bf",
+        "target_file": "NativeLegacyDisplay.cpp",
+        "target_base": ".local/upstream/devices/bases/GopFramebuffer/local/run45-NativeLegacyDisplay.cpp",
+        "target_base_sha256": "bd66d12d144cf2250db610a9c9e71fad89e814b749de4fe079d8015e8305057f",
+        "adapted": true,
+        "adaptation": "Extracted the retirementEnabled guard and finishTransfer failure recovery for the local run45 code, which has no stagedRequest or timedKickDeferred fields.",
+        "dry_run": [
+          {
+            "command": "patch --dry-run .local/upstream/devices/bases/GopFramebuffer/local/run45-NativeLegacyDisplay.cpp < sprints/20261215/upstream-devices/patches/0002-gop-display-clear-transferred-after-retire-failure.patch",
+            "exit_code": 0
+          },
+          {
+            "command": "patch -p1 --dry-run -d .local/upstream/devices/verify/gop-legacy-root < sprints/20261215/upstream-devices/patches/0002-gop-display-clear-transferred-after-retire-failure.patch",
+            "exit_code": 0
+          },
+          {
+            "command": "patch --dry-run .local/upstream/devices/bases/GopFramebuffer/local/periph-NativeLegacyDisplay.cpp < sprints/20261215/upstream-devices/patches/0002-gop-display-clear-transferred-after-retire-failure.patch",
+            "exit_code": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "adrenometal-withhold-xr10-for-posters",
+      "repository": "elish-XNU/AdrenoMetal",
+      "branch": "elish/local-source",
+      "commit": "70e7cb95ad61956b11119271a066e789efab8f6f",
+      "parents": ["85832c3afdbc289f95b1939cd47ef8c33d87d0d5"],
+      "upstream_repository": "UniXNU/AdrenoMetal",
+      "upstream_main": "bfb49d4e7230e03898a51dea0d51c2ba79e69645",
+      "common_ancestor": "85832c3afdbc289f95b1939cd47ef8c33d87d0d5",
+      "status": "community-fork-only",
+      "area": "graphics/Metal",
+      "summary": "Withhold supportsExtendedXR10Formats unconditionally. The fork's barrier-scope change is already present in upstream bfb49d4 as kRenderTargetsScope, so only the still-missing XR10 withhold is extracted.",
+      "local_check": "Local drivers/AdrenoMetal/bridge patches do not unconditionally withhold XR10; upstream bfb49d4 already withholds it for PosterBoard but leaves the original value for process names containing Poster other than PosterBoard.",
+      "patch": {
+        "path": "sprints/20261215/upstream-devices/patches/0003-adrenometal-withhold-xr10-for-posters.patch",
+        "sha256": "fd9eb1041a822d90e8d361aebf4e377276afa3fa2f54f1b6d98488b01f667a28",
+        "target_file": "NativeBridgeMetalFrontend.mm",
+        "target_base": ".local/upstream/devices/bases/AdrenoMetal/bfb49d4/NativeBridgeMetalFrontend.mm",
+        "target_base_sha256": "faf1a90ee27ea8cb3f578a7ca14384acad0d1ef7f53fa1424ad4dc970c97654e",
+        "adapted": true,
+        "adaptation": "Retargeted the one-line XR10 change from the fork's older 85832c3a base to upstream bfb49d4.",
+        "dry_run": [
+          {
+            "command": "patch --dry-run .local/upstream/devices/bases/AdrenoMetal/bfb49d4/NativeBridgeMetalFrontend.mm < sprints/20261215/upstream-devices/patches/0003-adrenometal-withhold-xr10-for-posters.patch",
+            "exit_code": 0
+          },
+          {
+            "command": "patch -p1 --dry-run -d .local/upstream/devices/bases/AdrenoMetal/bfb49d4 < sprints/20261215/upstream-devices/patches/0003-adrenometal-withhold-xr10-for-posters.patch",
+            "exit_code": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "t970-wifi-post-scan-cache-updated",
+      "repository": "shixiliya1/UniXNU-sheng",
+      "branch": "dualboot-unixnu",
+      "commit": "f90dcfe413242be06e96e1cecacbead791fda6fe",
+      "parents": ["7b884f22729ac8a2a9cfe11bd564904dde9a9868"],
+      "upstream_repository": "UniXNU/UniXNU-sheng",
+      "upstream_main": "639d6a008625ea9c47c5f1f59cc43bbc1641c5fb",
+      "common_ancestor": "1dea4c6533b7d178e31292dac2dd1970ceebf487",
+      "status": "community-branch-only",
+      "area": "wifi/event-service",
+      "summary": "Post APPLE80211_M_SCAN_CACHE_UPDATED (event 15) after scan-done event 10 and suppress its routine log line so locationd observes the cache update.",
+      "local_check": "Local b27 T970WifiNet.cpp declares and posts only event 10 for scan completion.",
+      "patch": {
+        "path": "sprints/20261215/upstream-devices/patches/0004-t970-wifi-post-scan-cache-updated.patch",
+        "sha256": "41b99eb0e9101ba66337f58be8012ae937dc9df71ba1ae73fe7ac90386e7394c",
+        "target_file": "package/T970WifiNet.cpp",
+        "target_base": ".local/upstream/devices/bases/T970WifiNet/b27/T970WifiNet.cpp",
+        "target_base_sha256": "0f32ed5735a5832609d43e55dc98e0b38702745ff94c08898721122f5b3efbd9",
+        "adapted": true,
+        "adaptation": "Applied the event-15 enum, log filter, and scan-done post to elish's board-specific T970WifiNet.cpp from the fork's package/WifiNet.cpp.",
+        "dry_run": [
+          {
+            "command": "patch --dry-run .local/upstream/devices/bases/T970WifiNet/b27/T970WifiNet.cpp < sprints/20261215/upstream-devices/patches/0004-t970-wifi-post-scan-cache-updated.patch",
+            "exit_code": 0
+          },
+          {
+            "command": "patch -p1 --dry-run -d .local/upstream/devices/verify/wifi-package-root < sprints/20261215/upstream-devices/patches/0004-t970-wifi-post-scan-cache-updated.patch",
+            "exit_code": 0
+          }
+        ]
+      }
+    }
+  ],
+  "reference_and_excluded": [
+    {
+      "repository": "UniXNU/UniXNU-sheng",
+      "reference": "PR #183",
+      "base": "639d6a008625ea9c47c5f1f59cc43bbc1641c5fb",
+      "head": "48e6ba416af2d021382d8c204934b820061244f1",
+      "area": "display-power",
+      "reason": "KTZ8866 BL_EN gating is already present in sprints/20261130/hil-run43-daily-fixes/patches/backlight-bl-enable-and-buttons-reliability.patch; remaining PSCI, DPU IRQ, panel bias, and WCN7850 MHI M3 changes target SM8550 hardware."
+    },
+    {
+      "repository": "UniXNU/ShengUfs",
+      "reference": "PR #18",
+      "base": "c0da442d4ff7fe8c10075dc9b9f802ec8eaf99f9",
+      "head": "18eb14887fbc7a36f5da73207b752e6d444b5b2e",
+      "area": "storage",
+      "reason": "Auto-Hibern8, WB-IS request-list coherence, and readv run pipelining target ShengUfs controller code; local ElishUfs has a separate driver ABI and firmware pass-through design."
+    },
+    {
+      "repository": "Tlrenhb/UniXNU-enuma",
+      "branch": "ufs-bindings",
+      "main": "847daf171498e8810f67069825bf217fc00287f6",
+      "head": "e6e71f78be51f542188335084a54731521660b86",
+      "ahead_by": 30,
+      "area": "storage/SMMU",
+      "reason": "Commit e6e71f78 reuses the bootloader UFS SMR mapping for runtime planUfsSmmuBank; local ElishUfs already reuses firmware pass-through via planUfsSmmuFirmware without writing SMMU registers."
+    },
+    {
+      "repository": "DevEslam1/UniXNU-pipa-macos27",
+      "main": "13ed0feb5ba402dc44a7750718da509a72aecbbe",
+      "merged_pull_requests": ["3", "4", "5"],
+      "area": "wifi-bluetooth-audio",
+      "reason": "Pipa changes cover pci_mrrs, NVM UART/IBS patching, H4 sleep bytes, inbound iATU 32-bit DMA window, S2CR cache attributes, and Pipa ADSP CoreAudio. Local elish uses a private SMMU context bank with IOVA and QcaBluetooth already contains IBS/H4 handling, so no direct patch was made."
+    },
+    {
+      "repository": "rui12366B/UniXNU-gts7xlwifi",
+      "main": "88b34f97100a01aab4ea6b86dc9c748b2114c382",
+      "area": "graphics-wifi-bluetooth-power",
+      "reason": "Local reference already contains the 250 ms presenter expiry logic and QCA6390 stack used as elish sources; no separate additional fix was identified."
+    },
+    {
+      "repository": "Lux12138/unixnu-nabu",
+      "main": "156163f72d19d61173d4b3c8f59715cb07724d60",
+      "area": "device-port",
+      "reason": "Recent commits are documentation and build instructions, with no driver change applicable to elish."
+    },
+    {
+      "repository": "kmu1757/UniXNU-t970",
+      "branch": "main",
+      "head": "638dbdaa20c7560c82e239909f819b4d9d227cab",
+      "area": "device-port",
+      "reason": "Recorded during the SM8250 branch survey; no independent candidate patch was extracted."
+    },
+    {
+      "repository": "crystalWinter666/UniXNU-elish",
+      "refs": {
+        "main": "fdf81eaa832ce5c850d3c53c698407aa722a4653",
+        "format2-device": "244061c315de95bf7c3bb795de4d4f29a0832260"
+      },
+      "area": "elish-port",
+      "reason": "Snapshots predate the local elish baseline."
+    },
+    {
+      "repository": "hpadmx/UniXNU-elish",
+      "branch": "master",
+      "head": "3481d725ffda7f147d1b4d3bb9dea5748f6126f8",
+      "area": "elish-port",
+      "reason": "Snapshot predates the local elish baseline."
+    },
+    {
+      "repository": "FFT-infra/UniXNU-sm8250-common",
+      "branch": "gmu-freq",
+      "state": "ahead 0, behind 2",
+      "common_ancestor": "52bab45dde057f053c47ab4b73166f34b4e42678",
+      "area": "graphics/power",
+      "reason": "No commits unique to the branch."
+    },
+    {
+      "repository": "UniXNU/Ath12kWifi",
+      "reference": "PR #20",
+      "base": "1846d2db2bc0adba9ce5a3de7283a958544ef94c",
+      "head": "7a7ea62c01535804e6da0e65ab01b5f01f6934df",
+      "area": "wifi-power",
+      "reason": "MHI M3 enter/leave targets WCN7850 and the Sheng platform sleep model; elish uses QCA6390 with its own stack callbacks."
+    },
+    {
+      "repository": "UniXNU/AdrenoMetal",
+      "references": ["PR #87", "PR #88", "PR #90"],
+      "area": "graphics/Metal",
+      "reason": "Already carried in local drivers/AdrenoMetal/bridge/metal-adreno-upstream.patch."
+    },
+    {
+      "repository": "elish-XNU/Adreno650",
+      "area": "graphics/GPU",
+      "reason": "Owned-coherence advertisement is already present in local reference NativeAdrenoABI.h and NativeAdrenoUserClient.cpp."
+    },
+    {
+      "repository": "wh1stl3/UniXNU-enuma",
+      "main": "eea6bbbcbb522d2ca2506046699a6bb2ca67c10e",
+      "branches": {
+        "local/bootprogress-display-chain-20261126": "36bba7595bb533da02c45a44d1ebdb75e57bd013",
+        "local/bootprogress-legacy-open-20261126": "8e506d81079a1c38f76e566874d45c1374b47a4e"
+      },
+      "area": "device-port/gpu-audio-wifi-power",
+      "reason": "Standalone repository without a GitHub parent. QCA6390 Wi-Fi (09d26530dfa5), CS35L41/LPASS audio (194c1f380584), and SDX55M baseband (847aa2300711) are documented as offline host-tested and not wired into the build. The GMU/cache work in 27c55bfd1264 belongs to its custom one-file Stage1 path; local Adreno650 already has NativeAdrenoGmuMemory, NativeAdrenoRingCache, and zero-fill cache maintenance. T970Battery already publishes ExternalChargeCapable, and KTZ8866 BL_EN is already carried by the existing local patch."
+    }
+  ],
+  "revalidation": {
+    "checked_at": "2026-12-15T17:19:07Z",
+    "no_new_commits_since_snapshot": true,
+    "branch_heads": {
+      "elish-XNU/GopFramebuffer:elish-gpu": "efee2e57a4bd0a694244595c00213e6f92490141",
+      "elish-XNU/AdrenoMetal:elish/local-source": "a8fd84de7059af02c895b1a5f0c2e45b8cc37469",
+      "shixiliya1/UniXNU-sheng:dualboot-unixnu": "75a62e3bd31972a5e6358c4e2f78c29e22879d70",
+      "wh1stl3/UniXNU-enuma:main": "eea6bbbcbb522d2ca2506046699a6bb2ca67c10e",
+      "DevEslam1/UniXNU-pipa-macos27:main": "13ed0feb5ba402dc44a7750718da509a72aecbbe",
+      "Lux12138/unixnu-nabu:main": "156163f72d19d61173d4b3c8f59715cb07724d60",
+      "rui12366B/UniXNU-gts7xlwifi:main": "88b34f97100a01aab4ea6b86dc9c748b2114c382"
+    },
+    "pull_request": {
+      "repository": "UniXNU/GopFramebuffer",
+      "number": 16,
+      "state": "open",
+      "merged": false,
+      "mergeable": true,
+      "mergeable_state": "clean",
+      "head": "33e1ccbdc01a468db634ec8f6241743b627ede19",
+      "base": "f39d82b40cab5a77c9f54c78585e58a6b46dc28e"
+    },
+    "origin_changes_still_absent_at_pinned_upstream": {
+      "UniXNU/GopFramebuffer@f39d82b40cab5a77c9f54c78585e58a6b46dc28e": "deliveredAt and expireSwap are absent",
+      "UniXNU/AdrenoMetal@bfb49d4e7230e03898a51dea0d51c2ba79e69645": "unconditional supportsExtendedXR10Formats=0 is absent; the conditional remains",
+      "UniXNU/UniXNU-sheng@639d6a008625ea9c47c5f1f59cc43bbc1641c5fb": "kEvScanCacheUpdated is absent"
+    },
+    "dry_runs": {
+      "candidates": 4,
+      "failures": 0
+    }
+  },
+  "totals": {
+    "candidate_patches": 4,
+    "dry_run_failures": 0,
+    "max_added_bytes": 20971520,
+    "within_limit": true
+  }
+}

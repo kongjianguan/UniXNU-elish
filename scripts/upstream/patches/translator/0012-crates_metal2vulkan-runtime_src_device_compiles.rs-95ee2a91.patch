@@ -1,0 +1,28 @@
+--- a/crates/metal2vulkan-runtime/src/device/compiles.rs
++++ b/crates/metal2vulkan-runtime/src/device/compiles.rs
+@@ -325,6 +325,16 @@
+ /// it (`tests::partial_threadgroups`).
+ pub(crate) const COMPILE_ROOM: usize = COMPILE_STACK / 2;
+ 
++/// Whether the host driver compiles synchronously on the asking thread.
++fn compiles_here() -> bool {
++    static HOST: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *HOST.get_or_init(|| {
++        cfg!(any(target_os = "macos", target_os = "ios"))
++            && std::env::var_os("METAL2VULKAN_COMPILE_ON_ASKING_THREAD")
++                .is_some_and(|value| value == "1")
++    })
++}
++
+ /// Run `call`, one Vulkan call that may compile, at the user-initiated quality of service or
+ /// above and on a stack with [`COMPILE_ROOM`] left (the module docs). It runs here where this
+ /// thread is at that class and its stack has that room, and otherwise on a thread of the
+@@ -332,7 +342,7 @@
+ /// here too where no thread starts or the process is exiting.
+ pub(super) fn at_user_initiated<R: Send>(call: impl FnOnce() -> R + Send) -> R {
+     let room = crate::this_thread::stack_room().is_some_and(|room| room >= COMPILE_ROOM);
+-    if room && exit_guard::at_least_user_initiated() {
++    if room && (exit_guard::at_least_user_initiated() || compiles_here()) {
+         return call();
+     }
+     // The driver diagnostics this thread's call is measured to report: the driver reports them

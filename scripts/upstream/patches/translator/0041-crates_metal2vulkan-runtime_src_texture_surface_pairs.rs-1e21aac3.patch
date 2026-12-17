@@ -1,0 +1,13 @@
+--- a/crates/metal2vulkan-runtime/src/texture/surface_pairs.rs
++++ b/crates/metal2vulkan-runtime/src/texture/surface_pairs.rs
+@@ -357,6 +357,10 @@
+                 alias: texels.buffer.alias().map(|alias| alias.key),
+                 conversion: Conversion::Pairs(Box::new(conversion)),
+                 pixel_format: layout.pixel_format,
++                _alive: super::ImageAlive::of(match &image.owner {
++                    super::Owner::Runtime { placement, .. } => placement.size(),
++                    _ => 0,
++                }),
+             },
+             shadow_key: image.identity.key,
+             shadow_range: UseRange::Image {

@@ -1,0 +1,21 @@
+From 70e7cb95ad61956b11119271a066e789efab8f6f Mon Sep 17 00:00:00 2001
+From: elish-XNU/AdrenoMetal <elish-xnu@users.noreply.github.com>
+Subject: [PATCH] AdrenoMetal: withhold extended XR10 formats for all processes
+Source-Repository: https://github.com/elish-XNU/AdrenoMetal
+Source-Commit: 70e7cb95ad61956b11119271a066e789efab8f6f
+Source-Parent: 85832c3afdbc289f95b1939cd47ef8c33d87d0d5
+Source-Base: bfb49d4e7230e03898a51dea0d51c2ba79e69645
+Target-File: NativeBridgeMetalFrontend.mm
+Target-Base-SHA256: faf1a90ee27ea8cb3f578a7ca14384acad0d1ef7f53fa1424ad4dc970c97654e
+diff --git a/NativeBridgeMetalFrontend.mm b/NativeBridgeMetalFrontend.mm
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -6850,7 +6850,7 @@
+    // Extended-range 10-bit (XR10) framebuffers are withheld: this display chain presents 8-bit BGRX scanout only. The render server picks its
+    // wide-gamut 64-bit (and Apple-compressed) framebuffer when a device offers them, and the display driver could not show it (int-089: the
+    // swap's surface was '&w4a', 8 bytes per pixel, and every swap was refused).
+-   if(!strcmp(name,"supportsExtendedXR10Formats") && (!strstr(getprogname(),"Poster") || !strcmp(getprogname(),"PosterBoard")))value=0;
++   if(!strcmp(name,"supportsExtendedXR10Formats"))value=0;
+    if(!strcmp(name,"supportsTexture2DMultisampleArray") && singleSample() && honestSamplesEnabled())value=0;
+    gAnswers[sel]=value;
+    class_addMethod(cls,sel,kind==NMB_ANSWER_COUNT?(IMP)countAnswer:(IMP)flagAnswer,kind==NMB_ANSWER_COUNT?"Q16@0:8":"B16@0:8");

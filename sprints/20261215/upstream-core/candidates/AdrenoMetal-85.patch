@@ -1,0 +1,20 @@
+diff --git a/NativeBridgeMetalFrontend.mm b/NativeBridgeMetalFrontend.mm
+index b0e4293..a99e009 100644
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -2084,6 +2084,15 @@ - (void)newFunctionWithName:(NSString *)name constantValues:(MTLFunctionConstant
+  NSError *error=nil;id<MTLFunction> function=[self newFunctionWithName:name constantValues:values error:&error];
+  handler(function,error);
+ }
++- (id<MTLFunction>)newFunctionWithName:(NSString *)name constantValues:(MTLFunctionConstantValues *)values pipelineLibrary:(id)pipelineLibrary error:(NSError **)error {
++ (void)pipelineLibrary;
++ return [self newFunctionWithName:name constantValues:values error:error];
++}
++- (void)newFunctionWithName:(NSString *)name constantValues:(MTLFunctionConstantValues *)values pipelineLibrary:(id)pipelineLibrary
++                     completionHandler:(void (^)(id<MTLFunction>,NSError *))handler {
++ (void)pipelineLibrary;
++ [self newFunctionWithName:name constantValues:values completionHandler:handler];
++}
+ - (MTLLibraryType)type {return MTLLibraryTypeExecutable;}
+ // A specialized name is the exported link symbol; sourceName keeps library lookup exact.
+ - (id<MTLFunction>)newFunctionWithDescriptor:(MTLFunctionDescriptor *)d error:(NSError **)error {

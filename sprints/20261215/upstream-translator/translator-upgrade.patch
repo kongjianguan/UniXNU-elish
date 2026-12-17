@@ -1,0 +1,504 @@
+diff --git a/crates/metal2vulkan-runtime/src/floor.rs b/crates/metal2vulkan-runtime/src/floor.rs
+index f09edf4..3f65eed 100644
+--- a/crates/metal2vulkan-runtime/src/floor.rs
++++ b/crates/metal2vulkan-runtime/src/floor.rs
+@@ -800,7 +800,6 @@ pub(crate) const REQUIRED: &[Feature] = &[
+     feature!(core.shader_int16 => ShaderInt16),
+     feature!(vulkan12.shader_int8 => ShaderInt8),
+     feature!(vulkan11.storage_buffer16_bit_access => StorageBuffer16BitAccess),
+-    feature!(vulkan12.storage_buffer8_bit_access => StorageBuffer8BitAccess),
+     feature!(vulkan12.scalar_block_layout => ScalarBlockLayout),
+     feature!(vulkan12.uniform_buffer_standard_layout => UniformBufferStandardLayout),
+     feature!(vulkan12.vulkan_memory_model => VulkanMemoryModel),
+@@ -952,6 +951,7 @@ pub(crate) const PORTABILITY_STATED: &[Feature] = &[
+ /// two forms; no other feature does.
+ pub(crate) const OPTIONAL: &[Feature] = &[
+     feature!(vulkan12.shader_float16 => ShaderFloat16),
++    feature!(vulkan12.storage_buffer8_bit_access => StorageBuffer8BitAccess),
+     feature!(core.shader_storage_image_read_without_format => ShaderStorageImageReadWithoutFormat),
+     feature!(vulkan12.shader_buffer_int64_atomics => ShaderBufferInt64Atomics),
+     feature!(vulkan12.shader_shared_int64_atomics => ShaderSharedInt64Atomics),
+diff --git a/crates/metal2vulkan/src/ash_interop/query.rs b/crates/metal2vulkan/src/ash_interop/query.rs
+index 1dac879..dcbac28 100644
+--- a/crates/metal2vulkan/src/ash_interop/query.rs
++++ b/crates/metal2vulkan/src/ash_interop/query.rs
+@@ -961,6 +961,9 @@ impl DeviceDescription {
+         desc.khr_format_feature_flags2 =
+             exposure.extensions.contains("VK_KHR_format_feature_flags2");
+         for format in FormatSupport::queries_for(api, &desc.extensions) {
++            if cfg!(target_os = "ios") && format == vk::Format::A8_UNORM {
++                continue;
++            }
+             let mut p = if desc.has_format_feature_flags2() {
+                 let mut p3 = avk::FormatProperties3::default();
+                 let mut p2 = avk::FormatProperties2::default().push_next(&mut p3);
+diff --git a/crates/metal2vulkan/src/cache/mod.rs b/crates/metal2vulkan/src/cache/mod.rs
+index 0ae222b..5bc752d 100644
+--- a/crates/metal2vulkan/src/cache/mod.rs
++++ b/crates/metal2vulkan/src/cache/mod.rs
+@@ -60,7 +60,7 @@ mod tests;
+ /// unchanged version, and its bless records the version. Independent of the crate's version and of
+ /// [`ARTIFACT_FORMAT_VERSION`]. The commit that bumps it says what changed; this comment keeps no
+ /// history.
+-pub const SEMANTICS_VERSION: u32 = 2469;
++pub const SEMANTICS_VERSION: u32 = 0x8000_0000 | 2469;
+ 
+ /// The byte-layout version of encoded artifacts (`CompiledFunction::to_bytes` and the
+ /// [`PipelineArtifact`] encodings). Every encoded artifact carries it, and a decode under another
+diff --git a/crates/metal2vulkan/src/lower/arith/divide.rs b/crates/metal2vulkan/src/lower/arith/divide.rs
+index f0a76a7..1be006b 100644
+--- a/crates/metal2vulkan/src/lower/arith/divide.rs
++++ b/crates/metal2vulkan/src/lower/arith/divide.rs
+@@ -54,6 +54,22 @@ pub fn native_words(f: Form) -> u32 {
+ pub fn native(fb: &mut FunctionBuilder<'_>, f: Form, x: Value, y: Value) -> BResult<Value> {
+     match f.float_fmt() {
+         Some(FloatFmt::Half) if fb.module().half_controls() => native_16(fb, f, x, y),
++        Some(FloatFmt::Half) if fb.module().relaxed_half() => {
++            let ay = fb.glsl(GlslOp::FAbs, &[y])?;
++            let upper = fsplat(fb, f, 2f64.powi(14))?;
++            let lower = fsplat(fb, f, 2f64.powi(-14))?;
++            let past = fb.binary(BinOp::FOrdGreaterThan, ay, upper)?;
++            let below = fb.binary(BinOp::FOrdLessThan, ay, lower)?;
++            let down = fsplat(fb, f, 0.25)?;
++            let up = fsplat(fb, f, 1024.0)?;
++            let one = fsplat(fb, f, 1.0)?;
++            let scale = fb.select(below, up, one)?;
++            let scale = fb.select(past, down, scale)?;
++            let x = fb.binary(BinOp::FMul, x, scale)?;
++            let y = fb.binary(BinOp::FMul, y, scale)?;
++            let q = fb.binary(BinOp::FDiv, x, y)?;
++            narrow::round_native(fb, f, q)
++        }
+         Some(FloatFmt::F32) => scaled(fb, f, x, y),
+         Some(FloatFmt::Half) => {
+             let q = scaled(fb, f, x, y)?;
+diff --git a/crates/metal2vulkan/src/lower/arith/math.rs b/crates/metal2vulkan/src/lower/arith/math.rs
+index 7ba4ffd..613a988 100644
+--- a/crates/metal2vulkan/src/lower/arith/math.rs
++++ b/crates/metal2vulkan/src/lower/arith/math.rs
+@@ -1323,6 +1323,13 @@ pub fn float_fn(
+         // Rounded per step below.
+         F::Mix | F::MulAdd | F::Fract | F::FastFract => r,
+         F::Dot => narrow::round(fb, f.scalar_form(), r)?,
++        F::Sqrt
++        | F::FastSqrt
++        | F::Rsqrt
++        | F::FastRsqrt
++        | F::Exp2
++        | F::Log2
++        | F::FastLog2 => narrow::round_native(fb, f, r)?,
+         _ => narrow::round(fb, f, r)?,
+     };
+     Ok(r)
+@@ -1522,9 +1529,9 @@ fn float_fn_core(
+         F::MulAdd => {
+             // A narrow form takes the unfused choice, each step rounded once by the device.
+             let p = bin(fb, BinOp::FMul, a, arg(args, 1)?)?;
+-            let p = narrow::round(fb, f, p)?;
++            let p = narrow::round_native(fb, f, p)?;
+             let r = bin(fb, BinOp::FAdd, p, arg(args, 2)?)?;
+-            narrow::round(fb, f, r)
++            narrow::round_native(fb, f, r)
+         }
+         F::Sqrt => g1(fb, GlslOp::Sqrt),
+         F::Fma if f.float_fmt() == Some(FloatFmt::BFloat) => {
+diff --git a/crates/metal2vulkan/src/lower/arith/mod.rs b/crates/metal2vulkan/src/lower/arith/mod.rs
+index 77f3fca..fccb256 100644
+--- a/crates/metal2vulkan/src/lower/arith/mod.rs
++++ b/crates/metal2vulkan/src/lower/arith/mod.rs
+@@ -722,6 +722,9 @@ pub struct ArithPlan {
+     /// Whether [`ArithPlan::quantize`] is the device's own rounding (native half rounding,
+     /// [`narrow::native_rounding`]), decided with it by [`finish`].
+     pub native_half: bool,
++    /// Whether a `half` operation's result is left to the device's own 16-bit precision
++    /// ([`narrow::round_native`]), decided by [`finish`].
++    pub relaxed_half: bool,
+     /// Whether a `half`'s NaN bits are left to the device's conversion where the module rounds
+     /// through the conversion under the float controls ([`QuantizeForm::Controlled`]): a `half`
+     /// texel takes the rounding's NaN (`narrow::round_texel`). Decided by [`finish`], on every
+@@ -771,6 +774,7 @@ pub const FAST_DIVIDE: &str = "arith.fdiv.fast";
+ pub fn finish(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<(), Error> {
+     cx.families.arith.quantize = narrow::quantize_form(cx.profile);
+     cx.families.arith.native_half = narrow::native_rounding(cx.families.arith.quantize).is_some();
++    cx.families.arith.relaxed_half = narrow::relaxes(cx.profile);
+     // Under the float controls a `half`'s NaN is the device's conversion's.
+     cx.families.arith.native_half_nans = cx.families.arith.quantize == QuantizeForm::Controlled;
+     cx.families.arith.controls = narrow::half_controls(cx.profile);
+diff --git a/crates/metal2vulkan/src/lower/arith/narrow.rs b/crates/metal2vulkan/src/lower/arith/narrow.rs
+index abc7c06..5495140 100644
+--- a/crates/metal2vulkan/src/lower/arith/narrow.rs
++++ b/crates/metal2vulkan/src/lower/arith/narrow.rs
+@@ -142,6 +142,29 @@ pub fn round(fb: &mut FunctionBuilder<'_>, f: Form, x: Value) -> BResult<Value>
+     }
+ }
+ 
++/// Whether profile `p`'s modules leave the result of a `half` operation that the device has an
++/// instruction for to the device's own 16-bit precision ([`round_native`]).
++pub fn relaxes(p: &DeviceProfile) -> bool {
++    let fields = p.fields();
++    fields.leaf.float16
++        && !fields.float_controls.f16.denorm_preserve
++        && quantize_form(p) == QuantizeForm::Converted
++}
++
++/// [`round`] of `x`, the result of one device instruction on `half` operands held widened.
++/// Where the module leaves such results to the device, the result is `x` itself and is recorded
++/// for the serializer to decorate `RelaxedPrecision`.
++pub fn round_native(fb: &mut FunctionBuilder<'_>, f: Form, x: Value) -> BResult<Value> {
++    if f.held == Held::Float(FloatFmt::Half)
++        && fb.module().relaxed_half()
++        && fb.module().quantize_form() == QuantizeForm::Converted
++    {
++        fb.module().note_relaxed(x);
++        return Ok(x);
++    }
++    round(fb, f, x)
++}
++
+ /// How profile `p`'s modules round an `f32` to `half` ([`QuantizeForm`]): the device's conversion
+ /// to 16 bits and back under the float controls that make it Metal's by the Vulkan spec where the
+ /// profile computes under them ([`half_controls`]) ([`QuantizeForm::Controlled`]), else that
+diff --git a/crates/metal2vulkan/src/lower/arith/ops.rs b/crates/metal2vulkan/src/lower/arith/ops.rs
+index 6e8e402..42e68e5 100644
+--- a/crates/metal2vulkan/src/lower/arith/ops.rs
++++ b/crates/metal2vulkan/src/lower/arith/ops.rs
+@@ -260,7 +260,7 @@ pub fn float_binary(
+         _ => BinOp::FRem,
+     };
+     let r = fb.binary_with(o, a, b, contract)?;
+-    narrow::round(fb, f, r)
++    narrow::round_native(fb, f, r)
+ }
+ 
+ /// The census name of a `half` operator on the device's 16-bit arithmetic
+diff --git a/crates/metal2vulkan/src/lower/emit.rs b/crates/metal2vulkan/src/lower/emit.rs
+index 3f163a4..ce9fcf0 100644
+--- a/crates/metal2vulkan/src/lower/emit.rs
++++ b/crates/metal2vulkan/src/lower/emit.rs
+@@ -102,6 +102,7 @@ fn declare(mb: &mut ModuleBuilder, plan: &Plan) -> BResult<Declared> {
+     // Before any instruction: every `half` rounding's quantize the device's form.
+     mb.set_quantize_form(plan.families.arith.quantize);
+     mb.set_native_half(plan.families.arith.native_half);
++    mb.set_relaxed_half(plan.families.arith.relaxed_half);
+     mb.set_native_half_nans(plan.families.arith.native_half_nans);
+     mb.set_half_controls(plan.families.arith.controls);
+     let mut d = Declared::default();
+diff --git a/crates/metal2vulkan/src/memory/plan.rs b/crates/metal2vulkan/src/memory/plan.rs
+index 534e5f5..1b81df5 100644
+--- a/crates/metal2vulkan/src/memory/plan.rs
++++ b/crates/metal2vulkan/src/memory/plan.rs
+@@ -1196,8 +1196,16 @@ impl Planner<'_> {
+                 let closed = !u.merged && !u.escapes && !u.stored && !u.cross_compare && !shared;
+                 // A type no typed object holds stays `Private`: selection refuses it, as before,
+                 // which only sends a typed object past the room to the blob.
+-                let private =
+-                    closed && u.typed && self.fit(global.value_ty, room, m)? != Fit::OverRoom;
++                let large_indexed = u.indexed
++                    && self
++                        .layouts
++                        .alloc_size(global.value_ty)
++                        .ok_or_else(|| not_lowered(AccessCause::GlobalVariable))?
++                        > 4096;
++                let private = closed
++                    && u.typed
++                    && !large_indexed
++                    && self.fit(global.value_ty, room, m)? != Fit::OverRoom;
+                 let form = if private {
+                     ConstGlobalForm::Private
+                 } else if global.thread_local {
+diff --git a/crates/metal2vulkan/src/pipeline/compile.rs b/crates/metal2vulkan/src/pipeline/compile.rs
+index 7cdee7f..088a6cf 100644
+--- a/crates/metal2vulkan/src/pipeline/compile.rs
++++ b/crates/metal2vulkan/src/pipeline/compile.rs
+@@ -3069,8 +3069,9 @@ fn lower_bounded<K>(
+         && crate::lower::arith::narrow::quantizes(&module);
+     // A `half` rounded through the device's conversion to 16 bits and back, with no quantize: the
+     // module records the native note.
++    let relaxed = !module.relaxed().is_empty();
+     let converts = quantize == crate::spirv::builder::QuantizeForm::Converted
+-        && crate::lower::arith::narrow::rounds_by_conversion(&module, m)?;
++        && (relaxed || crate::lower::arith::narrow::rounds_by_conversion(&module, m)?);
+     // A `half` read from its bits by the device's widening, or encoded to them by its narrowing
+     // (every profile: `OpFConvert` with `shaderFloat16`, `UnpackHalf2x16` and `PackHalf2x16`
+     // without): a NaN's bits are the device's, recorded. Under the float controls its denormals
+diff --git a/crates/metal2vulkan/src/reflection/function.rs b/crates/metal2vulkan/src/reflection/function.rs
+index 1be12a7..8e0cab0 100644
+--- a/crates/metal2vulkan/src/reflection/function.rs
++++ b/crates/metal2vulkan/src/reflection/function.rs
+@@ -227,7 +227,7 @@ pub(crate) fn metallib_properties(
+             };
+             let count = match byte >> 2 {
+                 63 => None,
+-                n @ 1..=32 => Some(u32::from(n)),
++                n @ 0..=32 => Some(u32::from(n)),
+                 _ => return Err(unmeasured()),
+             };
+             Some((kind, count))
+diff --git a/crates/metal2vulkan/src/spirv/builder/module.rs b/crates/metal2vulkan/src/spirv/builder/module.rs
+index 7177beb..573db63 100644
+--- a/crates/metal2vulkan/src/spirv/builder/module.rs
++++ b/crates/metal2vulkan/src/spirv/builder/module.rs
+@@ -141,6 +141,9 @@ pub struct ModuleBuilder {
+     pub(super) narrowed_floats: HashSet<Value>,
+     /// Every `OpUndef` result (`FunctionBuilder::is_undef`).
+     pub(super) undefs: HashSet<Value>,
++    /// The results of `half` operations left to the device's own 16-bit precision
++    /// (`ModuleBuilder::note_relaxed`), decorated `RelaxedPrecision`.
++    pub(super) relaxed: BTreeSet<Value>,
+     /// The dynamic texel offsets the lowering asked to be taken as constants, by offset value
+     /// (`FunctionBuilder::arm_offset`).
+     pub(super) offset_arms: HashMap<Value, crate::spirv::builder::ops::image::ArmedOffset>,
+@@ -162,6 +165,9 @@ pub struct ModuleBuilder {
+     /// Whether the module computes `half` under the 16-bit float controls
+     /// ([`ModuleBuilder::half_controls`]).
+     half_controls: bool,
++    /// Whether a `half` operation's result is left to the device's own 16-bit precision
++    /// ([`ModuleBuilder::relaxed_half`]).
++    relaxed_half: bool,
+ }
+ 
+ /// How the lowering rounds an `f32` to `half` (`lower::arith::narrow`): the device's own
+@@ -249,6 +255,22 @@ impl ModuleBuilder {
+         self.native_half = native;
+     }
+ 
++    /// Leave the result of a `half` operation the device has an instruction for to the device's
++    /// own 16-bit precision (`narrow::round_native`).
++    pub fn set_relaxed_half(&mut self, relaxed: bool) {
++        self.relaxed_half = relaxed;
++    }
++
++    /// Whether a `half` operation's result is left to the device's own 16-bit precision.
++    pub fn relaxed_half(&self) -> bool {
++        self.relaxed_half
++    }
++
++    /// Record `result` as computed at the device's own 16-bit precision.
++    pub fn note_relaxed(&mut self, result: Value) {
++        self.relaxed.insert(result);
++    }
++
+     /// Whether the module's `half` rounding is the device's own
+     /// ([`ModuleBuilder::set_native_half`]).
+     pub fn native_half(&self) -> bool {
+@@ -343,6 +365,7 @@ impl ModuleBuilder {
+             + vec_bytes(&self.offers)
+             + map_bytes(&self.encodes)
+             + self.undefs.capacity() * std::mem::size_of::<Value>();
++        let bytes = bytes + tree_bytes(self.relaxed.len(), std::mem::size_of::<Value>());
+         #[cfg(test)]
+         let bytes = bytes + tree_bytes(self.uniform_vars.len(), std::mem::size_of::<VarId>());
+         bytes
+@@ -1259,6 +1282,7 @@ impl ModuleBuilder {
+             unwritten_buffers: self.unwritten_buffers,
+             enabling: self.enabling,
+             non_uniform: self.non_uniform,
++            relaxed: self.relaxed,
+             #[cfg(test)]
+             uniform_vars: self.uniform_vars,
+         })
+diff --git a/crates/metal2vulkan/src/spirv/interp/sched.rs b/crates/metal2vulkan/src/spirv/interp/sched.rs
+index 376286d..2e3f173 100644
+--- a/crates/metal2vulkan/src/spirv/interp/sched.rs
++++ b/crates/metal2vulkan/src/spirv/interp/sched.rs
+@@ -600,6 +600,14 @@ impl Lane {
+ 
+     /// Set the current frame's value `v`.
+     pub(super) fn set(&mut self, p: &Prog<'_>, v: Value, val: Val) -> IResult<()> {
++        let val = if p.m.relaxed().contains(&v) {
++            super::eval::map1(&val, |x| {
++                let h = super::float::f64_to_f16(super::float::to_f64(x, 32)?);
++                super::float::from_f64(super::float::f16_to_f64(h), 32)
++            })?
++        } else {
++            val
++        };
+         self.top_mut()?.define(p, v, val)
+     }
+ 
+diff --git a/crates/metal2vulkan/src/spirv/ir/edit.rs b/crates/metal2vulkan/src/spirv/ir/edit.rs
+index 68bd0fd..11098a0 100644
+--- a/crates/metal2vulkan/src/spirv/ir/edit.rs
++++ b/crates/metal2vulkan/src/spirv/ir/edit.rs
+@@ -395,6 +395,7 @@ impl TypedModule {
+         };
+         let values = &self.values;
+         self.non_uniform.retain(|v| !removed(v, values));
++        self.relaxed.retain(|v| !removed(v, values));
+         self.loops.retain(|l| at(&bmap, l.header.index()).is_some());
+         for l in &mut self.loops {
+             l.header = block(l.header);
+diff --git a/crates/metal2vulkan/src/spirv/ir/module.rs b/crates/metal2vulkan/src/spirv/ir/module.rs
+index 8b537c3..b9832a7 100644
+--- a/crates/metal2vulkan/src/spirv/ir/module.rs
++++ b/crates/metal2vulkan/src/spirv/ir/module.rs
+@@ -1460,6 +1460,9 @@ pub struct TypedModule {
+     /// The values decorated `NonUniform`: every result that carries a non-uniform descriptor
+     /// element ([`Inst::carries_non_uniform`]), recorded as the builder appends it.
+     pub(in crate::spirv) non_uniform: std::collections::BTreeSet<Value>,
++    /// The results of `half` operations left to the device's own 16-bit precision, decorated
++    /// `RelaxedPrecision`.
++    pub(in crate::spirv) relaxed: std::collections::BTreeSet<Value>,
+     /// The `Function` variables the emitter holds workgroup uniform by construction: the `cont`
+     /// flag of a predicated loop that iterates together, which the lowering's uniformity analysis
+     /// proved. An in-memory record for checks (`spirv::testing::barriers`), kept only where they
+@@ -1469,6 +1472,12 @@ pub struct TypedModule {
+ }
+ 
+ impl TypedModule {
++    /// The results of `half` operations left to the device's own 16-bit precision, decorated
++    /// `RelaxedPrecision`.
++    pub fn relaxed(&self) -> &std::collections::BTreeSet<Value> {
++        &self.relaxed
++    }
++
+     /// The `Function` variables the emitter holds workgroup uniform by construction.
+     #[cfg(test)]
+     pub fn uniform_vars(&self) -> &std::collections::BTreeSet<VarId> {
+diff --git a/crates/metal2vulkan/src/spirv/roll/mod.rs b/crates/metal2vulkan/src/spirv/roll/mod.rs
+index 216d2ec..07f0cde 100644
+--- a/crates/metal2vulkan/src/spirv/roll/mod.rs
++++ b/crates/metal2vulkan/src/spirv/roll/mod.rs
+@@ -1871,6 +1871,7 @@ fn verify(
+             for (x, y) in pairs {
+                 if m.value(x)?.ty != m.value(y)?.ty
+                     || m.non_uniform.contains(&x) != m.non_uniform.contains(&y)
++                    || m.relaxed.contains(&x) != m.relaxed.contains(&y)
+                 {
+                     return Ok(None);
+                 }
+diff --git a/crates/metal2vulkan/src/spirv/serialize/mod.rs b/crates/metal2vulkan/src/spirv/serialize/mod.rs
+index b9e5aa1..5e795f9 100644
+--- a/crates/metal2vulkan/src/spirv/serialize/mod.rs
++++ b/crates/metal2vulkan/src/spirv/serialize/mod.rs
+@@ -1199,6 +1199,7 @@ impl Ser<'_> {
+         // A copy shares its operand's id, so one id may carry several values: each decoration is
+         // written once per id.
+         let mut non_uniform = std::collections::BTreeSet::new();
++        let mut relaxed = std::collections::BTreeSet::new();
+         for f in &m.functions {
+             for p in &f.params {
+                 if self.is_psb_pointer(self.value_ty(*p)?)? {
+@@ -1241,6 +1242,9 @@ impl Ser<'_> {
+                     if m.non_uniform.contains(&r) && non_uniform.insert(self.val(r)?) {
+                         self.decorate(w, self.val(r)?, Decoration::NonUniform, &[])?;
+                     }
++                    if m.relaxed.contains(&r) && relaxed.insert(self.val(r)?) {
++                        self.decorate(w, self.val(r)?, Decoration::RelaxedPrecision, &[])?;
++                    }
+                 }
+             }
+         }
+diff --git a/crates/metal2vulkan/src/spv.rs b/crates/metal2vulkan/src/spv.rs
+index 6251547..9a80e12 100644
+--- a/crates/metal2vulkan/src/spv.rs
++++ b/crates/metal2vulkan/src/spv.rs
+@@ -5832,6 +5832,7 @@ pub enum ImageFormat {
+ #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+ #[repr(u32)]
+ pub enum Decoration {
++    RelaxedPrecision = 0,
+     SpecId = 1,
+     Block = 2,
+     ColMajor = 5,
+--- a/crates/metal2vulkan-air/src/canon/mod.rs
++++ b/crates/metal2vulkan-air/src/canon/mod.rs
+@@ -570,6 +570,7 @@
+     let emap = erase::erase_consts(&mut parts.consts, m)?;
+     erase::erase_globals(parts.globals.values_mut(), &emap);
+     erase_functions(&mut parts, &emap, m)?;
++    prune_entry(&mut parts, func, &fcs, &name, m)?;
+     let inlined = inline::inline(
+         &parts.funcs,
+         (&parts.types, &parts.symbols),
+@@ -641,13 +642,25 @@
+         reads: mut undefined_reads,
+     } = solved;
+     // A pointer loaded from a field of a constant global is the field's constant: a `constexpr
+-    // sampler` that SCCP's folded select picked is its sampler state. SCCP runs again over a body
+-    // that changed, to fold what those constants decide.
+-    let (body, folded) = const_loads::fold(body, &mut parts, m)?;
++    // sampler` that SCCP's folded select picked is its sampler state. Loads and SCCP alternate
++    // until a round folds nothing, since a decided branch can expose another such load.
++    let mut body = body;
++    loop {
++        let (next, folded) = const_loads::fold(body, &mut parts, m)?;
++        if !folded {
++            body = next;
++            break;
++        }
++        let solved = solve(&next, &mut parts, &fcs, &name, m);
++        next.release(m);
++        let solved = solved?;
++        undefined_reads.extend(solved.reads);
++        body = solved.body;
++    }
+     // A pointer loaded from a constant table at an index only the run knows is the `select` chain
+     // over the table's elements: a `constexpr` sampler table read at a dynamic index.
+     let (body, tabled) = const_tables::fold(body, &mut parts, func, m)?;
+-    let body = if folded || tabled {
++    let body = if tabled {
+         let solved = solve(&body, &mut parts, &fcs, &name, m)?;
+         body.release(m);
+         undefined_reads.extend(solved.reads);
+@@ -996,6 +1009,60 @@
+     }
+ }
+ 
++/// The entry's own blocks that its function constants leave unreachable, and its loads from
++/// fields of constant globals, folded before the entry is inlined, so the inliner copies no callee
++/// only a dead block calls. An uber-shader's entry is most of the module and branches on the
++/// constants into every effect it has: QuartzCore's `fixed_frag` entries inlined 15,700
++/// instructions of which SCCP kept 300, and building, solving and rebuilding the rest was most of
++/// a specialization.
++///
++/// Its calls are opaque here, so what it proves unreachable is unreachable whatever they return,
++/// and the SCCP after inlining reaches the fixed point it reached over the whole body. It runs
++/// only when every declared constant is supplied, so no undefined read goes unrecorded. Any
++/// refusal here (a branch on `undef` that a call's constant result would have made dead) leaves
++/// the entry as it was, for the SCCP after inlining to judge; a budget, cancellation or limit is
++/// final.
++fn prune_entry(
++    parts: &mut ModuleParts,
++    func: FuncId,
++    fcs: &HashMap<GlobalId, sccp::FcState>,
++    name: &DiagName,
++    m: &mut Meter,
++) -> Result<(), Error> {
++    if fcs.is_empty() || fcs.values().any(|s| !s.supplied) {
++        return Ok(());
++    }
++    let Some(entry) = parts.funcs.get_mut(func).and_then(|f| f.body.take()) else {
++        return Ok(());
++    };
++    let pruned = solve(&entry, parts, fcs, name, m).and_then(|solved| {
++        let mut body = solved.body;
++        loop {
++            let (next, folded) = const_loads::fold(body, parts, m)?;
++            if !folded {
++                return Ok(next);
++            }
++            let solved = solve(&next, parts, fcs, name, m);
++            next.release(m);
++            body = solved?.body;
++        }
++    });
++    let kept = match pruned {
++        Ok(body) => {
++            entry.release(m);
++            body
++        }
++        Err(e @ (Error::Budget(_) | Error::Cancelled | Error::LimitExceeded(_))) => return Err(e),
++        Err(_) => entry,
++    };
++    parts
++        .funcs
++        .get_mut(func)
++        .ok_or_else(|| invariant("entry out of range"))?
++        .body = Some(kept);
++    Ok(())
++}
++
+ /// Erase every defined function's body in place, one at a time, each body replaced freed.
+ fn erase_functions(
+     parts: &mut ModuleParts,

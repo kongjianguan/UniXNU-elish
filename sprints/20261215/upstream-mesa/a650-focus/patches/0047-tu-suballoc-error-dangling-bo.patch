@@ -1,0 +1,23 @@
+From cfc8789c44692db2f0a73f97a2a19498930414d5 Mon Sep 17 00:00:00 2001
+From: Karmjit Mahil <karmjit.mahil@igalia.com>
+Date: Mon, 14 Sep 2026 13:26:41 +0100
+Subject: [PATCH] tu: Set `suballoc->bo` to `NULL` after finish in error path
+
+Signed-off-by: Karmjit Mahil <karmjit.mahil@igalia.com>
+Part-of: <https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/44552>
+---
+ src/freedreno/vulkan/tu_suballoc.cc | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/src/freedreno/vulkan/tu_suballoc.cc b/src/freedreno/vulkan/tu_suballoc.cc
+index 019e290c8fd..4e7112335db 100644
+--- a/src/freedreno/vulkan/tu_suballoc.cc
++++ b/src/freedreno/vulkan/tu_suballoc.cc
+@@ -92,6 +92,7 @@ tu_suballoc_bo_alloc(struct tu_suballoc_bo *suballoc_bo,
+    VkResult result = tu_bo_map(suballoc->dev, suballoc->bo, NULL);
+    if (result != VK_SUCCESS) {
+       tu_bo_finish(suballoc->dev, suballoc->bo);
++      suballoc->bo = NULL;
+       return VK_ERROR_OUT_OF_HOST_MEMORY;
+    }
+ 

@@ -1,0 +1,26 @@
+From f75d8bcd28634c15beea9cd36f30b60df19aec63 Mon Sep 17 00:00:00 2001
+From: Emma Anholt <anholt@igalia.com>
+Date: Tue, 1 Sep 2026 11:48:16 -0700
+Subject: [PATCH] tu: Fix leaks of a few device mutexes.
+
+Part-of: <https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/44152>
+---
+Adapted to 85fda3b36405bcaea8bffc64aa4f2651dc90770d after 0001-0029.
+Context adapted for the baseline order of tu_device_destroy_mutexes; the three missing mtx_destroy calls are identical.
+
+diff --git a/src/freedreno/vulkan/tu_device.cc b/src/freedreno/vulkan/tu_device.cc
+index 9abc8b3..abc5ebb 100644
+--- a/src/freedreno/vulkan/tu_device.cc
++++ b/src/freedreno/vulkan/tu_device.cc
+@@ -2764,8 +2764,11 @@ tu_device_destroy_mutexes(struct tu_device *device)
+    mtx_destroy(&device->radix_sort_mutex);
+    mtx_destroy(&device->fiber_pvtmem_bo.mtx);
+    mtx_destroy(&device->wave_pvtmem_bo.mtx);
++   mtx_destroy(&device->vis_stream_mtx);
++   mtx_destroy(&device->vis_stream_suballocator_mtx);
+    mtx_destroy(&device->mutex);
+    mtx_destroy(&device->copy_timestamp_cs_pool_mutex);
++   mtx_destroy(&device->softfloat_mutex);
+    for (unsigned i = 0; i < ARRAY_SIZE(device->scratch_bos); i++)
+       mtx_destroy(&device->scratch_bos[i].construct_mtx);
+ 

@@ -1,0 +1,13 @@
+--- a/crates/metal2vulkan-runtime/src/in_place.rs
++++ b/crates/metal2vulkan-runtime/src/in_place.rs
+@@ -846,6 +846,10 @@
+     if policy == HostPageTexturePolicy::Shadow {
+         return Err(ShadowCause::Exact);
+     }
++    // Trusting the driver for every usage (`HostPageTexturePolicy::InPlaceWrites`): no check.
++    if policy == HostPageTexturePolicy::InPlaceWrites {
++        return Ok(());
++    }
+     let written = Access::written(texel, padding);
+     if Access::Writes.takes(usage) && written.is_none() {
+         return Err(ShadowCause::StoreWidth(texel));

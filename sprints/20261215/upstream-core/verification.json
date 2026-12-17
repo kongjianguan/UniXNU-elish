@@ -1,0 +1,1631 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-15T17:11:41+00:00",
+  "scope": {
+    "allowed_write_roots": [
+      "sprints/20261215/upstream-core/",
+      ".local/upstream/core/"
+    ],
+    "max_new_bytes": 20971520,
+    "network": "GitHub read-only API and public archives; WSL source copy read-only",
+    "device_access": false,
+    "shared_files_modified": false
+  },
+  "perf_k47": {
+    "manifest": {
+      "args": [
+        "serial=3",
+        "kt_fixed_zones=120",
+        "armcpu-edge=1",
+        "cpufreq=4",
+        "cpufreq-cap=3200",
+        "pmgr=2",
+        "-no_slto_panic",
+        "offline-mobile-graphics-load=1",
+        "offline-legacy-gop=1",
+        "offline-legacy-phase=4",
+        "offline-legacy-register=1",
+        "offline-legacy-unit-scale=2",
+        "offline-legacy-pm=1",
+        "offline-legacy-validate=1",
+        "offline-legacy-transfer=1",
+        "offline-legacy-cpu-present=1",
+        "touch-hid=1",
+        "offline-key-events=1",
+        "aks=1",
+        "no-lc=1",
+        "amfi_allow_any_signature=1",
+        "offline-apfs-load=1",
+        "offline-hid-input=1",
+        "elish-touch=1",
+        "elish-debug=1",
+        "elish-usb-log=1",
+        "elish-ufs-fast=1",
+        "elish-ufs-root=1",
+        "data-persist=2",
+        "elish-gui-probe-seconds=420",
+        "elish-buttons=2",
+        "elish-backlight=1",
+        "elish-battery=1",
+        "elish-hall=1",
+        "t970-fsid=1",
+        "t970-usb=0",
+        "t970-lockdown-trace=1",
+        "t970-adsp=2",
+        "t970-audio=32",
+        "t970-bt=257",
+        "t970-wifi=6",
+        "t970-wifi-svc=1",
+        "pipa-gpu=12",
+        "pipa-ddr-vote=1",
+        "gpu-addon=1",
+        "fb-gpu=1",
+        "wallpaper-freeze=1",
+        "dpu-scanout=2",
+        "vsync=120",
+        "memory-outside=1",
+        "memory-outside-floor=0xb1400000",
+        "boot-payload-release=1",
+        "smp=1"
+      ],
+      "args_delta": [],
+      "baseline": "/home/misaka/workspace/unixnu-elish-build/wifi-ajfix/usb-edb25-188m-boot-watchdog-debug-hil.img",
+      "baseline_sha256": "643ad5d9c60c56f321157fc62b9119347647acddc939a7792fd91c5ecf7de250",
+      "build_log": "/home/misaka/workspace/unixnu-elish-build/build/hil-pack/perf-k47.build.log",
+      "fence_patched": true,
+      "fence_probe": "[c3-fence]",
+      "host_jobs": 12,
+      "image": "/home/misaka/workspace/unixnu-elish-build/build/hil-pack/perf-k47-debug-hil.img",
+      "image_bytes": 199307264,
+      "image_sha256": "02ddd8634517e4062d7840c62bcf46784e11ffa02ad77f4ab7201001ca427f52",
+      "kernel_bytes": 127692800,
+      "kernel_magic": "cffaedfe",
+      "kernel_sha256": "8d8f64572329fd015322a024273694fb031b7bd9fbcf83609e55d499b7796963",
+      "tag": "perf-k47",
+      "watchdog_image_suffix": true
+    },
+    "recorded_files_sha256": {
+      "perf-k47.manifest.json": "7688bb8240fef9297cfa9e0163700e772d7c459ac630878dc0f64c4987369b46",
+      "perf-k47.xnu.json": "c7ea8225b093dc9611729453b067d6e602fe853352d3ba8f5e0d3b4be08e28dc",
+      "perf-k47.source.sha256": "f1f214023b0b8645f7f804d5431470592041b872c55d714860e1706b34e7f7d1",
+      "inputs.sha256": "9fa2436c2d29c360570e5f95ae5db293c957fb4cbb5a3a9d9b9c15a80ad6b339"
+    },
+    "kernel_file_sha256": "8d8f64572329fd015322a024273694fb031b7bd9fbcf83609e55d499b7796963",
+    "image_file_present_locally": false,
+    "recipe_sha256": "dcf3588adcf161aa3f127f1c4268c768fd57b5bf957c8931cc562e91eb0dd320",
+    "source_pins": {
+      "device": "0e8d14d277cdfce7a84d3c4ac42601755ec07632",
+      "core": "8542980d02b4d2cc5c32ee3542de1760b2562aac",
+      "xnu": "d8b80295118ef25ac3a784134bcf95cd8e88109f",
+      "sm8250": "a67a9bf33e44b29c275d13225633ec3475c38461",
+      "wifi_adapter": "28de7b91d7a880682b777e0e3564245a99dbc3f5",
+      "bluetooth": "a47409377c4f150fa8a92e5c6199a1c9bb376e2b",
+      "donor": "iPad7,1/21H461"
+    },
+    "xnu_commit": "d8b80295118ef25ac3a784134bcf95cd8e88109f",
+    "xnu_upstream_tag": "xnu-10063.141.1",
+    "xnu_patch_count": 80,
+    "additional_patches": [
+      "t970-memory-outside-pages",
+      "early-watchdog",
+      "elish-managed-ram"
+    ],
+    "changed_patches": [
+      "elish-launchd-policy",
+      "elish-bluetooth-launchd"
+    ],
+    "outside_xnu_list": [
+      "elish-venus-armcpu-spi",
+      "dpu-gop-guard",
+      "dpu-cache-clean",
+      "elish-sleep-gop",
+      "elish-sleep-uart-sk"
+    ],
+    "native_4k_patch_sha256": "4ac39b497d88b28432bc7844c7137c8d2acc1992bef53f68c3512523a80b13a3",
+    "actual_sources": {
+      "hashes": {
+        "GopFramebuffer/NativeLegacyDisplay.cpp": "3579b8698136e271ee324e6bf93aa7199ce0766c82e580883391b723c5a6babf",
+        "ElishUfs/ElishUfs.cpp": "7161425d64340a49ef0c6539b9c8eebaa18b947c843cfaee407c0d576bc99db9",
+        "ArmCpu/ArmCpu.cpp": "39973f295743d701f23130a6b522e1cfbe7589a447576ffd7d9b1e78e77dbb8f",
+        "ArmCpu/ArmCpuSleep.h": "b5194745e8414caccfc801e5e925f52fca4c712872696eeaecb49374139e3830",
+        "DarwinBoot/DarwinBoot.c": "1d19ca1091962bd48b4154e3aae3d0ad80699f6c892a5a407dd3de0d62907fd9",
+        "DarwinBoot/MemoryWindow.h": "833d60623dfe9c4ecd09fcb2653a7b68c64b4787f0a45e2a6b9526ce2b5046da",
+        "ArmDTPlatform/ArmDTPlatform.cpp": "5f3d2c5356e4e25865c987ae61a093bd6342bf7f45bfe096ab24e7f2b134ea5a",
+        "RamBlock/NativeRamBlock.cpp": "772d47a069c50c9bf92f6c9292668340e005a61d996651033d9af2b6474b897c",
+        "RamBlock/DirectDisk.h": "c6c8b18abc2c9db7a247da8178f7d43d4c21e6333cdcb40086734f2419273ff2",
+        "AdrenoMetal/NativeBridgeMetalFrontend.mm": "670bb344005ec0d96a52f3d298b7535169aeee540d96651a4fbca52b5b1ab07a",
+        "AdrenoMetal/SharedShaderCache.h": "51bc143ef4b420fba4fc5efa4965fb6eed508c0a4ebceb10436b4ecfbd7ce1e6"
+      },
+      "match_perf_k47_source_manifest": {
+        "GopFramebuffer/NativeLegacyDisplay.cpp": true,
+        "ElishUfs/ElishUfs.cpp": true,
+        "Adreno650/NativeAdrenoUserClient.cpp": true
+      }
+    }
+  },
+  "snapshots": {
+    "watch": {
+      "path": ".local/upstream/watch/2026-12-15T133218-0000.json",
+      "sha256": "0ee98bc399da09ef777a7bace8ad90df476a03d05ba3ad28699959935144a9d8",
+      "checked_at": "2026-12-15T13:32:18+00:00",
+      "since": "2026-12-14T15:04:19Z",
+      "repositories": 1228,
+      "errors": {
+        "Alex-Enix/UniXNU": "gh: Could not resolve to a Repository with the name 'Alex-Enix/UniXNU'.\n",
+        "DnuyaSha/UniXNU": "gh: Could not resolve to a Repository with the name 'DnuyaSha/UniXNU'.\n",
+        "DnuyaSha/UniXNU-sheng": "gh: Could not resolve to a Repository with the name 'DnuyaSha/UniXNU-sheng'.\n",
+        "LaoXie550/UniXNU-sheng": "gh: Could not resolve to a Repository with the name 'LaoXie550/UniXNU-sheng'.\n",
+        "discovery": "搜索结果不完整 UniXNU in:name fork:true",
+        "jhvvhjwq/UniXNU-sheng": "gh: Could not resolve to a Repository with the name 'jhvvhjwq/UniXNU-sheng'.\n",
+        "jiangqingjie7-create/UniXNU-sheng": "gh: Could not resolve to a Repository with the name 'jiangqingjie7-create/UniXNU-sheng'.\n",
+        "mrrpmeowfurry/UniXNU": "gh: Could not resolve to a Repository with the name 'mrrpmeowfurry/UniXNU'.\n",
+        "qzcs3/UniXNU-pipa": "gh: Could not resolve to a Repository with the name 'qzcs3/UniXNU-pipa'.\n"
+      }
+    },
+    "latest_watch": {
+      "path": ".local/upstream/watch/2026-12-15T154002-0000.json",
+      "sha256": "98b87093fa2a5a2522830670bf87d9915ac9e43075edb99d139cbe1d3298c199",
+      "checked_at": "2026-12-15T15:40:02+00:00",
+      "since": "2026-12-15T15:20:46+00:00",
+      "repositories": 2942,
+      "errors": {},
+      "selected_official_match_live": {
+        "UniXNU": true,
+        "GopFramebuffer": true,
+        "ShengUfs": true,
+        "ArmCpu": true,
+        "DarwinBoot": true,
+        "ArmDTPlatform": true,
+        "RamBlock": true,
+        "AdrenoMetal": true,
+        "Ath12kWifi": true,
+        "QcaBluetooth": true
+      }
+    },
+    "live_github": {
+      "path": ".local/upstream/core/live-prs.json",
+      "sha256": "95a4e20b8133d0411db3a2651f689f1cd495e033ed35809c5c7763741802cb3b",
+      "checked_at": "2026-12-15T15:40:38+00:00",
+      "fork": {
+        "repo": {
+          "archived": false,
+          "default_branch": "main",
+          "fork": false,
+          "full_name": "kongjianguan/UniXNU-elish",
+          "html_url": "https://github.com/kongjianguan/UniXNU-elish",
+          "parent": null,
+          "pushed_at": "2026-12-15T15:38:19Z",
+          "size": 32123,
+          "source": null,
+          "updated_at": "2026-12-14T11:11:32Z"
+        },
+        "branches": [
+          {
+            "name": "main",
+            "sha": "64fa79f9a0ca8444a693c4ba390cc71b69563bde"
+          },
+          {
+            "name": "r45-watchdog-fail-closed",
+            "sha": "511dae2bff08e256410c3b0c651d9e74314a5e00"
+          }
+        ],
+        "open_prs": []
+      },
+      "official": {
+        "UniXNU": {
+          "default_head": "46e733132a52b16fb92f12802cfbe244814e6f2b",
+          "open_pr_count": 54,
+          "mergeable_clean_open": [
+            {
+              "number": 120,
+              "headRefOid": "66319329aca6a1bad1f89bb17afc3b1b14a45b61",
+              "isDraft": false,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN"
+            },
+            {
+              "number": 125,
+              "headRefOid": "fc870af951bab8259b6401f4e28b84538f4086dc",
+              "isDraft": false,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN"
+            },
+            {
+              "number": 248,
+              "headRefOid": "aa3ce2b05811523db18c1b734d3cd9bd3ddbff24",
+              "isDraft": false,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN"
+            },
+            {
+              "number": 249,
+              "headRefOid": "f1418d816c1d86bec040a21449ebaf9e507eba80",
+              "isDraft": false,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN"
+            },
+            {
+              "number": 250,
+              "headRefOid": "fe0eb22d2a9595187c20d3bcc0d5e503f4832025",
+              "isDraft": false,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN"
+            },
+            {
+              "number": 251,
+              "headRefOid": "0fe52668d6f10af1bc28093cde7d2d0f5d31fa6a",
+              "isDraft": false,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN"
+            },
+            {
+              "number": 252,
+              "headRefOid": "d5a91a563523eeef9f8f591fcc96ca0b26aeb91e",
+              "isDraft": false,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN"
+            },
+            {
+              "number": 253,
+              "headRefOid": "6ccf46789f4b09422553ec06a6919139f595b341",
+              "isDraft": false,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN"
+            },
+            {
+              "number": 313,
+              "headRefOid": "a522ede9605efbe508c70d151795a0d56fa95962",
+              "isDraft": false,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN"
+            },
+            {
+              "number": 320,
+              "headRefOid": "7ecebbd8f381f373746bbf2e26acd9874fe2a0c4",
+              "isDraft": false,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN"
+            },
+            {
+              "number": 331,
+              "headRefOid": "5dcf1503b78a92b780cff81f7eaa8c2bff320379",
+              "isDraft": false,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN"
+            },
+            {
+              "number": 333,
+              "headRefOid": "7e118bdb52578aa4b46889c65593d6e23fe497cf",
+              "isDraft": false,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN"
+            },
+            {
+              "number": 339,
+              "headRefOid": "fd84c027caabd3e2a7ed96ac277ee2c7cdf0d724",
+              "isDraft": false,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN"
+            },
+            {
+              "number": 341,
+              "headRefOid": "6d45e171b7e1d8ea54032f985f133fa29c42acf1",
+              "isDraft": false,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN"
+            },
+            {
+              "number": 343,
+              "headRefOid": "4eb91344ce561dcd5a1bccc57f0f75688609f534",
+              "isDraft": true,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN"
+            },
+            {
+              "number": 350,
+              "headRefOid": "b920e3a9641760433b1ad491f2599909b0339565",
+              "isDraft": false,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN"
+            },
+            {
+              "number": 356,
+              "headRefOid": "5f407e57a9f9a1c587adfc7e74dc3facd87eadd7",
+              "isDraft": true,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN"
+            },
+            {
+              "number": 357,
+              "headRefOid": "8f28df04c8af73f6b775912e43f5b72d23323bbb",
+              "isDraft": false,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN"
+            },
+            {
+              "number": 361,
+              "headRefOid": "450802bfecf02e4e4e6b97aac78bf2338e46245c",
+              "isDraft": false,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN"
+            },
+            {
+              "number": 363,
+              "headRefOid": "561301f321fab1f119e05274c0e2d660b5164755",
+              "isDraft": false,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN"
+            },
+            {
+              "number": 365,
+              "headRefOid": "48b6fae0ef20f4e595339ffd286d63415578cb4e",
+              "isDraft": false,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN"
+            },
+            {
+              "number": 368,
+              "headRefOid": "d295af79517bfd7aef4fdb8cecdb0d78bd3ce97a",
+              "isDraft": false,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN"
+            },
+            {
+              "number": 369,
+              "headRefOid": "52144f11f70eb9ee305061880de56e0fc07bf699",
+              "isDraft": false,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN"
+            },
+            {
+              "number": 370,
+              "headRefOid": "860e3641d70bc88fa558acae8c5eafa2eb084282",
+              "isDraft": true,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "UNSTABLE"
+            },
+            {
+              "number": 371,
+              "headRefOid": "f450a9897849e88bd4b6c35a6f95337d58ccc99c",
+              "isDraft": false,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN"
+            },
+            {
+              "number": 372,
+              "headRefOid": "d4cc1e3d57049248cf7c5f5e22a68bd4e04cf385",
+              "isDraft": false,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN"
+            },
+            {
+              "number": 373,
+              "headRefOid": "6ca1538b558522ad5d5267b3322e285e8822937a",
+              "isDraft": false,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN"
+            },
+            {
+              "number": 374,
+              "headRefOid": "e95456f4acdce56fb81c99a4935e33cfb795f2bd",
+              "isDraft": false,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN"
+            },
+            {
+              "number": 376,
+              "headRefOid": "785ed61febf06d7f3c36e62756e2765baf8d5334",
+              "isDraft": false,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN"
+            },
+            {
+              "number": 377,
+              "headRefOid": "0532c9526afec64bee00f88ffd97603ea73bcd13",
+              "isDraft": true,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN"
+            }
+          ],
+          "nonclean_open": [
+            {
+              "number": 108,
+              "headRefOid": "0ad602f8ac5732f740e53aa863485bd73798cfec",
+              "isDraft": false,
+              "mergeable": "CONFLICTING",
+              "mergeStateStatus": "DIRTY"
+            },
+            {
+              "number": 111,
+              "headRefOid": "b674556b9751823f8cb41a6d8ba263a381d654cb",
+              "isDraft": false,
+              "mergeable": "CONFLICTING",
+              "mergeStateStatus": "DIRTY"
+            },
+            {
+              "number": 112,
+              "headRefOid": "be26054d3ef096034edb2090d28faefa8d2ba168",
+              "isDraft": false,
+              "mergeable": "CONFLICTING",
+              "mergeStateStatus": "DIRTY"
+            },
+            {
+              "number": 129,
+              "headRefOid": "eef33f2ce8329ee49e4b3323053f1f6ce2b9b799",
+              "isDraft": false,
+              "mergeable": "CONFLICTING",
+              "mergeStateStatus": "DIRTY"
+            },
+            {
+              "number": 173,
+              "headRefOid": "d5c0a5b48aec9fb5e98b2a77686a07007dc0c4e5",
+              "isDraft": false,
+              "mergeable": "CONFLICTING",
+              "mergeStateStatus": "DIRTY"
+            },
+            {
+              "number": 180,
+              "headRefOid": "64a89d9c1f7005712aaf5958a725e932c71e7dd6",
+              "isDraft": false,
+              "mergeable": "CONFLICTING",
+              "mergeStateStatus": "DIRTY"
+            },
+            {
+              "number": 181,
+              "headRefOid": "705618ebd53f33d17a24a9c23dc0fe34922cfbed",
+              "isDraft": false,
+              "mergeable": "CONFLICTING",
+              "mergeStateStatus": "DIRTY"
+            },
+            {
+              "number": 184,
+              "headRefOid": "fe860982bd00a6ceb95ae5cc15aee5f72c2bf07f",
+              "isDraft": false,
+              "mergeable": "CONFLICTING",
+              "mergeStateStatus": "DIRTY"
+            },
+            {
+              "number": 186,
+              "headRefOid": "645742cc577a6c3667a0f00cdc31b5f78d5a69eb",
+              "isDraft": false,
+              "mergeable": "CONFLICTING",
+              "mergeStateStatus": "DIRTY"
+            },
+            {
+              "number": 195,
+              "headRefOid": "c2d46ab7e2341ea7f1e0052249fcb3c2684d658d",
+              "isDraft": false,
+              "mergeable": "CONFLICTING",
+              "mergeStateStatus": "DIRTY"
+            },
+            {
+              "number": 208,
+              "headRefOid": "f704722134d45377f3d4d4be58a934bd809766b9",
+              "isDraft": false,
+              "mergeable": "CONFLICTING",
+              "mergeStateStatus": "DIRTY"
+            },
+            {
+              "number": 229,
+              "headRefOid": "a830cfc1a7e619ffa2e2a257af3042e1bd9b7297",
+              "isDraft": false,
+              "mergeable": "CONFLICTING",
+              "mergeStateStatus": "DIRTY"
+            },
+            {
+              "number": 306,
+              "headRefOid": "10eccf96e78a06d0a1b271e500fe1bc1f473e2bf",
+              "isDraft": true,
+              "mergeable": "CONFLICTING",
+              "mergeStateStatus": "DIRTY"
+            },
+            {
+              "number": 325,
+              "headRefOid": "3cb1692afa21955c5ec2c65adc585c47332fad90",
+              "isDraft": false,
+              "mergeable": "CONFLICTING",
+              "mergeStateStatus": "DIRTY"
+            },
+            {
+              "number": 326,
+              "headRefOid": "b3c0fd950c186e92cd588c09dae9dcbf981cb422",
+              "isDraft": false,
+              "mergeable": "CONFLICTING",
+              "mergeStateStatus": "DIRTY"
+            },
+            {
+              "number": 334,
+              "headRefOid": "3726cf0d8cb421d88b55e9afb7a299bb4ae064e3",
+              "isDraft": false,
+              "mergeable": "CONFLICTING",
+              "mergeStateStatus": "DIRTY"
+            },
+            {
+              "number": 335,
+              "headRefOid": "99fbf92748949e84c85b3ae21db360e67736d980",
+              "isDraft": true,
+              "mergeable": "CONFLICTING",
+              "mergeStateStatus": "DIRTY"
+            },
+            {
+              "number": 336,
+              "headRefOid": "41c611c384d28b87b1d6befb052f43339f92bb3b",
+              "isDraft": true,
+              "mergeable": "CONFLICTING",
+              "mergeStateStatus": "DIRTY"
+            },
+            {
+              "number": 337,
+              "headRefOid": "ccbf929299a425281a72234786c87539bab7c9d9",
+              "isDraft": true,
+              "mergeable": "CONFLICTING",
+              "mergeStateStatus": "DIRTY"
+            },
+            {
+              "number": 338,
+              "headRefOid": "0f8cf85ccc4ceec4c562803bb772d1233e8b8c9a",
+              "isDraft": true,
+              "mergeable": "CONFLICTING",
+              "mergeStateStatus": "DIRTY"
+            },
+            {
+              "number": 340,
+              "headRefOid": "13e4a90205a28fd845735b992eabc4fc5f9074ed",
+              "isDraft": false,
+              "mergeable": "CONFLICTING",
+              "mergeStateStatus": "DIRTY"
+            },
+            {
+              "number": 345,
+              "headRefOid": "09bb793942a1ab632e6b381b76a1c4c39d719652",
+              "isDraft": false,
+              "mergeable": "CONFLICTING",
+              "mergeStateStatus": "DIRTY"
+            },
+            {
+              "number": 347,
+              "headRefOid": "108edcd44006cc729541147601df9035a6b70e9f",
+              "isDraft": true,
+              "mergeable": "CONFLICTING",
+              "mergeStateStatus": "DIRTY"
+            },
+            {
+              "number": 354,
+              "headRefOid": "005e964e7f90a930dd8ce652d9a46938623873e0",
+              "isDraft": false,
+              "mergeable": "CONFLICTING",
+              "mergeStateStatus": "DIRTY"
+            }
+          ]
+        },
+        "GopFramebuffer": {
+          "default_head": "f39d82b40cab5a77c9f54c78585e58a6b46dc28e",
+          "open_pr_count": 2,
+          "mergeable_clean_open": [
+            {
+              "number": 16,
+              "headRefOid": "33e1ccbdc01a468db634ec8f6241743b627ede19",
+              "isDraft": false,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN"
+            }
+          ],
+          "nonclean_open": [
+            {
+              "number": 10,
+              "headRefOid": "e71166662503d647bc14d596fcacb907fe93f61f",
+              "isDraft": true,
+              "mergeable": "CONFLICTING",
+              "mergeStateStatus": "DIRTY"
+            }
+          ]
+        },
+        "ShengUfs": {
+          "default_head": "c0da442d4ff7fe8c10075dc9b9f802ec8eaf99f9",
+          "open_pr_count": 3,
+          "mergeable_clean_open": [
+            {
+              "number": 17,
+              "headRefOid": "2c1780a742f718a2946a5da8ed6d5349d4121e8d",
+              "isDraft": false,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN"
+            },
+            {
+              "number": 18,
+              "headRefOid": "18eb14887fbc7a36f5da73207b752e6d444b5b2e",
+              "isDraft": false,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN"
+            }
+          ],
+          "nonclean_open": [
+            {
+              "number": 11,
+              "headRefOid": "1f9c8622d599c1b32d408ddae52ff3fdd03b455f",
+              "isDraft": false,
+              "mergeable": "CONFLICTING",
+              "mergeStateStatus": "DIRTY"
+            }
+          ]
+        },
+        "ArmCpu": {
+          "default_head": "071fc8efce52268918ce8d839c6a2721ab3d8bbf",
+          "open_pr_count": 3,
+          "mergeable_clean_open": [
+            {
+              "number": 10,
+              "headRefOid": "a46eb5f39c0082df6cca1007ce3a656c5dcead7d",
+              "isDraft": false,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN"
+            },
+            {
+              "number": 11,
+              "headRefOid": "6cbd162015e59ea2c547e7318fe39e50a70b0356",
+              "isDraft": false,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN"
+            }
+          ],
+          "nonclean_open": [
+            {
+              "number": 1,
+              "headRefOid": "d9d3c333a199be3a61bdb9204df6f4c0903604c9",
+              "isDraft": false,
+              "mergeable": "CONFLICTING",
+              "mergeStateStatus": "DIRTY"
+            }
+          ]
+        },
+        "DarwinBoot": {
+          "default_head": "59fcf5d493a579d1a8a81b758a06686ff23f3910",
+          "open_pr_count": 2,
+          "mergeable_clean_open": [
+            {
+              "number": 6,
+              "headRefOid": "037c25db52326f4077ace82103d2a7f2b4a725d6",
+              "isDraft": false,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN"
+            },
+            {
+              "number": 9,
+              "headRefOid": "791cce3658405a0a5595c2cd85635537291fba06",
+              "isDraft": false,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN"
+            }
+          ],
+          "nonclean_open": []
+        },
+        "ArmDTPlatform": {
+          "default_head": "e8bd8d5de395c6cbc00d762c1bef57dbd15a448d",
+          "open_pr_count": 2,
+          "mergeable_clean_open": [
+            {
+              "number": 2,
+              "headRefOid": "108b843579da51550394b124052367637ddfcabc",
+              "isDraft": false,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN"
+            },
+            {
+              "number": 3,
+              "headRefOid": "ae789e168b3da7b3ae7489aed1ecb3fc70baaf36",
+              "isDraft": false,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN"
+            }
+          ],
+          "nonclean_open": []
+        },
+        "RamBlock": {
+          "default_head": "6064725b51e8fcb810558a54d0f2e5e460570ae3",
+          "open_pr_count": 1,
+          "mergeable_clean_open": [
+            {
+              "number": 7,
+              "headRefOid": "e073e0609c52d11b3e5980c9dc606ab11c2841c0",
+              "isDraft": false,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN"
+            }
+          ],
+          "nonclean_open": []
+        },
+        "AdrenoMetal": {
+          "default_head": "bfb49d4e7230e03898a51dea0d51c2ba79e69645",
+          "open_pr_count": 11,
+          "mergeable_clean_open": [
+            {
+              "number": 80,
+              "headRefOid": "e8a869150edf7c35b4687a9e39824a4491702d8a",
+              "isDraft": true,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN"
+            },
+            {
+              "number": 81,
+              "headRefOid": "378d1136a18179fc6e0849b4d25ee6a673ffc878",
+              "isDraft": true,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN"
+            },
+            {
+              "number": 85,
+              "headRefOid": "d24bda941127f15f64d352aeb3d3038f72d71ad6",
+              "isDraft": false,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN"
+            },
+            {
+              "number": 86,
+              "headRefOid": "33d40bd421812ca72a95c5ae9aed14f1f6b1e8b9",
+              "isDraft": false,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN"
+            },
+            {
+              "number": 87,
+              "headRefOid": "d5aa0a56bd75427da741182ff32c74be81719f02",
+              "isDraft": false,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN"
+            },
+            {
+              "number": 88,
+              "headRefOid": "c50c839a17cfb0c6a003210a14772f7d54c27a14",
+              "isDraft": false,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN"
+            },
+            {
+              "number": 89,
+              "headRefOid": "b077ca6e4ea58119f12c3a5ace4075f52132b988",
+              "isDraft": false,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN"
+            },
+            {
+              "number": 90,
+              "headRefOid": "09429d0bbe306374030c4e6010be85065436d476",
+              "isDraft": false,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN"
+            }
+          ],
+          "nonclean_open": [
+            {
+              "number": 73,
+              "headRefOid": "82ad84379298015ca4d5779a3a5d158d24b445a2",
+              "isDraft": true,
+              "mergeable": "CONFLICTING",
+              "mergeStateStatus": "DIRTY"
+            },
+            {
+              "number": 82,
+              "headRefOid": "3075b87810b24c595dbed4a49ee40266f1d2ba53",
+              "isDraft": true,
+              "mergeable": "CONFLICTING",
+              "mergeStateStatus": "DIRTY"
+            },
+            {
+              "number": 83,
+              "headRefOid": "324f6e172721523b803d75d0d76a33b592441a01",
+              "isDraft": true,
+              "mergeable": "CONFLICTING",
+              "mergeStateStatus": "DIRTY"
+            }
+          ]
+        },
+        "Ath12kWifi": {
+          "default_head": "1846d2db2bc0adba9ce5a3de7283a958544ef94c",
+          "open_pr_count": 6,
+          "mergeable_clean_open": [
+            {
+              "number": 19,
+              "headRefOid": "0c644a40fd068e37431b6aa729982f572696c810",
+              "isDraft": false,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN"
+            },
+            {
+              "number": 20,
+              "headRefOid": "7a7ea62c01535804e6da0e65ab01b5f01f6934df",
+              "isDraft": false,
+              "mergeable": "MERGEABLE",
+              "mergeStateStatus": "CLEAN"
+            }
+          ],
+          "nonclean_open": [
+            {
+              "number": 12,
+              "headRefOid": "3e3562d3b4e9c33ebe4f5370626a7aa340d1b30d",
+              "isDraft": false,
+              "mergeable": "CONFLICTING",
+              "mergeStateStatus": "DIRTY"
+            },
+            {
+              "number": 14,
+              "headRefOid": "b6604ed25a2c993ab3e6f3e5b1da447baf14085d",
+              "isDraft": false,
+              "mergeable": "CONFLICTING",
+              "mergeStateStatus": "DIRTY"
+            },
+            {
+              "number": 15,
+              "headRefOid": "a111e0fc7930708f3605f41786f1c68b7d0048e2",
+              "isDraft": false,
+              "mergeable": "CONFLICTING",
+              "mergeStateStatus": "DIRTY"
+            },
+            {
+              "number": 16,
+              "headRefOid": "e1303189896b8f862e25ada0af4eac8df32dafb7",
+              "isDraft": true,
+              "mergeable": "CONFLICTING",
+              "mergeStateStatus": "DIRTY"
+            }
+          ]
+        },
+        "QcaBluetooth": {
+          "default_head": "745fa8722f8c65e7f63bdd84e4158e7d58d7bfcd",
+          "open_pr_count": 0,
+          "mergeable_clean_open": [],
+          "nonclean_open": []
+        }
+      }
+    },
+    "local_git": {
+      "branch": "main",
+      "head": "64fa79f9a0ca8444a693c4ba390cc71b69563bde",
+      "origin_main": "64fa79f9a0ca8444a693c4ba390cc71b69563bde",
+      "origin_url": "git@github.com:kongjianguan/UniXNU-elish.git",
+      "upstream_url": null,
+      "head_subject": "增加系统 IPA 文件选择和安装反馈，支持大包断点续传与设备端摘要核验"
+    },
+    "compare": {
+      "core": {
+        "repo": "UniXNU/UniXNU",
+        "base": "8542980d02b4d2cc5c32ee3542de1760b2562aac",
+        "head": "46e733132a52b16fb92f12802cfbe244814e6f2b",
+        "status": "ahead",
+        "ahead_by": 98,
+        "behind_by": 0,
+        "merge_base": "8542980d02b4d2cc5c32ee3542de1760b2562aac",
+        "files": 123,
+        "commits": 98
+      },
+      "GopFramebuffer": {
+        "repo": "UniXNU/GopFramebuffer",
+        "base": "b0d812d578efa2acb005b66f73168891719af09a",
+        "head": "f39d82b40cab5a77c9f54c78585e58a6b46dc28e",
+        "status": "ahead",
+        "ahead_by": 26,
+        "behind_by": 0,
+        "merge_base": "b0d812d578efa2acb005b66f73168891719af09a",
+        "files": 16,
+        "commits": 26,
+        "main": "main",
+        "main_pushed_at": "2026-12-12T13:27:46Z"
+      },
+      "ArmCpu": {
+        "repo": "UniXNU/ArmCpu",
+        "base": "5f3702697ed80fd2e98594de1af7e32b4b77b08b",
+        "head": "071fc8efce52268918ce8d839c6a2721ab3d8bbf",
+        "status": "ahead",
+        "ahead_by": 11,
+        "behind_by": 0,
+        "merge_base": "5f3702697ed80fd2e98594de1af7e32b4b77b08b",
+        "files": 5,
+        "commits": 11,
+        "main": "main",
+        "main_pushed_at": "2026-12-12T13:27:29Z"
+      },
+      "DarwinBoot": {
+        "repo": "UniXNU/DarwinBoot",
+        "base": "5243c68ec332a227fe3680cd5da6d5a0e127035c",
+        "head": "59fcf5d493a579d1a8a81b758a06686ff23f3910",
+        "status": "ahead",
+        "ahead_by": 6,
+        "behind_by": 0,
+        "merge_base": "5243c68ec332a227fe3680cd5da6d5a0e127035c",
+        "files": 10,
+        "commits": 6,
+        "main": "main",
+        "main_pushed_at": "2026-12-04T08:20:37Z"
+      },
+      "RamBlock": {
+        "repo": "UniXNU/RamBlock",
+        "base": "00a6e5dd6bb1709e817e13daec7986308cfb6d0f",
+        "head": "6064725b51e8fcb810558a54d0f2e5e460570ae3",
+        "status": "ahead",
+        "ahead_by": 2,
+        "behind_by": 0,
+        "merge_base": "00a6e5dd6bb1709e817e13daec7986308cfb6d0f",
+        "files": 1,
+        "commits": 2,
+        "main": "main",
+        "main_pushed_at": "2026-12-12T13:27:57Z"
+      },
+      "ShengUfs": {
+        "repo": "UniXNU/ShengUfs",
+        "base": "8f7ea0f20edef952a62233275c2e1ac659f281e2",
+        "head": "c0da442d4ff7fe8c10075dc9b9f802ec8eaf99f9",
+        "status": "ahead",
+        "ahead_by": 8,
+        "behind_by": 0,
+        "merge_base": "8f7ea0f20edef952a62233275c2e1ac659f281e2",
+        "files": 8,
+        "commits": 8,
+        "main": "main",
+        "main_pushed_at": "2026-12-12T13:28:06Z"
+      },
+      "ArmDTPlatform": {
+        "repo": "UniXNU/ArmDTPlatform",
+        "main": "main",
+        "main_pushed_at": "2026-11-10T08:54:24Z"
+      },
+      "AdrenoMetal": {
+        "repo": "UniXNU/AdrenoMetal",
+        "main": "main",
+        "main_pushed_at": "2026-12-04T08:20:17Z"
+      },
+      "Ath12kWifi": {
+        "repo": "UniXNU/Ath12kWifi",
+        "main": "main",
+        "main_pushed_at": "2026-12-12T13:27:41Z"
+      },
+      "QcaBluetooth": {
+        "repo": "UniXNU/QcaBluetooth",
+        "main": "main",
+        "main_pushed_at": "2026-12-12T13:27:51Z"
+      },
+      "xnu": {
+        "repo": "apple-oss-distributions/xnu",
+        "sha": "d8b80295118ef25ac3a784134bcf95cd8e88109f",
+        "date": "2024-08-20T06:08:01Z",
+        "message": "xnu-10063.141.1",
+        "parents": [
+          "2c2f96dc2b9a4408a43d3150ae9c105355ca3daa"
+        ]
+      }
+    }
+  },
+  "patch_checks": {
+    "GopFramebuffer#16": {
+      "patch_sha256": "b6498cb4ec9fd461a8a78f2056d13c96367791182e77b835baa94958e9598b65",
+      "head": "33e1ccbdc01a468db634ec8f6241743b627ede19",
+      "files": [
+        "NativeLegacyDisplay.cpp",
+        "Test/check-scaled-swap.py"
+      ],
+      "checks": {
+        "perf-k47": {
+          "exit": 1,
+          "ok": false,
+          "stderr": "error: patch failed: NativeLegacyDisplay.cpp:60\nerror: NativeLegacyDisplay.cpp: patch does not apply\nerror: Test/check-scaled-swap.py: No such file or directory"
+        },
+        "main": {
+          "exit": 0,
+          "ok": true,
+          "stderr": ""
+        }
+      }
+    },
+    "GopFramebuffer#10": {
+      "patch_sha256": "6f3960a74a0abf1ba655b1f74b96ec59b84b90813aa7bf25c12328b024fa3e32",
+      "head": "e71166662503d647bc14d596fcacb907fe93f61f",
+      "files": [
+        "NativeLegacyDisplay.cpp"
+      ],
+      "checks": {
+        "perf-k47": {
+          "exit": 1,
+          "ok": false,
+          "stderr": "error: patch failed: NativeLegacyDisplay.cpp:408\nerror: NativeLegacyDisplay.cpp: patch does not apply"
+        },
+        "main": {
+          "exit": 1,
+          "ok": false,
+          "stderr": "error: patch failed: NativeLegacyDisplay.cpp:408\nerror: NativeLegacyDisplay.cpp: patch does not apply"
+        }
+      }
+    },
+    "ShengUfs#17": {
+      "patch_sha256": "a543ecfbdc5fad426a1383951529b760a39846da3c092d8a97311c6a035d5c01",
+      "head": "2c1780a742f718a2946a5da8ed6d5349d4121e8d",
+      "files": [
+        "CompletionWait.h",
+        "NativeUfs.cpp",
+        "README.md",
+        "RootCommands.h",
+        "UfsMcq.h",
+        "tests/CompletionWait.cpp",
+        "tests/RootCommands.cpp",
+        "tests/UfsMcq.cpp"
+      ],
+      "checks": {
+        "ElishUfs": {
+          "exit": 1,
+          "ok": false,
+          "stderr": "error: CompletionWait.h: No such file or directory\nerror: NativeUfs.cpp: No such file or directory\nerror: README.md: No such file or directory\nerror: patch failed: RootCommands.h:43\nerror: RootCommands.h: patch does not apply\nerror: tests/CompletionWait.cpp: No such file or directory\nerror: tests/RootCommands.cpp: No such file or directory"
+        },
+        "main": {
+          "exit": 0,
+          "ok": true,
+          "stderr": ""
+        }
+      }
+    },
+    "ShengUfs#18": {
+      "patch_sha256": "10fbc71afa9a2dd1b671ad73168e257599bb1ec272bd8402191b3e0559d19345",
+      "head": "18eb14887fbc7a36f5da73207b752e6d444b5b2e",
+      "files": [
+        "NativeUfs.cpp",
+        "RootCommands.h",
+        "SmmuTakeover.h",
+        "tests/RootCommands.cpp",
+        "tests/RootCommandsBridge.cpp",
+        "tests/SmmuTakeover.cpp"
+      ],
+      "checks": {
+        "ElishUfs": {
+          "exit": 1,
+          "ok": false,
+          "stderr": "error: NativeUfs.cpp: No such file or directory\nerror: patch failed: RootCommands.h:12\nerror: RootCommands.h: patch does not apply\nerror: patch failed: SmmuTakeover.h:80\nerror: SmmuTakeover.h: patch does not apply\nerror: tests/RootCommands.cpp: No such file or directory\nerror: tests/RootCommandsBridge.cpp: No such file or directory\nerror: tests/SmmuTakeover.cpp: No such file or directory"
+        },
+        "main": {
+          "exit": 0,
+          "ok": true,
+          "stderr": ""
+        }
+      }
+    },
+    "ShengUfs#11": {
+      "patch_sha256": "1fd1f47623b15252527ae64252c478f35c889dbe8811eb3c4f8840feeaeeb579",
+      "head": "1f9c8622d599c1b32d408ddae52ff3fdd03b455f",
+      "files": [
+        "NativeUfs.cpp"
+      ],
+      "checks": {
+        "ElishUfs": {
+          "exit": 1,
+          "ok": false,
+          "stderr": "error: NativeUfs.cpp: No such file or directory"
+        },
+        "main": {
+          "exit": 1,
+          "ok": false,
+          "stderr": "error: patch failed: NativeUfs.cpp:101\nerror: NativeUfs.cpp: patch does not apply"
+        }
+      }
+    },
+    "ArmCpu#10": {
+      "patch_sha256": "f850a3595b284d0b8df987110b5119b3ccfc12c59e69ed3901a9c57955fa1e1b",
+      "head": "a46eb5f39c0082df6cca1007ce3a656c5dcead7d",
+      "files": [
+        "ArmCpu.cpp",
+        "ArmCpuPsciIdle.h",
+        "README.md",
+        "tests/armcpu_psci_idle_host.c"
+      ],
+      "checks": {
+        "perf-k47": {
+          "exit": 1,
+          "ok": false,
+          "stderr": "error: patch failed: ArmCpu.cpp:73\nerror: ArmCpu.cpp: patch does not apply\nerror: ArmCpuPsciIdle.h: No such file or directory\nerror: tests/armcpu_psci_idle_host.c: No such file or directory"
+        },
+        "official-pin": {
+          "exit": 1,
+          "ok": false,
+          "stderr": "error: patch failed: ArmCpu.cpp:73\nerror: ArmCpu.cpp: patch does not apply\nerror: ArmCpuPsciIdle.h: No such file or directory\nerror: tests/armcpu_psci_idle_host.c: No such file or directory"
+        },
+        "main": {
+          "exit": 0,
+          "ok": true,
+          "stderr": ""
+        }
+      }
+    },
+    "ArmCpu#11": {
+      "patch_sha256": "a235ed22ed228c42ad616bc959ea58061f253cf93850fbbcd9290aaa25be65b9",
+      "head": "6cbd162015e59ea2c547e7318fe39e50a70b0356",
+      "files": [
+        "ArmCpu.cpp",
+        "ArmCpuSleep.h",
+        "tests/armcpu_sleep_host.c",
+        "tools/check-sleep-host.py"
+      ],
+      "checks": {
+        "perf-k47": {
+          "exit": 1,
+          "ok": false,
+          "stderr": "error: patch failed: ArmCpu.cpp:62\nerror: ArmCpu.cpp: patch does not apply"
+        },
+        "official-pin": {
+          "exit": 1,
+          "ok": false,
+          "stderr": "error: patch failed: ArmCpu.cpp:115\nerror: ArmCpu.cpp: patch does not apply"
+        },
+        "main": {
+          "exit": 0,
+          "ok": true,
+          "stderr": ""
+        }
+      }
+    },
+    "DarwinBoot#9": {
+      "patch_sha256": "2daf61abf6cb06b08549040ef100fe52563d77d43ee0c058aa5b5aa0d819fd77",
+      "head": "791cce3658405a0a5595c2cd85635537291fba06",
+      "files": [
+        "DarwinBootPkg/Driver/MemoryWindow.h"
+      ],
+      "checks": {
+        "perf-k47": {
+          "exit": 1,
+          "ok": false,
+          "stderr": "error: patch failed: DarwinBootPkg/Driver/MemoryWindow.h:469\nerror: DarwinBootPkg/Driver/MemoryWindow.h: patch does not apply"
+        },
+        "official-pin": {
+          "exit": 1,
+          "ok": false,
+          "stderr": "error: patch failed: DarwinBootPkg/Driver/MemoryWindow.h:469\nerror: DarwinBootPkg/Driver/MemoryWindow.h: patch does not apply"
+        },
+        "main": {
+          "exit": 0,
+          "ok": true,
+          "stderr": ""
+        }
+      }
+    },
+    "DarwinBoot#6": {
+      "patch_sha256": "620310fa695b3fd80cf3ebb96b7d2cfb4fe9db9c9542b93943de7b67740826ef",
+      "head": "037c25db52326f4077ace82103d2a7f2b4a725d6",
+      "files": [
+        "DarwinBootPkg/Driver/DarwinBoot.c",
+        "Test/test-kernel-parser.py"
+      ],
+      "checks": {
+        "perf-k47": {
+          "exit": 0,
+          "ok": true,
+          "stderr": ""
+        },
+        "official-pin": {
+          "exit": 0,
+          "ok": true,
+          "stderr": ""
+        },
+        "main": {
+          "exit": 0,
+          "ok": true,
+          "stderr": ""
+        }
+      }
+    },
+    "ArmDTPlatform#2": {
+      "patch_sha256": "b0e3c4742de4b0126a6a4509aacb20a205eccdc76e70da1c49110d18c4f30dd4",
+      "head": "108b843579da51550394b124052367637ddfcabc",
+      "files": [
+        "ArmDTPlatform.cpp"
+      ],
+      "checks": {
+        "perf-k47": {
+          "exit": 0,
+          "ok": true,
+          "stderr": ""
+        },
+        "main": {
+          "exit": 0,
+          "ok": true,
+          "stderr": ""
+        }
+      }
+    },
+    "ArmDTPlatform#3": {
+      "patch_sha256": "b460bdbc3412464ba3c60de3f8b565520b61aa8d716712c64cb35bed8ffeff1d",
+      "head": "ae789e168b3da7b3ae7489aed1ecb3fc70baaf36",
+      "files": [
+        "ArmDTPlatform.cpp"
+      ],
+      "checks": {
+        "perf-k47": {
+          "exit": 0,
+          "ok": true,
+          "stderr": ""
+        },
+        "main": {
+          "exit": 0,
+          "ok": true,
+          "stderr": ""
+        }
+      }
+    },
+    "RamBlock#7": {
+      "patch_sha256": "37f02a9b4bd12395e2f17d1dd09967bd92d5cdc969a8c73c4b4c6ffcc6601e8a",
+      "head": "e073e0609c52d11b3e5980c9dc606ab11c2841c0",
+      "files": [
+        "DirectDisk.h",
+        "NativeRamBlock.cpp",
+        "Test/direct.cpp"
+      ],
+      "checks": {
+        "perf-k47": {
+          "exit": 1,
+          "ok": false,
+          "stderr": "error: patch failed: NativeRamBlock.cpp:86\nerror: NativeRamBlock.cpp: patch does not apply"
+        },
+        "main": {
+          "exit": 0,
+          "ok": true,
+          "stderr": ""
+        }
+      }
+    },
+    "AdrenoMetal#85": {
+      "patch_sha256": "7257b79557d4b6b191b93cfca68997ec26337209d4b8f46ee1b4f3edac39e8a9",
+      "head": "d24bda941127f15f64d352aeb3d3038f72d71ad6",
+      "files": [
+        "NativeBridgeMetalFrontend.mm"
+      ],
+      "checks": {
+        "perf-k47": {
+          "exit": 0,
+          "ok": true,
+          "stderr": ""
+        },
+        "main": {
+          "exit": 0,
+          "ok": true,
+          "stderr": ""
+        }
+      }
+    },
+    "AdrenoMetal#88": {
+      "patch_sha256": "935b6c86f5a8a6ddd391c85e4b317f9ab65e4667df130081d4ebdea6a02a95a5",
+      "head": "c50c839a17cfb0c6a003210a14772f7d54c27a14",
+      "files": [
+        "NativeBridgeMetalFrontend.mm"
+      ],
+      "checks": {
+        "perf-k47": {
+          "exit": 1,
+          "ok": false,
+          "stderr": "error: patch failed: NativeBridgeMetalFrontend.mm:1642\nerror: NativeBridgeMetalFrontend.mm: patch does not apply"
+        },
+        "main": {
+          "exit": 0,
+          "ok": true,
+          "stderr": ""
+        }
+      }
+    },
+    "AdrenoMetal#87": {
+      "patch_sha256": "8c75b4724787d5aff6b7632480ab82ad5f2841b4903befbfb24847a61521a6c0",
+      "head": "d5aa0a56bd75427da741182ff32c74be81719f02",
+      "files": [
+        "NativeBridgeMetalFrontend.mm",
+        "tools/test-function-constant.py"
+      ],
+      "checks": {
+        "perf-k47": {
+          "exit": 0,
+          "ok": true,
+          "stderr": ""
+        },
+        "main": {
+          "exit": 0,
+          "ok": true,
+          "stderr": ""
+        }
+      }
+    },
+    "AdrenoMetal#86": {
+      "patch_sha256": "bed343d9b754d271d529479ba1d821e4e67220da00cd7c951431e14f694f41b3",
+      "head": "33d40bd421812ca72a95c5ae9aed14f1f6b1e8b9",
+      "files": [
+        "NativeBridgeMetalFrontend.mm",
+        "bridge/NativeMetalObjects.h",
+        "bridge/NativeMetalObjects.rs",
+        "bridge/dawn_metal_selectors_host.mm",
+        "bridge/m48_wave1_host.mm"
+      ],
+      "checks": {
+        "perf-k47": {
+          "exit": 1,
+          "ok": false,
+          "stderr": "error: patch failed: NativeBridgeMetalFrontend.mm:6180\nerror: NativeBridgeMetalFrontend.mm: patch does not apply\nerror: bridge/dawn_metal_selectors_host.mm: No such file or directory\nerror: bridge/m48_wave1_host.mm: No such file or directory"
+        },
+        "main": {
+          "exit": 0,
+          "ok": true,
+          "stderr": ""
+        }
+      }
+    },
+    "AdrenoMetal#89": {
+      "patch_sha256": "a0ba12d65d850318ffeb6a03d119edb357518b06dfdf7745654ff0a2c7bcb2ea",
+      "head": "b077ca6e4ea58119f12c3a5ace4075f52132b988",
+      "files": [
+        "bridge/NativeMetalLibrary.rs",
+        "bridge/NativeMetalObjects.rs",
+        "bridge/NativeMetalPurge.rs"
+      ],
+      "checks": {
+        "perf-k47": {
+          "exit": 1,
+          "ok": false,
+          "stderr": "error: bridge/NativeMetalLibrary.rs: No such file or directory"
+        },
+        "main": {
+          "exit": 0,
+          "ok": true,
+          "stderr": ""
+        }
+      }
+    },
+    "AdrenoMetal#90": {
+      "patch_sha256": "a21eceb42570c492dc0143c50c3b5ccbb6f6d422b0f7ec0c2ce44ab5cc586ef7",
+      "head": "09429d0bbe306374030c4e6010be85065436d476",
+      "files": [
+        "NativeBridgeMetalFrontend.mm",
+        "NativeTurnipSmoke.h",
+        "SharedShaderCache.h"
+      ],
+      "checks": {
+        "perf-k47": {
+          "exit": 1,
+          "ok": false,
+          "stderr": "error: patch failed: NativeBridgeMetalFrontend.mm:6972\nerror: NativeBridgeMetalFrontend.mm: patch does not apply"
+        },
+        "main": {
+          "exit": 0,
+          "ok": true,
+          "stderr": ""
+        }
+      }
+    },
+    "UniXNU#248": {
+      "patch_sha256": "375dd1028a6c836e4f0541bc1102d643758aa28128ec13d250bbe0bbf2cf7cdc",
+      "head": "aa3ce2b05811523db18c1b734d3cd9bd3ddbff24",
+      "files": [
+        "patches/xnu-12377/native-union-root-checkdirs.patch",
+        "patches/xnu/native-union-root-checkdirs.patch",
+        "profiles/arch/arm64/patches/xnu/series",
+        "profiles/arch/arm64e/patches/xnu/series"
+      ],
+      "checks": {
+        "perf-k47": {
+          "exit": 0,
+          "ok": true,
+          "stderr": ""
+        },
+        "main": {
+          "exit": 0,
+          "ok": true,
+          "stderr": ""
+        }
+      }
+    },
+    "UniXNU#249": {
+      "patch_sha256": "c59968508de6b1c383dd098a32690dced802000e8e3389c3721d1a8e01b56526",
+      "head": "f1418d816c1d86bec040a21449ebaf9e507eba80",
+      "files": [
+        "docs/xnu/four-k-page-tables.md",
+        "docs/zh/xnu/four-k-page-tables.md",
+        "patches/xnu/native-4k-bootstrap-capacity.patch"
+      ],
+      "checks": {
+        "perf-k47": {
+          "exit": 1,
+          "ok": false,
+          "stderr": "error: docs/xnu/four-k-page-tables.md: No such file or directory\nerror: docs/zh/xnu/four-k-page-tables.md: No such file or directory"
+        },
+        "main": {
+          "exit": 0,
+          "ok": true,
+          "stderr": ""
+        }
+      }
+    },
+    "UniXNU#371": {
+      "patch_sha256": "2b14b21a158a4bf2b66d60b84fbbfb95dca81325e5a859e75b66b6c793c2b22d",
+      "head": "f450a9897849e88bd4b6c35a6f95337d58ccc99c",
+      "files": [
+        "scripts/unixnu/devicetree.py",
+        "scripts/unixnu/test_devicetree.py"
+      ],
+      "checks": {
+        "perf-k47": {
+          "exit": 0,
+          "ok": true,
+          "stderr": ""
+        },
+        "main": {
+          "exit": 0,
+          "ok": true,
+          "stderr": ""
+        }
+      }
+    },
+    "UniXNU#374": {
+      "patch_sha256": "aef9a3c5a4e4b4d5ed2ef9bb58d481b14f3614aa0fba6ff7d22996c15e77cdb8",
+      "head": "e95456f4acdce56fb81c99a4935e33cfb795f2bd",
+      "files": [
+        "patches/xnu-12377/makedefs-assembler-with-cpp.patch",
+        "profiles/arch/arm64e/patches/xnu/series"
+      ],
+      "checks": {
+        "perf-k47": {
+          "exit": 1,
+          "ok": false,
+          "stderr": "error: patch failed: profiles/arch/arm64e/patches/xnu/series:73\nerror: profiles/arch/arm64e/patches/xnu/series: patch does not apply"
+        },
+        "main": {
+          "exit": 0,
+          "ok": true,
+          "stderr": ""
+        }
+      }
+    },
+    "UniXNU#376": {
+      "patch_sha256": "75d96d9a833a653e4b6959d434f22aee0db37d7f066be5fc0faec4f886e34db4",
+      "head": "785ed61febf06d7f3c36e62756e2765baf8d5334",
+      "files": [
+        "patches/xnu-12377/native-4k-bootstrap-capacity.patch",
+        "patches/xnu/native-4k-bootstrap-capacity.patch"
+      ],
+      "checks": {
+        "perf-k47": {
+          "exit": 1,
+          "ok": false,
+          "stderr": "error: patches/xnu-12377/native-4k-bootstrap-capacity.patch: No such file or directory"
+        },
+        "main": {
+          "exit": 0,
+          "ok": true,
+          "stderr": ""
+        }
+      }
+    },
+    "UniXNU#377": {
+      "patch_sha256": "cfc97e3126c562352d4c55eef83b72b535dc9e63876b264bc4cad68e1cb1e84e",
+      "head": "0532c9526afec64bee00f88ffd97603ea73bcd13",
+      "files": [
+        "patches/xnu-12377/native-union-root-checkdirs.patch",
+        "patches/xnu/native-union-root-checkdirs.patch",
+        "profiles/arch/arm64/patches/xnu/series",
+        "profiles/arch/arm64e/patches/xnu/series",
+        "tests/build/test_union_root_checkdirs.py"
+      ],
+      "checks": {
+        "perf-k47": {
+          "exit": 0,
+          "ok": true,
+          "stderr": ""
+        },
+        "main": {
+          "exit": 0,
+          "ok": true,
+          "stderr": ""
+        }
+      }
+    }
+  },
+  "candidate_checks": [
+    {
+      "file": "sprints/20261215/upstream-core/candidates/AdrenoMetal-85.patch",
+      "sha256": "7257b79557d4b6b191b93cfca68997ec26337209d4b8f46ee1b4f3edac39e8a9",
+      "bytes": 1275,
+      "checks": {
+        "perf-k47": {
+          "exit": 0,
+          "ok": true,
+          "stderr": ""
+        },
+        "main": {
+          "exit": 0,
+          "ok": true,
+          "stderr": ""
+        }
+      },
+      "source": "AdrenoMetal#85"
+    },
+    {
+      "file": "sprints/20261215/upstream-core/candidates/AdrenoMetal-87.patch",
+      "sha256": "8c75b4724787d5aff6b7632480ab82ad5f2841b4903befbfb24847a61521a6c0",
+      "bytes": 2589,
+      "checks": {
+        "perf-k47": {
+          "exit": 0,
+          "ok": true,
+          "stderr": ""
+        },
+        "main": {
+          "exit": 0,
+          "ok": true,
+          "stderr": ""
+        }
+      },
+      "source": "AdrenoMetal#87"
+    },
+    {
+      "file": "sprints/20261215/upstream-core/candidates/AdrenoMetal-90-perf-k47.patch",
+      "sha256": "6284c45ebfad7a899012b3a689400430d19e54b14a31f330f345b9ede82f0ab8",
+      "bytes": 2573,
+      "checks": {
+        "perf-k47": {
+          "exit": 0,
+          "ok": true,
+          "stderr": ""
+        },
+        "main": {
+          "exit": 1,
+          "ok": false,
+          "stderr": "error: patch failed: NativeBridgeMetalFrontend.mm:5293\nerror: NativeBridgeMetalFrontend.mm: patch does not apply"
+        }
+      },
+      "source": "AdrenoMetal#90-perf-k47"
+    },
+    {
+      "file": "sprints/20261215/upstream-core/candidates/ArmDTPlatform-2.patch",
+      "sha256": "b0e3c4742de4b0126a6a4509aacb20a205eccdc76e70da1c49110d18c4f30dd4",
+      "bytes": 3434,
+      "checks": {
+        "perf-k47": {
+          "exit": 0,
+          "ok": true,
+          "stderr": ""
+        },
+        "main": {
+          "exit": 0,
+          "ok": true,
+          "stderr": ""
+        }
+      },
+      "source": "ArmDTPlatform#2"
+    },
+    {
+      "file": "sprints/20261215/upstream-core/candidates/ArmDTPlatform-3.patch",
+      "sha256": "b460bdbc3412464ba3c60de3f8b565520b61aa8d716712c64cb35bed8ffeff1d",
+      "bytes": 4544,
+      "checks": {
+        "perf-k47": {
+          "exit": 0,
+          "ok": true,
+          "stderr": ""
+        },
+        "main": {
+          "exit": 0,
+          "ok": true,
+          "stderr": ""
+        }
+      },
+      "source": "ArmDTPlatform#3"
+    },
+    {
+      "file": "sprints/20261215/upstream-core/candidates/UniXNU-376-xnu-10063.patch",
+      "sha256": "4af5cbd1141d3c319fc5998a34424ea5cadcf7e35f12ddc0e9e1693d7a6bafd4",
+      "bytes": 856,
+      "checks": {
+        "perf-k47-pin": {
+          "exit": 0,
+          "ok": true,
+          "stderr": ""
+        },
+        "main": {
+          "exit": 0,
+          "ok": true,
+          "stderr": ""
+        }
+      },
+      "source": "UniXNU#376-xnu-10063-only"
+    }
+  ],
+  "port_notes": {
+    "AdrenoMetal#90-perf-k47": "语义等价的 3 处替换，仅按 perf-k47 的 c9eb 源码重新生成统一差异；未编译。",
+    "UniXNU#376-xnu-10063-only": "从 PR #376 原补丁拆出的 xnu-10063 部分；xnu-12377 部分不适用于 perf-k47。"
+  }
+}

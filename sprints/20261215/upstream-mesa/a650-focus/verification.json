@@ -1,0 +1,203 @@
+{
+  "baseline_commit": "85fda3b36405bcaea8bffc64aa4f2651dc90770d",
+  "verification_directory": ".local/gfx-work/mesa-resume/scratch (temporary, removed after verification)",
+  "existing_patches": {
+    "forward_count": 29,
+    "reverse_count": 29,
+    "all_rc_zero": true,
+    "matches_work_baseline": true
+  },
+  "new_patches": {
+    "forward_count": 22,
+    "reverse_count": 22,
+    "all_rc_zero": true,
+    "roundtrip_exact": true
+  },
+  "full_sequence": {
+    "forward_count": 51,
+    "reverse_count": 51,
+    "roundtrip_exact": true
+  },
+  "warnings": [],
+  "build_performed": false,
+  "device_verification_performed": false,
+  "patches": [
+    {
+      "file": "0030-tu-compressed-block-texel-view-flag.patch",
+      "sha256": "b5931dcd61169232370d28fc9819221f2ecbd2d2e8db183db1eed20da848eebc",
+      "bytes": 1315,
+      "forward_ok": true,
+      "reverse_ok": true,
+      "stderr": ""
+    },
+    {
+      "file": "0031-tu-compressed-formats-no-buffer-support.patch",
+      "sha256": "6c0cec56af749c6b7e443b91e1c08e116f004492bf9b6944de9df60570a4970f",
+      "bytes": 1340,
+      "forward_ok": true,
+      "reverse_ok": true,
+      "stderr": ""
+    },
+    {
+      "file": "0032-fdl-lrz-fdm-extra-size-rewrite.patch",
+      "sha256": "50989f7a67015480163168c2060d28c9c17bc5dab326d15e96a1177a45932ee5",
+      "bytes": 2817,
+      "forward_ok": true,
+      "reverse_ok": true,
+      "stderr": ""
+    },
+    {
+      "file": "0033-fdl-lrz-fast-clear-size.patch",
+      "sha256": "717264e11460912b1935c290b9becb06e848f0e4b3d193a0897952d8fb00da88",
+      "bytes": 2611,
+      "forward_ok": true,
+      "reverse_ok": true,
+      "stderr": ""
+    },
+    {
+      "file": "0034-tu-lrz-dir-write-only-with-z-write.patch",
+      "sha256": "1dff86722a4c69d85f4d3e6da2e775bbdc56cbe521ecb4b4dea0cd3eb2f372a8",
+      "bytes": 1556,
+      "forward_ok": true,
+      "reverse_ok": true,
+      "stderr": ""
+    },
+    {
+      "file": "0035-tu-lrz-disable-depth-resolve-dst.patch",
+      "sha256": "a3ea898baa27d128486bbb794dd235869140400bd7b10ac96883c58e172a3d6f",
+      "bytes": 2164,
+      "forward_ok": true,
+      "reverse_ok": true,
+      "stderr": ""
+    },
+    {
+      "file": "0036-tu-lrz-partial-render-area-no-reuse.patch",
+      "sha256": "be73f6a045f96cec6de62360ff9c71dbc422e446f5635343440b05c9ec74fc2b",
+      "bytes": 4165,
+      "forward_ok": true,
+      "reverse_ok": true,
+      "stderr": ""
+    },
+    {
+      "file": "0037-tu-separate-ds-resolve-implicit-dep.patch",
+      "sha256": "253a029baead93557423f21f0fd4dc447537cf645e2c9b11d9cc91af9bfbed3f",
+      "bytes": 1173,
+      "forward_ok": true,
+      "reverse_ok": true,
+      "stderr": ""
+    },
+    {
+      "file": "0038-tu-clear-attachments-blit-write-access.patch",
+      "sha256": "963121483dd95990e10a55f82d9dff48f8cdb2259f84b0fa24f561363cf8c8aa",
+      "bytes": 1040,
+      "forward_ok": true,
+      "reverse_ok": true,
+      "stderr": ""
+    },
+    {
+      "file": "0039-tu-gmem-resolve-packed-4444-1555.patch",
+      "sha256": "296f41fc67f99f9ca46c5eaadb0444df2b999d850a868b6da9a5b96598be71b8",
+      "bytes": 1577,
+      "forward_ok": true,
+      "reverse_ok": true,
+      "stderr": ""
+    },
+    {
+      "file": "0040-tu-clear-r64-non-generic-path.patch",
+      "sha256": "c00e415f49fd5e276b66318ade89c9619f963f2c0a204be023287adb3d4d71af",
+      "bytes": 1417,
+      "forward_ok": true,
+      "reverse_ok": true,
+      "stderr": ""
+    },
+    {
+      "file": "0041-tu-clear-msaa-e5b9g9r9-format.patch",
+      "sha256": "dc455d33c0ea7e0e6bc7364d8eb80793fedfd5985b7a2da65a9053cda0c020f7",
+      "bytes": 2763,
+      "forward_ok": true,
+      "reverse_ok": true,
+      "stderr": ""
+    },
+    {
+      "file": "0042-tu-imported-depth-disable-lrz.patch",
+      "sha256": "47162188d5352faec5f1093aaf0ea05d6d3b0a3180a7953965c0b2febaa49c32",
+      "bytes": 1974,
+      "forward_ok": true,
+      "reverse_ok": true,
+      "stderr": ""
+    },
+    {
+      "file": "0043-tu-descriptor-layout-fail-unref.patch",
+      "sha256": "e28696d315ad37722f301742fcf9788bd754243acc865cacb7e0f9a055ec3624",
+      "bytes": 1823,
+      "forward_ok": true,
+      "reverse_ok": true,
+      "stderr": ""
+    },
+    {
+      "file": "0044-tu-inline-uniform-update-offset.patch",
+      "sha256": "c6591b6d209d9bdaba72fda0fa46e503252ff488bf7f2fbc89f75369d1730687",
+      "bytes": 1891,
+      "forward_ok": true,
+      "reverse_ok": true,
+      "stderr": ""
+    },
+    {
+      "file": "0045-tu-descriptor-template-immutable-sampler-uaf.patch",
+      "sha256": "b984f15aa73acdd5b32133443763e6b1151e6b308d8913c0a66f4e6beb0aa5b2",
+      "bytes": 12865,
+      "forward_ok": true,
+      "reverse_ok": true,
+      "stderr": ""
+    },
+    {
+      "file": "0046-tu-3d-subresource-layout-size.patch",
+      "sha256": "c9e9057ef4c9e9ed7bbcf7baed111d49e4fd23bae79b1bbc17d7bd1892fef755",
+      "bytes": 1774,
+      "forward_ok": true,
+      "reverse_ok": true,
+      "stderr": ""
+    },
+    {
+      "file": "0047-tu-suballoc-error-dangling-bo.patch",
+      "sha256": "1106a2a4a04577655c115baf06724292419f4cf75271e74bfc5acd019529d484",
+      "bytes": 958,
+      "forward_ok": true,
+      "reverse_ok": true,
+      "stderr": ""
+    },
+    {
+      "file": "0048-tu-memory-budget-heap-usage-atomic.patch",
+      "sha256": "f4e23291aa0be4bda5f5da2c50c2dfc7ad6835ca4adee387f26ba7a02603d710",
+      "bytes": 2103,
+      "forward_ok": true,
+      "reverse_ok": true,
+      "stderr": ""
+    },
+    {
+      "file": "0049-tu-device-mutex-destroy-leaks.patch",
+      "sha256": "f915c70e8354bd78df3c17f94e441de5b9d3793ab662c1c7b620152e7d6e426b",
+      "bytes": 1234,
+      "forward_ok": true,
+      "reverse_ok": true,
+      "stderr": ""
+    },
+    {
+      "file": "0050-tu-vis-stream-patchpoint-ref-leak.patch",
+      "sha256": "2fc3623baa79110ae2fd6ca7a8d4668a3d2adcb8d828bd3bac6d74dde0234866",
+      "bytes": 1383,
+      "forward_ok": true,
+      "reverse_ok": true,
+      "stderr": ""
+    },
+    {
+      "file": "0051-tu-pass-stack-array-attachment-count.patch",
+      "sha256": "d5248c48e94f25bac47994eb1e5c39cbc2103d0563655ecdbdee44debe7742fb",
+      "bytes": 4572,
+      "forward_ok": true,
+      "reverse_ok": true,
+      "stderr": ""
+    }
+  ],
+  "temporary_scratch_removed": true
+}

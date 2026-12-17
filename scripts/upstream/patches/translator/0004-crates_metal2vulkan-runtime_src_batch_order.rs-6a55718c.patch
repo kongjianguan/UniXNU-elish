@@ -1,0 +1,30 @@
+--- a/crates/metal2vulkan-runtime/src/batch_order.rs
++++ b/crates/metal2vulkan-runtime/src/batch_order.rs
+@@ -22,6 +22,13 @@
+ //! - ANV (Mesa 26.2.4) on the UHD 770 of RPL-S;
+ //! - RADV (Mesa 26.0.8) on the Radeon 780M and the RX 7900 XTX;
+ //! - NVIDIA's driver (615.71.09) on the RTX 5080 Laptop GPU.
++//!
++//! Turnip on an Adreno runs them so by construction, read in its source and not measured: the GPU
++//! has one command processor, which executes a ring's indirect buffers in the order the kernel
++//! wrote them, and Turnip gives each `VkQueue` one kernel submit queue whose submissions go to
++//! one ring in submission order (Mesa's `tu_queue.cc`, `tu_queue_submit` to
++//! `tu_knl::queue_submit`; `drm/msm`'s `msm_gpu_submit`, or a port's own kernel driver behind
++//! `tu_knl`). No two submissions of a queue overlap there, with or without a barrier.
+ //!
+ //! On those drivers ([`ends_order`]) the default form orders batches by their ends: every batch
+ //! ends with [`Barrier::to_all`], every write before every access of every later command of its
+@@ -55,7 +62,12 @@
+ fn ends_order(driver: Option<DriverId>) -> bool {
+     matches!(
+         driver,
+-        Some(DriverId::INTEL_OPEN_SOURCE_MESA | DriverId::MESA_RADV | DriverId::NVIDIA_PROPRIETARY)
++        Some(
++            DriverId::INTEL_OPEN_SOURCE_MESA
++                | DriverId::MESA_RADV
++                | DriverId::NVIDIA_PROPRIETARY
++                | DriverId::MESA_TURNIP
++        )
+     )
+ }
+ 

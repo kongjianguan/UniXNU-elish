@@ -1,0 +1,244 @@
+{
+  "build_patch_order": {
+    "metal": [
+      "sprints/20261130/hil-run44-os-stability-perf/patches/metal-sandbox-shader-cache.patch",
+      "scripts/wsl/patches/elish-metal-drawable-store.patch",
+      "drivers/AdrenoMetal/bridge/metal-adreno-upstream.patch",
+      "drivers/AdrenoMetal/bridge/frame-profile.patch",
+      "drivers/AdrenoMetal/bridge/metal-turn-plane.patch",
+      "drivers/AdrenoMetal/bridge/metal-game-metrics.patch",
+      "drivers/AdrenoMetal/bridge/metal-app-frames.patch",
+      "drivers/AdrenoMetal/bridge/metal-layer-light.patch",
+      "drivers/AdrenoMetal/bridge/metal-display-pass.patch",
+      "drivers/AdrenoMetal/bridge/metal-encoding.patch"
+    ],
+    "translator": [
+      "drivers/AdrenoMetal/bridge/translator-turn-plane.patch",
+      "drivers/AdrenoMetal/bridge/translator-elish-resources.patch",
+      "drivers/AdrenoMetal/bridge/translator-display-pass.patch",
+      "drivers/AdrenoMetal/bridge/translator-encoding.patch",
+      "drivers/AdrenoMetal/bridge/translator-adreno-upstream.patch"
+    ],
+    "turnip": [
+      ".local/dag-bangdream/turnip-build/inputs/mesa/freedreno-tools-nir.patch",
+      ".local/dag-bangdream/turnip-build/inputs/mesa/ir3-darwin-build-id.patch",
+      ".local/dag-bangdream/turnip-build/inputs/mesa/ir3-portable-asm-roundtrip.patch",
+      ".local/dag-bangdream/turnip-build/inputs/mesa/offline-adreno-compiler-probe.patch",
+      ".local/dag-bangdream/turnip-build/inputs/mesa/turnip-darwin-kmd.patch",
+      ".local/dag-bangdream/turnip-build/inputs/mesa/turnip-graphics-cache-feedback.patch",
+      ".local/dag-bangdream/turnip-build/inputs/mesa/turnip-empty-scissor.patch",
+      ".local/dag-bangdream/turnip-build/inputs/mesa/turnip-builtin-shader-pack.patch",
+      ".local/dag-bangdream/turnip-build/inputs/mesa/turnip-host-import-images.patch",
+      ".local/dag-bangdream/turnip-build/inputs/mesa/turnip-render-mode-for-attachment-memory.patch",
+      ".local/dag-bangdream/turnip-build/inputs/mesa/turnip-gmem-mutable-swap.patch",
+      ".local/dag-bangdream/turnip-build/inputs/mesa/turnip-current-queue-priorities.patch",
+      ".local/dag-bangdream/turnip-build/inputs/mesa/turnip-frame-diagnostics.patch",
+      ".local/dag-bangdream/turnip-build/inputs/mesa/turnip-transient-attachments-in-gmem.patch",
+      ".local/dag-bangdream/turnip-build/inputs/mesa/turnip-gmem-swap-trace.patch",
+      ".local/dag-bangdream/turnip-build/inputs/mesa/turnip-thread-render-mode.patch",
+      ".local/dag-bangdream/turnip-build/inputs/mesa/turnip-gmem-memory-side-swap.patch",
+      ".local/dag-bangdream/turnip-build/inputs/mesa/turnip-darwin-submit-cuts.patch",
+      ".local/dag-bangdream/turnip-build/inputs/mesa/turnip-render-mode-turns.patch",
+      ".local/dag-bangdream/turnip-build/inputs/mesa/turnip-darwin-keep-device-after-restart.patch",
+      ".local/dag-bangdream/turnip-build/inputs/mesa/ir3-fragment-consts-leave-pipeline-space.patch",
+      ".local/dag-bangdream/turnip-build/inputs/mesa/turnip-shaders-shared-across-pipeline-caches.patch",
+      ".local/dag-bangdream/turnip-build/inputs/mesa/turnip-darwin-sweep-retired-on-cache-miss.patch",
+      ".local/dag-bangdream/turnip-build/inputs/mesa/turnip-darwin-bo-finish-clears-under-lock.patch",
+      "drivers/AdrenoMetal/bridge/turnip-cs-oom-backport.patch",
+      "drivers/AdrenoMetal/bridge/turnip-allocator-failure-log.patch",
+      "drivers/AdrenoMetal/bridge/turnip-turn-plane.patch",
+      "drivers/AdrenoMetal/bridge/turnip-memory.patch",
+      "drivers/AdrenoMetal/bridge/turnip-command-reset.patch",
+      "drivers/AdrenoMetal/bridge/turnip-pipeline-memory.patch"
+    ]
+  },
+  "build_patch_results": {
+    "metal": 33,
+    "metal_source_sha256": "d14213b87274942c4535b1c4cf40c5fcd2f8243ae45da46f029787b5e29f4cb0",
+    "translator": 13,
+    "turnip": 30
+  },
+  "checks": {
+    "archive_stream": true,
+    "build_sequence": true,
+    "bundle": true,
+    "external_snapshot": true,
+    "image_sha256": true,
+    "local_restore": true,
+    "metal_receipt": true,
+    "receipt_inputs": true
+  },
+  "disk": {
+    "allowed": true,
+    "free": 71362097152,
+    "limit": 70866960384,
+    "mode": "dry-run",
+    "peak_mib": 64,
+    "profile": "local",
+    "status": "WARN",
+    "used": 70003650560
+  },
+  "external": {
+    "bytes": 249169,
+    "count": 54
+  },
+  "image": {
+    "metadata": {
+      "gpu_build": {
+        "metal_patch": "drawable",
+        "metal_source_sha256": "d14213b87274942c4535b1c4cf40c5fcd2f8243ae45da46f029787b5e29f4cb0",
+        "path": ".local/images/gfx-upstream01/readback/NativeAdrenoMetal.bundle/gpu-build.json",
+        "rust_bridge_sha256": "3e79ddbcfcaf3a14105ed036df6e3d84ffd6fbd1b43171f90eb14777cb948828",
+        "sha256": "b2e728f2f12794ef795f2104194486ca4a92f1d1cfa4c55e7ea92df5b650e1bd",
+        "turnip_uuid": "f1d894b94303313fa093877a429cd203"
+      },
+      "manifest": {
+        "path": ".local/images/gfx-upstream01/gfx-upstream01.manifest.json",
+        "sha256": "410f079bbfb8db007af9bd97b902c37141cefca499066f22b3081d49bc7d94c8"
+      },
+      "receipt": {
+        "path": ".local/images/gfx-upstream01/readback/build.json",
+        "sha256": "84f1c70adc6cad68c7349743d633f8456dc6c85215d134f949085ae58d187a0a"
+      },
+      "rust_receipt": ".local/gfx-work/rust-8cc2c5ca480a3c66/sources.json",
+      "turnip_receipt": ".local/gfx-work/turnip-1fc6684885039f3e"
+    },
+    "prior_report": {
+      "path": ".local/upstream/gfx-upstream01.json",
+      "sha256": "ff84b055e968e62709e812ee591c0c60b6a2c2df74280041a4c4f28a36e88e90"
+    },
+    "sha256": "e7f8a82b5a5fecd7ff3b35a8de839a1a64a72d36af4887626a155514d21487bf",
+    "tag": "gfx-upstream01"
+  },
+  "local_patch_order": {
+    "adrenometal": [
+      "scripts/upstream/patches/adrenometal/0001-GpuScanoutPresenter.h-d3b13e1e.patch",
+      "scripts/upstream/patches/adrenometal/0002-NativeAdrenoMetalPlugin.mm-936a4201.patch",
+      "scripts/upstream/patches/adrenometal/0003-NativeBridgeMetalFrontend.mm-1663f770.patch",
+      "scripts/upstream/patches/adrenometal/0004-SharedShaderCache.h-d97e8b09.patch",
+      "scripts/upstream/patches/adrenometal/0005-bridge_NativeMetalObjects.h-7ac69c00.patch",
+      "scripts/upstream/patches/adrenometal/0006-bridge_NativeMetalObjects.rs-a9509fd0.patch",
+      "scripts/upstream/patches/adrenometal/0007-bridge_patches_metal2vulkan-ios-vm-read.patch-4bf80584.patch"
+    ],
+    "translator": [
+      "scripts/upstream/patches/translator/0001-Cargo.lock-13ee4b22.patch",
+      "scripts/upstream/patches/translator/0002-crates_metal2vulkan-air_src_canon_mod.rs-c1d0bdc7.patch",
+      "scripts/upstream/patches/translator/0003-crates_metal2vulkan-conformance_src_device.rs-3bdae259.patch",
+      "scripts/upstream/patches/translator/0004-crates_metal2vulkan-runtime_src_batch_order.rs-6a55718c.patch",
+      "scripts/upstream/patches/translator/0005-crates_metal2vulkan-runtime_src_buffer.rs-30eaa6e6.patch",
+      "scripts/upstream/patches/translator/0006-crates_metal2vulkan-runtime_src_buffer_texture.rs-5720412b.patch",
+      "scripts/upstream/patches/translator/0007-crates_metal2vulkan-runtime_src_command_buffer_completion.rs-1683da3e.patch",
+      "scripts/upstream/patches/translator/0008-crates_metal2vulkan-runtime_src_command_buffer_mod.rs-bc964380.patch",
+      "scripts/upstream/patches/translator/0009-crates_metal2vulkan-runtime_src_command_buffer_submit.rs-950f06f1.patch",
+      "scripts/upstream/patches/translator/0010-crates_metal2vulkan-runtime_src_copied.rs-67510d57.patch",
+      "scripts/upstream/patches/translator/0011-crates_metal2vulkan-runtime_src_creation.rs-e026b749.patch",
+      "scripts/upstream/patches/translator/0012-crates_metal2vulkan-runtime_src_device_compiles.rs-95ee2a91.patch",
+      "scripts/upstream/patches/translator/0013-crates_metal2vulkan-runtime_src_device_mod.rs-83c164d9.patch",
+      "scripts/upstream/patches/translator/0014-crates_metal2vulkan-runtime_src_device_prime.rs-3b31b67d.patch",
+      "scripts/upstream/patches/translator/0015-crates_metal2vulkan-runtime_src_device_room.rs-ca48d35f.patch",
+      "scripts/upstream/patches/translator/0016-crates_metal2vulkan-runtime_src_device_submit.rs-3fe57a31.patch",
+      "scripts/upstream/patches/translator/0017-crates_metal2vulkan-runtime_src_elish_assert.rs-10e88623.patch",
+      "scripts/upstream/patches/translator/0018-crates_metal2vulkan-runtime_src_exit_guard.rs-99b8f4dc.patch",
+      "scripts/upstream/patches/translator/0019-crates_metal2vulkan-runtime_src_host_memory.rs-c295baba.patch",
+      "scripts/upstream/patches/translator/0020-crates_metal2vulkan-runtime_src_in_place.rs-98e1f7a7.patch",
+      "scripts/upstream/patches/translator/0021-crates_metal2vulkan-runtime_src_lib.rs-de8c36b3.patch",
+      "scripts/upstream/patches/translator/0022-crates_metal2vulkan-runtime_src_library.rs-b746fd2f.patch",
+      "scripts/upstream/patches/translator/0023-crates_metal2vulkan-runtime_src_linear_plan.rs-5914db71.patch",
+      "scripts/upstream/patches/translator/0024-crates_metal2vulkan-runtime_src_memory.rs-74e0cfa0.patch",
+      "scripts/upstream/patches/translator/0025-crates_metal2vulkan-runtime_src_neutral.rs-17022cbf.patch",
+      "scripts/upstream/patches/translator/0026-crates_metal2vulkan-runtime_src_range.rs-a66c93b4.patch",
+      "scripts/upstream/patches/translator/0027-crates_metal2vulkan-runtime_src_rebind.rs-18315f3f.patch",
+      "scripts/upstream/patches/translator/0028-crates_metal2vulkan-runtime_src_recycle.rs-480db3e3.patch",
+      "scripts/upstream/patches/translator/0029-crates_metal2vulkan-runtime_src_render.rs-e9c409e4.patch",
+      "scripts/upstream/patches/translator/0030-crates_metal2vulkan-runtime_src_scheduler_mod.rs-63b218c5.patch",
+      "scripts/upstream/patches/translator/0031-crates_metal2vulkan-runtime_src_scheduler_steps.rs-7bd2a248.patch",
+      "scripts/upstream/patches/translator/0032-crates_metal2vulkan-runtime_src_shader_cache_chunks.rs-b2746395.patch",
+      "scripts/upstream/patches/translator/0033-crates_metal2vulkan-runtime_src_shader_cache_mod.rs-cc65f3fc.patch",
+      "scripts/upstream/patches/translator/0034-crates_metal2vulkan-runtime_src_shader_cache_store.rs-4da97e7f.patch",
+      "scripts/upstream/patches/translator/0035-crates_metal2vulkan-runtime_src_shader_cache_system.rs-742c9631.patch",
+      "scripts/upstream/patches/translator/0036-crates_metal2vulkan-runtime_src_shadow.rs-8c454c80.patch",
+      "scripts/upstream/patches/translator/0037-crates_metal2vulkan-runtime_src_stage_trace.rs-b7ea2a92.patch",
+      "scripts/upstream/patches/translator/0038-crates_metal2vulkan-runtime_src_tests_copied.rs-2c2ffd6b.patch",
+      "scripts/upstream/patches/translator/0039-crates_metal2vulkan-runtime_src_texture.rs-cf7589ca.patch",
+      "scripts/upstream/patches/translator/0040-crates_metal2vulkan-runtime_src_texture_heap.rs-d6c9d15b.patch",
+      "scripts/upstream/patches/translator/0041-crates_metal2vulkan-runtime_src_texture_surface_pairs.rs-1e21aac3.patch",
+      "scripts/upstream/patches/translator/0042-crates_metal2vulkan-runtime_src_texture_surface_two_planes.rs-51d21820.patch",
+      "scripts/upstream/patches/translator/0043-crates_metal2vulkan-runtime_src_texture_usage_shadow.rs-239ca70b.patch",
+      "scripts/upstream/patches/translator/0044-crates_metal2vulkan-runtime_src_texture_ycbcr_image.rs-728e74d2.patch",
+      "scripts/upstream/patches/translator/0045-crates_metal2vulkan-runtime_src_used_resources.rs-e653582c.patch",
+      "scripts/upstream/patches/translator/0046-crates_metal2vulkan-runtime_src_work_counts.rs-0f0c77ae.patch",
+      "scripts/upstream/patches/translator/0047-crates_metal2vulkan-runtime_src_ycbcr.rs-8b1c8743.patch",
+      "scripts/upstream/patches/translator/0048-crates_metal2vulkan_src_cache_mod.rs-f395a95c.patch",
+      "scripts/upstream/patches/translator/0049-crates_metal2vulkan_src_device_driver_facts.rs-407df312.patch",
+      "scripts/upstream/patches/translator/0050-crates_metal2vulkan_src_device_policy.rs-1934ce87.patch",
+      "scripts/upstream/patches/translator/0051-crates_metal2vulkan_src_lower_access_blob.rs-c2287bab.patch",
+      "scripts/upstream/patches/translator/0052-crates_metal2vulkan_src_lower_access_mod.rs-fdee85d4.patch",
+      "scripts/upstream/patches/translator/0053-crates_metal2vulkan_src_lower_arith_divide.rs-85e3c3f9.patch",
+      "scripts/upstream/patches/translator/0054-crates_metal2vulkan_src_lower_arith_math.rs-7f903a08.patch",
+      "scripts/upstream/patches/translator/0055-crates_metal2vulkan_src_lower_arith_mod.rs-2838c861.patch",
+      "scripts/upstream/patches/translator/0056-crates_metal2vulkan_src_lower_arith_narrow.rs-77607139.patch",
+      "scripts/upstream/patches/translator/0057-crates_metal2vulkan_src_lower_arith_ops.rs-a497f512.patch",
+      "scripts/upstream/patches/translator/0058-crates_metal2vulkan_src_lower_emit.rs-b51b20ab.patch",
+      "scripts/upstream/patches/translator/0059-crates_metal2vulkan_src_memory_plan.rs-762c7af9.patch",
+      "scripts/upstream/patches/translator/0060-crates_metal2vulkan_src_memory_views.rs-0af27d4f.patch",
+      "scripts/upstream/patches/translator/0061-crates_metal2vulkan_src_pipeline_compile.rs-ce5456ff.patch",
+      "scripts/upstream/patches/translator/0062-crates_metal2vulkan_src_reflection_function.rs-54314bb0.patch",
+      "scripts/upstream/patches/translator/0063-crates_metal2vulkan_src_spirv_builder_module.rs-c433c361.patch",
+      "scripts/upstream/patches/translator/0064-crates_metal2vulkan_src_spirv_interp_sched.rs-ad239cee.patch",
+      "scripts/upstream/patches/translator/0065-crates_metal2vulkan_src_spirv_ir_edit.rs-8820c279.patch",
+      "scripts/upstream/patches/translator/0066-crates_metal2vulkan_src_spirv_ir_module.rs-56236783.patch",
+      "scripts/upstream/patches/translator/0067-crates_metal2vulkan_src_spirv_roll_mod.rs-78e125f7.patch",
+      "scripts/upstream/patches/translator/0068-crates_metal2vulkan_src_spirv_serialize_mod.rs-698904cd.patch",
+      "scripts/upstream/patches/translator/0069-crates_metal2vulkan_src_spv.rs-c7cb1ebb.patch",
+      "scripts/upstream/patches/translator/0070-crates_metal2vulkan_src_tests_engine_arena.rs-42ec933c.patch",
+      "scripts/upstream/patches/translator/0071-crates_metal2vulkan_src_tests_engine_native_half.rs-cc1ea45d.patch",
+      "scripts/upstream/patches/translator/0072-crates_metal2vulkan_src_tests_fast_paths.rs-f5cce341.patch"
+    ]
+  },
+  "lock": {
+    "path": "scripts/upstream/graphics.lock.json",
+    "sha256": "8200f7a2f78e7037bb64d4cd419d4cc6edf030913f76b2d44aee4e6e961bbaaa"
+  },
+  "sources": {
+    "adrenometal": {
+      "archive": ".local/upstream/c9ebd2fb17253996f0a8d835c9ab7c2f740778e1.tar.gz",
+      "archive_identical": 102,
+      "archive_sha256": "d8f5e48ec13e02e610aff955b72e46cfa12da7ee3534143dad626b9506b367b5",
+      "commit": "c9ebd2fb17253996f0a8d835c9ab7c2f740778e1",
+      "external_overrides": {
+        "NativeAdrenoMetalPlugin.mm": ".local/elish-display/sprint-20261130/hil-run26-gfx-wifi/work/metal/drivers/AdrenoMetal/NativeAdrenoMetalPlugin.mm",
+        "NativeBridgeMetalFrontend.mm": ".local/elish-display/mac-night-cache/run34-safari-single-sync/sources/NativeBridgeMetalFrontend.mm"
+      },
+      "local_added": 1,
+      "local_modified": 6,
+      "local_patches": 7,
+      "repository": "https://github.com/UniXNU/AdrenoMetal",
+      "selected": 109
+    },
+    "mesa": {
+      "archive": ".local/dag-bangdream/turnip-build/mesa-85fda3.tar.gz",
+      "archive_members": 26,
+      "archive_sha256": "44457ab703f3141ca699095f2f4e0c6e4259f86b005d2ade0b41b14b8e751b0f",
+      "commit": "85fda3b36405bcaea8bffc64aa4f2651dc90770d",
+      "patches": 30,
+      "repository": "https://gitlab.freedesktop.org/mesa/mesa",
+      "result_files": 30,
+      "tree": "b72ff1eb2138026ed6aba524770899faabf7d7c8"
+    },
+    "translator": {
+      "archive": ".local/upstream/46e7cc96a284150bdf19b4a6a7890b0a8bc0ef71.tar.gz",
+      "archive_identical": 5919,
+      "archive_sha256": "d8be749ef8bef0bbb5e84b4da7162ff161391572a55a7fc5ba07c24579be94c2",
+      "commit": "46e7cc96a284150bdf19b4a6a7890b0a8bc0ef71",
+      "local_added": 5,
+      "local_modified": 67,
+      "local_patches": 72,
+      "repository": "https://github.com/steelbrain/metal2vulkan",
+      "selected": 5991
+    }
+  },
+  "tools": {
+    "graphics": "2283fb36db7ffa98c4fb0fc144eb766e10f4af214e6b602580a96ea472d60c4b",
+    "sources": "d69f86e115ad1a0f15fdda7ccbf75f4409640a28b9bee88cc335f3e95adf33d8"
+  }
+}

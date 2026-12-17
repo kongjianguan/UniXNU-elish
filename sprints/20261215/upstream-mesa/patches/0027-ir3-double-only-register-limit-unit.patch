@@ -1,0 +1,49 @@
+diff --git a/src/freedreno/ir3/ir3_ra.c b/src/freedreno/ir3/ir3_ra.c
+index dd2404e3a..0ab7c96f0 100644
+--- a/src/freedreno/ir3/ir3_ra.c
++++ b/src/freedreno/ir3/ir3_ra.c
+@@ -2761,7 +2761,7 @@ calc_cs_barrier_reg_budget(struct ir3_shader_variant *v,
+       compiler->reg_size_vec4 / (wave_pairs_per_wg * (double_threadsize ? 2 : 1));
+    assert(vec4_regs_per_thread > 0);
+ 
+-   return vec4_regs_per_thread * 4 * 2;
++   return vec4_regs_per_thread * RA_FULL_VEC4_SIZE;
+ }
+ 
+ struct ir3_pressure
+@@ -2786,7 +2786,8 @@ ir3_ra_get_reg_file_limits(struct ir3_shader_variant *v)
+     */
+    if (v->shader_options.real_wavesize == IR3_DOUBLE_ONLY) {
+       limit_pressure.full =
+-         MIN2(limit_pressure.full, v->compiler->reg_size_vec4 / 2 * 16);
++         MIN2(limit_pressure.full,
++              v->compiler->reg_size_vec4 / 2 * RA_FULL_VEC4_SIZE);
+    }
+ 
+    assert(limit_pressure.full <= RA_FULL_SIZE);
+@@ -2863,7 +2864,7 @@ ir3_ra(struct ir3_shader_variant *v)
+    }
+ 
+    /* Both banks come out of one file, in half-units. */
+-   unsigned phys_file_size = v->compiler->reg_size_vec4 * 4 * 2;
++   unsigned phys_file_size = v->compiler->reg_size_vec4 * RA_FULL_VEC4_SIZE;
+ 
+    if (!v->mergedregs && mesa_shader_stage_is_compute(v->type) &&
+        v->shader->nir->info.uses_control_barrier)
+diff --git a/src/freedreno/ir3/ir3_ra.h b/src/freedreno/ir3/ir3_ra.h
+index d9089edfe..20946bc35 100644
+--- a/src/freedreno/ir3/ir3_ra.h
++++ b/src/freedreno/ir3/ir3_ra.h
+@@ -122,8 +122,10 @@ ra_reg_is_predicate(const struct ir3_register *reg)
+ #define ra_foreach_dst(__dstreg, __instr)                                      \
+    ra_foreach_dst_n(__dstreg, __i, __instr)
+ 
+-#define RA_HALF_SIZE     (4 * 48)
+-#define RA_FULL_SIZE     (4 * 48 * 2)
++#define RA_HALF_VEC4_SIZE 4
++#define RA_FULL_VEC4_SIZE (RA_HALF_VEC4_SIZE * 2)
++#define RA_HALF_SIZE     (RA_HALF_VEC4_SIZE * 48)
++#define RA_FULL_SIZE     (RA_FULL_VEC4_SIZE * 48)
+ #define RA_SHARED_SIZE   (2 * 4 * 8)
+ #define RA_SHARED_HALF_SIZE (4 * 8)
+ #define RA_MAX_FILE_SIZE RA_FULL_SIZE

@@ -1,0 +1,41 @@
+From 579368895ab037535e071f4929ee2e2b71d2249b Mon Sep 17 00:00:00 2001
+From: Emma Anholt <anholt@igalia.com>
+Date: Thu, 27 Aug 2026 11:05:48 -0700
+Subject: [PATCH] tu: Free through the right allocator on
+ vkCreateDescriptorSetLayout fail.
+
+Part-of: <https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/44152>
+---
+ src/freedreno/vulkan/tu_descriptor_set.cc | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/src/freedreno/vulkan/tu_descriptor_set.cc b/src/freedreno/vulkan/tu_descriptor_set.cc
+index c7eafd05092..f5f62677bf5 100644
+--- a/src/freedreno/vulkan/tu_descriptor_set.cc
++++ b/src/freedreno/vulkan/tu_descriptor_set.cc
+@@ -173,7 +173,7 @@ tu_CreateDescriptorSetLayout(
+    VkResult result = vk_create_sorted_bindings(
+       pCreateInfo->pBindings, pCreateInfo->bindingCount, &bindings, NULL, NULL);
+    if (result != VK_SUCCESS) {
+-      vk_object_free(&device->vk, pAllocator, set_layout);
++      vk_descriptor_set_layout_unref(&device->vk, &set_layout->vk);
+       return vk_error(device, result);
+    }
+ 
+@@ -295,14 +295,14 @@ tu_CreateDescriptorSetLayout(
+                                                         TU_BO_ALLOC_INTERNAL_RESOURCE),
+                               "embedded samplers");
+       if (result != VK_SUCCESS) {
+-         vk_object_free(&device->vk, pAllocator, set_layout);
++         vk_descriptor_set_layout_unref(&device->vk, &set_layout->vk);
+          return vk_error(device, result);
+       }
+ 
+       result = tu_bo_map(device, set_layout->embedded_samplers, NULL);
+       if (result != VK_SUCCESS) {
+          tu_bo_finish(device, set_layout->embedded_samplers);
+-         vk_object_free(&device->vk, pAllocator, set_layout);
++         vk_descriptor_set_layout_unref(&device->vk, &set_layout->vk);
+          return vk_error(device, result);
+       }
+ 

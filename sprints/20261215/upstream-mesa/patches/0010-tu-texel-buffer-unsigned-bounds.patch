@@ -1,0 +1,13 @@
+diff --git a/src/freedreno/vulkan/tu_shader.cc b/src/freedreno/vulkan/tu_shader.cc
+index 8c228e9ff..83900c16b 100644
+--- a/src/freedreno/vulkan/tu_shader.cc
++++ b/src/freedreno/vulkan/tu_shader.cc
+@@ -627,7 +627,7 @@ build_texel_buffer_as_image_coords(nir_builder *b,
+ {
+    nir_def *base_offset = nullptr;
+    nir_def *real_size = build_texel_buffer_size(b, desc, &base_offset);
+-   nir_def *oob = nir_ige(b, offset, real_size);
++   nir_def *oob = nir_uge(b, offset, real_size);
+ 
+    offset = nir_iadd(b, offset, base_offset);
+ 

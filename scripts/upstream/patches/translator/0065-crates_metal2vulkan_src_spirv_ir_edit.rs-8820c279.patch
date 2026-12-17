@@ -1,0 +1,10 @@
+--- a/crates/metal2vulkan/src/spirv/ir/edit.rs
++++ b/crates/metal2vulkan/src/spirv/ir/edit.rs
+@@ -406,6 +406,7 @@
+         let values = &self.values;
+         self.non_uniform.retain(|v| !removed(v, values));
+         self.measured_roundings.retain(|v| !removed(v, values));
++        self.relaxed.retain(|v| !removed(v, values));
+         self.stored_texels.retain(|v| !removed(v, values));
+         self.loops.retain(|l| at(&bmap, l.header.index()).is_some());
+         for l in &mut self.loops {

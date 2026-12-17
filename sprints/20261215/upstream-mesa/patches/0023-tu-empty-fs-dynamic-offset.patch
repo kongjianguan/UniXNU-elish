@@ -1,0 +1,12 @@
+diff --git a/src/freedreno/vulkan/tu_shader.cc b/src/freedreno/vulkan/tu_shader.cc
+index 560b8496b..5072c9eb9 100644
+--- a/src/freedreno/vulkan/tu_shader.cc
++++ b/src/freedreno/vulkan/tu_shader.cc
+@@ -3109,6 +3109,7 @@ tu_shader_init(struct tu_device *dev, const void *key_data, size_t key_size)
+ 
+    shader->const_state.fdm_ubo.idx = -1;
+    shader->const_state.dynamic_offsets_ubo.idx = -1;
++   shader->const_state.dynamic_offset_loc = UINT32_MAX;
+    shader->const_state.inline_uniforms_ubo.idx = -1;
+    shader->const_state.bindless_base_addrs_ubo.idx = -1;
+ 

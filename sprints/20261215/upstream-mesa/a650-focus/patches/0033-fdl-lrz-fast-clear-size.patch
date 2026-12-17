@@ -1,0 +1,61 @@
+From 77dbd3f4c2e42c1a5c0dcd5346bd885f7a10ed0c Mon Sep 17 00:00:00 2001
+From: Connor Abbott <cwabbott0@gmail.com>
+Date: Thu, 13 Aug 2026 15:25:24 -0400
+Subject: [PATCH] freedreno/lrz: Fix fast-clear size computation
+
+The existing computation assumed that bits in the fast-clear RAM were
+tightly packed, however this is not the case. The HW derives the
+fast-clear layout from the LRZ layout, and the LRZ layout is tiled with
+larger macrotiles that contain what we've called fast-clear blocks. Use
+the same computation the HW uses to compute the stride between layers
+and total fast-clear size.
+
+Part-of: <https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/43756>
+---
+ src/freedreno/fdl/freedreno_lrz_layout.h | 22 +++++++++++-----------
+ 1 file changed, 11 insertions(+), 11 deletions(-)
+
+diff --git a/src/freedreno/fdl/freedreno_lrz_layout.h b/src/freedreno/fdl/freedreno_lrz_layout.h
+index 7714737cf67..2d770056f52 100644
+--- a/src/freedreno/fdl/freedreno_lrz_layout.h
++++ b/src/freedreno/fdl/freedreno_lrz_layout.h
+@@ -51,18 +51,19 @@ fdl6_lrz_get_super_sampled_size(uint32_t *width, uint32_t *height,
+    }
+ }
+ 
+-template <chip CHIP>
+ static uint32_t
+-fdl6_lrz_get_fc_size(uint32_t width, uint32_t height, uint32_t nr_samples,
+-                     uint32_t array_layers)
++fdl6_lrz_get_fc_layer_pitch(uint32_t lrz_layer_pitch)
+ {
+-   fdl6_lrz_get_super_sampled_size(&width, &height, nr_samples);
++   return align(lrz_layer_pitch >> 7, 512) / 8;
++}
+ 
+-   unsigned nblocksx = DIV_ROUND_UP(DIV_ROUND_UP(width, 8), 16);
+-   unsigned nblocksy = DIV_ROUND_UP(DIV_ROUND_UP(height, 8), 4);
++template <chip CHIP>
++static uint32_t
++fdl6_lrz_get_fc_size(uint32_t lrz_layer_pitch, uint32_t array_layers)
++{
++   unsigned fc_layer_byte_pitch = fdl6_lrz_get_fc_layer_pitch(lrz_layer_pitch);
+ 
+-   uint32_t lrz_fc_size =
+-      DIV_ROUND_UP(nblocksx * nblocksy, 8) * array_layers;
++   uint32_t lrz_fc_size = fc_layer_byte_pitch * array_layers;
+ 
+    /* Fast-clear buffer cannot be larger than 512 bytes on A6XX and 1024 bytes
+     * on A7XX (HW limitation)
+@@ -152,9 +153,8 @@ fdl6_lrz_layout_init(struct fdl_lrz_layout *lrz_layout,
+    lrz_layout->lrz_buffer_size = lrz_layout->lrz_layer_size * array_layers;
+ 
+    /* Fast-clear buffer is 1bit/block */
+-   lrz_layout->lrz_fc_size = fdl6_lrz_get_fc_size<CHIP>(
+-      layout->width0 + extra_width, layout->height0 + extra_height,
+-      layout->nr_samples, array_layers);
++   lrz_layout->lrz_fc_size =
++      fdl6_lrz_get_fc_size<CHIP>(lrz_layout->lrz_layer_size, array_layers);
+ 
+    if (!dev_info->props.enable_lrz_fast_clear) {
+       lrz_layout->lrz_fc_size = 0;

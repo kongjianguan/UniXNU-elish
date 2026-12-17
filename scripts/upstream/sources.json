@@ -1,0 +1,212 @@
+{
+  "since": "2026-12-14T15:04:19Z",
+  "organizations": [
+    "UniXNU",
+    "elish-XNU"
+  ],
+  "search_terms": [
+    "UniXNU in:name fork:true",
+    "AdrenoMetal in:name fork:true",
+    "metal2vulkan in:name fork:true"
+  ],
+  "search_filter": "elish|enuma|nabu|pipa|sheng|sm8250|t970|alioth|gts7|tb371|kebab|adrenometal|metal2vulkan",
+  "repositories": [
+    "Allenwdk/UniXNU-uke",
+    "DevEslam1/UniXNU-pipa-macos27",
+    "Droid-VM/UniXNU-droidvm",
+    "FFT-infra/AdrenoMetal",
+    "FFT-infra/UniXNU-alioth",
+    "FFT-infra/UniXNU-sm8250-common",
+    "Jakjjeong/UniXNU-gts8wifi",
+    "K1ym/wuji-gpu-addon-builder",
+    "Ken-u/UniXNU-rk3588-common",
+    "Lux12138/unixnu-nabu",
+    "UniXNU/.github",
+    "UniXNU/Adreno740",
+    "UniXNU/AdrenoFirmware",
+    "UniXNU/AdrenoMetal",
+    "UniXNU/AdrenoPM4",
+    "UniXNU/AirNir",
+    "UniXNU/AppleKeyStoreState",
+    "UniXNU/ArmCpu",
+    "UniXNU/ArmDTPlatform",
+    "UniXNU/ArmSmmu4K",
+    "UniXNU/ArmVirtPlatform",
+    "UniXNU/Ath12kWifi",
+    "UniXNU/DarwinBoot",
+    "UniXNU/GopFramebuffer",
+    "UniXNU/LLM-Docs",
+    "UniXNU/NativeMetal",
+    "UniXNU/QcaBluetooth",
+    "UniXNU/QcomBaseband",
+    "UniXNU/QcomGeniSpi",
+    "UniXNU/QcomDwc3",
+    "UniXNU/RamBlock",
+    "UniXNU/ShengHidInput",
+    "UniXNU/ShengNovatekTouch",
+    "UniXNU/ShengPreflight",
+    "UniXNU/ShengUfs",
+    "UniXNU/SoftwareAES",
+    "UniXNU/UniXNU",
+    "UniXNU/UniXNU-sheng",
+    "UniXNU/UniXNU-sm8550-common",
+    "UniXNU/VerifiedRoot",
+    "UniXNU/VirtioMmioBlock",
+    "UniXNU/VirtioMmioConsole",
+    "UniXNU/XnuPrelink",
+    "UniXNU/metal2vulkan",
+    "UniXNU/uefi-sheng",
+    "WQSQW/UniXNU-dby_w09",
+    "crystalWinter666/UniXNU-elish",
+    "crystalWinter666/uefi-elish",
+    "d0kt0rEu/gpu-userland-build",
+    "document97/UniXNU-liuqin",
+    "elish-XNU/Adreno650",
+    "elish-XNU/Adreno740",
+    "elish-XNU/AdrenoMetal",
+    "elish-XNU/DarwinBoot",
+    "elish-XNU/GopFramebuffer",
+    "elish-XNU/UniXNU",
+    "elish-XNU/UniXNU-elish",
+    "elish-XNU/elish-uefi",
+    "elish-XNU/unixnu-pitfalls",
+    "hpadmx/UniXNU-elish",
+    "ht94911/UniXNU-cas",
+    "kmu1757/UniXNU-t970",
+    "leoforney/AdrenoMetal",
+    "menglilongxia/UniXNU-liuqin-ipados27",
+    "moluanshanhe/UniXNU-tb371fc-hajimi",
+    "qzcs3/UniXNU-pipa",
+    "reAAAq/UniXNU-umi",
+    "rui12366B/UniXNU-gts7xlwifi",
+    "shixiliya1/UniXNU-sheng",
+    "steelbrain/metal2vulkan",
+    "xVanTuring/UniXNU-pipa",
+    "xiuyityer/UniXNU-tb371fc",
+    "yecw/UniXNU-kebab",
+    "yecw/UniXNU-kebab-4k",
+    "yecw/UniXNU-kebab-ios16"
+  ],
+  "rules": [
+    {
+      "pattern": "metal|adreno|mesa|turnip|freedreno|shader|ir3|nir|spirv|vulkan|blend|astc|texture|depth|stencil|gmem|ubwc|iosurface",
+      "nodes": [
+        "P0-UPSTREAM-GFX",
+        "UNITY-BLACK",
+        "RHYTHM",
+        "REL-BANGDREAM-120"
+      ],
+      "issue": "图形驱动、着色器或显存行为变化",
+      "risk": "渲染和资源生命周期",
+      "dependencies": [
+        "Adreno650",
+        "Darwin-KMD",
+        "Metal",
+        "ABI"
+      ]
+    },
+    {
+      "pattern": "display|gopframebuffer|vsync|rotation|scanout|widget|compositor|renderbox|weather",
+      "nodes": [
+        "P2-DISPLAY-120HZ",
+        "P2-ZEROCOPY-SCANOUT",
+        "APPS-MULTITASK"
+      ],
+      "issue": "显示几何、时序或合成路径变化",
+      "risk": "显示几何和时序",
+      "dependencies": [
+        "IOSurface",
+        "DPU",
+        "SpringBoard"
+      ]
+    },
+    {
+      "pattern": "darwinboot|unixnu/unixnu|kernel|bootstrap|atomic_private|sched_|macos|armcpu|schedul|irq|memory|compress|jetsam|cache|power|thermal|suspend|dvfs",
+      "nodes": [
+        "P0-UPSTREAM-CORE",
+        "CPU-IRQ-CLOCK",
+        "POWER-CHARGE-THERMAL",
+        "BOOT-STABILITY"
+      ],
+      "issue": "内核启动、调度、电源或内存管理变化",
+      "risk": "启动和电源管理",
+      "dependencies": [
+        "SM8250",
+        "XNU",
+        "21H461"
+      ]
+    },
+    {
+      "pattern": "ufs|apfs|storage|block|iommu|smmu|allocation",
+      "nodes": [
+        "STORAGE-FS-MEM"
+      ],
+      "issue": "存储、内存映射或文件系统变化",
+      "risk": "数据完整性和内存映射",
+      "dependencies": [
+        "UFS",
+        "APFS",
+        "XNU"
+      ]
+    },
+    {
+      "pattern": "touch|hid|input|novatek|digitizer|pen|keyboard",
+      "nodes": [
+        "P1-TOUCH-120HZ",
+        "SENSORS-KEYS-ROTATE",
+        "RHYTHM"
+      ],
+      "issue": "触摸、输入事件或坐标处理变化",
+      "risk": "中断及触点坐标",
+      "dependencies": [
+        "NT36523",
+        "HID",
+        "I2C"
+      ]
+    },
+    {
+      "pattern": "wifi|bluetooth|airport|ath11|ath12|qca|a2dp|audio|adsp|speaker|codec",
+      "nodes": [
+        "WIFI-PERF-ROAM",
+        "BT-AUDIO-COEX",
+        "AUDIO-SPEAKER-MIC"
+      ],
+      "issue": "无线、蓝牙或音频通路变化",
+      "risk": "时钟和无线共存",
+      "dependencies": [
+        "QCA6390",
+        "ADSP"
+      ]
+    },
+    {
+      "pattern": "gps|gnss|location|charg|usb|dwc3|pmic|pps|quickcharge",
+      "nodes": [
+        "LOCATION-GNSS",
+        "POWER-FAST-CHARGE",
+        "USB-OTG-PERIPH"
+      ],
+      "issue": "定位、充电或 USB 通路变化",
+      "risk": "硬件参数和供电限制",
+      "dependencies": [
+        "elish",
+        "PMIC",
+        "USB-C"
+      ]
+    },
+    {
+      "pattern": "camera|venus|video|hevc|h264",
+      "nodes": [
+        "P2-VIDEO-HWDEC",
+        "VIDEO-HWENC",
+        "CAM-CAPTURE-PHOTO"
+      ],
+      "issue": "相机、视频编解码或媒体固件变化",
+      "risk": "媒体固件和内存布局",
+      "dependencies": [
+        "Venus",
+        "ISP",
+        "SM8250"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,54 @@
+From 84d36193fdfe344986fa93f76c67954136803c6d Mon Sep 17 00:00:00 2001
+From: Danylo Piliaiev <dpiliaiev@igalia.com>
+Date: Tue, 18 Aug 2026 17:03:41 +0200
+Subject: [PATCH] tu: Disable LRZ for depth resolve targets
+
+After depth resolve the target doesn't have valid LRZ.
+
+Signed-off-by: Danylo Piliaiev <dpiliaiev@igalia.com>
+Part-of: <https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/43873>
+---
+Adapted to 85fda3b36405bcaea8bffc64aa4f2651dc90770d after 0001-0029.
+Context adapted: placed the resolve_depth_stencil loop in tu_lrz_begin_renderpass before tu_lrz_begin_resumed_renderpass; the custom_resolve loop from later upstream commits is not present in this baseline.
+
+diff --git a/src/freedreno/vulkan/tu_clear_blit.cc b/src/freedreno/vulkan/tu_clear_blit.cc
+index 9f85845..5539658 100644
+--- a/src/freedreno/vulkan/tu_clear_blit.cc
++++ b/src/freedreno/vulkan/tu_clear_blit.cc
+@@ -3940,6 +3940,10 @@ tu_CmdResolveImage2(VkCommandBuffer commandBuffer,
+ 
+    ops->teardown(cmd, cs);
+ 
++   if (dst_image->lrz_layout.lrz_total_size) {
++      tu_disable_lrz<CHIP>(cmd, &cmd->cs, dst_image);
++   }
++
+    trace_end_resolve_image(&cmd->trace, &cmd->cs);
+ }
+ TU_GENX(tu_CmdResolveImage2);
+diff --git a/src/freedreno/vulkan/tu_lrz.cc b/src/freedreno/vulkan/tu_lrz.cc
+index 3441ce7..b18191d 100644
+--- a/src/freedreno/vulkan/tu_lrz.cc
++++ b/src/freedreno/vulkan/tu_lrz.cc
+@@ -411,6 +411,21 @@ tu_lrz_begin_renderpass(struct tu_cmd_buffer *cmd)
+       return;
+    }
+ 
++   for (uint32_t subpass_idx = 0; subpass_idx < pass->subpass_count; subpass_idx++) {
++      const struct tu_subpass *subpass = &pass->subpasses[subpass_idx];
++
++      if (subpass->resolve_depth_stencil) {
++         for (unsigned i = 0; i < subpass->resolve_count; i++) {
++            uint32_t a = subpass->resolve_attachments[i].attachment;
++            if (a == VK_ATTACHMENT_UNUSED ||
++                cmd->state.attachments[a]->image->lrz_layout.lrz_total_size == 0)
++               continue;
++
++            tu_disable_lrz<CHIP>(cmd, &cmd->cs, cmd->state.attachments[a]->image);
++         }
++      }
++   }
++
+     /* Track LRZ valid state */
+    tu_lrz_begin_resumed_renderpass<CHIP>(cmd);
+ 

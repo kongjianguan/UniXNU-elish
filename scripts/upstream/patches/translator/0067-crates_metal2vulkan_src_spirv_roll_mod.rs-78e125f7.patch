@@ -1,0 +1,10 @@
+--- a/crates/metal2vulkan/src/spirv/roll/mod.rs
++++ b/crates/metal2vulkan/src/spirv/roll/mod.rs
+@@ -1855,6 +1855,7 @@
+                 if m.value(x)?.ty != m.value(y)?.ty
+                     || m.non_uniform.contains(&x) != m.non_uniform.contains(&y)
+                     || m.measured_roundings.contains(&x) != m.measured_roundings.contains(&y)
++                    || m.relaxed.contains(&x) != m.relaxed.contains(&y)
+                     || m.stored_texels.contains(&x) != m.stored_texels.contains(&y)
+                 {
+                     return Ok(None);

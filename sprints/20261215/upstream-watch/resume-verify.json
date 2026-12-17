@@ -1,0 +1,94 @@
+{
+  "full_fetch_rerun": false,
+  "snapshot_checked": "2026-12-15T154002-0000",
+  "snapshot_repositories": 2942,
+  "failure_state": {
+    "missing": 26,
+    "missing_with_last_data": 0,
+    "missing_with_first_seen": 26,
+    "status_error": 0,
+    "errors": 0,
+    "warnings": 0
+  },
+  "history_preserved": {
+    "2026-12-15T133218-0000": {
+      "repositories": 1228,
+      "preserved": 1228
+    },
+    "2026-12-15T152046-0000": {
+      "repositories": 2850,
+      "preserved": 2850
+    }
+  },
+  "offline_replay": {
+    "syntax": "ok",
+    "same_snapshot_changes": 0,
+    "pr_raw_changes": 4,
+    "pr_meaningful_changes": 2,
+    "pr_events": [
+      "cyjin-yl/UniXNU-tb371fc#162",
+      "mesa/mesa!47364"
+    ],
+    "subset_changes": {
+      "branches/added": 1,
+      "branches/updated": 1,
+      "commit/added": 1,
+      "pulls/updated": 2
+    },
+    "mesa_placeholder_commit_emitted": false,
+    "duplicate_prior_commit_in_known_set": true,
+    "warnings": 0
+  },
+  "dependencies": {
+    "total": 191,
+    "upstream_patch_files": 79,
+    "external_snapshots": 54,
+    "graphics_lock_tracked": true,
+    "delta_from_existing_snapshot": {
+      "added": 134,
+      "modified": 4,
+      "with_fix_refs": 80
+    }
+  },
+  "build_sources": {
+    "adrenometal": {
+      "project": "UniXNU/AdrenoMetal",
+      "baseline_commit": "c9ebd2fb17253996f0a8d835c9ab7c2f740778e1",
+      "patch_records": 17
+    },
+    "mesa": {
+      "project": "mesa/mesa",
+      "baseline_commit": "85fda3b36405bcaea8bffc64aa4f2651dc90770d",
+      "patch_records": 30
+    },
+    "translator": {
+      "project": "steelbrain/metal2vulkan",
+      "baseline_commit": "46e7cc96a284150bdf19b4a6a7890b0a8bc0ef71",
+      "patch_records": 77
+    }
+  },
+  "graphql_smoke": {
+    "UniXNU/AdrenoMetal": {
+      "branches": 21,
+      "pulls": 11,
+      "issues": 0,
+      "errors": 0,
+      "warnings": 0
+    },
+    "UniXNU/UniXNU": {
+      "branches": 17,
+      "pulls": 54,
+      "issues": 21,
+      "errors": 0,
+      "warnings": 0
+    }
+  },
+  "existing_launch_agent": {
+    "label": "local.elish.upstream-watch",
+    "registered": true,
+    "state": "not running",
+    "runs": 0,
+    "schedule": "09:00",
+    "changed": false
+  }
+}

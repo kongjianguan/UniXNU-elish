@@ -1,0 +1,27 @@
+From a995eaeda4339adb0278b06dcc98136011feac36 Mon Sep 17 00:00:00 2001
+From: Danylo Piliaiev <dpiliaiev@igalia.com>
+Date: Tue, 29 Sep 2026 19:00:12 +0200
+Subject: [PATCH] tu: Make CmdClearAttachments record TU_ACCESS_BLIT_WRITE_GMEM
+ access
+
+For CP_EVENT_WRITE::BLIT we require to record TU_ACCESS_BLIT_WRITE_GMEM.
+
+Signed-off-by: Danylo Piliaiev <dpiliaiev@igalia.com>
+Part-of: <https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/44804>
+---
+ src/freedreno/vulkan/tu_clear_blit.cc | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/src/freedreno/vulkan/tu_clear_blit.cc b/src/freedreno/vulkan/tu_clear_blit.cc
+index a820f29be7d..84bf30f0eea 100644
+--- a/src/freedreno/vulkan/tu_clear_blit.cc
++++ b/src/freedreno/vulkan/tu_clear_blit.cc
+@@ -5021,6 +5021,8 @@ tu_clear_attachments_generic(struct tu_cmd_buffer *cmd,
+    }
+ 
+    tu_emit_resolve_group<A7XX>(cmd, cs, &resolve_group);
++
++   TU_CALLX(cmd->device, tu_flush_for_access)(&cmd->state.renderpass_cache, TU_ACCESS_BLIT_WRITE_GMEM, TU_ACCESS_NONE);
+ }
+ 
+ template <chip CHIP>

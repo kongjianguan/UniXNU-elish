@@ -1,0 +1,126 @@
+--- a/bridge/NativeMetalObjects.rs
++++ b/bridge/NativeMetalObjects.rs
+@@ -24,6 +24,9 @@
+     SamplerState, ScissorRect, SharedEvent, SharedEventListener, Size, StoreAction, Texture, TextureDescriptor, Viewport, VisibilityResultMode,
+ };
+ use crate::purge::{Cause, Purge, Resource};
++// The runtime's invariant macro; the predicates it is used with here are two comparisons, kept
++// inline because they are about words this function just wrote.
++use metal2vulkan_runtime::elish_assert_safety;
+ use std::cell::RefCell;
+ use std::ffi::{c_char, c_void, CStr};
+ use std::path::PathBuf;
+@@ -256,18 +259,40 @@
+ /// `loader` and `cache` are C strings.
+ #[unsafe(no_mangle)]
+ pub unsafe extern "C" fn nmb_device_open(loader: *const c_char, cache: *const c_char) -> *mut NmbDevice {
++    // SAFETY: forwarded directly to `nmb_device_open_with_policy` with the default board policy (`InPlaceWrites`).
++    unsafe { nmb_device_open_with_policy(loader, cache, 0) }
++}
++
++/// # Safety
++/// `loader` and `cache` are C strings; `host_page_policy`: 0 = InPlaceWrites, 1 = InPlace, 2 = Shadow.
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn nmb_device_open_with_policy(loader: *const c_char, cache: *const c_char, host_page_policy: u32) -> *mut NmbDevice {
+     guard(std::ptr::null_mut(), || {
+-        if loader.is_null() || cache.is_null() {
+-            return Err("loader and cache are required".into());
+-        }
++        if loader.is_null() {
++            return Err("loader is required".into());
++        }
++        let host_page_policy = match host_page_policy {
++            0 => metal2vulkan::device::HostPageTexturePolicy::InPlaceWrites,
++            1 => metal2vulkan::device::HostPageTexturePolicy::InPlace,
++            2 => metal2vulkan::device::HostPageTexturePolicy::Shadow,
++            _ => return Err(format!("unknown host_page_policy {host_page_policy}")),
++        };
+         // SAFETY: the caller's contract.
+-        let (loader, cache) = unsafe { (CStr::from_ptr(loader), CStr::from_ptr(cache)) };
++        let loader = unsafe { CStr::from_ptr(loader) };
++        let cache_str = if cache.is_null() {
++            String::new()
++        } else {
++            // SAFETY: the caller's contract.
++            unsafe { CStr::from_ptr(cache) }.to_string_lossy().into_owned()
++        };
+         let mut options = DeviceOptions::default();
+         options.loader = Some(PathBuf::from(loader.to_string_lossy().into_owned()));
+-        options.shader_cache = metal2vulkan_runtime::ShaderCacheOptions::in_directory(cache.to_string_lossy().into_owned());
++        if !cache_str.is_empty() {
++            options.shader_cache = metal2vulkan_runtime::ShaderCacheOptions::in_directory(cache_str.clone());
++        }
+         options.messages = Some(MessageSink::new(observe_message));
+-        // Render imported surfaces and padded buffers directly under the board policy.
+-        options.policy.host_page_textures = metal2vulkan::device::HostPageTexturePolicy::InPlaceWrites;
++        // Render imported surfaces and padded buffers directly under the selected policy.
++        options.policy.host_page_textures = host_page_policy;
+         options.policy.pipeline_waits = metal2vulkan::device::PipelineWaitPolicy::Exact;
+         // Render encoder calls are checked at the call and lowered on the device's lowering thread, so the program's thread does not
+         // pay for them (the render server's main thread spent most of the plugin's CPU time lowering). A refusal only the lowering
+@@ -275,14 +300,20 @@
+         if flow_bits() & 1 != 0 {
+             options.policy.render_lowering = metal2vulkan::device::RenderLoweringPolicy::Worker;
+         }
+-        let records = (flow_bits() & 4 != 0).then(|| PipelineRecords::open(cache.to_string_lossy().as_ref())).flatten();
++        let records = if !cache_str.is_empty() && flow_bits() & 4 != 0 {
++            PipelineRecords::open(&cache_str)
++        } else {
++            None
++        };
+         if let Some(records) = records.clone() {
+             options.pipeline_records = Some(std::sync::Arc::new(move |record| records.keep(&record)));
+         }
+         // Every texture given a shadow image is announced with why no image aliases its bytes (`shadow.log`).
+         options.announce_each.insert(metal2vulkan_runtime::Degradation::ShadowedTexture);
+-        let _ = SHADOW_LOG.set(PathBuf::from(cache.to_string_lossy().into_owned()).join("shadow.log"));
+-        open_runtime_diagnostics(cache.to_string_lossy().as_ref());
++        if !cache_str.is_empty() {
++            let _ = SHADOW_LOG.set(PathBuf::from(&cache_str).join("shadow.log"));
++            open_runtime_diagnostics(&cache_str);
++        }
+         let device = Device::system_default_with(&options).map_err(e("device"))?;
+         if std::env::var("NATIVE_METAL_TILING_CHECK").as_deref() == Ok("1") {
+             let settled = device.settle_tiling_cost_check(std::time::Duration::from_secs(3));
+@@ -600,6 +631,13 @@
+         out.copy_from_slice(&[w.pooled_memory_bytes_live, w.pooled_memory_bytes_used, w.empty_memory_bytes_live,
+                               w.dedicated_memory_bytes_live, w.imported_memory_bytes_live, w.device_memory_allocated,
+                               w.memory_blocks_live, w.dedicated_memory_blocks_live, w.gpu_pool_blocks_made, w.gpu_pool_blocks_released]);
++        // The pool accounting the boot page prints answers two questions that must agree with themselves: the bytes in
++        // use are a subset of the bytes live, and no live blocks means no live bytes of either kind. Either failure is a
++        // double release or a lost free that the page would otherwise show as a plausible number.
++        elish_assert_safety!(out[1] <= out[0],
++            "pooled bytes used={} live={}", out[1], out[0]);
++        elish_assert_safety!(out[6] != 0 || (out[0] == 0 && out[2] == 0),
++            "blocks_live={} with pooled_live={} empty_live={}", out[6], out[0], out[2]);
+         Ok(true)
+     })
+ }
+@@ -930,8 +968,9 @@
+     ("argumentBuffersSupport", 0),
+     ("readWriteTextureSupport", 0),
+     ("maxColorAttachments", 0),
+-    ("minConstantBufferAlignmentBytes", 0),
+-    ("deviceLinearReadOnlyTextureAlignmentBytes", 0),
++    // gts7xlwifi (A650, iPadOS 17): not answered, as v95's bridge (FFT-infra 82e9561) did not answer them. With a device answer Core
++    // Animation laid out its constant buffers at 4 bytes and its read-only linear textures at Turnip's 64 (UniXNU-asteroids T79..T80o
++    // found the 64-byte layout scrambling textures), and next2..next8 drew every frame smeared along its rows; Metal's own answers stay.
+     ("areRasterOrderGroupsSupported", 1),
+     ("supportsRasterOrderGroups", 1),
+     ("isDepth24Stencil8PixelFormatSupported", 1),
+@@ -2835,6 +2874,15 @@
+ }
+ 
+ #[unsafe(no_mangle)]
++pub extern "C" fn nmb_command_buffer_wait_submitted(command_buffer: *mut NmbCommandBuffer, timeout_ms: u64) -> i32 {
++    guard(-1, || {
++        let command_buffer = &get(command_buffer)?.0;
++        let timeout = (timeout_ms != 0).then(|| Duration::from_millis(timeout_ms));
++        Ok(command_buffer.wait_until_submitted_for(timeout))
++    })
++}
++
++#[unsafe(no_mangle)]
+ pub extern "C" fn nmb_command_buffer_commit(command_buffer: *mut NmbCommandBuffer) -> bool {
+     let began = TIMING_LOG.get().map(|_| std::time::Instant::now());
+     let result = guard(false, || {

@@ -1,0 +1,23 @@
+--- a/crates/metal2vulkan-runtime/src/buffer_texture.rs
++++ b/crates/metal2vulkan-runtime/src/buffer_texture.rs
+@@ -1070,9 +1070,19 @@
+             let texels = Texels::placed(self.clone(), placed, texel_bytes, descriptor)
+                 .with_options(options)
+                 .over_surface(surface);
++            // Over its planes alone where the caller asks and the texture can be
++            // (`texture/ycbcr_image.rs`).
++            let alone = ycbcr_surface.is_some_and(|facts| facts.planes_alone);
+             return self
+                 .generation()
+-                .new_converted_texture(call, texels, descriptor, &layout, id_use, (&planes, span))
++                .new_converted_texture(
++                    call,
++                    texels,
++                    descriptor,
++                    &layout,
++                    (id_use, alone),
++                    (&planes, span),
++                )
+                 .map(Over::Made);
+         }
+         if layout.texture_type == TextureType::TextureBuffer {

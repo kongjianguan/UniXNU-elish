@@ -1,0 +1,83 @@
+From 0cd184e94fc4233d72fba6b9b266a943df4da13a Mon Sep 17 00:00:00 2001
+From: Danylo Piliaiev <dpiliaiev@igalia.com>
+Date: Thu, 20 Aug 2026 17:20:29 +0200
+Subject: [PATCH] tu: Don't reuse LRZ when it is cleared with partial render
+ area
+
+The LRZ clear doesn't take render area into account and clears the
+whole LRZ image. If the render area is smaller than the depth image,
+then clear corrupts the LRZ outside of the render area and we won't
+be able to reuse LRZ in the next render pass.
+
+Signed-off-by: Danylo Piliaiev <dpiliaiev@igalia.com>
+Part-of: <https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/43902>
+---
+Adapted to 85fda3b36405bcaea8bffc64aa4f2651dc90770d after 0001-0029.
+Context adapted: uses view->image->vk.extent (baseline tu_image_view has no direct extent member); includes the tu_render_pass_state field, merge propagation, and tiling-end consumer required by the new flag.
+
+diff --git a/src/freedreno/vulkan/tu_cmd_buffer.cc b/src/freedreno/vulkan/tu_cmd_buffer.cc
+index 7eeee68..b8965c6 100644
+--- a/src/freedreno/vulkan/tu_cmd_buffer.cc
++++ b/src/freedreno/vulkan/tu_cmd_buffer.cc
+@@ -6157,6 +6157,7 @@ tu_render_pass_state_merge(struct tu_render_pass_state *dst,
+    dst->has_zpass_done_sample_count_write_in_rp |= src->has_zpass_done_sample_count_write_in_rp;
+    dst->disable_gmem |= src->disable_gmem;
+    dst->sysmem_single_prim_mode |= src->sysmem_single_prim_mode;
++   dst->lrz_disable_for_next_rp |= src->lrz_disable_for_next_rp;
+    dst->draw_cs_writes_to_cond_pred |= src->draw_cs_writes_to_cond_pred;
+    dst->shared_viewport |= src->shared_viewport;
+ 
+diff --git a/src/freedreno/vulkan/tu_cmd_buffer.h b/src/freedreno/vulkan/tu_cmd_buffer.h
+index 17bebeb..55b9bb3 100644
+--- a/src/freedreno/vulkan/tu_cmd_buffer.h
++++ b/src/freedreno/vulkan/tu_cmd_buffer.h
+@@ -314,6 +314,7 @@ struct tu_render_pass_state
+    bool has_zpass_done_sample_count_write_in_rp;
+    bool disable_gmem;
+    bool sysmem_single_prim_mode;
++   bool lrz_disable_for_next_rp;
+ 
+    /* This is set if, at any point in the render pass, we were not able to
+     * duplicate the viewport per-view due to the user using multiple viewports
+diff --git a/src/freedreno/vulkan/tu_lrz.cc b/src/freedreno/vulkan/tu_lrz.cc
+index b18191d..2e93a76 100644
+--- a/src/freedreno/vulkan/tu_lrz.cc
++++ b/src/freedreno/vulkan/tu_lrz.cc
+@@ -270,6 +270,25 @@ tu_lrz_init_state(struct tu_cmd_buffer *cmd,
+ 
+    cmd->state.lrz.gpu_dir_tracking = has_gpu_tracking;
+    cmd->state.lrz.reuse_previous_state = !clears_depth;
++
++   if (clears_depth) {
++      const uint32_t render_area_count = cmd->state.per_layer_render_area ? cmd->state.pass->num_views : 1;
++
++      for (uint32_t i = 0; i < render_area_count; i++) {
++         const VkRect2D *render_area = &cmd->state.render_areas[i];
++
++         /* The LRZ clear doesn't take render area into account and clears the whole LRZ image.
++          * If the render area is smaller than the depth image, then clear corrupts the LRZ outside
++          * of the render area and we won't be able to reuse LRZ in the next render pass.
++          */
++         if (render_area->offset.x != 0 || render_area->offset.y != 0 ||
++             render_area->extent.width != view->image->vk.extent.width ||
++             render_area->extent.height != view->image->vk.extent.height) {
++            cmd->state.rp.lrz_disable_for_next_rp = true;
++            break;
++         }
++      }
++   }
+ }
+ 
+ /* Note: if we enable LRZ here, then tu_lrz_init_state() must at least set
+@@ -820,8 +839,9 @@ tu_lrz_tiling_end(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
+    /* If we haven't disabled LRZ during renderpass, we need to disable it here
+     * for next renderpass to not use invalid LRZ values.
+     */
+-   bool disable_for_next_rp = cmd->state.lrz.valid_at_start &&
+-       !cmd->state.lrz.valid;
++   bool disable_for_next_rp =
++      cmd->state.rp.lrz_disable_for_next_rp ||
++      (cmd->state.lrz.valid_at_start && !cmd->state.lrz.valid);
+    /* If the render pass writes depth (with direction) but doesn't set
+     * direction on the GPU, the LRZ buffer cannot be used in subsequent
+     * render passes because the direction information is lost.

@@ -1,0 +1,167 @@
+--- /dev/null
++++ b/crates/metal2vulkan-runtime/src/elish_assert.rs
+@@ -0,0 +1,164 @@
++//! `ELISH_ASSERT` for the runtime, and the invariants it asserts.
++//!
++//! The same shape as the driver's `ElishAssert.h`: two classes, because the two have different
++//! costs.
++//!
++//! * [`elish_assert_safety!`] — an invariant whose violation bricks a boot or silently paints the
++//!   wrong picture. Always compiled in. It prints the values and, in a debug build, panics; a
++//!   release build prints and continues, because inside the compositor a panic is a lost process
++//!   and a print is a log line.
++//! * [`elish_assert!`] — a programmer's invariant. `debug_assertions` only.
++//!
++//! The predicates below are plain functions so they can be compiled and violated on the host:
++//! `rustc --test elish_assert.rs` runs this file's own negative controls, on the same bytes the
++//! runtime calls. An assert with no negative control is a comment with a semicolon.
++//!
++//! Cost: one comparison at a creation or statistics boundary — `vkCreateFramebuffer`,
++//! `vkCreateImage`, `vkCreateBuffer`, `vkAllocateMemory`, and the counts function the boot page
++//! reads. Nothing here is on a draw or submit path; see
++//! `.local/dag-bangdream/analysis/asserts.md` for the per-site argument.
++
++/// An invariant whose violation costs a boot or a picture: on in every build.
++///
++/// Inlined rather than routed through a helper so the macro works unchanged at a crate root (the
++/// host test compiles this file alone) and inside the runtime.
++#[macro_export]
++macro_rules! elish_assert_safety {
++    ($cond:expr, $fmt:literal $(, $arg:expr)* $(,)?) => {
++        if !($cond) {
++            eprintln!(
++                "ELISH-ASSERT[SAFETY] {}:{} {}: {} | {}",
++                file!(),
++                line!(),
++                module_path!(),
++                stringify!($cond),
++                format_args!($fmt $(, $arg)*)
++            );
++            if cfg!(debug_assertions) {
++                panic!("ELISH-ASSERT[SAFETY] {} | {}", stringify!($cond), format_args!($fmt $(, $arg)*));
++            }
++        }
++    };
++}
++
++/// A programmer's invariant: on in debug builds only.
++#[macro_export]
++macro_rules! elish_assert {
++    ($cond:expr, $fmt:literal $(, $arg:expr)* $(,)?) => {
++        if cfg!(debug_assertions) && !($cond) {
++            eprintln!(
++                "ELISH-ASSERT[check] {}:{} {}: {} | {}",
++                file!(),
++                line!(),
++                module_path!(),
++                stringify!($cond),
++                format_args!($fmt $(, $arg)*)
++            );
++            panic!("ELISH-ASSERT[check] {} | {}", stringify!($cond), format_args!($fmt $(, $arg)*));
++        }
++    };
++}
++
++/// An extent, its layers and its sample count are all nonzero: Vulkan's own valid usage for a
++/// framebuffer (`width`, `height` and `layers` of `VkFramebufferCreateInfo`), and a zero here
++/// makes every attachment relation the pass key checks vacuous.
++pub(crate) fn extent_ok(width: u32, height: u32, layers: u32) -> bool {
++    width != 0 && height != 0 && layers != 0
++}
++
++/// An image has at least one mip level and one array layer.
++pub(crate) fn image_levels_ok(mip_levels: u32, array_layers: u32) -> bool {
++    mip_levels != 0 && array_layers != 0
++}
++
++/// A buffer and an allocation are nonempty (`VkBufferCreateInfo::size` and
++/// `VkMemoryAllocateInfo::allocationSize` must be greater than 0).
++pub(crate) fn nonzero(size: u64) -> bool {
++    size != 0
++}
++
++/// A pool's used bytes never exceed its live bytes: the used figure is a subset of the live one,
++/// so the other way round means a double release or a use-after-free the counts would hide.
++pub(crate) fn used_within_live(used: u64, live: u64) -> bool {
++    used <= live
++}
++
++/// The bytes a device ever allocated still cover the bytes live now: live bytes only ever come
++/// out of the cumulative allocation counter, so a live total above it means the accounting lost a
++/// free.
++pub(crate) fn cumulative_covers_live(allocated: u64, live: u64) -> bool {
++    allocated >= live
++}
++
++#[cfg(test)]
++mod tests {
++    //! Negative controls: every predicate is shown accepting a good value and rejecting the
++    //! violating one, and one macro site is shown printing its values and panicking.
++
++    use super::*;
++
++    #[test]
++    fn extent() {
++        assert!(extent_ok(2732, 2048, 1));
++        assert!(!extent_ok(0, 2048, 1));
++        assert!(!extent_ok(2732, 0, 1));
++        assert!(!extent_ok(2732, 2048, 0));
++    }
++
++    #[test]
++    fn image_levels() {
++        assert!(image_levels_ok(1, 1));
++        assert!(!image_levels_ok(0, 1));
++        assert!(!image_levels_ok(1, 0));
++    }
++
++    #[test]
++    fn nonzero_size() {
++        assert!(nonzero(1));
++        assert!(!nonzero(0));
++    }
++
++    #[test]
++    fn pool_counters() {
++        assert!(used_within_live(100, 100));
++        assert!(!used_within_live(101, 100));
++        assert!(cumulative_covers_live(100, 100));
++        assert!(!cumulative_covers_live(99, 100));
++    }
++
++    /// The SAFETY macro itself, not only the predicate: in a debug build it must print the values
++    /// and panic. `#[should_panic]` is the negative control — a macro that stayed quiet would fail
++    /// this test instead of passing it.
++    #[cfg(debug_assertions)]
++    #[test]
++    #[should_panic(expected = "ELISH-ASSERT[SAFETY]")]
++    fn safety_fires_in_a_debug_build() {
++        let width = 2732u32;
++        let layers = 0u32;
++        elish_assert_safety!(super::extent_ok(width, 2048, layers), "extent={}x{} layers={}", width, 2048, layers);
++    }
++
++    /// And in a release-shaped build the same violation must print and continue (a panic inside the
++    /// compositor is a lost process). The shell runner greps the printed line, so this proves the
++    /// assert is still compiled in, not merely silent.
++    #[cfg(not(debug_assertions))]
++    #[test]
++    fn safety_reports_without_panicking_in_a_release_build() {
++        elish_assert_safety!(super::nonzero(0), "size={} (release control)", 0);
++    }
++
++    /// The strict class: a programmer's invariant, on in a debug build…
++    #[cfg(debug_assertions)]
++    #[test]
++    #[should_panic(expected = "ELISH-ASSERT[check]")]
++    fn strict_class_fires_in_a_debug_build() {
++        elish_assert!(super::nonzero(0), "size={}", 0);
++    }
++
++    /// …and compiled out of a release one, which is what makes the distinction worth having.
++    #[cfg(not(debug_assertions))]
++    #[test]
++    fn strict_class_is_quiet_in_a_release_build() {
++        elish_assert!(super::nonzero(0), "size={}", 0);
++    }
++}

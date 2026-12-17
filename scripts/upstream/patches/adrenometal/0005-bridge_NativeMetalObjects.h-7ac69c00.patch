@@ -1,0 +1,20 @@
+--- a/bridge/NativeMetalObjects.h
++++ b/bridge/NativeMetalObjects.h
+@@ -36,6 +36,8 @@
+ 
+ /* loader: a library exporting vkGetInstanceProcAddr (Turnip on the tablet). cache: a writable directory for translated shaders. */
+ NmbDevice *nmb_device_open(const char *loader, const char *cache);
++/* Open with explicit HostPageTexturePolicy: 0 = InPlaceWrites (default/render server), 1 = InPlace, 2 = Shadow (client textures). */
++NmbDevice *nmb_device_open_with_policy(const char *loader, const char *cache, uint32_t host_page_policy);
+ void nmb_device_release(NmbDevice *);
+ size_t nmb_device_name(const NmbDevice *, char *out, size_t size);
+ uint64_t nmb_device_max_buffer_length(const NmbDevice *);
+@@ -322,6 +324,8 @@
+ bool nmb_command_buffer_commit(NmbCommandBuffer *);
+ /* Wait for scheduling and scheduled handlers only; false on a refused wait. */
+ bool nmb_command_buffer_wait_scheduled(NmbCommandBuffer *);
++/* 0 submitted in time, 1 timed out (timeout_ms 0 waits without a bound), -1 error/refused. */
++int nmb_command_buffer_wait_submitted(NmbCommandBuffer *, uint64_t timeout_ms);
+ /* 0 completed in time, 1 timed out (timeout_ms 0 waits without a bound). */
+ int nmb_command_buffer_wait(NmbCommandBuffer *, uint64_t timeout_ms);
+ /* Metal's MTLCommandBufferStatus (0 not enqueued .. 4 completed, 5 error). */
