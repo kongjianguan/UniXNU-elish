@@ -1,0 +1,60 @@
+{
+  "session_sha256": "aa21d66c98db64d4bf5c415e50fc9f387e35b27afbd332c1d2f6516beff7fabf",
+  "human_observation": "",
+  "recovery": "watchdog",
+  "nodes": {
+    "P0-UPSTREAM-GFX": {
+      "verdict": "FAIL",
+      "observation": "原生画布极高预设在 GPU 重启后中断观测。仅记录 285.045 秒，未完成 300 秒验收。",
+      "evidence": {
+        ".local/pregate.json": "1771306707a45b052152facbb12e415179dd4cb64dae851e0456d8ccb4629fd6",
+        ".local/console.log": "638911a566876d6b030c627b5866afcef6fb242db376c446c8666a4927492354",
+        ".local/boot.log": "cce0dff7555e82cd0163a30fe2bf836fb38e0ffaa1d7ce42a30d20657437e7f4",
+        ".local/timing.json": "5bdf855e3a686ff4266db7cf1c5bbeb2019683112b491624f06cb35d430fa265",
+        ".local/home.png": "20c9581db53e4d63d7680656348c3cd14f4193f71d3d6bc50d9705e5830262a8",
+        ".local/103.png": "2135ed1bded5b2743a0630cb2d1f1b817b6bf8501ebe3e37a50ad0372e914e61",
+        ".local/143.png": "a728ce0b392962d0408b2d67ee381a30da50ebd78435358e124875ed0ba5ab07"
+      },
+      "metrics": {
+        "priority_pr_reviews": null,
+        "unverified_changes": null,
+        "render_regressions": null,
+        "gpu_faults": 3,
+        "smmu_faults": 0,
+        "new_crashes": null
+      }
+    },
+    "P0-UPSTREAM-CORE": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "unverified_parameters": null,
+        "unverified_changes": null,
+        "gpu_faults": null,
+        "smmu_faults": null,
+        "new_crashes": null
+      }
+    }
+  },
+  "diagnostic_files": {
+    ".local/images/door-73reads/door73w/pregate.json": "1771306707a45b052152facbb12e415179dd4cb64dae851e0456d8ccb4629fd6",
+    ".local/gfx-hil/door73w/console.log": "638911a566876d6b030c627b5866afcef6fb242db376c446c8666a4927492354",
+    ".local/gfx-hil/door73w/boot.log": "cce0dff7555e82cd0163a30fe2bf836fb38e0ffaa1d7ce42a30d20657437e7f4",
+    ".local/gfx-hil/door73w/timing.json": "5bdf855e3a686ff4266db7cf1c5bbeb2019683112b491624f06cb35d430fa265",
+    ".local/gfx-hil/door73w/result.json": "fc5fe7ea44303605842732762a8cac0066c38d2a90deae0a0e283c8b97fb4208",
+    ".local/gfx-hil/door73w/metrics.json": "a9e553c7cce2b139f8ef35dae8f8c0a1712ab70c2ceb4ff160b0eff91591f055",
+    ".local/gfx-hil/door73w/app.json": "f862f39066f2ff0f294ba5f1beb4d3569481f2b10845374c2348e1bad0f36834",
+    ".local/gfx-hil/door73w/requests.jsonl": "9b5134306e24d4879177b95d30bf6b1cc61d3b1a4272d02755adbae0ca9d0149",
+    ".local/gfx-hil/door73w/door-samples.jsonl": "02d875d8900d9256ae39c088a779d591d1e1e142b83b1cc01a72ebd123a65e22",
+    ".local/gfx-hil/door73w/door-state/new-reports.json": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+    ".local/gfx-hil/door73w/door-state/profile.json": "58439d3caf2aa3134066cebd0c45798ba7ad4108c471fc0329c0789dea8e45ca",
+    ".local/gfx-hil/door73w/observe-error.txt": "3931bfdbaf5a3f1bc3d0c8cbaeb16c848738ad7fea95f5dbb7b4533d8e5ad572",
+    ".local/gfx-hil/door73w/ui-match.jsonl": "b3b6a93a7f8c19a29a3593067191e75b13cc95d5b6c997251e78181a747eac8e",
+    ".local/gfx-hil/door73w/diagnostic.jsonl": "d7bae30fa23bcd8b73ec4b206ce2d7435d1be6cb7c43cb7be4a1c7d424159501",
+    ".local/gfx-hil/door73w/door-ready.json": "10628e6ceca96e62f0ff911131d76846e4df11f0a86b462c881360e1cc632e12",
+    ".local/gfx-hil/door73w/home.png": "20c9581db53e4d63d7680656348c3cd14f4193f71d3d6bc50d9705e5830262a8",
+    ".local/gfx-hil/door73w/103.png": "2135ed1bded5b2743a0630cb2d1f1b817b6bf8501ebe3e37a50ad0372e914e61",
+    ".local/gfx-hil/door73w/143.png": "a728ce0b392962d0408b2d67ee381a30da50ebd78435358e124875ed0ba5ab07"
+  }
+}

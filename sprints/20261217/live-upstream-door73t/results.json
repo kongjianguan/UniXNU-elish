@@ -1,0 +1,68 @@
+{
+  "session_sha256": "762750ed4c82af11d04ea84633806f3b8a3d10da80c9239e1c709a508149c3e7",
+  "human_observation": "",
+  "recovery": "watchdog",
+  "nodes": {
+    "P0-UPSTREAM-GFX": {
+      "verdict": "FAIL",
+      "observation": "原生画布极高预设，连续 300.359 秒内完成 5513 帧，平均 18.355 FPS。",
+      "evidence": {
+        ".local/pregate.json": "16c94811060aee23e7370b53df229aa4a6052d4a97663d5f129a338b5d99a5f7",
+        ".local/console.log": "08c83cef6f52dba487f6425f3245f4f25d13e0a90d3192f552cb9bcb873e790d",
+        ".local/boot.log": "b05effb7b71f754023a5969ad91961feadd83c0542137183d7229ef2e94116ec",
+        ".local/timing.json": "018164de6556a09966d3dbcb4ec82980d74543c936dc02e94b6f2f3ccd7e43b9",
+        ".local/103.png": "df6e2dc085a2378864a4778e63ffee7d0cd95e7e1bc334fbfb1b4d6283792d69",
+        ".local/105.png": "10631069d714c20c04f357f4cd4ee3213097855eb0454c0694b56889afa94e39",
+        ".local/107.png": "8b396a1e3ae90a267540fd21f48dc7581fbb3bea33754c2660c270186ec29650",
+        ".local/after-door.png": "07cbad45d6e77ee88236435539cebc62f22d103775c39463d488fbcfb74e79c8",
+        ".local/home.png": "6c4d7f23b71918e1335d107f7c409362f7a08f9036b58df2f618095387931dbf",
+        ".local/097.png": "cb26c9a32ed8b918dc4e5598e38cd570343efca6e724d3d053682a667f812e19",
+        ".local/117.png": "0229332312aae26dc0515f2c07a3c72c1336f0b5d05b4bae391564faabcadc79",
+        ".local/137.png": "0c575b2d611c1cf979981260326cc9f0d21d129841a082579f2826e3f4c410bb"
+      },
+      "metrics": {
+        "priority_pr_reviews": null,
+        "unverified_changes": null,
+        "render_regressions": null,
+        "gpu_faults": 0,
+        "smmu_faults": 0,
+        "new_crashes": null
+      }
+    },
+    "P0-UPSTREAM-CORE": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "unverified_parameters": null,
+        "unverified_changes": null,
+        "gpu_faults": null,
+        "smmu_faults": null,
+        "new_crashes": null
+      }
+    }
+  },
+  "diagnostic_files": {
+    ".local/images/door-73atcall/door73t/pregate.json": "16c94811060aee23e7370b53df229aa4a6052d4a97663d5f129a338b5d99a5f7",
+    ".local/gfx-hil/door73t/console.log": "08c83cef6f52dba487f6425f3245f4f25d13e0a90d3192f552cb9bcb873e790d",
+    ".local/gfx-hil/door73t/boot.log": "b05effb7b71f754023a5969ad91961feadd83c0542137183d7229ef2e94116ec",
+    ".local/gfx-hil/door73t/timing.json": "018164de6556a09966d3dbcb4ec82980d74543c936dc02e94b6f2f3ccd7e43b9",
+    ".local/gfx-hil/door73t/result.json": "e42c67eba7cf5971ee3db18e22aa74879d89ca03c11520784b67a63470ed5c5c",
+    ".local/gfx-hil/door73t/metrics.json": "69a80292fb10ed50936b15e96e1969eff15c34dadd86091584a97c25ab795dd1",
+    ".local/gfx-hil/door73t/app.json": "f862f39066f2ff0f294ba5f1beb4d3569481f2b10845374c2348e1bad0f36834",
+    ".local/gfx-hil/door73t/requests.jsonl": "d75ce267ac71958ed46c490d991a1c3720bea5b46e5c2c0a6c0043d523ea8651",
+    ".local/gfx-hil/door73t/door-samples.jsonl": "3cc9bf15e18b5eedba80bd488e40e4b12289af59b3663d2a081e47ffd3c97073",
+    ".local/gfx-hil/door73t/door-state/new-reports.json": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+    ".local/gfx-hil/door73t/repeat4-window.json": "d984483a01ddb7258e59b0987536c42d1063aaea90d7f14839b6efdb2695dba0",
+    ".local/gfx-hil/door73t/door-window.json": "6613bac4546b96f9bb7e6f7a37b1989cd27f28246d935ceb3313a4b489e446b3",
+    ".local/gfx-hil/door73t/door-state/profile.json": "8a9078bd6266580f7c07ef9532c8b4edbc81dac87d892ded96105004845ff250",
+    ".local/gfx-hil/door73t/103.png": "df6e2dc085a2378864a4778e63ffee7d0cd95e7e1bc334fbfb1b4d6283792d69",
+    ".local/gfx-hil/door73t/105.png": "10631069d714c20c04f357f4cd4ee3213097855eb0454c0694b56889afa94e39",
+    ".local/gfx-hil/door73t/107.png": "8b396a1e3ae90a267540fd21f48dc7581fbb3bea33754c2660c270186ec29650",
+    ".local/gfx-hil/door73t/after-door.png": "07cbad45d6e77ee88236435539cebc62f22d103775c39463d488fbcfb74e79c8",
+    ".local/gfx-hil/door73t/home.png": "6c4d7f23b71918e1335d107f7c409362f7a08f9036b58df2f618095387931dbf",
+    ".local/gfx-hil/door73t/097.png": "cb26c9a32ed8b918dc4e5598e38cd570343efca6e724d3d053682a667f812e19",
+    ".local/gfx-hil/door73t/117.png": "0229332312aae26dc0515f2c07a3c72c1336f0b5d05b4bae391564faabcadc79",
+    ".local/gfx-hil/door73t/137.png": "0c575b2d611c1cf979981260326cc9f0d21d129841a082579f2826e3f4c410bb"
+  }
+}

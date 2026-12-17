@@ -67,6 +67,9 @@ def work_cost(logs,passes,meters,start,end):
                fragments=pixels,fragments_per_pixel=pixels/area,texels_per_fragment=w['out']/pixels,
                alu_per_quad=(w['full']+w['half']/2)/w['quads'],tp_read_bytes=w['tpBeats']*32,
                **{k:n for k,n in w.items() if k!='seq'})
+        if 'ordered' in meter:
+            require(0<=meter['ordered']<=p['draws'],'管线顺序计数异常')
+            v['ordered']=meter['ordered']
         key=(p['size'],p['samples'],p['hash'],p['color'])
         require(grouped[key].setdefault(seq,v)==v,'同一步骤出现多组硬件读数')
     groups=[]
@@ -93,7 +96,7 @@ def queue_cost(events,completions,start,end):
         n=sum(a<=c<t for c in completions)
         if not n:continue
         times['process'].append(info['total']/n)
-        for name in ('encoder','graphics','main','runtime','worker'):
+        for name in ('encoder','graphics','main','runtime','worker','encoderSystem','graphicsSystem'):
             values=[int(v.split('=')[1]) for v in words[5:] if v.startswith(name+'=')]
             if values:times[name].append(sum(values)/n)
     if not flow:return None
@@ -145,6 +148,13 @@ def pass_meters(cluster,meters):
         clocks.append(((b-a)/19.2,19.2*(y-x)/(b-a)))
     stats=dict(n=len(matching),short_or_invalid=skipped,
                **{k:sorted({v[k] for _,v in matching}) for k in ('linear','ubwc','perSample')})
+    if any('ordered' in v for _,v in matching):
+        require(all(0<=v['ordered']<=p['draws'] for p,v in matching),'管线顺序计数异常')
+        stats.update(ordered_draws=sum(v['ordered'] for _,v in matching),
+                     total_draws=sum(p['draws'] for p,_ in matching))
+    if any('lateZ' in v for _,v in matching):
+        require(all(0<=v['lateZ']<=p['draws'] for p,v in matching),'深度状态计数异常')
+        stats['late_z_changes']=sum(v['lateZ'] for _,v in matching)
     if clocks:
         stats['cp_mhz']=distribution([f for t,f in clocks],pacing=True)
         stats['cp_span_us']=distribution([t for t,f in clocks],pacing=True)
@@ -307,6 +317,9 @@ def analyze(folder,raw,window,profile,stages):
         shots=[r for r in window['samples'] if a<=start+(r['host_ns']-window['start_ns'])//1000<b]
         proof=[r['file'] for r in shots]
         require(len({r['sha256'] for r in shots})>=2,'缺少动态画面')
+        if window['window']=='door-repeat4' and any(not r['matched'] for r in shots):
+            return dict(input=digest(profile),pid=pid,window=[start,end],completions=len(completions),
+                        rejected_screens=[r['file'] for r in shots if not r['matched']],stages=[])
         if window['window'].startswith(('door-samples','door-repeat')):
             require(all(r['matched'] for r in shots),'画面匹配失败')
         stats=dict(stage=stage,screens=proof,oom_us=[t for t in failures if a<=t<b],
@@ -371,14 +384,14 @@ def direct(profile,pid,start,end):
     require(all(n>0 for n in diffs.values()),'未确认直接复制')
     return dict(count=len(rows),delta=diffs,per_commit={k:round(v/diffs['commit'],3) for k,v in diffs.items() if k!='commit'})
 
-def run(name):
+def session_inputs(name):
     require(Path(name).name==name and name not in ('','.','..'),'场次名无效')
     folder=RUNS/name
     raw=(folder/'console.log').read_text(errors='replace')
     require(raw.count('[gpu] GX on perf 7 freq 670000000 Hz vote 0 ')==raw.count('[gpu] GX on perf ')==1,'GPU 启动频率变化')
     watchdog.check_serial(raw,900)
     result=read(folder/'result.json')
-    require(result['returned'] and result['watchdog'] and not result['faults'],'设备未正常恢复')
+    require(result['returned'] and result['watchdog'],'设备未正常恢复')
     info=result['image']
     gate=read(root/Path(info['path']).parent/name/'pregate.json')
     require(gate['status']==gate['stage3_status']=='PASS' and gate['closed_inventory_count']==gate['verified_patch_count']
@@ -399,6 +412,12 @@ def run(name):
              receipt=digest(folder/'result.json'),session=digest(session),
              reports=read(folder/'door-state/new-reports.json'),
              gpu=read(folder/'metrics.json')['gpu'],memory_refusals=refused,runs=[])
+    return folder,raw,result,out
+
+def run(name):
+    folder,raw,result,out=session_inputs(name)
+    require(not result['faults'] and out['gpu']['restarts']==0,'设备记录了故障或 GPU 重启')
+    info=result['image']
     if (folder/'door-window.json').exists():
         require(not result['problem'],'观测异常')
         w=read(folder/'door-window.json')
@@ -407,7 +426,7 @@ def run(name):
         out['formal']=actual
         image=Path(info['path']).parent
         manifest=read(root/image/(image.name+'.manifest.json'))
-        require(manifest['image_sha256']==info['sha256'] and manifest['commit']==record['commit'],'构建清单变化')
+        require(manifest['image_sha256']==info['sha256'] and manifest['commit']==out['commit'],'构建清单变化')
         patches={Path(p).name for p in manifest['inputs'] if p.endswith('.patch')}
         reference='door73p/110.png' if 'metal-door-flow.patch' in patches else 'door73i/117.png'
         out['scene']=scene(folder,w,RUNS/reference)
@@ -425,7 +444,9 @@ def run(name):
             if (folder/'repeat4-window.json').exists():
                 warm=read(folder/'repeat4-window.json')
                 require(warm['pid']!=w['pid'] and warm['window']=='door-repeat4','复测进程异常')
-                out['runs'].append(analyze(folder,raw,warm,folder/'repeat4/profile.json',[1]))
+                repeat=analyze(folder,raw,warm,folder/'repeat4/profile.json',[1])
+                if 'rejected_screens' in repeat:out['rejected_repeat']=repeat
+                else:out['runs'].append(repeat)
     elif (folder/'repeat4-window.json').exists() and not (folder/'door-ready.json').exists():
         require(result['problem'] and (folder/'observe-error.txt').exists(),'缺少异常窗口记录')
         warm=read(folder/'repeat4-window.json')

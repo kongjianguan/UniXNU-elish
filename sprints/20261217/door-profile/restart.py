@@ -1,0 +1,94 @@
+import json
+import sys
+from pathlib import Path
+
+import measure as m
+from device import digest,metrics,read,require
+
+def restart_events(lines,pid):
+    last=None
+    frames=[]
+    events=[]
+    for i,line in enumerate(lines):
+        if (p:=m.game.fullmatch(line)) and int(p[1])==pid:
+            frames.append((int(p[2]),int(p[3])))
+        error=metrics['FAULT'].fullmatch(line)
+        if not error:continue
+        n=int(error[2])
+        if n>len(events):
+            stall=metrics['STALL'].fullmatch(lines[i-1])
+            require(stall and n==len(events)+1 and last is not None,'缺少相邻重启采样')
+            gap=max((b[1]-a[1],a,b) for a,b in zip(frames,frames[1:]))
+            require(gap[1][0]+1==gap[2][0] and gap[0]>0,'采样间隔异常')
+            events.append(dict(lines=[last+1,i+1],fence=int(stall[1]),gap_us=gap[0],
+                               before=gap[1],after=gap[2],status=lines[i-1:i+1]))
+        last=i
+        frames.clear()
+    return events
+
+def interrupted(folder,raw,result,out):
+    require(result['problem'] and (folder/'observe-error.txt').exists(),'缺少故障中断凭据')
+    lines=raw.splitlines()
+    window='yuanshen-door'
+    start,=[int(p['start_us']) for line in lines if (p:=metrics['WINDOW_START'].fullmatch(line)) and p['name']==window]
+    end,=[int(p['end_us']) for line in lines if (p:=metrics['WINDOW_END'].fullmatch(line)) and p['name']==window and int(p['start_us'])==start]
+    ready=read(folder/'door-ready.json')
+    pid=ready['pid']
+    shots=[json.loads(s) for s in (folder/'door-samples.jsonl').read_text().splitlines()]
+    require(ready in shots and all(s['pid']==pid and digest(folder/s['file'])==s['sha256'] for s in shots),'进程或截图异常')
+    rows=restart_events(lines,pid)
+    require(len(rows)==out['gpu']['restarts'] and start<rows[0]['before'][1]<rows[0]['after'][1]<end,'缺少观测期重启')
+    data=m.segment(raw,pid,start,end)
+    out.update(verdict='FAIL',interrupted_window=dict(pid=pid,window_us=[start,end],duration_s=(end-start)/1e6,
+               completions=data['n'],completion_rate=data['n']*1e6/(end-start),frames=data,
+               screenshots=[ready['file'],shots[-1]['file']],restarts=rows))
+    return out
+
+def failure(name):
+    folder,raw,result,out=m.session_inputs(name)
+    require(result['faults'] and out['gpu']['restarts']>0,'缺少重启记录')
+    report=metrics['measure'](folder/'console.log',raw)
+    require(report['gpu']==out['gpu'],'GPU 计数变化')
+    image=m.root/Path(result['image']['path']).parent
+    manifest=read(image/(image.name+'.manifest.json'))
+    require(manifest['image_sha256']==out['image'] and manifest['commit']==out['commit'],'构建清单变化')
+    out['metrics_errors']=report['errors']
+    if not (folder/'door-window.json').exists():return interrupted(folder,raw,result,out)
+    cold=read(folder/'door-window.json')
+    warm=read(folder/'repeat4-window.json')
+    require(warm['pid']!=cold['pid'] and warm['window']=='door-repeat4','复测进程异常')
+    f=m.formal(folder,'door-samples.jsonl',False,None,None,None)
+    start,end=f['start_us'],f['end_us']
+    profile=folder/'door-state/profile.json'
+    d=m.analyze(folder,raw,cold,profile,[1])
+    require(d['stages'][0]['canvas']=='2560x1600' and d['stages'][0]['steps'][8]['samples']==[4],'原生配置变化')
+    lines=raw.splitlines()
+    restart=next(i for i,s in enumerate(lines) if (p:=metrics['FAULT'].fullmatch(s)) and int(p[2]))
+    opening,=[i for i,s in enumerate(lines) if (p:=metrics['WINDOW_START'].fullmatch(s)) and p['name']==warm['window']]
+    closing,=[i for i,s in enumerate(lines) if (p:=metrics['WINDOW_END'].fullmatch(s)) and p['name']==warm['window']]
+    require(opening<restart<closing,'首次重启发生在热启动观测之外')
+    previous=max(i for i in range(opening,restart) if (p:=metrics['FAULT'].fullmatch(lines[i])) and int(p[2])==0)
+    window=metrics['WINDOW_END'].fullmatch(lines[closing])
+    a,b=int(window['start_us']),int(window['end_us'])
+    require(a>end and b>a,'热启动计时异常')
+    frames=[(i,int(p[2]),int(p[3])) for i,line in enumerate(lines) if opening<i<closing
+            and (p:=m.game.fullmatch(line)) and int(p[1])==warm['pid']]
+    before=max(row for row in frames if row[0]<restart)
+    after=min(row for row in frames if row[0]>restart)
+    intervals=[(v[2]-u[2],u[1],v[1]) for u,v in zip(frames,frames[1:])]
+    gap=max((v[2]-u[2],u[1],v[1],u[2],v[2]) for u,v in zip(frames,frames[1:]) if previous<u[0]<v[0]<restart)
+    require(gap[1]+1==gap[2] and gap[0]>0,'重启区间帧序号异常')
+    out.update(verdict='FAIL',formal=f,runs=[d],
+               direct=m.direct(read(profile),cold['pid'],start,end),
+               scene=m.scene(folder,cold,m.RUNS/'door73p/110.png'),
+               full_window=m.segment(raw,cold['pid'],start,end,idle_tail_us=f['last_completion_to_end_us']),
+               rejected_repeat=dict(pid=warm['pid'],window=[a,b],completions=len(frames),restart_line=restart+1,
+                                    last_before=before[1:],first_after=after[1:],longest_gap_us=max(intervals)[0],
+                                    longest_gap_seq=max(intervals)[1:],previous_normal_line=previous+1,
+                                    restart_interval_gap_us=gap[0],restart_interval_seq=gap[1:3],restart_interval_us=gap[3:],
+                                    events=lines[restart-1:restart+1]))
+    return out
+
+if __name__=='__main__':
+    name,=sys.argv[1:]
+    print(json.dumps(failure(name),indent=2,ensure_ascii=False,allow_nan=False))
