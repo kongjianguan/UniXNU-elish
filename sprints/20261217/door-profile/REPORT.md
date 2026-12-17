@@ -225,6 +225,12 @@ Mesa `c88b6ebd3835dfcf0c5764fc7444e6dd2765c08e` 在已有描述符失效操作�
 
 `pages` 仅在原神进程选择转译器已有的 `HostPageTexturePolicy::InPlace`。每种写入都需要运行时确认格式、行距、使用方式和实际写入不会越过纹理区域。跟踪直接使用的纹理、临时纹理、复制和写回数量。记录内存池、导入内存及着色器缓存的计数。
 
+[door73ah](../live-upstream-door73ah/REPORT.md) 使用 `pages`。在 300.453913 秒内完成 6,730 帧，平均 22.399 FPS，1% Low 14.030，0.1% Low 10.743。GPU 均值 32.237 毫秒，最长帧间隔 122.715 毫秒。未出现 GPU 重启和有效 SMMU 故障。编码和游戏图形线程每帧 CPU 时间中位数为 34.536、22.624 毫秒，温控档位 6 至 8。
+
+36 组记录中有 3 张直接使用的纹理，导入 49,152,000 字节，与三张 2560×1600 四字节画布相符。未拒绝放置，未创建主机页面的临时纹理。相邻首尾记录之间提交和计划复制各增加 6,329 次，写回像素数为零。计划数包含提交时可跳过的操作，无法据此计算实际读写量。着色器缓存命中 217 次、未命中 117 次，窗口内均无新增。
+
+82 个完整帧的 GPU 首尾跨度中位数为 30.195 毫秒，步骤之间的间隔合计中位数为 1.776 毫秒。第 4、9、13、26 步中位数为 5.181、8.160、5.857、2.152 毫秒。`slices` 在三组采样中分别记录这些步骤的分块绘制时间戳。各时间差包含图形流水线与查询本身的影响，仅用于定位。复核时要求步骤内每次绘制都涵盖全部分块。
+
 ## 复核
 
 本机原始记录在 `.local/gfx-hil/door73*/`。每场的 `console.log`、截图、窗口、诊断数据和构建摘要均按 `result.json` 校验。会话报告在 `sprints/20261217/live-upstream-door73*/`，完整对照保存在前一日。原始设备文件只留在本机。
@@ -253,6 +259,7 @@ Mesa `c88b6ebd3835dfcf0c5764fc7444e6dd2765c08e` 在已有描述符失效操作�
 | door73ae | 07f8a3c | 177 | `72a20668db0e30f1a2214bc726c9af1c11f6b7d7cff6426f8fc07787ebbe2455` |
 | door73af | 9d02cdc | 178 | `3339fdb827a8a7e2baeb4e2a9ddbb9cd8c9159654a6005625c9dca1dae078fb7` |
 | door73ag | 06591f1 | 179 | `9d1083a67a601fa406f6a8883f4ba82b3d800488a01bb7fa68eadf460d7ac17f` |
+| door73ah | 0808582 | 180 | `3319bdb0e981f851d22c0d6c9b3394656d1d7cf836a50484ed71008bea49ffc5` |
 
 在仓库根目录使用下列命令。逐步骤 CSV 的分块数和硬件分箱列仅在直接复制构建中采集。每行的 GPU 时间和前置间隔为中位数。首步的前置间隔不包含上一帧结束到本帧开始的时间。
 
@@ -285,6 +292,9 @@ python3 -B sprints/20261217/door-profile/pass-timing.py door73ae door73af
 python3 -B sprints/20261217/door-profile/host-cost.py door73af
 python3 -B sprints/20261217/door-profile/measure.py door73ag
 python3 -B sprints/20261217/door-profile/pass-timing.py door73ag
+python3 -B sprints/20261217/door-profile/measure.py door73ah
+python3 -B sprints/20261217/door-profile/pass-timing.py door73ah
+python3 -B sprints/20261217/door-profile/draw-times.py door73ah
 python3 -B sprints/20261217/door-profile/host-replay.py
 python3 -B sprints/20261217/door-profile/measure.py --passes | cmp - sprints/20261217/door-profile/passes.csv
 ```

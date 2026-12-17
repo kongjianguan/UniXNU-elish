@@ -71,6 +71,9 @@ def aspect_driver(additions):
         patches.append(bridge/'turnip-pass-progress.patch')
         names.extend(['tu_darwin_pass_progress','tu_darwin_bin_us'])
     if 'fragment' in additions:patches.append(bridge/'turnip-a650-fragment.patch')
+    if 'slices' in additions:
+        patches.append(bridge/'turnip-draw-times.patch')
+        names.append('tu_darwin_draw_times')
     driver=turnip_component(patches)
     exports=subprocess.check_output(['nm','-gU',driver[0]],text=True)
     for name in names:
@@ -79,7 +82,7 @@ def aspect_driver(additions):
 
 def configure(mode):
     stages=('bindings','routing','lanes','steady','progress','fragment','pages')
-    stage='progress' if mode=='heap' else mode
+    stage={'heap':'progress','slices':'pages'}.get(mode,mode)
     additions={'sweep':['sweep'],'samples':['sweep','samples'],'aspect':['aspect'],
                'flow':['aspect','flow'],'tiled':['aspect','flow','tiled','worker'],
                'counts':['aspect','flow','tiled','worker','work','cursor'],
@@ -95,7 +98,7 @@ def configure(mode):
     if 'ordered' in additions:rust_bridge.patches.append(bridge/'translator-ordered-inputs.patch')
     if 'depth' in additions:rust_bridge.patches.append(bridge/'translator-encoder-parts.patch')
     if stage in stages:additions.extend(stages[:stages.index(stage)+1])
-    if mode=='heap':additions.append('heap')
+    if mode!=stage:additions.append(mode)
     if 'routing' in additions:
         patches.append(bridge/'metal-door-routing.patch')
         rust_bridge.patches.append(bridge/'translator-encode-meter.patch')
@@ -108,6 +111,7 @@ def configure(mode):
     if 'progress' in additions:patches.append(bridge/'metal-door-progress.patch')
     if 'fragment' in additions:patches.append(bridge/'metal-door-fragment.patch')
     if 'pages' in additions:patches.append(bridge/'metal-door-pages.patch')
+    if 'slices' in additions:patches.append(bridge/'metal-door-slices.patch')
     if 'heap' in additions:rust_bridge.patches.append(bridge/'translator-encode-heap.patch')
     return additions,patches
 

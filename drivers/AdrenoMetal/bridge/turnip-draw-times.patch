@@ -1,0 +1,245 @@
+--- a/src/freedreno/vulkan/tu_cmd_buffer.cc
++++ b/src/freedreno/vulkan/tu_cmd_buffer.cc
+@@ -3737,6 +3737,8 @@
+    tu_cs_sanity_check(cs);
+ }
+
++static void tu_draw_end_tile(struct tu_cmd_buffer *cmd, struct tu_cs *cs, bool copy);
++
+ template <chip CHIP>
+ static void
+ tu6_render_tile(struct tu_cmd_buffer *cmd, struct tu_cs *cs,
+@@ -3760,6 +3762,8 @@
+       tu_emit_event_write<CHIP>(cmd, cs, FD_STOP_PRIMITIVE_CTRS);
+
+    tu_cs_emit_call(cs, &cmd->draw_cs);
++   if (cmd->state.rp.draw_sample)
++      tu_draw_end_tile(cmd, cs, false);
+
+    if (cmd->state.prim_generated_query_running_before_rp)
+       tu_emit_event_write<CHIP>(cmd, cs, FD_START_PRIMITIVE_CTRS);
+@@ -3790,6 +3794,8 @@
+
+    tu_clone_trace_range<CHIP>(cmd, cs, &cmd->trace, cmd->trace_renderpass_start, u_trace_end_iterator(&cmd->rp_trace));
+    tu_cs_emit_wfi(cs);
++   if (cmd->state.rp.draw_sample)
++      tu_draw_end_tile(cmd, cs, true);
+
+    tu_set_render_mode<CHIP>(cs, {RM6_BIN_RENDER_END});
+
+@@ -4191,6 +4197,174 @@
+ static struct tu_bo *tu_pass_ts_bo;
+ static simple_mtx_t tu_pass_ts_lock = SIMPLE_MTX_INITIALIZER;
+
++static constexpr unsigned draw_limit = 80, tile_limit = 48, capture_limit = 12;
++static constexpr unsigned probe_stride = draw_limit + 1;
++static constexpr unsigned probe_words = (tile_limit + 1) * probe_stride + 1;
++static constexpr unsigned base_words = 512 * tu_stamp_words;
++static constexpr unsigned probe_bytes = capture_limit * probe_words * sizeof(uint64_t);
++struct tu_draw_record {
++   uint32_t hash, flags, count, instructions, regs, tex, sy, ss;
++};
++struct tu_draw_capture {
++   uint32_t claimed, seq, draws, tiles;
++   tu_draw_record row[draw_limit];
++};
++static tu_draw_capture draw_caps[capture_limit];
++static unsigned active_capture;
++static bool
++tu_draw_profiling()
++{
++   static const bool enabled = getenv("ELISH_DRAW_TIMES") != nullptr;
++   return enabled;
++}
++
++static uint64_t
++tu_draw_address(unsigned handle)
++{
++   return tu_pass_ts_bo->iova + (base_words + (handle - 1) * probe_words) * sizeof(uint64_t);
++}
++
++static unsigned
++tu_draw_claim(struct tu_cmd_buffer *cmd)
++{
++   const unsigned active = __atomic_load_n(&active_capture, __ATOMIC_ACQUIRE);
++   if (!active || cmd->vk.level != VK_COMMAND_BUFFER_LEVEL_PRIMARY || !cmd->state.pass ||
++       cmd->state.pass->subpass_count != 1 || cmd->state.pass->has_fdm ||
++       !p_atomic_read(&tu_pass_ts_bo) || tu_pass_ts_dev != cmd->device ||
++       cmd->device->physical_device->dev_id.gpu_id != 650)
++      return 0;
++   const auto &sub = cmd->state.pass->subpasses[0];
++   if (sub.depth_stencil_attachment.attachment == VK_ATTACHMENT_UNUSED)
++      return 0;
++   const auto size = cmd->state.render_areas[0].extent;
++   const uint64_t pixels = uint64_t(size.width) * size.height;
++   unsigned target;
++   if (sub.samples == VK_SAMPLE_COUNT_4_BIT && pixels >= 300000)
++      target = 0;
++   else if (sub.samples == VK_SAMPLE_COUNT_1_BIT && pixels >= 1000000 &&
++            (sub.color_count > 1 || (sub.color_count == 1 && pixels >= 3000000)) && sub.color_count <= 3)
++      target = sub.color_count;
++   else
++      return 0;
++   const unsigned slot = (active - 1) * 4 + target;
++   unsigned empty = 0;
++   return __atomic_compare_exchange_n(&draw_caps[slot].claimed, &empty, 1u, false,
++                                       __ATOMIC_ACQ_REL, __ATOMIC_RELAXED) ? slot + 1 : 0;
++}
++
++static void
++tu_draw_record_state(struct tu_cmd_buffer *cmd, struct tu_cs *cs, uint32_t count)
++{
++   auto &rp = cmd->state.rp;
++   if (rp.drawcall_count == 0)
++      rp.draw_sample = tu_draw_claim(cmd);
++   if (!rp.draw_sample || rp.drawcall_count >= draw_limit)
++      return;
++   const auto *fs = cmd->state.shaders[MESA_SHADER_FRAGMENT];
++   const auto &ds = cmd->vk.dynamic_graphics_state.ds;
++   auto &row = draw_caps[rp.draw_sample - 1].row[rp.drawcall_count];
++   row.count = count;
++   if (fs && fs->variant) {
++      const auto &info = fs->variant->info;
++      row.hash = tu_hash32(fs->variant->blake3_str);
++      row.flags = unsigned(ds.depth.test_enable) | (unsigned(ds.depth.write_enable) << 1) |
++         (unsigned(ds.stencil.test_enable) << 2) | (unsigned(fs->variant->has_kill) << 3) |
++         (unsigned(fs->variant->writes_smask) << 4) | (unsigned(fs->fs.sample_shading) << 5) |
++         (unsigned(fs->variant->writes_pos) << 6) | (unsigned(fs->fs.lrz.force_late_z) << 7) |
++         (unsigned(ds.depth.compare_op) << 8) | (unsigned(cmd->state.lrz.enabled) << 12) |
++         (unsigned(cmd->state.lrz.force_late_z) << 13);
++      row.instructions = info.instrs_count;
++      row.regs = info.max_reg + 1;
++      row.tex = info.instrs_per_cat[5];
++      row.sy = info.systall;
++      row.ss = info.sstall;
++   }
++   tu_cond_exec_start(cs, CP_COND_REG_EXEC_0_MODE(RENDER_MODE) | CP_COND_REG_EXEC_0_GMEM);
++   tu_pass_stamp<A6XX>(cs, tu_draw_address(rp.draw_sample) + rp.drawcall_count * sizeof(uint64_t));
++   tu_cond_exec_end(cs);
++}
++
++static void
++tu_draw_end_tile(struct tu_cmd_buffer *cmd, struct tu_cs *cs, bool copy)
++{
++   auto &rp = cmd->state.rp;
++   if (!rp.draw_sample || !rp.drawcall_count || rp.drawcall_count > draw_limit)
++      return;
++   auto &cap = draw_caps[rp.draw_sample - 1];
++   if (cap.tiles >= tile_limit) {
++      cap.tiles = tile_limit + 1;
++      return;
++   }
++   const uint64_t src = tu_draw_address(rp.draw_sample);
++   if (!copy) {
++      tu_pass_stamp<A6XX>(cs, src + rp.drawcall_count * sizeof(uint64_t));
++      return;
++   }
++   ++cap.tiles;
++   tu_cs_emit_pkt7(cs, CP_WAIT_FOR_ME, 0);
++   tu_cs_emit_pkt7(cs, CP_MEMCPY, 5);
++   tu_cs_emit(cs, 2 * (rp.drawcall_count + 1));
++   tu_cs_emit_qw(cs, src);
++   tu_cs_emit_qw(cs, src + cap.tiles * probe_stride * sizeof(uint64_t));
++}
++
++static void
++tu_draw_publish(struct tu_cmd_buffer *cmd, uint32_t seq)
++{
++   const auto &rp = cmd->state.rp;
++   auto &cap = draw_caps[rp.draw_sample - 1];
++   if (!cap.tiles || cap.tiles > tile_limit || !rp.drawcall_count || rp.drawcall_count > draw_limit)
++      return;
++   cap.draws = rp.drawcall_count;
++   tu_cs_emit_pkt7(&cmd->cs, CP_WAIT_MEM_WRITES, 0);
++   tu_pass_stamp<A6XX>(&cmd->cs, tu_draw_address(rp.draw_sample) + (probe_words - 1) * sizeof(uint64_t));
++   __atomic_store_n(&cap.seq, seq, __ATOMIC_RELEASE);
++}
++
++extern "C" __attribute__((visibility("default"))) bool tu_darwin_draw_times(unsigned slot, unsigned index, uint32_t *out);
++extern "C" bool
++tu_darwin_draw_times(unsigned slot, unsigned index, uint32_t *out)
++{
++   if (!tu_draw_profiling())
++      return false;
++   if (!out && slot >= 1 && slot <= capture_limit / 4) {
++      __atomic_store_n(&active_capture, slot, __ATOMIC_RELEASE);
++      return true;
++   }
++   if (!out || slot >= capture_limit)
++      return false;
++   const auto &cap = draw_caps[slot];
++   const uint32_t seq = __atomic_load_n(&cap.seq, __ATOMIC_ACQUIRE);
++   if (!seq || index >= cap.draws)
++      return false;
++   const auto *ptr = (const volatile uint64_t *)tu_pass_ts_bo->map + base_words + slot * probe_words;
++   if (!ptr[probe_words - 1])
++      return false;
++   uint64_t total = 0, max_ticks = 0;
++   unsigned seen = 0;
++   for (unsigned i = 1; i <= cap.tiles; ++i) {
++      const auto *tile = ptr + i * probe_stride;
++      if (tile[index] && tile[index + 1] >= tile[index] && tile[index + 1] <= ptr[probe_words - 1] &&
++          (i == 1 || tile[0] >= ptr[(i - 1) * probe_stride + cap.draws])) {
++         const uint64_t elapsed = tile[index + 1] - tile[index];
++         total += elapsed;
++         max_ticks = MAX2(max_ticks, elapsed);
++         ++seen;
++      }
++   }
++   out[0] = seq;
++   out[1] = cap.draws;
++   out[2] = cap.tiles;
++   out[3] = seen;
++   out[4] = tu_device_ticks_to_ns(tu_pass_ts_dev, total);
++   out[5] = tu_device_ticks_to_ns(tu_pass_ts_dev, max_ticks);
++   const auto &row = cap.row[index];
++   static_assert(sizeof(row) == sizeof(uint32_t) * 8);
++   memcpy(out + 6, &row, sizeof(row));
++   return true;
++}
++
++
+ /* The GPU address of the pass timestamp slot of seq (two 64-bit words), its words cleared; 0 when cmd's device has no buffer (only
+  * the first device that records a pass gets one).
+  */
+@@ -4203,9 +4377,10 @@
+       if (!tu_pass_ts_bo && !tu_pass_ts_dev) {
+          tu_pass_ts_dev = dev;
+          struct tu_bo *bo = NULL;
+-         if (tu_bo_init_new(dev, NULL, &bo, 512 * tu_stamp_words * sizeof(uint64_t), TU_BO_ALLOC_INTERNAL_RESOURCE, "pass timestamps") == VK_SUCCESS) {
++         const unsigned bytes = base_words * sizeof(uint64_t) + (tu_draw_profiling() ? probe_bytes : 0);
++         if (tu_bo_init_new(dev, NULL, &bo, bytes, TU_BO_ALLOC_INTERNAL_RESOURCE, "pass timestamps") == VK_SUCCESS) {
+             if (tu_bo_map(dev, bo, NULL) == VK_SUCCESS) {
+-               memset(bo->map, 0, 512 * tu_stamp_words * sizeof(uint64_t));
++               memset(bo->map, 0, bytes);
+                p_atomic_set(&tu_pass_ts_bo, bo);
+             } else {
+                tu_bo_finish(dev, bo);
+@@ -4599,6 +4774,8 @@
+       tu_read_clocks(&cmd_buffer->cs, stamps + 32);
+    if (stamps)
+       tu_pass_stamp<CHIP>(&cmd_buffer->cs, stamps + 8);
++   if (!sysmem && seq && cmd_buffer->state.rp.draw_sample)
++      tu_draw_publish(cmd_buffer, seq);
+ }
+
+ static void tu_reset_render_pass(struct tu_cmd_buffer *cmd_buffer)
+@@ -8918,6 +9095,8 @@
+    }
+
+    /* Fill draw stats for autotuner */
++   if (CHIP == A6XX && tu_draw_profiling())
++      tu_draw_record_state(cmd, cs, draw_count);
+    rp->drawcall_count++;
+
+    if (tu_pass_trace_on()) {
+--- a/src/freedreno/vulkan/tu_cmd_buffer.h
++++ b/src/freedreno/vulkan/tu_cmd_buffer.h
+@@ -331,6 +331,7 @@
+    /* The pass's heaviest fragment shader (by ir3 instruction count) and the vertices of its non-indirect draws: what the host's pass record
+     * (tu_pass_rec) says about why a pass took long. Counted only with SHENG_DIAG set. */
+    uint32_t sample_shaded_draws, ordered_draws, late_z_changes;
++   uint32_t draw_sample;
+    uint16_t fs_instrs, fs_tex, fs_systall, fs_sstall;
+    int8_t fs_waves, fs_regs;
+    uint32_t fs_hash;   /* its tu_hash32 */
