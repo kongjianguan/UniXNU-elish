@@ -106,6 +106,89 @@ class WindowsTests(unittest.TestCase):
             self.assertEqual(rust, updated)
             self.assertEqual(after, before.replace(b'"noearlypreamble"', b'"noearlypreamble,' + option + b'"'))
 
+    def test_pass_snapshot(self):
+        tools = runpy.run_path(str(ROOT / 'scripts/wsl/verify-metal.py'))
+        profile = tools['door_profile']
+        receipt = json.loads((ROOT / '.local/gfx-work/yuanshen/profile73reuse/readback/build.json').read_bytes())
+        with profile.reserve(16):
+            with patch.object(profile.rust_bridge, 'patches', profile.rust_bridge.patches.copy()):
+                patches = tools['prepare_sources'](self.folder, 'passpack', receipt)
+            self.assertEqual([path.name for path in patches[-2:]],
+                             ['metal-render-offset.patch', 'metal-render-passpack.patch'])
+            source = (self.folder / tools['metal'].frontend.name).read_text()
+            snapshot = source[source.index('struct NBPassSnapshot {'):source.index('struct NBRenderBindings {')]
+            start = source.index(' if(LaunchProfile::enabled && gEncodeThread && !onEncodeQueue() && !_dumpPending.count')
+            branch = source[start:source.index('  made=[self encoder:current make:^{', start)]
+            self.assertIn('NBPassSnapshot::fits(pass)', branch)
+            self.assertIn('if(self.committed)', branch)
+            self.assertIn('current.commandBuffer=self;', branch)
+            self.assertIn('current.handle=created;', branch)
+            self.assertIn('encodeLater(std::move(create),__func__,__LINE__,0,LaunchProfile::Make)', branch)
+            self.assertNotIn('[make copy]', branch)
+            start = branch.index('   auto desc=snapshot.restore();')
+            query = branch[start:branch.index('   NmbEncoder *created=', start)]
+            program = '''
+#include <array>
+#include <atomic>
+#include <cassert>
+#include <cstring>
+#include <type_traits>
+#include <vector>
+#include "bridge/NativeMetalObjects.h"
+''' + snapshot + '''
+namespace LaunchProfile { unsigned unusedQueries=0,pendingQueries=0; }
+struct Encoder { std::atomic_bool _unusedVisibility{false}; };
+static NmbRenderPassDescriptor execute(const NBPassSnapshot &snapshot,Encoder *current) {
+''' + query + '''
+ return desc;
+}
+int main() {
+ Encoder encoder;
+ std::vector<NBPassSnapshot> queued;
+ std::vector<NmbRenderPassDescriptor> original;
+ for(unsigned number=0;number<257;++number) {
+  NmbRenderPassDescriptor pass{};
+  auto *bytes=reinterpret_cast<unsigned char *>(&pass);
+  for(size_t position=0;position<sizeof(pass);++position)bytes[position]=(position*73+number*11)%256;
+  pass.samples=(number%2)?1:4;
+  pass.visibility=(number%3)?reinterpret_cast<NmbBuffer *>(&encoder):nullptr;
+  pass.colors[1].texture=nullptr;
+  pass.colors[1].resolve_texture=nullptr;
+  for(unsigned index=2;index<8;++index)pass.colors[index]=pass.colors[1];
+  assert(NBPassSnapshot::fits(pass));
+  original.push_back(pass);
+  queued.emplace_back(pass);
+  for(unsigned index=1;index<8;++index) {
+   auto changed=pass;
+   changed.colors[index].texture=reinterpret_cast<NmbTexture *>(&encoder);
+   assert(!NBPassSnapshot::fits(changed));
+   changed=pass;
+   changed.colors[index].resolve_texture=reinterpret_cast<NmbTexture *>(&encoder);
+   assert(!NBPassSnapshot::fits(changed));
+   changed=pass;
+   changed.colors[index].store^=1;
+   assert(!NBPassSnapshot::fits(changed));
+  }
+  memset(&pass,0,sizeof pass);
+ }
+ for(size_t index=0;index<queued.size();++index) {
+  auto expected=original[index];
+  for(bool unused:{false,true}) {
+   encoder._unusedVisibility.store(unused,std::memory_order_release);
+   if(unused)expected.visibility=nullptr;
+   auto restored=execute(queued[index],&encoder);
+   assert(!memcmp(&restored,&expected,sizeof restored));
+  }
+ }
+ assert(LaunchProfile::unusedQueries==171 && LaunchProfile::pendingQueries==171);
+}
+'''
+            executable = self.folder / 'passpack'
+            subprocess.run(['clang++-20', '-std=c++17', '-O2', '-Wall', '-Werror', '-I', self.folder,
+                            '-x', 'c++', '-', '-o', executable], input=program, text=True, check=True,
+                           env=dict(os.environ, TMPDIR=str(self.folder)))
+            subprocess.run([executable], cwd=self.folder, check=True)
+
     def test_index_draw_abi(self):
         tools = runpy.run_path(str(ROOT / 'scripts/wsl/verify-metal.py'))
         profile = tools['door_profile']

@@ -1,0 +1,84 @@
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -890,2 +890,3 @@
+ static std::atomic_uint64_t bindingCounts[BindingKinds]{};
++static std::atomic_uint64_t packedPasses{0},fallbackPasses{0};
+ static void drawTimes() {
+@@ -938,2 +939,6 @@
+  write(bindings);
++ snprintf(bindings,sizeof bindings,"detail passPack packed=%llu fallback=%llu",
++  (unsigned long long)packedPasses.load(std::memory_order_relaxed),
++  (unsigned long long)fallbackPasses.load(std::memory_order_relaxed));
++ write(bindings);
+  using U=unsigned long long;
+@@ -3316,2 +3321,31 @@
+ }
++struct NBPassSnapshot {
++ static constexpr size_t tailOffset=offsetof(NmbRenderPassDescriptor,width);
++ NmbPassAttachment color,empty,depth,stencil;
++ std::array<uint8_t,sizeof(NmbRenderPassDescriptor)-tailOffset> tail;
++ static bool fits(const NmbRenderPassDescriptor &source) {
++  const auto &unused=source.colors[1];
++  if(unused.texture || unused.resolve_texture)return false;
++  for(unsigned index=2;index<8;++index)
++   if(memcmp(&source.colors[index],&unused,sizeof unused))return false;
++  return true;
++ }
++ explicit NBPassSnapshot(const NmbRenderPassDescriptor &source):
++  color(source.colors[0]),empty(source.colors[1]),depth(source.depth),stencil(source.stencil) {
++  memcpy(tail.data(),reinterpret_cast<const uint8_t *>(&source)+tailOffset,tail.size());
++ }
++ NmbRenderPassDescriptor restore() const {
++  NmbRenderPassDescriptor result{};
++  result.colors[0]=color;
++  for(unsigned index=1;index<8;++index)result.colors[index]=empty;
++  result.depth=depth;
++  result.stencil=stencil;
++  memcpy(reinterpret_cast<uint8_t *>(&result)+tailOffset,tail.data(),tail.size());
++  return result;
++ }
++};
++static_assert(std::is_trivially_copyable<NmbRenderPassDescriptor>::value);
++static_assert(NBPassSnapshot::tailOffset==10*sizeof(NmbPassAttachment));
++static_assert(sizeof(NmbRenderPassDescriptor)==1272 && sizeof(NBPassSnapshot)==552);
++
+ struct NBRenderBindings {
+@@ -4561,4 +4595,32 @@
+  NBRenderEncoder *current=[NBRenderEncoder new];
+  current->_unusedVisibility.store(false,std::memory_order_relaxed);
+- id<MTLRenderCommandEncoder> made=[self encoder:current make:^{
++ id<MTLRenderCommandEncoder> made;
++ if(LaunchProfile::enabled && gEncodeThread && !onEncodeQueue() && !_dumpPending.count &&
++    !gDrawStats && !dumpRange().first && !gWatchSources && NBPassSnapshot::fits(pass)) {
++  if(self.committed){[self refuse:@"renderEncoder after commit"];return nil;}
++  current.commandBuffer=self;
++  const NBPassSnapshot snapshot(pass);
++  auto create=[=]{
++   auto desc=snapshot.restore();
++   if(desc.visibility) {
++    if(current->_unusedVisibility.load(std::memory_order_acquire)) {
++     ++LaunchProfile::unusedQueries;
++     desc.visibility=nullptr;
++    } else ++LaunchProfile::pendingQueries;
++   }
++   NmbEncoder *created=nmb_render_encoder_new(handle,&desc);
++   if(!created) {
++    NSString *reason=lastError();
++    elishMetalFailure(ElishMetalFailure::Encoder,"renderEncoder",format,EIO);
++    [self refuse:[NSString stringWithFormat:@"%@: %@",@"renderEncoder",reason]];
++   }
++   current.handle=created;
++  };
++  static_assert(sizeof(create)==584);
++  LaunchProfile::packedPasses.fetch_add(1,std::memory_order_relaxed);
++  encodeLater(std::move(create),__func__,__LINE__,0,LaunchProfile::Make);
++  made=(id)current;
++ } else {
++  if(LaunchProfile::enabled)LaunchProfile::fallbackPasses.fetch_add(1,std::memory_order_relaxed);
++  made=[self encoder:current make:^{
+   if(LaunchProfile::enabled && pass.visibility) {
+@@ -4572,3 +4634,4 @@
+  } what:@"renderEncoder" format:format];
++ }
+  if(made) {
+   ((NBRenderEncoder *)made).resolveCopies=std::move(resolveCopies);

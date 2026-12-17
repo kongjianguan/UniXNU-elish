@@ -112,6 +112,7 @@ def prepare_sources(work, mode, reference):
             ([IR3_FLAGS[mode]] if mode in IR3_FLAGS else []) and
             (changes[-1] in experiments) == (mode in IR3_FLAGS), 'IR3 patch order')
     require((changes[-1].name == 'metal-render-indexfast.patch') == (mode == 'indexfast'), 'index patch order')
+    require((changes[-1].name == 'metal-render-passpack.patch') == (mode == 'passpack'), 'pass snapshot order')
     for patch in changes:
         if patch.name == 'metal-render-offset.patch':
             require(metal.digest(frontend) == reference['sources'][metal.frontend.name], 'reuse source')
@@ -210,6 +211,7 @@ def compile_metal(work, mode, output):
         require(marker in raw, str(marker))
     require(b'rgb_nonzero' not in raw and (b'detail offset moves=' in raw) == (mode != 'reuse'), 'instrumentation')
     require((b'detail indexed compact=' in raw) == (mode == 'indexfast'), 'index instrumentation')
+    require((b'detail passPack packed=' in raw) == (mode == 'passpack'), 'pass snapshot instrumentation')
     expected = IR3_FLAGS.get(mode, BASE_IR3)
     require(raw.count(BASE_IR3) == raw.count(expected + b'\0') == 1, 'IR3 frontend flags')
     driver_bytes = (bundle / 'libvulkan_freedreno.dylib').read_bytes()
@@ -241,7 +243,7 @@ def compile_metal(work, mode, output):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('mode', choices=('reuse', 'offset', 'nohoist', 'indexfast', 'noubo', 'hotorder'))
+    parser.add_argument('mode', choices=('reuse', 'offset', 'nohoist', 'indexfast', 'noubo', 'hotorder', 'passpack'))
     parser.add_argument('label')
     args = parser.parse_args()
     folder = ROOT / '.local/gfx-work/yuanshen'
