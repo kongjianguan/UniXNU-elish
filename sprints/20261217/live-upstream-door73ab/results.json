@@ -1,0 +1,64 @@
+{
+  "session_sha256": "5f9fec9bb42ae30dc502f708517b7843c92062d4670d7acd999a573c1994e924",
+  "human_observation": "",
+  "recovery": "watchdog",
+  "nodes": {
+    "P0-UPSTREAM-GFX": {
+      "verdict": "FAIL",
+      "observation": "开门画面确认前出现 GPU 重启，未能进入 300 秒正式窗口。进程 356 继续运行，现场采集后已退出原神。",
+      "evidence": {
+        ".local/pregate.json": "555d478e354891ebc1d30da7026c57cc0b9d78a2100e5c0399b298e982b3aa1a",
+        ".local/console.log": "c1bfc55d96e063cfa2b03fbdc1cf0c2d91b789c3e5f85192871a3440929bcd57",
+        ".local/boot.log": "b87748dd3018152357bdd3a04de6914652363886e158c4d82ac938ffae7594c2",
+        ".local/timing.json": "b020588985c3d244459557b42bff49270560ac92157ca631525175c862b82347",
+        ".local/home.png": "e0bd1fe7cc4980beb74eaa1f135ff8f92d06356fd7992cb8b7a8e6a7865fe932",
+        ".local/086.png": "d8a345e735129fb159a2a6fdf39508a9a7f640432015e936ccbc5b81805eca4d",
+        ".local/114.png": "43d6c12900736314c6e7adf4d966542e7486ab817ee4e42337faac3f54be5025",
+        ".local/138.png": "e8804fc04d5e8a7deeb083542ec8f804cbcdb1f3bb74c1f1a6e8e545f1fecce9"
+      },
+      "metrics": {
+        "priority_pr_reviews": null,
+        "unverified_changes": null,
+        "render_regressions": null,
+        "gpu_faults": 2,
+        "smmu_faults": 0,
+        "new_crashes": null
+      }
+    },
+    "P0-UPSTREAM-CORE": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "unverified_parameters": null,
+        "unverified_changes": null,
+        "gpu_faults": null,
+        "smmu_faults": null,
+        "new_crashes": null
+      }
+    }
+  },
+  "diagnostic_files": {
+    ".local/images/door-73route/door73ab/pregate.json": "555d478e354891ebc1d30da7026c57cc0b9d78a2100e5c0399b298e982b3aa1a",
+    ".local/gfx-hil/door73ab/console.log": "c1bfc55d96e063cfa2b03fbdc1cf0c2d91b789c3e5f85192871a3440929bcd57",
+    ".local/gfx-hil/door73ab/boot.log": "b87748dd3018152357bdd3a04de6914652363886e158c4d82ac938ffae7594c2",
+    ".local/gfx-hil/door73ab/timing.json": "b020588985c3d244459557b42bff49270560ac92157ca631525175c862b82347",
+    ".local/gfx-hil/door73ab/result.json": "3d295cce8da776556ad0ff8d57bdcbfba0287f57a280c6e00dee53bc668d3810",
+    ".local/gfx-hil/door73ab/metrics.json": "d88f1502ae36e39972a3b282697b6d55ef80d89152a3f34a9579fdb0c341c956",
+    ".local/gfx-hil/door73ab/app.json": "f862f39066f2ff0f294ba5f1beb4d3569481f2b10845374c2348e1bad0f36834",
+    ".local/gfx-hil/door73ab/requests.jsonl": "5f70b87ef6122cf1ccb62adf07896b555cb162f076a0f4ca75c1918c6e72a3a4",
+    ".local/gfx-hil/door73ab/door-samples.jsonl": "bafdca1e915c1ffaed1e3bb477c35d9788bd0d98168d1a37ad433275fc00ebc8",
+    ".local/gfx-hil/door73ab/door-state/new-reports.json": "4700f54fdb3fbfa671544da65c5dace069f7873f9711cb0551a40410344a0cff",
+    ".local/gfx-hil/door73ab/door-state/profile.json": "1c44dc255fb363f7d2cd44889a520cb7f24a951a1b30ead6938ed7f7c370b7ab",
+    ".local/gfx-hil/door73ab/active/profile.json": "7faf93895a7c86b59990db8a278e89fe7b0787a0a31c82a7f1a864b0056ce4b1",
+    ".local/gfx-hil/door73ab/observe-error.txt": "60d1b0bbabc48109a0c92bd1becc584f9021538214ad2346426cf3f1d8d8aa97",
+    ".local/gfx-hil/door73ab/ui-match.jsonl": "262093a9621ffbd9e0ab87920aa3b2dd6ff1a1b6d63dd86ea6d9497352a2b9aa",
+    ".local/gfx-hil/door73ab/diagnostic.jsonl": "816864ea85dd12789de292a1919857b27fce522fca0e64d1e0b67292ced18c94",
+    ".local/gfx-hil/door73ab/home.png": "e0bd1fe7cc4980beb74eaa1f135ff8f92d06356fd7992cb8b7a8e6a7865fe932",
+    ".local/gfx-hil/door73ab/086.png": "d8a345e735129fb159a2a6fdf39508a9a7f640432015e936ccbc5b81805eca4d",
+    ".local/gfx-hil/door73ab/114.png": "43d6c12900736314c6e7adf4d966542e7486ab817ee4e42337faac3f54be5025",
+    ".local/gfx-hil/door73ab/138.png": "e8804fc04d5e8a7deeb083542ec8f804cbcdb1f3bb74c1f1a6e8e545f1fecce9",
+    ".local/gfx-hil/door73ab/door-state/SpringBoard-2026-12-17-155806.ips": "a162e791b810a6ccff2d25fae2711f6a41077b66fb80d62810a09de4a43cfd68",
+    ".local/gfx-hil/door73ab/door-state/SpringBoard-2026-12-17-155812.ips": "8a03fb35f14838a70b6089a16c3002f19c358afe36eebb04b4467fc3442c697a"
+  }
+}

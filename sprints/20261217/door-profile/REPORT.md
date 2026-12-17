@@ -178,6 +178,18 @@ Mesa `c88b6ebd3835dfcf0c5764fc7444e6dd2765c08e` 在已有描述符失效操作�
 
 `door_profile.py routing` 限定在原神的已有环境开关之内。编译器证实没有输入附件访问、没有动态输入且没有显式纹理反馈时，在 Sysmem 绘制顺序判断中去掉推导出的颜色位。保留显式反馈、动态反馈、深度、模板和顺序访问。编码线程按批次抽样约 1/32，按调用类型记录经过时间，另计 Rust 系统分配器耗时。分配包含重新分配，计时包含读取时钟的开销，属于调用耗时的一部分。
 
+[door73ab](../live-upstream-door73ab/REPORT.md) 在进入正式窗口前发生 GPU 重启。同步点 2600 和 9434 前后的相邻帧间隔分别为 1.387387 和 1.113767 秒。两次均恢复出帧。游戏启动前另有两份 SpringBoard 应用列表加载异常报告。没有记录到有效 SMMU 故障、VM 失败或图形内存拒绝。进程 356 的诊断区间持续 189.781927 秒，包含第二次重启，完成 3,982 帧，平均 20.982 FPS，GPU 均值 33.484 毫秒。该区间不计入验收。
+
+诊断区间重建 71 帧。各帧的 GMEM 和 Sysmem 步骤数从 25 和 1 变为 4 和 22。最长片段程序的摘要在全部 26 个步骤中均与 door73aa 一致。第 14 步使用单个线性颜色附件并加载深度和模板，耗时中位数从 1.189 降为 0.964 毫秒。第 15 步使用两个颜色附件，其中一个启用 UBWC，耗时从 1.919 增至 3.265 毫秒。第 4、9、13 步均保持 GMEM，分别为 5.176、6.565 和 5.975 毫秒。
+
+24 组完整快照之间完成了 3,899 帧。按 7,052 个抽样批次估算编码线程每帧经过 41.080 毫秒，包含线程调度时间。索引绘制、结束编码和创建编码器分别占 48.265%、23.758% 和 10.952%。每帧约 2,292 次内存申请，累计 1,311,929 字节，分配与释放合计 5.662 毫秒，占抽样经过时间的 13.782%。计时使用单调时钟。3,900 次提交中未测到管线等待。
+
+## 线性附件、IR3 同步与内存复用
+
+`door_profile.py lanes` 保留 Turnip 强制选择渲染方式的条件。原神含颜色的步骤仅在单子通道、单颜色、单采样、线性且需要加载颜色或深度模板时参与系统内存自动选择。同步 Mesa 提交 `a4a7807c0c5a7ddceb650177f77632911b427291`，将被删除跳转指令的 SS 和 SY 同步标志保留在相邻分支或新插入的空操作上，更新驱动管线缓存标识。
+
+原神编码线程按相同大小及内存对齐要求复用 257 至 16,384 字节的已释放空间。缓存上限为 512 KiB，另外保留固定大小的管理表。清零申请在复用时重新清零。内存压力信号触发后，在下一个编码批次开始时释放缓存。线程退出时同样释放。全程累计请求、命中、存入、保留量峰值和清理次数。
+
 ## 复核
 
 本机原始记录在 `.local/gfx-hil/door73*/`。每场的 `console.log`、截图、窗口、诊断数据和构建摘要均按 `result.json` 校验。会话报告在 `sprints/20261217/live-upstream-door73*/`，完整对照保存在前一日。原始设备文件只留在本机。
@@ -200,6 +212,7 @@ Mesa `c88b6ebd3835dfcf0c5764fc7444e6dd2765c08e` 在已有描述符失效操作�
 | door73y | 46b7460 | 162 | `d740ea10d2004568bb5deee15259521abf5a5c0cd791158ab12933b8abb891c5` |
 | door73z | 07b1b6d | 162 | `14907e7b4ae871588c56e0089ff2e258b35e384945d43c27ed79f855b034584e` |
 | door73aa | 97e0533 | 164 | `67ee34d1f84d637fdd1c1b9fd46ebe93a92f5f4e63899047b2f72956b831ece5` |
+| door73ab | 50857d1 | 167 | `9180fc7b43a25ac2e0845ce6eaff398df69fde8a2f06b24b7839411fbff21420` |
 
 在仓库根目录使用下列命令。逐步骤 CSV 的分块数和硬件分箱列仅在直接复制构建中采集。每行的 GPU 时间和前置间隔为中位数。首步的前置间隔不包含上一帧结束到本帧开始的时间。
 
@@ -221,6 +234,8 @@ python3 -B sprints/20261217/door-profile/prewarm.py door73y
 python3 -B sprints/20261217/door-profile/restart.py door73z
 python3 -B sprints/20261217/door-profile/measure.py door73aa
 python3 -B sprints/20261217/door-profile/pass-timing.py door73aa
+python3 -B sprints/20261217/door-profile/restart.py door73ab
+python3 -B sprints/20261217/door-profile/host-cost.py door73ab active
 python3 -B sprints/20261217/door-profile/host-replay.py
 python3 -B sprints/20261217/door-profile/measure.py --passes | cmp - sprints/20261217/door-profile/passes.csv
 ```

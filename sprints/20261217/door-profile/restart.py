@@ -18,13 +18,24 @@ def restart_events(lines,pid):
         if n>len(events):
             stall=metrics['STALL'].fullmatch(lines[i-1])
             require(stall and n==len(events)+1 and last is not None,'缺少相邻重启采样')
-            gap=max((b[1]-a[1],a,b) for a,b in zip(frames,frames[1:]))
+            first=next(((j,(int(p[2]),int(p[3]))) for j in range(i+1,len(lines))
+                        if (p:=m.game.fullmatch(lines[j])) and int(p[1])==pid),None)
+            nearby=frames+[first[1]] if first else frames
+            gap=max((b[1]-a[1],a,b) for a,b in zip(nearby,nearby[1:]))
             require(gap[1][0]+1==gap[2][0] and gap[0]>0,'采样间隔异常')
-            events.append(dict(lines=[last+1,i+1],fence=int(stall[1]),gap_us=gap[0],
+            end=first[0]+1 if first and gap[2]==first[1] else i+1
+            events.append(dict(lines=[last+1,end],restart_line=i+1,fence=int(stall[1]),gap_us=gap[0],
                                before=gap[1],after=gap[2],status=lines[i-1:i+1]))
         last=i
         frames=frames[-1:]
     return events
+
+def recovered_range(active):
+    timing=[m.fields(e['detail']) for e in active if e['detail'].startswith('pacing time=')]
+    i=next(j for j,p in enumerate(timing) if p['state']==1)
+    require(all(p['state']==0 for p in timing[:i]),'准备阶段异常')
+    require(all(p['state']==1 and p['requested']==60 and p['view']=='1280x800' for p in timing[i:]),'画布或帧率请求变化')
+    return timing[i]['uptime'],timing[-1]['uptime']
 
 def during_launch(folder,raw,result,out):
     require(result['problem'] and (folder/'observe-error.txt').exists(),'缺少启动故障凭据')
@@ -39,9 +50,7 @@ def during_launch(folder,raw,result,out):
     active=read(folder/'active/profile.json')
     require(all(r['pid']==pid for r in cold+active),'诊断进程变化')
     logs=[e['detail'] for e in active]
-    timing=[m.fields(s) for s in logs if s.startswith('pacing time=')]
-    require(all(p['state']==1 and p['requested']==60 and p['view']=='1280x800' for p in timing),'画布或帧率请求变化')
-    start,end=timing[0]['uptime'],timing[-1]['uptime']
+    start,end=recovered_range(active)
     require(start>rows[0]['after'][1] and end-start>32_000_000,'恢复后诊断窗口不足')
     frames=m.segment(raw,pid,start,end)
     done=[int(p[3]) for line in raw.splitlines() if (p:=m.game.fullmatch(line)) and int(p[1])==pid and start<=int(p[3])<end]

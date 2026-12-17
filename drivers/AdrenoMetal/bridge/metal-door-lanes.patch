@@ -1,0 +1,78 @@
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -796,12 +796,15 @@
+ }
+
+ extern "C" void nmb_sample_allocations(uint64_t *);
++extern "C" void nmb_encode_begin();
++extern "C" void nmb_encode_batch();
++extern "C" void nmb_encode_totals(uint64_t *);
+ namespace LaunchProfile {
+ enum CallKind:uint32_t {State,Make,End,Indexed,Draw,Submit,KindCount};
+ struct HostSample {
+- uint64_t calls[KindCount]={},cost[KindCount]={},heap[30]={},ticks=0,cpu=0;
++ uint64_t calls[KindCount]={},cost[KindCount]={},heap[30]={},ticks=0;
+ };
+-static std::atomic<uint64_t> sampledBatches{0},sampledUs{0},sampledTicks{0},sampledHeap[30],sampledCalls[KindCount],sampledCost[KindCount];
++static std::atomic<uint64_t> sampledBatches{0},poolSnapshot[6],sampledTicks{0},sampledHeap[30],sampledCalls[KindCount],sampledCost[KindCount];
+ static void publish(const HostSample &s) {
+  for(unsigned i=0;i<30;i++)sampledHeap[i].fetch_add(s.heap[i],std::memory_order_relaxed);
+  for(unsigned i=0;i<KindCount;i++) {
+@@ -809,7 +812,9 @@
+   sampledCost[i].fetch_add(s.cost[i],std::memory_order_relaxed);
+  }
+  sampledTicks.fetch_add(s.ticks,std::memory_order_relaxed);
+- sampledUs.fetch_add(s.cpu,std::memory_order_relaxed);
++ uint64_t totals[6]={};
++ nmb_encode_totals(totals);
++ for(unsigned i=0;i<6;i++)poolSnapshot[i].store(totals[i],std::memory_order_relaxed);
+  sampledBatches.fetch_add(1,std::memory_order_release);
+ }
+ static void hostCosts() {
+@@ -822,8 +827,10 @@
+  write(s);
+  mach_timebase_info_data_t tb{};
+  if(mach_timebase_info(&tb)!=KERN_SUCCESS || !tb.denom)abort();
+- snprintf(s,sizeof s,"detail sample batches=%llu cpu=%llu ticks=%llu num=%u den=%u",
+-  U(sampledBatches.load(std::memory_order_acquire)),U(sampledUs.load()),U(sampledTicks.load()),tb.numer,tb.denom);
++ const auto batches=sampledBatches.load(std::memory_order_acquire);
++ snprintf(s,sizeof s,"detail sample batches=%llu ticks=%llu num=%u den=%u requests=%llu hits=%llu kept=%llu held=%llu peak=%llu flushes=%llu",
++  U(batches),U(sampledTicks.load()),tb.numer,tb.denom,U(poolSnapshot[0].load()),U(poolSnapshot[1].load()),
++  U(poolSnapshot[2].load()),U(poolSnapshot[3].load()),U(poolSnapshot[4].load()),U(poolSnapshot[5].load()));
+  write(s);
+  for(unsigned i=0;i<KindCount;i++) {
+   snprintf(s,sizeof s,"detail method kind=%u calls=%llu ticks=%llu",i,U(sampledCalls[i].load()),U(sampledCost[i].load()));
+@@ -3010,7 +3017,10 @@
+   pthread_attr_set_qos_class_np(&attr,QOS_CLASS_USER_INTERACTIVE,0);
+   if(pthread_create(&id,&attr,[](void *arg)->void * {
+    EncodeThread &t=*(EncodeThread *)arg;tOnEncodeThread=true;
+-   if(LaunchProfile::enabled)LaunchProfile::worker.store(pthread_mach_thread_np(pthread_self()));
++   if(LaunchProfile::enabled) {
++    nmb_encode_begin();
++    LaunchProfile::worker.store(pthread_mach_thread_np(pthread_self()));
++   }
+    pthread_setname_np("native-metal-encode");traceThread(2);
+    std::unique_lock<std::mutex> lock(t.lock);
+    for(;;) {
+@@ -3021,17 +3031,18 @@
+     encodeAdoptReference();
+     batchStage(batch->serial,2,batch->enqueuedUs,tasks,depth);
+     const uint64_t cpuBefore=diagOn() && traceWanted()?threadCpuUs():0;
+-    if(LaunchProfile::enabled)LaunchProfile::currentBatch.store(batch->serial,std::memory_order_relaxed);
++    if(LaunchProfile::enabled) {
++     nmb_encode_batch();
++     LaunchProfile::currentBatch.store(batch->serial,std::memory_order_relaxed);
++    }
+     @autoreleasepool {
+      if(LaunchProfile::enabled && (batch->serial*11400714819323198485ull>>59)==0) {
+       LaunchProfile::HostSample sample;
+-      const uint32_t cpu=threadCpuUs();
+       nmb_sample_allocations(sample.heap);
+       const uint64_t start=mach_absolute_time();
+       batch->run(&sample);
+       sample.ticks=mach_absolute_time()-start;
+       nmb_sample_allocations(nullptr);
+-      sample.cpu=threadCpuUs()-cpu;
+       LaunchProfile::publish(sample);
+      } else batch->run(nullptr);
+      if(LaunchProfile::enabled)LaunchProfile::currentCall.store(0,std::memory_order_relaxed);

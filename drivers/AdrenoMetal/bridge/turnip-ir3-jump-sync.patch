@@ -1,0 +1,29 @@
+--- a/src/freedreno/ir3/ir3_legalize.c
++++ b/src/freedreno/ir3/ir3_legalize.c
+@@ -1190,6 +1190,15 @@
+             continue;
+          struct ir3_block *tblock = jumps[i]->cat0.target;
+          if (&tblock->node == block->node.next) {
++            unsigned sync = jumps[i]->flags & (IR3_INSTR_SS | IR3_INSTR_SY);
++            struct ir3_instruction *other = jumps[1 - i];
++            if (other) {
++               other->flags |= sync;
++            } else if (sync) {
++               struct ir3_builder build =
++                  ir3_builder_at(ir3_before_instr(jumps[i]));
++               ir3_NOP(&build)->flags |= sync;
++            }
+             list_delinit(&jumps[i]->node);
+             progress = true;
+             break;
+--- a/src/freedreno/vulkan/tu_device.cc
++++ b/src/freedreno/vulkan/tu_device.cc
+@@ -100,6 +100,8 @@
+    if (!tu_device_get_build_id(&ctx))
+       return -1;
+
++   static const char ir3_revision[] = "ir3-a4a7807c0c5a";
++   _mesa_blake3_update(&ctx, ir3_revision, sizeof(ir3_revision));
+    _mesa_blake3_update(&ctx, &chip_id, sizeof(chip_id));
+    _mesa_blake3_update(&ctx, &driver_flags, sizeof(driver_flags));
+    _mesa_blake3_update(&ctx, &device->uche_trap_base, sizeof(device->uche_trap_base));

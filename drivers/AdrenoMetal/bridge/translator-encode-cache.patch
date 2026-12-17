@@ -1,0 +1,192 @@
+--- a/drivers/AdrenoMetal/bridge/NativeMetalBridge.rs
++++ b/drivers/AdrenoMetal/bridge/NativeMetalBridge.rs
+@@ -12,6 +12,136 @@
+     use std::alloc::{GlobalAlloc,Layout,System};
+     use std::cell::Cell;
+     use std::sync::atomic::{AtomicBool,Ordering};
++
++    use std::cell::RefCell;
++    use std::ptr::null_mut;
++
++    const LIMIT:usize=512*1024;
++    const WAYS:usize=4;
++
++    #[derive(Clone,Copy)]
++    struct Bucket {
++        layout:Option<Layout>,
++        blocks:[*mut u8;24],
++        len:usize,
++    }
++
++    struct Pool {
++        groups:[[Bucket;WAYS];32],
++        bytes:usize,
++        peak:usize,
++        requests:u64,
++        hits:u64,
++        kept:u64,
++        flushes:u64,
++    }
++
++    impl Pool {
++        fn group(layout:Layout)->usize {
++            let key=layout.size() ^ ((layout.align().trailing_zeros() as usize)<<16);
++            key.wrapping_mul(0x9e3779b97f4a7c15)>>59
++        }
++
++        fn take(&mut self,layout:Layout)->*mut u8 {
++            self.requests=self.requests.wrapping_add(1);
++            for slot in &mut self.groups[Self::group(layout)] {
++                if slot.len!=0 && slot.layout==Some(layout) {
++                    slot.len-=1;
++                    self.bytes-=layout.size();
++                    self.hits=self.hits.wrapping_add(1);
++                    return slot.blocks[slot.len];
++                }
++            }
++            null_mut()
++        }
++
++        fn put(&mut self,layout:Layout,p:*mut u8)->bool {
++            if self.bytes+layout.size()>LIMIT { return false; }
++            let group=&mut self.groups[Self::group(layout)];
++            let mut index=None;
++            for (i,slot) in group.iter().enumerate() {
++                if slot.layout==Some(layout) {
++                    if slot.len==slot.blocks.len() { return false; }
++                    index=Some(i);
++                    break;
++                }
++                if slot.len==0 { index=Some(i); }
++            }
++            let Some(i)=index else { return false };
++            let slot=&mut group[i];
++            slot.layout=Some(layout);
++            slot.blocks[slot.len]=p;
++            slot.len+=1;
++            self.bytes+=layout.size();
++            self.peak=self.peak.max(self.bytes);
++            self.kept=self.kept.wrapping_add(1);
++            true
++        }
++
++        fn clear(&mut self) {
++            for slot in self.groups.iter_mut().flatten() {
++                if let Some(layout)=slot.layout {
++                    for &p in &slot.blocks[..slot.len] {
++                        unsafe { System.dealloc(p,layout) };
++                    }
++                    slot.len=0;
++                }
++            }
++            self.bytes=0;
++            self.flushes=self.flushes.wrapping_add(1);
++        }
++    }
++
++    impl Drop for Pool {
++        fn drop(&mut self) { self.clear(); }
++    }
++
++    static ENABLED:AtomicBool=AtomicBool::new(false);
++    static PRESSURE:AtomicBool=AtomicBool::new(false);
++    thread_local! {
++        static WORKER:Cell<bool>=const { Cell::new(false) };
++        static CACHE:RefCell<Option<Box<Pool>>>=const { RefCell::new(None) };
++    }
++
++    #[inline]
++    fn cached<T:Default>(layout:Layout,f:impl FnOnce(&mut Pool)->T)->T {
++        if !(257..=16384).contains(&layout.size()) || !ENABLED.load(Ordering::Relaxed) ||
++           !WORKER.try_with(Cell::get).unwrap_or(false) { return T::default(); }
++        CACHE.try_with(|cache| {
++            let Ok(mut entry)=cache.try_borrow_mut() else { return T::default() };
++            entry.as_deref_mut().map(f).unwrap_or_default()
++        }).unwrap_or_default()
++    }
++
++    pub(super) fn pressure() { PRESSURE.store(true,Ordering::Release); }
++
++    #[unsafe(no_mangle)]
++    pub unsafe extern "C" fn nmb_encode_begin() {
++        const EMPTY:Bucket=Bucket{layout:None,blocks:[null_mut();24],len:0};
++        let pool=Box::new(Pool{groups:[[EMPTY;WAYS];32],bytes:0,peak:0,requests:0,hits:0,kept:0,flushes:0});
++        CACHE.with(|cache|cache.replace(Some(pool)));
++        WORKER.set(true);
++        ENABLED.store(true,Ordering::Relaxed);
++    }
++
++    #[unsafe(no_mangle)]
++    pub unsafe extern "C" fn nmb_encode_batch() {
++        if PRESSURE.load(Ordering::Acquire) && PRESSURE.swap(false,Ordering::AcqRel) {
++            CACHE.with(|cache| {
++                if let Some(pool)=cache.borrow_mut().as_deref_mut() { pool.clear(); }
++            });
++        }
++    }
++
++    #[unsafe(no_mangle)]
++    pub unsafe extern "C" fn nmb_encode_totals(out:*mut u64) {
++        CACHE.with(|cache| {
++            if let Some(p)=cache.borrow().as_deref() {
++                let values=[p.requests,p.hits,p.kept,p.bytes as u64,p.peak as u64,p.flushes];
++                unsafe { out.copy_from_nonoverlapping(values.as_ptr(),values.len()) };
++            }
++        });
++    }
+
+     static ACTIVE:AtomicBool=AtomicBool::new(false);
+     thread_local! {
+@@ -54,15 +184,27 @@
+
+     unsafe impl GlobalAlloc for Meter {
+         unsafe fn alloc(&self,layout:Layout)->*mut u8 {
+-            measured(layout.size(),false,||unsafe { System.alloc(layout) })
++            measured(layout.size(),false,|| {
++                let p=cached(layout,|cache|cache.take(layout));
++                if p.is_null() { unsafe { System.alloc(layout) } } else { p }
++            })
+         }
+
+         unsafe fn alloc_zeroed(&self,layout:Layout)->*mut u8 {
+-            measured(layout.size(),false,||unsafe { System.alloc_zeroed(layout) })
++            measured(layout.size(),false,|| {
++                let p=cached(layout,|cache|cache.take(layout));
++                if p.is_null() { return unsafe { System.alloc_zeroed(layout) }; }
++                unsafe { p.write_bytes(0,layout.size()) };
++                p
++            })
+         }
+
+         unsafe fn dealloc(&self,ptr:*mut u8,layout:Layout) {
+-            measured(layout.size(),true,||unsafe { System.dealloc(ptr,layout) })
++            measured(layout.size(),true,|| {
++                if !cached(layout,|cache|cache.put(layout,ptr)) {
++                    unsafe { System.dealloc(ptr,layout) };
++                }
++            })
+         }
+
+         unsafe fn realloc(&self,ptr:*mut u8,layout:Layout,size:usize)->*mut u8 {
+--- a/drivers/AdrenoMetal/bridge/NativeMetalObjects.rs
++++ b/drivers/AdrenoMetal/bridge/NativeMetalObjects.rs
+@@ -803,6 +803,7 @@
+ /// memory back when the system reports memory pressure: how many blocks went.
+ #[unsafe(no_mangle)]
+ pub extern "C" fn nmb_device_release_kept_memory(device: *const NmbDevice) -> usize {
++    super::encode_allocations::pressure();
+     guard(0, || Ok(get(device)?.0.release_kept_memory()))
+ }
+
+@@ -812,7 +813,10 @@
+ pub extern "C" fn nmb_device_purge(device: *const NmbDevice, cause: u32, idle_ms: u64) -> u64 {
+     guard(0, || {
+         let cause = match cause {
+-            0 => Cause::Pressure,
++            0 => {
++                super::encode_allocations::pressure();
++                Cause::Pressure
++            },
+             1 => Cause::Age,
+             _ => return Err(format!("purge cause {cause}")),
+         };

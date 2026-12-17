@@ -1,0 +1,28 @@
+--- a/src/freedreno/vulkan/tu_cmd_buffer.cc
++++ b/src/freedreno/vulkan/tu_cmd_buffer.cc
+@@ -1487,6 +1487,25 @@
+    if (forced_sysmem) {
+       cmd->state.rp.gmem_disable_reason = "TU_DEBUG(SYSMEM)";
+       return true;
++   }
++
++   static const bool selective = getenv("ELISH_PIPELINE_FETCH") != nullptr;
++   const auto *pass = cmd->state.pass;
++   const auto &sub = pass->subpasses[0];
++   if (selective && sub.color_count) {
++      if (pass->subpass_count != 1 || sub.color_count != 1)
++         return false;
++      const unsigned color = sub.color_attachments[0].attachment;
++      if (color == VK_ATTACHMENT_UNUSED || !cmd->state.attachments[color])
++         return false;
++      const auto &layout = cmd->state.attachments[color]->image->layout[0];
++      const auto &target = pass->attachments[color];
++      if (target.samples != VK_SAMPLE_COUNT_1_BIT || layout.tile_mode != TILE6_LINEAR || layout.ubwc)
++         return false;
++      const unsigned depth = sub.depth_stencil_attachment.attachment;
++      if (!target.load && (depth == VK_ATTACHMENT_UNUSED ||
++                           (!pass->attachments[depth].load && !pass->attachments[depth].load_stencil)))
++         return false;
+    }
+
+    tu_autotune::render_mode optimal_mode =
