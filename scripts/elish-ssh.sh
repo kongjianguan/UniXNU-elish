@@ -4,6 +4,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+source "$SCRIPT_DIR/wsl/host.sh"
 WIN_HOST="${ELISH_WIN_HOST:-Laptop-Misaka}"
 WSL_USER="${ELISH_WSL_USER:-misaka}"
 SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=2)
@@ -12,6 +13,8 @@ usage() {
     printf '%s\n' 'Usage:' \
         '  elish-ssh.sh check' \
         '  elish-ssh.sh win-ps [command]' \
+        '  elish-ssh.sh win-device' \
+        '  elish-ssh.sh win-cdc' \
         '  elish-ssh.sh win-hil --run <run_id> --img <path> [--max-seconds 60..900] [--dry-run]' \
         '  elish-ssh.sh wsl-run [bash-command]' \
         '  elish-ssh.sh wsl-push <local> <wsl-dir>' \
@@ -26,6 +29,10 @@ encode_win_ps() {
 run_win_ps() {
     local enc stderr_path code
     enc=$(encode_win_ps "$1")
+    if (( ELISH_LOCAL_WSL )); then
+        "$ELISH_PWSH" -NoProfile -NonInteractive -EncodedCommand "$enc" | tr -d '\r'
+        return
+    fi
     mkdir -p "$SCRIPT_DIR/../.local"
     stderr_path=$(mktemp "$SCRIPT_DIR/../.local/win-ps.XXXXXXXX")
     if ssh -nT "${SSH_OPTS[@]}" -- "$WIN_HOST" \
@@ -37,6 +44,37 @@ run_win_ps() {
         rm -f -- "$stderr_path"
         return "$code"
     fi
+}
+
+win_device() {
+    run_win_ps "$(cat <<'PS'
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$fastboot = 'D:\devv\platform-tools-latest-windows\platform-tools\fastboot.exe'
+$devices = @(& $fastboot devices)
+if ($LASTEXITCODE -ne 0 -or $devices.Count -ne 1 -or $devices[0] -cnotmatch '^551038f4\s+fastboot\s*$') { throw 'Expected a single elish fastboot device' }
+$ports = @(Get-PnpDevice -PresentOnly -InstanceId 'USB\VID_18D1&PID_D00D\551038F4')
+if ($ports.Count -ne 1 -or $ports[0].Status -ne 'OK') { throw 'Missing active elish USB device' }
+$product = & $fastboot -s 551038f4 getvar product 2>&1 | Out-String
+if ($LASTEXITCODE -ne 0 -or $product -cnotmatch '(?m)^product:\s*elish\s*$') { throw 'Unexpected fastboot product' }
+Write-Output '551038f4 elish 18d1:d00d'
+PS
+    )" </dev/null
+}
+
+win_cdc() {
+    run_win_ps "$(cat <<'PS'
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$ports = @(Get-PnpDevice -Class Ports -PresentOnly | Where-Object { $_.InstanceId -match '^USB\\VID_1209&PID_0001[&\\]' })
+if ($ports.Count -ne 1 -or $ports[0].Status -ne 'OK' -or $ports[0].FriendlyName -cnotmatch '\((COM[0-9]+)\)$') {
+    throw 'Expected one active elish USB CDC port'
+}
+$port = $Matches[1]
+if ($port -cnotin [System.IO.Ports.SerialPort]::GetPortNames()) { throw 'Missing CDC port' }
+Write-Output $port
+PS
+    )" </dev/null
 }
 
 run_win_hil() (
@@ -81,15 +119,39 @@ run_win_hil() (
         attempt=$(python3 -c 'import uuid; print(uuid.uuid4().hex)')
     fi
     local -a upload=(scp -s -B "${hil_opts[@]}" -- "$image" "$WIN_HOST:/C:/hil-staging/$run/$attempt/upload.part")
+    if [[ -n ${WSL_DISTRO_NAME:-} && $ELISH_LOCAL_WSL != 1 ]]; then
+        echo 'WSL HIL requires the local Windows controller' >&2
+        return 2
+    fi
+    if (( ELISH_LOCAL_WSL )); then
+        [[ "$max_seconds" == 900 ]] || { echo 'Local HIL requires R45 900' >&2; return 2; }
+        upload=(python3 -B "$SCRIPT_DIR/wsl/windows_hil.py" "$ELISH_PWSH" "$run" "$attempt" "$image" "$sha")
+    fi
     if [ "$dry_run" -eq 1 ]; then
         printf 'DRY RUN SHA-256 %s\n' "$sha"
-        printf '%s --gate --require-clean-hil --recover-hil-run %s\n' "$SCRIPT_DIR/elish-status.sh" "$run"
+        if (( ELISH_LOCAL_WSL )); then
+            printf '%s --gate --require-clean-hil\n' "$SCRIPT_DIR/elish-status.sh"
+        else
+            printf '%s --gate --require-clean-hil --recover-hil-run %s\n' "$SCRIPT_DIR/elish-status.sh" "$run"
+        fi
         printf 'elish_win_hil.ps1 -Run %s -AttemptId %s -ExpectedSha256 %s -MaxSeconds %s\n' "$run" "$attempt" "$sha" "$max_seconds"
         printf '%q ' "${upload[@]}"
         printf '\n'
-        printf '%s\n' 'Send RUN after SCP succeeds, or ABORT if transfer fails'
+        if (( ELISH_LOCAL_WSL )); then
+            printf '%s\n' 'Send RUN after exclusive local copy, or ABORT if transfer fails'
+        else
+            printf '%s\n' 'Send RUN after SCP succeeds, or ABORT if transfer fails'
+        fi
         printf "& 'D:\\\\devv\\\\UniXNU-elish\\\\hil-watchdog\\\\run_win_hil.ps1' -Serial 551038f4 -ImagePath C:\\\\hil-staging\\\\%s\\\\%s\\\\candidate.img -OutDir C:\\\\hil-runs\\\\%s\\\\%s -MaxSeconds %s -LockPath C:\\\\hil-runs\\\\hil.lock\n" "$run" "$attempt" "$run" "$attempt" "$max_seconds"
         return 0
+    fi
+    if (( ELISH_LOCAL_WSL )); then
+        python3 -B "$SCRIPT_DIR/elish-cache-pack.py" watchdog "$image" "$sha"
+        "$SCRIPT_DIR/elish-status.sh" --gate --require-clean-hil
+        win_device
+        "${upload[@]}"
+        win_device
+        return
     fi
     if [ "$max_seconds" -eq 900 ]; then
         python3 -B "$SCRIPT_DIR/elish-cache-pack.py" watchdog "$image" "$sha"
@@ -166,10 +228,18 @@ transfer_command() {
 
 wsl_transport() {
     [[ "$WSL_USER" =~ ^[a-zA-Z_][a-zA-Z0-9_-]*$ ]] || usage
+    if (( ELISH_LOCAL_WSL )); then
+        bash -s
+        return
+    fi
     ssh -T "${SSH_OPTS[@]}" "$WIN_HOST" "wsl -u $WSL_USER -- bash -s" 2>/dev/null
 }
 
 run_wsl() {
+    if (( ELISH_LOCAL_WSL )); then
+        if [ "$#" -gt 0 ]; then bash -c "$*"; else bash -s; fi
+        return
+    fi
     if [ "$#" -gt 0 ]; then
         printf '%s\n' "$*" | ssh "${SSH_OPTS[@]}" "$WIN_HOST" "wsl -u $WSL_USER -- bash -s" 2>/dev/null | tr -d '\r'
     else
@@ -204,6 +274,14 @@ case "$cmd" in
         ;;
     win-hil)
         run_win_hil "$@"
+        ;;
+    win-device)
+        [ "$#" -eq 0 ] || usage
+        win_device
+        ;;
+    win-cdc)
+        [ "$#" -eq 0 ] || usage
+        win_cdc
         ;;
     wsl-run)
         run_wsl "$@"

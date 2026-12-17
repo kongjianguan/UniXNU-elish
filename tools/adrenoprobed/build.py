@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import runpy
 import shutil
 import subprocess
 import tempfile
@@ -22,6 +23,8 @@ permissions = archive / 'adrenoprobed-entitlements.plist'
 hotupdate = Path(__file__).resolve().with_name('ElishHotUpdate.inc')
 hotupdate_policy = Path(__file__).resolve().with_name('hotupdate-policy.json')
 trust = root/'scripts/elish-performance-app/PerformanceTrust.h'
+local_signer = root / 'scripts/wsl/macho_sign.py'
+wsl = bool(os.environ.get('WSL_DISTRO_NAME'))
 
 
 def digest(path):
@@ -29,6 +32,8 @@ def digest(path):
 
 
 def entitlements(path):
+    if wsl:
+        return runpy.run_path(str(local_signer))['signature'](path.read_bytes())[1]
     return plistlib.loads(subprocess.check_output(['codesign', '-d', '--entitlements', '-', '--xml', path]))
 
 
@@ -55,6 +60,8 @@ def policy_source():
 
 
 def build(output, patch, markers, *, ax=False, monitor=None, build_id='0000'):
+    if wsl and monitor:
+        raise ValueError('WSL monitor bundle verification is not available')
     output.mkdir(parents=True, exist_ok=True)
     if not build_id or len(build_id) > 24 or any(ch not in 'abcdefghijklmnopqrstuvwxyz0123456789-' for ch in build_id):
         raise ValueError('Invalid hot-update build id')
@@ -109,16 +116,21 @@ def build(output, patch, markers, *, ax=False, monitor=None, build_id='0000'):
             flags.append(f'-DELISH_HOTUPDATE_BUILD_ID="{build_id}"')
             markers = (*markers, b'elish-hotupdate-marker:' + build_id.encode())
         obj = work / 'AdrenoPM4.o'
-        subprocess.run(['clang', *flags, '-c', pm4 / 'AdrenoPM4.c', '-o', obj], check=True)
-        subprocess.run(['clang++', *flags, '-std=c++17', '-fobjc-arc', '-DELISH_DEBUG_HIL=1',
+        subprocess.run(['clang-20' if wsl else 'clang', *flags, '-c', pm4 / 'AdrenoPM4.c', '-o', obj], check=True)
+        link = ['--ld-path=/usr/bin/ld64.lld-20', '-Wl,-platform_version,ios,17.0,17.5',
+                '-Wl,-no_adhoc_codesign', '-nostdlib', '-lc++', '-lSystem', '-lobjc'] if wsl else []
+        subprocess.run(['clang++-20' if wsl else 'clang++', *flags, *link, '-std=c++17', '-fobjc-arc', '-DELISH_DEBUG_HIL=1',
                         '-I', metal, '-I', base / 'drivers/Adreno740', '-I', base / 'include', '-I', pm4,
                         source / 'NativeAdrenoProbeDaemon.cpp', metal / 'NativeOsLogExport.mm', debug, obj,
                         '-framework', 'Foundation', '-framework', 'CoreFoundation', '-framework', 'Security',
                         '-framework', 'IOKit', '-lz', '-larchive',
                         '-Wl,-dead_strip', f'-Wl,-sectcreate,__TEXT,__elish_auth,{auth}', '-o', executable], check=True)
-        subprocess.run(['codesign', '--force', '-s', '-', '--identifier', 'org.blu-sharky.adrenoprobed', '--pagesize', '4096',
-                        '--entitlements', signing, '--timestamp=none', executable], check=True)
-        subprocess.run(['codesign', '--verify', '--strict', executable], check=True)
+        if wsl:
+            runpy.run_path(str(local_signer))['sign_executable'](executable, 'org.blu-sharky.adrenoprobed', signing)
+        else:
+            subprocess.run(['codesign', '--force', '-s', '-', '--identifier', 'org.blu-sharky.adrenoprobed', '--pagesize', '4096',
+                            '--entitlements', signing, '--timestamp=none', executable], check=True)
+            subprocess.run(['codesign', '--verify', '--strict', executable], check=True)
         data = executable.read_bytes()
         if entitlements(executable) != grants or data.count(auth.read_bytes()) != 1:
             raise ValueError('Diagnostic service identity')
@@ -127,6 +139,8 @@ def build(output, patch, markers, *, ax=False, monitor=None, build_id='0000'):
                 raise ValueError(f'Missing diagnostic marker: {marker!r}')
         inputs = [patch, source / debug.name, source / 'NativeAdrenoProbeDaemon.cpp', permissions,
                   metal / 'NativeOsLogExport.mm', metal / 'NativeAdrenoUserTest.h', pm4 / 'AdrenoPM4.c']
+        if wsl:
+            inputs.extend([local_signer, runpy.run_path(str(local_signer))['SIGNER']])
         if ax:
             inputs.extend(Path(__file__).resolve().with_name(name) for name in
                           ('build.py', 'ElishAX.inc', 'ElishDiagnostics.inc', 'hotupdate-policy.json'))

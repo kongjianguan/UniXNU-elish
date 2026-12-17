@@ -10,6 +10,7 @@ from pathlib import Path
 import plistlib
 import posixpath
 import re
+import runpy
 import secrets
 import shutil
 import stat
@@ -329,6 +330,15 @@ def verify_manifest_signature(manifest_path, signature_path, policy):
 
 def codesign_details(path, bundle):
     path = Path(path)
+    if os.environ.get('WSL_DISTRO_NAME'):
+        verifier = runpy.run_path(str(ROOT / 'scripts/wsl/macho_sign.py'))
+        if bundle:
+            if path.name != 'NativeAdrenoMetal.bundle':
+                raise ValueError('Unsupported WSL bundle')
+            return verifier['verify_metal'](path.absolute())[0]
+        if path.name == 'libvulkan_freedreno.dylib' and path.parent.name == 'NativeAdrenoMetal.bundle':
+            return verifier['verify_metal'](path.absolute().parent)[1]
+        return verifier['signature'](path.read_bytes())[0]
     command = ["codesign", "--verify", "--strict"]
     if bundle:
         command.append("--deep")

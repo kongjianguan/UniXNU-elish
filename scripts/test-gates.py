@@ -26,6 +26,8 @@ SANDBOX = ROOT / ".local/dag-regression"
 
 def setUpModule():
     SANDBOX.mkdir(parents=True, exist_ok=True)
+    if os.environ.get('WSL_DISTRO_NAME'):
+        os.environ.setdefault('PROJECT_DOC_LIBRARY_SCRIPTS', str(ROOT / '.local/wsl-tools/docs'))
     os.environ["TMPDIR"] = str(SANDBOX)
     os.environ["DEVELOPER_DIR"] = "/Library/Developer/CommandLineTools"
 
@@ -270,7 +272,7 @@ class Gates(unittest.TestCase):
     def test_win_hil_dry_run(self):
         image = self.path / "local image-debug-hil.img"
         image.write_bytes(b"\x00\xff\x0d\x0a")
-        argv = (SCRIPTS / "elish-ssh.sh", "win-hil", "--img", image.name, "--dry-run", "--run", "test.run")
+        argv = ("env", "-u", "WSL_DISTRO_NAME", SCRIPTS / "elish-ssh.sh", "win-hil", "--img", image.name, "--dry-run", "--run", "test.run")
         output = self.command(*argv, cwd=self.path)
         self.assertEqual(self.command(*argv, cwd=self.path), output)
         digest = hashlib.sha256(image.read_bytes()).hexdigest()
@@ -290,6 +292,19 @@ class Gates(unittest.TestCase):
         self.assertIn(r"-LockPath C:\hil-runs\hil.lock", output)
         self.assertIn("Send RUN after SCP succeeds, or ABORT if transfer fails", output)
         self.command(*argv, "--max-seconds", "600", cwd=self.path, text="-MaxSeconds 600")
+
+    @unittest.skipUnless(os.environ.get('WSL_DISTRO_NAME') == 'Ubuntu', 'requires Windows interop')
+    def test_local_win_hil_dry_run(self):
+        image = self.path / 'local image-debug-hil.img'
+        image.write_bytes(b'\x00\xff\x0d\x0a')
+        argv = ('env', '-u', 'ELISH_WIN_HOST', SCRIPTS / 'elish-ssh.sh', 'win-hil', '--img', image,
+                '--dry-run', '--run', 'test.run')
+        output = self.command(*argv)
+        self.assertIn('--gate --require-clean-hil\n', output)
+        self.assertIn('windows_hil.py', output)
+        self.assertNotIn('scp ', output)
+        self.assertNotIn('--recover-hil-run', output)
+        self.command(*argv, '--max-seconds', '600', code=2, text='requires R45 900')
 
     def test_win_hil_rejects_invalid_input(self):
         image = self.path / "local-debug-hil.img"

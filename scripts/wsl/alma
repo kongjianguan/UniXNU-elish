@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ $# -ne 5 || $1 != threads || $2 != --all || $3 != --project || $4 != mxgzloobvue5actbdeu || $5 != --json ]]; then
+    echo 'Windows DAG inspection only supports reading project thread metadata' >&2
+    exit 2
+fi
+exec '/mnt/d/Program Files/nodejs/node.exe' 'D:\Program Files\Alma\alma-server\resources\cli\alma' "$@"

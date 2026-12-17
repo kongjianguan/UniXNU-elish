@@ -11,7 +11,7 @@ import sys
 import time
 import traceback
 
-from device import ROOT,LOCAL,IMAGES,RUNS,Device,append,board_lock,digest,exclusive,live,metrics,read,require,save
+from device import ROOT,LOCAL,IMAGES,RUNS,WINDOWS,Device,append,board_lock,digest,exclusive,live,metrics,read,require,save
 from scenarios import SCENARIOS,execute,analyze
 
 WORK=LOCAL/'hil-queue'
@@ -130,6 +130,17 @@ def prepare(job):
         if script:files[str(script.relative_to(ROOT))]=digest(script)
     out.mkdir(exist_ok=False)
     save(out/'preflight.json',dict(image=info,plan=plan.sha256,tasks=job['tasks'],scripts=files))
+    if WINDOWS:
+        require(not job['early'] and all(plan.nodes[SCENARIOS[task][0]]['suite']=='upstream' for task in job['tasks']),
+                '本机只支持等待看门狗自动恢复的 upstream 测试')
+        test=[*PY,ROOT/'scripts/elish-live-test.py']
+        with (out/'live-preflight.json').open('xb') as stream:
+            subprocess.run([*test,'preflight','upstream','--img',image,'--json'],cwd=ROOT,stdout=stream,check=True)
+        preflight=read(out/'live-preflight.json')
+        require(preflight['go'] and not preflight['missing'] and preflight['image']==info and
+                preflight['status']['fastboot_host']=='win' and git(ROOT,'rev-parse','HEAD')==job['commit'],
+                'Windows 上游实测预检未通过')
+        subprocess.run([*test,'scaffold','upstream','--run-id',job['name'],'--img',image,'--json'],cwd=ROOT,check=True)
     status=out/'status.json'
     with status.open('xb') as stream:subprocess.run(['scripts/elish-status.sh','--json'],stdout=stream,check=True)
     subprocess.run(['scripts/elish-status.sh','--gate','--require-clean-hil','--from-json',status],check=True)
@@ -159,7 +170,8 @@ def verify(job):
     info=live['inspect_image'](ROOT,image,False)
     require(info==read(evidence/'preflight.json')['image'] and info['sha256']==job['sha256'],'预检后镜像证据变化')
     status,errors=live['probe']()
-    require(not errors and status['fastboot_host']=='mac',str(errors) or '设备未接入 Mac')
+    require(not errors and status['fastboot_host']==('win' if WINDOWS else 'mac'),str(errors) or '设备未接入当前控制端')
+    require(not (WINDOWS and job['early']),'Windows 采集必须等待看门狗到期')
     save(evidence/'before-boot.json',status)
     return image
 

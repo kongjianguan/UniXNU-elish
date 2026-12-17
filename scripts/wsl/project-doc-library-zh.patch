@@ -1,0 +1,40 @@
+--- a/verify_project_docs.py
++++ b/verify_project_docs.py
+@@ -18,4 +18,4 @@
+-    "proposed": ("Problem", "Proposal", "Alternatives considered", "Acceptance criteria", "Risks"),
+-    "implemented": ("Problem", "Decision", "Alternatives considered", "Consequences"),
++    "proposed": ("问题", "提案", "考虑过的替代方案", "验收标准", "风险"),
++    "implemented": ("问题", "决策", "考虑过的替代方案", "影响"),
+ }
+-FORBIDDEN_IMPLEMENTED_HEADINGS = ("Proposal", "Plan", "Migration plan", "Acceptance criteria")
++FORBIDDEN_IMPLEMENTED_HEADINGS = ("Proposal", "Plan", "Migration plan", "Acceptance criteria", "提案", "计划", "迁移计划", "验收标准")
+@@ -45,2 +45,4 @@
+     parser.add_argument("--root", required=True, type=Path, help="repository root")
++    parser.add_argument("--lang", choices=["zh"], required=True)
++    parser.add_argument("--scan-extra", action="append", default=[])
+     return parser.parse_args()
+@@ -107,4 +109,2 @@
+-        if not compatibility_link.is_symlink():
+-            self.error(".agents/notes/implemented/CLAUDE.md must be a symlink to AGENTS.md")
+-        elif os.readlink(compatibility_link) != "AGENTS.md":
+-            self.error(".agents/notes/implemented/CLAUDE.md must point to AGENTS.md")
++        if compatibility_link.exists() or compatibility_link.is_symlink():
++            self.error("obsolete .agents/notes/implemented/CLAUDE.md")
+@@ -314,4 +314,6 @@
+-        for base in (self.root / ".agents/notes", self.root / "docs"):
+-            if not base.is_dir():
++        for base in (self.root / ".agents/notes", self.root / "docs", *self.extra):
++            if not base.exists():
++                self.error(f"missing scan path: {base}")
+                 continue
+-            for path in sorted(base.rglob("*.md")):
++            paths = sorted(base.rglob("*.md")) if base.is_dir() else [base]
++            for path in paths:
+@@ -357,1 +359,1 @@
+-        mode = "bilingual" if bilingual else "English-only"
++        mode = "bilingual" if bilingual else "zh"
+@@ -368,1 +370,3 @@
+-    return Checker(root).run()
++    checker = Checker(root)
++    checker.extra = [root / path for path in args.scan_extra]
++    return checker.run()

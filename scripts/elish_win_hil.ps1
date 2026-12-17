@@ -2,7 +2,8 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9._-]{1,64}\z')][string]$Run,
     [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9_-]{1,64}\z')][string]$AttemptId,
     [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{64}\z')][string]$ExpectedSha256,
-    [Parameter(Mandatory)][ValidateRange(60, 900)][int]$MaxSeconds
+    [Parameter(Mandatory)][ValidateRange(60, 900)][int]$MaxSeconds,
+    [switch]$LocalOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -218,7 +219,7 @@ function Get-HilSha256($Stream) {
 
 function Assert-FastbootDevice {
     $devices = & $fastboot devices
-    if ($LASTEXITCODE -ne 0 -or -not ($devices -cmatch "^$serial\s+fastboot(\s|$)")) {
+    if ($LASTEXITCODE -ne 0 -or ($LocalOnly -and @($devices).Count -ne 1) -or -not ($devices -cmatch "^$serial\s+fastboot(\s|$)")) {
         throw "Device $serial was not confirmed in Fastboot"
     }
 }
@@ -439,6 +440,7 @@ try {
             $ownerStream = [ElishHilPath]::FindRead($ownerPath)
             if ($null -ne $ownerStream) {
                 try {
+                    if ($LocalOnly) { throw 'Local HIL cannot take over a prior reservation' }
                     $ownerIdentity = [ElishHilPath]::Inspect($ownerStream.SafeFileHandle).Identity
                     $prior = Read-HilText $ownerStream | ConvertFrom-Json
                 } finally { $ownerStream.Dispose() }
@@ -461,6 +463,10 @@ try {
             $foreignStaging = @(Get-ChildItem -LiteralPath $stagingRoot -Recurse -Force -File -Filter '*.img' |
                 Where-Object { $_.FullName -ine $priorImage })
             if ($foreignStaging) { throw 'HIL staging directory is dirty' }
+            if ($LocalOnly -and ($MaxSeconds -ne 900 -or (Test-Path -LiteralPath $stageRun) -or
+                (Test-Path -LiteralPath $outputRun) -or (Test-Path -LiteralPath $bootLock))) {
+                throw 'Local HIL requires a fresh run and free device'
+            }
 
             $stageRunHandle = $outputRunHandle = $outHandle = $stageHandle = $readHold = $uploadStream = $writeHandle = $null
             $directoryIdentity = $imageIdentity = $uploadIdentity = $null
@@ -517,6 +523,13 @@ try {
                 if (Test-Path -LiteralPath $bootLock) { throw 'HIL watchdog lock is busy' }
                 $watchdogHash = (Get-FileHash -LiteralPath $watchdog -Algorithm SHA256 -ErrorAction Stop).Hash
                 if ($watchdogHash -cne $watchdogSha256) { throw 'HIL watchdog SHA-256 mismatch' }
+                if ($LocalOnly) {
+                    Assert-FastbootDevice
+                    $ports = @(Get-PnpDevice -PresentOnly -InstanceId 'USB\VID_18D1&PID_D00D\551038F4')
+                    $product = & $fastboot -s $serial getvar product 2>&1 | Out-String
+                    if ($ports.Count -ne 1 -or $ports[0].Status -ne 'OK' -or $LASTEXITCODE -ne 0 -or
+                        $product -cnotmatch '(?m)^product:\s*elish\s*$') { throw 'Unexpected device' }
+                }
                 Write-HilOwner 'runner'
                 $ownerIdentity = Get-HilOwnerIdentity
                 $keepCandidate = $true
@@ -524,6 +537,10 @@ try {
                 $runStartUtc = [DateTime]::UtcNow
                 $runnerArguments = @('-Serial', $serial, '-ImagePath', $stageImg, '-OutDir', $outDir,
                     '-MaxSeconds', "$MaxSeconds", '-LockPath', $bootLock, '-LockTimeoutSeconds', '5')
+                if ($LocalOnly) {
+                    if (Test-Path -LiteralPath $bootLock) { throw 'HIL watchdog lock is busy' }
+                    $runnerArguments += @('-LockStaleSeconds', '2147483647')
+                }
                 $runnerResult = Invoke-HilWatchdog $watchdog $runnerArguments ($MaxSeconds + 120)
                 $runEndUtc = [DateTime]::UtcNow
                 Assert-FastbootReturn $runnerResult.ExitCode $runStartUtc $runEndUtc $runnerResult.Lines

@@ -267,7 +267,8 @@ def _verify_numeric_only_diff(repo_root, diff_base):
 
 
 def _run_step(checks, name, argv, cwd):
-    proc = subprocess.run(argv, cwd=cwd, env=_git_env(), capture_output=True, text=True, timeout=180)
+    timeout = 480 if name == 'test_gates' and os.environ.get('WSL_DISTRO_NAME') else 180
+    proc = subprocess.run(argv, cwd=cwd, env=_git_env(), capture_output=True, text=True, timeout=timeout)
     output = (proc.stdout + proc.stderr).strip()
     checks.append({
         "step": name,

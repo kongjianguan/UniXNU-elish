@@ -4,6 +4,9 @@ set -euo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd -P)"
 SKILL_SCRIPTS="${PROJECT_DOC_LIBRARY_SCRIPTS:-$HOME/.agents/skills/project-doc-library/scripts}"
+if [[ -n ${WSL_DISTRO_NAME:-} && -z ${PROJECT_DOC_LIBRARY_SCRIPTS:-} ]]; then
+    SKILL_SCRIPTS="$REPO_ROOT/.local/wsl-tools/docs"
+fi
 cd "$REPO_ROOT"
 
 for checker in verify_project_docs.py lint_prose.py; do

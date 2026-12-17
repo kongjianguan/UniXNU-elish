@@ -203,6 +203,10 @@ def fastboot_host(device):
     require(device["serial"] == SERIAL, "目标设备序列号不一致")
     hosts = [host for host in ("mac", "win") if device[f"{host}_fb"] == "fastboot"]
     require(len(hosts) == 1, f"需要单台主机识别到 fastboot 设备 {SERIAL}")
+    if hosts == ["win"] and os.environ.get("WSL_DISTRO_NAME") and not os.environ.get("ELISH_WIN_HOST"):
+        identity = command(SCRIPTS / "elish-ssh.sh", "win-device").decode().strip()
+        require(identity == f"{SERIAL} elish {USB_ID}", "Windows 设备身份不符")
+        return "win"
     if hosts == ["win"]:
         prefix = [SCRIPTS / "elish-ssh.sh", "win-ps"]
         devices = command(*prefix, "fastboot.exe devices").decode()
@@ -236,7 +240,8 @@ def probe():
             except BlockingIOError as error:
                 raise ValueError("Mac 的真机测试锁正在使用") from error
     with tempfile.TemporaryDirectory(dir=ROOT / ".local", prefix="live-status-") as cache:
-        raw = command(SCRIPTS / "elish-status.sh", "--json", ELISH_HOOK_STATE_DIR=cache, timeout=60)
+        raw = command(SCRIPTS / "elish-status.sh", "--json", ELISH_HOOK_STATE_DIR=cache,
+                      timeout=240 if os.environ.get("WSL_DISTRO_NAME") else 60)
     status = json.loads(raw, object_pairs_hook=DAG["read_unique_object"])
     stage3()["check_status_time"](status, 600)
     code, messages = evaluate(status, require_clean_hil=True)

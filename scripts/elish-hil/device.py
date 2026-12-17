@@ -32,6 +32,10 @@ metrics=live['METRICS']
 token=LOCAL/'elish-display/debug-token.txt'
 board_lock=LOCAL/'p2-work/board.lock'
 DEBUG_OPEN=re.compile(r'\[elish-debug\] open pid=[1-9][0-9]* rc=0')
+WINDOWS=bool(os.environ.get('WSL_DISTRO_NAME')) or 'microsoft' in os.uname().release.lower()
+if WINDOWS and (os.environ.get('WSL_DISTRO_NAME')!='Ubuntu' or os.environ.get('ELISH_WIN_HOST')):
+    raise RuntimeError('WSL 真机测试只允许 Ubuntu 本机控制端')
+HELD={}
 
 
 def save(path,data):
@@ -50,11 +54,14 @@ def exclusive(path):
     path.parent.mkdir(exist_ok=True,parents=True)
     with path.open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-        yield
+        HELD[path]=lock.fileno()
+        try:yield
+        finally:del HELD[path]
 
 
 def connected():
-    rows=live['command']('fastboot','devices',timeout=5).decode().splitlines()
+    command=[ROOT/'scripts/elish-ssh.sh','win-ps','fastboot.exe devices'] if WINDOWS else ['fastboot','devices']
+    rows=live['command'](*command,timeout=5).decode().splitlines()
     return any(row.split()==[serial_id,'fastboot'] for row in rows)
 
 
@@ -67,7 +74,26 @@ class Console(edb.SerialClient):
         self.watchdog=threading.Event()
         self.problems=[]
         self.passive=True
+        self.runner=None
+        self.source=None
+        self.port=None
+        self.endpoint=None
         self.reader=threading.Thread(target=self.observe,name='elish-console')
+
+    def connect(self):
+        if not WINDOWS:return super().connect()
+        while not self.stop.wait(.2):
+            if self.source and self.source.is_file():break
+        else:return
+        try:
+            with self.source.open('rb') as source,self.log.open('ab',buffering=0) as console:
+                while not self.stop.is_set():
+                    data=source.read(256*1024)
+                    if data:console.write(data)
+                    elif self.runner.poll() is not None:break
+                    else:time.sleep(.1)
+        except OSError as error:
+            self.problems.append(str(error))
 
     def connected(self,port,console):
         if self.passive:
@@ -103,6 +129,14 @@ class Console(edb.SerialClient):
                     line=raw.decode(errors='replace').strip()
                     if DEBUG_OPEN.fullmatch(line):
                         self.debug_open.set()
+                    elif WINDOWS and line.startswith('[c3-wifi] wifi-net: en0 address '):
+                        address=re.search(r'en0 address ([0-9.]+),',line)
+                        if address:
+                            try:host=ipaddress.IPv4Address(address[1])
+                            except ipaddress.AddressValueError:continue
+                            if any(host in ipaddress.ip_network(net) for net in ('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16')):
+                                self.endpoint=f'{host}:4822'
+                                self.ready.set()
                     elif line.startswith('[c3-boot]'):
                         match=metrics['BOOT'].search(line)
                         if match and int(match['first_frame']):self.visible.set()
@@ -136,6 +170,11 @@ class Device:
 
     def identity(self):
         require(connected(),'没有发现目标 fastboot 设备')
+        if WINDOWS:
+            host=live['fastboot_host'](dict(serial=serial_id,mac_fb='none',win_fb='fastboot'))
+            require(host=='win','设备未接入 Windows')
+            self.record('fastboot',serial_id,'elish',live['USB_ID'])
+            return
         product=live['command']('fastboot','-s',serial_id,'getvar','product',timeout=6).decode()
         require(re.search(r'(?m)^product:\s*elish\s*$',product),'设备型号错误')
         ports=[live['plistlib'].loads(live['command']('ioreg','-a','-p','IOUSB','-l','-w','0'))]
@@ -149,12 +188,14 @@ class Device:
         self.record('fastboot',serial_id,product.strip(),ids)
 
     def transmit(self,argv,network,timeout):
+        if WINDOWS and not self.endpoint:raise OSError('缺少串口确认的 EDB2 地址')
         wire,_=edb.rewrite_cli_command(argv)
         seq=self.seq+1
         deadline=min(time.monotonic()+timeout,self.end)
         safe=argv[0] in ('ping','ls','ls-info','stat','cat','storage-info','monitor-check','sha256','ps','screenshot') or argv[:2] in (['ax','find'],['ax','status'],['ax','tree'])
         for attempt in range(3):
             if time.monotonic()>=deadline:raise TimeoutError(argv[0])
+            network=WINDOWS or network
             tcp=self.stream if network else None
             if network and self.endpoint and not tcp:tcp=edb.EncryptedTcpClient(self.endpoint,token)
             try:
@@ -201,7 +242,10 @@ class Device:
             if argv[0]=='ax':suffix='.json'
             if argv[0]=='ping':
                 address=re.search(rb'\bip=([0-9.]+)\b',data)
-                if address:self.endpoint=f'{ipaddress.IPv4Address(address[1].decode())}:4822'
+                if address:
+                    endpoint=f'{ipaddress.IPv4Address(address[1].decode())}:4822'
+                    require(not WINDOWS or endpoint==self.endpoint,'EDB2 地址与串口不一致')
+                    self.endpoint=endpoint
         self.seq+=1
         path=self.folder/f'{self.seq:03d}{suffix}'
         with path.open('xb') as out:out.write(data)
@@ -218,6 +262,29 @@ class Device:
         if argv[0] in ('cat','klog'):return data
         return data.decode()
 
+    def start_windows(self,image):
+        run=self.folder.name
+        locks=[HELD[path] for path in (LOCAL/'hil-queue/queue.lock',board_lock)]
+        args=[ROOT/'scripts/elish-ssh.sh','win-hil','--run',run,'--img',image,'--max-seconds','900']
+        log=self.folder/'win-hil.log'
+        with log.open('xb') as output:
+            self.usb.runner=subprocess.Popen(args,stdout=output,stderr=subprocess.STDOUT,pass_fds=locks,
+                env=dict(os.environ,ELISH_HIL_LOCKS=' '.join(map(str,locks))))
+        self.end=time.monotonic()+1350
+        deadline=time.monotonic()+255
+        while time.monotonic()<deadline:
+            require(self.usb.runner.poll() is None,'Windows 启动门禁或暂存失败，见 win-hil.log')
+            match=re.search(r'(?m)^HIL_RUNNING '+re.escape(run)+r' ([0-9a-f]{32})$',log.read_text(errors='replace'))
+            if match:
+                self.usb.source=Path('/mnt/c/hil-runs')/run/match[1]/'usb-live.log'
+                self.record('Windows COM',self.usb.source)
+                self.timing['boot_start_ns']=time.monotonic_ns()
+                self.probe_deadline=self.timing['boot_start_ns']/1e9+self.seconds
+                self.end=self.probe_deadline+160
+                return
+            time.sleep(.2)
+        raise TimeoutError('Windows 暂存超时')
+
     def start(self,image,sha):
         require(self.seconds==watchdog.SECONDS,'真机测试需要 R45 的 900 秒看门狗')
         info=live['inspect_image'](ROOT,image,False)
@@ -227,23 +294,47 @@ class Device:
         self.timing['boot_start_ns']=time.monotonic_ns()
         self.probe_deadline=self.timing['boot_start_ns']/1e9+self.seconds
         self.end=self.probe_deadline+160
-        boot=subprocess.run(['fastboot','-s',serial_id,'boot',str(image)],timeout=45,capture_output=True,text=True,check=True)
-        self.timing['boot_ok_ns']=time.monotonic_ns()
-        self.record(boot.stdout,boot.stderr)
+        if WINDOWS:self.start_windows(image)
+        else:
+            boot=subprocess.run(['fastboot','-s',serial_id,'boot',str(image)],timeout=45,capture_output=True,text=True,check=True)
+            self.timing['boot_ok_ns']=time.monotonic_ns()
+            self.record(boot.stdout,boot.stderr)
         probe_after=time.monotonic()+15
         deadline=time.monotonic()+min(self.seconds,135)
         while time.monotonic()<deadline:
             if self.usb.ready.wait(.3):
-                self.record('USB ready')
+                if WINDOWS:
+                    self.usb.port=live['command'](ROOT/'scripts/elish-ssh.sh','win-cdc',timeout=10).decode().strip()
+                    require(re.fullmatch('COM[0-9]+',self.usb.port),'未找到唯一的 1209:0001 串口')
+                    self.record('CDC 1209:0001',self.usb.port)
+                    self.endpoint=self.usb.endpoint
+                self.record('EDB2 ready' if WINDOWS else 'USB ready')
                 self.request('ping')
-                self.timing['usb_ready_ns']=time.monotonic_ns()
+                self.timing['edb_ready_ns' if WINDOWS else 'usb_ready_ns']=time.monotonic_ns()
                 watchdog.check_serial(self.usb.log.read_text(errors='replace'),self.seconds,finished=False)
                 self.timing['watchdog_seconds']=self.seconds
                 return
-            if time.monotonic()>=probe_after and connected():raise RuntimeError('进入系统前返回 fastboot')
+            if WINDOWS:
+                require(self.usb.runner.poll() is None,'Windows 采集提前结束')
+            elif time.monotonic()>=probe_after and connected():raise RuntimeError('进入系统前返回 fastboot')
         raise TimeoutError('USB 调试服务尚未就绪')
 
     def recover(self,early):
+        if WINDOWS:
+            require(self.usb.runner is not None,'Windows 启动未执行')
+            result=self.usb.runner.wait(timeout=max(1,self.end-time.monotonic()))
+            self.identity()
+            self.timing['returned_ns']=time.monotonic_ns()
+            save(self.folder/'timing.json',self.timing)
+            require(result==0 and self.usb.source is not None,'Windows 运行或清理未确认')
+            self.usb.thread.join(timeout=10)
+            require(not self.usb.thread.is_alive() and digest(self.usb.source)==digest(self.usb.log),'COM 记录未完整读回')
+            meta=self.usb.source.with_name('run-meta.txt').read_text(encoding='utf-8-sig').splitlines()
+            require(self.usb.port and 'port='+self.usb.port in meta and 'total_bytes='+str(self.usb.log.stat().st_size) in meta,
+                    'COM 端口或采集长度与回执不符')
+            watchdog.check_serial(self.usb.log.read_text(errors='replace'),self.seconds)
+            require(self.usb.watchdog.wait(3),'未检测到看门狗到期')
+            return
         if early and self.usb.ready.is_set() and not self.usb.watchdog.is_set():
             self.timing['reboot_request_ns']=time.monotonic_ns()
             try:

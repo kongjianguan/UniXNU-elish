@@ -22,6 +22,7 @@ FROM_JSON=""
 RECOVER_HIL_RUN=""
 GATE_FLAGS=()
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)" || exit 2
+source "$SCRIPT_DIR/wsl/host.sh" || exit 2
 REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd -P)" || exit 2
 usage() {
     printf 'Usage: %s [--hook-agy|--hook-codex|--json|--disk-json|--gate [--require-clean-hil [--recover-hil-run run]] [--allow-offline] [--from-json path]]\n' "$0" >&2
@@ -167,7 +168,7 @@ NEED_WSL_BUILD="${NEED_WSL_BUILD:-1}"
 NEED_VHDX="${NEED_VHDX:-1}"
 
 probe_remote() {
-    PS_ENC=$(python3 - "$NEED_VHDX" "$NEED_WSL_BUILD" "$MODE" <<'PY'
+    PS_ENC=$(python3 - "$NEED_VHDX" "$NEED_WSL_BUILD" "$MODE" "$ELISH_LOCAL_WSL" <<'PY'
 import base64, sys
 
 probe_vhdx = "$true" if sys.argv[1] == "1" else "$false"
@@ -346,9 +347,17 @@ echo "WSL_OK=1"
 '@
 $wslCmd | & wsl -u misaka -- bash -s
 '''
+if sys.argv[4] == '1':
+    ps, script = ps.split("$wslCmd = @'\n")
+    print(base64.b64encode(script.split("\n'@")[0].encode()).decode('ascii'))
 print(base64.b64encode(ps.encode('utf-16le')).decode('ascii'))
 PY
 )
+    if (( ELISH_LOCAL_WSL )); then
+        "$ELISH_PWSH" -NoProfile -NonInteractive -EncodedCommand "${PS_ENC#*$'\n'}" </dev/null | tr -d '\r' || return 1
+        printf '%s' "${PS_ENC%%$'\n'*}" | base64 -d | bash -s
+        return
+    fi
     ssh -o BatchMode=yes -o ConnectTimeout=4 -o ServerAliveInterval=3 -o ServerAliveCountMax=1 \
         "$WIN_HOST" "powershell -NoProfile -NonInteractive -EncodedCommand $PS_ENC" 2>/dev/null | tr -d '\r' || true
 }
@@ -391,7 +400,7 @@ trap 'rm -rf "$TMP_DIR"' EXIT
     fi
     if python3 -c 'import socket,sys; s=socket.socket(); s.settimeout(0.5); sys.exit(0 if s.connect_ex((sys.argv[1],4822))==0 else 1)' "$TABLET_IP" 2>/dev/null; then
         echo "LAN_STATE=${TABLET_IP}:4822"
-    elif ping -t 1 -c 1 -W 300 "$TABLET_IP" >/dev/null 2>&1; then
+    elif [ "$ELISH_LOCAL_WSL" = 0 ] && ping -t 1 -c 1 -W 300 "$TABLET_IP" >/dev/null 2>&1; then
         echo "LAN_STATE=${TABLET_IP}:ping"
     else
         echo "LAN_STATE=down"
