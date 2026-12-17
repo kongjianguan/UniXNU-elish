@@ -1,0 +1,32 @@
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -8336,7 +8336,6 @@ elish_launchd_policy_prepare(void)
+ 	    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+ 	    "<plist version=\"1.0\"><dict>"
+ 	    "<key>com.apple.watchdogd</key><true/>"
+-	    "<key>com.apple.identityservicesd</key><true/>"
+ 	    "%s"
+ 	    "<key>com.apple.CommCenter</key><true/>"
+ 	    "%s"
+@@ -8377,6 +8376,8 @@ load_init_program(proc_t p)
+ 	int data_error = native_owner_data_prepare(p, (user_addr_t)scratch_addr);
+ 	boot_progress_stage("Data mount returned");
+ 	if (data_error) panic("offline scratch Data mount failed: %d", data_error);
++	extern void elish_fairplay_start(void);
++	elish_fairplay_start();
+ 	elish_launchd_policy_prepare();
+ #if defined(XNU_BOOT_PROGRESS) && XNU_BOOT_PROGRESS
+ 	extern int sheng_boot_watchdog_policy(void *, uint64_t);
+diff --git a/iokit/conf/files b/iokit/conf/files
+--- a/iokit/conf/files
++++ b/iokit/conf/files
+@@ -94,6 +94,8 @@
+ iokit/Kernel/PassthruInterruptController.cpp		optional iokitcpp
+ 
+ iokit/Kernel/IOUserClient.cpp				optional iokitcpp
++../../drivers/ElishFairPlay/ElishFairPlay.cpp		optional iokitcpp
++../../drivers/ElishFairPlay/ElishFairPlayProtocol.cpp	optional iokitcpp
+ 
+ iokit/Kernel/IOKitDebug.cpp				optional iokitcpp
+ iokit/Kernel/IODataQueue.cpp				optional iokitcpp

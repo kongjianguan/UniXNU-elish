@@ -7,7 +7,7 @@
 #
 # What it does, in order:
 #   1. proves Windows/WSL reachable (scripts/elish-ssh.sh check)
-#   2. stages the tracked patch set and the in-WSL recipe under $UNIXNU_BUILD_ROOT/wsl-patches
+#   2. 向 WSL 传输当前构建使用的补丁、驱动和脚本
 #   3. runs scripts/wsl/debug-hil-build.sh there: idempotent fence patch, kernel build,
 #      unpack/FAT-swap/mkbootimg pack onto the watchdog baseline, then kernel/image asserts
 #   4. pulls the image, manifest and build log into .local/images/<tag>/
@@ -21,7 +21,6 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd -P)"
 SSH=$SCRIPT_DIR/elish-ssh.sh
 WSL_ROOT=${UNIXNU_BUILD_ROOT:-/home/misaka/workspace/unixnu-elish-build}
-STAGE=$WSL_ROOT/wsl-patches/wsl-patches
 JOBS=${UNIXNU_JOBS:-12}
 TAG=""
 PULL=1
@@ -63,13 +62,13 @@ say "1/5 windows+wsl reachable"
 "$SSH" check
 
 say "2/5 stage the patch set and the recipe"
-# The fence patch is the only driver change that is still a patch rather than
-# baked into the canonical tree; the Wi-Fi ajtrace/rssi work already lives in
-# package/T970WifiNet.cpp there, so it is asserted, not re-applied.
 grep -q 'rssi_bounds' "$REPO_ROOT/sprints/20261210/wifi-autojoin-rssi-bounds/wifi-rssi-bounds-rebase.patch" \
     || { printf 'FAIL: wifi rssi patch missing from the repo\n' >&2; exit 1; }
-stage=$(mktemp -d "$REPO_ROOT/.local/stage.XXXXXX")
-trap 'rm -rf -- "$stage"' EXIT
+work=$(mktemp -d "$REPO_ROOT/.local/stage.XXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+stage=$work/inputs
+mkdir "$stage"
+bash "$SCRIPT_DIR/wsl/stage-fairplay.sh" "$stage"
 cp "$REPO_ROOT/sprints/20261211/fence-tri-state/fence-tri-state.patch" "$stage/"
 cp "$REPO_ROOT/sprints/20261212/p0-watchdog-amfi/early-watchdog.patch" "$stage/"
 cp "$SCRIPT_DIR/wsl/patches/elish-appsync.patch" "$stage/"
@@ -77,12 +76,17 @@ cp "$SCRIPT_DIR/wsl/debug-hil-build.sh" "$stage/"
 cp "$SCRIPT_DIR/wsl/elish_watchdog.py" "$stage/"
 cp "$SCRIPT_DIR/wsl/update-appsync-stamp.py" "$stage/"
 cp "$SCRIPT_DIR/elish_disk.py" "$SCRIPT_DIR/elish_status_gate.py" "$stage/"
-for file in fence-tri-state.patch early-watchdog.patch elish-appsync.patch debug-hil-build.sh elish_watchdog.py update-appsync-stamp.py elish_disk.py elish_status_gate.py; do
-    "$SSH" wsl-push "$stage/$file" "$STAGE" | sed 's/^/  /'
-done
+(cd "$stage" && shasum -a 256 -- *.patch *.py *.sh ElishFairPlay/* FairPlayClient/* >inputs.sha256)
+STAGE=$WSL_ROOT/wsl-patches/$(basename "$work")/inputs
+"$SSH" wsl-push "$stage" "$(dirname "$STAGE")"
 
 say "3/5 build inside wsl (jobs=$JOBS, tag=$TAG)"
-"$SSH" wsl-run "UNIXNU_BASE_IMG='$BASE' UNIXNU_EXTRA_ARGS='${UNIXNU_EXTRA_ARGS:-}' UNIXNU_APPSYNC_PATCH='$STAGE/elish-appsync.patch' bash '$STAGE/debug-hil-build.sh' '$TAG' '$JOBS' 2>&1"
+"$SSH" wsl-run "set -eu
+    cd '$STAGE'
+    sha256sum -c --quiet inputs.sha256
+    UNIXNU_BUILD_ROOT='$WSL_ROOT' UNIXNU_BASE_IMG='$BASE' UNIXNU_EXTRA_ARGS='${UNIXNU_EXTRA_ARGS:-}' \
+        UNIXNU_FENCE_PATCH='$STAGE/fence-tri-state.patch' UNIXNU_EARLY_WATCHDOG_PATCH='$STAGE/early-watchdog.patch' \
+        UNIXNU_APPSYNC_PATCH='$STAGE/elish-appsync.patch' bash '$STAGE/debug-hil-build.sh' '$TAG' '$JOBS' 2>&1"
 
 say "4/5 pull artifacts"
 if [ "$PULL" -eq 1 ]; then
@@ -111,6 +115,7 @@ if [ "$PULL" -eq 1 ]; then
     printf '  kernel.macho is a little-endian 64-bit Mach-O (%s)\n' "$magic"
     grep -aq '\[c3-fence\]' "$IMG" || { printf 'FAIL: the packed payload has no [c3-fence] probe\n' >&2; exit 1; }
     grep -aq 'publishFenceProgress' "$IMG" || { printf 'FAIL: the packed payload has no publishFenceProgress body\n' >&2; exit 1; }
+    grep -aqF '[elish-fairplay] registered' "$IMG" || { printf 'FAIL: missing FairPlay registration\n' >&2; exit 1; }
     printf '  payload carries the [c3-fence] probe and publishFenceProgress\n'
 fi
 printf '  size %s bytes\n' "$(wc -c <"$IMG" | tr -d ' ')"

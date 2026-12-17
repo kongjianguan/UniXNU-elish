@@ -1,0 +1,38 @@
+--- a/NativeElishDebug.mm
++++ b/NativeElishDebug.mm
+@@ -1773,6 +1773,35 @@
+ } // namespace
+ 
++static void elishFairPlayClient(const char *name)
++{
++    io_service_t service=IOServiceGetMatchingService(kIOMainPortDefault,IOServiceMatching(name));
++    if(!service){
++        NSLog(@"[elish-fairplay] client=%s missing service",name);
++        return;
++    }
++    io_connect_t connection=IO_OBJECT_NULL;
++    const auto opened=IOServiceOpen(service,mach_task_self(),0,&connection);
++    IOObjectRelease(service);
++    if(opened!=KERN_SUCCESS){
++        NSLog(@"[elish-fairplay] client=%s open=0x%x",name,opened);
++        return;
++    }
++    uint32_t info[6]={},type[4]={};
++    size_t infoSize=sizeof(info),typeSize=sizeof(type);
++    const auto hw=IOConnectCallStructMethod(connection,23,nullptr,0,info,&infoSize);
++    const auto model=IOConnectCallStructMethod(connection,26,nullptr,0,type,&typeSize);
++    const auto closed=IOServiceClose(connection);
++    const bool valid=hw==0&&model==0&&infoSize==sizeof(info)&&typeSize==sizeof(type)&&
++        info[0]==0x3157484f&&info[1]==1&&info[2]==1&&type[0]==1&&memcmp(type+1,"iPad7,1",8)==0;
++    NSLog(@"[elish-fairplay] client=%s hw=0x%x/%zu type=0x%x/%zu valid=%d close=0x%x",
++          name,hw,infoSize,model,typeSize,valid,closed);
++}
++
+ extern "C" bool nativeElishDebugStart()
+ {
++    @autoreleasepool {
++        elishFairPlayClient("com_apple_driver_FairPlayIOKit");
++        elishFairPlayClient("AvpFairPlayDriver");
++    }
+     signal(SIGPIPE, SIG_IGN);
+     if (!enabled()) return false;

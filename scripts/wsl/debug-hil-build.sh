@@ -33,6 +33,9 @@ MANIFEST=$OUT_DIR/$TAG.manifest.json
 KERNEL=$DEV/build/elish-v2/ipados-17.7.11-21H461/elish-v2/kernel/kernel.macho
 EXTRA_ARGS=${UNIXNU_EXTRA_ARGS:-}
 WATCHDOG=$(realpath "$(dirname -- "$0")/elish_watchdog.py")
+FP_INPUT=$(dirname "$WATCHDOG")/ElishFairPlay
+FP_CLIENT=$(dirname "$WATCHDOG")/FairPlayClient
+SERIES=$OUT_DIR/$TAG.xnu.series
 
 exec 9<"$ROOT"
 flock -n 9 || die "build reservation busy"
@@ -57,6 +60,9 @@ elif [ -f "$OBJ/osfmk/DEVELOPMENT/startup.o.json" ]; then
 fi
 
 mkdir -p "$OUT_DIR"
+for output in "$LOG" "$IMG" "$MANIFEST" "$SERIES"; do
+    [[ ! -e "$output" && ! -L "$output" ]] || die "output already exists: $output"
+done
 exec > >(tee "$LOG") 2>&1
 
 say "inputs"
@@ -114,6 +120,22 @@ if [ -n "$APPSYNC_PATCH" ]; then
         --stamp "$OUT_DIR/performance-inputs.sha256"
 fi
 
+say "prepare FairPlay driver and XNU series"
+(cd "$FP_INPUT" && sha256sum -c --quiet inputs.sha256)
+(cd "$FP_CLIENT" && sha256sum -c --quiet inputs.sha256)
+FP_SHA=$(sha256sum <"$FP_INPUT/inputs.sha256" | awk '{print $1}')
+FP_MODULE=$ROOT/wsl-patches/ElishFairPlay/$FP_SHA
+if [[ ! -d $FP_MODULE ]]; then
+    mkdir -p "$(dirname "$FP_MODULE")"
+    pending=$(mktemp -d "$FP_MODULE.XXXXXXXX")
+    cp "$FP_INPUT"/{*.cpp,*.h,*.patch,inputs.sha256} "$pending/"
+    mv -T "$pending" "$FP_MODULE"
+fi
+cmp "$FP_MODULE/inputs.sha256" "$FP_INPUT/inputs.sha256"
+(cd "$FP_MODULE" && sha256sum -c --quiet inputs.sha256)
+cat "$DEV/patches/xnu/series" >"$SERIES"
+printf '%s\n' 'component:ElishFairPlay/elish-fairplay.patch' >>"$SERIES"
+
 say "kernel build (jobs=$JOBS)"
 export PATH="$ROOT/.venv312/bin:$PATH" PYTHONDONTWRITEBYTECODE=1
 export TMPDIR="$DEV/build/tmp"
@@ -125,6 +147,8 @@ mkdir -p "$DEV/build/tmp"
 UNIXNU_DEVICE="$DEV" UNIXNU_OUT="$DEV/build" flock "$DEV/build/unixnu-kernel-build.lock" \
     unshare -Urnm --propagation private bash -euo pipefail -c '
     root=$1
+    mount --bind "$2" "$PWD/patches/xnu/series"
+    mount -o remount,bind,ro "$PWD/patches/xnu/series"
     for source in wt-b2-persist UniXNU UniXNU-elish-v2 refs wt-usb-dwc3 wt-b2-periph; do
         path="$root/$source"
         [ -e "$path" ] || continue
@@ -137,12 +161,13 @@ UNIXNU_DEVICE="$DEV" UNIXNU_OUT="$DEV/build" flock "$DEV/build/unixnu-kernel-bui
     gop="driver:GopFramebuffer=$PWD/build/gop/b14/GopFramebuffer"
     usb="driver:UsbCdcAcm=$1/UniXNU-elish-v2/drivers/UsbCdcAcm"
     ufs="driver:ElishUfs=$PWD/drivers/ElishUfs"
-    "$core" defconfig --local-module "$gop" --local-module "$usb" --local-module "$ufs" elish-v2_defconfig
+    modules=(--local-module "$gop" --local-module "$usb" --local-module "$ufs" --local-module "driver:ElishFairPlay=$3")
+    "$core" defconfig "${modules[@]}" elish-v2_defconfig
     python3 "$PWD/build/prepare-kernel-offline.py" build kernel \
-        --local-module "$gop" --local-module "$usb" --local-module "$ufs" \
+        "${modules[@]}" \
         --kernelcache "$root/UniXNU/out/ipsw/21H461/kernelcache.decompressed" \
         --data-ramdisk "$PWD/package/data/skip-setup-21H461-85GiB.dbr" -j '"$JOBS"'
-' bash "$ROOT"
+' bash "$ROOT" "$SERIES" "$FP_MODULE"
 
 say "kernel assertions"
 [ -s "$KERNEL" ] || die "no kernel.macho at $KERNEL"
@@ -152,6 +177,18 @@ grep -aq '\[c3-fence\]' "$KERNEL" || die "kernel.macho has no [c3-fence] probe; 
 grep -aq 'publishFenceProgress' "$KERNEL" || die "kernel.macho has no publishFenceProgress body"
 grep -aq '\[elish-boot\] wdt early arm' "$KERNEL" || die "kernel.macho has no [elish-boot] wdt early arm probe"
 grep -aq 'elish-early-hang-test' "$KERNEL" || die "kernel.macho has no elish-early-hang-test probe"
+(cd "$FP_MODULE" && sha256sum -c --quiet inputs.sha256)
+grep -Fxq "$FP_MODULE/elish-fairplay.patch" "$TREE/../xnu-patches.list" || die "FairPlay patch missing from XNU inputs"
+grep -aqF '[elish-fairplay] registered' "$KERNEL" || die "FairPlay registration missing"
+if grep -aqF '<key>com.apple.identityservicesd</key><true/>' "$KERNEL"; then
+    die "identityservicesd disabled by kernel policy"
+fi
+fp_symbols=$(llvm-nm --defined-only "$KERNEL" | grep -i fairplay)
+for symbol in _elish_fairplay_start com_apple_driver_FairPlayIOKit10gMetaClass AvpFairPlayDriver10gMetaClass \
+    com_apple_driver_FairPlayIOKitUserClient14externalMethod AvpFairPlayUserClient10gMetaClass fairplay6Device4call; do
+    grep -Fq "$symbol" <<<"$fp_symbols" || die "missing FairPlay symbol: $symbol"
+    printf '  verified %s\n' "$symbol"
+done
 if [ -n "$APPSYNC_PATCH" ]; then
     grep -aqF -- '[appsync-runtime]' "$KERNEL" || die "kernel.macho has no AppSync runtime mount code"
     grep -aqF -- '[appsync-trust]' "$KERNEL" || die "kernel.macho has no AppSync trust cache code"
@@ -168,6 +205,7 @@ decode=$(python3 "$UNPACK" --boot_img "$BASE" --out "$WORK/base" --format=mkboot
 PAYLOAD=$WORK/payload.fat
 cp "$WORK/base/ramdisk" "$PAYLOAD"
 mcopy -i "$PAYLOAD" -o "$KERNEL" ::/EFI/UniXNU/Payloads/kernel.macho
+python3 -B "$FP_CLIENT/fairplay-client.py" pack "$WORK"
 mcopy -i "$PAYLOAD" ::/EFI/UniXNU/unixnu.toml "$WORK/unixnu.toml"
 ARGS_NEW=$(python3 -B "$WATCHDOG" "$KERNEL" "$WORK/unixnu.toml" "$EXTRA_ARGS")
 mcopy -i "$PAYLOAD" -o "$WORK/unixnu.toml" ::/EFI/UniXNU/unixnu.toml
@@ -189,6 +227,10 @@ CHECK_SHIM_SHA=$(sha256sum <"$WORK/check/kernel" | awk '{print $1}')
 [ "$CHECK_SHIM_SHA" = "$BASE_SHIM_SHA" ] || die "packed BootShim+UEFI differs from baseline ($CHECK_SHIM_SHA != $BASE_SHIM_SHA)"
 INSIDE=$(mcopy -i "$WORK/check/ramdisk" ::/EFI/UniXNU/Payloads/kernel.macho - | sha256sum | awk '{print $1}')
 [ "$INSIDE" = "$KERNEL_SHA" ] || die "packed kernel.macho differs from the built kernel ($INSIDE != $KERNEL_SHA)"
+for part in gpuaddon trustcache; do
+    mcopy -i "$WORK/check/ramdisk" "::/EFI/UniXNU/Payloads/kernel.macho.$part" - | cmp - "$WORK/$part"
+done
+printf '  verified FairPlay client and trust cache readback\n'
 mcopy -i "$WORK/check/ramdisk" ::/EFI/UniXNU/unixnu.toml - | cmp - "$WORK/unixnu.toml"
 IMG_ARGS="$ARGS_NEW"
 printf '  sha256=%s bytes=%s\n' "$IMG_SHA" "$IMG_BYTES"
@@ -198,6 +240,7 @@ MANIFEST_TAG=$TAG MANIFEST_IMAGE=$IMG MANIFEST_IMAGE_SHA=$IMG_SHA MANIFEST_IMAGE
 MANIFEST_BASELINE=$BASE MANIFEST_BASELINE_SHA=$BASE_SHA MANIFEST_KERNEL_SHA=$KERNEL_SHA \
 MANIFEST_KERNEL_BYTES=$KERNEL_BYTES MANIFEST_KERNEL_MAGIC=$magic MANIFEST_ARGS=$IMG_ARGS \
 MANIFEST_ARGS_DELTA=$EXTRA_ARGS MANIFEST_JOBS=$JOBS MANIFEST_LOG=$LOG \
+MANIFEST_FP_SHA=$FP_SHA MANIFEST_SERIES=$SERIES MANIFEST_FP_CLIENT=$WORK/fairplay-client.json \
 python3 - "$MANIFEST" <<'PY'
 import json, os, sys
 
@@ -214,12 +257,16 @@ manifest = {
     "kernel_magic": env["MANIFEST_KERNEL_MAGIC"],
     "fence_probe": "[c3-fence]",
     "fence_patched": True,
+    "fairplay_inputs_sha256": env["MANIFEST_FP_SHA"],
+    "xnu_series": env["MANIFEST_SERIES"],
     "args": env["MANIFEST_ARGS"].split(),
     "args_delta": (env["MANIFEST_ARGS_DELTA"] or "").split(),
     "watchdog_image_suffix": True,
     "host_jobs": int(env["MANIFEST_JOBS"]),
     "build_log": env["MANIFEST_LOG"],
 }
+with open(env["MANIFEST_FP_CLIENT"]) as client:
+    manifest["fairplay_client"] = json.load(client)
 with open(sys.argv[1], "w") as handle:
     json.dump(manifest, handle, indent=2, sort_keys=True)
     handle.write("\n")

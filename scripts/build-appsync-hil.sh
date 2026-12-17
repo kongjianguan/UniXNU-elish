@@ -69,6 +69,7 @@ codesign --verify --strict --deep "$RUNTIME_DIR/appsync/coreservices/SpringBoard
 say "3/6 package the runtime archive"
 stage=$(mktemp -d "$REPO_ROOT/.local/stage.XXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
+bash "$SCRIPT_DIR/wsl/stage-fairplay.sh" "$stage"
 python3 -B "$SCRIPT_DIR/appsync/make_tar.py" --runtime-dir "$RUNTIME_DIR" --output "$stage/runtime.tar.gz"
 cp "$RUNTIME_DIR/build-report.json" "$stage/build-report.json"
 cp "$SCRIPT_DIR/wsl/debug-hil-build.sh" "$stage/debug-hil-build.sh"
@@ -83,7 +84,7 @@ cp "$REPO_ROOT/sprints/20261212/p0-watchdog-amfi/early-watchdog.patch" "$stage/e
 
 say "4/6 stage the runtime and kernel patch to WSL"
 wsl_input=$WSL_ROOT/build/appsync-inputs/$TAG
-for file in debug-hil-build.sh elish_watchdog.py appsync-hil-build.sh update-appsync-stamp.py elish_disk.py elish_status_gate.py elish-appsync.patch \
+for file in ElishFairPlay FairPlayClient debug-hil-build.sh elish_watchdog.py appsync-hil-build.sh update-appsync-stamp.py elish_disk.py elish_status_gate.py elish-appsync.patch \
             fence-tri-state.patch early-watchdog.patch pack-appsync.py runtime.tar.gz build-report.json; do
     "$SSH" wsl-push "$stage/$file" "$wsl_input" | sed 's/^/  /'
 done

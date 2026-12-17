@@ -121,6 +121,12 @@ def addon_entry(name, mode, body):
     return raw
 
 
+def encode_addon(records):
+    if len(records) > ADDON_LIMIT:
+        raise ValueError('NGPUADD2 entry limit exceeded')
+    return b'NGPUADD2' + struct.pack('<IIQ', len(records), 0, 24 + sum(map(len, records))) + b''.join(records)
+
+
 def build_addon(base_entries, runtime_files):
     if any(entry['name'].startswith('appsync/') for entry in base_entries):
         raise ValueError('base addon already contains AppSync entries')
@@ -130,9 +136,7 @@ def build_addon(base_entries, runtime_files):
         mode, body = runtime_files[name]
         records.append(addon_entry(name, mode, body))
         app_sync_entries[name] = {'mode': mode, 'sha256': digest_bytes(body), 'bytes': len(body)}
-    if len(records) > ADDON_LIMIT:
-        raise ValueError('NGPUADD2 entry limit exceeded')
-    blob = b'NGPUADD2' + struct.pack('<IIQ', len(records), 0, 24 + sum(map(len, records))) + b''.join(records)
+    blob = encode_addon(records)
     parsed = parse_addon(blob)
     if [entry['raw'] for entry in parsed[:len(base_entries)]] != [entry['raw'] for entry in base_entries]:
         raise ValueError('base addon bytes changed')
@@ -155,11 +159,10 @@ def parse_trust(data):
     return modules
 
 
-def expected_trust_module(cdhashes):
+def expected_trust_module(cdhashes, owner='org.unixnu.elish.appsync'):
     if not 1 <= len(cdhashes) <= 64:
         raise ValueError('unexpected runtime trust entry count')
-    identifier = uuid.uuid5(uuid.NAMESPACE_URL,
-                            'org.unixnu.elish.appsync:' + ''.join(cdhashes)).bytes
+    identifier = uuid.uuid5(uuid.NAMESPACE_URL, owner + ':' + ''.join(cdhashes)).bytes
     entries = b''.join(bytes.fromhex(value) + bytes([2, 0, 0, 0]) for value in cdhashes)
     module = struct.pack('<I16sI', 2, identifier, len(cdhashes)) + entries
     if len(module) != 24 + 24 * len(cdhashes):
@@ -167,9 +170,9 @@ def expected_trust_module(cdhashes):
     return module
 
 
-def build_trust(base_data, cdhashes):
+def build_trust(base_data, cdhashes, owner='org.unixnu.elish.appsync'):
     modules = parse_trust(base_data)
-    module = expected_trust_module(cdhashes)
+    module = expected_trust_module(cdhashes, owner)
     appended = module not in modules
     result_modules = modules + ([module] if appended else [])
     offsets, cursor = [], 4 + 4 * len(result_modules)
@@ -421,6 +424,9 @@ def pack(base_image, base_manifest_path, runtime_tar, runtime_report_path, outpu
             },
             'appsync': app,
         })
+        if 'fairplay_client' in manifest:
+            manifest['fairplay_client'] = dict(manifest['fairplay_client'], gpuaddon_sha256=app['addon_sha256'],
+                                               trustcache_sha256=app['trust_cache_sha256'])
         verification = verify_image(pending, manifest, runtime_report, unpack, work / 'verify')
         manifest['appsync']['verification'] = verification
         pending.rename(output)

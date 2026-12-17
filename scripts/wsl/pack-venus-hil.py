@@ -271,6 +271,7 @@ def build(work):
     require((check / 'kernel').read_bytes() == (work / 'kernel').read_bytes(), 'firmware readback')
     require(inventory(check / 'ramdisk', work / 'readback') == expected, 'payload readback')
     manifest.pop('args_delta', None)
+    manifest.pop('fairplay_client', None)
     manifest.update(tag=tag, baseline=str(base), baseline_sha256=baseline_sha, image=str(image),
                     image_sha256=digest(packed.read_bytes()), image_bytes=packed.stat().st_size,
                     loader=loader, args=boot_args, payload=expected, venus=venus, watchdog_image_suffix=True)
