@@ -1,0 +1,41 @@
+{
+  "session_sha256": "fe9f30555374823fe40ed708832ea90b97423081e7ae29dd521d987e0fe74605",
+  "human_observation": "",
+  "recovery": "watchdog",
+  "nodes": {
+    "P0-UPSTREAM-GFX": {
+      "verdict": "FAIL",
+      "observation": "开门窗口完成帧率低于目标，最后一组全局接收和退休计数不一致。",
+      "evidence": {
+        ".local/pregate.json": "8f65e18beafcb40181722a7635445a4277ec23cbce959835ce4dcc54a4a78a19",
+        ".local/console.log": "9761227c4494e24a442f3fa36f881e8b46fa5561c576d8cec6cd583c8e4d9524",
+        ".local/door-frames.json": "238479b38a89da7cc2947f0c55aa7aa2184ac7e2241ea76c0d0c1395d16e1388",
+        ".local/door-window.json": "a8369c6d8da0a0b693cab86a96e81751db6519ffad2df0bd2f51e423bb850b76",
+        ".local/win-hil.log": "3d9f2b9f95deb553aca074c5425a6ee31112aa7a64d08de5f7d3197f483bd9de",
+        ".local/099.png": "d4b968326e5393fff7cb61f480dbecf371e05646f85c389d10e19f544ac927de",
+        ".local/139.png": "56e3795bf770e857ff74fed9f28cd5dfa6a90b6079c211072a669e80571e7905",
+        ".local/metrics.json": "172d6250f19197e3ed6539d3b562f2a37f3fbe0759605d1a1507cbd164cb98e4"
+      },
+      "metrics": {
+        "priority_pr_reviews": null,
+        "unverified_changes": null,
+        "render_regressions": null,
+        "gpu_faults": null,
+        "smmu_faults": null,
+        "new_crashes": null
+      }
+    },
+    "P0-UPSTREAM-CORE": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "unverified_parameters": null,
+        "unverified_changes": null,
+        "gpu_faults": null,
+        "smmu_faults": null,
+        "new_crashes": null
+      }
+    }
+  }
+}

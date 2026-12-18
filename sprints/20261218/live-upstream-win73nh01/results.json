@@ -1,0 +1,40 @@
+{
+  "session_sha256": "c55d1d9f73dba8925de708ca4b25293cd0d8c128e3d29f387d16feaaf0f62739",
+  "human_observation": "",
+  "recovery": "watchdog",
+  "nodes": {
+    "P0-UPSTREAM-GFX": {
+      "verdict": "FAIL",
+      "observation": "禁用前导程序后 GPU 耗时增加，串口的看门狗到期行截断。",
+      "evidence": {
+        ".local/pregate.json": "471d070dff90018bcdd7c1f77620c4049c1b085375b4e9c8d2eadfa61f22bc6b",
+        ".local/console.log": "c718b20a1e772c02f55cb8cbde191e9e9718ffe206dc43bc2487eaa002afbf79",
+        ".local/door-window.json": "dbd613fa64faccb527ccb8ec639a15ea583f7e9963e6f486ede9316d4643146e",
+        ".local/win-hil.log": "999848d34881d76c8b00268555c29f970b5d6aca5b507a398cb7e84e47160296",
+        ".local/077.png": "468b38942fdfb50171a664b03d3c3c34b3841cd0e1aca212034358bfae8b6d54",
+        ".local/117.png": "febcf3b36ff4d598b1119cc64ce59d8cba54048b8a775bb54ded28f7a0b770f6",
+        ".local/timing.json": "8ed3b53bda85fa1c000cc47e659072ac0802ee97963f2ddc3a82c255852da8c0"
+      },
+      "metrics": {
+        "priority_pr_reviews": null,
+        "unverified_changes": null,
+        "render_regressions": null,
+        "gpu_faults": null,
+        "smmu_faults": null,
+        "new_crashes": null
+      }
+    },
+    "P0-UPSTREAM-CORE": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "unverified_parameters": null,
+        "unverified_changes": null,
+        "gpu_faults": null,
+        "smmu_faults": null,
+        "new_crashes": null
+      }
+    }
+  }
+}
