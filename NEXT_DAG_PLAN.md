@@ -262,9 +262,20 @@
 - 状态 `ready`，依赖 `P1-FENCE-DISPLAY`、`CACHE-PACK`。
 - 检查级别 `tier_2`，模型 `auto/deepseek-v4.1-flash`，资源锁 `board:551038f4`、`windows:hil`。
 - 必需项目，执行方式 `hil_auto`，测试包 `upstream`。报告路径为 `sprints/<日期>/upstream-gfx/REPORT.md`。
+- 已离线复核 AdrenoMetal 4 项 PR、转译器升级补丁与 Mesa 51 项候选。整机复建和冷暖启动真机对照仍待验证。
 - 输入为实际使用的 AdrenoMetal、metal2vulkan、Turnip、Freedreno、IR3、NIR、Adreno 650 与显示驱动。
 - 输出为带看门狗的可复建镜像、上游修复逐项结论、同场景性能与画面对照。
 - 完成条件为核实 AdrenoMetal #87 至 #90 及后续变更，评估转译器完整升级与 Mesa 适配，验证全部引入项。实测邦多利透明贴图、字形、特效、弹窗、切换、登录和谱面，桌面横竖屏双向滑动、小组件、天气、输入法与应用启动。冷启动和热启动各自比较应用、合成和面板时间线，保留原始图像与计数，新增异常 0，原显示与游戏量化标准继续分别验收。
+
+<details>
+<summary>查看 4 份证据与参考文件</summary>
+
+- [sprints/20261218/upstream-gfx/REPORT.md](sprints/20261218/upstream-gfx/REPORT.md)
+- [sprints/20261218/upstream-gfx/review.py](sprints/20261218/upstream-gfx/review.py)
+- [sprints/20261218/upstream-gfx/test-review.py](sprints/20261218/upstream-gfx/test-review.py)
+- [sprints/20261218/upstream-sync/REPORT.md](sprints/20261218/upstream-sync/REPORT.md)
+
+</details>
 
 ### P2-DISPLAY-120HZ · 面板刷新率、色彩与桌面滑动帧节奏
 
