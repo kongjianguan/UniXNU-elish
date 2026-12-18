@@ -12,12 +12,12 @@ RENDER = 'renderCommandEncoderWithDescriptor:'
 FACTORY = 'encoder:make:what:format:'
 
 
-def methods(data, sections):
+def method_lists(data, sections):
     position, end = sections['__objc_methlist']
     refs, refs_end = sections['__objc_selrefs']
     names, names_end = sections['__objc_methname']
-    result = {}
     while position < end:
+        result = {}
         header, count = struct.unpack_from('<II', data, position)
         position += 8
         check(header == 0x8000000c and position + 12 * count <= end, '非相对方法表')
@@ -28,12 +28,10 @@ def methods(data, sections):
             name = struct.unpack_from('<Q', data, slot)[0] & ((1 << 36) - 1)
             check(names <= name < names_end, '方法名越界')
             selector = data[name:data.index(b'\0', name, names_end)].decode()
-            if selector in (FACTORY, RENDER):
-                check(selector not in result, '方法不唯一')
-                result[selector] = position + 8 + implementation
+            check(selector not in result, '方法不唯一')
+            result[selector] = position + 8 + implementation
             position += 12
-    check(result.keys() == {FACTORY, RENDER}, '缺少编码器方法')
-    return result
+        yield result
 
 
 def calls(data, start, stop):
@@ -45,7 +43,7 @@ def calls(data, start, stop):
     return result
 
 
-def inspect(label, mode):
+def component(label, mode):
     folder = PAIR['WORK'] / label
     check(folder.parent == PAIR['WORK'] and folder.resolve(strict=True) == folder, '场次目录变化')
     record = json.loads((folder / 'build.json').read_bytes())
@@ -66,7 +64,12 @@ def inspect(label, mode):
     stubs = {name: int(address, 16) for address, name in
              re.findall(r'^(0x[\da-f]+) +\d+ +(_\w+)$', dump('--indirect-symbols'), re.M)
              if lower <= int(address, 16) < upper}
-    entries = methods(data, sections)
+    return record, data, ends, stubs, list(method_lists(data, sections))
+
+
+def inspect(label, mode):
+    record, data, ends, stubs, groups = component(label, mode)
+    entries, = [group for group in groups if FACTORY in group and RENDER in group]
     factory = calls(data, entries[FACTORY], ends[entries[FACTORY]])
     retain, = [site for site, dest in factory.items() if dest == stubs['_objc_retainBlock']]
     render = calls(data, entries[RENDER], ends[entries[RENDER]])
