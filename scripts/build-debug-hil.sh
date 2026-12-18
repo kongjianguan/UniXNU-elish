@@ -12,6 +12,8 @@
 #      unpack/FAT-swap/mkbootimg pack onto the watchdog baseline, then kernel/image asserts
 #   4. pulls the image, manifest and build log into .local/images/<tag>/
 #   5. re-verifies the pulled bytes locally (sha256 + Mach-O magic + [c3-fence] probe)
+#      and drops the verified duplicate image from WSL so the 20 GiB build volume
+#      keeps its 4 GiB reservation headroom for the next build
 #
 # It never flashes anything. Booting the result is ./scripts/elish-ssh.sh win-hil --run <tag>
 # --img <path>, which is a temporary `fastboot boot` under the Windows watchdog.
@@ -118,6 +120,16 @@ if [ "$PULL" -eq 1 ]; then
     grep -aq 'publishFenceProgress' "$IMG" || { printf 'FAIL: the packed payload has no publishFenceProgress body\n' >&2; exit 1; }
     grep -aqF '[elish-fairplay] registered' "$IMG" || { printf 'FAIL: missing FairPlay registration\n' >&2; exit 1; }
     printf '  payload carries the [c3-fence] probe and publishFenceProgress\n'
+    say "5b/5 drop the verified duplicate image from wsl"
+    "$SSH" wsl-run "set -eu
+        img='$WSL_ROOT/build/hil-pack/$TAG-debug-hil.img'
+        if [ -L \"\$img\" ]; then printf 'FAIL: WSL image is a symlink\n' >&2; exit 1; fi
+        if [ ! -e \"\$img\" ]; then exit 0; fi
+        [ -f \"\$img\" ]
+        [ \"\$(sha256sum <\"\$img\" | cut -d' ' -f1)\" = '$actual' ]
+        rm -f -- \"\$img\"
+        [ ! -e \"\$img\" ]"
+    printf '  removed verified WSL duplicate %s\n' "$WSL_ROOT/build/hil-pack/$TAG-debug-hil.img"
 fi
 printf '  size %s bytes\n' "$(wc -c <"$IMG" | tr -d ' ')"
 

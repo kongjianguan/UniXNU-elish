@@ -1,0 +1,42 @@
+{
+  "session_sha256": "48813800b8c7887e5ddd2a7d89633f1dba6bf0d20f81ee028e4d66dcd4c233b5",
+  "human_observation": "",
+  "recovery": "watchdog",
+  "nodes": {
+    "P0-UPSTREAM-GFX": {
+      "verdict": "FAIL",
+      "observation": "offset 控制组窗口为 26.025 FPS，串口缺失到期记录，不能作为通过凭据。",
+      "evidence": {
+        ".local/pregate.json": "9faad09152bf8286310fae90c09157732717ef393d87d764ea5b915602f3a92b",
+        ".local/console.log": "f4800ca8687c1222dac438f91f79a9168c06034f9fe42db46ff9e7c49d7656d1",
+        ".local/door-window.json": "197c2244a6db78c0d3c10feb106a197635c7a838ca37504b8676420c558fd139",
+        ".local/win-hil.log": "153bb12df353ac2ff5529a2b3ac4490d3bb08c64fe4ff09019b23192ff606f0a",
+        ".local/timing.json": "1d17522605e71e2406f1a7bc678669b8e6822151bdca6181e0e927fcc6861877",
+        ".local/source.json": "d1e9154522882fa985ea1355d0652e0558de82e1e29467013ef99163e079c4b3",
+        ".local/new-reports.json": "712bade8e2356a8d1058f30af0ab266a0b255e35f2117627ce5d233419717647",
+        ".local/127.png": "55927ee4ff7e3ebc7ff1b128b78bf54774c2d94f495923aa519ba991bf868543",
+        ".local/167.png": "05468fb3fb9a89bc9ea2cf6f9a51802bdb3824dc08e24b50e772d0c8ad514306"
+      },
+      "metrics": {
+        "priority_pr_reviews": null,
+        "unverified_changes": null,
+        "render_regressions": null,
+        "gpu_faults": null,
+        "smmu_faults": null,
+        "new_crashes": null
+      }
+    },
+    "P0-UPSTREAM-CORE": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "unverified_parameters": null,
+        "unverified_changes": null,
+        "gpu_faults": null,
+        "smmu_faults": null,
+        "new_crashes": null
+      }
+    }
+  }
+}
