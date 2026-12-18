@@ -1,4 +1,5 @@
 from contextlib import contextmanager
+import errno
 import fcntl
 import hashlib
 import ipaddress
@@ -44,6 +45,21 @@ def debug_token():
         path=Path('/mnt/d/workspace/git_repo/UniXNU-elish')/token.relative_to(ROOT)
     require(path.resolve()==path and path.is_file(),'缺少本机调试凭据或路径异常')
     return path
+
+
+def tail_block(stream):
+    if not WINDOWS:return stream.read(256*1024)
+    offset=stream.tell()
+    for attempt in range(4):
+        try:
+            block=os.pread(stream.fileno(),256*1024,offset)
+            stream.seek(offset+len(block))
+            return block
+        except OSError as error:
+            if error.errno!=errno.ENODATA:raise
+            if os.fstat(stream.fileno()).st_size==offset:return b''
+            if attempt==3:raise
+            time.sleep(.05)
 
 
 def save(path,data):
@@ -94,10 +110,11 @@ class Console(edb.SerialClient):
             if self.source and self.source.is_file():break
         else:return
         try:
-            with self.source.open('rb') as source,self.log.open('ab',buffering=0) as console:
+            with self.source.open('rb',buffering=0) as source,self.log.open('ab',buffering=0) as console:
                 while not self.stop.is_set():
-                    data=source.read(256*1024)
-                    if data:console.write(data)
+                    data=tail_block(source)
+                    if data:
+                        if console.write(data)!=len(data):raise OSError('short COM log write')
                     elif self.runner.poll() is not None:break
                     else:time.sleep(.1)
         except OSError as error:
@@ -124,10 +141,14 @@ class Console(edb.SerialClient):
         self.reader.join()
 
     def observe(self):
-        with self.log.open('rb') as stream:
+        try:self.consume()
+        except OSError as error:self.problems.append(str(error))
+
+    def consume(self):
+        with self.log.open('rb',buffering=0) as stream:
             pending=b''
             while True:
-                block=stream.read(256*1024)
+                block=tail_block(stream)
                 if not block:
                     if self.stop.wait(.1):break
                     continue

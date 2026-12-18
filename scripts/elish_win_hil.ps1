@@ -8,6 +8,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+if ($LocalOnly) { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) }
 if ($PSVersionTable.PSEdition -ne 'Core' -or $PSVersionTable.PSVersion -lt [version]'7.4') {
     throw 'Windows HIL requires PowerShell 7.4 or newer'
 }
@@ -535,8 +536,9 @@ try {
                 $keepCandidate = $true
                 $runnerStarted = $true
                 $runStartUtc = [DateTime]::UtcNow
+                $captureSeconds = if ($LocalOnly) { $MaxSeconds + 60 } else { $MaxSeconds }
                 $runnerArguments = @('-Serial', $serial, '-ImagePath', $stageImg, '-OutDir', $outDir,
-                    '-MaxSeconds', "$MaxSeconds", '-LockPath', $bootLock, '-LockTimeoutSeconds', '5')
+                    '-MaxSeconds', "$captureSeconds", '-LockPath', $bootLock, '-LockTimeoutSeconds', '5')
                 if ($LocalOnly) {
                     if (Test-Path -LiteralPath $bootLock) { throw 'HIL watchdog lock is busy' }
                     $runnerArguments += @('-LockStaleSeconds', '2147483647')

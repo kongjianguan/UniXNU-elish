@@ -123,7 +123,7 @@ def main(pwsh, run, attempt, filename, expected):
         check_run(run, image, expected)
         args = [pwsh, '-NoProfile', '-NonInteractive', '-File', script, '-Run', run, '-AttemptId', attempt,
                 '-ExpectedSha256', expected, '-MaxSeconds', '900', '-LocalOnly']
-        with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as control:
+        with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding='utf-8', errors='backslashreplace') as control:
             transfer(control, run, attempt, image, expected)
             control.stdin.close()
             for line in control.stdout:

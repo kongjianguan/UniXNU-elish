@@ -1,4 +1,5 @@
 from contextlib import ExitStack
+import errno
 import json
 import os
 from pathlib import Path
@@ -66,6 +67,39 @@ class WindowsTests(unittest.TestCase):
         link.symlink_to(path)
         with patch.object(device, 'token', link), self.assertRaises(ValueError):
             device.debug_token()
+
+    def test_tail_retries_without_skipping_or_replaying(self):
+        file = self.folder / 'stream'
+        file.write_bytes(b'previous\nnext\n')
+        transient = OSError(errno.ENODATA, 'no data')
+        with file.open('rb', buffering=0) as stream:
+            stream.seek(9)
+            with patch.object(os, 'pread', side_effect=[transient, b'next\n']) as reader:
+                self.assertEqual(device.tail_block(stream), b'next\n')
+                self.assertEqual([call.args[2] for call in reader.call_args_list], [9, 9])
+            with patch.object(os, 'pread', side_effect=transient):
+                self.assertEqual(device.tail_block(stream), b'')
+            stream.seek(0)
+            with patch.object(os, 'pread', side_effect=transient), self.assertRaises(OSError):
+                device.tail_block(stream)
+            with patch.object(os, 'pread', side_effect=PermissionError), self.assertRaises(PermissionError):
+                device.tail_block(stream)
+            self.assertEqual(stream.tell(), 0)
+
+    def test_door_recognition_rejects_static_or_partial_frames(self):
+        tools = runpy.run_path(str(ROOT / 'scripts/elish-hil/door-confirm.py'))
+        frame = tools['np'].zeros((640, 400, 3), dtype='float32')
+        for top, left in ((500, 45), (299, 20), (30, 30)):
+            frame[top:top + 10, left:left + 10] = 255
+        self.assertTrue(tools['match']('door', frame, frame))
+        changed = frame.copy()
+        changed[299:309, 20:30] = 0
+        self.assertFalse(tools['match']('door', changed, frame))
+        self.assertFalse(tools['moving'](frame, frame))
+        changed[50:245, 205:380] = 12
+        self.assertFalse(tools['moving'](frame, changed))
+        changed[380:585, 205:380] = 12
+        self.assertTrue(tools['moving'](frame, changed))
 
     def test_code_and_entitlement_tampering(self):
         original = (ROOT / '.local/dag-bangdream/staging/adrenoprobed').read_bytes()

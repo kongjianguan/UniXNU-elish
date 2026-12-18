@@ -1,0 +1,38 @@
+{
+  "session_sha256": "5cc75ad830f1055b063822e41e93e10343ec14bf9a763de5359c871044acba61",
+  "human_observation": "",
+  "recovery": "watchdog",
+  "nodes": {
+    "P0-UPSTREAM-GFX": {
+      "verdict": "FAIL",
+      "observation": "开门截图确认超时，未建立正式的连续观测窗口。",
+      "evidence": {
+        ".local/pregate.json": "f32047db76dad6770bfdcf867ba568b828a3500b83c9311ed06935d033baa2b6",
+        ".local/console.log": "1e8d4fbac8b70df9dcf0d229204940fe0fb1ef652f908b2e510af3c247665560",
+        ".local/120.png": "2284ce339a7554c519f0a32fbd952b5c7628b738755aa3c294f4060078b0af74",
+        ".local/timing.json": "8c6e890505a5a8f44eb97b6614bbb0b48560e3d7e4de30c1b3aa67fbe1390383",
+        ".local/win-hil.log": "65f4c500bb65e33b42cc0d1983198283e6609a129dfe4a9cbe079532325ad2a8"
+      },
+      "metrics": {
+        "priority_pr_reviews": null,
+        "unverified_changes": null,
+        "render_regressions": null,
+        "gpu_faults": null,
+        "smmu_faults": null,
+        "new_crashes": null
+      }
+    },
+    "P0-UPSTREAM-CORE": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "unverified_parameters": null,
+        "unverified_changes": null,
+        "gpu_faults": null,
+        "smmu_faults": null,
+        "new_crashes": null
+      }
+    }
+  }
+}
