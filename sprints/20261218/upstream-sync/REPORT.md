@@ -86,3 +86,57 @@ bash scripts/check-docs.sh
 只读取得供体与工作区的非阻塞独占锁后，按 `du -sk` 合计并预留 128 MiB。最后一次审计前合计 16,394,095,616 字节，低于 68 GiB 上限。三次源码重放各 22,128 KiB（初次验证目录 `upstream-ui6p3eqy` 也保留），两次公开归档检查分别 2,340、1,464 KiB。无新增超过 20 MB 文件。原有 305,923,270 字节转译器 `.local/upstream/46e7cc96a284150bdf19b4a6a7890b0a8bc0ef71.tar.gz` 只读 D 盘副本，Mesa `.local/dag-bangdream/turnip-build/mesa-85fda3.tar.gz` 用已有 C 盘副本，均按 `graphics.lock.json` 原提交和归档摘要复核，不重新下载大文件。
 
 `python3.12 -B scripts/elish_disk.py --wsl-check /home/misaka/workspace/unixnu-elish-build` 前后 `used=17358813518`、`allowed=false`、`deficit=178944334`（170.65 MiB），未触发压力不代表满足 4 GiB 预留。未对该目录新增构建、清理或移动。旧图形补丁恢复不能替代缺失的六份 `door-73depth` 整机原件。
+
+## 续查：离线依赖图和巡检恢复
+
+2026-12-18，起点 `874fb663150a5f00acb4995475d435ae8ced288f`，实现 `eb2ec4b0bb689bc1f1b2dd5d0bb861b74a349d88`。本段更新前次阶段状态。**只读回放通过，节点改为 `blocked`，未完成全工程验收。** 唯一同时满足 `ready` 和 `test_mode=offline` 的节点为 `P0-UPSTREAM-SYNC`。调度预览的 `--offline` 只表示不查询 Alma，不能据此把真机节点当成纯离线任务。
+
+### 真实输入与签名对照
+
+从 `profile73reuse/readback/build.json`（SHA-256 `bdcbe3660add00c8df6aa5183efd9a3dc4089b243000982678eb8fcbd677b432`）开始，验证 202 个基础输入、18 个间接头以及实验补丁和链接顺序文件。对 `profile73depth` 图形组件基底和四份差分逐项验摘要，用已固定的 `zstd` 输出到内存，五份文件与参考清单相符。参考主程序 / 驱动 CDHash 分别为 `2f52f94e62dab6fd06c121c7f7c65bf35cd052cd` / `ba4cc023452a3cba2e33ea9c9d41fce39fd92c65`。这是已有组件的差分读回，不能替代缺失的 `door-73depth` 整机原件。
+
+本地证据根为 C 盘 `.local/gfx-work/yuanshen/`。每个场次逐项核对 `build.json`、`NativeAdrenoMetal.bundle/` 及 `offline-package/{manifest.json,manifest.sig,payload.tar.gz,receipt.json}`。用策略中的公钥验 Ed25519，流式核对每个归档成员的 SHA-256、字节数与模式，核对 Mach-O 代码页、资源封印、主程序和驱动身份以及构建和打包回执。用 `sparse` 收据检查实际 `tablecell` 包，按预期拒绝于 `code objects`。只用于来源复核，不替代发布与安装入口。
+
+| 实验 | 控制场次 | 实验场次 |
+|---|---|---|
+| nohoist | `win-draw-offset-03` | `win-draw-nohoist-03` |
+| indexfast | `win-index-offset-01` | `win-index-fast-01` |
+| noubo | `win-render-offset-01` | `win-render-noubo-01` |
+| hotorder | `win-render-offset-01` | `win-render-hotorder-01` |
+| passpack | `win-pass-offset-01` | `win-pass-pack-02` |
+| sparse | `win-sparse-offset-01` | `win-sparse-slots-01` |
+| emplace | `win-place-pack-01` | `win-place-direct-01` |
+| mrt | `win-mrt-place-01` | `win-mrt-wide-01` |
+| blankcache | `win-blank-mrt-01` | `win-blank-cache-02` |
+| tablecell | `win-cell-sparse-01` | `win-cell-table-01` |
+
+两组共用 `win-render-offset-01`，共 19 份有效对照包。第 20 份 `win-blank-cache-01` 是[已停用的诊断版](../door-blankcache/REPORT.md)，签名有效并不代表适合上机。用现行补丁在内存还原缺少 `workspace()` 隐藏属性的旧版本，SHA-256 `4f9af2a20ac5268a086abd48135205d575c7cf36644f2f2a0022af830917c16e`，不改工作树。`hotorder` 仅改变链接布局，其他实验按控制组逐项核对唯一新增补丁。没有对这些实验补做真机计时。
+
+- 20 份回执共有 4,448 条输入引用、231 个路径、232 个路径与摘要组合。现行 231 项中，144 项与 Git `HEAD` 对象一致、82 项来自锁定清单、2 项归档、2 项 Rust 收据、1 项驱动二进制。该集合内未归类 0，诊断旧摘要单列，未将 SDK 或整机来源计入。
+- 复核共享 Rust 和 Turnip 构建记录、GPU 缓存键和 Metal 源标识。20 包共享 1 个 GPU 缓存键，12 个源标识，重复控制组的源标识稳定。未测冷暖缓存性能。
+- 两次回放的依赖图摘要均为 `7f5b6bffa5cf4596c2cd9f9accf7c883a2ac44d0b42b6c5ba05bd79d029a3c12`，场次指纹表摘要均为 `5a1a26f7585c3d4ed7bc373fbee2e6943d80e7ab9d07a26ae296f90637ac45e8`。`--graph` 在校验成功后将清单写到标准输出末行，`inputs` 按路径、摘要列出消费场次，`builds` 依次记录构建收据摘要、主程序 CDHash、Metal 源标识、归档摘要。使用 `remote_rust.identity` 计算两表指纹，未提交原始采集。
+
+### 本机巡检与异常恢复
+
+新入口 `watch.py --local-only` 不联网、不创建或更新每日快照。对 325 个监控输入检查出 230 份补丁，无同内容重复。历史锁 124 份引用中 122 份一致、0 份缺失、2 份已修改，故严格比较预期退出 1。两项旧摘要均与 `d029805` 的 Git 对象一致，该提交与本次起点双向独有数为 0 / 155。`metal-layer-light.patch` 现行 SHA-256 为 `49d9770d78da9defd3d9cb33f86bc4449d88f7c1dec3c807b058681b6b5a375c`，`translator-elish-resources.patch` 为 `532f8c1e69b1d3fc3b87882f4e0eddf1b2a81536499234d60434ea115756d073`，均与实际组件输入吻合。保留历史锁，不用新版本冒充旧版本。
+
+旧实现将缺少节点与分页信息的四个空连接当成成功空仓库。新增回归在旧实现复现重复分支、条数漂移、空尾页和重复游标漏检。现在按 GraphQL 总数校验每页，检查分支游标、唯一条目及 REST 回退后的实际数量。组织与搜索发现不接受缺项或变动总数。Mesa 同一查询内拒绝重复页，不同源码路径命中同一提交则合并。日常模式保留历史锁与当前摘要，两份快照文件都列出差异。锁定补丁缺失计入错误，修改或重复记录警告，不把依赖路径放入仓库重试队列。
+
+上游专项 25 项、图形专项 9 项通过。残缺分页的模拟快照只产生 `error` 和 `recovered`，无误报删除。组织、GraphQL、REST、GitLab 故障和恢复使用内存样本，不是最新上游实测。两份本机副本均未发现旧 `.local/upstream/watch` 快照目录，没有生成虚构的在线基线。
+
+```bash
+export TMPDIR="$PWD/.local/win-draw-work" GIT_OPTIONAL_LOCKS=0
+export PYTHONPATH=/mnt/d/workspace/git_repo/UniXNU-elish/.local/python-wsl
+python3.12 -B scripts/upstream/test-profile.py
+python3.12 -B sprints/20261218/upstream-gfx/test-review.py
+python3.12 -B sprints/20261218/upstream-sync/replay.py --graph
+python3.12 -B scripts/upstream/watch.py --local-only
+python3.12 -B scripts/elish_disk.py --wsl-check /home/misaka/workspace/unixnu-elish-build
+python3.12 -B scripts/elish-dag-dispatch.py next --offline P0-UPSTREAM-SYNC AUDIT SKU-UNSUPPORTED
+```
+
+### 剩余条件与队列
+
+只读复测 `used=17358813518`、`limit=21474836480`、`peak=4294967296`、`allowed=false`，构建仍缺 178,944,334 字节（170.65 MiB）。未触发 WSL 构建或清理，没有新大文件、设备操作、串口、截图或恢复记录。原神 60 FPS 仍未通过。
+
+在预留恢复、整机原件和合法上游访问条件具备后，需重新核对输入，从干净目录复建并验证签名、产物和缓存失效，完成 Windows 每日全量巡检与续查实测，才可签收。没有安装定时任务或改动认证。`AUDIT` 还有 12 个未验收依赖，`SKU-UNSUPPORTED` 仍受机型限制，未绕过这两项。其他可调度节点均需真机，不在此轮纯离线范围内。

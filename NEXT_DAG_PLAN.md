@@ -4,7 +4,7 @@
 
 让小米平板 5 Pro elish（551038f4，SM8250）运行 iPadOS 17.7.11（21H461），能使用全部机身硬件，以 120 FPS 游玩邦多利，并脱离电脑作为主力平板使用。
 
-共 50 个节点。必需项已通过 **11/46**，另有 4 个选配或机型限制项。当前有 13 项满足前置条件，现场操作见[实测与交接手册](docs/cookbook/dag-execution-handoffs.md)。
+共 50 个节点。必需项已通过 **11/46**，另有 4 个选配或机型限制项。当前有 12 项满足前置条件，现场操作见[实测与交接手册](docs/cookbook/dag-execution-handoffs.md)。
 
 ## 并行泳道与四个执行波次
 
@@ -16,7 +16,7 @@
 | `L3-CORE-POWER` | 存储、内存、多核调度、多协议快充与温控 | 0 / 5 | `P0-UPSTREAM-CORE`、`STORAGE-FS-MEM`、`CPU-IRQ-CLOCK` | 无 |
 | `L4-SENSORS-USB` | 传感器、GPS 卫星定位、实体按键与 USB-C 外设 | 0 / 3 | 无 | `SENSORS-KEYS-ROTATE`、`LOCATION-GNSS`、`USB-OTG-PERIPH` |
 | `L5-CAMERA-ENC` | 硬件视频编码与前后置相机 | 0 / 4 | 无 | 无 |
-| `L6-APPS-GATE` | 日常应用、隐私安全与发布检查 | 2 / 6 | `P0-UPSTREAM-SYNC`、`BOOT-STABILITY` | 无 |
+| `L6-APPS-GATE` | 日常应用、隐私安全与发布检查 | 2 / 6 | `BOOT-STABILITY` | 无 |
 | `M3-RELEASE` | 综合检查、恢复、安装、升级与七天脱机验收 | 0 / 6 | 无 | 无 |
 | `OPT-LIMITS` | 选配外设、专项应用、云服务与硬件限制 | 0 / 4 | 无 | 无 |
 
@@ -659,12 +659,26 @@
 
 ### P0-UPSTREAM-SYNC · 上游版本、依赖、补丁与每日检查
 
-- 状态 `ready`，依赖 `P0-REPO-UNIFY`。
+- 状态 `blocked`，依赖 `P0-REPO-UNIFY`。
 - 检查级别 `tier_0`，模型 `auto/deepseek-v4.1-flash`，资源锁 `build:wsl`。
 - 必需项目，执行方式 `offline`。报告路径为 `sprints/<日期>/upstream-sync/REPORT.md`。
+- 已只读核验 20 个图形签名包和 10 组单变量对照，分别记录历史锁与当前补丁的差异。
 - 输入为上游调查记录、构建目录、编译命令、补丁顺序和最终镜像。
 - 输出为可复建的来源清单、依赖图、每日变更与冲突记录。
 - 完成条件为逐项验证实际构建输入的来源、固定提交、共同祖先、双向提交数量、独立补丁与散列，未知构建来源 0。从干净目录重新获取并复建，核对签名、产物和缓存失效。每日自动跟踪组织、社区、分支、提交、PR、Fork 与依赖变动，记录重复、失效、冲突、适用性、风险与实测状态，缺失的检查可续查。
+- 当前限制为本机 WSL 构建预留不足，整机冷复建和 Windows 每日全量巡检仍待验证。恢复预留并具备完整上游访问条件后重新检查。
+
+<details>
+<summary>查看 6 份证据与参考文件</summary>
+
+- [sprints/20261218/upstream-sync/REPORT.md](sprints/20261218/upstream-sync/REPORT.md)
+- [sprints/20261218/upstream-sync/replay.py](sprints/20261218/upstream-sync/replay.py)
+- [sprints/20261218/upstream-sync/check-metal.py](sprints/20261218/upstream-sync/check-metal.py)
+- [scripts/upstream/verify-profile.py](scripts/upstream/verify-profile.py)
+- [scripts/upstream/watch.py](scripts/upstream/watch.py)
+- [scripts/upstream/test-profile.py](scripts/upstream/test-profile.py)
+
+</details>
 
 ### P0-HIL-PIPELINE · 真机任务队列、组件热更新与性能分析
 
