@@ -27,6 +27,9 @@ def git(repo,*args):
 
 def enqueue(args):
     require(args.seconds==live['elish_watchdog'].SECONDS,'真机队列仅接受 R45 的 900 秒镜像')
+    if args.door_trace:
+        require(WINDOWS and ROOT.is_relative_to('/mnt/c') and args.tasks==['yuanshen-door'] and not args.commit,
+                '图形日志仅用于本机 Windows 当前提交的原神独占场次')
     if 'yuanshen-door' in args.tasks:
         require(args.tasks==['yuanshen-door'] and not args.early and not args.ipa,
                 '原神独占 900 秒窗口，使用系统内已安装的版本并等待看门狗返回')
@@ -52,7 +55,7 @@ def enqueue(args):
         commit=args.commit
     job=dict(tag=args.tag,name=args.name,tasks=args.tasks,priority=args.priority,early=args.early,
              submitted=time.time_ns(),state='pending',commit=commit,
-             build=args.kernel,seconds=args.seconds,ipa=str(args.ipa.resolve()) if args.ipa else None,
+             build=args.kernel,seconds=args.seconds,door_trace=args.door_trace,ipa=str(args.ipa.resolve()) if args.ipa else None,
              ipa_sha256=digest(args.ipa) if args.ipa else None,package_digest=args.package_digest)
     with exclusive(WORK/'submit.lock'):
         path=WORK/(args.name+'.json')
@@ -120,6 +123,11 @@ def prepare(job):
     plan.synchronized()
     files={str(p.relative_to(ROOT)):digest(p) for p in (Path(__file__).resolve().parent / name
            for name in ('run.py','device.py','scenarios.py'))}
+    if job.get('door_trace'):
+        require(WINDOWS and ROOT.is_relative_to('/mnt/c') and job['tasks']==['yuanshen-door'] and not job['early'],
+                '图形采集场次不符')
+        for name in ('scripts/elish-hil/door_state.py','scripts/elish-hil/door-confirm.py'):
+            files[name]=digest(ROOT/name)
     for task in job['tasks']:
         key,script=SCENARIOS[task]
         node=plan.nodes[key]
@@ -240,6 +248,9 @@ def finish(job):
         (folder/'analysis-error.log').write_text(traceback.format_exc())
         issues.append(str(error))
     evidence={p.name:digest(p) for p in folder.iterdir() if p.is_file() and p.name!='result.json'}
+    if job.get('door_trace'):
+        for path in (folder/'door-state').rglob('*'):
+            if path.is_file():evidence[str(path.relative_to(folder))]=digest(path)
     update(job,'failed' if issues else 'captured',problems=issues,analysis_s=round(time.monotonic()-start,3),
            evidence=str(folder.relative_to(ROOT)),gpu=report.get('gpu'),windows=len(report['windows']))
     save(folder/'result.json',dict(job=job,files=evidence))
@@ -303,6 +314,7 @@ def main():
     add.add_argument('tasks',nargs='+',choices=SCENARIOS)
     add.add_argument('--priority',type=int,choices=range(3),default=1)
     add.add_argument('--early',action='store_true')
+    add.add_argument('--door-trace',action='store_true',help='仅在开门窗口结束后读取性能日志')
     add.add_argument('--kernel')
     add.add_argument('--commit')
     add.add_argument('--ipa',type=Path)

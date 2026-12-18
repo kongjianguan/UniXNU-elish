@@ -288,7 +288,7 @@ def execute(device,task,job):
         finally:request('window-end',task)
         return
     if task=='game-launch':return game_launch(request,folder)
-    if task=='yuanshen-door':return runpy.run_path(str(script))['observe'](device)
+    if task=='yuanshen-door':return runpy.run_path(str(script))['observe'](device,trace=job.get('door_trace',False))
     if task=='gpu-reports':
         directory='/private/var/mobile/Library/Logs/CrashReporter'
         listing=request('ls',directory).splitlines()

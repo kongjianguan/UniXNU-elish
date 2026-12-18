@@ -82,7 +82,7 @@ def confirm(run,file,stage):
     save(ready,sample)
 
 
-def observe(device):
+def observe(device,*,trace=False):
     request=device.request
     folder=device.folder
     require(device.seconds==watchdog.SECONDS and device.timing['watchdog_seconds']==device.seconds,'缺少 R45 启动凭据')
@@ -116,6 +116,10 @@ def observe(device):
             time.sleep(.5)
             if not processes():break
     require(remaining()>DURATION+RESERVE and not processes(),'桌面就绪后观测窗口不足或原神已运行')
+    if trace:
+        from door_state import capture, reports
+        previous=reports(device)
+        require(remaining()>DURATION+RESERVE and not processes(),'采集前窗口不足或进程变化')
     save(folder/'door-application.json',{key:app[key] for key in ('identifier','version','build','executable')})
     request('open-app',BUNDLE)
     launch=time.monotonic()
@@ -156,6 +160,8 @@ def observe(device):
     save(folder/'door-window.json',dict(window=WINDOW,pid=pid,start_ns=start,duration_s=elapsed,
          confirmed=proof['file'],remaining_s=remaining(),watchdog_s=device.seconds,
          samples=[r for r in evidence if r['host_ns']>=start]))
+    if trace:
+        capture(device,pid,previous,processes)
 
 
 if __name__=='__main__':
