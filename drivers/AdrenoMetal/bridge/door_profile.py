@@ -46,7 +46,7 @@ def turnip_component(patches):
                 turnip.compile_turnip(directory,ordered,inputs,reuse=reuse)
         return turnip.verified_driver(directory,inputs)
 
-def aspect_driver(additions):
+def aspect_inputs(additions):
     patches=[bridge/'turnip-aspect-copy.patch']
     names=['tu_darwin_copy_aspect','tu_darwin_pass_tiles']
     if 'tiled' in additions:
@@ -82,6 +82,10 @@ def aspect_driver(additions):
     if 'push' in additions:
         patches.append(bridge/'turnip-push-storage.patch')
         names.append('tu_darwin_push_stats')
+    return patches,names
+
+def aspect_driver(additions):
+    patches,names=aspect_inputs(additions)
     driver=turnip_component(patches)
     exports=subprocess.check_output(['nm','-gU',driver[0]],text=True)
     for name in names:

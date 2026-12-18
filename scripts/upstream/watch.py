@@ -31,11 +31,27 @@ EXPLICIT_DEPS=(
     'drivers/AdrenoMetal/bridge/turnip.py',
     'drivers/AdrenoMetal/bridge/metal_bundle.py',
     'drivers/AdrenoMetal/bridge/build-display.py',
+    'drivers/AdrenoMetal/bridge/door_profile.py',
+    'drivers/AdrenoMetal/bridge/component_cache.py',
+    'drivers/AdrenoMetal/bridge/memory_source.py',
+    'drivers/AdrenoMetal/bridge/remote_rust.py',
+    'drivers/AdrenoMetal/bridge/render-hot.order',
+    'scripts/wsl/performance/ElishPerformance.h',
+    'scripts/wsl/verify-metal.py',
+    'scripts/wsl/macho_sign.py',
+    'sprints/20261130/hil-run44-os-stability-perf/patches/metal-sandbox-shader-cache.patch',
     'scripts/wsl/verify-elish-source.sh',
     'scripts/build-performance-kernel.sh',
 )
 PATCH_DIRS=('drivers/AdrenoMetal/bridge','scripts/wsl','scripts/upstream/patches')
 EXTERNAL_DIRS=('scripts/upstream/patches/external',)
+TRACKED_INPUTS=(
+    'drivers/AdrenoMetal/bridge/*.h',
+    '.local/dag-bangdream/turnip-build/inputs/mesa/*.patch',
+    '.local/elish-display/mac-night-cache/run43-bridge-work/drivers/AdrenoMetal/bridge/*.h',
+    '.local/elish-display/sprint-20261130/hil-run8/metal-input/drivers/GopFramebuffer/*.h',
+    '.local/elish-display/sprint-20261130/hil-run8/metal-input/include/*.h',
+)
 REPO_FIELDS='''nameWithOwner isArchived isFork parent{nameWithOwner}
 defaultBranchRef{name target{oid ... on Commit{committedDate messageHeadline}}}
 refs(refPrefix:"refs/heads/",first:100){pageInfo{hasNextPage endCursor} nodes{name target{oid ... on Commit{committedDate messageHeadline}}}}
@@ -342,16 +358,23 @@ def mesa(since):
 
 
 def dependencies():
-    paths=[]
+    tracked=subprocess.check_output(['git','ls-files','-z','--',*TRACKED_INPUTS],cwd=ROOT,text=True)
+    paths=[ROOT/name for name in tracked.split('\0') if name and (ROOT/name).is_file()]
     for name in EXPLICIT_DEPS:
         path=ROOT/name
         if path.is_file():paths.append(path)
     for subdir in PATCH_DIRS:paths.extend((ROOT/subdir).rglob('*.patch'))
     for subdir in EXTERNAL_DIRS:paths.extend(path for path in (ROOT/subdir).rglob('*') if path.is_file())
-    return {str(path.relative_to(ROOT)):hashlib.sha256(path.read_bytes()).hexdigest() for path in sorted(set(paths),key=str)}
+    result={}
+    for path in sorted(set(paths),key=str):
+        if path.resolve()!=path:raise ValueError('依赖路径含符号链接 '+str(path.relative_to(ROOT)))
+        result[path.relative_to(ROOT).as_posix()]=hashlib.sha256(path.read_bytes()).hexdigest()
+    return result
 
 
 def dependency_area(path):
+    if path.startswith('.local/dag-bangdream/turnip-build/'):return 'Mesa 固定补丁'
+    if path.startswith('.local/elish-display/'):return 'Metal 编译头文件'
     if path.startswith('drivers/AdrenoMetal'):return 'AdrenoMetal 图形驱动桥接'
     if path.startswith('scripts/wsl'):return 'WSL 构建补丁'
     if path.startswith('scripts/upstream/patches/external'):return '上游外置输入快照'
@@ -395,7 +418,14 @@ def fix_references(project,row,sources):
 
 def dependency_references(path,sources):
     lock_path=BUILD_LOCK.relative_to(ROOT).as_posix()
-    return sorted(component for component,item in sources.items() if path==lock_path or any(patch['path']==path for patch in item['patches']))
+    refs={component for component,item in sources.items() if path==lock_path or any(patch['path']==path for patch in item['patches'])}
+    if path.startswith('drivers/AdrenoMetal/bridge/'):
+        name=Path(path).name
+        if name=='door_profile.py':refs.update(('mesa','translator','adrenometal'))
+        elif name.startswith('turnip'):refs.add('mesa')
+        elif name.startswith('translator-') or name in ('rust_bridge.py','remote_rust.py'):refs.add('translator')
+        else:refs.add('adrenometal')
+    return sorted(refs.intersection(sources))
 
 
 def annotate(change,text,rules,verification='待验证'):
@@ -418,37 +448,77 @@ def branch_commit_entry(branch,detail,previous=None):
     return dict(oid=oid,sha=oid,branch=branch,previous=previous,committedDate=(detail or {}).get('committedDate'),messageHeadline=headline,title=headline)
 
 
-def compare_commits(repo,before,after,warnings):
-    if not before or not after or before==after:return None
+def comparison_page(repo,before,after,page):
+    data=json_run(['gh','api',f'repos/{repo}/compare/{before}...{after}?per_page=100&page={page}'])
+    relation=dict(merge_base=data['merge_base_commit']['sha'],ahead=data['ahead_by'],behind=data['behind_by'])
+    total=data['total_commits']
+    batch=data['commits']
+    if (data['base_commit']['sha']!=before or not relation['merge_base'] or not 0<=total<=relation['ahead'] or
+            relation['behind']<0 or not isinstance(batch,list) or len(batch)>100):
+        raise ValueError('比较基线、双向计数或提交列表无效')
+    return relation,total,batch
+
+
+def split_comparison(repo,before,after,relation,total):
+    if relation['behind'] or relation['merge_base']!=before or total<2:
+        raise ValueError('截断区间未验证为快进')
+    middle,count,batch=comparison_page(repo,before,after,max(1,(total+199)//200))
+    if middle!=relation or count!=total or not batch:raise ValueError('截断区间中点缺失')
+    pivot=batch[(len(batch)-1)//2]['sha']
+    if not re.fullmatch('[0-9a-f]{40}',pivot) or pivot in (before,after):raise ValueError('中点无效')
+    left,_,_=comparison_page(repo,before,pivot,1)
+    right,_,_=comparison_page(repo,pivot,after,1)
+    if (left['merge_base']!=before or right['merge_base']!=pivot or left['behind'] or right['behind'] or
+            not min(left['ahead'],right['ahead']) or left['ahead']+right['ahead']!=relation['ahead']):
+        raise ValueError('分段祖先或计数不符')
+    return pivot,left,right
+
+
+def compare_commits(repo,before,after,warnings,progress):
     commits=[]
-    seen=set()
-    page=1
-    total=None
-    key=f'commits/{repo}/{before[:8]}..{after[:8]}'
+    seen=set(progress.get('seen',[]))
+    page=progress.get('page',1)
+    key=f'commits/{repo}/{before}..{after}'
     try:
-        while page<=10:
-            data=json_run(['gh','api',f'repos/{repo}/compare/{before}...{after}?per_page=100&page={page}'])
-            batch=data.get('commits') or []
-            new=0
+        for attempt in range(10):
+            relation,total,batch=comparison_page(repo,before,after,page)
+            if progress.get('relation',relation)!=relation:raise ValueError('比较关系变化')
+            progress['relation']=relation
+            if total<relation['ahead']:
+                if seen:raise ValueError('已分页区间出现截断')
+                progress['split']=split_comparison(repo,before,after,relation,total)
+                warnings[key]=f"比较接口仅列出 {total}/{relation['ahead']}，已校验分段，待续查"
+                return commits
+            received=set()
             for row in batch:
+                if not isinstance(row,dict):raise ValueError('提交记录无效')
                 sha=row.get('sha')
-                if not sha or sha in seen:continue
-                seen.add(sha)
-                new+=1
+                if not isinstance(sha,str) or not re.fullmatch('[0-9a-f]{40}',sha):raise ValueError('提交 SHA 无效')
+                received.add(sha)
+            expected=min(100,total-(page-1)*100)
+            if len(received)>expected or len(seen | received)>min(page*100,total):raise ValueError('提交数超限')
+            if total and page*100>=total and len(received)==expected and after not in received:
+                raise ValueError('比较结果缺少目标提交')
+            for row in batch:
+                sha=row['sha']
+                if sha in seen:continue
                 commit=row.get('commit') or {}
-                headline=(commit.get('message') or '').splitlines()[0]
+                headline=(commit.get('message') or '').partition('\n')[0]
                 date=(commit.get('committer') or commit.get('author') or {}).get('date')
                 commits.append(dict(oid=sha,sha=sha,branch=None,committedDate=date,messageHeadline=headline,title=headline))
-            total=data.get('total_commits')
-            if len(batch)<100 or new==0 or (total is not None and len(commits)>=total):break
+                seen.add(sha)
+            if len(received)!=expected or len(batch)!=expected or len(seen)!=min(page*100,total):
+                raise ValueError(f'提交列表截断或重复 {len(seen)}/{total}')
+            if len(seen)==total:
+                progress.pop('seen',None)
+                progress.pop('page',None)
+                return commits
             page+=1
-        if total is not None and len(commits)<total:warnings[key]=f'提交列表截断 {len(commits)}/{total}'
-        if page>10:warnings[key]='提交分页超过上限 10'
-        if not commits:warnings[key]='比较接口未返回提交'
-        return commits
+        warnings[key]=f'提交分页达到单轮上限，续查第 {page} 页'
     except FAILURES as error:
         warnings[key]=str(error)
-        return commits or None
+    progress.update(page=page,seen=sorted(seen))
+    return commits
 
 
 def pull_signature(row):
@@ -477,10 +547,16 @@ def fresh_commit(entry,watermark):
     return datetime.fromisoformat(date.replace('Z','+00:00'))>datetime.fromisoformat(watermark.replace('Z','+00:00'))
 
 
-def difference(prior_repos,prior_status,current_repos,current_status,rules,warnings,build_source_map=None,prior_checked=None):
+def difference(prior_repos,prior_status,current_repos,current_status,rules,warnings,build_source_map=None,prior_checked=None,
+               pending=None,comparisons=None):
     build_source_map=build_source_map or {}
     changes=[]
     seen_commits=known_commits(prior_repos)
+    ranges={}
+    for job in pending or []:
+        ranges[job['project'],job['before'],job['after']]=job
+        seen_commits.update((job['project'],sha) for sha in job.get('seen',[]))
+        if job.get('reported_head'):seen_commits.add((job['project'],job['after']))
     def emit(project,kind,action,key,detail,before=None,verification='待验证'):
         change=dict(project=project,kind=kind,action=action,key=key,detail=detail or {})
         if before is not None:change['before']=before
@@ -543,13 +619,9 @@ def difference(prior_repos,prior_status,current_repos,current_status,rules,warni
                 emit(project,'branches','removed',name,before)
             elif before.get('oid')!=after.get('oid'):
                 emit(project,'branches','updated',name,after,before=before)
-                rows=[]
                 if project!='mesa/mesa' and before.get('oid') and after.get('oid'):
-                    rows=compare_commits(row.get('canonical') or project,before['oid'],after['oid'],warnings) or []
-                    entry=branch_commit_entry(name,after,before.get('oid'))
-                    if entry and not any(item.get('oid')==entry['oid'] for item in rows):rows.append(entry)
-                for entry in rows:
-                    add_commit(project,entry,name,before.get('oid'))
+                    ranges.setdefault((project,before['oid'],after['oid']),dict(project=project,repo=row.get('canonical') or project,
+                                      before=before['oid'],after=after['oid'],branch=name,head=after))
         before_pulls=prior_row.get('pulls') or {}
         after_pulls=row.get('pulls') or {}
         for key in sorted(before_pulls.keys()|after_pulls.keys(),key=str):
@@ -577,6 +649,26 @@ def difference(prior_repos,prior_status,current_repos,current_status,rules,warni
     for project in sorted(prior_repos.keys()-current_repos.keys()):
         if (prior_status.get(project) or {}).get('state','ok')=='ok':
             emit(project,'repository','missing',project,{'state':'missing','last_success':(prior_status.get(project) or {}).get('last_success')},verification='仓库缺失，保留历史值')
+    if pending is not None:pending.clear()
+    for (project,before,after),job in ranges.items():
+        if (current_status.get(project) or {}).get('state','ok')!='ok':
+            if pending is not None:pending.append(job)
+            continue
+        rows=compare_commits(job['repo'],before,after,warnings,job)
+        for entry in rows:add_commit(project,entry,job['branch'],before)
+        if 'split' in job:
+            pivot,left,right=job['split']
+            if pending is not None:
+                common=dict(project=project,repo=job['repo'],branch=job['branch'])
+                pending.append(dict(common,before=before,after=pivot,relation=left,head=dict(oid=pivot)))
+                pending.append(dict(common,before=pivot,after=after,relation=right,head=job['head'],reported_head=True))
+            add_commit(project,branch_commit_entry(job['branch'],job['head'],before))
+        elif 'page' in job:
+            if 'relation' not in job or job['relation']['ahead']:
+                add_commit(project,branch_commit_entry(job['branch'],job['head'],before))
+                job['reported_head']=True
+            if pending is not None:pending.append(job)
+        elif comparisons is not None:comparisons.append(job)
     return changes
 
 
@@ -667,19 +759,24 @@ def inspect():
             unavailable[name]=dict(error=message,first_seen=old.get('first_seen') or previous.get('first_seen') or first_seen,last_success=last_success)
         else:errors.setdefault(name,message)
     inputs=dependencies()
-    changes=difference(prior_repos,prior_status,merged,status,source['rules'],warnings,build_source_map,prior.get('checked'))
+    pending=list(prior.get('pending_comparisons') or [])
+    comparisons=[]
+    changes=difference(prior_repos,prior_status,merged,status,source['rules'],warnings,build_source_map,prior.get('checked'),
+                       pending,comparisons)
     dep_changes=dependency_difference(prior.get('inputs') or {},inputs,source['rules'],build_source_map)
     all_changes=changes+dep_changes
     since_by_source=dict(prior.get('since_by_source') or {})
     if mesa_project is not None:since_by_source['mesa/mesa']=started
     elif 'mesa/mesa' not in since_by_source:since_by_source['mesa/mesa']=mesa_since
     result=dict(since=since,checked=started,errors=errors,warnings=warnings,unavailable=unavailable,discovery=discovery,repositories=merged,status=status,inputs=inputs,since_by_source=since_by_source,build_sources=build_source_map)
+    result['pending_comparisons']=pending
     name=started.replace(':','').replace('+','-')
     save(STATE/(name+'.json'),result)
-    save(STATE/(name+'.changes.json'),dict(since=since,checked=started,errors=errors,warnings=warnings,unavailable=unavailable,discovery=discovery,build_sources=build_source_map,dependencies=[change['key'] for change in dep_changes],dependency_changes=dep_changes,changes=all_changes))
+    save(STATE/(name+'.changes.json'),dict(since=since,checked=started,errors=errors,warnings=warnings,unavailable=unavailable,discovery=discovery,build_sources=build_source_map,dependencies=[change['key'] for change in dep_changes],dependency_changes=dep_changes,changes=all_changes,
+                                         comparisons=comparisons,pending_comparisons=pending))
     save(STATE/'latest.json',result)
-    print(json.dumps(dict(snapshot=name,projects=len(merged),fresh=len(projects),branches=sum(len(project.get('branches') or {}) for project in merged.values()),prs=sum(len(project.get('pulls') or {}) for project in merged.values()),issues=sum(len(project.get('issues') or {}) for project in merged.values()),changes=len(all_changes),dependencies=len(dep_changes),missing=len(unavailable),errors=len(errors),warnings=len(warnings),discovery=discovery),ensure_ascii=False))
-    return int(bool(errors))
+    print(json.dumps(dict(snapshot=name,projects=len(merged),fresh=len(projects),branches=sum(len(project.get('branches') or {}) for project in merged.values()),prs=sum(len(project.get('pulls') or {}) for project in merged.values()),issues=sum(len(project.get('issues') or {}) for project in merged.values()),changes=len(all_changes),dependencies=len(dep_changes),missing=len(unavailable),errors=len(errors),warnings=len(warnings),comparisons=len(comparisons),pending_comparisons=len(pending),discovery=discovery),ensure_ascii=False))
+    return int(bool(errors or pending))
 
 
 def main():
