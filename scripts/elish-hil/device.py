@@ -38,6 +38,14 @@ if WINDOWS and (os.environ.get('WSL_DISTRO_NAME')!='Ubuntu' or os.environ.get('E
 HELD={}
 
 
+def debug_token():
+    path=token
+    if WINDOWS and not path.exists() and not path.is_symlink() and ROOT.is_relative_to('/mnt/c'):
+        path=Path('/mnt/d/workspace/git_repo/UniXNU-elish')/token.relative_to(ROOT)
+    require(path.resolve()==path and path.is_file(),'缺少本机调试凭据或路径异常')
+    return path
+
+
 def save(path,data):
     temp=path.with_name(f'.{path.name}.{os.getpid()}.{threading.get_ident()}')
     temp.write_text(json.dumps(data,ensure_ascii=False,allow_nan=False,indent=2)+'\n')
@@ -197,7 +205,7 @@ class Device:
             if time.monotonic()>=deadline:raise TimeoutError(argv[0])
             network=WINDOWS or network
             tcp=self.stream if network else None
-            if network and self.endpoint and not tcp:tcp=edb.EncryptedTcpClient(self.endpoint,token)
+            if network and self.endpoint and not tcp:tcp=edb.EncryptedTcpClient(self.endpoint,debug_token())
             try:
                 responses=(tcp or self.usb).responses(seq,wire,deadline)
                 if wire[0]=='ax':responses=edb.ax_response(responses,wire[1])
@@ -220,7 +228,7 @@ class Device:
     @contextmanager
     def download(self):
         self.request('ping')
-        if self.endpoint:self.stream=edb.EncryptedTcpClient(self.endpoint,token)
+        if self.endpoint:self.stream=edb.EncryptedTcpClient(self.endpoint,debug_token())
         try:yield
         finally:
             if self.stream:self.stream.close()
@@ -263,6 +271,7 @@ class Device:
         return data.decode()
 
     def start_windows(self,image):
+        debug_token()
         run=self.folder.name
         locks=[HELD[path] for path in (LOCAL/'hil-queue/queue.lock',board_lock)]
         args=[ROOT/'scripts/elish-ssh.sh','win-hil','--run',run,'--img',image,'--max-seconds','900']

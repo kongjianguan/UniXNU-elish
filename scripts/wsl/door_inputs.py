@@ -1,0 +1,195 @@
+import fcntl
+import hashlib
+import os
+from pathlib import Path
+import runpy
+import shutil
+import subprocess
+import sys
+import tomllib
+from contextlib import contextmanager
+
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPTS = ROOT / 'scripts'
+sys.path.insert(0, str(SCRIPTS))
+import elish_disk
+from wsl import elish_watchdog as watchdog
+
+LIVE = runpy.run_path(str(SCRIPTS / 'elish-live-test.py'))
+PACK = runpy.run_path(str(SCRIPTS / 'elish-cache-pack.py'))
+REPLAY = runpy.run_path(str(ROOT / 'sprints/20261218/upstream-sync/replay.py'))
+PAIR = REPLAY['PAIR']
+DONOR = PAIR['DONOR']
+read, digest, check = LIVE['read_json'], LIVE['digest'], LIVE['require']
+KERNEL = PACK['KERNEL']
+ADDON, TRUST, CONFIG = KERNEL + '.gpuaddon', KERNEL + '.trustcache', 'EFI/UniXNU/unixnu.toml'
+IMAGES = ROOT / '.local/images'
+LEDGER = 'door-k73ledger'
+SERVICE = 'ipa-service01'
+BASE = 'p2-v11'
+PINS = {
+    BASE: {
+        'p2-v11-debug-hil.img': 'ed1e6dca411beafe5d5252c00b1684cb8c05df3402eb5101801bb39ca89f2d42',
+        'p2-v11.manifest.json': 'af832ec923108ea74d615f4467c36772d92e61646592cdacd93079cbe57a8bf5',
+    },
+    LEDGER: {
+        'door-k73ledger-debug-hil.img': '6aa69ea87664740469a806c60bb2a008e9d6d8de154a4daedc248234c1593b7d',
+        'door-k73ledger.manifest.json': '71e2e8d2bd9cdfde7d93dee6c92bd94e8c776ce1f423c88035cd8bca1ac4c66a',
+        'door-k73ledger.source.sha256': '6fd8466d8e194628e615af74c10c23ae09a6edecef75348f348afa30aaf37914',
+        'door-k73ledger.xnu.json': '44374d5dac3a4dd982442f47d12b7a9a5d58a3a1c85dd8e667d6c4efbe11e6cc',
+        'door-k73ledger.build.log': 'd59c0f857ea6e56f2a63a7913d0a5c2aa2b42f86bde1fb7927d95b8ae441c885',
+        'inputs.sha256': 'c63a4a3a2d02e9d0ae12f5c57d639c76d697898b82beef977af57aa6f6f69ce7',
+        'kernel.macho': 'ff0b763720ef74a78d2a89486247c85e113d6fc7bf1efd865f6660c7f172edbe',
+    },
+    SERVICE: {
+        'ipa-service01-debug-hil.img': '7f9fded4fc698709b1cd626257fce0e7307df1b2ec0a539ec9e838d1fc098a4f',
+        'ipa-service01.manifest.json': '141fea2fbbee83af0eb5c8c26ecc6f1834884da653da83138133ed087cebbad4',
+        'release-recipe.toml': 'c9f24e34ee342f5c66356bf549b7a4d371e4084edb1e3b01055f457a905d6d62',
+        'build-receipt.json': 'b19739f817c00c0aa62d945f8eb78ffd451e48d12b0d8205f17aea4a81a7ae11',
+        'report.json': 'd66e5981da9b2ec9c7798dcdf0d3cf1cb30f9312df2403848daade71b5603e1f',
+        'invariants-receipt.json': '075bf80123e042d5b340a44a0cec3b19d19a0af7dd1098c0cbdc6c11ff549a55',
+    },
+}
+BUILDS = {'offset': '22b7b5388fce5c1f141d8640ee7a4aa30f234c8879c64d26b6c004865141cb5e',
+          'nohoist': 'e88630ef7a4f855614806ff022f6e4259c058fb9111c32fa9148ece878812ee2'}
+
+
+@contextmanager
+def reserve():
+    temp = ROOT / '.local/win-draw-work'
+    check(ROOT.is_relative_to('/mnt/c') and Path.cwd() == ROOT and sys.version_info[:2] == (3, 12)
+          and os.environ.get('WSL_DISTRO_NAME') == 'Ubuntu' and not os.environ.get('ELISH_WIN_HOST')
+          and temp == Path(os.environ['TMPDIR']) == temp.resolve(strict=True), 'C: local packaging only')
+    with (DONOR / 'scripts/elish_disk.py').open('rb') as source, (SCRIPTS / 'elish_disk.py').open('rb') as local:
+        for guard in (source, local):
+            fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        PAIR['check_space']()
+        yield
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+class Inventory:
+    def __init__(self, stage):
+        self.stage = stage
+        self.inputs = {}
+        self.components = {key: dict(path=key, scripts=[], patches=[]) for key in (KERNEL, CONFIG, ADDON, TRUST)}
+        self.pending = {}
+
+    def bind(self, path, components, expected=None):
+        name = str(path.relative_to(ROOT))
+        LIVE['checked_path'](ROOT, name)
+        value = digest(path)
+        check(expected is None or expected == value, name)
+        check(self.inputs.setdefault(name, value) == value, 'input changed: ' + name)
+        for key in components:
+            entries = self.components[key]['patches' if name.endswith('.patch') else 'scripts']
+            if name not in entries:
+                entries.append(name)
+        return path
+
+    def source(self, name, expected, components, commit=None):
+        path = LIVE['checked_path'](ROOT, name, file=False)
+        if not name.startswith('.local/') and commit and (not path.is_file() or digest(path) != expected):
+            raw = subprocess.check_output(['git', '--no-replace-objects', 'show', commit + ':' + name], cwd=ROOT)
+            check(sha(raw) == expected, 'git input ' + name)
+            path = ROOT / '.local/images/door-inputs' / commit / name
+            LIVE['checked_path'](ROOT, path, file=False)
+            if not path.exists() and self.stage:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                with path.open('xb') as stream:
+                    stream.write(raw)
+            if not path.exists():
+                self.pending[path] = len(raw)
+                return None
+        elif not path.exists() and name.startswith('.local/'):
+            original = LIVE['checked_path'](DONOR, name)
+            check(digest(original) == expected, name)
+            if not self.stage:
+                self.pending[path] = original.stat().st_size
+                return original
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with original.open('rb') as source, path.open('xb') as output:
+                shutil.copyfileobj(source, output)
+        return self.bind(path, components, expected)
+
+    def verify(self):
+        check(not self.pending, 'incomplete local inventory')
+        for name, value in self.inputs.items():
+            check(digest(LIVE['checked_path'](ROOT, name)) == value, name)
+
+
+def collect(inventory):
+    folders = {}
+    for tag, records in PINS.items():
+        for filename, value in records.items():
+            keys = {LEDGER: (KERNEL, CONFIG), SERVICE: (ADDON, TRUST), BASE: inventory.components}[tag]
+            file = inventory.source(f'.local/images/{tag}/{filename}', value, keys)
+            if filename.endswith('.manifest.json'):
+                folders[tag] = file.parent
+    folder = folders[SERVICE]
+    doc = read(folder / (SERVICE + '.manifest.json'))
+    recipe = tomllib.loads((folder / 'release-recipe.toml').read_text())
+    check(len(doc['inputs']) == 200 and recipe['input'] == {key: dict(path=key, sha256=value)
+          for key, value in doc['inputs'].items()}, 'service inventory')
+    previous = read(folder / 'invariants-receipt.json')
+    check(not previous['blocks'] and previous['verified_patch_count'] == previous['closed_inventory_count'] == 95
+          and previous['candidate_sha256'] == doc['image_sha256'] and previous['recipe_sha256'] == PINS[SERVICE]['release-recipe.toml'],
+          'service provenance')
+    for name, value in doc['inputs'].items():
+        inventory.source(name, value, (ADDON, TRUST), doc['commit'])
+    kernel = folders[LEDGER]
+    proof = read(kernel / (LEDGER + '.xnu.json'))
+    check(proof['kernel_sha256'] == PINS[LEDGER]['kernel.macho'] and proof['image_sha256'] == PINS[LEDGER][LEDGER + '-debug-hil.img']
+          and proof['common_order_matches'] and len(proof['patches']) == 81, 'kernel provenance')
+    sources = (kernel / (LEDGER + '.source.sha256')).read_text().splitlines()
+    check(len(sources) == 337 and watchdog.SOURCE_SHA + '  drivers/ElishUfs/ElishUfs.cpp' in sources, 'R45 source')
+    sums = (kernel / 'inputs.sha256').read_text().splitlines()
+    check(len(sums) == 30 and watchdog.PATCH_SHA + '  ' + Path(watchdog.PATCH).name in sums, 'R45 patch')
+    patches = recipe['component'][KERNEL]['patches']
+    by_name = {Path(name).name: name for name in patches if not name.startswith('.local/')}
+    by_name.update({Path(watchdog.PATCH).name: watchdog.PATCH, 'elish-gpu-application.patch': 'scripts/wsl/patches/elish-gpu-application.patch'})
+    for line in sums:
+        value, short = line.split('  ')
+        name = by_name.get(short, ('scripts/' if short in ('elish_disk.py', 'elish_status_gate.py') else 'scripts/wsl/') + short)
+        inventory.source(name, value, (KERNEL, CONFIG), '4d737c0b0ecf9af61513289153eac9f9b245ffa3')
+    for name in patches:
+        if name not in by_name.values():
+            inventory.source(name, doc['inputs'][name], (KERNEL,))
+    if not inventory.pending:
+        kernel_patches = inventory.components[KERNEL]['patches']
+        check(len(kernel_patches) == 96 and {row['sha256'] for row in proof['patches']} <=
+              {inventory.inputs[name] for name in kernel_patches}, 'ordered XNU coverage')
+    return folders, recipe
+
+
+def graphics(inventory, mode):
+    folder = REPLAY['WORK'] / f'win-draw-{mode}-03'
+    keys = (ADDON, TRUST)
+    record = read(inventory.bind(folder / 'build.json', keys, BUILDS[mode]))
+    check(record['mode'] == mode, 'graphics mode')
+    for name, value in record['inputs'].items():
+        inventory.bind(ROOT / name, keys, value)
+    bundle = folder / 'NativeAdrenoMetal.bundle'
+    for name, value in record['files'].items():
+        inventory.bind(bundle / name, keys, value)
+    policy = read(inventory.bind(ROOT / 'tools/adrenoprobed/hotupdate-policy.json', keys))
+    package = folder / 'offline-package'
+    for name in ('manifest.json', 'manifest.sig', 'payload.tar.gz', 'receipt.json'):
+        inventory.bind(package / name, keys)
+    REPLAY['package'](package, record, policy)
+    check(PAIR['verify_metal'](bundle) == (record['main'], record['driver']), 'graphics signatures')
+    order, _, driver = REPLAY['PROFILE']['configuration']('offset')
+    if mode == 'nohoist':
+        order['metal'].append(ROOT / PAIR['EXPERIMENTS'][mode])
+    rust, = [name for name in record['inputs'] if name.endswith('/sources.json')]
+    REPLAY['PROFILE']['verify_order'](order, record, read(ROOT / rust))
+    check(driver.items() <= record['inputs'].items(), 'Turnip inputs')
+    ordered = [str(path.relative_to(ROOT)) for group in order.values() for path in group]
+    for key in keys:
+        entries = inventory.components[key]['patches']
+        entries[:] = [name for name in entries if name not in ordered] + ordered
+    return record, bundle

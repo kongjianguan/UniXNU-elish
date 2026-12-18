@@ -57,6 +57,16 @@ class WindowsTests(unittest.TestCase):
             self.assertEqual(source.read_bytes(), console.log.read_bytes())
             self.assertFalse(console.problems)
 
+    def test_debug_token_path(self):
+        path = self.folder / 'local-test'
+        with patch.object(device, 'token', path):
+            path.touch()
+            self.assertEqual(device.debug_token(), path)
+        link = self.folder / 'link'
+        link.symlink_to(path)
+        with patch.object(device, 'token', link), self.assertRaises(ValueError):
+            device.debug_token()
+
     def test_code_and_entitlement_tampering(self):
         original = (ROOT / '.local/dag-bangdream/staging/adrenoprobed').read_bytes()
         identity, _ = macho_sign.signature(original)
