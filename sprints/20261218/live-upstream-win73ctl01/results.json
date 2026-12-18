@@ -1,0 +1,43 @@
+{
+  "session_sha256": "4f56516b6a0e548ffd7a26ff42e139c8b5993509e745993be248fe2b63252e5b",
+  "human_observation": "",
+  "recovery": "watchdog",
+  "nodes": {
+    "P0-UPSTREAM-GFX": {
+      "verdict": "FAIL",
+      "observation": "同批 offset 开门 26.330 FPS，串口最后采样为 897 秒，缺少到期记录。",
+      "evidence": {
+        ".local/pregate.json": "6c61bb216486853bdde823d92c708d24a979f59065e89a31720b045a5812d3aa",
+        ".local/console.log": "60eb882df2701d6cada8c725efea30c9b25c750e9f017559a72f58bb43e2488e",
+        ".local/timing.json": "ee01d4c19a1ae43a2fda7e74be473665f8744f2302ca5672e4bd35b3102aba6e",
+        ".local/door-window.json": "28663cda8c7ed7a4e4dc831aac11de6f8d3b0d905e83133273e41b31106edc6c",
+        ".local/win-hil.log": "27b8de8cf67091135a428b1f7a7304ef76230e747f1978f3625d45cca1964a22",
+        ".local/084.png": "c39507014a7a591435035743385e3ba43bf471fba8ec66b6ccfb8888682e07c1",
+        ".local/124.png": "a958c74f17596aa3a04eb614904bbe876213b40b51fd64d1a004b1a9e09d7283",
+        ".local/door-application.json": "8a656a352b13a9eac8904529d9dd4242206dc1323a488a800e344b6b307903b3",
+        ".local/source.json": "5aa3992409d97a8e9d4a625225a7b9706c3a0d4566f029adcfe72970a940afe5",
+        ".local/new-reports.json": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570"
+      },
+      "metrics": {
+        "priority_pr_reviews": null,
+        "unverified_changes": null,
+        "render_regressions": null,
+        "gpu_faults": null,
+        "smmu_faults": null,
+        "new_crashes": null
+      }
+    },
+    "P0-UPSTREAM-CORE": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "unverified_parameters": null,
+        "unverified_changes": null,
+        "gpu_faults": null,
+        "smmu_faults": null,
+        "new_crashes": null
+      }
+    }
+  }
+}
