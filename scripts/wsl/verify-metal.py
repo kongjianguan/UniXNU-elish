@@ -137,8 +137,12 @@ def prepare_sources(work, mode, reference):
     return changes
 
 
-def render_layout(binary, ordered):
+def render_layout(binary, ordered, crate=None):
     names = ORDER.read_text().splitlines()
+    if crate is not None:
+        require(not ordered and metal.digest(ORDER) == '057d626267e87427db2676c3f5ead7c91ce04a93a138677e8d030e5097d08757',
+                'unexpected render order reference')
+        names = [name.replace('Cs7FVnaARXApz_', crate) for name in names]
     require(len(set(names)) == len(names) == 8, 'render order inventory')
     symbols = subprocess.check_output(['llvm-nm-20', '-n', binary], text=True)
     positions = {}
@@ -158,7 +162,8 @@ def render_layout(binary, ordered):
     return layout
 
 
-def compile_metal(work, mode, output):
+def compile_metal(work, mode, output, slotmask_pair=False):
+    require(mode != 'slotmask' or slotmask_pair, 'slotmask requires native Rust pair')
     reference, base = restore(work)
     changes = prepare_sources(work, mode, reference)
     source = metal.base / 'drivers/AdrenoMetal'
@@ -172,6 +177,9 @@ def compile_metal(work, mode, output):
     inputs = dict(reference['inputs'])
     inputs.update(indirect_headers())
     inputs.update({str(path.relative_to(ROOT)): metal.digest(path) for path in changes})
+    if slotmask_pair:
+        from door_slotmask import CRATES, bind_rust
+        native, result = bind_rust(inputs, mode, door_profile.rust_bridge.patches)
     link_options = []
     if mode == 'hotorder':
         inputs[str(ORDER.relative_to(ROOT))] = metal.digest(ORDER)
@@ -200,10 +208,16 @@ def compile_metal(work, mode, output):
     metadata = json.loads((base / 'gpu-build.json').read_bytes())
     require(metadata['metal_patch_sha256'] == metal.digest(metal.drawable_patch), 'drawable patch')
     archive = work / 'libadreno_metal_bridge.a'
-    compressed = door_profile.remote_rust.remote / 'elish-rust-3f789dc633b279cc' / (archive.name + '.gz')
-    require(metal.digest(compressed) == '1dc3a1bf5c21c2803de04a5b61e054aacf29c6a731b65fb1425fec0b38e6afe6', 'Rust archive')
-    with gzip.open(compressed) as stream, archive.open('xb') as dest:
-        shutil.copyfileobj(stream, dest)
+    if slotmask_pair:
+        archive = native
+        key = result['key']
+        metadata.update(runtime=key[:32], component=key[:40], bridge_component=key[:40],
+                        cache_build=key[:32] + '-' + metadata['turnip_uuid'], rust_bridge_sha256=result['sha256'])
+    else:
+        compressed = door_profile.remote_rust.remote / 'elish-rust-3f789dc633b279cc' / (archive.name + '.gz')
+        require(metal.digest(compressed) == '1dc3a1bf5c21c2803de04a5b61e054aacf29c6a731b65fb1425fec0b38e6afe6', 'Rust archive')
+        with gzip.open(compressed) as stream, archive.open('xb') as dest:
+            shutil.copyfileobj(stream, dest)
     require(metal.digest(archive) == metadata['rust_bridge_sha256'], 'Rust library')
     bundle = work / base.name
     bundle.mkdir()
@@ -216,7 +230,10 @@ def compile_metal(work, mode, output):
     run('ld64.lld-20', '-arch', 'arm64', '-platform_version', 'ios', '17.0', '17.5', '-syslibroot', metal.sdk,
         '-bundle', '-no_adhoc_codesign', '-dead_strip', *link_options, '-o', binary, *objects, archive,
         *[arg for name in frameworks for arg in ('-framework', name)], '-lc++', '-lSystem', '-lobjc')
-    layout = render_layout(binary, mode == 'hotorder') if mode in ('offset', 'hotorder', 'noubo') else None
+    if slotmask_pair:
+        layout = render_layout(binary, False, CRATES[mode])
+    else:
+        layout = render_layout(binary, mode == 'hotorder') if mode in ('offset', 'hotorder', 'noubo') else None
     run('llvm-strip-20', '-x', binary)
     raw = binary.read_bytes()
     for marker in (b'tu_darwin_turn_plane_region', metadata['runtime'].encode(), b'BanGDream', b'NativeAdrenoMetal CB dump'):
@@ -249,6 +266,7 @@ def compile_metal(work, mode, output):
     sign(binary, 'org.blu-sharky.NativeAdrenoMetal', '--info-plist-file', bundle / 'Info.plist',
          '--code-resources-file', resources)
     main, driver = verify_metal(bundle)
+    require(metal.digest(archive) == metadata['rust_bridge_sha256'], 'Rust library changed during linking')
     report = dict(mode=mode, main=main, driver=driver, sources=sources, inputs=inputs, files={name: metal.digest(bundle / name)
                   for name in reference['files']}, patches={str(path.relative_to(ROOT)): metal.digest(path) for path in changes},
                   rust=metal.digest(archive), reference=reference['files'],
@@ -265,11 +283,12 @@ def compile_metal(work, mode, output):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('mode', choices=('reuse', 'offset', 'nohoist', 'indexfast', 'noubo', 'hotorder',
-                                         'passpack', 'sparse', 'emplace', 'mrt', 'blankcache', 'tablecell'))
+                                         'passpack', 'sparse', 'emplace', 'mrt', 'blankcache', 'tablecell', 'slotmask'))
     parser.add_argument('label')
+    parser.add_argument('--slotmask-pair', action='store_true')
     args = parser.parse_args()
     folder = ROOT / '.local/gfx-work/yuanshen'
     target = folder / args.label
     require(target.resolve() == target and target.parent == folder and not target.exists(), 'fresh output')
     with door_profile.reserve(512), tempfile.TemporaryDirectory(dir=folder) as temp:
-        compile_metal(Path(temp), args.mode, target)
+        compile_metal(Path(temp), args.mode, target, args.slotmask_pair)

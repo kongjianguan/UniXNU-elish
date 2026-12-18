@@ -17,6 +17,7 @@ from door_inputs import (ADDON, BASE, BUILDS, CONFIG, IMAGES, Inventory, KERNEL,
                          PINS, REPLAY, ROOT, SCRIPTS, SERVICE, TRUST, check, collect, digest, graphics, read,
                          reserve, sha, watchdog)
 import macho_sign
+import door_slotmask
 
 
 TOOLS = runpy.run_path(str(SCRIPTS / 'wsl/pack-appsync.py'))
@@ -313,7 +314,11 @@ def main():
                 folder = LIVE['checked_path'](ROOT, IMAGES / tag, file=False)
                 check(not folder.exists(), 'use a new series')
         commit = LIVE['commit'](ROOT)
-        for name in ('scripts/wsl/door_image.py', 'scripts/wsl/door_inputs.py', 'scripts/wsl/macho_sign.py',
+        extra = ('scripts/wsl/door_slotmask.py', 'scripts/wsl/verify-metal.py', 'drivers/AdrenoMetal/bridge/door_profile.py',
+                 'drivers/AdrenoMetal/bridge/render-hot.order', 'sprints/20261218/door-slotmask/native.py',
+                 'sprints/20261218/door-slotmask/reserve.py', 'sprints/20261218/door-slotmask/pair.py',
+                 'sprints/20261218/door-slotmask/arm64.py') if args.experiment == 'slotmask' else ()
+        for name in (*extra, 'scripts/wsl/door_image.py', 'scripts/wsl/door_inputs.py', 'scripts/wsl/macho_sign.py',
                      'scripts/wsl/pack-appsync.py', 'scripts/elish-cache-pack.py', 'scripts/elish-live-test.py',
                      'scripts/verify-release-invariants.py', 'scripts/upstream/verify-profile.py',
                      'sprints/20261218/upstream-sync/replay.py', 'sprints/20261218/door-draw/local-pair.py'):
@@ -328,7 +333,10 @@ def main():
             check(hashes(bundle) == record['files'], 'signed files changed')
             files = original | replace(entries, trust, bundle)
             results.append((inventory, record, files))
-        PAIR['compare'](results[0][1], results[1][1], PAIR['EXPERIMENTS'][args.experiment])
+        if args.experiment == 'slotmask':
+            door_slotmask.compare(results[0][1], results[1][1])
+        else:
+            PAIR['compare'](results[0][1], results[1][1], PAIR['EXPERIMENTS'][args.experiment])
         check_pair(results[0][2], results[1][2])
         print(f'offset/{args.experiment}: graphics-only pair; unstaged bytes', sum(common.pending.values()), flush=True)
         for index, (inventory, record, files) in enumerate(results):

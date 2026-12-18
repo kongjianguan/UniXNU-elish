@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / 'scripts'
 sys.path.insert(0, str(SCRIPTS))
 import elish_disk
+import door_slotmask
 from wsl import elish_watchdog as watchdog
 
 LIVE = runpy.run_path(str(SCRIPTS / 'elish-live-test.py'))
@@ -56,6 +57,8 @@ BUILDS = {
                 'e88630ef7a4f855614806ff022f6e4259c058fb9111c32fa9148ece878812ee2'),
     'indexfast': ('b5c284c5908133f63dec0ae1dfc739afa4247d9cf4be7b42bf04a426f6d64173',
                   'ed39047bf2646b294239b6c67e8259bda584bce1df7be703c6d89ec51f417894'),
+    'slotmask': ('cedd94c768e3e8c418b60937354c00e98acdd8240076a8d260c2074a637d269c',
+                 '28cf1f06f5b6b4f17ce1ccf5cbf5f945ac1d8b586a9b7b85addb2f57f12286b4'),
 }
 
 
@@ -173,7 +176,8 @@ def collect(inventory):
 def graphics(inventory, mode, experiment):
     check(experiment in BUILDS and mode in ('offset', experiment), 'unpaired graphics mode')
     index = int(mode == experiment)
-    folder = REPLAY['WORK'] / REPLAY['PAIRS'][experiment][index]
+    labels = door_slotmask.LABELS if experiment == 'slotmask' else REPLAY['PAIRS'][experiment]
+    folder = REPLAY['WORK'] / labels[index]
     keys = (ADDON, TRUST)
     record = read(inventory.bind(folder / 'build.json', keys, BUILDS[experiment][index]))
     check(record['mode'] == mode, 'graphics mode')
@@ -189,7 +193,9 @@ def graphics(inventory, mode, experiment):
     REPLAY['package'](package, record, policy)
     check(PAIR['verify_metal'](bundle) == (record['main'], record['driver']), 'graphics signatures')
     order, _, driver = REPLAY['PROFILE']['configuration']('offset')
-    if mode == experiment:
+    if mode == 'slotmask':
+        order['translator'].append(ROOT / door_slotmask.PATCH)
+    elif mode == experiment:
         order['metal'].append(ROOT / PAIR['EXPERIMENTS'][mode])
     rust, = [name for name in record['inputs'] if name.endswith('/sources.json')]
     REPLAY['PROFILE']['verify_order'](order, record, read(ROOT / rust))
