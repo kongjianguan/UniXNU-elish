@@ -1,6 +1,37 @@
+from pathlib import Path
+import runpy
 import unittest
+from unittest.mock import patch
 
 from compare import HOT, indexed, programs, recurring, retirement
+
+
+COST = runpy.run_path(str(Path(__file__).with_name('profile-cost.py')))
+
+
+class CostTests(unittest.TestCase):
+    def test_retained_counters(self):
+        rows = [dict(ticks=number * 100, detail=f'detail {name} commits={number} refused=0')
+                for number in (1, 2, 3) for name in ('repeat', 'setZero', 'graphics', 'vkHeap', 'pushStorage', 'pages')]
+        self.assertEqual(COST['counts'](rows)['commits'], 2)
+        for bad in (rows[:-1], rows[:6] + rows[:6] + rows[12:], rows[:6] + rows[12:] + rows[6:12],
+                    rows[:-1] + [dict(rows[-1], ticks=3000000)]):
+            with self.assertRaises(ValueError):
+                COST['counts'](bad)
+
+    def test_ambiguous_members_are_not_unique(self):
+        code = bytes(range(144))
+        table = {name: {0: [name]} for name in ('one', 'two')}
+        functions = dict(run={len(code): [(128, 3, code)]})
+        resolve = COST['resolve']
+        with patch.dict(resolve.__globals__, symbols=lambda _: table, objects=lambda _: [('one', code), ('two', code)]), \
+                patch.dict(COST['PC'], text_section=lambda data: (data, set())):
+            self.assertEqual(len(resolve(b'', functions, 2)['run'][128]), 2)
+
+    def test_archive_truncation(self):
+        for data in (b'', b'!<arch>\nshort', b'!<arch>\n' + b' ' * 48 + b'        12`\ntruncated'):
+            with self.assertRaises(ValueError):
+                list(COST['objects'](data))
 
 
 class IndexTests(unittest.TestCase):

@@ -1,0 +1,46 @@
+--- a/translator/crates/metal2vulkan-runtime/src/render/draw_again/rebound.rs
++++ b/translator/crates/metal2vulkan-runtime/src/render/draw_again/rebound.rs
+@@ -395,11 +395,23 @@
+     /// Add `slot`: whether there was room.
+-    fn add(&mut self, slot: SlotRef) -> bool {
+-        if self.list().contains(&slot) {
+-            return true;
++    fn add(&mut self, slot: SlotRef, seen: Option<&mut [u64; 4]>) -> bool {
++        let word = seen.and_then(|seen| match slot.class {
++            SlotClass::Buffer if slot.index < 64 => Some(&mut seen[0]),
++            SlotClass::Texture if slot.index < 128 => Some(&mut seen[1 + (slot.index >> 6) as usize]),
++            SlotClass::Sampler if slot.index < 64 => Some(&mut seen[3]),
++            _ => None,
++        });
++        let bit = 1u64 << (slot.index & 63);
++        match &word {
++            Some(bits) if **bits & bit != 0 => return true,
++            None if self.list().contains(&slot) => return true,
++            _ => {}
+         }
+         let Some(free) = self.slots.get_mut(self.count) else {
+             return false;
+         };
++        if let Some(bits) = word {
++            *bits |= bit;
++        }
+         *free = slot;
+         self.count += 1;
+         self.images |= slot.class != SlotClass::Buffer;
+@@ -826,6 +838,7 @@
+                 return Err(ArgumentsStop::Unread);
+             }
+             let since = table.changed_since(under).ok_or(ArgumentsStop::Unlisted)?;
++            let mut seen = (since.size_hint().0 >= 16).then_some([0u64; 4]);
+             for (class, index, offset) in since {
+                 let bound = matches!(
+                     class,
+@@ -836,7 +849,7 @@
+                     class,
+                     index,
+                 };
+-                if !bound || !changed.add(slot) {
++                if !bound || !changed.add(slot, seen.as_mut()) {
+                     return Err(ArgumentsStop::Slots);
+                 }
+                 changed.note(slot, offset);
