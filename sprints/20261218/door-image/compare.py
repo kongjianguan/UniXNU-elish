@@ -12,18 +12,61 @@ from device import digest, live, metrics, read, require, watchdog
 
 
 observation = runpy.run_path(str(ROOT / 'sprints/20261216/r45-watchdog-900/frames.py'))['observation']
+display = runpy.run_path(str(ROOT / 'scripts/bangdream-offline.py'))
+capture = re.compile(r'\[bd-capture\] pitch=6400 scale=4 size=400x640 rgb=\d+ error=0')
+
+
+def swap_cost(lines, frames):
+    swaps = []
+    for line in lines.splitlines():
+        if not line.startswith('[c3-swap-us]'):
+            continue
+        match = display['swap_pattern'].fullmatch(line)
+        require(match, 'invalid swap record')
+        swap = tuple(map(int, match.groups()))
+        require(frames['start_us'] <= swap[3] < frames['end_us'], 'swap outside window')
+        if swaps:
+            require(swap[0] == swaps[-1][0] + 1 and swap[3] > swaps[-1][3], 'swap sequence')
+        swaps.append(swap)
+    require(len(swaps) == frames['compositor_delta'] and len(swaps) > 1, 'swap count')
+    costs = display['stages'](swaps, set())
+    gaps = []
+    for previous, current in zip(swaps, swaps[1:]):
+        number, submit, _, done, begin, ready, _ = current
+        duration = done - previous[3]
+        submission = submit - previous[1]
+        prior = previous[3] - previous[1]
+        gaps.append(dict(number=number, interval_us=duration, submit_interval_us=submission,
+                         previous_us=prior, current_us=done - submit, fence_us=ready - begin))
+    for threshold in (50000, 100000):
+        group = [gap for gap in gaps if gap['interval_us'] > threshold]
+        costs[f'over_{threshold // 1000}ms'] = dict(
+            n=len(group), long_submissions=sum(gap['submit_interval_us'] > 50000 for gap in group),
+            means={key: measure.mean(gap[key] for gap in group) for key in gaps[0] if key != 'number'} if group else {})
+    costs['worst'] = max(gaps, key=lambda gap: gap['interval_us'])
+    return costs
 
 
 def intervals(lines, pid, data):
     rows = []
+    shots = []
     for line in lines.splitlines():
+        if line.startswith('[bd-capture]'):
+            require(capture.fullmatch(line), 'failed screen capture or changed dimensions')
+            shots.append(len(rows))
         if not line.startswith('[elish-game-frame]'):
             continue
         row = measure.game.fullmatch(line)
         require(row and int(row[1]) == pid and int(row[7]) == 7 and int(row[6]) > 0, 'invalid frame or PID')
         rows.append(tuple(map(int, row.groups()[1:5])))
+    require(len(shots) == 21 and len(set(shots)) == 21, 'capture markers')
     require(len(rows) == data['n'] and [rows[0][0], rows[-1][0]] == data['seq'], 'window sequence')
+    require(all(right[0] == left[0] + 1 and right[1] > left[1] for left, right in zip(rows, rows[1:])),
+            'discontinuous frame records')
     pairs = [(right[1] - left[1], right[2], right[3]) for left, right in zip(rows, rows[1:])]
+    distance = [min(abs(index - shot) for shot in shots) for index in range(1, len(rows))]
+    nearby = [pair for pair, delta in zip(pairs, distance) if delta <= 5]
+    far = [pair for pair, delta in zip(pairs, distance) if delta > 5]
 
     def group(values):
         if not values:
@@ -31,7 +74,13 @@ def intervals(lines, pid, data):
         duration, schedule, gpu = map(measure.mean, zip(*values))
         return dict(n=len(values), interval_us=duration, schedule_us=schedule, gpu_us=gpu)
 
+    def tail(values):
+        return dict(n=len(values), over_50ms=sum(pair[0] > 50000 for pair in values),
+                    over_100ms=sum(pair[0] > 100000 for pair in values))
+
     return dict(n=len(pairs), within_16667_us=sum(pair[0] <= 16667 for pair in pairs),
+                near_capture=tail(nearby), away_from_capture=tail(far),
+                over_100ms=group([pair for pair in pairs if pair[0] > 100000]),
                 min_gpu_us=min(row[3] for row in rows),
                 over_50ms=group([pair for pair in pairs if pair[0] > 50000]),
                 other=group([pair for pair in pairs if pair[0] <= 50000]))
@@ -61,7 +110,7 @@ def sample(folder, *, truncated=False):
     require(refused, 'no memory records')
     return dict(run=folder.name, log=digest(path), pid=frames['pid'], seconds=frames['counter_span_s'],
                 fps=frames['completion_rate'], frames=data['n'], low_1=frames['low_1pct'], low_01=frames['low_01pct'],
-                seq=data['seq'], intervals=intervals(lines, pid, data),
+                seq=data['seq'], intervals=intervals(lines, pid, data), swap=swap_cost(lines, frames),
                 frame_us=data['frame_us'], gpu_us=data['gpu_us'], schedule_us=data['schedule_us'],
                 compositor=frames['compositor_rate'], panel_hz=frames['panel_hz'], screenshots=frames['distinct_images'],
                 same_throttle=data['same_throttle'], tsens_c=data['tsens_c'], gpu=report['gpu'], refused=max(refused),

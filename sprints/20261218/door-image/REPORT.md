@@ -86,3 +86,21 @@ offset 长帧伴随更高的调度读数，GPU 均值只差约 0.20 ms；nohoist
 - offset 队列为 `failed`。`t=900` 时 `accepted=18607`，`retired=retires=18606`。301 个采样点中 83 个差 1，218 个差 0。[显示路径](../../../scripts/wsl/patches/elish-display-pace.patch)的接收、退休分阶段发生，最后一帧可能在途，不能证明丢帧；不放宽[计数门禁](../../../scripts/elish-run-metrics.py)。
 - nohoist 队列为 `blocked`。末次三项均为 14159，Windows COM5 和仓库串口副本都只收到 `[c3-gui] watchdog deadline r`。保留原字节。[到期处理](../../../scripts/wsl/patches/elish-performance.patch)等待 USB 排空的时间有上限，尚不能区分设备发送与主机接收截断。完整到期行检查仍拒绝本场。
 - 三份实测报告分别列出串口、截图、门禁和恢复路径。三场均未发送提前重启，Windows 均确认同一 `551038f4`、`elish`、`18d1:d00d` 自动归还，暂存已清理、锁已释放。USB 归还不替代串口完整性。三次 `finalize` 均为 `pass_nodes=[]`、`applied=false`，不修改指标。`P0-UPSTREAM-GFX` 保留 `ready`，邦多利、桌面及冷暖启动完整回归仍待验证。
+
+## 显示提交与长尾分解
+
+`nopreamble` 关闭通用前导提升，不代表所有阶段完全没有前导，也不能把差异只归于片元。[实测开关范围](../door-draw/REPORT.md)与 [Metal 的记录路径](../../../drivers/AdrenoMetal/bridge/door_profile.py)需分开看。实编 `NativeBridgeMetalFrontend.mm` 的 `didSchedule` 取从提交到调度回调的时差，`recordApplicationFrame` 读 GPU 起止时间。显示补丁的 `submit` 则是接受显示请求的时刻，不是游戏提交。`begin→ready` 覆盖首次检查到 `gpuWrote` 放行，包括重试和唤醒；`done` 先于退休记账，不代表物理面板翻转。
+
+用 [compare.py](compare.py) 复用 [stages](../../../scripts/bangdream-offline.py) 的阶段检查。对同一窗口内连续两个显示请求，有 `Δdone = Δsubmit + 本次耗时 − 上次耗时`，每次耗时为 `done − submit`。不将应用完成序列和显示序号按位置强行对应。单位毫秒。
+
+| 组别 | 围栏段均值 / P99 / 最大 | Δdone 超 50 ms 次数 | 其中 Δsubmit 超 50 ms | Δdone 超 100 ms 次数 | 后一组 Δsubmit / 围栏段均值 |
+|---|---|---:|---:|---:|---|
+| reuse | 14.695 / 33.502 / 69.215 | 2715 | 72 | 4 | 76.504 / 38.166 |
+| offset | 12.227 / 33.076 / 36.131 | 2512 | 396 | 21 | 123.627 / 16.359 |
+| nohoist | 24.840 / 49.394 / 68.295 | 3062 | 2838 | 107 | 69.926 / 39.703 |
+
+offset 组 21 个超 100 ms 的显示间隔中，两次接受请求的间隔全部超过 50 ms。最慢 `n=7622` 对应 `435.386 + 30.436 − 0.067 = 465.755`，本次围栏段 30.270。独立退休计数的最大间隔 465.768，两类标记时间不同；同理 nohoist 的 `Δdone` 超 50 ms 有 3062 次，退休记录为 3061 次。未用一种计数替代另一种。offset 的极端停顿主要发生在显示请求到达之前，而非当前请求的围栏等待；这不构成提前放行围栏的依据。
+
+每条 `[bd-capture]` 仅有日志顺序，没有设备时间戳。将标记前已有的完成数记为 `k`，以首个完成间隔为 1，按与最近 `k` 的序号距离 ≤5 分组，边缘截断且不重复。offset 中邻近 231 个间隔有 5 个超 100 ms，其他 7400 个中有 8 个。5 个邻近样本集中在一次截图前后，不能当作 5 次独立复现。reuse 对应 0/229、1/7710；nohoist 对应 0/230、15/5462。不足以把卡顿归因于截图，所有样本仍计入 FPS 与 Low。优先补齐提交前的线程时间线和 GPU 步骤采样，不改变截图频率、围栏语义或温控。
+
+`python3.12 -B sprints/20261218/door-image/test-compare.py` 4 项通过，覆盖错序、阶段倒置、截断、越界、跨进程、采集失败和重复计数。整机安全 5 项和 Windows 专项 14 项均通过。上文 `compare.py` 输出 SHA-256 为 `a2e8d89fac7a6d7b163303ee9769a497c545b1540661ce31e6e8b252f4633f48`。归还后 `--gate --require-clean-hil` 通过，巡检仍选中 `P0-UPSTREAM-GFX`。只读复测 VHDX 161721286656 字节；WSL 缺口未变，安全清理候选仍为空。
