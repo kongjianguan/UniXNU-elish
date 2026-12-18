@@ -89,7 +89,7 @@ def aspect_driver(additions):
     return driver
 
 def configure(mode):
-    if mode in ('offset','nohoist','indexfast','noubo','passpack'):
+    if mode in ('offset','nohoist','indexfast','noubo','passpack','sparse'):
         additions,patches=configure('reuse' if mode=='offset' else 'offset')
         return [*additions,mode],[*patches,bridge/f'metal-render-{mode}.patch']
     stages=('bindings','routing','lanes','steady','progress','fragment','pages')

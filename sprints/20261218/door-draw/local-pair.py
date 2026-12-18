@@ -17,7 +17,8 @@ EXPERIMENT = 'drivers/AdrenoMetal/bridge/metal-render-nohoist.patch'
 EXPERIMENTS = {'nohoist': EXPERIMENT, 'indexfast': 'drivers/AdrenoMetal/bridge/metal-render-indexfast.patch'}
 ORDER = 'drivers/AdrenoMetal/bridge/render-hot.order'
 EXPERIMENTS.update(noubo='drivers/AdrenoMetal/bridge/metal-render-noubo.patch', hotorder=ORDER,
-                   passpack='drivers/AdrenoMetal/bridge/metal-render-passpack.patch')
+                   passpack='drivers/AdrenoMetal/bridge/metal-render-passpack.patch',
+                   sparse='drivers/AdrenoMetal/bridge/metal-render-sparse.patch')
 sys.path[:0] = [str(SCRIPTS), str(SCRIPTS / 'wsl')]
 import elish_disk
 from macho_sign import SIGNER, SIGNER_SHA256, verify_metal

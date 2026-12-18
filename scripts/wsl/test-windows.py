@@ -247,6 +247,34 @@ int main() {
                            input=program, text=True, check=True, env=dict(os.environ, TMPDIR=str(self.folder)))
             subprocess.run([executable], cwd=self.folder, check=True)
 
+    def test_sparse_binding_lifetime(self):
+        tools = runpy.run_path(str(ROOT / 'scripts/wsl/verify-metal.py'))
+        profile = tools['door_profile']
+        receipt = json.loads((ROOT / '.local/gfx-work/yuanshen/profile73reuse/readback/build.json').read_bytes())
+        program = (ROOT / 'sprints/20261218/door-sparse/slots.mm').read_text()
+        with profile.reserve(16):
+            for mode in ('offset', 'sparse'):
+                folder = self.folder / mode
+                folder.mkdir()
+                with patch.object(profile.rust_bridge, 'patches', profile.rust_bridge.patches.copy()):
+                    patches = tools['prepare_sources'](folder, mode, receipt)
+                source = (folder / tools['metal'].frontend.name).read_text()
+                if mode == 'offset':
+                    baseline = patches, source
+                else:
+                    self.assertEqual(patches, [*baseline[0], tools['BRIDGE'] / 'metal-render-sparse.patch'])
+                    self.assertEqual(source.split('@implementation NBEncoder', 1)[1],
+                                     baseline[1].split('@implementation NBEncoder', 1)[1])
+                kinds = source[source.index('enum BindingKind'):source.index('static void drawTimes()')]
+                table = source[source.index('struct NBRenderBindings {'):source.index('@implementation NBEncoder')]
+                program = program.replace(f'#include "{mode}.inc"', 'namespace LaunchProfile {\n' + kinds + '}\n' + table)
+            executable = self.folder / 'slots'
+            subprocess.run(['clang++-20', '-std=c++17', '-O2', '-Wall', '-Werror', '-fobjc-arc',
+                            '-fobjc-runtime=macosx-10.15', '-fno-exceptions', '-x', 'objective-c++', '-',
+                            '-o', executable], input=program, text=True, check=True,
+                           env=dict(os.environ, TMPDIR=str(self.folder)))
+            subprocess.run([executable], cwd=self.folder, check=True)
+
     def test_render_binding_transitions(self):
         tools = runpy.run_path(str(ROOT / 'scripts/wsl/verify-metal.py'))
         profile = tools['door_profile']

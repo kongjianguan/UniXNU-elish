@@ -1,0 +1,57 @@
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -889,2 +889,2 @@
+-enum BindingKind { Considered,Buffer,Texture,Sampler,RenderState,OffsetMove,BindingKinds };
++enum BindingKind { Considered,Buffer,Texture,Sampler,RenderState,OffsetMove,Tables,Touched,BindingKinds };
+ static std::atomic_uint64_t bindingCounts[BindingKinds]{};
+@@ -938,2 +938,6 @@
+  write(bindings);
++ snprintf(bindings,sizeof bindings,"detail sparse tables=%llu slots=%llu",
++  (unsigned long long)bindingCounts[Tables].load(std::memory_order_relaxed),
++  (unsigned long long)bindingCounts[Touched].load(std::memory_order_relaxed));
++ write(bindings);
+  using U=unsigned long long;
+@@ -3325,5 +3329,34 @@
+  };
++ template<unsigned Count> struct SparseSlots {
++  static_assert(Count>0 && Count<=32);
++  union Entry {
++   Slot slot;
++   Entry() {}
++   ~Entry() {}
++  } entries[Count];
++  uint32_t live=0;
++  SparseSlots()=default;
++  SparseSlots(const SparseSlots &)=delete;
++  SparseSlots &operator=(const SparseSlots &)=delete;
++  Slot &operator[](unsigned index) {
++   const uint32_t bit=uint32_t{1}<<index;
++   if(!(live&bit)) {
++    new(&entries[index].slot) Slot;
++    live|=bit;
++   }
++   return entries[index].slot;
++  }
++  ~SparseSlots() {
++   while(live) {
++    const unsigned index=31u-__builtin_clz(live);
++    live^=uint32_t{1}<<index;
++    entries[index].slot.~Slot();
++   }
++  }
++ };
+  struct Stage {
+-  Slot buffers[31],textures[32],samplers[16];
++  SparseSlots<31> buffers;
++  SparseSlots<32> textures;
++  SparseSlots<16> samplers;
+   NSUInteger offsets[31];
+  } stages[2];
+@@ -3350,2 +3383,7 @@
+  void report() const {
++  uint32_t touched=0;
++  for(const auto &stage:stages)
++   touched+=__builtin_popcount(stage.buffers.live)+__builtin_popcount(stage.textures.live)+__builtin_popcount(stage.samplers.live);
++  LaunchProfile::bindingCounts[LaunchProfile::Tables].fetch_add(1,std::memory_order_relaxed);
++  LaunchProfile::bindingCounts[LaunchProfile::Touched].fetch_add(touched,std::memory_order_relaxed);
+   for(unsigned i=0;i<LaunchProfile::BindingKinds;++i)
