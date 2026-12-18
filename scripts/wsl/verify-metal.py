@@ -119,7 +119,12 @@ def prepare_sources(work, mode, reference):
     if expected:
         require([path.name for path in changes[-len(expected)-1:]] == ['metal-render-offset.patch', *expected],
                 'pass snapshot order')
-    require((changes[-1].name == 'metal-render-sparse.patch') == (mode == 'sparse'), 'sparse binding order')
+    bindings = ['metal-render-sparse.patch', 'metal-render-tablecell.patch']
+    selected = bindings if mode == 'tablecell' else bindings[:1] if mode == 'sparse' else []
+    require([path.name for path in changes if path.name in bindings] == selected, 'unexpected binding experiment')
+    if selected:
+        require([path.name for path in changes[-len(selected)-1:]] == ['metal-render-offset.patch', *selected],
+                'sparse binding order')
     for patch in changes:
         if patch.name == 'metal-render-offset.patch':
             require(metal.digest(frontend) == reference['sources'][metal.frontend.name], 'reuse source')
@@ -222,10 +227,12 @@ def compile_metal(work, mode, output):
     require((b'fallback=%llu inplace=1' in raw) == (mode in ('emplace', 'mrt', 'blankcache')), 'in-place pass instrumentation')
     require((b'inplace=1 dual=%llu triple=%llu' in raw) == (mode in ('mrt', 'blankcache')), 'MRT instrumentation')
     require((b'triple=%llu filled=%llu kept=%llu' in raw) == (mode == 'blankcache'), 'blank slot instrumentation')
-    if mode == 'blankcache':
+    if mode in ('blankcache', 'tablecell'):
         exports = subprocess.check_output(['llvm-objdump-20', '--macho', '--exports-trie', binary])
-        require(b'NBPassPrefix' not in exports, 'pass workspace must stay private to the bundle')
-    require((b'detail sparse tables=' in raw) == (mode == 'sparse'), 'sparse binding instrumentation')
+        private = b'NBPassPrefix' if mode == 'blankcache' else b'NBRenderBindings'
+        require(private not in exports, 'workspace must stay private to the bundle')
+    require((b'detail sparse tables=' in raw) == (mode in ('sparse', 'tablecell')), 'sparse binding instrumentation')
+    require((b'slots=%llu cell=%llu' in raw) == (mode == 'tablecell'), 'binding cell instrumentation')
     expected = IR3_FLAGS.get(mode, BASE_IR3)
     require(raw.count(BASE_IR3) == raw.count(expected + b'\0') == 1, 'IR3 frontend flags')
     driver_bytes = (bundle / 'libvulkan_freedreno.dylib').read_bytes()
@@ -258,7 +265,7 @@ def compile_metal(work, mode, output):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('mode', choices=('reuse', 'offset', 'nohoist', 'indexfast', 'noubo', 'hotorder',
-                                         'passpack', 'sparse', 'emplace', 'mrt', 'blankcache'))
+                                         'passpack', 'sparse', 'emplace', 'mrt', 'blankcache', 'tablecell'))
     parser.add_argument('label')
     args = parser.parse_args()
     folder = ROOT / '.local/gfx-work/yuanshen'

@@ -29,8 +29,10 @@ def bindings(window, mode, counters):
                            r'textures=(?P<textures>\d+) samplers=(?P<samplers>\d+) states=(?P<states>\d+)')]
     if mode != 'reuse':
         patterns.append(re.compile(r'detail offset moves=(?P<moves>\d+)'))
-    if mode == 'sparse':
-        patterns.append(re.compile(r'detail sparse tables=(?P<tables>\d+) slots=(?P<slots>\d+)'))
+    sparse = mode in ('sparse', 'tablecell')
+    if sparse:
+        suffix = r' cell=(?P<cell>\d+)' if mode == 'tablecell' else ''
+        patterns.append(re.compile(r'detail sparse tables=(?P<tables>\d+) slots=(?P<slots>\d+)' + suffix))
     rows = []
     pending = None
     for event in window:
@@ -44,6 +46,8 @@ def bindings(window, mode, counters):
             match = patterns[index].fullmatch(text)
             require(match, '绑定分片顺序或字段变化')
             pending.update({key: int(value) for key, value in match.groupdict().items()})
+            if 'cell' in pending:
+                require(pending['cell'] <= pending['tables'] + 2, '存储槽累计命中超过表数')
             index += 1
             if index == len(patterns):
                 rows.append(pending)
@@ -53,16 +57,22 @@ def bindings(window, mode, counters):
         change = HOST['delta'](left, right)
         require(change['ticks'] > 0 and sum(change[key] for key in ('buffers', 'textures', 'samplers', 'states'))
                 <= change['checked'], '绑定命中超过检查数')
-        if mode == 'sparse':
+        if sparse:
             require(change['slots'] <= SLOTS * change['tables'] and
                     abs(change['tables'] - change['passes']) <= 2, '阶段槽位或表数异常')
+            if mode == 'tablecell':
+                require(change['cell'] <= change['tables'] + 2, '存储槽区间命中超过表数')
     delta = HOST['delta'](rows[0], rows[-1])
     require(delta['passes'] == counters['passes'] and delta['checked'] > 0, '绑定窗口变化')
-    if mode == 'sparse':
+    if sparse:
         require(delta['tables'] and abs(delta['tables'] - delta['passes']) <= 2 and
                 0 < delta['slots'] <= SLOTS * delta['tables'], '没有有效绑定表')
         delta.update(slots_per_table=round(delta['slots'] / delta['tables'], 3),
                      untouched=SLOTS * delta['tables'] - delta['slots'])
+        if mode == 'tablecell':
+            require(0 < delta['cell'] <= delta['tables'], '没有有效存储槽命中')
+            delta.update(heap_tables=delta['tables'] - delta['cell'],
+                         cell_pct=round(100 * delta['cell'] / delta['tables'], 3))
     return delta
 
 
@@ -175,8 +185,10 @@ def analyze(name, expected):
     variants = set(inputs).intersection(PAIR['EXPERIMENTS'].values())
     stages = STAGES[:STAGES.index(expected)+1] if expected in STAGES else ()
     wanted = {PAIR['EXPERIMENTS'][stage] for stage in stages}
-    if expected == 'sparse':
+    if expected in ('sparse', 'tablecell'):
         wanted.add(PAIR['EXPERIMENTS']['sparse'])
+    if expected == 'tablecell':
+        wanted.add(PAIR['EXPERIMENTS']['tablecell'])
     require(variants == wanted, '混入其他实验')
     if expected:
         for path in variants | {OFFSET, REUSE}:
@@ -219,6 +231,7 @@ if __name__ == '__main__':
     pair = parser.add_mutually_exclusive_group()
     pair.add_argument('--pair', dest='experiment', action='store_const', const='passpack', help='offset 对 passpack')
     pair.add_argument('--sparse-pair', dest='experiment', action='store_const', const='sparse', help='offset 对 sparse')
+    pair.add_argument('--tablecell-pair', dest='experiment', action='store_const', const='tablecell', help='sparse 对 tablecell')
     pair.add_argument('--emplace-pair', dest='experiment', action='store_const', const='emplace', help='passpack 对 emplace')
     pair.add_argument('--mrt-pair', dest='experiment', action='store_const', const='mrt', help='emplace 对 mrt')
     pair.add_argument('--blankcache-pair', dest='experiment', action='store_const', const='blankcache', help='mrt 对 blankcache')

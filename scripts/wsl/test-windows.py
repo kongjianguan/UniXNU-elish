@@ -309,29 +309,44 @@ int main() {
                 subprocess.run([executable], cwd=folder, check=True)
 
     def test_sparse_binding_lifetime(self):
+        self.check_binding_lifetime('offset', 'sparse')
+
+    def test_binding_cell(self):
+        self.check_binding_lifetime('sparse', 'tablecell')
+
+    def check_binding_lifetime(self, control, experiment):
         tools = runpy.run_path(str(ROOT / 'scripts/wsl/verify-metal.py'))
         profile = tools['door_profile']
         receipt = json.loads((ROOT / '.local/gfx-work/yuanshen/profile73reuse/readback/build.json').read_bytes())
         program = (ROOT / 'sprints/20261218/door-sparse/slots.mm').read_text()
+        cell = experiment == 'tablecell'
+        if cell:
+            extra = (ROOT / 'sprints/20261218/door-tablecell/cell.mm').read_text()
+            program = program.replace('#include "cell.inc"', extra)
         with profile.reserve(16):
-            for mode in ('offset', 'sparse'):
+            for mode in (control, experiment):
                 folder = self.folder / mode
                 folder.mkdir()
                 with patch.object(profile.rust_bridge, 'patches', profile.rust_bridge.patches.copy()):
                     patches = tools['prepare_sources'](folder, mode, receipt)
                 source = (folder / tools['metal'].frontend.name).read_text()
-                if mode == 'offset':
+                if mode == control:
                     baseline = patches, source
                 else:
-                    self.assertEqual(patches, [*baseline[0], tools['BRIDGE'] / 'metal-render-sparse.patch'])
+                    self.assertEqual(patches, [*baseline[0], tools['BRIDGE'] / f'metal-render-{experiment}.patch'])
                     self.assertEqual(source.split('@implementation NBEncoder', 1)[1],
                                      baseline[1].split('@implementation NBEncoder', 1)[1])
                 kinds = source[source.index('enum BindingKind'):source.index('static void drawTimes()')]
-                table = source[source.index('struct NBRenderBindings {'):source.index('@implementation NBEncoder')]
-                program = program.replace(f'#include "{mode}.inc"', 'namespace LaunchProfile {\n' + kinds + '}\n' + table)
+                prefix = 'struct __attribute__((visibility("hidden"))) NBRenderBindings' if mode == 'tablecell' else 'struct NBRenderBindings {'
+                table = source[source.index(prefix):source.index('@implementation NBEncoder')]
+                role = 'control' if mode == control else 'experiment'
+                program = program.replace(f'#include "{role}.inc"', 'namespace LaunchProfile {\n' + kinds + '}\n' + table)
             executable = self.folder / 'slots'
+            checks = ['-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-fno-omit-frame-pointer'] \
+                if os.environ.get('ELISH_BATCH_SANITIZE') == '1' else []
             subprocess.run(['clang++-20', '-std=c++17', '-O2', '-Wall', '-Werror', '-fobjc-arc',
-                            '-fobjc-runtime=macosx-10.15', '-fno-exceptions', '-x', 'objective-c++', '-',
+                            '-fobjc-runtime=macosx-10.15', '-fno-exceptions', '-pthread', *checks,
+                            '-DTEST_CELL=' + str(int(cell)), '-x', 'objective-c++', '-',
                             '-o', executable], input=program, text=True, check=True,
                            env=dict(os.environ, TMPDIR=str(self.folder)))
             subprocess.run([executable], cwd=self.folder, check=True)

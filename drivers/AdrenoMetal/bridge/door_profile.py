@@ -89,8 +89,8 @@ def aspect_driver(additions):
     return driver
 
 def configure(mode):
-    if mode in ('offset','nohoist','indexfast','noubo','passpack','sparse','emplace','mrt','blankcache'):
-        parent={'offset':'reuse','emplace':'passpack','mrt':'emplace','blankcache':'mrt'}.get(mode,'offset')
+    if mode in ('offset','nohoist','indexfast','noubo','passpack','sparse','emplace','mrt','blankcache','tablecell'):
+        parent={'offset':'reuse','emplace':'passpack','mrt':'emplace','blankcache':'mrt','tablecell':'sparse'}.get(mode,'offset')
         additions,patches=configure(parent)
         return [*additions,mode],[*patches,bridge/f'metal-render-{mode}.patch']
     stages=('bindings','routing','lanes','steady','progress','fragment','pages')

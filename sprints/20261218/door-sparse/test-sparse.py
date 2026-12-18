@@ -49,6 +49,28 @@ class SparseTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.parse(self.rows)
 
+    def test_cell_counts(self):
+        rows = self.rows.copy()
+        for index in range(3):
+            row = rows[index*4+3]
+            rows[index*4+3] = dict(row, detail=row['detail'] + f' cell={9*index}')
+        result = self.parse(rows, 'tablecell')
+        self.assertEqual((result['cell'], result['heap_tables'], result['cell_pct']), (18, 2, 90))
+        with self.assertRaises(ValueError):
+            self.parse(rows)
+        for invalid in (self.rows, rows[:-1]+self.rows[-1:]):
+            with self.assertRaises(ValueError):
+                self.parse(invalid, 'tablecell')
+
+    def test_cell_drift(self):
+        for counts in ((0, 0, 0), (0, 9, 8), (0, 4, 18), (0, 11, 21), (100, 110, 120)):
+            rows = self.rows.copy()
+            for index, count in enumerate(counts):
+                row = rows[index*4+3]
+                rows[index*4+3] = dict(row, detail=row['detail'] + f' cell={count}')
+            with self.assertRaises(ValueError):
+                self.parse(rows, 'tablecell')
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

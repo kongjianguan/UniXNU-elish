@@ -1,0 +1,43 @@
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -890,2 +890,3 @@
+ static std::atomic_uint64_t bindingCounts[BindingKinds]{};
++static std::atomic_uint64_t cellTables{0};
+ static void drawTimes() {
+@@ -939,4 +940,5 @@
+- snprintf(bindings,sizeof bindings,"detail sparse tables=%llu slots=%llu",
++ snprintf(bindings,sizeof bindings,"detail sparse tables=%llu slots=%llu cell=%llu",
+   (unsigned long long)bindingCounts[Tables].load(std::memory_order_relaxed),
+-  (unsigned long long)bindingCounts[Touched].load(std::memory_order_relaxed));
++  (unsigned long long)bindingCounts[Touched].load(std::memory_order_relaxed),
++  (unsigned long long)cellTables.load(std::memory_order_relaxed));
+  write(bindings);
+@@ -3321,2 +3323,5 @@
+-struct NBRenderBindings {
++struct __attribute__((visibility("hidden"))) NBRenderBindings final {
++ static void *operator new(size_t bytes);
++ static void operator delete(void *pointer) noexcept;
++ bool inCell() const noexcept;
+  struct Slot {
+@@ -3388,2 +3393,3 @@
+   LaunchProfile::bindingCounts[LaunchProfile::Touched].fetch_add(touched,std::memory_order_relaxed);
++  if(inCell())LaunchProfile::cellTables.fetch_add(1,std::memory_order_relaxed);
+   for(unsigned i=0;i<LaunchProfile::BindingKinds;++i)
+@@ -3392,2 +3398,17 @@
+ };
++static_assert(sizeof(NBRenderBindings)==3264);
++alignas(NBRenderBindings) static unsigned char bindingCell[sizeof(NBRenderBindings)];
++static std::atomic_flag bindingCellBusy=ATOMIC_FLAG_INIT;
++void *NBRenderBindings::operator new(size_t bytes) {
++ if(bytes==sizeof(NBRenderBindings) && !bindingCellBusy.test_and_set(std::memory_order_acquire))
++  return bindingCell;
++ return ::operator new(bytes);
++}
++void NBRenderBindings::operator delete(void *pointer) noexcept {
++ if(pointer==bindingCell)bindingCellBusy.clear(std::memory_order_release);
++ else ::operator delete(pointer);
++}
++bool NBRenderBindings::inCell() const noexcept {
++ return static_cast<const void *>(this)==bindingCell;
++}
+ @implementation NBEncoder {

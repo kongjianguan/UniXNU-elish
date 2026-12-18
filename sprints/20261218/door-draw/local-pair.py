@@ -19,10 +19,11 @@ ORDER = 'drivers/AdrenoMetal/bridge/render-hot.order'
 EXPERIMENTS.update(noubo='drivers/AdrenoMetal/bridge/metal-render-noubo.patch', hotorder=ORDER,
                    passpack='drivers/AdrenoMetal/bridge/metal-render-passpack.patch',
                    sparse='drivers/AdrenoMetal/bridge/metal-render-sparse.patch',
+                   tablecell='drivers/AdrenoMetal/bridge/metal-render-tablecell.patch',
                    emplace='drivers/AdrenoMetal/bridge/metal-render-emplace.patch',
                    mrt='drivers/AdrenoMetal/bridge/metal-render-mrt.patch',
                    blankcache='drivers/AdrenoMetal/bridge/metal-render-blankcache.patch')
-BASELINES = {'emplace': 'passpack', 'mrt': 'emplace', 'blankcache': 'mrt'}
+BASELINES = {'emplace': 'passpack', 'mrt': 'emplace', 'blankcache': 'mrt', 'tablecell': 'sparse'}
 sys.path[:0] = [str(SCRIPTS), str(SCRIPTS / 'wsl')]
 import elish_disk
 from macho_sign import SIGNER, SIGNER_SHA256, verify_metal

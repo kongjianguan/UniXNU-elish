@@ -4,15 +4,17 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <new>
+#include <thread>
 
 using NSUInteger=uint64_t;
 #define nil nullptr
 namespace Control {
-#include "offset.inc"
+#include "control.inc"
 }
 namespace Experiment {
-#include "sparse.inc"
+#include "experiment.inc"
 }
 
 static int objects[160];
@@ -20,6 +22,10 @@ static std::array<unsigned,160> references;
 static std::array<int,160> order;
 static unsigned released, empty;
 static bool destroying;
+#if TEST_CELL
+static bool reenter;
+static void checkReentry();
+#endif
 
 extern "C" void *retainObject(void *value) asm("objc_retain");
 extern "C" void *retainObject(void *value) {
@@ -35,6 +41,9 @@ extern "C" void releaseObject(void *value) {
  const auto index=static_cast<int *>(value)-objects;
  assert(index>=0 && index<160 && references[index]>0);
  --references[index];
+#if TEST_CELL
+ if(reenter)checkReentry();
+#endif
  if(destroying) {
   assert(released<order.size());
   order[released++]=index;
@@ -76,6 +85,10 @@ template<class Table> static void exercise(const std::array<bool,158> &selected)
  for(unsigned count:references)assert(!count);
 }
 
+#if TEST_CELL
+#include "cell.inc"
+#endif
+
 int main() {
  namespace Stats=Experiment::LaunchProfile;
  unsigned total=0, baselineEmpty=0, sparseEmpty=0;
@@ -88,7 +101,7 @@ int main() {
   for(bool active:selected)used+=active;
   total+=used;
   exercise<Control::NBRenderBindings>(selected);
-  assert(released==used+2 && empty==158-used);
+  assert(released==used+2 && empty==(TEST_CELL?0:158-used));
   baselineEmpty+=empty;
   const auto original=order;
   exercise<Experiment::NBRenderBindings>(selected);
@@ -98,4 +111,8 @@ int main() {
  }
  printf("tables=161 slots=%u empty_releases=%u/%u bytes=%zu/%zu\n",total,baselineEmpty,sparseEmpty,
         sizeof(Control::NBRenderBindings),sizeof(Experiment::NBRenderBindings));
+#if TEST_CELL
+ assert(Stats::cellTables==161);
+ checkCell();
+#endif
 }
