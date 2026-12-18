@@ -16,7 +16,7 @@ from measure import require
 PAIR = runpy.run_path(str(HERE.parent / 'door-draw/local-pair.py'))
 WORKER = runpy.run_path(str(HERE.parent / 'door-index/worker-pc.py'))
 HOST = runpy.run_path(str(hotspots.PROFILE / 'host-cost.py'))
-PACK = re.compile(r'detail passPack packed=(\d+) fallback=(\d+)( inplace=1)?')
+PACK = re.compile(r'detail passPack packed=(\d+) fallback=(\d+)( inplace=1)?(?: dual=(\d+) triple=(\d+))?')
 OFFSET = 'drivers/AdrenoMetal/bridge/metal-render-offset.patch'
 REUSE = 'drivers/AdrenoMetal/bridge/metal-render-reuse.patch'
 SLOTS = 2 * (31 + 32 + 16)
@@ -64,7 +64,8 @@ def bindings(window, mode, counters):
     return delta
 
 
-def snapshots(events, packed, inplace=False):
+def snapshots(events, packed, inplace=False, mrt=False):
+    require(not mrt or (packed and inplace), '多目标需要原位快照')
     rows = []
     pending = None
     for event in events:
@@ -77,9 +78,12 @@ def snapshots(events, packed, inplace=False):
                 pending = None
         elif text.startswith('detail passPack'):
             match = PACK.fullmatch(text)
-            require(packed and pending and match and bool(match[3]) == inplace and
+            require(packed and pending and match and bool(match[3]) == inplace and (match[4] is not None) == mrt and
                     0 <= event['ticks'] - pending['ticks'] <= 1_920_000,
                     '快照计数来源或时间不匹配')
+            if mrt:
+                pending.update(dual=int(match[4]), triple=int(match[5]))
+                require(pending['dual'] + pending['triple'] <= int(match[1]) + 2, '多目标累计超过快照数')
             rows.append(dict(**pending, packed=int(match[1]), fallback=int(match[2])))
             pending = None
     require(len(rows) >= 3 and pending is None, '配对统计不足')
@@ -88,6 +92,8 @@ def snapshots(events, packed, inplace=False):
         change = HOST['delta'](left, right)
         if packed:
             require(abs(change['packed'] + change['fallback'] - change['passes']) <= 2, '区间计数不守恒')
+        if mrt:
+            require(change['dual'] + change['triple'] <= change['packed'] + 2, '多目标区间超过快照数')
     delta = HOST['delta'](rows[0], rows[-1])
     require(delta['passes'] > 0, '无渲染编码器')
     result = dict(snapshots=len(rows), range_us=[round(row['ticks'] / 19.2) for row in (rows[0], rows[-1])], **delta)
@@ -96,6 +102,9 @@ def snapshots(events, packed, inplace=False):
         require(delta['packed'] > 0 and abs(attempts - delta['passes']) <= 2, '命中缺失或计数不守恒')
         result['packed_pct'] = round(100 * delta['packed'] / attempts, 3)
         result['inplace'] = inplace
+        if mrt:
+            require(min(delta['dual'], delta['triple']) > 0 and delta['dual'] + delta['triple'] <= delta['packed'] + 2,
+                    '双、三目标命中不足或超出总量')
     return result
 
 
@@ -115,9 +124,27 @@ def advice(events, start, end):
 def attachment_limits(steps):
     slots = {step['index']: sorted(item['slot'] for item in step['attachments']) for step in steps}
     require(list(slots) == list(range(1, len(steps) + 1)) and
-            all(row and all(0 <= slot <= 9 for slot in row) for row in slots.values()), '附件槽位异常')
+            all(row and len(row) == len(set(row)) and all(0 <= slot <= 9 for slot in row) for row in slots.values()),
+            '附件槽位异常')
     blocked = [index for index, row in slots.items() if any(1 <= slot < 8 for slot in row)]
-    return dict(slots=slots, forced_fallback=blocked, max_eligible=len(steps) - len(blocked))
+    colors = {index: [slot for slot in slots[index] if slot < 8] for index in blocked}
+    dual = [index for index in blocked if colors[index] == [0, 1]]
+    triple = [index for index in blocked if colors[index] == [0, 1, 2]]
+    other = sorted(set(blocked) - set(dual) - set(triple))
+    return dict(slots=slots, forced_fallback=blocked, max_eligible=len(steps) - len(blocked),
+                dual=dual, triple=triple, mrt_fallback=other, mrt_max_eligible=len(steps) - len(other))
+
+
+def mrt_cost(frames, excluded, limits):
+    indices = limits['dual'] + limits['triple']
+    totals = []
+    for frame in frames:
+        if any(step['seq'] in excluded for step in frame):
+            continue
+        require(len(frame) == len(limits['slots']), '帧与附件布局步数不符')
+        totals.append(sum(frame[index-1]['end'] - frame[index-1]['begin'] for index in indices))
+    require(totals, '无完整多目标采样帧')
+    return measure.median(totals)
 
 
 def analyze(name, expected):
@@ -131,9 +158,11 @@ def analyze(name, expected):
     image = Path(measure.read(folder / 'result.json')['image']['path'])
     inputs = measure.read(measure.root / image.with_name(image.parent.name + '.manifest.json'))['inputs']
     variants = set(inputs).intersection(PAIR['EXPERIMENTS'].values())
-    wanted = {PAIR['EXPERIMENTS'][expected]} if expected in ('passpack', 'sparse', 'emplace') else set()
-    if expected == 'emplace':
+    wanted = {PAIR['EXPERIMENTS'][expected]} if expected in ('passpack', 'sparse', 'emplace', 'mrt') else set()
+    if expected in ('emplace', 'mrt'):
         wanted.add(PAIR['EXPERIMENTS']['passpack'])
+    if expected == 'mrt':
+        wanted.add(PAIR['EXPERIMENTS']['emplace'])
     require(variants == wanted, '混入其他实验')
     if expected:
         for path in variants | {OFFSET, REUSE}:
@@ -148,9 +177,12 @@ def analyze(name, expected):
     require(not draws['interrupted'] and draws['window_us'] == [start, end], '渲染时间窗口变化')
     hotspots.draw_groups(draws['slices'])
     frames, meters, probes = hotspots.frame_samples(events, start, end)
-    gpu = hotspots.gpu_budget(frames, meters, probes | {item['seq'] for item in draws['slices']})
+    excluded = probes | {item['seq'] for item in draws['slices']}
+    gpu = hotspots.gpu_budget(frames, meters, excluded)
+    limits = attachment_limits(profile['stages'][0]['steps'])
     window = [row for row in events if start <= row['ticks'] / 19.2 < end]
-    counters = snapshots(window, expected in ('passpack', 'emplace'), expected == 'emplace')
+    counters = snapshots(window, expected in ('passpack', 'emplace', 'mrt'), expected in ('emplace', 'mrt'),
+                         expected == 'mrt')
     require(counters['snapshots'] == host['snapshots'], '编码与渲染计数采样不完整')
     mode = expected or ('offset' if OFFSET in inputs else 'reuse')
     usage = bindings(window, mode, counters) if REUSE in inputs else None
@@ -163,7 +195,7 @@ def analyze(name, expected):
                 gpu_clean=gpu['clean'], hot_gpu_us=gpu['medians']['hot_us'],
                 encoder_cpu_us=cpu['encoder']['mean'], graphics_cpu_us=cpu['graphics']['mean'], bindings=usage,
                 reports=measured['reports'], memory_refusals=measured['memory_refusals'],
-                attachment_limits=attachment_limits(profile['stages'][0]['steps']),
+                attachment_limits=limits, mrt_gpu_us=mrt_cost(frames, excluded, limits),
                 make=host['methods']['make'], end=host['methods']['end'], counters=counters,
                 worker=advice(events, start, end))
 
@@ -175,13 +207,14 @@ if __name__ == '__main__':
     pair.add_argument('--pair', dest='experiment', action='store_const', const='passpack', help='offset 对 passpack')
     pair.add_argument('--sparse-pair', dest='experiment', action='store_const', const='sparse', help='offset 对 sparse')
     pair.add_argument('--emplace-pair', dest='experiment', action='store_const', const='emplace', help='passpack 对 emplace')
+    pair.add_argument('--mrt-pair', dest='experiment', action='store_const', const='mrt', help='emplace 对 mrt')
     parser.add_argument('runs', nargs='+')
     args = parser.parse_args()
     measure.root = args.root.resolve(strict=True)
     measure.RUNS = measure.root / '.local/gfx-hil'
     if args.experiment and len(args.runs) != 2:
         parser.error('对照需要两个场次')
-    baseline = 'passpack' if args.experiment == 'emplace' else 'offset'
+    baseline = {'emplace': 'passpack', 'mrt': 'emplace'}.get(args.experiment, 'offset')
     modes = (baseline, args.experiment) if args.experiment else [None] * len(args.runs)
     runs = [analyze(name, mode) for name, mode in zip(args.runs, modes)]
     require(len(set(row['image'] for row in runs)) == len(runs), '镜像重复')

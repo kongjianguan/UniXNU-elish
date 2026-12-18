@@ -9,12 +9,12 @@ import subprocess
 TOOLS = runpy.run_path(str(Path(__file__).resolve().parent.parent / 'door-pass/pass-binary.py'))
 PAIR = TOOLS['PAIR']
 check = PAIR['check']
-MEMORY = re.compile(r'(ldr|ldur|ldp|str|stur|stp) ([xq]\d+)(?:, ([xq]\d+))?, \[(x\d+)(?:, #(0x[\da-f]+))?\]')
-ADD = re.compile(r'add (x\d+), (x\d+), #(0x[\da-f]+)')
+MEMORY = re.compile(r'(ldr|ldur|ldp|str|stur|stp) ([xq]\d+)(?:, ([xq]\d+))?, \[(x\d+|sp)(?:, #(0x[\da-f]+))?\]')
+ADD = re.compile(r'add (x\d+), (x\d+|sp), #(0x[\da-f]+)')
 
 
-def verify_snapshot(instructions):
-    pointers = {'x8': ('pass', 0), 'x22': ('slot', 0)}
+def transfers(instructions, pointers):
+    pointers = pointers.copy()
     registers = {}
     written = {}
     for instruction in instructions:
@@ -41,6 +41,11 @@ def verify_snapshot(instructions):
                     check(target not in written, '重复写入快照')
                     written[target] = source
             offset += width
+    return written
+
+
+def verify_snapshot(instructions):
+    written = transfers(instructions, {'x8': ('pass', 0), 'x22': ('slot', 0)})
     expected = [*range(240), *range(960, 1272)]
     check(written == dict(enumerate(expected, 16)), '描述符来源或快照范围不符')
     return len(written)

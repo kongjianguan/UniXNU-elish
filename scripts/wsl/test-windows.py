@@ -253,7 +253,7 @@ int main() {
         receipt = json.loads((ROOT / '.local/gfx-work/yuanshen/profile73reuse/readback/build.json').read_bytes())
         program = (ROOT / 'sprints/20261218/door-emplace/batch.mm').read_text()
         with profile.reserve(16):
-            for mode in ('passpack', 'emplace'):
+            for mode in ('passpack', 'emplace', 'mrt'):
                 folder = self.folder / mode
                 folder.mkdir()
                 with patch.object(profile.rust_bridge, 'patches', profile.rust_bridge.patches.copy()):
@@ -264,25 +264,35 @@ int main() {
                     begin = source.index(start)
                     return source[begin:source.index(stop, begin)]
 
-                snapshot = section('struct NBPassSnapshot {', 'struct NBRenderBindings {')
+                prefix = 'template<unsigned Count> struct NBPassPrefix {' if mode == 'mrt' else 'struct NBPassSnapshot {'
+                snapshot = section(prefix, 'struct NBRenderBindings {')
                 body = section('   auto desc=snapshot.restore();', '   current.handle=created;')
                 fallback = section('  made=[self encoder:current make:^{', '  ((NBRenderEncoder *)made).resolveCopies')
                 if mode == 'passpack':
                     baseline = patches, snapshot, body, fallback
-                else:
+                    continue
+                if mode == 'emplace':
                     self.assertEqual(patches, [*baseline[0], tools['BRIDGE'] / 'metal-render-emplace.patch'])
                     self.assertEqual((snapshot, body, fallback), baseline[1:])
                     self.assertIn('return [=,snapshot=NBPassSnapshot(pass)]{', source)
                     self.assertIn('enqueueFactory(factory,LaunchProfile::Make);', source)
-            batch = section('class EncodeBatch {', 'struct EncodeThread {')
-            queue = section('template<class Factory> static void enqueueFactory', 'static void encodeDrain()')
-            program = program.replace('#include "batch.inc"', batch + snapshot).replace('#include "queue.inc"', queue)
-            executable = self.folder / 'batch'
-            subprocess.run(['clang++-20', '-std=c++17', '-O2', '-Wall', '-Werror', '-fobjc-arc',
-                            '-fobjc-runtime=macosx-10.15', '-fno-exceptions', '-pthread', '-I', folder,
-                            '-x', 'objective-c++', '-', '-o', executable], input=program, text=True, check=True,
-                           env=dict(os.environ, TMPDIR=str(self.folder)))
-            subprocess.run([executable], cwd=self.folder, check=True)
+                    direct = patches
+                else:
+                    self.assertEqual(patches, [*direct, tools['BRIDGE'] / 'metal-render-mrt.patch'])
+                    self.assertEqual((body, fallback), baseline[2:])
+                    self.assertIn('return [=,snapshot=Snapshot(pass)]{', source)
+                    self.assertIn('const bool multi=queuePass && !compact && NBMrtSnapshot::fits(pass);', source)
+                    for name in ('single', 'wide'):
+                        self.assertIn(f'enqueueFactory({name},LaunchProfile::Make);', source)
+                batch = section('class EncodeBatch {', 'struct EncodeThread {')
+                queue = section('template<class Factory> static void enqueueFactory', 'static void encodeDrain()')
+                fixture = program.replace('#include "batch.inc"', batch + snapshot).replace('#include "queue.inc"', queue)
+                executable = folder / 'batch'
+                subprocess.run(['clang++-20', '-std=c++17', '-O2', '-Wall', '-Werror', '-fobjc-arc',
+                                '-fobjc-runtime=macosx-10.15', '-fno-exceptions', '-pthread', '-I', folder,
+                                '-DTEST_MRT=' + str(int(mode == 'mrt')), '-x', 'objective-c++', '-', '-o', executable],
+                               input=fixture, text=True, check=True, env=dict(os.environ, TMPDIR=str(folder)))
+                subprocess.run([executable], cwd=folder, check=True)
 
     def test_sparse_binding_lifetime(self):
         tools = runpy.run_path(str(ROOT / 'scripts/wsl/verify-metal.py'))

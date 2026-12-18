@@ -1,0 +1,88 @@
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -891,2 +891,3 @@
+ static std::atomic_uint64_t packedPasses{0},fallbackPasses{0};
++static std::atomic_uint64_t dualPasses{0},triplePasses{0};
+ static void drawTimes() {
+@@ -941,4 +942,6 @@
+- snprintf(bindings,sizeof bindings,"detail passPack packed=%llu fallback=%llu inplace=1",
++ snprintf(bindings,sizeof bindings,"detail passPack packed=%llu fallback=%llu inplace=1 dual=%llu triple=%llu",
+   (unsigned long long)packedPasses.load(std::memory_order_relaxed),
+-  (unsigned long long)fallbackPasses.load(std::memory_order_relaxed));
++  (unsigned long long)fallbackPasses.load(std::memory_order_relaxed),
++  (unsigned long long)dualPasses.load(std::memory_order_relaxed),
++  (unsigned long long)triplePasses.load(std::memory_order_relaxed));
+  write(bindings);
+@@ -3325,21 +3328,27 @@
+-struct NBPassSnapshot {
++template<unsigned Count> struct NBPassPrefix {
++ static_assert(Count==1 || Count==3);
+  static constexpr size_t tailOffset=offsetof(NmbRenderPassDescriptor,width);
+- NmbPassAttachment color,empty,depth,stencil;
++ std::array<NmbPassAttachment,Count+1> colors;
++ NmbPassAttachment depth,stencil;
+  std::array<uint8_t,sizeof(NmbRenderPassDescriptor)-tailOffset> tail;
+  static bool fits(const NmbRenderPassDescriptor &source) {
+-  const auto &unused=source.colors[1];
++  if constexpr(Count==3) {
++   if(!source.colors[0].texture || !source.colors[1].texture)return false;
++   if(!source.colors[2].texture && source.colors[2].resolve_texture)return false;
++  }
++  const auto &unused=source.colors[Count];
+   if(unused.texture || unused.resolve_texture)return false;
+-  for(unsigned index=2;index<8;++index)
++  for(unsigned index=Count+1;index<8;++index)
+    if(memcmp(&source.colors[index],&unused,sizeof unused))return false;
+   return true;
+  }
+- explicit NBPassSnapshot(const NmbRenderPassDescriptor &source):
+-  color(source.colors[0]),empty(source.colors[1]),depth(source.depth),stencil(source.stencil) {
++ explicit NBPassPrefix(const NmbRenderPassDescriptor &source):depth(source.depth),stencil(source.stencil) {
++  memcpy(colors.data(),source.colors,sizeof colors);
+   memcpy(tail.data(),reinterpret_cast<const uint8_t *>(&source)+tailOffset,tail.size());
+  }
+  NmbRenderPassDescriptor restore() const {
+   NmbRenderPassDescriptor result{};
+-  result.colors[0]=color;
+-  for(unsigned index=1;index<8;++index)result.colors[index]=empty;
++  for(unsigned index=0;index<Count;++index)result.colors[index]=colors[index];
++  for(unsigned index=Count;index<8;++index)result.colors[index]=colors[Count];
+   result.depth=depth;
+   result.stencil=stencil;
+@@ -3349,4 +3358,7 @@
+ };
++using NBPassSnapshot=NBPassPrefix<1>;
++using NBMrtSnapshot=NBPassPrefix<3>;
+ static_assert(std::is_trivially_copyable<NmbRenderPassDescriptor>::value);
+ static_assert(NBPassSnapshot::tailOffset==10*sizeof(NmbPassAttachment));
++static_assert(sizeof(NBMrtSnapshot)==792);
+ static_assert(sizeof(NmbRenderPassDescriptor)==1272 && sizeof(NBPassSnapshot)==552);
+@@ -4601,7 +4613,11 @@
+- if(LaunchProfile::enabled && gEncodeThread && !onEncodeQueue() && !_dumpPending.count &&
+-    !gDrawStats && !dumpRange().first && !gWatchSources && NBPassSnapshot::fits(pass)) {
++ const bool queuePass=LaunchProfile::enabled && gEncodeThread && !onEncodeQueue() && !_dumpPending.count &&
++    !gDrawStats && !dumpRange().first && !gWatchSources;
++ const bool compact=queuePass && NBPassSnapshot::fits(pass);
++ const bool multi=queuePass && !compact && NBMrtSnapshot::fits(pass);
++ if(compact || multi) {
+   if(self.committed){[self refuse:@"renderEncoder after commit"];return nil;}
+   current.commandBuffer=self;
+-  auto factory=[&]{
+-   return [=,snapshot=NBPassSnapshot(pass)]{
++  auto factory=[&](auto *type){
++   using Snapshot=std::remove_pointer_t<decltype(type)>;
++   return [=,snapshot=Snapshot(pass)]{
+    auto desc=snapshot.restore();
+@@ -4624,4 +4640,10 @@
+-  static_assert(sizeof(decltype(factory()))==584);
++  auto single=[&]{return factory(static_cast<NBPassSnapshot *>(nullptr));};
++  auto wide=[&]{return factory(static_cast<NBMrtSnapshot *>(nullptr));};
++  static_assert(sizeof(decltype(single()))==584 && sizeof(decltype(wide()))==824);
+   LaunchProfile::packedPasses.fetch_add(1,std::memory_order_relaxed);
+-  enqueueFactory(factory,LaunchProfile::Make);
++  if(multi) {
++   auto &counter=pass.colors[2].texture?LaunchProfile::triplePasses:LaunchProfile::dualPasses;
++   counter.fetch_add(1,std::memory_order_relaxed);
++   enqueueFactory(wide,LaunchProfile::Make);
++  } else enqueueFactory(single,LaunchProfile::Make);
+   made=(id)current;

@@ -47,6 +47,36 @@ class PassTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 TOOLS['snapshots'](rows, True, inplace)
 
+    def test_mrt_counters(self):
+        def sample(dual, triple):
+            rows = self.events.copy()
+            for index, row in enumerate(rows[1::2]):
+                suffix = f' inplace=1 dual={dual[index]} triple={triple[index]}'
+                rows[index * 2 + 1] = dict(row, detail=row['detail'] + suffix)
+            return rows
+
+        rows = sample([0, 2, 5], [0, 1, 2])
+        result = TOOLS['snapshots'](rows, True, True, True)
+        self.assertEqual((result['dual'], result['triple']), (5, 2))
+        with self.assertRaises(ValueError):
+            TOOLS['snapshots'](rows, True, True)
+        for invalid in (rows[:-1] + self.events[-1:], sample([0, 2, 1], [0, 1, 2]), sample([0, 2, 4], [0, 0, 0]),
+                        sample([0, 4, 15], [0, 1, 2]), sample([0, 9, 17], [0, 1, 3]), sample([0, 0, 0], [0, 1, 2])):
+            with self.assertRaises(ValueError):
+                TOOLS['snapshots'](invalid, True, True, True)
+
+    def test_mrt_layout_and_clean_frames(self):
+        layouts = [[8], [0, 1, 9], [0, 2], [0, 1, 2, 8], [0, 1, 2, 3]]
+        limits = TOOLS['attachment_limits']([dict(index=index, attachments=[dict(slot=slot) for slot in slots])
+                                             for index, slots in enumerate(layouts, 1)])
+        self.assertEqual((limits['dual'], limits['triple'], limits['mrt_fallback']), ([2], [4], [3, 5]))
+        self.assertEqual(limits['mrt_max_eligible'], 3)
+        frames = [[dict(seq=base+index, begin=100, end=100+base+index) for index in range(1, 6)]
+                  for base in [0, 100, 10]]
+        self.assertEqual(TOOLS['mrt_cost'](frames, {103}, limits), 16)
+        with self.assertRaises(ValueError):
+            TOOLS['mrt_cost'](frames, {103, 4, 11}, limits)
+
     def test_direct_calls(self):
         data = bytes.fromhex('02000094 01000014 feffff97 c0035fd6')
         self.assertEqual(BINARY['calls'](data, 0, len(data)), {0: 8, 8: 0})
