@@ -290,7 +290,9 @@ def main():
     action.add_argument('--check', action='store_true')
     action.add_argument('--stage', action='store_true')
     action.add_argument('--pair', metavar='SERIES')
+    parser.add_argument('--experiment', choices=tuple(BUILDS), default='nohoist')
     args = parser.parse_args()
+    modes = ('offset', args.experiment)
     with reserve():
         common = Inventory(False)
         if args.stage:
@@ -306,7 +308,7 @@ def main():
             check(re.fullmatch('[0-9]{2,4}', args.pair), 'series')
             common.verify()
             check(not subprocess.check_output(['git', 'status', '--porcelain', '--untracked-files=no']), 'dirty source tree')
-            tags = [f'gfx-win73-{mode}-{args.pair}' for mode in BUILDS]
+            tags = [f'gfx-win73-{mode}-{args.pair}' for mode in modes]
             for tag in tags:
                 folder = LIVE['checked_path'](ROOT, IMAGES / tag, file=False)
                 check(not folder.exists(), 'use a new series')
@@ -319,16 +321,16 @@ def main():
             if args.pair is not None:
                 check(sha(subprocess.check_output(['git', 'show', commit + ':' + name])) == common.inputs[name], name)
         results = []
-        for mode in BUILDS:
+        for mode in modes:
             inventory = deepcopy(common)
-            record, folder = graphics(inventory, mode)
+            record, folder = graphics(inventory, mode, args.experiment)
             bundle = {name: (folder / name).read_bytes() for name in record['files']}
             check(hashes(bundle) == record['files'], 'signed files changed')
             files = original | replace(entries, trust, bundle)
             results.append((inventory, record, files))
-        PAIR['compare'](results[0][1], results[1][1])
+        PAIR['compare'](results[0][1], results[1][1], PAIR['EXPERIMENTS'][args.experiment])
         check_pair(results[0][2], results[1][2])
-        print('offset/nohoist: graphics-only pair; unstaged bytes', sum(common.pending.values()), flush=True)
+        print(f'offset/{args.experiment}: graphics-only pair; unstaged bytes', sum(common.pending.values()), flush=True)
         for index, (inventory, record, files) in enumerate(results):
             baseline = IMAGES / BASE / base['image']
             if not baseline.exists():

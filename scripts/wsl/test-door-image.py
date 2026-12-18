@@ -5,6 +5,19 @@ import door_image as image
 
 
 class DoorImageTests(unittest.TestCase):
+    def test_reject_unpaired_graphics(self):
+        inventory = image.Inventory(False)
+        for mode, experiment in [('nohoist', 'indexfast'), ('indexfast', 'nohoist'), ('offset', 'unknown')]:
+            with self.subTest(mode=mode), self.assertRaisesRegex(ValueError, 'unpaired'):
+                image.graphics(inventory, mode, experiment)
+
+    def test_control_receipts_are_not_interchangeable(self):
+        inventory = image.Inventory(False)
+        control = image.REPLAY['PAIRS']['nohoist'][0]
+        with patch.dict(image.REPLAY['PAIRS'], indexfast=(control, 'unused')):
+            with self.assertRaises(ValueError):
+                image.graphics(inventory, 'offset', 'indexfast')
+
     def test_reject_wrong_watchdog(self):
         args = 'elish-debug=1 elish-usb-log=1 elish-gui-probe-seconds=420'
         with self.assertRaisesRegex(ValueError, '看门狗'):

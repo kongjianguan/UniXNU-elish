@@ -51,8 +51,12 @@ PINS = {
         'invariants-receipt.json': '075bf80123e042d5b340a44a0cec3b19d19a0af7dd1098c0cbdc6c11ff549a55',
     },
 }
-BUILDS = {'offset': '22b7b5388fce5c1f141d8640ee7a4aa30f234c8879c64d26b6c004865141cb5e',
-          'nohoist': 'e88630ef7a4f855614806ff022f6e4259c058fb9111c32fa9148ece878812ee2'}
+BUILDS = {
+    'nohoist': ('22b7b5388fce5c1f141d8640ee7a4aa30f234c8879c64d26b6c004865141cb5e',
+                'e88630ef7a4f855614806ff022f6e4259c058fb9111c32fa9148ece878812ee2'),
+    'indexfast': ('b5c284c5908133f63dec0ae1dfc739afa4247d9cf4be7b42bf04a426f6d64173',
+                  'ed39047bf2646b294239b6c67e8259bda584bce1df7be703c6d89ec51f417894'),
+}
 
 
 @contextmanager
@@ -166,10 +170,12 @@ def collect(inventory):
     return folders, recipe
 
 
-def graphics(inventory, mode):
-    folder = REPLAY['WORK'] / f'win-draw-{mode}-03'
+def graphics(inventory, mode, experiment):
+    check(experiment in BUILDS and mode in ('offset', experiment), 'unpaired graphics mode')
+    index = int(mode == experiment)
+    folder = REPLAY['WORK'] / REPLAY['PAIRS'][experiment][index]
     keys = (ADDON, TRUST)
-    record = read(inventory.bind(folder / 'build.json', keys, BUILDS[mode]))
+    record = read(inventory.bind(folder / 'build.json', keys, BUILDS[experiment][index]))
     check(record['mode'] == mode, 'graphics mode')
     for name, value in record['inputs'].items():
         inventory.bind(ROOT / name, keys, value)
@@ -183,7 +189,7 @@ def graphics(inventory, mode):
     REPLAY['package'](package, record, policy)
     check(PAIR['verify_metal'](bundle) == (record['main'], record['driver']), 'graphics signatures')
     order, _, driver = REPLAY['PROFILE']['configuration']('offset')
-    if mode == 'nohoist':
+    if mode == experiment:
         order['metal'].append(ROOT / PAIR['EXPERIMENTS'][mode])
     rust, = [name for name in record['inputs'] if name.endswith('/sources.json')]
     REPLAY['PROFILE']['verify_order'](order, record, read(ROOT / rust))
