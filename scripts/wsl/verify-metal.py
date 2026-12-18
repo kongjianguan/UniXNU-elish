@@ -112,7 +112,7 @@ def prepare_sources(work, mode, reference):
             ([IR3_FLAGS[mode]] if mode in IR3_FLAGS else []) and
             (changes[-1] in experiments) == (mode in IR3_FLAGS), 'IR3 patch order')
     require((changes[-1].name == 'metal-render-indexfast.patch') == (mode == 'indexfast'), 'index patch order')
-    stages = ('passpack', 'emplace', 'mrt')
+    stages = ('passpack', 'emplace', 'mrt', 'blankcache')
     snapshots = [f'metal-render-{stage}.patch' for stage in stages]
     expected = snapshots[:stages.index(mode) + 1] if mode in stages else []
     require([path.name for path in changes if path.name in snapshots] == expected, 'pass snapshot stages')
@@ -218,9 +218,13 @@ def compile_metal(work, mode, output):
         require(marker in raw, str(marker))
     require(b'rgb_nonzero' not in raw and (b'detail offset moves=' in raw) == (mode != 'reuse'), 'instrumentation')
     require((b'detail indexed compact=' in raw) == (mode == 'indexfast'), 'index instrumentation')
-    require((b'detail passPack packed=' in raw) == (mode in ('passpack', 'emplace', 'mrt')), 'pass snapshot instrumentation')
-    require((b'fallback=%llu inplace=1' in raw) == (mode in ('emplace', 'mrt')), 'in-place pass instrumentation')
-    require((b'inplace=1 dual=%llu triple=%llu' in raw) == (mode == 'mrt'), 'MRT instrumentation')
+    require((b'detail passPack packed=' in raw) == (mode in ('passpack', 'emplace', 'mrt', 'blankcache')), 'pass snapshot instrumentation')
+    require((b'fallback=%llu inplace=1' in raw) == (mode in ('emplace', 'mrt', 'blankcache')), 'in-place pass instrumentation')
+    require((b'inplace=1 dual=%llu triple=%llu' in raw) == (mode in ('mrt', 'blankcache')), 'MRT instrumentation')
+    require((b'triple=%llu filled=%llu kept=%llu' in raw) == (mode == 'blankcache'), 'blank slot instrumentation')
+    if mode == 'blankcache':
+        exports = subprocess.check_output(['llvm-objdump-20', '--macho', '--exports-trie', binary])
+        require(b'NBPassPrefix' not in exports, 'pass workspace must stay private to the bundle')
     require((b'detail sparse tables=' in raw) == (mode == 'sparse'), 'sparse binding instrumentation')
     expected = IR3_FLAGS.get(mode, BASE_IR3)
     require(raw.count(BASE_IR3) == raw.count(expected + b'\0') == 1, 'IR3 frontend flags')
@@ -254,7 +258,7 @@ def compile_metal(work, mode, output):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('mode', choices=('reuse', 'offset', 'nohoist', 'indexfast', 'noubo', 'hotorder',
-                                         'passpack', 'sparse', 'emplace', 'mrt'))
+                                         'passpack', 'sparse', 'emplace', 'mrt', 'blankcache'))
     parser.add_argument('label')
     args = parser.parse_args()
     folder = ROOT / '.local/gfx-work/yuanshen'

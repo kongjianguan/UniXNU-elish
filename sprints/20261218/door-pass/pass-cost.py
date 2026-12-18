@@ -16,7 +16,9 @@ from measure import require
 PAIR = runpy.run_path(str(HERE.parent / 'door-draw/local-pair.py'))
 WORKER = runpy.run_path(str(HERE.parent / 'door-index/worker-pc.py'))
 HOST = runpy.run_path(str(hotspots.PROFILE / 'host-cost.py'))
-PACK = re.compile(r'detail passPack packed=(\d+) fallback=(\d+)( inplace=1)?(?: dual=(\d+) triple=(\d+))?')
+PACK = re.compile(r'detail passPack packed=(\d+) fallback=(\d+)( inplace=1)?(?: dual=(\d+) triple=(\d+))?'
+                  r'(?: filled=(\d+) kept=(\d+))?')
+STAGES = ('passpack', 'emplace', 'mrt', 'blankcache')
 OFFSET = 'drivers/AdrenoMetal/bridge/metal-render-offset.patch'
 REUSE = 'drivers/AdrenoMetal/bridge/metal-render-reuse.patch'
 SLOTS = 2 * (31 + 32 + 16)
@@ -64,7 +66,8 @@ def bindings(window, mode, counters):
     return delta
 
 
-def snapshots(events, packed, inplace=False, mrt=False):
+def snapshots(events, packed, inplace=False, mrt=False, cached=False):
+    require(not cached or mrt, '空槽复用需要多目标快照')
     require(not mrt or (packed and inplace), '多目标需要原位快照')
     rows = []
     pending = None
@@ -79,11 +82,16 @@ def snapshots(events, packed, inplace=False, mrt=False):
         elif text.startswith('detail passPack'):
             match = PACK.fullmatch(text)
             require(packed and pending and match and bool(match[3]) == inplace and (match[4] is not None) == mrt and
+                    (match[6] is not None) == cached and
                     0 <= event['ticks'] - pending['ticks'] <= 1_920_000,
                     '快照计数来源或时间不匹配')
             if mrt:
                 pending.update(dual=int(match[4]), triple=int(match[5]))
                 require(pending['dual'] + pending['triple'] <= int(match[1]) + 2, '多目标累计超过快照数')
+            if cached:
+                pending.update(filled=int(match[6]), kept=int(match[7]))
+                issued = 7 * int(match[1]) - 2 * (pending['dual'] + pending['triple'])
+                require(pending['filled'] + pending['kept'] <= issued + 14, '消费空槽超过累计入队数')
             rows.append(dict(**pending, packed=int(match[1]), fallback=int(match[2])))
             pending = None
     require(len(rows) >= 3 and pending is None, '配对统计不足')
@@ -105,6 +113,11 @@ def snapshots(events, packed, inplace=False, mrt=False):
         if mrt:
             require(min(delta['dual'], delta['triple']) > 0 and delta['dual'] + delta['triple'] <= delta['packed'] + 2,
                     '双、三目标命中不足或超出总量')
+        if cached:
+            consumed = delta['kept'] + delta['filled']
+            require(delta['kept'] > 0, '无空槽复用命中')
+            result.update(kept_pct=round(100 * delta['kept'] / consumed, 3), avoided_bytes=120 * delta['kept'],
+                          issued_slots=7 * delta['packed'] - 2 * (delta['dual'] + delta['triple']))
     return result
 
 
@@ -131,7 +144,9 @@ def attachment_limits(steps):
     dual = [index for index in blocked if colors[index] == [0, 1]]
     triple = [index for index in blocked if colors[index] == [0, 1, 2]]
     other = sorted(set(blocked) - set(dual) - set(triple))
+    blank_slots = 7 * (len(steps) - len(blocked)) + 5 * (len(dual) + len(triple))
     return dict(slots=slots, forced_fallback=blocked, max_eligible=len(steps) - len(blocked),
+                blank_slots=blank_slots, blank_bytes=blank_slots * 120,
                 dual=dual, triple=triple, mrt_fallback=other, mrt_max_eligible=len(steps) - len(other))
 
 
@@ -158,11 +173,10 @@ def analyze(name, expected):
     image = Path(measure.read(folder / 'result.json')['image']['path'])
     inputs = measure.read(measure.root / image.with_name(image.parent.name + '.manifest.json'))['inputs']
     variants = set(inputs).intersection(PAIR['EXPERIMENTS'].values())
-    wanted = {PAIR['EXPERIMENTS'][expected]} if expected in ('passpack', 'sparse', 'emplace', 'mrt') else set()
-    if expected in ('emplace', 'mrt'):
-        wanted.add(PAIR['EXPERIMENTS']['passpack'])
-    if expected == 'mrt':
-        wanted.add(PAIR['EXPERIMENTS']['emplace'])
+    stages = STAGES[:STAGES.index(expected)+1] if expected in STAGES else ()
+    wanted = {PAIR['EXPERIMENTS'][stage] for stage in stages}
+    if expected == 'sparse':
+        wanted.add(PAIR['EXPERIMENTS']['sparse'])
     require(variants == wanted, '混入其他实验')
     if expected:
         for path in variants | {OFFSET, REUSE}:
@@ -181,8 +195,7 @@ def analyze(name, expected):
     gpu = hotspots.gpu_budget(frames, meters, excluded)
     limits = attachment_limits(profile['stages'][0]['steps'])
     window = [row for row in events if start <= row['ticks'] / 19.2 < end]
-    counters = snapshots(window, expected in ('passpack', 'emplace', 'mrt'), expected in ('emplace', 'mrt'),
-                         expected == 'mrt')
+    counters = snapshots(window, 'passpack' in stages, 'emplace' in stages, 'mrt' in stages, 'blankcache' in stages)
     require(counters['snapshots'] == host['snapshots'], '编码与渲染计数采样不完整')
     mode = expected or ('offset' if OFFSET in inputs else 'reuse')
     usage = bindings(window, mode, counters) if REUSE in inputs else None
@@ -208,13 +221,14 @@ if __name__ == '__main__':
     pair.add_argument('--sparse-pair', dest='experiment', action='store_const', const='sparse', help='offset 对 sparse')
     pair.add_argument('--emplace-pair', dest='experiment', action='store_const', const='emplace', help='passpack 对 emplace')
     pair.add_argument('--mrt-pair', dest='experiment', action='store_const', const='mrt', help='emplace 对 mrt')
+    pair.add_argument('--blankcache-pair', dest='experiment', action='store_const', const='blankcache', help='mrt 对 blankcache')
     parser.add_argument('runs', nargs='+')
     args = parser.parse_args()
     measure.root = args.root.resolve(strict=True)
     measure.RUNS = measure.root / '.local/gfx-hil'
     if args.experiment and len(args.runs) != 2:
         parser.error('对照需要两个场次')
-    baseline = {'emplace': 'passpack', 'mrt': 'emplace'}.get(args.experiment, 'offset')
+    baseline = PAIR['BASELINES'].get(args.experiment, 'offset')
     modes = (baseline, args.experiment) if args.experiment else [None] * len(args.runs)
     runs = [analyze(name, mode) for name, mode in zip(args.runs, modes)]
     require(len(set(row['image'] for row in runs)) == len(runs), '镜像重复')

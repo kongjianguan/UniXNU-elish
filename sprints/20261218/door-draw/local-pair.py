@@ -20,7 +20,9 @@ EXPERIMENTS.update(noubo='drivers/AdrenoMetal/bridge/metal-render-noubo.patch', 
                    passpack='drivers/AdrenoMetal/bridge/metal-render-passpack.patch',
                    sparse='drivers/AdrenoMetal/bridge/metal-render-sparse.patch',
                    emplace='drivers/AdrenoMetal/bridge/metal-render-emplace.patch',
-                   mrt='drivers/AdrenoMetal/bridge/metal-render-mrt.patch')
+                   mrt='drivers/AdrenoMetal/bridge/metal-render-mrt.patch',
+                   blankcache='drivers/AdrenoMetal/bridge/metal-render-blankcache.patch')
+BASELINES = {'emplace': 'passpack', 'mrt': 'emplace', 'blankcache': 'mrt'}
 sys.path[:0] = [str(SCRIPTS), str(SCRIPTS / 'wsl')]
 import elish_disk
 from macho_sign import SIGNER, SIGNER_SHA256, verify_metal
@@ -156,7 +158,7 @@ def main():
                 fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
             prepare()
         return
-    baseline = {'emplace': 'passpack', 'mrt': 'emplace'}.get(args.experiment, 'offset')
+    baseline = BASELINES.get(args.experiment, 'offset')
     modes = ('offset', 'hotorder', 'noubo') if args.experiment == 'render' else (baseline, args.experiment)
     check(len(args.labels) == len(set(args.labels)) == len(modes), f'distinct labels required: {modes}')
     targets = dict(zip(modes, (WORK / name for name in args.labels)))

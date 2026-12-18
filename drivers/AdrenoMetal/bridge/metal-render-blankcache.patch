@@ -1,0 +1,73 @@
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -892,2 +892,3 @@
+ static std::atomic_uint64_t dualPasses{0},triplePasses{0};
++static std::atomic_uint64_t blankFilled{0},blankKept{0};
+ static void drawTimes() {
+@@ -942,6 +943,8 @@
+- snprintf(bindings,sizeof bindings,"detail passPack packed=%llu fallback=%llu inplace=1 dual=%llu triple=%llu",
++ snprintf(bindings,sizeof bindings,"detail passPack packed=%llu fallback=%llu inplace=1 dual=%llu triple=%llu filled=%llu kept=%llu",
+   (unsigned long long)packedPasses.load(std::memory_order_relaxed),
+   (unsigned long long)fallbackPasses.load(std::memory_order_relaxed),
+   (unsigned long long)dualPasses.load(std::memory_order_relaxed),
+-  (unsigned long long)triplePasses.load(std::memory_order_relaxed));
++  (unsigned long long)triplePasses.load(std::memory_order_relaxed),
++  (unsigned long long)blankFilled.load(std::memory_order_relaxed),
++  (unsigned long long)blankKept.load(std::memory_order_relaxed));
+  write(bindings);
+@@ -3348,10 +3351,32 @@
+- NmbRenderPassDescriptor restore() const {
+-  NmbRenderPassDescriptor result{};
++ struct Workspace {
++  NmbRenderPassDescriptor descriptor;
++  bool primed,busy;
++ };
++ __attribute__((visibility("hidden"))) static Workspace &workspace() {
++  static thread_local Workspace storage{};
++  return storage;
++ }
++ template<class Create> NmbEncoder *withDescriptor(Create &&create) const {
++  auto &cache=workspace();
++  NmbRenderPassDescriptor local;
++  const bool nested=cache.busy;
++  auto &result=nested?local:cache.descriptor;
++  struct Guard {
++   bool &busy;
++   bool previous;
++   ~Guard(){busy=previous;}
++  } guard{cache.busy,nested};
++  cache.busy=true;
+   for(unsigned index=0;index<Count;++index)result.colors[index]=colors[index];
+-  for(unsigned index=Count;index<8;++index)result.colors[index]=colors[Count];
++  const bool keep=!nested && cache.primed && !memcmp(&result.colors[Count],&colors[Count],sizeof colors[Count]);
++  if(!keep) {
++   for(unsigned index=Count;index<8;++index)result.colors[index]=colors[Count];
++   if(!nested)cache.primed=true;
++  }
++  (keep?LaunchProfile::blankKept:LaunchProfile::blankFilled).fetch_add(8-Count,std::memory_order_relaxed);
+   result.depth=depth;
+   result.stencil=stencil;
+   memcpy(reinterpret_cast<uint8_t *>(&result)+tailOffset,tail.data(),tail.size());
+-  return result;
++  return create(result);
+  }
+ };
+@@ -4624,9 +4649,10 @@
+-   auto desc=snapshot.restore();
+-   if(desc.visibility) {
+-    if(current->_unusedVisibility.load(std::memory_order_acquire)) {
+-     ++LaunchProfile::unusedQueries;
+-     desc.visibility=nullptr;
+-    } else ++LaunchProfile::pendingQueries;
+-   }
+-   NmbEncoder *created=nmb_render_encoder_new(handle,&desc);
++   NmbEncoder *created=snapshot.withDescriptor([&](NmbRenderPassDescriptor &desc){
++    if(desc.visibility) {
++     if(current->_unusedVisibility.load(std::memory_order_acquire)) {
++      ++LaunchProfile::unusedQueries;
++      desc.visibility=nullptr;
++     } else ++LaunchProfile::pendingQueries;
++    }
++    return nmb_render_encoder_new(handle,&desc);
++   });
+    if(!created) {

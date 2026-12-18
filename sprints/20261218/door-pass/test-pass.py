@@ -65,12 +65,27 @@ class PassTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 TOOLS['snapshots'](invalid, True, True, True)
 
+    def test_blankcache_async(self):
+        rows = self.events.copy()
+        for index, row in enumerate(rows[1::2]):
+            suffix = f' inplace=1 dual={2*index} triple={index} filled={index*5} kept={60 if index==2 else 0}'
+            rows[index * 2 + 1] = dict(row, detail=row['detail'] + suffix)
+        result = TOOLS['snapshots'](rows, True, True, True, True)
+        self.assertEqual((result['issued_slots'], result['avoided_bytes'], result['kept_pct']), (100, 7200, 85.714))
+        with self.assertRaises(ValueError):
+            TOOLS['snapshots'](rows, True, True, True)
+        for suffix in ('filled=10 kept=0', 'filled=4 kept=60', 'filled=10 kept=105', 'filled=10', ''):
+            last = dict(rows[-1], detail=rows[-1]['detail'].split('filled=')[0] + suffix)
+            with self.assertRaises(ValueError):
+                TOOLS['snapshots'](rows[:-1] + [last], True, True, True, True)
+
     def test_mrt_layout_and_clean_frames(self):
         layouts = [[8], [0, 1, 9], [0, 2], [0, 1, 2, 8], [0, 1, 2, 3]]
         limits = TOOLS['attachment_limits']([dict(index=index, attachments=[dict(slot=slot) for slot in slots])
                                              for index, slots in enumerate(layouts, 1)])
         self.assertEqual((limits['dual'], limits['triple'], limits['mrt_fallback']), ([2], [4], [3, 5]))
         self.assertEqual(limits['mrt_max_eligible'], 3)
+        self.assertEqual((limits['blank_slots'], limits['blank_bytes']), (17, 2040))
         frames = [[dict(seq=base+index, begin=100, end=100+base+index) for index in range(1, 6)]
                   for base in [0, 100, 10]]
         self.assertEqual(TOOLS['mrt_cost'](frames, {103}, limits), 16)

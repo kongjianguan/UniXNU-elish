@@ -53,8 +53,8 @@ def restore(code, memcpy):
     return 360 + len(written)
 
 
-def inspect(label, before):
-    record, data, ends, stubs, groups = TOOLS['component'](label, 'mrt')
+def inspect(label, before=None, *, cached=False):
+    record, data, ends, stubs, groups = TOOLS['component'](label, 'blankcache' if cached else 'mrt')
     binary = PAIR['WORK'] / label / 'NativeAdrenoMetal.bundle/NativeAdrenoMetal'
     symbols = subprocess.check_output(['llvm-nm-20', binary], text=True)
     create, = [int(line.split()[0], 16) for line in symbols.splitlines() if line.endswith(' T _nmb_render_encoder_new')]
@@ -88,13 +88,16 @@ def inspect(label, before):
         calls = TOOLS['calls'](data, callback, ends[callback])
         new, = [site for site, dest in calls.items() if dest == create]
         earlier = {site: dest for site, dest in calls.items() if site < new}
-        check(list(earlier.values()) == ([stubs['_memcpy']] if wide else []), '还原时出现意外调用')
+        expected_calls = [stubs['_memcmp']] if cached else ([stubs['_memcpy']] if wide else [])
+        check(list(earlier.values()) == expected_calls, '还原时出现意外调用')
         result = dict(slots=[hex(start + index*4) for index in (guard, advance)], snapshot=size,
                       calls=list(map(hex, branches)), callback=hex(callback), create=hex(new))
-        if wide:
+        if cached:
+            result['compare'] = hex(next(iter(earlier)))
+        elif wide:
             result['copy_360'] = hex(next(iter(earlier)))
             result['restore_bytes'] = restore(disassemble(binary, callback, new), stubs['_memcpy'])
-        else:
+        elif before is not None:
             after = data[callback:new]
             check(len(before) == len(after) == 696, '单色还原长度异常')
             differences = [index for index in range(0, len(before), 4) if before[index:index+4] != after[index:index+4]]

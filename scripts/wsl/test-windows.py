@@ -253,7 +253,7 @@ int main() {
         receipt = json.loads((ROOT / '.local/gfx-work/yuanshen/profile73reuse/readback/build.json').read_bytes())
         program = (ROOT / 'sprints/20261218/door-emplace/batch.mm').read_text()
         with profile.reserve(16):
-            for mode in ('passpack', 'emplace', 'mrt'):
+            for mode in ('passpack', 'emplace', 'mrt', 'blankcache'):
                 folder = self.folder / mode
                 folder.mkdir()
                 with patch.object(profile.rust_bridge, 'patches', profile.rust_bridge.patches.copy()):
@@ -264,9 +264,12 @@ int main() {
                     begin = source.index(start)
                     return source[begin:source.index(stop, begin)]
 
-                prefix = 'template<unsigned Count> struct NBPassPrefix {' if mode == 'mrt' else 'struct NBPassSnapshot {'
+                multi = mode in ('mrt', 'blankcache')
+                cached = mode == 'blankcache'
+                prefix = 'template<unsigned Count> struct NBPassPrefix {' if multi else 'struct NBPassSnapshot {'
                 snapshot = section(prefix, 'struct NBRenderBindings {')
-                body = section('   auto desc=snapshot.restore();', '   current.handle=created;')
+                body = section('   NmbEncoder *created=snapshot.withDescriptor(' if cached else '   auto desc=snapshot.restore();',
+                               '   current.handle=created;')
                 fallback = section('  made=[self encoder:current make:^{', '  ((NBRenderEncoder *)made).resolveCopies')
                 if mode == 'passpack':
                     baseline = patches, snapshot, body, fallback
@@ -278,8 +281,16 @@ int main() {
                     self.assertIn('enqueueFactory(factory,LaunchProfile::Make);', source)
                     direct = patches
                 else:
-                    self.assertEqual(patches, [*direct, tools['BRIDGE'] / 'metal-render-mrt.patch'])
-                    self.assertEqual((body, fallback), baseline[2:])
+                    self.assertEqual(patches, [*direct, tools['BRIDGE'] / f'metal-render-{mode}.patch'])
+                    direct = patches
+                    if cached:
+                        query = baseline[2].splitlines()[1:7]
+                        self.assertEqual(body.splitlines()[1:7], [' ' + line for line in query])
+                        self.assertIn('return nmb_render_encoder_new(handle,&desc);', body)
+                        self.assertEqual(body.split('if(!created)')[1], baseline[2].split('if(!created)')[1])
+                    else:
+                        self.assertEqual(body, baseline[2])
+                    self.assertEqual(fallback, baseline[3])
                     self.assertIn('return [=,snapshot=Snapshot(pass)]{', source)
                     self.assertIn('const bool multi=queuePass && !compact && NBMrtSnapshot::fits(pass);', source)
                     for name in ('single', 'wide'):
@@ -288,9 +299,12 @@ int main() {
                 queue = section('template<class Factory> static void enqueueFactory', 'static void encodeDrain()')
                 fixture = program.replace('#include "batch.inc"', batch + snapshot).replace('#include "queue.inc"', queue)
                 executable = folder / 'batch'
+                checks = ['-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-fno-omit-frame-pointer'] \
+                    if os.environ.get('ELISH_BATCH_SANITIZE') == '1' else []
                 subprocess.run(['clang++-20', '-std=c++17', '-O2', '-Wall', '-Werror', '-fobjc-arc',
-                                '-fobjc-runtime=macosx-10.15', '-fno-exceptions', '-pthread', '-I', folder,
-                                '-DTEST_MRT=' + str(int(mode == 'mrt')), '-x', 'objective-c++', '-', '-o', executable],
+                                '-fobjc-runtime=macosx-10.15', '-fno-exceptions', '-pthread', '-I', folder, *checks,
+                                '-DTEST_MRT=' + str(int(multi)), '-DTEST_BLANKCACHE=' + str(int(cached)),
+                                '-x', 'objective-c++', '-', '-o', executable],
                                input=fixture, text=True, check=True, env=dict(os.environ, TMPDIR=str(folder)))
                 subprocess.run([executable], cwd=folder, check=True)
 
