@@ -18,7 +18,8 @@ EXPERIMENTS = {'nohoist': EXPERIMENT, 'indexfast': 'drivers/AdrenoMetal/bridge/m
 ORDER = 'drivers/AdrenoMetal/bridge/render-hot.order'
 EXPERIMENTS.update(noubo='drivers/AdrenoMetal/bridge/metal-render-noubo.patch', hotorder=ORDER,
                    passpack='drivers/AdrenoMetal/bridge/metal-render-passpack.patch',
-                   sparse='drivers/AdrenoMetal/bridge/metal-render-sparse.patch')
+                   sparse='drivers/AdrenoMetal/bridge/metal-render-sparse.patch',
+                   emplace='drivers/AdrenoMetal/bridge/metal-render-emplace.patch')
 sys.path[:0] = [str(SCRIPTS), str(SCRIPTS / 'wsl')]
 import elish_disk
 from macho_sign import SIGNER, SIGNER_SHA256, verify_metal
@@ -154,7 +155,8 @@ def main():
                 fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
             prepare()
         return
-    modes = ('offset', 'hotorder', 'noubo') if args.experiment == 'render' else ('offset', args.experiment)
+    baseline = 'passpack' if args.experiment == 'emplace' else 'offset'
+    modes = ('offset', 'hotorder', 'noubo') if args.experiment == 'render' else (baseline, args.experiment)
     check(len(args.labels) == len(set(args.labels)) == len(modes), f'distinct labels required: {modes}')
     targets = dict(zip(modes, (WORK / name for name in args.labels)))
     for folder in targets.values():
@@ -166,12 +168,12 @@ def main():
                 run(SCRIPTS / 'wsl/verify-metal.py', mode, folder.name)
                 run(CLIENT, 'pack', '--component', 'metal-bundle', '--version', '7.3.0', '--key', args.key,
                     '--artifact', folder / 'NativeAdrenoMetal.bundle', '--output-package', folder / 'offline-package')
-        control, first = verify(targets['offset'], 'offset')
+        control, first = verify(targets[baseline], baseline)
         for mode in modes[1:]:
             experiment, second = verify(targets[mode], mode)
             check(first == second, 'GPU metadata')
             compare(control, experiment, EXPERIMENTS[mode])
-            print(f'PASS: offset / {mode} offline pair')
+            print(f'PASS: {baseline} / {mode} offline pair')
 
 
 if __name__ == '__main__':

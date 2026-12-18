@@ -1,0 +1,52 @@
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -940,3 +940,3 @@
+  write(bindings);
+- snprintf(bindings,sizeof bindings,"detail passPack packed=%llu fallback=%llu",
++ snprintf(bindings,sizeof bindings,"detail passPack packed=%llu fallback=%llu inplace=1",
+   (unsigned long long)packedPasses.load(std::memory_order_relaxed),
+@@ -2957,4 +2957,4 @@
+  size_t count=0;
+- template<class F> void add(F &&work,uint32_t kind) {
+-  using Closure=std::decay_t<F>;
++ template<class Factory> void emplace(Factory &&factory,uint32_t kind) {
++  using Closure=std::decay_t<decltype(factory())>;
+   static_assert(alignof(Closure)<=kAlign,"an encoder call's closure is aligned beyond its batch's slots");
+@@ -2972,3 +2972,3 @@
+   new(slot) Header{[](void *closure){Closure &call=*static_cast<Closure *>(closure);call();call.~Closure();},uint32_t(need),kind};
+-  new(slot+rounded(sizeof(Header))) Closure(std::forward<F>(work));
++  new(slot+rounded(sizeof(Header))) Closure(factory());
+  }
+@@ -3077,3 +3077,2 @@
+-template<class F> static void encodeLaterRaw(F &&work,uint32_t kind=LaunchProfile::State) {
+- if(!gEncodeThread || onEncodeQueue()){work();return;}
++template<class Factory> static void enqueueFactory(Factory &&factory,uint32_t kind) {
+  if(!tBatch) {
+@@ -3083,5 +3082,9 @@
+  }
+- tBatch->add(std::forward<F>(work),kind);
++ tBatch->emplace(std::forward<Factory>(factory),kind);
+  if(tBatch->count>=64)encodeFlush();
+ }
++template<class F> static void encodeLaterRaw(F &&work,uint32_t kind=LaunchProfile::State) {
++ if(!gEncodeThread || onEncodeQueue()){work();return;}
++ enqueueFactory([&]() -> F&& {return std::forward<F>(work);},kind);
++}
+ static void encodeDrain() {
+@@ -4602,4 +4605,4 @@
+   current.commandBuffer=self;
+-  const NBPassSnapshot snapshot(pass);
+-  auto create=[=]{
++  auto factory=[&]{
++   return [=,snapshot=NBPassSnapshot(pass)]{
+    auto desc=snapshot.restore();
+@@ -4618,6 +4621,7 @@
+    current.handle=created;
++   };
+   };
+-  static_assert(sizeof(create)==584);
++  static_assert(sizeof(decltype(factory()))==584);
+   LaunchProfile::packedPasses.fetch_add(1,std::memory_order_relaxed);
+-  encodeLater(std::move(create),__func__,__LINE__,0,LaunchProfile::Make);
++  enqueueFactory(factory,LaunchProfile::Make);
+   made=(id)current;

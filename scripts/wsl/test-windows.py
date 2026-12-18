@@ -247,6 +247,43 @@ int main() {
                            input=program, text=True, check=True, env=dict(os.environ, TMPDIR=str(self.folder)))
             subprocess.run([executable], cwd=self.folder, check=True)
 
+    def test_pass_emplacement(self):
+        tools = runpy.run_path(str(ROOT / 'scripts/wsl/verify-metal.py'))
+        profile = tools['door_profile']
+        receipt = json.loads((ROOT / '.local/gfx-work/yuanshen/profile73reuse/readback/build.json').read_bytes())
+        program = (ROOT / 'sprints/20261218/door-emplace/batch.mm').read_text()
+        with profile.reserve(16):
+            for mode in ('passpack', 'emplace'):
+                folder = self.folder / mode
+                folder.mkdir()
+                with patch.object(profile.rust_bridge, 'patches', profile.rust_bridge.patches.copy()):
+                    patches = tools['prepare_sources'](folder, mode, receipt)
+                source = (folder / tools['metal'].frontend.name).read_text()
+
+                def section(start, stop):
+                    begin = source.index(start)
+                    return source[begin:source.index(stop, begin)]
+
+                snapshot = section('struct NBPassSnapshot {', 'struct NBRenderBindings {')
+                body = section('   auto desc=snapshot.restore();', '   current.handle=created;')
+                fallback = section('  made=[self encoder:current make:^{', '  ((NBRenderEncoder *)made).resolveCopies')
+                if mode == 'passpack':
+                    baseline = patches, snapshot, body, fallback
+                else:
+                    self.assertEqual(patches, [*baseline[0], tools['BRIDGE'] / 'metal-render-emplace.patch'])
+                    self.assertEqual((snapshot, body, fallback), baseline[1:])
+                    self.assertIn('return [=,snapshot=NBPassSnapshot(pass)]{', source)
+                    self.assertIn('enqueueFactory(factory,LaunchProfile::Make);', source)
+            batch = section('class EncodeBatch {', 'struct EncodeThread {')
+            queue = section('template<class Factory> static void enqueueFactory', 'static void encodeDrain()')
+            program = program.replace('#include "batch.inc"', batch + snapshot).replace('#include "queue.inc"', queue)
+            executable = self.folder / 'batch'
+            subprocess.run(['clang++-20', '-std=c++17', '-O2', '-Wall', '-Werror', '-fobjc-arc',
+                            '-fobjc-runtime=macosx-10.15', '-fno-exceptions', '-pthread', '-I', folder,
+                            '-x', 'objective-c++', '-', '-o', executable], input=program, text=True, check=True,
+                           env=dict(os.environ, TMPDIR=str(self.folder)))
+            subprocess.run([executable], cwd=self.folder, check=True)
+
     def test_sparse_binding_lifetime(self):
         tools = runpy.run_path(str(ROOT / 'scripts/wsl/verify-metal.py'))
         profile = tools['door_profile']

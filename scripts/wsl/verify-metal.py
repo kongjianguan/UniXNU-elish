@@ -112,7 +112,14 @@ def prepare_sources(work, mode, reference):
             ([IR3_FLAGS[mode]] if mode in IR3_FLAGS else []) and
             (changes[-1] in experiments) == (mode in IR3_FLAGS), 'IR3 patch order')
     require((changes[-1].name == 'metal-render-indexfast.patch') == (mode == 'indexfast'), 'index patch order')
-    require((changes[-1].name == 'metal-render-passpack.patch') == (mode == 'passpack'), 'pass snapshot order')
+    if mode in ('passpack', 'emplace'):
+        suffix = ['metal-render-offset.patch', 'metal-render-passpack.patch']
+        if mode == 'emplace':
+            suffix.append('metal-render-emplace.patch')
+        require([path.name for path in changes[-len(suffix):]] == suffix, 'pass snapshot order')
+    else:
+        require(not any(path.name in ('metal-render-passpack.patch', 'metal-render-emplace.patch')
+                        for path in changes), 'unexpected pass snapshot')
     require((changes[-1].name == 'metal-render-sparse.patch') == (mode == 'sparse'), 'sparse binding order')
     for patch in changes:
         if patch.name == 'metal-render-offset.patch':
@@ -212,7 +219,8 @@ def compile_metal(work, mode, output):
         require(marker in raw, str(marker))
     require(b'rgb_nonzero' not in raw and (b'detail offset moves=' in raw) == (mode != 'reuse'), 'instrumentation')
     require((b'detail indexed compact=' in raw) == (mode == 'indexfast'), 'index instrumentation')
-    require((b'detail passPack packed=' in raw) == (mode == 'passpack'), 'pass snapshot instrumentation')
+    require((b'detail passPack packed=' in raw) == (mode in ('passpack', 'emplace')), 'pass snapshot instrumentation')
+    require((b'fallback=%llu inplace=1' in raw) == (mode == 'emplace'), 'in-place pass instrumentation')
     require((b'detail sparse tables=' in raw) == (mode == 'sparse'), 'sparse binding instrumentation')
     expected = IR3_FLAGS.get(mode, BASE_IR3)
     require(raw.count(BASE_IR3) == raw.count(expected + b'\0') == 1, 'IR3 frontend flags')
@@ -245,7 +253,8 @@ def compile_metal(work, mode, output):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('mode', choices=('reuse', 'offset', 'nohoist', 'indexfast', 'noubo', 'hotorder', 'passpack', 'sparse'))
+    parser.add_argument('mode', choices=('reuse', 'offset', 'nohoist', 'indexfast', 'noubo', 'hotorder',
+                                         'passpack', 'sparse', 'emplace'))
     parser.add_argument('label')
     args = parser.parse_args()
     folder = ROOT / '.local/gfx-work/yuanshen'
