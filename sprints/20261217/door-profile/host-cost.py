@@ -29,8 +29,9 @@ def delta(a,b):
     m.require(a.keys()==b.keys() and all(a[k]<=b[k] for k in a),'累计计数器变化异常')
     return {k:b[k]-v for k,v in a.items()}
 
-def analyze(folder,window,profile):
-    event=m.read(folder/profile/'profile.json')
+def analyze(folder,window,profile,*,profile_path=None):
+    source=profile_path if profile_path is not None else folder/profile/'profile.json'
+    event=m.read(source)
     raw=(folder/'console.log').read_text(errors='replace')
     if profile=='active':
         pid,={row['pid'] for row in event}
@@ -70,7 +71,7 @@ def analyze(folder,window,profile):
         return round(100*n/total,3)
     def us(n):
         return round(n*scale*unit,3)
-    result=dict(pid=pid,profile_sha256=m.digest(folder/profile/'profile.json'),snapshots=len(rows),
+    result=dict(pid=pid,profile_sha256=m.digest(source),snapshots=len(rows),
                 range_us=[round(start),round(end)],frames=len(seen),sampled_batches=sample['batches'],
                 sampled_elapsed_us=round(total*unit,3),estimated_elapsed_us=us(total),
                 pools=delta(left['pools'],right['pools']),methods={},sizes={})

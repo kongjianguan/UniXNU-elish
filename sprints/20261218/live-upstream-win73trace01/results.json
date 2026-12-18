@@ -1,0 +1,43 @@
+{
+  "session_sha256": "866b04131abb6fca573c7bc2eddf5fe0867e7c6814215ebbf80de392836cc085",
+  "human_observation": "",
+  "recovery": "watchdog",
+  "nodes": {
+    "P0-UPSTREAM-GFX": {
+      "verdict": "FAIL",
+      "observation": "开门窗口完整，实测 25.575 FPS，未达到连续 300 秒稳定 60 FPS。",
+      "evidence": {
+        ".local/pregate.json": "64c3be620168fe83fd3853ab21ff7038561ef9300c9842f34126f9fc4be837c8",
+        ".local/console.log": "636aabb7cb59fe9b415d6dffdeb70aad4253db0d105079dd562d7f66b426b88e",
+        ".local/door-frames.json": "91907074c308eab4dd5819ccf55cc0153da3f733a2d8db8006f097993bb08795",
+        ".local/door-window.json": "63e3b7fa4600a53dbef84344d0dcfd0c28a8cfe70f5b5fe7c105244aa24c8cb6",
+        ".local/win-hil.log": "996ce7ecf50809d014a9429e266f027c4199e9a3f95ce52af6d18b2a808cb48d",
+        ".local/077.png": "10e040b10b6e71e7a28e78c2b5d2fe2002c2c642bdda1b1f32720f755f703513",
+        ".local/117.png": "dd25e4e6beafcc5d4bbd3aa5d25c9c66f5e1ff2d8b0bdb93e6bd42378959868f",
+        ".local/metrics.json": "3f8fa6a3c5fbb9a00c0e828778e4e3d33298f9d84330d26ed91d70f4450ced1a",
+        ".local/source.json": "029ec15991768bc2964be37bf57c6e7326026f5ffa5658185af61e2b31b54e4e",
+        ".local/new-reports.json": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570"
+      },
+      "metrics": {
+        "priority_pr_reviews": null,
+        "unverified_changes": null,
+        "render_regressions": null,
+        "gpu_faults": null,
+        "smmu_faults": null,
+        "new_crashes": null
+      }
+    },
+    "P0-UPSTREAM-CORE": {
+      "verdict": "",
+      "observation": "",
+      "evidence": {},
+      "metrics": {
+        "unverified_parameters": null,
+        "unverified_changes": null,
+        "gpu_faults": null,
+        "smmu_faults": null,
+        "new_crashes": null
+      }
+    }
+  }
+}
