@@ -646,7 +646,7 @@
       ],
       "done_means": "核实 AdrenoMetal #87 至 #90 及后续变更，评估转译器完整升级与 Mesa 适配，验证全部引入项。实测邦多利透明贴图、字形、特效、弹窗、切换、登录和谱面，桌面横竖屏双向滑动、小组件、天气、输入法与应用启动。冷启动和热启动各自比较应用、合成和面板时间线，保留原始图像与计数，新增异常 0，原显示与游戏量化标准继续分别验收",
       "report": "sprints/<日期>/upstream-gfx/REPORT.md",
-      "parallel_hint": "已复核 AdrenoMetal 4 项 PR、转译器升级补丁与 Mesa 51 项候选。Windows 独立重封装并回放原神 26 步，offset 完整实测 25.575 FPS，nohoist 退化。同批 offset 与 indexfast 的档 5 为 26.382 与 26.007 FPS，两场遥测均未通过，仅作诊断。60 FPS、冷暖启动和完整回归仍待验证",
+      "parallel_hint": "已复核 AdrenoMetal 4 项 PR、转译器升级补丁与 Mesa 51 项候选。Windows 独立重封装并回放原神 26 步，offset 完整实测 25.575 FPS，nohoist 退化。同批 offset 与 indexfast 的档 5 为 26.382 与 26.007 FPS，两场遥测均未通过，仅作诊断。slotmask 仅完成离线片段对照，整库、60 FPS、冷暖启动和完整回归仍待验证",
       "evidence": [
         "sprints/20261218/upstream-gfx/REPORT.md",
         "sprints/20261218/upstream-gfx/review.py",
@@ -657,7 +657,9 @@
         "sprints/20261218/door-trace/REPORT.md",
         "sprints/20261218/live-upstream-win73trace01/REPORT.md",
         "sprints/20261218/door-index-hil/REPORT.md",
-        "sprints/20261218/door-index-hil/compare.py"
+        "sprints/20261218/door-index-hil/compare.py",
+        "sprints/20261218/door-index-hil/profile-cost.py",
+        "sprints/20261218/door-index-hil/slotmask.py"
       ],
       "suite": "upstream",
       "metric_rules": {
