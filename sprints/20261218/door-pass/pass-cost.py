@@ -1,0 +1,136 @@
+import argparse
+from collections import Counter
+import json
+from pathlib import Path
+import re
+import runpy
+import sys
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[2]
+sys.path.insert(0, str(HERE.parent / 'door-draw'))
+import hotspots
+from hotspots import measure
+from measure import require
+
+PAIR = runpy.run_path(str(HERE.parent / 'door-draw/local-pair.py'))
+WORKER = runpy.run_path(str(HERE.parent / 'door-index/worker-pc.py'))
+HOST = runpy.run_path(str(hotspots.PROFILE / 'host-cost.py'))
+PACK = re.compile(r'detail passPack packed=(\d+) fallback=(\d+)')
+OFFSET = 'drivers/AdrenoMetal/bridge/metal-render-offset.patch'
+
+
+def snapshots(events, packed):
+    rows = []
+    pending = None
+    for event in events:
+        text = event['detail']
+        if text.startswith('detail occlusion '):
+            require(pending is None, '缺少快照统计')
+            pending = dict(ticks=event['ticks'], **measure.fields(text[7:]))
+            if not packed:
+                rows.append(pending)
+                pending = None
+        elif text.startswith('detail passPack'):
+            match = PACK.fullmatch(text)
+            require(packed and pending and match and 0 <= event['ticks'] - pending['ticks'] <= 1_920_000,
+                    '快照计数来源或时间不匹配')
+            rows.append(dict(**pending, packed=int(match[1]), fallback=int(match[2])))
+            pending = None
+    require(len(rows) >= 3 and pending is None, '配对统计不足')
+    for left, right in zip(rows, rows[1:]):
+        require(left['ticks'] < right['ticks'], '快照时间不递增')
+        change = HOST['delta'](left, right)
+        if packed:
+            require(abs(change['packed'] + change['fallback'] - change['passes']) <= 2, '区间计数不守恒')
+    delta = HOST['delta'](rows[0], rows[-1])
+    require(delta['passes'] > 0, '无渲染编码器')
+    result = dict(snapshots=len(rows), range_us=[round(row['ticks'] / 19.2) for row in (rows[0], rows[-1])], **delta)
+    if packed:
+        attempts = delta['packed'] + delta['fallback']
+        require(delta['packed'] > 0 and abs(attempts - delta['passes']) <= 2, '命中缺失或计数不守恒')
+        result['packed_pct'] = round(100 * delta['packed'] / attempts, 3)
+    return result
+
+
+def advice(events, start, end):
+    header, modules, _ = WORKER['worker'](events, start, end)
+    callers = Counter()
+    for row in events:
+        if row['detail'].startswith('detail workerPC '):
+            for pair in row['detail'].split()[3:]:
+                current, link = pair.split('/')
+                if current == 'k.madvise':
+                    callers[link[0] if link.startswith(('m', 'v')) else link] += 1
+    require(sum(callers.values()) == modules['k.madvise'], '系统调用样本数不符')
+    return dict(samples=header['samples'], madvise=modules['k.madvise'], returns=callers)
+
+
+def attachment_limits(steps):
+    slots = {step['index']: sorted(item['slot'] for item in step['attachments']) for step in steps}
+    require(list(slots) == list(range(1, len(steps) + 1)) and
+            all(row and all(0 <= slot <= 9 for slot in row) for row in slots.values()), '附件槽位异常')
+    blocked = [index for index, row in slots.items() if any(1 <= slot < 8 for slot in row)]
+    return dict(slots=slots, forced_fallback=blocked, max_eligible=len(steps) - len(blocked))
+
+
+def analyze(name, expected):
+    measured = measure.run(name)
+    formal = measured['formal']
+    start, end = formal['start_us'], formal['end_us']
+    require(formal['counter_span_s'] >= 300 and formal['zero_draws'] == 0 and
+            formal['screen_count'] == formal['distinct_images'] == 21 and
+            not formal['animation_interrupted'] and measured['scene']['motion_detected'], '运动窗口不完整')
+    folder = measure.RUNS / name
+    image = Path(measure.read(folder / 'result.json')['image']['path'])
+    inputs = measure.read(measure.root / image.with_name(image.parent.name + '.manifest.json'))['inputs']
+    variants = set(inputs).intersection(PAIR['EXPERIMENTS'].values())
+    require(variants == ({PAIR['EXPERIMENTS']['passpack']} if expected == 'passpack' else set()), '混入其他实验')
+    if expected:
+        for path in variants | {OFFSET}:
+            require(inputs.get(path) == measure.digest(ROOT / path), '缺少同版本补丁 ' + path)
+        require(not measured['reports'] and not measured['memory_refusals'], '对照存在新增报告或图形内存拒绝')
+    host = hotspots.host_cost(folder, 'door-window.json', 'door-state')
+    events = measure.read(folder / 'door-state/profile.json')
+    profile = measured['runs'][0]
+    require(host['profile_sha256'] == profile['input'] and host['pid'] == profile['pid'] and
+            all(row['pid'] == formal['pid'] == host['pid'] for row in events), '来源或 PID 不匹配')
+    draws = hotspots.draw_report(name)
+    require(not draws['interrupted'] and draws['window_us'] == [start, end], '渲染时间窗口变化')
+    hotspots.draw_groups(draws['slices'])
+    frames, meters, probes = hotspots.frame_samples(events, start, end)
+    gpu = hotspots.gpu_budget(frames, meters, probes | {item['seq'] for item in draws['slices']})
+    window = [row for row in events if start <= row['ticks'] / 19.2 < end]
+    counters = snapshots(window, expected == 'passpack')
+    require(counters['snapshots'] == host['snapshots'], '编码与渲染计数采样不完整')
+    full = measured['full_window']
+    return dict(run=name, image=measured['image'], pid=host['pid'], host_frames=host['frames'],
+                profile=host['profile_sha256'], seconds=formal['counter_span_s'], frames=full['n'],
+                fps=formal['completion_rate'], same_throttle=full['same_throttle'], frame_us=full['frame_us'],
+                low_1=full['low_1'], low_01=full['low_01'], gpu_mean_us=formal['gpu_us']['mean'],
+                gpu_clean=gpu['clean'], hot_gpu_us=gpu['medians']['hot_us'],
+                encoder_cpu_us=profile['queue']['cpu_us_per_completion']['encoder']['mean'],
+                reports=measured['reports'], memory_refusals=measured['memory_refusals'],
+                attachment_limits=attachment_limits(profile['stages'][0]['steps']),
+                make=host['methods']['make'], end=host['methods']['end'], counters=counters,
+                worker=advice(events, start, end))
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--root', type=Path, default=ROOT)
+    parser.add_argument('--pair', action='store_true', help='只接受同版 offset 和有快照命中的 passpack')
+    parser.add_argument('runs', nargs='+')
+    args = parser.parse_args()
+    measure.root = args.root.resolve(strict=True)
+    measure.RUNS = measure.root / '.local/gfx-hil'
+    if args.pair and len(args.runs) != 2:
+        parser.error('--pair 需要两个场次')
+    modes = ('offset', 'passpack') if args.pair else [None] * len(args.runs)
+    runs = [analyze(name, mode) for name, mode in zip(args.runs, modes)]
+    require(len(set(row['image'] for row in runs)) == len(runs), '镜像重复')
+    if args.pair:
+        require(runs[0]['attachment_limits'] == runs[1]['attachment_limits'], '对照附件布局变化')
+    levels = sorted(set.intersection(*(set(row['same_throttle']) for row in runs)))
+    require(levels, '无共同温控档位')
+    print(json.dumps(dict(shared_throttle=levels, runs=runs), indent=2, allow_nan=False))
