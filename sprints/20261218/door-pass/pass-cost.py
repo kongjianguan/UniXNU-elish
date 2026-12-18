@@ -16,7 +16,7 @@ from measure import require
 PAIR = runpy.run_path(str(HERE.parent / 'door-draw/local-pair.py'))
 WORKER = runpy.run_path(str(HERE.parent / 'door-index/worker-pc.py'))
 HOST = runpy.run_path(str(hotspots.PROFILE / 'host-cost.py'))
-PACK = re.compile(r'detail passPack packed=(\d+) fallback=(\d+)')
+PACK = re.compile(r'detail passPack packed=(\d+) fallback=(\d+)( inplace=1)?')
 OFFSET = 'drivers/AdrenoMetal/bridge/metal-render-offset.patch'
 REUSE = 'drivers/AdrenoMetal/bridge/metal-render-reuse.patch'
 SLOTS = 2 * (31 + 32 + 16)
@@ -64,7 +64,7 @@ def bindings(window, mode, counters):
     return delta
 
 
-def snapshots(events, packed):
+def snapshots(events, packed, inplace=False):
     rows = []
     pending = None
     for event in events:
@@ -77,7 +77,8 @@ def snapshots(events, packed):
                 pending = None
         elif text.startswith('detail passPack'):
             match = PACK.fullmatch(text)
-            require(packed and pending and match and 0 <= event['ticks'] - pending['ticks'] <= 1_920_000,
+            require(packed and pending and match and bool(match[3]) == inplace and
+                    0 <= event['ticks'] - pending['ticks'] <= 1_920_000,
                     '快照计数来源或时间不匹配')
             rows.append(dict(**pending, packed=int(match[1]), fallback=int(match[2])))
             pending = None
@@ -94,6 +95,7 @@ def snapshots(events, packed):
         attempts = delta['packed'] + delta['fallback']
         require(delta['packed'] > 0 and abs(attempts - delta['passes']) <= 2, '命中缺失或计数不守恒')
         result['packed_pct'] = round(100 * delta['packed'] / attempts, 3)
+        result['inplace'] = inplace
     return result
 
 
@@ -129,7 +131,9 @@ def analyze(name, expected):
     image = Path(measure.read(folder / 'result.json')['image']['path'])
     inputs = measure.read(measure.root / image.with_name(image.parent.name + '.manifest.json'))['inputs']
     variants = set(inputs).intersection(PAIR['EXPERIMENTS'].values())
-    wanted = {PAIR['EXPERIMENTS'][expected]} if expected in ('passpack', 'sparse') else set()
+    wanted = {PAIR['EXPERIMENTS'][expected]} if expected in ('passpack', 'sparse', 'emplace') else set()
+    if expected == 'emplace':
+        wanted.add(PAIR['EXPERIMENTS']['passpack'])
     require(variants == wanted, '混入其他实验')
     if expected:
         for path in variants | {OFFSET, REUSE}:
@@ -146,7 +150,7 @@ def analyze(name, expected):
     frames, meters, probes = hotspots.frame_samples(events, start, end)
     gpu = hotspots.gpu_budget(frames, meters, probes | {item['seq'] for item in draws['slices']})
     window = [row for row in events if start <= row['ticks'] / 19.2 < end]
-    counters = snapshots(window, expected == 'passpack')
+    counters = snapshots(window, expected in ('passpack', 'emplace'), expected == 'emplace')
     require(counters['snapshots'] == host['snapshots'], '编码与渲染计数采样不完整')
     mode = expected or ('offset' if OFFSET in inputs else 'reuse')
     usage = bindings(window, mode, counters) if REUSE in inputs else None
@@ -170,13 +174,15 @@ if __name__ == '__main__':
     pair = parser.add_mutually_exclusive_group()
     pair.add_argument('--pair', dest='experiment', action='store_const', const='passpack', help='offset 对 passpack')
     pair.add_argument('--sparse-pair', dest='experiment', action='store_const', const='sparse', help='offset 对 sparse')
+    pair.add_argument('--emplace-pair', dest='experiment', action='store_const', const='emplace', help='passpack 对 emplace')
     parser.add_argument('runs', nargs='+')
     args = parser.parse_args()
     measure.root = args.root.resolve(strict=True)
     measure.RUNS = measure.root / '.local/gfx-hil'
     if args.experiment and len(args.runs) != 2:
         parser.error('对照需要两个场次')
-    modes = ('offset', args.experiment) if args.experiment else [None] * len(args.runs)
+    baseline = 'passpack' if args.experiment == 'emplace' else 'offset'
+    modes = (baseline, args.experiment) if args.experiment else [None] * len(args.runs)
     runs = [analyze(name, mode) for name, mode in zip(args.runs, modes)]
     require(len(set(row['image'] for row in runs)) == len(runs), '镜像重复')
     if args.experiment:

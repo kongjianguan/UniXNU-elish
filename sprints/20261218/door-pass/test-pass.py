@@ -37,6 +37,16 @@ class PassTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             TOOLS['snapshots'](self.events, True)
 
+    def test_emplace_identity(self):
+        direct = [dict(row, detail=row['detail'] + ' inplace=1') if 'passPack' in row['detail'] else row
+                  for row in self.events]
+        result = TOOLS['snapshots'](direct, True, True)
+        self.assertTrue(result['inplace'])
+        self.assertEqual(result['packed_pct'], 80)
+        for rows, inplace in ((self.events, True), (direct, False), (direct[:-1] + self.events[-1:], True)):
+            with self.assertRaises(ValueError):
+                TOOLS['snapshots'](rows, True, inplace)
+
     def test_direct_calls(self):
         data = bytes.fromhex('02000094 01000014 feffff97 c0035fd6')
         self.assertEqual(BINARY['calls'](data, 0, len(data)), {0: 8, 8: 0})
