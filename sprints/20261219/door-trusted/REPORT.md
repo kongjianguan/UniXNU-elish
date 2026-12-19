@@ -1,6 +1,6 @@
 # 原神 7.3.0：Yuanshen 关闭沙箱隔离（unsafeoff）整库离线对照
 
-2026-12-19，毫秒级主瓶颈任务 2 的离线阶段。起点 `34e5414f61f2d0cb8b9e8429df6c99f90750b05f`，工作区 `C:\Users\he\.config\alma\scratch\UniXNU-elish`，D 盘供体只读。目标仍是原神 7.3.0（1277）极高画质，仅帧率 60，2560×1600、主场景 1638×1024、粒子 819×512 4×MSAA，连续 300 秒稳定 60 FPS。历史基线 `door73at` 为 26.426 FPS（300.457596 秒 7940 帧，1% Low 18.090），GPU 均值约 29.8 ms、编码线程约 25.2 ms；当前验收仍 FAIL。本轮没有真机读数，不把静态库或合成探针结果当作帧率。
+2026-12-19，毫秒级主瓶颈任务 2 的离线阶段与后续真机对照。起点 `34e5414f61f2d0cb8b9e8429df6c99f90750b05f`，工作区 `C:\Users\he\.config\alma\scratch\UniXNU-elish`，D 盘供体只读。目标仍是原神 7.3.0（1277）极高画质，仅帧率 60，2560×1600、主场景 1638×1024、粒子 819×512 4×MSAA，连续 300 秒稳定 60 FPS。历史基线 `door73at` 为 26.426 FPS（300.457596 秒 7940 帧，1% Low 18.090），GPU 均值约 29.8 ms、编码线程约 25.2 ms；当前验收仍 FAIL。离线阶段没有真机读数，不把静态库或合成探针结果当作帧率；后续同批整机镜像的真机单变量对照见下文。
 
 ## 策略补丁与边界
 
@@ -145,6 +145,69 @@
 
 反汇编静态证据已经确认候选在进程名恰为 `Yuanshen` 时才写入 `UnsafeOff`/`GuestIsolation::Off`，其余进程仍保持默认策略；但尚未在真机运行。当前没有新增真机遥测、串口日志、截图或温控对照，稳定 60 FPS 验收仍为 FAIL，不能将本轮离线打包结果当作真机收益。
 
+## 真机单变量对照：`offset` 与 `unsafeoff`
+
+在 C 盘干净 HIL 工作副本 `C:\Users\he\.config\alma\scratch\UniXNU-elish-hil-trust-wsl`（提交 `9cfa0c46b98c161d1463cb2ee032527666c4f76c`）中，分别以 `scripts/elish-hil/run.py` 执行一次受控 R45 900 秒场次。两场都使用本报告上文固定配方生成、并由同批 Windows 原生静态库签名的整机镜像：控制组 `win73trustctl02` / `gfx-win73-trust-ctl-01`（镜像 SHA-256 `26fcff567a0abf52eb4a984e23862fe6cfeec1cf8c4063537647f7b41fea6b18`），实验组 `win73truspexp01` / `gfx-win73-trust-exp-01`（镜像 SHA-256 `9986e0488f82222dfa11a6c348c92aa7e2aaeb76db014a63fdd04e847b694bdb`）。首次尝试 `win73trustctl01` 在 `tier_2` `pre_review` 因缺少 `PROJECT_DOC_LIBRARY_SCRIPTS` 阻塞，未启动设备、未生成运行产物；控制组改用新场次 `win73trustctl02`，不重用旧名。
+
+两场均由 `win-hil` 入口临时 `fastboot boot` 带看门狗镜像，未执行 `fastboot flash`、未使用 `-nodog.img`、未写 D 盘。`run-meta.txt` 均为 `elapsed_sec=960`、`fastboot_back=True`；结束后 `fastboot devices` 唯一返回 `551038f4 fastboot`，`C:\hil-staging` 无本次暂存镜像，`hil.lock`、`hil-staging.lock`、`hil.owner.json` 均已释放。两场 `result.json` 均为 `state=captured`、`problems=[]`、`recovery=watchdog`，每个采集文件摘要均与回执复核一致。
+
+原始串口与采集目录（C 盘忽略目录，不提交）：
+
+- 控制 `win73trustctl02`：`.local/gfx-hil/win73trustctl02/`（Windows `C:\hil-runs\win73trustctl02\169dfd48087f4da9b46f2b3988c0d57f\`），`console.log` SHA-256 `24045e24ee4cbb0c241f1d1f01ebe20455821cb0df43ac36f7025a07d0a78cbb`，`result.json` `7c37800e1c477dc9244f1ba7847fc839dbf8cdea92c3d459d4db3edc2214fc54`，`door-window.json` `8985da49652899ecadf73da307d56a4e069956ba698c790ba7a225775d71fa0d`，`door-frames.json` `1ce15ec2ec117dcfd9e00e266d256c21d97b1bba1498c1e18919027917179b9a`，`metrics.json` `e540e5302f7000b0072c77117a1a6a9052426f0cd39642ecff14d24ea94de81d`。
+- 实验 `win73truspexp01`：`.local/gfx-hil/win73truspexp01/`（Windows `C:\hil-runs\win73truspexp01\00fbabf409d443c4b84a229d3533a9fc\`），`console.log` SHA-256 `33176a5b4eaff3a5cd36b8d4bb021178b4000cc83239a3b886ef725b41cfc2bb`，`door-window.json` `76e35bb81f6a00c8cdc0912c85e5ce05b0466a78382cc2e3a927f956b5713c1a`，`door-frames.json` `7e716a247f89a5408c831f71bb7be576b5fe5f5b6724c6616c121497ac1e2099`，`metrics.json` `11c2385f4b45f1407d7a55104f5892de89ec51092e9356d95b252d2cad758904`。
+- 两场追踪均由既有解码器 `.local/win-draw-work/trace73-01/target/debug/bangdream-trace`（SHA-256 `ab8929fc398cff36e93edef808916680382fec482e1b5ab7a8f2764562fedf30`）离线解码，原采集文件逐项摘要核验通过；派生 profile 与汇总保存在 C 盘忽略目录 `.local/win-draw-work/trace73-04/`：`win73trustctl02-profile.json`（7286 事件，SHA-256 `a6e16755ecf098d145800af70bae1d921ae445d5342ed6275372b6bdd62429c0`）、`win73truspexp01-profile.json`（7443 事件，SHA-256 `a3c409d9d2b4459e573ffccae129f406da489912789bf1c30f2665e0f03eb0d0`）、`trust-pair-summary.json`（SHA-256 `6ccc8553c2732f0cd98e2e27be2374b32f0f672df5795f165d31581b88a63b38`）。
+
+### 整窗指标（同口径）
+
+两场均确认原神 7.3.0（1277）、锁屏/桌面/开门画面识别通过；控制组 PID 366，实验组 PID 354。每场 21 张定时截图（控制 `077.png`–`117.png`，实验 `079.png`–`119.png`），均无重复、无动画中断，面板 120 Hz，实测画布 2560×1600、主场景 1638×1024、粒子 819×512 四倍采样保持 26 步不变。
+
+| 指标 | 控制 offset `win73trustctl02` | 实验 unsafeoff `win73truspexp01` | 变化 |
+|---|---:|---:|---:|
+| 开门窗口 / 完成帧 | 301.472923 s / 7549 | 301.460644 s / 7783 | +234 帧 |
+| 完成率 FPS | 25.027 | 25.803 | +0.776 |
+| 1% Low / 0.1% Low FPS | 16.742 / 12.549 | 16.437 / 11.256 | -0.305 / -1.293 |
+| 最长无完成帧间隔 | 100.037 ms | 138.989 ms | +38.952 ms |
+| GPU 均值 | 31.460108 ms | 29.405418 ms | **-2.054690 ms** |
+| GPU 中位 / P99 / 最大 | 31.459 / 32.466 / 34.008 ms | 29.406 / 30.355 / 32.135 ms | 均值下降 |
+| 调度均值 | 13.630372 ms | 13.337901 ms | -0.292471 ms |
+| 编码线程 CPU 均值（整窗，样本数） | 28.035040 ms/帧（74） | 27.698477 ms/帧（75） | **-0.336563 ms/帧** |
+| host `indexed` 估算 | 17.097693 ms/帧 | 16.759526 ms/帧 | -0.338167 ms/帧 |
+| 目标 60 FPS 慢帧 / 丢失刷新 | 7545 / 11453 | 7775 / 10702 | 仍远未达 60 FPS |
+
+### 同温控档与限制
+
+两条串口日志都采样到相同峰温 `TSENS1` 79.4°C，但温控档分布并不相同：控制组档 2/3/4 分别 644/5779/719 个间隔（无档 5），实验组档 3/4/5 分别 381/6732/418 个间隔。因此只能列出共同档 3 与档 4，且不可把整窗差值完全归因于单变量：
+
+| 共同档 | 控制帧数 / FPS / GPU / 调度 | 实验帧数 / FPS / GPU / 调度 |
+|---|---|---|
+| 档 3 | 5779 / 25.023 / 31.451314 ms / 13.694742 ms | 381 / 26.028 / 29.327619 ms / 13.180165 ms |
+| 档 4 | 719 / 24.862 / 31.572928 ms / 13.581065 ms | 6732 / 25.783 / 29.414661 ms / 13.400977 ms |
+
+档 3 实验组只有 381 个帧间隔且没有完整 host 采样区间；档 4 控制组只有 2 个 host 区间、6 个编码线程样本，编码 CPU 档 4 为 28.723275 → 27.744272 ms/帧（-0.979 ms）但控制侧样本不足，不能作为稳定 CPU 收益证据。整窗编码 CPU 仅下降 0.34 ms/帧，低于 2 ms 止损线。温度范围：控制 `TSENS1` 74.4–79.4°C、`TSENS2` 64.3–67.4°C；实验 `TSENS1` 74.8–79.4°C、`TSENS2` 65.5–68.6°C。
+
+### GPU 步骤预算与编码线程
+
+剔除硬件计数器和 12 个绘制探针后，控制组完整帧 76 个、实验组 82 个：
+
+| 指标（中位数） | 控制 | 实验 | 变化 |
+|---|---:|---:|---:|
+| 第 4 步 GPU | 4.4155 ms | 4.4510 ms | +0.0355 ms |
+| 第 9 步 GPU | 8.5090 ms | 6.3675 ms | **-2.1415 ms** |
+| 第 13 步 GPU | 5.6115 ms | 5.6550 ms | +0.0435 ms |
+| 第 4+9+13 步合计 | 18.5205 ms | 16.4915 ms | -2.0290 ms |
+| 扣除分箱后合计 | 17.5755 ms | 15.5590 ms | -2.0165 ms |
+| 全步骤跨度 | 29.3935 ms | 27.3450 ms | -2.0485 ms |
+| 扣除最慢一步后其余步骤与间隙 | 20.8160 ms | 21.0275 ms | +0.2115 ms |
+| 步间间隙 / 其余步骤 | 1.7150 / 10.8145 ms | 1.7650 / 10.8725 ms | +0.0500 / +0.0580 ms |
+
+GPU 总均值下降几乎全部来自第 9 步（`-2.14 ms`），第 4、13 步略升；扣除最慢一步后仍有 21.03 ms，单靠本候选无法把 GPU 拉回 16.667 ms 预算。主机方法（整窗估算 ms/帧）`state_and_other` 3.1677→3.1065、`make` 2.4580→2.2967、`end` 4.1571→4.3129、`indexed` 17.0977→16.7595、`draw` 1.8178→1.8843、`submit` 0.2584→0.2668；编码侧总收益仅 0.34 ms，远不足以缩短 25 ms 级队列墙。
+
+### 安全、画质与止损结论
+
+- 两场 `metrics.json` 的 `errors=[]`、`budget_violations=[]`；GPU `faults=0`、`smmu_fault_samples=0`、`vm_failures=0`、`restarts=0`、`stall_fence_max=0`、`fsr_values=[0]`；图形内存 `refused=0`；`door-state/new-reports.json` 均为 0 项。
+- 两场 `door-confirm.py` 均识别锁屏、桌面和开门，21 张截图摘要均不同；截图几何、文字和 UI 一致，但两场整体色调由控制组暖色落日变为实验组冷色夜景（疑为标题画面昼夜光照随时间变化，两场实际时间相隔约 25 分钟），不能宣称逐像素一致，也未据此声称存在破图或渲染回归；后续严格画质验收必须做时间光照匹配。
+- **止损：不采用 `unsafeoff`，不接入正式 `offset` 或默认启动配置。** 虽然 GPU 均值下降约 2.05 ms，但编码 CPU 仅下降 0.34 ms（低于 2 ms 阈值），1% / 0.1% Low 反而下降，GPU 29.41 ms 与编码 27.70 ms 仍远高于 16.667 ms 预算，且热档分布不一致、关沙箱会放宽越界保护。保留孤立实验模式与两组镜像仅用于证据追溯，不继续打磨该候选；`P0-UPSTREAM-GFX` 保持 `ready`，稳定 60 FPS 验收仍为 FAIL，下一项继续转向 ms 级主瓶颈（原神/着色器半精度路径与编码侧剩余热点），并按同口径离线证明后再决定是否上机。
+
 ## 复现与后续
 
 受控复现（先确保 WSL `build` 与双仓预留读数满足规则；脚本持两仓只读锁并检查 12 GiB 峰值 + 6 GiB VHDX 余量）：
@@ -162,4 +225,4 @@ python3.12 -B sprints/20261219/door-trusted/test-native.py -v
 '
 ```
 
-静态库、ARM64、合成 IR3、签名配对和两份整机镜像读回均已通过；真机连续 300 秒 60 FPS 仍未完成。下一步按同温控档位在 `elish` 上执行 `gfx-win73-trust-ctl-01` 与 `gfx-win73-trust-exp-01` 的受控带看门狗临时 `fastboot boot` 对照，核对 GPU 均值、编码 CPU 均值、第 4/9/13 步、FPS/1% Low、画面一致性及 0 GPU/SMMU 故障，并确认结束后自动回到 `18d1:d00d`；若收益低于 2 ms 停止该候选，不继续打磨。`P0-UPSTREAM-GFX` 保持 `ready`，本轮不标记完成。
+静态库、ARM64、合成 IR3、签名配对和两份整机镜像读回均已通过；`offset` 与 `unsafeoff` 的受控真机单变量对照也已完成，两场均自动回到 `18d1:d00d`。`unsafeoff` 因编码 CPU 收益不足、Low 帧变差与安全边界放宽而不采用，详见上文止损结论；`P0-UPSTREAM-GFX` 保持 `ready`，稳定 60 FPS 仍未达成，不将该节点标记完成。
