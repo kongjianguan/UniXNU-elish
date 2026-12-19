@@ -249,6 +249,43 @@ ARM64 反汇编与符号检查：
 - 回归测试：`sprints/20261219/door-prime/test_args.py -v` 6/6 PASS；
   `scripts/wsl/test-windows.py` 15/15 PASS。两份镜像及 `p0tail1219b` 镜像、
   内核为本轮新增大件（均位于 C 盘忽略目录，未提交）。
-- 尚待：用 `gfx-win73-tail-ctl-01` 与 `gfx-win73-tail-exp-01` 分别执行受控
-  R45 900 秒临时 fastboot boot，验证串口尾行完整、自动返回 fastboot、0 GPU/SMMU
-  故障及同温控档位的编码 CPU/FPS 对照；未取得真机结果前不标记验收通过。
+- `pack.py --profile tail --write --series 02` 以提交
+  `f824c18561935f6861bde357b8362c7363a7c66a` 生成了 `gfx-win73-tail-ctl-02` 与
+  `gfx-win73-tail-exp-02`，两份镜像 SHA-256 与上表 `01` 相同，但 manifest 记录
+  的是实际使用提交 `f824c18`；后续真机统一使用 `02` 系列。残留的 `01` 系列
+  仅为提交前试打包产物，不删除、不覆盖，也不作为真机回执绑定对象。
+
+## 8. R45 串口尾部修复真机验证与在途一帧判据
+
+- `win73tailctl01` 因未同时运行独立画面识别器而识别超时，只保留为流程诊断；
+  修正后以 `win73tailctl02`、`gfx-win73-tail-ctl-02`
+  （镜像 SHA-256 `4e965a3f4397604863d62b602a115b5fc12e1912bf4f35b4e34b08f2414073db`）
+  完成受控 R45 900 秒真机临时 `fastboot boot`。串口收到完整
+  `[c3-gui] watchdog deadline reached` 尾部，Windows `run-meta.txt` 与
+  `timing.json` 确认 `elapsed_sec=960`、`fastboot_back=True`，设备自动回到同一
+  `551038f4`、`elish`、`18d1:d00d`。未写分区，未使用 `-nodog.img`。
+- 控制场次离线复算与原始设备证据保留在 C 盘干净工作副本
+  `.local/gfx-hil/win73tailctl02/`。原神 7.3.0 (1277)，PID 352；开门后设备窗口
+  `301.629177` 秒、连续完成 `7748` 帧、平均 `25.687 FPS`，1% / 0.1% Low 为
+  `16.937 / 11.991` FPS，合成 `7748` 次，面板 120 Hz；21 张定时截图均不同，
+  无动画中断，最长无完成帧间隔 `112.780 ms`。GPU 均值 `29.754569 ms`，调度均值
+  `13.147878 ms`，GPU/重启/图形内存拒绝/新增崩溃报告均为 0。
+- 同一场次的解码与派生 profile 保存在 C 盘忽略目录
+  `.local/win-draw-work/trace73-02/win73tailctl02-profile.json`（7,059 条，SHA-256
+  `b3f0c3fe9d772b25229c232c3e1bc15bbe5f057d563a01b9a05e1254c23333df`）。
+  编码线程全窗 CPU 均值 `27.501 ms/帧`；温控档 5 抽样为 `27.581 ms/帧`。剔除
+  探针和硬件计数器后 72 个完整帧的第 4 / 9 / 13 步中位耗时分别为
+  `4.4495 / 6.7620 / 5.6650 ms`，三步合计 `16.8765 ms`；扣除分箱后的合计
+  `15.9610 ms`，扣除最慢一步后其余步骤及间隙跨度中位 `20.9575 ms`。该结果是
+  本轮控制基线，不是 60 FPS 达标结果。
+- 旧 `elish-run-metrics.py` 把最终完成数 `accepted` 与 `retired` 的相等作为硬
+  条件，而 900 秒窗口结束时允许存在 1 帧在途请求（`accepted - retired = 1`）。
+  修复改为要求 `[c3-boot] retires == [c3-gui] retired`，且
+  `0 <= accepted - retired <= 1`；新增 `test_metrics.py` 覆盖 0/1 在途通过及
+  -1/2 在途拒绝、boot 计数不一致拒绝，3/3 PASS。使用修复后的脚本离线复算
+  `win73tailctl02/console.log` 得到 `errors=[]`、全部 GPU 故障字段为 0；原始
+  `result.json` 保留当时的 `failed` 状态，不重写原始证据。
+- 回归结果：`python3.12 -B scripts/validate-dag.py`、`test_metrics.py` 和
+  `scripts/test-gates.py`（49/49）通过。尚待用同批
+  `gfx-win73-tail-exp-02`（仅追加启动参数 `elish-encode-prime=1`）进行一次独立
+  900 秒受控采样，比较编码 CPU、GPU、FPS、1% Low、温控档位与截图一致性。

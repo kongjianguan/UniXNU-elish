@@ -253,7 +253,8 @@ def measure(log, text):
     if boot:
         boot["intervals"] = sum(boot[key] for key in INTERVAL_FIELDS)
         retires = boot["retires"]
-        if swaps and (retires != swaps["retired"] or retires != swaps["accepted"]):
+        if swaps and (retires != swaps["retired"] or
+                      not 0 <= swaps["accepted"] - swaps["retired"] <= 1):
             errors.append("[c3-boot] retires disagree with [c3-gui] retired or accepted")
         if retirement and retirement["retired"] != retires:
             errors.append("[c3-retire] retired disagrees with [c3-boot] retires")
