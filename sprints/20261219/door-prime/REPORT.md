@@ -148,12 +148,46 @@ ARM64 反汇编与符号检查：
 
 ## 5. 限制与待完成项
 
-- 尚未对这对 `-debug-hil.img` 执行真机临时 `fastboot boot`，因此没有 d2 负载、
-  编码 CPU、GPU、帧率、1% Low、温控档位、截图画质或故障计数的新读数。当前仍是
-  离线对照证据，不能冒充 300 秒稳定 60 FPS 验收。
+- 已对控制镜像执行一次真机临时启动尝试（`win73primectl02`），但被昼夜动态壁纸下
+  过严的锁屏像素比对提前中止，未获得有效开门窗口或性能读数；识别修复见 §6。
+  目前仍没有 d2 负载、编码 CPU、GPU、帧率、1% Low、温控档位、截图画质或故障计数
+  的新读数，不能冒充 300 秒稳定 60 FPS 验收。
 - 软绑定的实际收益依赖调度器在目标簇不可用或热约束时如何回退；即使调用成功，
   也不保证 `native-metal-encode` 会提升到预期频率。必须用同温控档位对照实测，
   若 GPU 或编码 CPU 降幅小于 2 ms 则按止损规则回退。
 - C 工作副本还存在其它会话的未提交改动（如 `door-fp16`、`door-trace/analyze.py`）；
   本轮未覆盖、未暂存、未提交这些文件。未执行 `fastboot flash`、未写 D 盘、未删除
   历史数据或输出凭据。
+
+## 6. 首次真机尝试与动态壁纸识别修复
+
+- 2026-12-19 11:22–11:36 使用干净 worktree 在提交 `9cbb7c1` 上启动
+  `win73primectl02` 控制镜像
+  `gfx-win73-prime-ctl-01-debug-hil.img`（SHA-256
+  `0771d0e619a6f9af93972e833036259a442ec179394461ab01fe9f0fdc861205`）。
+  这是受控 900 秒看门狗临时 `fastboot boot`，未写分区。`run-meta.txt` 记录
+  `serial=551038f4`、`port=COM5`、`elapsed_sec=960`、`fastboot_back=True`；
+  设备自动返回 fastboot。串口统计 GPU/SMMU 故障、重启、VM 失败均为 0，见
+  `.local/gfx-hil/win73primectl02/result.json`。
+- 该次在 `yuanshen.py::wait_screen(lock)` 超时失败，原因为
+  `door-confirm.py` 将锁屏与参考 `door73at/048.png` 在 `y=210..640` 做固定 RGB
+  RMSE（阈值 0.055）。参考为夜间 00:26，本次为白天 11:23 的动态壁纸，
+  `033.png` 的实测 RMSE 为 `0.15981`；时间数字变化也进一步放大误差。锁屏本身
+  显示正常（`031/033/069.png`），并非内核、显示或 SpringBoard 卡死。
+- 修复 `scripts/elish-hil/door-confirm.py`：锁屏改为底部固定提示二值掩码
+  Dice ≥ 0.9 且顶栏时钟/日期亮色墨迹数量在 1800–8000、包围盒位于真实锁屏几何；
+  桌面改为图标区 `y=212..640` 的梯度边缘召回率 ≥ 0.8 且余弦相似度 ≥ 0.75；
+  开门阶段原有三处亮色掩码判据保持不变。`scripts/wsl/test-windows.py` 增加
+  `test_dynamic_wallpaper_lock_and_desktop_recognition`，与原有门动画测试一起
+  2/2 PASS。
+- 真实图像复核：7 个历史场次的锁屏与桌面样本全部通过（14/14）；本次白天锁屏
+  `031.png`、`033.png`、`069.png` 的 `lock` 均为 True，而 `desktop`/`door` 均为
+  False。历史桌面边缘召回率 0.9981–1.0、余弦 0.9952–1.0，负例最高仅
+  0.1850/0.1472；锁屏底部提示 Dice 为 0.9762–0.9954。
+- 原始证据保存在主副本 `.local/gfx-hil/win73primectl02/`（81 个文件，
+  8,941,242 字节，单文件最大 686,115 字节；含 `failure.log`、`console.log`、
+  `result.json` 和截图），Windows 侧记录在
+  `C:\hil-runs\win73primectl02\b3b33cb1047442e58d5c1ac0777e3973\`
+  （`run-meta.txt` 与 `usb-live.log`）。两次失败/中止场次自动生成的脚手架已移入
+  `.local/win-draw-work/failed-live-upstream/` 保留；本轮无新增超过 20,000,000
+  字节文件。修复后重新以新场次执行控制组与实验组临时启动验证。

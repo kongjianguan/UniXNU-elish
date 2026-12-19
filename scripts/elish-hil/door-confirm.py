@@ -25,11 +25,48 @@ def pixels(folder, name, expected):
     return np.frombuffer(raw, dtype=np.uint8).reshape(640, 400, 3).astype(np.float32)
 
 
+def edges(frame):
+    gray = frame.mean(axis=2)
+    x = np.zeros_like(gray)
+    y = np.zeros_like(gray)
+    x[:, 1:-1] = (gray[:, 2:] - gray[:, :-2]) / 2
+    y[1:-1] = (gray[2:] - gray[:-2]) / 2
+    return np.hypot(x, y)
+
+
+def match_lock(frame, reference):
+    hint, expected = [np.min(data[590:640, 40:360], axis=2) >= 230 for data in (frame, reference)]
+    intersect = int(np.sum(hint & expected))
+    if intersect < 100 or 2 * intersect < .9 * (int(hint.sum()) + int(expected.sum())):
+        return False
+    ink = frame[40:140, 60:350].mean(axis=2) >= 200
+    rows, columns = np.nonzero(ink)
+    if not 1800 <= len(rows) <= 8000:
+        return False
+    top, bottom = 40 + int(rows.min()), 40 + int(rows.max())
+    left, right = 60 + int(columns.min()), 60 + int(columns.max())
+    return bool(45 <= top <= 60 and 120 <= bottom <= 135 and 80 <= left <= 125 and 250 <= right <= 340)
+
+
+def match_desktop(frame, reference):
+    expected = edges(reference)[212:640]
+    actual = edges(frame)[212:640]
+    strong = expected > 12
+    if int(strong.sum()) < 1000:
+        return False
+    denominator = float(np.sqrt((expected * expected).sum() * (actual * actual).sum()))
+    if denominator == 0:
+        return False
+    recall = float((actual[strong] > 8).mean())
+    cosine = float((expected * actual).sum()) / denominator
+    return bool(recall >= .8 and cosine >= .75)
+
+
 def match(stage, frame, reference):
-    if stage != 'door':
-        region = slice(210, 640) if stage == 'lock' else slice(150, 640)
-        error = np.sqrt(np.mean(np.square(frame[region] - reference[region]))) / 255
-        return bool(error < .055)
+    if stage == 'lock':
+        return match_lock(frame, reference)
+    if stage == 'desktop':
+        return match_desktop(frame, reference)
     for top, left, bottom, right in ((488, 26, 623, 196), (293, 13, 349, 34), (22, 23, 51, 54)):
         current, expected = [np.min(data[top:bottom, left:right], axis=2) >= 246 for data in (frame, reference)]
         if 2 * np.sum(current & expected) < .95 * (current.sum() + expected.sum() + 1):

@@ -101,6 +101,41 @@ class WindowsTests(unittest.TestCase):
         changed[380:585, 205:380] = 12
         self.assertTrue(tools['moving'](frame, changed))
 
+    def test_dynamic_wallpaper_lock_and_desktop_recognition(self):
+        tools = runpy.run_path(str(ROOT / 'scripts/elish-hil/door-confirm.py'))
+        np = tools['np']
+        def lock(background, blocks):
+            frame = np.empty((640, 400, 3), dtype='float32')
+            frame[:] = background
+            frame[52:60, 160:250] = 255
+            for left, right in blocks:
+                frame[78:128, left:right] = 255
+            frame[610:617, 158:242:4] = 255
+            return frame
+        first = lock((20, 40, 30), ((105, 113), (150, 158), (195, 203), (240, 248), (280, 288)))
+        daylight = lock((120, 180, 140), ((112, 122), (154, 162), (198, 206), (236, 246), (276, 286)))
+        self.assertTrue(tools['match']('lock', daylight, first))
+        hidden = daylight.copy()
+        hidden[610:617, 158:242] = 0
+        self.assertFalse(tools['match']('lock', hidden, first))
+        shifted = daylight.copy()
+        shifted[40:140, 60:350] = (120, 180, 140)
+        shifted[100:130, 150:250] = 255
+        self.assertFalse(tools['match']('lock', shifted, first))
+        desktop = np.empty((640, 400, 3), dtype='float32')
+        desktop[:] = (10, 30, 60)
+        for top in (230, 290, 350, 410, 470, 530):
+            for left in (55, 135, 215, 295):
+                desktop[top:top + 40, left:left + 40:3] = 240
+                desktop[top:top + 40:3, left:left + 40] = 240
+        desktop[610:630, 20:380:8] = 230
+        changed = desktop.copy()
+        changed[0:150] = (150, 190, 120)
+        changed[212:640] += 15
+        self.assertTrue(tools['match']('desktop', changed, desktop))
+        changed[212:640] = (150, 190, 120)
+        self.assertFalse(tools['match']('desktop', changed, desktop))
+
     def test_code_and_entitlement_tampering(self):
         original = (ROOT / '.local/dag-bangdream/staging/adrenoprobed').read_bytes()
         identity, _ = macho_sign.signature(original)
