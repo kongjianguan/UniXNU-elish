@@ -162,8 +162,10 @@ def render_layout(binary, ordered, crate=None):
     return layout
 
 
-def compile_metal(work, mode, output, slotmask_pair=False):
+def compile_metal(work, mode, output, slotmask_pair=False, trusted_pair=False):
+    require(not (slotmask_pair and trusted_pair), 'only one native Rust pair')
     require(mode != 'slotmask' or slotmask_pair, 'slotmask requires native Rust pair')
+    require(mode != 'unsafeoff' or trusted_pair, 'unsafeoff requires native Rust pair')
     reference, base = restore(work)
     changes = prepare_sources(work, mode, reference)
     source = metal.base / 'drivers/AdrenoMetal'
@@ -179,6 +181,9 @@ def compile_metal(work, mode, output, slotmask_pair=False):
     inputs.update({str(path.relative_to(ROOT)): metal.digest(path) for path in changes})
     if slotmask_pair:
         from door_slotmask import CRATES, bind_rust
+        native, result = bind_rust(inputs, mode, door_profile.rust_bridge.patches)
+    elif trusted_pair:
+        from door_trusted import CRATES, bind_rust
         native, result = bind_rust(inputs, mode, door_profile.rust_bridge.patches)
     link_options = []
     if mode == 'hotorder':
@@ -208,7 +213,7 @@ def compile_metal(work, mode, output, slotmask_pair=False):
     metadata = json.loads((base / 'gpu-build.json').read_bytes())
     require(metadata['metal_patch_sha256'] == metal.digest(metal.drawable_patch), 'drawable patch')
     archive = work / 'libadreno_metal_bridge.a'
-    if slotmask_pair:
+    if slotmask_pair or trusted_pair:
         archive = native
         key = result['key']
         metadata.update(runtime=key[:32], component=key[:40], bridge_component=key[:40],
@@ -230,7 +235,7 @@ def compile_metal(work, mode, output, slotmask_pair=False):
     run('ld64.lld-20', '-arch', 'arm64', '-platform_version', 'ios', '17.0', '17.5', '-syslibroot', metal.sdk,
         '-bundle', '-no_adhoc_codesign', '-dead_strip', *link_options, '-o', binary, *objects, archive,
         *[arg for name in frameworks for arg in ('-framework', name)], '-lc++', '-lSystem', '-lobjc')
-    if slotmask_pair:
+    if slotmask_pair or trusted_pair:
         layout = render_layout(binary, False, CRATES[mode])
     else:
         layout = render_layout(binary, mode == 'hotorder') if mode in ('offset', 'hotorder', 'noubo') else None
@@ -283,12 +288,14 @@ def compile_metal(work, mode, output, slotmask_pair=False):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('mode', choices=('reuse', 'offset', 'nohoist', 'indexfast', 'noubo', 'hotorder',
-                                         'passpack', 'sparse', 'emplace', 'mrt', 'blankcache', 'tablecell', 'slotmask'))
+                                         'passpack', 'sparse', 'emplace', 'mrt', 'blankcache', 'tablecell', 'slotmask',
+                                         'unsafeoff'))
     parser.add_argument('label')
     parser.add_argument('--slotmask-pair', action='store_true')
+    parser.add_argument('--trusted-pair', action='store_true')
     args = parser.parse_args()
     folder = ROOT / '.local/gfx-work/yuanshen'
     target = folder / args.label
     require(target.resolve() == target and target.parent == folder and not target.exists(), 'fresh output')
     with door_profile.reserve(512), tempfile.TemporaryDirectory(dir=folder) as temp:
-        compile_metal(Path(temp), args.mode, target, args.slotmask_pair)
+        compile_metal(Path(temp), args.mode, target, args.slotmask_pair, args.trusted_pair)

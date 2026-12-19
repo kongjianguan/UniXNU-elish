@@ -15,6 +15,7 @@ SCRIPTS = ROOT / 'scripts'
 sys.path.insert(0, str(SCRIPTS))
 import elish_disk
 import door_slotmask
+import door_trusted
 from wsl import elish_watchdog as watchdog
 
 LIVE = runpy.run_path(str(SCRIPTS / 'elish-live-test.py'))
@@ -59,6 +60,8 @@ BUILDS = {
                   'ed39047bf2646b294239b6c67e8259bda584bce1df7be703c6d89ec51f417894'),
     'slotmask': ('cedd94c768e3e8c418b60937354c00e98acdd8240076a8d260c2074a637d269c',
                  '28cf1f06f5b6b4f17ce1ccf5cbf5f945ac1d8b586a9b7b85addb2f57f12286b4'),
+    'unsafeoff': ('3f76c92ec16becb959859979bbad77daea44ebaa1c6059ad2160849fc274ef6f',
+                  'e02d74e32a11a9462ffa706775d47229b9e0e60b5d56fb33fa028f3c813e40fe'),
 }
 
 
@@ -176,7 +179,8 @@ def collect(inventory):
 def graphics(inventory, mode, experiment):
     check(experiment in BUILDS and mode in ('offset', experiment), 'unpaired graphics mode')
     index = int(mode == experiment)
-    labels = door_slotmask.LABELS if experiment == 'slotmask' else REPLAY['PAIRS'][experiment]
+    labels = (door_slotmask.LABELS if experiment == 'slotmask'
+              else door_trusted.LABELS if experiment == 'unsafeoff' else REPLAY['PAIRS'][experiment])
     folder = REPLAY['WORK'] / labels[index]
     keys = (ADDON, TRUST)
     record = read(inventory.bind(folder / 'build.json', keys, BUILDS[experiment][index]))
@@ -195,6 +199,8 @@ def graphics(inventory, mode, experiment):
     order, _, driver = REPLAY['PROFILE']['configuration']('offset')
     if mode == 'slotmask':
         order['translator'].append(ROOT / door_slotmask.PATCH)
+    elif mode == 'unsafeoff':
+        order['translator'].append(ROOT / door_trusted.PATCH)
     elif mode == experiment:
         order['metal'].append(ROOT / PAIR['EXPERIMENTS'][mode])
     rust, = [name for name in record['inputs'] if name.endswith('/sources.json')]
