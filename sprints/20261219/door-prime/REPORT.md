@@ -289,3 +289,97 @@ ARM64 反汇编与符号检查：
   `scripts/test-gates.py`（49/49）通过。尚待用同批
   `gfx-win73-tail-exp-02`（仅追加启动参数 `elish-encode-prime=1`）进行一次独立
   900 秒受控采样，比较编码 CPU、GPU、FPS、1% Low、温控档位与截图一致性。
+
+## 9. `elish-encode-prime=1` 单变量真机验证（同档位 5，仍为 60 FPS FAIL）
+
+- 使用 `win73tailexp02`、`gfx-win73-tail-exp-02`
+  （镜像 SHA-256 `86bbc0467e947d4d0804165989a221029eb2d303f8c3f565d2c8bc8aa7ad6eab`，
+  与控制组 `win73tailctl02` 的 `gfx-win73-tail-ctl-02`
+  `4e965a3f4397604863d62b602a115b5fc12e1912bf4f35b4e34b08f2414073db` 仅多
+  `EFI/UniXNU/unixnu.toml` 中的 `elish-encode-prime=1`）完成一次受控 R45
+  900 秒 `fastboot boot`。未执行 `fastboot flash`、未写 `D:`、未使用
+  `-nodog.img`、未改变画质、分辨率、采样、帧率请求或温控策略。设备由看门狗自动
+  恢复，主机记录 `elapsed_sec=960`、`fastboot_back=True`，`fastboot devices`
+  返回唯一 `551038f4 fastboot`，启动日志确认 `551038f4 elish 18d1:d00d`；任务锁
+  已释放，`C:\hil-staging` 无本次残留，`hil.owner.json` 已移除。
+- 原神仍为 7.3.0（1277），本场 PID 364；开门窗口
+  `[1721864634, 2023507386]`，时长 `301.642752 s`，实际完成 `8238` 帧
+  （`completion_rate=27.310 FPS`，帧间隔倒均 `27.310 FPS`），1% Low `18.576`、
+  0.1% Low `13.829` FPS，合成 `8237` 次、面板 `120 Hz`。21 张定时截图均不同
+  （`distinct_images=21`、`repeated_screens=[]`），`animation_interrupted=false`，
+  最长无完成帧间隔 `128.474 ms`，未见停帧或 OOM。**稳定 60 FPS 仍为 FAIL**
+  （`door-frames.json` 记录 8232/8237 个间隔超过 16.667 ms 预算、目标 60 FPS
+  下计 10763 个丢失刷新）。
+- 安全字段：`metrics.json` 的 `errors=[]`、`budget_violations=[]`；GPU
+  `faults=0`、`smmu_fault_samples=0`、`restarts=0`、`vm_failures=0`；
+  `c3-gpu-memory refused=0`；`new-reports.json` 为 `[]`；`result.json` 的
+  `problems=[]`、`recovery=watchdog`。
+
+### 同口径对照（整窗与温控档 5）
+
+| 指标 | 控制 `win73tailctl02` | 实验 `win73tailexp02` | 变化 |
+|---|---:|---:|---:|
+| 开门窗口 / 完成帧 | 301.629177 s / 7748 | 301.642752 s / 8238 | +490 帧 |
+| 完成率 FPS | 25.687 | 27.310 | +1.623 |
+| 1% / 0.1% Low FPS | 16.937 / 11.991 | 18.576 / 13.829 | +1.639 / +1.838 |
+| 最长无完成帧间隔 | 112.780 ms | 128.474 ms | +15.694 ms |
+| GPU 均值 | 29.754569 ms | 29.653439 ms | -0.101130 ms |
+| 调度均值 | 13.147878 ms | 8.740268 ms | -4.407610 ms |
+| 编码线程 CPU 均值（整窗） | 27.501101 ms/帧 | 21.076222 ms/帧 | -6.424879 ms/帧 |
+| 档 5 抽样编码 CPU（15/18 区间） | 27.581055 ms/帧 | 21.015148 ms/帧 | -6.565907 ms/帧 |
+| 档 5 内 FPS（3434/4291 帧） | 25.656 | 27.400 | +1.744 |
+| 档 5 内 GPU 均值 | 29.767408 ms | 29.622481 ms | -0.144927 ms |
+| 档 5 内调度均值 | 13.086791 ms | 8.539739 ms | -4.547052 ms |
+| 温控采样（档 4/档 5 计数） | 76 / 64 | 65 / 75 | 档 5 样本不同 |
+| 温度范围 TSENS1 / TSENS2 | 74.0–79.4 / 65.5–68.2 °C | 75.2–79.0 / 66.7–69.0 °C | 最高差 0.8 °C |
+
+- 剔除 12 个 slicePass 探针与硬件计数后的完整 GPU 帧：控制 72 帧、实验 85 帧。
+  第 4 / 9 / 13 步中位 `4.4495 / 6.7620 / 5.6650 ms` 变为
+  `4.4290 / 6.7050 / 5.6610 ms`，三步中位和 `16.8765 -> 16.7950 ms`
+  （-0.0815 ms）；同帧 `after_bin_us` 中位 `15.9610 -> 15.8990 ms`；
+  剔除最慢一步后其余步骤与间隙跨度中位 `20.9575 -> 20.8600 ms`。
+  GPU 均值仅下降 0.10 ms，第 4/9/13 步均无实质改善，GPU 墙仍在。
+- 档 5 的 host 方法分项（`throttle_five methods_us`，ms/帧）：
+
+| 方法 | 控制 | 实验 | 变化 |
+|---|---:|---:|---:|
+| `state_and_other` | 3.039745 | 2.296466 | -0.743279 |
+| `make` | 2.245753 | 1.674311 | -0.571442 |
+| `end` | 4.230691 | 3.343108 | -0.887583 |
+| `indexed` | 16.452593 | 12.608974 | -3.843619 |
+| `draw` | 1.853598 | 1.399859 | -0.453739 |
+| `submit` | 0.186579 | 0.166958 | -0.019621 |
+
+- 原始设备证据保存在已忽略的 C 盘干净副本
+  `C:\Users\he\.config\alma\scratch\UniXNU-elish-hil-clean\.local\gfx-hil\win73tailexp02\`
+  （不提交 `.local`）：`console.log` SHA-256
+  `2191ab19738c65c51c7d503e9464d1b49009722c2f92335319cc04200c8c4b5b`；
+  `boot.log` `65cae6eafdb16d3718d74b94c489c3d0de75a6dc1ca7ea478b85e016ebfd137b`；
+  `result.json` `48d90a8d6896c6385f03674f539d67a1ad3829fe79ab0d6fcf0b6158366e07e1`；
+  `door-window.json` `20d72d696acfeaa0f39a90807d3d7fec366c6005abc047f87d8ddd8c58258577`；
+  `door-frames.json` `2682aa8a5d47e98b18f31213cfc943b5c8b252b1b0c0717eb27f59a9ba40572d`；
+  `timing.json` `29c562e948e11e37b038076eda2b1d137551501719eb8caeef8d5129c5014efe`；
+  `metrics.json` `50fb60380a98fe708c95519978f1d4a0baaa0c1aecf6ced440ad1e2aa6451948`；
+  `door-state/source.json` `622215030c29005ab13daf46a61fa9b838b1be8194cc5ea68fa5014f275a3820`；
+  `door-state/new-reports.json` `37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570`。
+  同目录的 21 张窗口截图（`077.png`–`117.png` 奇数编号）及全部 554 份采集文件摘要与
+  `result.json` 记录一致；`door-state/recognition.jsonl` 已确认锁屏、桌面与
+  开门画面识别通过。Windows 运行记录
+  `C:\hil-runs\win73tailexp02\1c66df3f2d234191a40d4c6820141d97\run-meta.txt`
+  SHA-256 `7f08dde679cb7b7c3d51d2830dbb552cb394c9f1366af7d39bc65d092053379a`。
+- 解码与派生文件位于 C 盘忽略目录
+  `.local/win-draw-work/trace73-03/`：`win73tailexp02-profile.json`
+  （7,341 事件，SHA-256
+  `7f5d31e44c79abc3f435009d3174f6c225159846a929b050f75f27b5797b3a07`）、
+  `win73tailexp02-metrics.json`（
+  `50cfb130bfc116baa71d5657622e5263d4dcfc2f20360fbd7ec9d154d0a068a6`）、
+  `win73tailpair-summary.json`（
+  `467636f07143b484ac526171444121fdeb64eb4f3ecec8e1b1e63c76bb31d521`）。
+  解码器为既有 `.local/win-draw-work/trace73-01/target/debug/bangdream-trace`
+  （SHA-256 `ab8929fc398cff36e93edef808916680382fec482e1b5ab7a8f2764562fedf30`）。
+- 结论：编码线程 CPU 降幅 `6.43 ms/帧`（整窗）/`6.57 ms/帧`（档 5 抽样），
+  调度均值下降 `4.41 ms`，明显超过 2 ms 止损线；同档位 5 下 GPU 均值仅降
+  `0.14 ms`，画质与安全字段无回归。因此保留 `elish-encode-prime=1` 作为后续
+  叠加候选，不在无新变量时重复启动同一实验。GPU 约 29.65 ms 与剩余编码
+  CPU 约 21.08 ms 仍均高于 16.667 ms 帧预算，稳定 60 FPS 仍未达成，下一步转向
+  GPU 主瓶颈（FP16 原生化或受信任进程沙箱策略）的离线证据与单变量验证。
