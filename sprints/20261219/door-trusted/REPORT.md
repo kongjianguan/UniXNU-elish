@@ -101,6 +101,50 @@
 
 探针可执行文件 `ir3_probe.exe` 为 17,168,050 字节，未达 20 MB 门槛；其编译需要本机 `fp16-01/build/host.ninja` 及本地 Mesa 源码。上述调试产物只用于离线交互，尚未接入 `verify-metal.py`、签名、打包或真机流程。
 
+## Windows 原生静态库签名、离线包与整机镜像对
+
+实现提交 `120b8608a68dc7279160789b43541e404fd95cb9` 将上述两套 Windows 原生静态库接入已有签名、离线包和整机镜像封装链路：
+
+- `scripts/wsl/door_trusted.py` 固定 `sm02/{offset,unsafeoff}` 的 `sources.json`、`result.json` 与 `libadreno_metal_bridge.a` 摘要，要求两者仅差 `drivers/AdrenoMetal/bridge/translator-unsafeoff.patch`；`scripts/wsl/verify-metal.py` 增加 `--trusted-pair`，并拒绝同时声明两种原生 Rust 配对。
+- `scripts/wsl/door_inputs.py`、`scripts/wsl/door_image.py` 增加 `unsafeoff` 实验档位及输入绑定；`sprints/20261219/door-trusted/pair.py` 使用受控签名工具对两套图形包签名、封装离线包并复核配对；`sprints/20261219/door-trusted/pack.py` 以 `p2-v11` 为基线，在 `p0tail1219b` 内核与 `gfx-win73-tail-ctl-02` 配置上替换图形 addon 与 trust cache，生成整机镜像对。
+- 旧 `door_image.py --check --experiment unsafeoff` 依赖的旧本地 `door-k73ledger` 内核与已更新的 R45 看门狗源码摘要不一致，校验按设计拒绝。本轮没有修改或放宽旧 ledger 门禁，改由 `pack.py` 使用上述已有新内核和同内核控制配置，并固定其参数派生规则。旧的 170.65 MiB WSL 缺口不是本轮构建前置；本轮全程在 Windows 原生工具链生成静态库，未在 WSL `build` 中编译，也未清理任何目录。
+
+两套签名图形包已生成到 `.local/gfx-work/yuanshen/`，`pair.py` 两次运行均输出 `PASS: verified signed offset / unsafeoff pair`：
+
+| 项目 | offset 对照 | unsafeoff 候选 |
+|---|---|---|
+| `build.json` SHA-256 | `3f76c92ec16becb959859979bbad77daea44ebaa1c6059ad2160849fc274ef6f` | `e02d74e32a11a9462ffa706775d47229b9e0e60b5d56fb33fa028f3c813e40fe` |
+| `NativeAdrenoMetal` 字节 / SHA-256 | 32,017,584 / `10fdc051e45676c701ee6e673d5d9b811cf4fa6b4990e1be86e3876335b2f9aa` | 32,017,792 / `07918fa06cd07a43d25cda335edbd4e66f9cc598d5acde46fc40406c76ea3396` |
+| Metal CDHash | `3e80baa8e9157f9b010737d0f680369cd2c10374` | `d0f6991ea1a18ede64dcdc9bd4b7399c8760bb60` |
+| Turnip CDHash（两侧相同） | `ba4cc023452a3cba2e33ea9c9d41fce39fd92c65` | `ba4cc023452a3cba2e33ea9c9d41fce39fd92c65` |
+| `payload.tar.gz` 字节 / SHA-256 | 16,781,080 / `cd66f9a8de99ce622dbcb90728a58db222f7c29b9376820d902307a1abb835ac` | 16,780,989 / `74999f524f13c4cdef0382284bfb4e1e162664aa0e0750877e73fa8fe8df8883` |
+| 离线包 `manifest.json` SHA-256 | `1a3bc6d24b479f5883a4a72ebb91a3e291620e9d4d61a15db4d128b715def7b2` | `8b19dd907176f9a062a85613e83cca617387e18b32eda75984f7ce07c851f2f0` |
+| `receipt.json` SHA-256 | `e5f2088a804916525d58541847c0a138efbe5eaef6c2e3d55ff52a6fa4910a15` | `1dfe45226d3241a03ace8a3777f00a3672b278a9017c3ae3c23a09e19070f08e` |
+
+配对验证确认两套签名的输入只相差 `translator-unsafeoff.patch`，签名 bundle 仅 `NativeAdrenoMetal`、`_CodeSignature/CodeResources`、`gpu-build.json` 三个文件不同，GPU 其余元数据一致。`test-native.py` 的 6 项测试再次通过（6/6，17.953 秒），`pair.py` 回执与离线包摘要、CDHash、Turnip 依赖均通过复核。
+
+`pack.py --write --series 01` 已在双仓只读锁与磁盘预留检查下生成两份整机镜像；`pack.py --verify --series 01` 随后独立读回两份镜像并复核配方、FAT 内容与不变量：
+
+| 镜像标签 | 模式 | 字节 | 镜像 SHA-256 | 输入 / 补丁数 |
+|---|---|---:|---|---|
+| `gfx-win73-trust-ctl-01` | offset | 199,303,168 | `26fcff567a0abf52eb4a984e23862fe6cfeec1cf8c4063537647f7b41fea6b18` | 491 / 203 |
+| `gfx-win73-trust-exp-01` | unsafeoff | 199,303,168 | `9986e0488f82222dfa11a6c348c92aa7e2aaeb76db014a63fdd04e847b694bdb` | 492 / 204 |
+
+两份镜像的 `manifest.json` SHA-256 分别为 `592fee7fa485185a8eeb5f23fbec32149b7a05c076971f1c10d63747e51e2a74`、`e511e8e8f5626641976895095be6313d090dcf86ba4169aef62ab027100cc9b8`；`release-recipe.toml` 分别为 `f09cdff47242db01b4293783fa89e91ddc67f429b7643ea3fa87315a54828857`、`1bb9ea36314a396a9ac94ea4df46fe412f76109deae111ba181e4e98663ff39d`；`report.json` 分别为 `42f9481b283b04c7c5039e9c45ec8dbdb2dbf7c0fbac597fe78924a6fab2dc0c`、`953783a6e51163996b07b823e792154b2dd77f571dbe1c81a2ddb2b3da0e5727`。两份镜像均 `PASS (0 blocks)`，`fsck.fat` 干净，内核和配置一致，仅图形 addon 与 trust cache 不同，并保留 900 秒看门狗启动参数与 `18d1:d00d` 恢复入口。
+
+写入并验证两份镜像后，双只读锁测量 C+D 两仓合计 `34,932,568,064` 字节，宿主卷可用 `171,882,496,000` 字节；只读复核 WSL `build` 为 `17,159,680,536` 字节，`elish_disk.py --wsl-check /home/misaka/workspace/unixnu-elish-build` 返回 `allowed=true, deficit=0`（按当前读数仍有约 19.25 MiB 的 4 GiB 预留余量），未改动、删除或压缩任何历史数据。
+
+本轮新增超过 20 MB 的本地文件共 4 个，全部在 C 盘忽略目录且不进入 Git：
+
+| 相对路径 | 字节 | 用途与重建条件 |
+|---|---:|---|
+| `.local/images/gfx-win73-trust-ctl-01/gfx-win73-trust-ctl-01-debug-hil.img` | 199,303,168 | offset 对照整机镜像，`pack.py --write --series 01` 在 `p2-v11`、`p0tail1219b` 内核、控制配置与 `win-trust-offset-01` 图形包基础上生成 |
+| `.local/images/gfx-win73-trust-exp-01/gfx-win73-trust-exp-01-debug-hil.img` | 199,303,168 | unsafeoff 候选整机镜像，同命令以 `win-trust-unsafeoff-01` 图形包生成 |
+| `.local/gfx-work/yuanshen/win-trust-offset-01/NativeAdrenoMetal.bundle/NativeAdrenoMetal` | 32,017,584 | offset 签名图形二进制，`pair.py --build offset --key ...` 由 `sm02/offset` 静态库与固定 Turnip 依赖签名生成 |
+| `.local/gfx-work/yuanshen/win-trust-unsafeoff-01/NativeAdrenoMetal.bundle/NativeAdrenoMetal` | 32,017,792 | unsafeoff 签名图形二进制，`pair.py --build unsafeoff --key ...` 由 `sm02/unsafeoff` 静态库生成 |
+
+反汇编静态证据已经确认候选在进程名恰为 `Yuanshen` 时才写入 `UnsafeOff`/`GuestIsolation::Off`，其余进程仍保持默认策略；但尚未在真机运行。当前没有新增真机遥测、串口日志、截图或温控对照，稳定 60 FPS 验收仍为 FAIL，不能将本轮离线打包结果当作真机收益。
+
 ## 复现与后续
 
 受控复现（先确保 WSL `build` 与双仓预留读数满足规则；脚本持两仓只读锁并检查 12 GiB 峰值 + 6 GiB VHDX 余量）：
@@ -118,4 +162,4 @@ python3.12 -B sprints/20261219/door-trusted/test-native.py -v
 '
 ```
 
-静态库、ARM64 与合成 IR3 已通过，真机连续 300 秒 60 FPS 仍未完成。下一步是在不改旧门禁的前提下把该实验模式接入完整离线前端/签名/打包链路，核对同温控档位的 GPU 均值、编码 CPU 均值、第 4/9/13 步和 0 故障后再判断是否保留；若收益低于 2 ms 停止该候选，不继续打磨。`P0-UPSTREAM-GFX` 保持 `ready`，本轮不标记完成。
+静态库、ARM64、合成 IR3、签名配对和两份整机镜像读回均已通过；真机连续 300 秒 60 FPS 仍未完成。下一步按同温控档位在 `elish` 上执行 `gfx-win73-trust-ctl-01` 与 `gfx-win73-trust-exp-01` 的受控带看门狗临时 `fastboot boot` 对照，核对 GPU 均值、编码 CPU 均值、第 4/9/13 步、FPS/1% Low、画面一致性及 0 GPU/SMMU 故障，并确认结束后自动回到 `18d1:d00d`；若收益低于 2 ms 停止该候选，不继续打磨。`P0-UPSTREAM-GFX` 保持 `ready`，本轮不标记完成。
