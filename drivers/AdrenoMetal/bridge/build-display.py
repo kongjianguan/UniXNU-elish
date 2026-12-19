@@ -94,6 +94,7 @@ def packed(stage, work, receipt, kernel_tag, game, attended_no_watchdog,watchdog
     binary = None
     extras = {}
     changes = {}
+    kernel_args = []
     tag = stage.name
     suffix = nodog_suffix if attended_no_watchdog else debug_suffix
     image = stage / (tag + suffix)
@@ -104,6 +105,8 @@ def packed(stage, work, receipt, kernel_tag, game, attended_no_watchdog,watchdog
         variant = perf.nodog_args
     if kernel_tag:
         identity = json.loads((perf.p2 / 'p2-v11.manifest.json').read_text())
+        kernel_identity = json.loads((perf.images / kernel_tag / (kernel_tag + '.manifest.json')).read_text())
+        kernel_args = perf.kernel_args_delta(kernel_identity)
         binary, boot, extras, ax_cdhash, service = perf.prepare(work, kernel_tag, before, variant)
         changes['bin/adrenoprobed'] = service
     else:
@@ -118,6 +121,7 @@ def packed(stage, work, receipt, kernel_tag, game, attended_no_watchdog,watchdog
     tokens = flags.split()
     check('boot configuration', len(flags.encode('ascii')) <= 1000 and
           {'elish-debug=1', 'vsync=120', 'dpu-scanout=2'}.issubset(tokens))
+    check('kernel args delta', all(tokens.count(token) == 1 for token in kernel_args))
     for name, expected in variant.items():
         check('boot ' + name, [arg for arg in tokens if arg.startswith(name + '=')] == [expected])
     bundle = work / 'kernel.macho.gpuaddon'
@@ -228,6 +232,7 @@ def packed(stage, work, receipt, kernel_tag, game, attended_no_watchdog,watchdog
         inputs[str(path.relative_to(root))] = digest(path)
     return dict(tag=tag, kernel_tag=kernel_tag, image=image.name, image_sha256=digest(image), image_bytes=image.stat().st_size,
                 baseline=baseline.name, baseline_sha256=reference, boot_configuration=boot, args=tokens,
+                args_delta=kernel_args,
                 watchdog_image_suffix=not attended_no_watchdog, kernel_sha256=after[kernel],
                 before=before, payload=after, inputs=inputs,
                 metal=receipt, cdhash=cdhash, turnip_cdhash=driver_hash, media_probe=control, audio_hal=audio_hal,
@@ -238,6 +243,11 @@ def packed(stage, work, receipt, kernel_tag, game, attended_no_watchdog,watchdog
 def verify(stage, manifest,watchdog_seconds=perf.watchdog.SECONDS):
     full = bool(manifest['kernel_tag'])
     baseline, reference = (perf.p2_image, perf.p2_sha) if full else (ax_image, ax_sha)
+    if full:
+        kernel_identity = json.loads((perf.images / manifest['kernel_tag'] /
+                                      (manifest['kernel_tag'] + '.manifest.json')).read_text())
+        kernel_args = perf.verify_kernel_args(manifest, kernel_identity)
+        check('kernel args delta', set(kernel_args).issubset(manifest['args']))
     image = stage / manifest['image']
     before, after = manifest['before'], manifest['payload']
     recipe = tomllib.loads(recipe_template.read_text())

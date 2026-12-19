@@ -1,7 +1,9 @@
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -25,6 +27,56 @@ adt_sha = '2f75020c0ddabd9d3ddad9432c50a91ee2897a5d212474cf34fef0315d6be49b'
 ax = root / 'tools/adrenoprobed'
 debug_args = watchdog.variant(420)
 nodog_args = {'elish-gui-probe-seconds': 'elish-gui-probe-seconds=0', 'elish-usb-log': 'elish-usb-log=0'}
+controlled_args = {watchdog.PROBE, watchdog.PROFILE, watchdog.USB, watchdog.DEBUG,
+                   'elish-hil-run', 'memory-outside-floor'}
+arg_token = re.compile(r'[!-~]+')
+
+
+def nm_tool():
+    for name in ('llvm-nm-20', 'llvm-nm', 'nm'):
+        path = shutil.which(name)
+        if path:
+            return path
+    raise ValueError('kernel symbol tool')
+
+
+def kernel_args_delta(identity):
+    delta = identity.get('args_delta')
+    require(isinstance(delta, list), 'kernel args delta list')
+    args = identity.get('args')
+    require(isinstance(args, list) and all(isinstance(arg, str) for arg in args), 'kernel args list')
+    tokens = []
+    for token in delta:
+        require(isinstance(token, str) and arg_token.fullmatch(token), 'kernel args delta syntax')
+        name, separator, value = token.partition('=')
+        require(re.fullmatch(r'-?[A-Za-z0-9][A-Za-z0-9_.-]*', name) and
+                (not separator or value) and name not in controlled_args, 'kernel args delta name')
+        require(token in args, 'kernel args delta identity')
+        tokens.append(token)
+    names = [token.partition('=')[0] for token in tokens]
+    require(len(names) == len(set(names)), 'kernel args delta duplicate')
+    return tokens
+
+
+def merge_kernel_args(flags, extra):
+    result = list(flags)
+    known = {flag.partition('=')[0]: flag for flag in result}
+    for token in extra:
+        name = token.partition('=')[0]
+        require(known.get(name, token) == token, 'kernel args delta conflict')
+        if name not in known:
+            result.append(token)
+            known[name] = token
+    return result
+
+
+def verify_kernel_args(manifest, identity):
+    delta = kernel_args_delta(identity)
+    args = manifest.get('args')
+    require(isinstance(args, list) and all(isinstance(arg, str) for arg in args), 'manifest args list')
+    require(manifest.get('args_delta') == delta and
+            all(args.count(token) == 1 for token in delta), 'kernel args delta receipt')
+    return delta
 
 
 def record(paths):
@@ -53,11 +105,16 @@ def kernel_inputs(tag, work):
             'R45 ElishUfs source')
     require(f'{watchdog.PATCH_SHA}  {Path(watchdog.PATCH).name}' in sums.read_text().splitlines(),
             'R45 patch receipt')
-    symbols = subprocess.check_output(['nm', binary], text=True)
+    symbols = subprocess.check_output([nm_tool(), binary], text=True)
     for suffix in ('cpu', 'threads', 'gpu', 'display', 'touch', 'irq', 'controller', 'audio'):
         require(' _elish_performance_' + suffix + '\n' in symbols, 'kernel sampling symbol ' + suffix)
     scripts = root / 'scripts'
     wsl = scripts / 'wsl'
+    patches = {row['id']: row['sha256'] for row in proof['patches']}
+    require(patches.get('elish-encode-prime') == digest(wsl / 'patches/elish-encode-prime.patch') and
+            patches.get('elish-fairplay') == digest(wsl / 'patches/elish-fairplay.patch') and
+            b'[elish-encode-prime]' in data and b'com_apple_driver_FairPlayIOKit' in data and
+            b'AvpFairPlayDriver' in data, 'prime and FairPlay kernel')
     listed = [scripts / 'elish_disk.py', scripts / 'elish_status_gate.py',
               wsl / 'elish_watchdog.py', root / watchdog.PATCH,
               wsl / 'debug-hil-build.sh', wsl / 'verify-elish-source.sh', wsl / 'verify-xnu-inputs.py', wsl / 'update-appsync-stamp.py',
@@ -77,11 +134,46 @@ def kernel_inputs(tag, work):
         for path in listed:
             (staged / path.name).symlink_to(path)
         (staged / 'performance').symlink_to(performance, target_is_directory=True)
-        subprocess.run(['shasum', '-a', '256', '-c', sums], cwd=staged, check=True, stdout=subprocess.DEVNULL)
+        module = staged / 'ElishFairPlay'
+        module.mkdir()
+        for source, target in (
+            (root / 'drivers/ElishFairPlay/ElishFairPlay.cpp', 'ElishFairPlay.cpp'),
+            (root / 'drivers/ElishFairPlay/ElishFairPlayProtocol.cpp', 'ElishFairPlayProtocol.cpp'),
+            (root / 'drivers/ElishFairPlay/ElishFairPlayProtocol.h', 'ElishFairPlayProtocol.h'),
+            (wsl / 'patches/elish-fairplay.patch', 'elish-fairplay.patch'),
+        ):
+            shutil.copyfile(source, module / target)
+        subprocess.run(['bash', '-c', 'shasum -a 256 -- *.cpp *.h *.patch >inputs.sha256'],
+                       cwd=module, check=True)
+        client = staged / 'FairPlayClient'
+        client.mkdir()
+        for source in (wsl / 'fairplay-client.py', wsl / 'pack-appsync.py'):
+            shutil.copyfile(source, client / source.name)
+        subprocess.run([sys.executable, '-B', str(wsl / 'fairplay-client.py'), 'stage', str(client)],
+                       cwd=root, env=dict(os.environ, TMPDIR=str(client)), check=True)
+        subprocess.run(['bash', '-c', 'shasum -a 256 -- *.py adrenoprobed build.json >inputs.sha256'],
+                       cwd=client, check=True)
+        subprocess.run(['shasum', '-a', '256', '-c', str(sums)], cwd=staged, check=True,
+                       stdout=subprocess.DEVNULL)
+        client_record = json.loads((client / 'build.json').read_text())
+        fairplay = identity.get('fairplay_client')
+        require(isinstance(fairplay, dict) and client_record ==
+                {key: value for key, value in fairplay.items() if key in client_record} and
+                identity.get('fairplay_inputs_sha256') == digest(module / 'inputs.sha256') and
+                all(digest(root / name) == value for name, value in client_record['inputs'].items()),
+                'FairPlay inputs')
+    fairplay_sources = [root / 'drivers/ElishFairPlay/ElishFairPlay.cpp',
+                        root / 'drivers/ElishFairPlay/ElishFairPlayProtocol.cpp',
+                        root / 'drivers/ElishFairPlay/ElishFairPlayProtocol.h',
+                        wsl / 'stage-fairplay.sh', wsl / 'fairplay-client.py', wsl / 'pack-appsync.py',
+                        wsl / 'macho_sign.py', wsl / 'patches/elish-fairplay.patch',
+                        wsl / 'patches/elish-fairplay-client.patch']
+    client_inputs = [root / name for name in sorted(identity['fairplay_client']['inputs'])]
     files = [*listed, *sorted(p for p in performance.iterdir() if p.is_file()),
+             *fairplay_sources, *client_inputs,
              scripts / 'build-performance-kernel.sh', Path(__file__).resolve(),
              binary, manifest, xnu, source, sums, folder / (tag + '.build.log')]
-    return binary, record(files)
+    return binary, record(files), kernel_args_delta(identity)
 
 
 def prepare(work, tag, before, variant):
@@ -93,7 +185,7 @@ def prepare(work, tag, before, variant):
     require(identity['image_sha256'] == p2_sha and identity['payload'] == before and
             identity['kernel_sha256'] == before[kernel] and identity['loader']['preserved_modules'] == 111 and
             before[kernel + '.adt'] == adt_sha, 'P2 baseline')
-    binary, inputs = kernel_inputs(tag, work)
+    binary, inputs, extra = kernel_inputs(tag, work)
     cfg = work / Path(config).name
     text = cfg.read_text()
     boot = tomllib.loads(text)
@@ -114,6 +206,7 @@ def prepare(work, tag, before, variant):
     flags=[replacements.get(flag,flag) for flag in identity['args']]
     if watchdog.PROFILE in variant:
         flags.append(variant[watchdog.PROFILE])
+    flags = merge_kernel_args(flags, extra)
     if variant!=nodog_args:
         watchdog.check_args(flags,seconds)
     entry['args']=' '.join(flags)
