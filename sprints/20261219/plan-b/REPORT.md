@@ -64,3 +64,14 @@
 - `bash scripts/check-docs.sh` → `DOCS PASS`。
 - `bash scripts/build-debug-hil.sh --no-pull --dry-run` → exit 0，`blocked_by: []`。
 - `python3 -B scripts/elish-live-test.py preflight upstream --img .local/images/gfx-win73-slotmask-03/gfx-win73-slotmask-03-debug-hil.img --json` → `go=true`。
+
+## 本目录 hook 清理
+
+- 按用户要求删除 `.agents/hooks.json` 与 `.codex/hooks.json`，并清理由旧 hook 产生的
+  `.local/elish-hook-state/quota-cache.json` 和空目录；`.git/hooks/` 中 Git 自带
+  `*.sample` 保持不动。
+- 同步更新门禁清单：`scripts/elish-preflight-stage3.py` 的 `GATE_SCRIPTS` 移除
+  `.agents/hooks.json`、`.codex/hooks.json`；`scripts/test-gates.py` 删除依赖 hook
+  配置的解析测试，并将子目录未跟踪门禁文件负例改为 `scripts/wsl/host.sh`。
+- 复验：`python3.12 -B scripts/test-gates.py -k test_tier0_baseline_and_complete_gate_scripts`
+  （WSL）通过；全仓 `rg` 已无 `.agents/hooks.json` / `.codex/hooks.json` 残留引用。

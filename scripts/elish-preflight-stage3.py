@@ -43,8 +43,6 @@ GATE_SCRIPTS = (
     "scripts/validate-dag.py",
     "scripts/check-docs.sh",
     "scripts/test-gates.py",
-    ".agents/hooks.json",
-    ".codex/hooks.json",
 )
 GATE_COEDIT_DOCS = (
     "AGENTS.md",

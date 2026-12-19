@@ -188,27 +188,6 @@ class Gates(unittest.TestCase):
                 self.status["hil"] = hil
                 self.gate("--require-clean-hil", "--allow-offline", code=2, text="Windows probe unreachable")
 
-    def test_hooks_resolve_current_worktree_from_subdirectories(self):
-        agy = json.loads((ROOT / ".agents/hooks.json").read_text())
-        codex = json.loads((ROOT / ".codex/hooks.json").read_text())
-        hook_state = self.path / "hook-state"
-        hook_state.mkdir()
-        cache = hook_state / "codex-offline-test.json"
-        cache.write_text(json.dumps({"last_probe_ts": time.time()}))
-        agy_command = agy["elish-state-probe"]["PreInvocation"][0]["command"]
-        codex_command = codex["hooks"]["PostToolUse"][0]["hooks"][0]["command"]
-        for command, payload in (
-            (agy_command, {"hookEventName": "PreInvocation", "invocationNum": 2}),
-            (codex_command, {"hook_event_name": "PostToolUse", "session_id": "offline-test"}),
-        ):
-            for cwd in (ROOT, ROOT / "docs/cookbook", ROOT / ".agents/skills/ipados-use"):
-                with self.subTest(command=command, cwd=cwd):
-                    output = self.command(
-                        "env", f"ELISH_HOOK_STATE_DIR={hook_state}", "bash", "-c", command,
-                        stdin=json.dumps(payload), cwd=cwd,
-                    )
-                    self.assertEqual(json.loads(output), {})
-
     def test_d_writes_rejected_before_ssh(self):
         commands = (
             r"'x' | Out-File D:\x",
@@ -1880,8 +1859,8 @@ class Gates(unittest.TestCase):
             code=1, text="tier0_gate_script_guard",
         )
 
-        # Every file in GATE_SCRIPTS (including test-gates.py, elish_win_hil.ps1, .agents/hooks.json, .codex/hooks.json)
-        for gate_file in ("scripts/test-gates.py", "scripts/elish_win_hil.ps1", ".agents/hooks.json", ".codex/hooks.json"):
+        # Representative files in GATE_SCRIPTS (Python and PowerShell guard scripts)
+        for gate_file in ("scripts/test-gates.py", "scripts/elish-pregate.py", "scripts/elish_win_hil.ps1"):
             with self.subTest(gate_file=gate_file):
                 r, base_sha, _ = self._init_mini_repo(
                     f"gate-{gate_file.replace('/', '_').replace('.', '_')}",
@@ -1895,18 +1874,18 @@ class Gates(unittest.TestCase):
                     code=1, text="tier0_gate_script_guard",
                 )
 
-        # Untracked/porcelain -z file with space in docs passes; untracked hook file in subdir fails
+        # Untracked/porcelain -z file with space in docs passes; untracked gate script in subdir fails
         doc_repo, _, _ = self._init_mini_repo("porcelain-z-repo", changed_rel="docs/a b.md")
         self.command(
             PYTHON, SCRIPTS / "elish-pregate.py",
             "--tier", "tier_0", "--repo-root", doc_repo, "--out", self.path / "t0-space.json",
             text="PREGATE_STATUS=PASS",
         )
-        (doc_repo / ".agents").mkdir(exist_ok=True)
-        (doc_repo / ".agents/hooks.json").write_text("{}\n")
+        (doc_repo / "scripts/wsl").mkdir(parents=True, exist_ok=True)
+        (doc_repo / "scripts/wsl/host.sh").write_text("#!/usr/bin/env bash\n")
         self.command(
             PYTHON, SCRIPTS / "elish-pregate.py",
-            "--tier", "tier_0", "--repo-root", doc_repo, "--out", self.path / "t0-hook.json",
+            "--tier", "tier_0", "--repo-root", doc_repo, "--out", self.path / "t0-subgate.json",
             code=1, text="tier0_gate_script_guard",
         )
 
