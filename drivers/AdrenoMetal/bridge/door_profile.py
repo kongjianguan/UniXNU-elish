@@ -97,6 +97,10 @@ def configure(mode):
         additions,patches=configure('offset')
         rust_bridge.patches.append(bridge/'translator-slotmask.patch')
         return [*additions,mode],patches
+    if mode=='unsafeoff':
+        additions,patches=configure('offset')
+        rust_bridge.patches.append(bridge/'translator-unsafeoff.patch')
+        return [*additions,mode],patches
     if mode in ('offset','nohoist','indexfast','noubo','passpack','sparse','emplace','mrt','blankcache','tablecell'):
         parent={'offset':'reuse','emplace':'passpack','mrt':'emplace','blankcache':'mrt','tablecell':'sparse'}.get(mode,'offset')
         additions,patches=configure(parent)

@@ -1,0 +1,18 @@
+--- a/drivers/AdrenoMetal/bridge/NativeMetalObjects.rs
++++ b/drivers/AdrenoMetal/bridge/NativeMetalObjects.rs
+@@ -286,6 +286,15 @@
+             unsafe { CStr::from_ptr(cache) }.to_string_lossy().into_owned()
+         };
+         let mut options = DeviceOptions::default();
++        // The game runs with containment and isolation off; every other process keeps the untrusted policy.
++        unsafe extern "C" {
++            fn getprogname() -> *const c_char;
++        }
++        let process = unsafe { getprogname() };
++        if !process.is_null() && unsafe { CStr::from_ptr(process) } == c"Yuanshen" {
++            options.policy.containment = metal2vulkan::device::ContainmentPolicy::UnsafeOff;
++            options.policy.isolation = metal2vulkan::device::GuestIsolation::Off;
++        }
+         options.loader = Some(PathBuf::from(loader.to_string_lossy().into_owned()));
+         if !cache_str.is_empty() {
+             options.shader_cache = metal2vulkan_runtime::ShaderCacheOptions::in_directory(cache_str.clone());
