@@ -191,3 +191,64 @@ ARM64 反汇编与符号检查：
   （`run-meta.txt` 与 `usb-live.log`）。两次失败/中止场次自动生成的脚手架已移入
   `.local/win-draw-work/failed-live-upstream/` 保留；本轮无新增超过 20,000,000
   字节文件。修复后重新以新场次执行控制组与实验组临时启动验证。
+
+## 7. R45 串口尾部排空修复与 `p0tail1219b` 对照镜像对
+
+- `win73primectl03` 真机自动返回 fastboot，但串口在 `t=900` 的
+  `[c3-gpu-fault]` 行中途结束，缺少 `[c3-gui] watchdog deadline reached` 尾部。
+  根因是 R45 到期路径先关闭 USB 日志并在 40 ms 后停止 CDC，主机 50 ms 级轮询
+  可能尚未读完环形缓冲。修复保持画质、分辨率、采样、温控、启动参数和看门狗
+  900 秒时限不变，仅在 `drivers/ElishUfs/ElishUfs.cpp` 到期日志之后：
+  1. 在 `armed` 时先写 `kWatchdogReset=1` 并 `IOSleep(5000)`；
+  2. 最多 100 次、每次 2 ms 等待 `gUsbLogDrained`；
+  3. 写 `gUsbLogStop=1`、等待 40 ms，再执行原有 bark/bite/reset 路径。
+- 修改后摘要：
+  - `scripts/wsl/patches/elish-performance.patch`：
+    `0739223df5fc123ccaf754fa6de98c3adc8295479b1d7559675c06f7b315fd91`
+  - 应用 R45 前 `ElishUfs.cpp`：
+    `75228990edafdadef301d94e33137ebad8ecd64f67f2f68982def31c295ec431`
+  - 应用 R45 后 `ElishUfs.cpp`：
+    `2f091e18c1b45baa38508635f4a3ddb95fe55a3e7401aa5624fbc0ed8556d4f1`
+  - R45 补丁未改，仍为
+    `6bb831b742c8404fb279633b3085efe18c5ea909929041fb43215f937f303401`。
+  同步更新 `scripts/wsl/verify-elish-source.sh`、`scripts/wsl/debug-hil-build.sh`
+  与 `scripts/wsl/elish_watchdog.py` 的源摘要绑定。
+- 使用 `UNIXNU_ENCODE_PRIME=1` 完成 `p0tail1219b` 整核构建：
+  - `kernel.macho`：127,741,952 字节，SHA-256
+    `5e289123ed8e476b30653b7f6f335283cf509ea15024f624de9d6082a49abc01`
+  - `p0tail1219b-debug-hil.img`：199,307,264 字节，SHA-256
+    `1ca00366265e8cb1855b8953f2f813c7fab3985e074e7ad0208f585b770f2d50`
+  - manifest SHA-256 `e4452ab3beebeba5ab07b54060015bd9ffcb1f61e4e2181198b7f2ec34d7dcb5`；
+    xnu 输入回执 SHA-256
+    `83e918f9777c91ce4dd3868700edf02ace19837497dd4439b9de903ff3e189fa`，
+    含 83 份补丁且 `common_order_matches=true`、`verify-xnu-inputs.py` 通过。
+- 构建日志中内核断言通过（含 `[elish-encode-prime]`、FairPlay 符号），镜像断言
+  通过。脚本最终返回非零仅因尾步 `verify-elish-source.sh` 内
+  `elish_disk.py --wsl-check` 在新镜像仍在 WSL 时正确给出 `allowed=false`：
+  `used=17,358,987,800 B`、4 GiB 峰值预留缺口 `179,118,616 B`。先把镜像和全部
+  `p0tail1219b` 产物归档至 C 盘忽略目录并核对 SHA-256 一致，再只移除 WSL 中这份
+  已有同内容 C 盘副本的新镜像；随后源清单逐行 `cmp` 通过，WSL 读数为
+  `used=17,159,680,536 B, allowed=true, deficit=0`。未删除历史或受保护数据。
+- ARM64 定点反汇编确认：`elishGuiProbeWorker`（`0xfffffff00c05b734`）在
+  `0xfffffff00c05c704` 生成 `mov w0, #0x1388` 并调用 `_IOSleep`（5000 ms），
+  其前有看门狗 reset 字段写入与 `dsb sy`；循环 100 次、每次 2 ms 等待的计数与
+  `_IOSleep` 位于 `0xc05c70c`–`0xc05c724`，之后有 `gUsbLogStop` 写入及
+  `mov w0, #0x28` 的 `_IOSleep`（40 ms）。
+- `sprints/20261219/door-prime/pack.py` 参数化 `--profile prime|tail`，保持旧
+  `prime` 默认行为；`tail` 绑定 `p0tail1219b` 与
+  `gfx-win73-tail-ctl-01`/`gfx-win73-tail-exp-01`，并只额外允许本轮 3 个已同步
+  摘要的配方输入变化。`--dry-run`、`--write` 与 `--verify` 均通过：
+
+| 镜像 | 大小（字节） | SHA-256 | 相对对照差异 |
+|---|---:|---|---|
+| `gfx-win73-tail-ctl-01-debug-hil.img` | 199,303,168 | `4e965a3f4397604863d62b602a115b5fc12e1912bf4f35b4e34b08f2414073db` | 基准 |
+| `gfx-win73-tail-exp-01-debug-hil.img` | 199,303,168 | `86bbc0467e947d4d0804165989a221029eb2d303f8c3f565d2c8bc8aa7ad6eab` | 仅 `EFI/UniXNU/unixnu.toml` 追加 `elish-encode-prime=1` |
+
+  每份配方 507 项输入、`PASS (0 blocks)`，两镜像内核相同；相对 offset 供体只差
+  内核、配置、addon 与 trustcache，相对 baseline `p2-v11` 诊断记录完整。
+- 回归测试：`sprints/20261219/door-prime/test_args.py -v` 6/6 PASS；
+  `scripts/wsl/test-windows.py` 15/15 PASS。两份镜像及 `p0tail1219b` 镜像、
+  内核为本轮新增大件（均位于 C 盘忽略目录，未提交）。
+- 尚待：用 `gfx-win73-tail-ctl-01` 与 `gfx-win73-tail-exp-01` 分别执行受控
+  R45 900 秒临时 fastboot boot，验证串口尾行完整、自动返回 fastboot、0 GPU/SMMU
+  故障及同温控档位的编码 CPU/FPS 对照；未取得真机结果前不标记验收通过。

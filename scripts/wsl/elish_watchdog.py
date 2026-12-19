@@ -10,7 +10,7 @@ USB='elish-usb-log'
 DEBUG='elish-debug'
 PATCH='sprints/20261208/hil-run45-metrics/build/watchdog-900/elish-ufs-r45-watchdog.patch'
 PATCH_SHA='6bb831b742c8404fb279633b3085efe18c5ea909929041fb43215f937f303401'
-SOURCE_SHA='f4ad03e7ee9f4c751a4af09c8ee3bf67b6947f9ae34f82746887df2208a55567'
+SOURCE_SHA='2f091e18c1b45baa38508635f4a3ddb95fe55a3e7401aa5624fbc0ed8556d4f1'
 R45_MARKERS=(PROFILE,'invalid R45 GUI watchdog profile',
          '[c3-gui] R45 APSS watchdog mapping failed','[c3-gui] R45 APSS watchdog readback failed',
          '[c3-gui] R45 APSS watchdog worker creation failed')

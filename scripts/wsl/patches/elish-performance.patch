@@ -684,11 +684,15 @@ diff --git a/drivers/ElishUfs/ElishUfs.cpp b/drivers/ElishUfs/ElishUfs.cpp
      const uint32_t curClients = native_legacy_client_calls;
      const uint32_t curPmCallbacks = native_legacy_pm_callbacks;
      const uint32_t curPmStage = native_legacy_pm_stage;
-@@ -1681,6 +1699,9 @@
+@@ -1681,6 +1699,13 @@
        }
        ramoopsWriteLine(armed ? "[c3-gui] watchdog deadline reached" : "[c3-gui] health probe complete");
        if (__atomic_load_n(&gUsbLogEnabled, __ATOMIC_ACQUIRE)) {
 +        __atomic_store_n(&gUsbLogEnabled, 0, __ATOMIC_RELEASE);
++        if (armed) {
++          writeWatchdog(watchdog, kWatchdogReset, 1);
++          IOSleep(5000);
++        }
 +        for (unsigned i = 0; i < 100 && !__atomic_load_n(&gUsbLogDrained, __ATOMIC_ACQUIRE); ++i)
 +          IOSleep(2);
          __atomic_store_n(&gUsbLogStop, 1, __ATOMIC_RELEASE);

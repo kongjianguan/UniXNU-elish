@@ -32,12 +32,27 @@ INVARIANTS = IMG.PACK['INVARIANTS']
 IMAGES = IMG.IMAGES
 BASE_TAG = 'p2-v11'
 BASE_SHA = IMG.PINS[IMG.BASE]['p2-v11-debug-hil.img']
-KERNEL_TAG = 'p0prime1219b'
 OFFSET_TAG = 'gfx-win73-offset-03'
 OFFSET_SHA = '4bb86d2cc4a96f23dc77c664870cc5fabef3f313f75208e4d865b06eeef8f318'
 OFFSET_KERNEL_SHA = 'ff0b763720ef74a78d2a89486247c85e113d6fc7bf1efd865f6660c7f172edbe'
 OFFSET_ADDON_SHA = 'a37979eabb1c30c616a215e09b199aeeb319b78fde985318865738d7c88f9eae'
 OFFSET_TRUST_SHA = '63afd299f2259241161ff6fbc2e924f2f53afcfb0e83bacbb5a6ab33b9fe095a'
+PROFILES = {
+    'prime': {
+        'kernel_tag': 'p0prime1219b',
+        'prefix': 'gfx-win73-prime',
+        'allow_stale': {'scripts/wsl/verify-elish-source.sh'},
+    },
+    'tail': {
+        'kernel_tag': 'p0tail1219b',
+        'prefix': 'gfx-win73-tail',
+        'allow_stale': {
+            'scripts/wsl/verify-elish-source.sh',
+            'scripts/wsl/patches/elish-performance.patch',
+            'scripts/wsl/elish_watchdog.py',
+        },
+    },
+}
 KERNEL = IMG.KERNEL
 ADDON = IMG.ADDON
 TRUST = IMG.TRUST
@@ -85,13 +100,14 @@ def add_input(inputs, name, expected=None):
     return actual
 
 
-def kernel_recipe_inputs(old_recipe, kernel_record):
+def kernel_recipe_inputs(old_recipe, kernel_record, profile):
     inputs = {}
+    kernel_tag = profile['kernel_tag']
     for name, entry in old_recipe['input'].items():
         path = LIVE['checked_path'](ROOT, entry.get('path', name))
         actual = digest(path)
         if actual != entry['sha256']:
-            require(name == 'scripts/wsl/verify-elish-source.sh', 'stale recipe input ' + name)
+            require(name in profile['allow_stale'], 'stale recipe input ' + name)
         inputs[name] = dict(path=entry.get('path', name), sha256=actual)
     for name, value in kernel_record.items():
         add_input(inputs, name, value)
@@ -104,7 +120,7 @@ def kernel_recipe_inputs(old_recipe, kernel_record):
                  f'.local/images/{OFFSET_TAG}/report.json',
                  f'.local/images/{OFFSET_TAG}/build-receipt.json',
                  f'.local/images/{OFFSET_TAG}/invariants-receipt.json',
-                 f'.local/images/{KERNEL_TAG}/{KERNEL_TAG}{SUFFIX}',
+                 f'.local/images/{kernel_tag}/{kernel_tag}{SUFFIX}',
                  str(Path(__file__).resolve().relative_to(ROOT)),
                  'drivers/AdrenoMetal/bridge/performance_payload.py',
                  'scripts/elish_disk.py', 'scripts/elish_status_gate.py',
@@ -125,7 +141,8 @@ def patch_key(inputs, row):
     return keys[0]
 
 
-def build_recipe(old_recipe, inputs, kernel_record, kernel_proof):
+def build_recipe(old_recipe, inputs, kernel_record, kernel_proof, profile):
+    kernel_tag = profile['kernel_tag']
     front = sorted(key for key in kernel_record if key.endswith('.patch'))
     proof = sorted({patch_key(inputs, row) for row in kernel_proof['patches']})
     kernel_patches = sorted(set(front) | set(proof))
@@ -133,7 +150,7 @@ def build_recipe(old_recipe, inputs, kernel_record, kernel_proof):
         str(Path(__file__).resolve().relative_to(ROOT)),
         f'.local/images/{BASE_TAG}/{BASE_TAG}{SUFFIX}',
         f'.local/images/{BASE_TAG}/{BASE_TAG}.manifest.json',
-        f'.local/images/{KERNEL_TAG}/{KERNEL_TAG}{SUFFIX}',
+        f'.local/images/{kernel_tag}/{kernel_tag}{SUFFIX}',
         f'.local/images/{OFFSET_TAG}/{OFFSET_TAG}{SUFFIX}',
         f'.local/images/{OFFSET_TAG}/{OFFSET_TAG}.manifest.json',
         'scripts/elish-cache-pack.py', 'scripts/elish-live-test.py',
@@ -191,7 +208,8 @@ def components_receipt(recipe, after):
 
 
 def write_image(folder, tag, raw, files, recipe, base_hashes, kernel_bytes, kernel_identity,
-                delta, boot, commit, base_path):
+                delta, boot, commit, base_path, profile):
+    kernel_tag = profile['kernel_tag']
     folder.mkdir(parents=True, exist_ok=False)
     image = folder / (tag + SUFFIX)
     with image.open('xb') as stream:
@@ -220,7 +238,7 @@ def write_image(folder, tag, raw, files, recipe, base_hashes, kernel_bytes, kern
                     image_sha256=image_sha, baseline=BASE_TAG + SUFFIX, baseline_sha256=BASE_SHA,
                     before=base_hashes, payload=after, boot_configuration=boot,
                     args=boot['entry'][0]['args'].split(), args_delta=list(delta),
-                    watchdog_image_suffix=True, kernel_tag=KERNEL_TAG,
+                    watchdog_image_suffix=True, kernel_tag=kernel_tag,
                     kernel_sha256=sha(kernel_bytes), kernel_bytes=len(kernel_bytes),
                     graphics_mode='offset', graphics_donor=OFFSET_TAG,
                     service=read(IMAGES / OFFSET_TAG / (OFFSET_TAG + '.manifest.json'))['service'],
@@ -262,8 +280,8 @@ def write_image(folder, tag, raw, files, recipe, base_hashes, kernel_bytes, kern
     return manifest, report, result
 
 
-def verify_stored(series):
-    tags = (f'gfx-win73-prime-ctl-{series}', f'gfx-win73-prime-exp-{series}')
+def verify_stored(profile, series):
+    tags = (f'{profile["prefix"]}-ctl-{series}', f'{profile["prefix"]}-exp-{series}')
     p2_manifest, p2_files = donor(BASE_TAG, BASE_SHA)
     off_manifest, off_files = donor(OFFSET_TAG, OFFSET_SHA)
     require(sha(off_files[KERNEL]) == OFFSET_KERNEL_SHA and
@@ -278,7 +296,7 @@ def verify_stored(series):
         info = LIVE['inspect_image'](ROOT, str(image.relative_to(ROOT)), False)
         require(info['watchdog_seconds'] == perf.watchdog.SECONDS and
                 manifest['image_sha256'] == info['sha256'] and
-                manifest['kernel_tag'] == KERNEL_TAG and
+                manifest['kernel_tag'] == profile['kernel_tag'] and
                 manifest['baseline'] == BASE_TAG + SUFFIX and
                 manifest['baseline_sha256'] == BASE_SHA, tag + ' manifest')
         for name, value in manifest['inputs'].items():
@@ -313,6 +331,7 @@ def main():
     mode.add_argument('--dry-run', action='store_true')
     mode.add_argument('--write', action='store_true')
     mode.add_argument('--verify', action='store_true')
+    parser.add_argument('--profile', choices=sorted(PROFILES), default='prime')
     parser.add_argument('--series', required=True)
     args = parser.parse_args()
     require(SERIES.fullmatch(args.series), 'series')
@@ -320,11 +339,12 @@ def main():
             os.getenv('WSL_DISTRO_NAME') == 'Ubuntu' and not os.getenv('ELISH_WIN_HOST'),
             'C: WSL workspace')
     require(Path(os.environ['TMPDIR']).resolve(strict=True) == ROOT / '.local/win-draw-work', 'TMPDIR')
+    profile = PROFILES[args.profile]
     with IMG.reserve():
         if args.verify:
-            verify_stored(args.series)
+            verify_stored(profile, args.series)
             return
-        tags = (f'gfx-win73-prime-ctl-{args.series}', f'gfx-win73-prime-exp-{args.series}')
+        tags = (f'{profile["prefix"]}-ctl-{args.series}', f'{profile["prefix"]}-exp-{args.series}')
         if args.write:
             for tag in tags:
                 require(not (IMAGES / tag).exists(), 'tag exists ' + tag)
@@ -340,9 +360,10 @@ def main():
         old_recipe = tomllib.loads((IMAGES / OFFSET_TAG / 'release-recipe.toml').read_text())
         with tempfile.TemporaryDirectory(dir=ROOT / '.local/win-draw-work', prefix='prime-pack-') as folder:
             work = Path(folder)
-            binary, kernel_record, extra = perf.kernel_inputs(KERNEL_TAG, work)
-            kernel_identity = read(IMAGES / KERNEL_TAG / (KERNEL_TAG + '.manifest.json'))
-            kernel_proof = read(IMAGES / KERNEL_TAG / (KERNEL_TAG + '.xnu.json'))
+            kernel_tag = profile['kernel_tag']
+            binary, kernel_record, extra = perf.kernel_inputs(kernel_tag, work)
+            kernel_identity = read(IMAGES / kernel_tag / (kernel_tag + '.manifest.json'))
+            kernel_proof = read(IMAGES / kernel_tag / (kernel_tag + '.xnu.json'))
             require(perf.kernel_args_delta(kernel_identity) == extra == ['elish-encode-prime=1'], 'kernel delta')
             kernel_bytes = binary.read_bytes()
             kernel_sha = sha(kernel_bytes)
@@ -366,10 +387,10 @@ def main():
             perf.verify_kernel_args(dict(args=exp_args, args_delta=extra), kernel_identity)
             require(all(arg in exp_args for arg in extra) and
                     all(exp_args.count(arg) == 1 for arg in extra), 'experiment args')
-            inputs = kernel_recipe_inputs(old_recipe, kernel_record)
+            inputs = kernel_recipe_inputs(old_recipe, kernel_record, profile)
             require(all(entry['sha256'] == digest(ROOT / entry['path']) for entry in inputs.values()),
                     'recipe inputs')
-            recipe = build_recipe(old_recipe, inputs, kernel_record, kernel_proof)
+            recipe = build_recipe(old_recipe, inputs, kernel_record, kernel_proof, profile)
             base_hashes = hashes(p2_files)
             control_files = dict(off_files)
             control_files[KERNEL] = kernel_bytes
@@ -393,7 +414,7 @@ def main():
                 else:
                     stage = IMAGES / tag
                 outputs.append(write_image(stage, tag, raw, files, recipe, base_hashes, kernel_bytes,
-                                           kernel_identity, delta, boot, commit, base_path))
+                                           kernel_identity, delta, boot, commit, base_path, profile))
             control, experiment = outputs
             require(control[0]['args_delta'] == [] and experiment[0]['args_delta'] == extra and
                     experiment[0]['args'] == [*control[0]['args'], 'elish-encode-prime=1'] and

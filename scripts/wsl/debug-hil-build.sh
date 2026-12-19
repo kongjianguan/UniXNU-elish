@@ -66,7 +66,7 @@ done
 exec > >(tee "$LOG") 2>&1
 
 say "inputs"
-printf '%s  %s\n' f4ad03e7ee9f4c751a4af09c8ee3bf67b6947f9ae34f82746887df2208a55567 \
+printf '%s  %s\n' 2f091e18c1b45baa38508635f4a3ddb95fe55a3e7401aa5624fbc0ed8556d4f1 \
     "$DEV/drivers/ElishUfs/ElishUfs.cpp" | sha256sum -c --quiet || die "R45 source missing, run build-performance-kernel.sh first"
 for path in "$DEV/build/uniXNU-core/unixnu" "$DEV/build/gop/b14/GopFramebuffer" \
             "$ROOT/UniXNU-elish-v2/drivers/UsbCdcAcm" "$DEV/drivers/ElishUfs" \
