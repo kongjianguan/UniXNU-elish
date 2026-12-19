@@ -1,0 +1,17 @@
+--- a/drivers/AdrenoMetal/bridge/NativeMetalObjects.rs
++++ b/drivers/AdrenoMetal/bridge/NativeMetalObjects.rs
+@@ -286,6 +286,14 @@
+             unsafe { CStr::from_ptr(cache) }.to_string_lossy().into_owned()
+         };
+         let mut options = DeviceOptions::default();
++        // Only the game's process takes the A650 native half-arithmetic policy; every other process keeps the default.
++        unsafe extern "C" {
++            fn getprogname() -> *const c_char;
++        }
++        let process = unsafe { getprogname() };
++        if !process.is_null() && unsafe { CStr::from_ptr(process) } == c"Yuanshen" {
++            options.policy.allow_a650_half_ftz = true;
++        }
+         options.loader = Some(PathBuf::from(loader.to_string_lossy().into_owned()));
+         if !cache_str.is_empty() {
+             options.shader_cache = metal2vulkan_runtime::ShaderCacheOptions::in_directory(cache_str.clone());

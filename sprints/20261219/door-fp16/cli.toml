@@ -1,0 +1,15 @@
+[workspace]
+
+[package]
+name = "door-translate"
+edition = "2021"
+version = "0.1.0"
+
+[[bin]]
+name = "door-translate"
+path = "../@MODE@/translator/crates/metal2vulkan/src/main.rs"
+
+[dependencies]
+metal2vulkan = { path = "../@MODE@/translator/crates/metal2vulkan", features = ["cli"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

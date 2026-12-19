@@ -101,6 +101,11 @@ def configure(mode):
         additions,patches=configure('offset')
         rust_bridge.patches.append(bridge/'translator-unsafeoff.patch')
         return [*additions,mode],patches
+    if mode=='fp16':
+        additions,patches=configure('offset')
+        rust_bridge.patches.append(bridge/'translator-a650-fp16.patch')
+        rust_bridge.patches.append(bridge/'translator-a650-fp16-runtime.patch')
+        return [*additions,mode],patches
     if mode in ('offset','nohoist','indexfast','noubo','passpack','sparse','emplace','mrt','blankcache','tablecell'):
         parent={'offset':'reuse','emplace':'passpack','mrt':'emplace','blankcache':'mrt','tablecell':'sparse'}.get(mode,'offset')
         additions,patches=configure(parent)

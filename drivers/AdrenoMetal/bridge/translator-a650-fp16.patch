@@ -1,0 +1,169 @@
+diff --git a/translator/crates/metal2vulkan/src/device/policy.rs b/translator/crates/metal2vulkan/src/device/policy.rs
+--- a/translator/crates/metal2vulkan/src/device/policy.rs
++++ b/translator/crates/metal2vulkan/src/device/policy.rs
+@@ -75,2 +75,4 @@
+     pub half_chains: HalfChainPolicy,
++    #[cfg_attr(feature = "serde", serde(default))]
++    pub allow_a650_half_ftz: bool,
+     /// Whether a function that reads a two-plane YCbCr texture's planes in place (a uniform
+@@ -201,2 +203,3 @@
+         half_chains: HalfChainPolicy::AtExits,
++        allow_a650_half_ftz: false,
+         ycbcr_in_place_reads: YCbCrInPlacePolicy::Model,
+@@ -259,2 +262,3 @@
+             half_chains: HalfChainPolicy::EachOperation,
++            allow_a650_half_ftz: false,
+             ycbcr_in_place_reads: YCbCrInPlacePolicy::Exact,
+diff --git a/translator/crates/metal2vulkan/src/device/profile.rs b/translator/crates/metal2vulkan/src/device/profile.rs
+--- a/translator/crates/metal2vulkan/src/device/profile.rs
++++ b/translator/crates/metal2vulkan/src/device/profile.rs
+@@ -511,2 +511,3 @@
+     /// How a fast-math `half` chain rounds without `shaderFloat16` (`DevicePolicy::half_chains`).
++    pub a650_half_ftz: bool,
+     pub half_chains: crate::device::HalfChainPolicy,
+diff --git a/translator/crates/metal2vulkan/src/device/derive.rs b/translator/crates/metal2vulkan/src/device/derive.rs
+--- a/translator/crates/metal2vulkan/src/device/derive.rs
++++ b/translator/crates/metal2vulkan/src/device/derive.rs
+@@ -319,2 +319,13 @@
+         half_chains: policy.half_chains,
++        a650_half_ftz: policy.allow_a650_half_ftz
++            && desc.driver_id == Some(vk::DriverId::MESA_TURNIP)
++            && desc.vendor_id == 0x5143
++            && desc.device_id == 0x0605_0002
++            && leaf.float16
++            && desc.float_controls.f16.rounding_rte
++            && desc.float_controls.f16.signed_zero_inf_nan_preserve
++            && desc.float_controls.f16.denorm_flush_to_zero
++            && !desc.float_controls.f16.denorm_preserve
++            && desc.float_controls.denorm_independence == super::profile::Independence::All
++            && desc.float_controls.rounding_independence == super::profile::Independence::All,
+         leaf,
+diff --git a/translator/crates/metal2vulkan/src/lower/arith/narrow.rs b/translator/crates/metal2vulkan/src/lower/arith/narrow.rs
+--- a/translator/crates/metal2vulkan/src/lower/arith/narrow.rs
++++ b/translator/crates/metal2vulkan/src/lower/arith/narrow.rs
+@@ -306,2 +306,9 @@
+     let half = fc.f16;
++    if p.fields().a650_half_ftz {
++        return Some(vec![
++            ExecMode::RoundingModeRte { width: 16 },
++            ExecMode::DenormFlushToZero { width: 16 },
++            ExecMode::SignedZeroInfNanPreserve { width: 16 },
++        ]);
++    }
+     if !(half.rounding_rte && half.denorm_preserve && half.signed_zero_inf_nan_preserve) {
+diff --git a/translator/crates/metal2vulkan/src/lower/arith/fma.rs b/translator/crates/metal2vulkan/src/lower/arith/fma.rs
+--- a/translator/crates/metal2vulkan/src/lower/arith/fma.rs
++++ b/translator/crates/metal2vulkan/src/lower/arith/fma.rs
+@@ -50,2 +50,3 @@
+     F16,
++    F16Ftz,
+     /// A `half` fused multiply-add by `OpFmaKHR` on 16-bit floats under the 16-bit float
+@@ -96,2 +97,4 @@
+         Route::F16Khr
++    } else if p.fields().a650_half_ftz {
++        Route::F16Ftz
+     } else {
+@@ -141,3 +144,3 @@
+             Route::Khr => KHR,
+-            Route::F16 => F16,
++            Route::F16 | Route::F16Ftz => F16,
+             Route::F16Khr => F16_KHR,
+@@ -152,3 +155,3 @@
+             Route::Khr => 16,
+-            Route::F16 | Route::F16Khr => 32,
++            Route::F16 | Route::F16Ftz | Route::F16Khr => 32,
+             // The instruction, and a `half` result's rounding.
+@@ -166,3 +169,3 @@
+         (Route::Khr, Some(FloatFmt::F32)) => fb.fma(a, b, c),
+-        (Route::F16, Some(FloatFmt::Half)) => f16(fb, fma.form.lanes, [a, b, c], false),
++        (Route::F16 | Route::F16Ftz, Some(FloatFmt::Half)) => f16(fb, fma.form.lanes, [a, b, c], false),
+         (Route::F16Khr, Some(FloatFmt::Half)) => f16(fb, fma.form.lanes, [a, b, c], true),
+diff --git a/translator/crates/metal2vulkan/src/lower/arith/mod.rs b/translator/crates/metal2vulkan/src/lower/arith/mod.rs
+--- a/translator/crates/metal2vulkan/src/lower/arith/mod.rs
++++ b/translator/crates/metal2vulkan/src/lower/arith/mod.rs
+@@ -772,2 +772,3 @@
+     pub controls: bool,
++    pub half_ftz: bool,
+     /// Whether Metal's `fmin`, `fmax`, `min3`, `max3`, `clamp` or `saturate` on `float` or `half`
+@@ -815,3 +816,3 @@
+         self.f16_fma |= fma.route == fma::Route::F16;
+-        self.native_fma |= fma.route == fma::Route::Native;
++        self.native_fma |= matches!(fma.route, fma::Route::Native | fma::Route::F16Ftz);
+     }
+@@ -854,2 +855,6 @@
+     cx.families.arith.controls = narrow::half_controls(cx.profile);
++    cx.families.arith.half_ftz = cx.profile.fields().a650_half_ftz;
++    if cx.families.arith.half_ftz {
++        cx.precision.insert(PrecisionNote::DeviceDenormals);
++    }
+     // An extended-range, padded or bfloat texel's conversion is the device's arithmetic.
+@@ -2420,3 +2425,5 @@
+     match fma.route {
+-        fma::Route::Native => OpNotes::everywhere(BTreeSet::from([PrecisionNote::NativeFma])),
++        fma::Route::Native | fma::Route::F16Ftz => {
++            OpNotes::everywhere(BTreeSet::from([PrecisionNote::NativeFma]))
++        }
+         _ => OpNotes::default(),
+diff --git a/translator/crates/metal2vulkan/src/lower/emit.rs b/translator/crates/metal2vulkan/src/lower/emit.rs
+--- a/translator/crates/metal2vulkan/src/lower/emit.rs
++++ b/translator/crates/metal2vulkan/src/lower/emit.rs
+@@ -111,3 +111,3 @@
+     mb.set_native_half_nans(plan.families.arith.native_half_nans);
+-    mb.set_half_controls(plan.families.arith.controls);
++    mb.set_half_controls(plan.families.arith.controls && !plan.families.arith.half_ftz);
+     let mut d = Declared::default();
+diff --git a/translator/crates/metal2vulkan/src/spv.rs b/translator/crates/metal2vulkan/src/spv.rs
+--- a/translator/crates/metal2vulkan/src/spv.rs
++++ b/translator/crates/metal2vulkan/src/spv.rs
+@@ -5733,2 +5733,3 @@
+     DenormPreserve = 4459,
++    DenormFlushToZero = 4460,
+     SignedZeroInfNanPreserve = 4461,
+diff --git a/translator/crates/metal2vulkan/src/spirv/ir/module.rs b/translator/crates/metal2vulkan/src/spirv/ir/module.rs
+--- a/translator/crates/metal2vulkan/src/spirv/ir/module.rs
++++ b/translator/crates/metal2vulkan/src/spirv/ir/module.rs
+@@ -1342,3 +1342,6 @@
+         width: u8,
+     },
++    DenormFlushToZero {
++        width: u8,
++    },
+     /// `RoundingModeRTE` (`SPV_KHR_float_controls`): float operations and conversions of this
+diff --git a/translator/crates/metal2vulkan/src/spirv/builder/module.rs b/translator/crates/metal2vulkan/src/spirv/builder/module.rs
+--- a/translator/crates/metal2vulkan/src/spirv/builder/module.rs
++++ b/translator/crates/metal2vulkan/src/spirv/builder/module.rs
+@@ -1665,2 +1665,3 @@
+         ExecMode::DenormPreserve { width } => (8, Some(width), ALL),
++        ExecMode::DenormFlushToZero { width } => (8, Some(width), ALL),
+         ExecMode::RoundingModeRte { width } => (10, Some(width), ALL),
+diff --git a/translator/crates/metal2vulkan/src/spirv/requirements/mod.rs b/translator/crates/metal2vulkan/src/spirv/requirements/mod.rs
+--- a/translator/crates/metal2vulkan/src/spirv/requirements/mod.rs
++++ b/translator/crates/metal2vulkan/src/spirv/requirements/mod.rs
+@@ -899,3 +899,6 @@
+                     self.float_control(Cap::DenormPreserve, FloatControl::DenormPreserve, width)
+                 }
++                ExecMode::DenormFlushToZero { width } => {
++                    self.float_control(Cap::DenormFlushToZero, FloatControl::DenormFlushToZero, width)
++                }
+                 ExecMode::RoundingModeRte { width } => {
+@@ -992,2 +995,3 @@
+             ExecMode::DenormPreserve { width } => Some(*width),
++            ExecMode::DenormFlushToZero { width } => Some(*width),
+             _ => None,
+diff --git a/translator/crates/metal2vulkan/src/spirv/serialize/mod.rs b/translator/crates/metal2vulkan/src/spirv/serialize/mod.rs
+--- a/translator/crates/metal2vulkan/src/spirv/serialize/mod.rs
++++ b/translator/crates/metal2vulkan/src/spirv/serialize/mod.rs
+@@ -1484,2 +1484,3 @@
+             ExecMode::DenormPreserve { width } => plain(w, M::DenormPreserve, &[u32::from(width)]),
++            ExecMode::DenormFlushToZero { width } => plain(w, M::DenormFlushToZero, &[u32::from(width)]),
+             ExecMode::RoundingModeRte { width } => {
+diff --git a/translator/crates/metal2vulkan/src/main.rs b/translator/crates/metal2vulkan/src/main.rs
+--- a/translator/crates/metal2vulkan/src/main.rs
++++ b/translator/crates/metal2vulkan/src/main.rs
+@@ -237,3 +237,5 @@
+                     .map_err(|e| Failure::detailed("profile not read", e.to_string()))?;
+-            Device::new(description, DevicePolicy::default())
++            let mut policy = DevicePolicy::default();
++            policy.allow_a650_half_ftz = env::var("M2V_ALLOW_A650_HALF_FTZ").as_deref() == Ok("1");
++            Device::new(description, policy)
+                 .map_err(|e| Failure::detailed("profile refused", e.to_string()))?
