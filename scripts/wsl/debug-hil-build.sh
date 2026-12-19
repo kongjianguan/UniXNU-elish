@@ -177,6 +177,11 @@ grep -aq '\[c3-fence\]' "$KERNEL" || die "kernel.macho has no [c3-fence] probe; 
 grep -aq 'publishFenceProgress' "$KERNEL" || die "kernel.macho has no publishFenceProgress body"
 grep -aq '\[elish-boot\] wdt early arm' "$KERNEL" || die "kernel.macho has no [elish-boot] wdt early arm probe"
 grep -aq 'elish-early-hang-test' "$KERNEL" || die "kernel.macho has no elish-early-hang-test probe"
+if grep -Fxq elish-encode-prime.patch "$SERIES"; then
+    [ -f "$DEV/patches/xnu/elish-encode-prime.patch" ] || die "encode-prime patch file is missing"
+    grep -aqF '[elish-encode-prime]' "$KERNEL" || die "kernel.macho has no [elish-encode-prime] probe"
+    printf '  verified [elish-encode-prime] probe\n'
+fi
 (cd "$FP_MODULE" && sha256sum -c --quiet inputs.sha256)
 grep -Fxq "$FP_MODULE/elish-fairplay.patch" "$TREE/../xnu-patches.list" || die "FairPlay patch missing from XNU inputs"
 grep -aqF '[elish-fairplay] registered' "$KERNEL" || die "FairPlay registration missing"

@@ -28,7 +28,7 @@ for item in "$scripts"/wsl/verify-elish-source.sh "$scripts"/wsl/verify-xnu-inpu
             "$scripts"/../sprints/20261208/hil-run45-metrics/build/watchdog-900/elish-ufs-r45-watchdog.patch \
             "$scripts"/wsl/patches/{elish-c581af2,elish-ufs-input,elish-sensor-policy,t970-memory-outside-pages}.patch \
             "$scripts"/../sprints/20261212/{p1-v3-probe/wifi-ajfix-p1-all-v3,p0-watchdog-amfi/early-watchdog}.patch \
-            "$scripts"/wsl/patches/elish-{venus,display-pace,display-sync,performance,gpu-budget,gpu-application,p1-inputs,audio-hal,managed-ram,appsync}.patch "$scripts"/wsl/venus-tests/venus.*-test \
+            "$scripts"/wsl/patches/elish-{venus,display-pace,display-sync,performance,gpu-budget,gpu-application,p1-inputs,audio-hal,managed-ram,appsync,encode-prime}.patch "$scripts"/wsl/venus-tests/venus.*-test \
             "$scripts"/{elish_disk.py,elish_status_gate.py,wsl/performance} \
             "$scripts/wsl/venus-loader" "$scripts/wsl/pack-venus-hil.py"; do
     "$remote" wsl-push "$item" "$stage"

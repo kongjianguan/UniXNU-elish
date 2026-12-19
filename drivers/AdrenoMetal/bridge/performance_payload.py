@@ -67,7 +67,7 @@ def kernel_inputs(tag, work):
     listed.extend(wsl / 'patches' / (name + '.patch') for name in [
         'elish-c581af2', 'elish-ufs-input', 'elish-sensor-policy', 't970-memory-outside-pages',
         'elish-venus', 'elish-display-pace', 'elish-display-sync', 'elish-performance', 'elish-p1-inputs', 'elish-audio-hal',
-        'elish-managed-ram', 'elish-gpu-budget', 'elish-gpu-application', 'elish-appsync'])
+        'elish-managed-ram', 'elish-gpu-budget', 'elish-gpu-application', 'elish-appsync', 'elish-encode-prime'])
     expected_ram = digest(wsl / 'patches/elish-managed-ram.patch')
     require([p['sha256'] for p in proof['patches'] if p['id'] == 'elish-managed-ram'] == [expected_ram] and
             b'[elish-ram] watchdog=' in data, 'managed RAM build')

@@ -25,7 +25,7 @@ python3 -B scripts/bangdream-readback-build.py "$local_dir" "${@:3}"
 "$remote" wsl-push scripts/wsl/pack-venus-hil.py "$stage"
 "$remote" wsl-push scripts/wsl/verify-elish-source.sh "$stage"
 for patch in scripts/wsl/elish_watchdog.py sprints/20261208/hil-run45-metrics/build/watchdog-900/elish-ufs-r45-watchdog.patch \
-             scripts/wsl/patches/elish-{gpu-budget,gpu-application,managed-ram,appsync}.patch; do
+             scripts/wsl/patches/elish-{gpu-budget,gpu-application,managed-ram,appsync,encode-prime}.patch; do
     "$remote" wsl-push "$patch" "$stage"
 done
 "$remote" wsl-push "$local_dir/readback" "$stage"

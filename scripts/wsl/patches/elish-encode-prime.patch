@@ -1,0 +1,71 @@
+diff --git a/bsd/kern/proc_info.c b/bsd/kern/proc_info.c
+--- a/bsd/kern/proc_info.c
++++ b/bsd/kern/proc_info.c
+@@ -61,2 +61,11 @@
+ #include <kern/assert.h>
++#if defined(__arm64__)
++#include <machine/smp.h>
++#endif
++#if DEVELOPMENT && defined(__arm64__) && CONFIG_CLUTCH && !CONFIG_SCHED_EDGE_OPT_OUT && __AMP__ && defined(ARM64_BOARD_CONFIG_BCM2837)
++#define ELISH_ENCODE_PRIME 1
++#include <kern/sched_prim.h>
++#include <mach/thread_policy.h>
++#include <pexpert/pexpert.h>
++#endif
+ #include <kern/policy_internal.h>
+@@ -3176,2 +3185,48 @@
+ /* ********* process control sets on self only */
++#if ELISH_ENCODE_PRIME
++extern uint32_t thread_bound_cluster_id(thread_t thread);
++
++static void
++elish_prefer_encode_prime(proc_t process, const char *name)
++{
++	if (strcmp(name, "native-metal-encode") != 0) {
++		return;
++	}
++	uint32_t enabled = 0;
++	if (!PE_parse_boot_argn("elish-encode-prime", &enabled, sizeof(enabled)) || enabled != 1 ||
++	    ml_get_cluster_count() != 3 || ml_get_die_cluster_id(2) != 2) {
++		return;
++	}
++	const ml_topology_info_t *topology = ml_get_topology_info();
++	if (!topology || topology->num_clusters != 3 || topology->num_cpus != 8 ||
++	    topology->clusters[2].cluster_type != CLUSTER_TYPE_P ||
++	    topology->clusters[2].num_cpus != 1 || topology->clusters[2].cpu_mask != 0x80) {
++		return;
++	}
++	thread_t self = current_thread();
++	if (thread_bound_cluster_id(self) != UINT32_MAX ||
++	    thread_get_requested_qos(self, NULL) != THREAD_QOS_USER_INTERACTIVE) {
++		return;
++	}
++	char executable[17] = {};
++	proc_selfname(executable, sizeof(executable));
++	if (strcmp(executable, "Yuanshen") != 0) {
++		return;
++	}
++	static const unsigned char expected[] = {
++		0x60, 0x5c, 0xdd, 0x3f, 0xd0, 0x79, 0x36, 0xe6, 0x08, 0x1c,
++		0x61, 0x48, 0x24, 0x2c, 0x0e, 0xd4, 0xcf, 0x67, 0x0b, 0xb0
++	};
++	unsigned char actual[sizeof(expected)] = {};
++	const char *identity = csproc_get_identity(process);
++	if (!identity || strcmp(identity, "com.miHoYo.Yuanshen") || proc_getcdhash(process, actual) ||
++	    memcmp(expected, actual, sizeof(actual))) {
++		return;
++	}
++	kern_return_t status = thread_bind_cluster_id(self, 2, THREAD_BIND_SOFT | THREAD_BIND_ELIGIBLE_ONLY);
++	printf("[elish-encode-prime] pid=%d tid=%llu status=%d bound=%u\n",
++	    proc_selfpid(), (unsigned long long)thread_tid(self), status, thread_bound_cluster_id(self));
++}
++#endif
++
+ int
+@@ -3226,3 +3281,6 @@
+ 		if (!error) {
+ 			bsd_setthreadname(ut, thread_tid(current_thread()), name_buf);
++#if ELISH_ENCODE_PRIME
++			elish_prefer_encode_prime(pself, name_buf);
++#endif
+ 		}
