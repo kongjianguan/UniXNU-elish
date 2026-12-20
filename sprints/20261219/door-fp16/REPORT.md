@@ -104,3 +104,29 @@ o/aarch64-apple-ios/release/libadreno_metal_bridge.a 76605192
 - 没有取得可与热点散列对应的可重放原神片元模块；`fp16-01` 的 Mesa 试验只覆盖合成的无纹理、无缓冲区、单输出片元，不能证明游戏真实着色器的 `halfRegs`、`cov`、`preamble`、`waves` 收益，也不能据此直接放行。
 - 本段未生成新的整机签名镜像、未做真机 HIL 对照、未取得同温控档位的 GPU 均值 ms / 编码 CPU 均值 ms / 第 4、9、13 步耗时 / 300 秒截图与 60 FPS 证据；`door_profile.py fp16` 只是隔离实验入口，其他模式与默认策略不变。
 - `P0-UPSTREAM-GFX` 保持 `ready`，不标 `done` 或 `offline_certified`；原神极高画质连续 300 秒稳定 60 FPS 仍为 FAIL（历史基线 `door73at` 26.426 FPS）。
+
+## 签名配对、整机镜像与真机单变量对照（止损结论）
+
+2026-12-20 续作，提交 `5a008d93ede31fb6d295845d074b1a6341dce95a`：完成 `fp16-02` 两套静态库的受控签名、离线包封装与 R45 900 秒看门狗整机镜像对（基于 `gfx-win73-tail-exp-02`，双侧同开 `elish-encode-prime=1`）：
+
+- 签名包校验 `pair.py` 输出 `PASS: verified signed offset / fp16 pair`：
+  - `win-fp16-offset-01`：`build.json` SHA-256 `bf12f92e90f61499690c32b7baf9f736bf725ea7e59f531d04a72077d3aecc06`
+  - `win-fp16-a650-01`：`build.json` SHA-256 `f118e58320525a3ceaa8a31c7134c6f8aca151252342d220efa5d0946c8a5966`
+  - 注：前文表格中 `fp16/result.json` 摘要笔误将 `8958` 写为 `9858`，实际文件 SHA-256 为 `c8a33bfb895830bcf02ff86fbaa4e7ec1dc0992d9f137ae6870f4289ca8df716`（已由 `door_fp16.py` 复核）。
+- 整机镜像 `pack.py --write --series 01`（`PASS (0 blocks)`，`fsck.fat` 干净，均保留 900 秒看门狗）：
+  - `gfx-win73-fp16-ctl-01`（`offset + prime`）：199,303,168 B，SHA-256 `cc3a309e3c72c4aa283a2af1196c0314e1372d707740210a25f49a2b8b6baeba`（489 输入 / 203 补丁）
+  - `gfx-win73-fp16-exp-01`（`fp16 + prime`）：199,303,168 B，SHA-256 `f68a6e09115e850525b7dee6cb9ed70d6ea3bc4a6d9e049cedd85e09a1b1c7b6`（491 输入 / 205 补丁）
+
+在干净工作树 `C:\Users\he\.config\alma\scratch\UniXNU-elish-hil-trust-wsl`（提交 `5a008d9`）对设备 `551038f4` 依次执行背靠背 900 秒看门狗临时 `fastboot boot` 实测（未执行 `fastboot flash`、未写 D 盘，两场均自动回 `fastboot` `18d1:d00d` 且 `C:\hil-staging` 无本次暂存）：
+
+| 场次 | 模式 / 场景光照 | 中位 draws | 完成率 FPS | 1% Low / 0.1% Low | GPU 均值 / 中位 | 调度中位 | GPU 故障 / 重启 |
+|---|---|---:|---:|---|---:|---:|---|
+| `win73fp16ctl02` | `offset + prime`（白天蓝天） | 198.0 | **27.530** | 18.092 / 12.027 | 29.680 / 29.667 ms | 5.751 ms | **0 / 0**（1 份无关壁纸守护进程 `AegirPoster` 报告） |
+| `win73trustctl02`（历史同光照对照） | `offset`（黄昏日落） | **209.0** | 25.027 | 16.742 / 12.549 | **31.483 / 31.485 ms** | 8.934 ms | **0 / 0** |
+| `win73fp16exp02` | `fp16 + prime`（黄昏日落） | **209.0** | 25.781 | 17.856 / 12.352 | **33.205 / 33.178 ms** | 5.616 ms | **1 次卡死重启**（`t=552s`，`ust=1/20731`，`rs=1/1`，`fsr=400`） |
+
+- **止损结论：放弃 `translator-a650-fp16.patch`（`allow_a650_half_ftz` + `FloatControls`）路线，不合入正式配置。**
+  1. 在严格同场景复杂度（黄昏 `draws_med = 209.0`）下，`fp16` 相对基线 `win73trustctl02` 的 GPU 均值不降反升 **+1.72 ms**（31.483 → 33.205 ms）；相对本批对照组 `win73fp16ctl02` 高 +3.52 ms。
+  2. `fp16` 触发真实 GPU 卡死与重启（`restarts=1`、`stall_fence_max=20731`），违反 0 故障红线。
+  3. 离线 `fp16-01/trial-4/results.json` 已印证根因：显式发出 `RoundingModeRTE 16`、`DenormFlushToZero 16`、`SignedZeroInfNanPreserve 16` 与 `NoContraction` 阻碍了 NIR/IR3 代数融合与指令调度，使 `fma` / `wide` 合成夹具的 `nops` 从 `8` 分别暴涨至 `86`（10.7×）和 `186`（23.2×）；Turnip 已默认开启 `mediump_16bit_alu = true`，强加 16 位 FloatControls 反而得不偿失。
+  4. `P0-UPSTREAM-GFX` 保持 `ready`，60 FPS 验收仍为 FAIL；下一步立即转向已定位的编码 CPU 墙（21.08 ms → <13 ms）与运行时 GPU 零回归优化（`depth_stencil_scratch` 跨步复用、`RGB10A2Unorm` UBWC 修复）。
