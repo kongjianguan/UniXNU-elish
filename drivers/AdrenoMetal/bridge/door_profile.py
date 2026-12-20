@@ -114,6 +114,10 @@ def configure(mode):
         additions,patches=configure('offset')
         rust_bridge.patches.append(bridge/'translator-gpu-v1.patch')
         return [*additions,mode],patches
+    if mode=='cpuv2':
+        additions,patches=configure('gpuv1')
+        rust_bridge.patches.append(bridge/'translator-cpuv2.patch')
+        return [*additions,mode],[*patches,bridge/'metal-render-cpu-v2.patch']
     if mode in ('offset','nohoist','indexfast','noubo','passpack','sparse','emplace','mrt','blankcache','tablecell'):
         parent={'offset':'reuse','emplace':'passpack','mrt':'emplace','blankcache':'mrt','tablecell':'sparse'}.get(mode,'offset')
         additions,patches=configure(parent)

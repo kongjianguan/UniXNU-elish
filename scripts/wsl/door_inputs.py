@@ -19,6 +19,7 @@ import door_trusted
 import door_fp16
 import door_batch1
 import door_gpu_v1
+import door_cpuv2
 from wsl import elish_watchdog as watchdog
 
 LIVE = runpy.run_path(str(SCRIPTS / 'elish-live-test.py'))
@@ -71,6 +72,8 @@ BUILDS = {
                'a49f554f2dd51d220209fcf28e1780511f01af1ad6eed355578b8fcc65319c73'),
     'gpuv1': ('bf12f92e90f61499690c32b7baf9f736bf725ea7e59f531d04a72077d3aecc06',
               '50eeba0078c81d83376cc394de00324efacd0cde1d550dabe0c7c520a0279409'),
+    'cpuv2': ('bf12f92e90f61499690c32b7baf9f736bf725ea7e59f531d04a72077d3aecc06',
+              '1e2dbd637991ac2125f9f71f2f1497d592f180178a381d2230038e97edac6085'),
 }
 
 

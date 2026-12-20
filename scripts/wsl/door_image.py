@@ -22,6 +22,7 @@ import door_trusted
 import door_fp16
 import door_batch1
 import door_gpu_v1
+import door_cpuv2
 
 
 TOOLS = runpy.run_path(str(SCRIPTS / 'wsl/pack-appsync.py'))

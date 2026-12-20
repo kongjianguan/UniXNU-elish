@@ -1,0 +1,275 @@
+--- a/drivers/AdrenoMetal/bridge/NativeMetalBridge.rs
++++ b/drivers/AdrenoMetal/bridge/NativeMetalBridge.rs
+@@ -26,6 +26,7 @@
+         fn mi_zalloc_aligned(size:usize,align:usize)->*mut u8;
+         fn mi_realloc_aligned(p:*mut u8,size:usize,align:usize)->*mut u8;
+         fn mi_collect(force:bool);
++        fn mi_option_set(option:i32,value:isize);
+     }
+ 
+     // 同一进程内所有线程在首次分配时确定归属，跨线程释放保持一致。
+@@ -34,7 +35,9 @@
+         static GAME:OnceLock<bool>=OnceLock::new();
+         *GAME.get_or_init(||unsafe {
+             let name=getprogname();
+-            !name.is_null() && CStr::from_ptr(name)==c"Yuanshen"
++            let game=!name.is_null() && CStr::from_ptr(name)==c"Yuanshen";
++            if game { mi_option_set(15,-1); }
++            game
+         })
+     }
+ 
+@@ -72,7 +75,7 @@
+     use std::cell::RefCell;
+     use std::ptr::null_mut;
+ 
+-    const LIMIT:usize=512*1024;
++    const LIMIT:usize=4*1024*1024;
+     const WAYS:usize=4;
+ 
+     #[derive(Clone,Copy)]
+--- a/translator/crates/metal2vulkan-runtime/src/live_bind.rs
++++ b/translator/crates/metal2vulkan-runtime/src/live_bind.rs
+@@ -131,7 +131,7 @@
+ /// beside it, sixteen at most, each holding its settles' variants, its `VkPipeline` and settings
+ /// alive, in the one carry a command buffer holds for its next render encoder or a queue holds
+ /// past a commit. A compute encoder's bind state sets aside as many (`compute/live.rs`).
+-pub(crate) const SET_ASIDE: usize = 15;
++pub(crate) const SET_ASIDE: usize = 31;
+ 
+ /// A bind state a command may start from, as [`start_from`] weighs it: the one in place or one
+ /// set aside, of a render encoder's draws ([`LiveBind::select`]) or a compute encoder's
+--- a/translator/crates/metal2vulkan-runtime/src/queue.rs
++++ b/translator/crates/metal2vulkan-runtime/src/queue.rs
+@@ -317,7 +317,7 @@
+ /// (measured: 333 a second of 883), each one's first draws taking every step. Sixteen hold a
+ /// frame's with room; each is a bind state and its kept draws' records, which name the program's
+ /// objects by key and handle alone.
+-pub(crate) const CARRIES: usize = 16;
++pub(crate) const CARRIES: usize = 48;
+ 
+ /// A queue's slots: one per uncompleted command buffer, at most `max`.
+ pub(crate) struct Slots {
+@@ -1032,8 +1032,12 @@
+     /// longest, which none took, comes back.
+     pub(crate) fn hold_carried(&self, carried: Box<Carried>) -> Option<Box<Carried>> {
+         let mut held = lock(&self.0.carried);
++        let replaced = held
++            .iter()
++            .position(|earlier| earlier.same_pass_key(&carried))
++            .and_then(|at| held.remove(at));
+         held.push_front(carried);
+-        (held.len() > CARRIES).then(|| held.pop_back()).flatten()
++        replaced.or_else(|| (held.len() > CARRIES).then(|| held.pop_back()).flatten())
+     }
+ 
+     /// The latest of the kept draws held for a later command buffer's render encoder that `fits`
+--- a/translator/crates/metal2vulkan-runtime/src/render/carried.rs
++++ b/translator/crates/metal2vulkan-runtime/src/render/carried.rs
+@@ -171,6 +171,10 @@
+         self.across = true;
+         self
+     }
++
++    pub(crate) fn same_pass_key(&self, other: &Self) -> bool {
++        self.shape == other.shape && self.layers == other.layers
++    }
+ }
+ 
+ /// The end of a render encoder that drew but kept no draw, held by its command buffer for its
+@@ -501,8 +505,8 @@
+         let next = none_kept.next(opening, samplers);
+         device.shared().counts.encoder_none_kept_next(next);
+     }
++    let fits = |carried: &Carried| carried_fits(carried, opening, samplers).is_ok();
+     let Some(carried) = handed.carried else {
+-        let fits = |carried: &Carried| carried_fits(carried, opening, samplers).is_ok();
+         let queued = handed
+             .queued
+             .then(|| core.command_buffer().take_queue_carried(fits));
+@@ -510,6 +514,10 @@
+     };
+     match carried_fits(&carried, opening, samplers) {
+         Ok(()) => Some(carried),
++        Err(CarryDropped::Layout) => {
++            core.command_buffer().hold_queue_carried(carried);
++            core.command_buffer().take_queue_carried(fits)
++        }
+         Err(why) => {
+             device.shared().counts.kept_draw_carry_dropped(why);
+             carried.let_go(device);
+--- a/translator/crates/metal2vulkan-runtime/src/command_buffer/mod.rs
++++ b/translator/crates/metal2vulkan-runtime/src/command_buffer/mod.rs
+@@ -344,7 +344,7 @@
+     /// or keeps a copied host buffer. Apart from the state, which no encoder holds while it
+     /// records.
+     pub(super) dirty: Mutex<DirtyCommit>,
+-    ds_scratch: Mutex<Option<CachedDsScratch>>,
++    ds_scratch: Mutex<Vec<CachedDsScratch>>,
+     has_ds_scratch: AtomicBool,
+     /// What its completion does for the two-copy buffers its commands used, before anything sees
+     /// it complete (`managed_copy.rs`, `completion.rs`): copies out into pages no import maps,
+@@ -3150,7 +3150,7 @@
+             reencoding: Mutex::new(()),
+             stepping: AtomicU64::new(NOT_STEPPING),
+             dirty: Mutex::new(DirtyCommit::default()),
+-            ds_scratch: Mutex::new(None),
++            ds_scratch: Mutex::new(Vec::new()),
+             has_ds_scratch: AtomicBool::new(false),
+             at_completion: Mutex::new(Vec::new()),
+             unnoted: AtomicBool::new(false),
+@@ -3344,24 +3344,26 @@
+     }
+ 
+     pub(super) fn invalidate_ds_scratch(&self, uses: &[Use<ResourceKey>]) {
+-        let mut slot = lock(&self.0.ds_scratch);
+-        let Some(cached) = slot.as_mut() else {
++        let mut slots = lock(&self.0.ds_scratch);
++        if slots.is_empty() {
+             self.0.has_ds_scratch.store(false, Ordering::Relaxed);
+             return;
+-        };
++        }
+         for used in uses {
+             if used.write.is_empty() {
+                 continue;
+             }
+-            if used.key == cached.depth {
+-                cached.depth_valid = false;
+-            }
+-            if used.key == cached.stencil {
+-                cached.stencil_valid = false;
+-            }
+-        }
+-        if !cached.depth_valid && !cached.stencil_valid {
+-            *slot = None;
++            for cached in slots.iter_mut() {
++                if used.key == cached.depth {
++                    cached.depth_valid = false;
++                }
++                if used.key == cached.stencil {
++                    cached.stencil_valid = false;
++                }
++            }
++        }
++        slots.retain(|c| c.depth_valid || c.stencil_valid);
++        if slots.is_empty() {
+             self.0.has_ds_scratch.store(false, Ordering::Relaxed);
+         }
+     }
+@@ -3375,23 +3377,37 @@
+         if !self.0.has_ds_scratch.load(Ordering::Relaxed) {
+             return None;
+         }
+-        let slot = lock(&self.0.ds_scratch);
+-        let cached = slot.as_ref()?;
+-        if cached.depth == depth && cached.stencil == stencil && cached.extent == extent {
+-            Some((cached.target.clone(), [cached.depth_valid, cached.stencil_valid]))
+-        } else {
+-            None
+-        }
++        let slots = lock(&self.0.ds_scratch);
++        let cached = slots.iter().rev().find(|c| {
++            c.depth == depth && c.stencil == stencil && c.extent == extent
++        })?;
++        Some((cached.target.clone(), [cached.depth_valid, cached.stencil_valid]))
+     }
+ 
+     pub(super) fn cache_ds_scratch(&self, cached: CachedDsScratch) {
+-        *lock(&self.0.ds_scratch) = Some(cached);
++        let mut slots = lock(&self.0.ds_scratch);
++        slots.retain(|c| !(c.depth == cached.depth && c.stencil == cached.stencil && c.extent == cached.extent));
++        if slots.len() >= 4 {
++            slots.remove(0);
++        }
++        slots.push(cached);
+         self.0.has_ds_scratch.store(true, Ordering::Relaxed);
++    }
++
++    pub(super) fn drop_ds_scratch(&self, depth: ResourceKey, stencil: ResourceKey, extent: [u32; 2]) {
++        if !self.0.has_ds_scratch.load(Ordering::Relaxed) {
++            return;
++        }
++        let mut slots = lock(&self.0.ds_scratch);
++        slots.retain(|c| !(c.depth == depth && c.stencil == stencil && c.extent == extent));
++        if slots.is_empty() {
++            self.0.has_ds_scratch.store(false, Ordering::Relaxed);
++        }
+     }
+ 
+     pub(super) fn clear_ds_scratch(&self) {
+         if self.0.has_ds_scratch.swap(false, Ordering::Relaxed) {
+-            *lock(&self.0.ds_scratch) = None;
++            lock(&self.0.ds_scratch).clear();
+         }
+     }
+ 
+@@ -3682,6 +3698,17 @@
+         self.0.queue.take_carried(fits)
+     }
+ 
++    pub(crate) fn hold_queue_carried(&self, carried: Box<Carried>) {
++        if let Some(earlier) = self.0.queue.hold_carried(carried.across()) {
++            self.0
++                .device
++                .shared()
++                .counts
++                .kept_draw_carry_dropped(CarryDropped::Commit);
++            earlier.let_go(&self.0.device);
++        }
++    }
++
+     /// The end of the last render encoder where it kept no draw, taken (`render/carried.rs`).
+     pub(crate) fn take_none_kept(&self) -> Option<Box<NoneKept>> {
+         self.state().none_kept.take()
+@@ -3717,8 +3744,12 @@
+     fn let_go_carried(&self, why: CarryDropped) {
+         let carried = self.state().carried.take();
+         if let Some(carried) = carried {
+-            self.0.device.shared().counts.kept_draw_carry_dropped(why);
+-            carried.let_go(&self.0.device);
++            if why == CarryDropped::Between {
++                self.hold_queue_carried(carried);
++            } else {
++                self.0.device.shared().counts.kept_draw_carry_dropped(why);
++                carried.let_go(&self.0.device);
++            }
+         }
+     }
+ 
+--- a/translator/crates/metal2vulkan-runtime/src/render.rs
++++ b/translator/crates/metal2vulkan-runtime/src/render.rs
+@@ -6762,7 +6762,6 @@
+                 depth,
+                 stencil: Some(stencil),
+                 separate: Some(depth_stencil_scratch::Separate { depth: Some(d_t), stencil: s_t }),
+-                skip_copy_in,
+                 ..
+             }) = &layout.depth_stencil
+             {
+@@ -6780,11 +6779,10 @@
+                     let s_stored = stencil.store == StoreAction::Store;
+                     let d_kept = depth.as_ref().is_some_and(|a| {
+                         a.load == LoadAction::Load && a.store == StoreAction::DontCare
+-                    }) && !drew_depth_writes && skip_copy_in[0] && no_reach_clears;
++                    }) && !drew_depth_writes && no_reach_clears;
+                     let s_kept = stencil.load == LoadAction::Load
+                         && stencil.store == StoreAction::DontCare
+                         && !drew_stencil_writes
+-                        && skip_copy_in[1]
+                         && no_reach_clears;
+                     let dv = d_stored || d_kept;
+                     let sv = s_stored || s_kept;
+@@ -6798,7 +6796,11 @@
+                             stencil_valid: sv,
+                         });
+                     } else {
+-                        core.command_buffer().clear_ds_scratch();
++                        core.command_buffer().drop_ds_scratch(
++                            d_t.texture.use_key(),
++                            s_t.texture.use_key(),
++                            layout.extent,
++                        );
+                     }
+                 }
+             }
