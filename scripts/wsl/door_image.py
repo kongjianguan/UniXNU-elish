@@ -19,6 +19,7 @@ from door_inputs import (ADDON, BASE, BUILDS, CONFIG, IMAGES, Inventory, KERNEL,
 import macho_sign
 import door_slotmask
 import door_trusted
+import door_fp16
 
 
 TOOLS = runpy.run_path(str(SCRIPTS / 'wsl/pack-appsync.py'))
@@ -324,6 +325,10 @@ def main():
                           'drivers/AdrenoMetal/bridge/door_profile.py', 'drivers/AdrenoMetal/bridge/render-hot.order',
                           'sprints/20261219/door-trusted/native.py', 'sprints/20261219/door-trusted/reserve.py',
                           'sprints/20261219/door-trusted/pair.py', 'sprints/20261219/door-trusted/arm64.py'),
+            'fp16': ('scripts/wsl/door_fp16.py', 'scripts/wsl/verify-metal.py',
+                     'drivers/AdrenoMetal/bridge/door_profile.py', 'drivers/AdrenoMetal/bridge/render-hot.order',
+                     'sprints/20261219/door-fp16/native.py', 'sprints/20261219/door-fp16/reserve.py',
+                     'sprints/20261219/door-fp16/pair.py'),
         }.get(args.experiment, ())
         for name in (*extra, 'scripts/wsl/door_image.py', 'scripts/wsl/door_inputs.py', 'scripts/wsl/macho_sign.py',
                      'scripts/wsl/pack-appsync.py', 'scripts/elish-cache-pack.py', 'scripts/elish-live-test.py',
@@ -344,6 +349,8 @@ def main():
             door_slotmask.compare(results[0][1], results[1][1])
         elif args.experiment == 'unsafeoff':
             door_trusted.compare(results[0][1], results[1][1])
+        elif args.experiment == 'fp16':
+            door_fp16.compare(results[0][1], results[1][1])
         else:
             PAIR['compare'](results[0][1], results[1][1], PAIR['EXPERIMENTS'][args.experiment])
         check_pair(results[0][2], results[1][2])
