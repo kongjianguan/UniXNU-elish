@@ -1,0 +1,719 @@
+--- a/drivers/AdrenoMetal/bridge/NativeMetalObjects.rs
++++ b/drivers/AdrenoMetal/bridge/NativeMetalObjects.rs
+@@ -299,6 +299,14 @@
+         // finds fails the command buffer, naming the call. `metal-flow=` without bit 1 keeps the lowering at the call.
+         if flow_bits() & 1 != 0 {
+             options.policy.render_lowering = metal2vulkan::device::RenderLoweringPolicy::Worker;
++        }
++        unsafe extern "C" {
++            fn getprogname() -> *const c_char;
++        }
++        // SAFETY: getprogname returns a process-lifetime NUL-terminated string or null.
++        let prog = unsafe { getprogname() };
++        if !prog.is_null() && unsafe { CStr::from_ptr(prog) } == c"Yuanshen" {
++            options.policy.allow_a650_fast_half = true;
+         }
+         let records = if !cache_str.is_empty() && flow_bits() & 4 != 0 {
+             PipelineRecords::open(&cache_str)
+--- a/translator/crates/metal2vulkan/src/device/policy.rs
++++ b/translator/crates/metal2vulkan/src/device/policy.rs
+@@ -73,6 +73,8 @@
+     /// without `shaderFloat16`, rounds where a value leaves it (the default) or at each operation.
+     /// Changes emitted code: the profile carries it.
+     pub half_chains: HalfChainPolicy,
++    #[cfg_attr(feature = "serde", serde(default))]
++    pub allow_a650_fast_half: bool,
+     /// Whether a function that reads a two-plane YCbCr texture's planes in place (a uniform
+     /// texel buffer over their codes, on a device whose memory is the host's) samples them by
+     /// Vulkan's Y′CbCr model in the device's arithmetic, as the device's own conversion would
+@@ -199,6 +201,7 @@
+         render_lowering: RenderLoweringPolicy::AtCall,
+         host_page_textures: HostPageTexturePolicy::InPlace,
+         half_chains: HalfChainPolicy::AtExits,
++        allow_a650_fast_half: false,
+         ycbcr_in_place_reads: YCbCrInPlacePolicy::Model,
+         pipeline_waits: PipelineWaitPolicy::Bounded,
+         pipeline_creation_wait: Duration::from_millis(4500),
+@@ -257,6 +260,7 @@
+             render_lowering: RenderLoweringPolicy::AtCall,
+             host_page_textures: HostPageTexturePolicy::Shadow,
+             half_chains: HalfChainPolicy::EachOperation,
++            allow_a650_fast_half: false,
+             ycbcr_in_place_reads: YCbCrInPlacePolicy::Exact,
+             pipeline_waits: PipelineWaitPolicy::Exact,
+             wide_lines: WideLinePolicy::Exact,
+--- a/translator/crates/metal2vulkan/src/device/profile.rs
++++ b/translator/crates/metal2vulkan/src/device/profile.rs
+@@ -509,6 +509,7 @@
+     pub containment: Containment,
+     pub isolation: GuestIsolation,
+     /// How a fast-math `half` chain rounds without `shaderFloat16` (`DevicePolicy::half_chains`).
++    pub a650_fast_half: bool,
+     pub half_chains: crate::device::HalfChainPolicy,
+     pub leaf: LeafCaps,
+     pub subgroup: SubgroupModel,
+--- a/translator/crates/metal2vulkan/src/device/derive.rs
++++ b/translator/crates/metal2vulkan/src/device/derive.rs
+@@ -317,6 +317,12 @@
+         containment,
+         isolation: policy.isolation,
+         half_chains: policy.half_chains,
++        a650_fast_half: policy.allow_a650_fast_half
++            && desc.driver_id == Some(vk::DriverId::MESA_TURNIP)
++            && desc.vendor_id == 0x5143
++            && desc.device_id == 0x0605_0002
++            && leaf.float16
++            && !desc.float_controls.f16.denorm_preserve,
+         leaf,
+         subgroup: subgroup_model(desc, deviates(DriverDeviation::MetalVertexSimdgroups)),
+         images,
+--- a/translator/crates/metal2vulkan/src/spirv/builder/module.rs
++++ b/translator/crates/metal2vulkan/src/spirv/builder/module.rs
+@@ -189,6 +189,7 @@
+     /// Whether a `half` operation's result is left to the device's own 16-bit precision
+     /// ([`ModuleBuilder::relaxed_half`]).
+     relaxed_half: bool,
++    fast_half: bool,
+ }
+ 
+ /// How a float multiply the device must round on its own and never fuse is emitted
+@@ -353,6 +354,14 @@
+     /// ([`ModuleBuilder::set_relaxed_half`]).
+     pub fn relaxed_half(&self) -> bool {
+         self.relaxed_half
++    }
++
++    pub fn set_fast_half(&mut self, fast: bool) {
++        self.fast_half = fast;
++    }
++
++    pub fn fast_half(&self) -> bool {
++        self.fast_half
+     }
+ 
+     /// Record `result`, an `f32` holding the result of a `half` operation, as computed at the
+--- a/translator/crates/metal2vulkan/src/lower/emit.rs
++++ b/translator/crates/metal2vulkan/src/lower/emit.rs
+@@ -108,6 +108,7 @@
+     mb.set_quantize_form(plan.families.arith.quantize);
+     mb.set_native_half(plan.families.arith.native_half);
+     mb.set_relaxed_half(plan.families.arith.relaxed_half);
++    mb.set_fast_half(plan.families.arith.fast_half);
+     mb.set_native_half_nans(plan.families.arith.native_half_nans);
+     mb.set_half_controls(plan.families.arith.controls);
+     let mut d = Declared::default();
+--- a/translator/crates/metal2vulkan/src/lower/arith/mod.rs
++++ b/translator/crates/metal2vulkan/src/lower/arith/mod.rs
+@@ -760,6 +760,7 @@
+     /// the device's own 16-bit precision ([`narrow::relaxes`], [`narrow::round_native`]), decided
+     /// by [`finish`].
+     pub relaxed_half: bool,
++    pub fast_half: bool,
+     /// Whether a `half`'s NaN bits are left to the device's conversion where the module rounds
+     /// through the conversion under the float controls ([`QuantizeForm::Controlled`]): a `half`
+     /// texel takes the rounding's NaN (`narrow::round_texel`). Decided by [`finish`], on every
+@@ -849,6 +850,7 @@
+     cx.families.arith.quantize = narrow::quantize_form(cx.profile);
+     cx.families.arith.native_half = narrow::native_rounding(cx.families.arith.quantize).is_some();
+     cx.families.arith.relaxed_half = narrow::relaxes(cx.profile);
++    cx.families.arith.fast_half = cx.profile.fields().a650_fast_half;
+     // Under the float controls a `half`'s NaN is the device's conversion's.
+     cx.families.arith.native_half_nans = cx.families.arith.quantize == QuantizeForm::Controlled;
+     cx.families.arith.controls = narrow::half_controls(cx.profile);
+@@ -870,7 +872,7 @@
+     let widths: Vec<u8> = cx.families.arith.preserve.iter().copied().collect();
+     for w in widths {
+         let supported = match w {
+-            32 => fc.f32.signed_zero_inf_nan_preserve,
++            32 => !cx.profile.fields().a650_fast_half && fc.f32.signed_zero_inf_nan_preserve,
+             64 => fc.f64.signed_zero_inf_nan_preserve,
+             _ => false,
+         };
+@@ -1027,6 +1029,14 @@
+         Contraction::Allowed
+     } else {
+         Contraction::Forbidden
++    }
++}
++
++fn contraction_for(cx: &SelectCx<'_>, fmf: FastMath) -> Contraction {
++    if cx.profile.fields().a650_fast_half {
++        Contraction::Allowed
++    } else {
++        contraction(fmf)
+     }
+ }
+ 
+@@ -1535,7 +1545,7 @@
+                     record(cx, notes.unwrap_or_default());
+                     note_rewrites(cx, (*op, *fmf), *a, *b);
+                     fp_env(cx, *fmf, f);
+-                    let contract = contraction(*fmf);
++                    let contract = contraction_for(cx, *fmf);
+                     // Metal divides `float` under `arcp` as `x` times its fast reciprocal of `y`
+                     // (a probe cases 914cc4d2 and 711cc190, every flag set measured, every lane),
+                     // its reciprocal flushing past `2^126` and at a denormal `y`: the device's
+@@ -2120,7 +2130,7 @@
+         FloatLowering::Fn(op) => ArithStrategy::FloatFn {
+             f: op,
+             form: f,
+-            contract: contraction(fmf),
++            contract: contraction_for(cx, fmf),
+         },
+     };
+     // The device reads the call's `f32` denormals as Metal does where the table says so, on the
+@@ -3045,6 +3055,11 @@
+         }
+         _ => value(cx, fb, s, &xs)?,
+     };
++    if matches!(s, S::Select) && fb.module().fast_half() && fb.module().relaxed_half() {
++        if let Ok(form) = legal::form_of(cx.entry.module.types(), inst.ty) {
++            narrow::note_relaxed_half(fb, form, x);
++        }
++    }
+     cx.define(result, x);
+     Ok(())
+ }
+@@ -3160,9 +3175,10 @@
+             let (p, q) = (a(cx, 0)?, a(cx, 1)?);
+             divide::native(fb, *form, p, q)?
+         }
+-        S::FNeg { .. } => {
++        S::FNeg { form } => {
+             let p = a(cx, 0)?;
+-            fb.unary(UnOp::FNegate, p)?
++            let r = fb.unary(UnOp::FNegate, p)?;
++            narrow::note_relaxed_half(fb, *form, r)
+         }
+         S::IntCompare { pred, form } => {
+             let (p, q) = (a(cx, 0)?, a(cx, 1)?);
+--- a/translator/crates/metal2vulkan/src/lower/arith/chunk.rs
++++ b/translator/crates/metal2vulkan/src/lower/arith/chunk.rs
+@@ -399,7 +399,7 @@
+     let s = ArithStrategy::ChunkedDot {
+         lanes: shape.lanes,
+         elem,
+-        contract: super::contraction(call.fmf),
++        contract: super::contraction_for(cx, call.fmf),
+     };
+     Ok(super::with_nan(cx, s, answer))
+ }
+--- a/translator/crates/metal2vulkan/src/lower/arith/narrow.rs
++++ b/translator/crates/metal2vulkan/src/lower/arith/narrow.rs
+@@ -182,6 +182,25 @@
+     round(fb, f, x)
+ }
+ 
++pub fn note_relaxed_half(fb: &mut FunctionBuilder<'_>, f: Form, x: Value) -> Value {
++    if f.held == Held::Float(FloatFmt::Half)
++        && fb.module().fast_half()
++        && fb.module().relaxed_half()
++        && fb.module().quantize_form() == QuantizeForm::Converted
++    {
++        fb.module().note_relaxed(x);
++    }
++    x
++}
++
++pub fn round_fast_half(fb: &mut FunctionBuilder<'_>, f: Form, x: Value) -> BResult<Value> {
++    if fb.module().fast_half() {
++        round_native(fb, f, x)
++    } else {
++        round(fb, f, x)
++    }
++}
++
+ /// How profile `p`'s modules round an `f32` to `half` ([`QuantizeForm`]): the device's conversion
+ /// to 16 bits and back under the float controls that make it Metal's by the Vulkan spec where the
+ /// profile computes under them ([`half_controls`]) and its driver keeps the pair, not one that
+@@ -613,6 +632,14 @@
+ /// heap element and a depth texture) or, for a decoded texel, `PrecisionNote::DevicePackConversion`
+ /// (whose bound states the `half`'s narrowing against Metal's rounding with ties away from zero).
+ pub fn round_texel(fb: &mut FunctionBuilder<'_>, f: Form, x: Value) -> BResult<Value> {
++    if f.held == Held::Float(FloatFmt::Half)
++        && fb.module().fast_half()
++        && fb.module().relaxed_half()
++        && fb.module().quantize_form() == QuantizeForm::Converted
++    {
++        fb.module().note_relaxed(x);
++        return Ok(x);
++    }
+     let native = fb.module().native_half();
+     match f.held {
+         Held::Float(FloatFmt::Half) if native || fb.module().native_half_nans() => {
+--- a/translator/crates/metal2vulkan/src/lower/arith/fma.rs
++++ b/translator/crates/metal2vulkan/src/lower/arith/fma.rs
+@@ -171,7 +171,7 @@
+         (Route::Native, Some(FloatFmt::F32)) => fb.glsl(GlslOp::Fma, &[a, b, c]),
+         (Route::Native, Some(FloatFmt::Half)) => {
+             let r = fb.glsl(GlslOp::Fma, &[a, b, c])?;
+-            narrow::round(fb, fma.form, r)
++            narrow::round_fast_half(fb, fma.form, r)
+         }
+         _ => Err(BuildError::Type(TypeRule::FunctionSignature)),
+     }
+--- a/translator/crates/metal2vulkan/src/lower/arith/math.rs
++++ b/translator/crates/metal2vulkan/src/lower/arith/math.rs
+@@ -1310,12 +1310,12 @@
+     }
+     let r = float_fn_core(fb, op, f, contract, args, lib)?;
+     let r = match op {
+-        _ if op.closed_on_narrow() => r,
++        _ if op.closed_on_narrow() => narrow::note_relaxed_half(fb, f, r),
+         // A `half` `mix`, the device's `FMix` in `float`, rounds once.
+-        F::Mix if f.float_fmt() == Some(FloatFmt::Half) => narrow::round(fb, f, r)?,
++        F::Mix if f.float_fmt() == Some(FloatFmt::Half) => narrow::round_fast_half(fb, f, r)?,
+         // Rounded per step below.
+         F::Mix | F::MulAdd | F::Fract | F::FastFract => r,
+-        F::Dot => narrow::round(fb, f.scalar_form(), r)?,
++        F::Dot => narrow::round_fast_half(fb, f.scalar_form(), r)?,
+         // One device instruction on the operands: the device's own at its 16-bit precision
+         // where the module leaves `half` results to it.
+         F::Sqrt
+@@ -1325,7 +1325,7 @@
+         | F::Exp2
+         | F::Log2
+         | F::FastLog2 => narrow::round_native(fb, f, r)?,
+-        _ => narrow::round(fb, f, r)?,
++        _ => narrow::round_fast_half(fb, f, r)?,
+     };
+     Ok(r)
+ }
+--- a/translator/crates/metal2vulkan-runtime/src/texture.rs
++++ b/translator/crates/metal2vulkan-runtime/src/texture.rs
+@@ -2765,9 +2765,16 @@
+             plan = plan_image(&layout, usage, memoryless, &facts)
+                 .map_err(|refusal| image_error(call, refusal))?;
+         }
+-        if tiled_target(descriptor) && matches!(plan.format, Format::B8G8R8A8_UNORM | Format::B8G8R8A8_SRGB) {
+-            // A650 的 BGRA 与 RGBA 色序使用不同的 UBWC 类别，同色序的 sRGB 视图可以直接共享。
+-            plan.view_formats.retain(|f| matches!(*f, Format::B8G8R8A8_UNORM | Format::B8G8R8A8_SRGB));
++        if tiled_target(descriptor) {
++            if matches!(plan.format, Format::B8G8R8A8_UNORM | Format::B8G8R8A8_SRGB) {
++                // A650 的 BGRA 与 RGBA 色序使用不同的 UBWC 类别，同色序的 sRGB 视图可以直接共享。
++                plan.view_formats.retain(|f| matches!(*f, Format::B8G8R8A8_UNORM | Format::B8G8R8A8_SRGB));
++            } else if plan.format == Format::A2B10G10R10_UNORM_PACK32 {
++                plan.view_formats.clear();
++                plan.flags = metal2vulkan::vk::ImageCreateFlags::from_raw(
++                    plan.flags.as_raw() & !metal2vulkan::vk::ImageCreateFlags::MUTABLE_FORMAT.as_raw(),
++                );
++            }
+         }
+         let plan = if memoryless || tiled_target(descriptor) {
+             plan
+--- a/translator/crates/metal2vulkan-runtime/src/command_buffer/mod.rs
++++ b/translator/crates/metal2vulkan-runtime/src/command_buffer/mod.rs
+@@ -344,6 +344,8 @@
+     /// or keeps a copied host buffer. Apart from the state, which no encoder holds while it
+     /// records.
+     pub(super) dirty: Mutex<DirtyCommit>,
++    ds_scratch: Mutex<Option<CachedDsScratch>>,
++    has_ds_scratch: AtomicBool,
+     /// What its completion does for the two-copy buffers its commands used, before anything sees
+     /// it complete (`managed_copy.rs`, `completion.rs`): copies out into pages no import maps,
+     /// and copies in again of pages that drop the GPU's writes. Apart from the state, as `dirty`.
+@@ -769,6 +771,15 @@
+         work.holds(),
+         rerecord.is_some_and(StepInputs::rerecords),
+     ]
++}
++
++pub(super) struct CachedDsScratch {
++    pub(super) depth: ResourceKey,
++    pub(super) stencil: ResourceKey,
++    pub(super) extent: [u32; 2],
++    pub(super) target: super::render_pass::Target,
++    pub(super) depth_valid: bool,
++    pub(super) stencil_valid: bool,
+ }
+ 
+ /// A command buffer's mutable state.
+@@ -3139,6 +3150,8 @@
+             reencoding: Mutex::new(()),
+             stepping: AtomicU64::new(NOT_STEPPING),
+             dirty: Mutex::new(DirtyCommit::default()),
++            ds_scratch: Mutex::new(None),
++            has_ds_scratch: AtomicBool::new(false),
+             at_completion: Mutex::new(Vec::new()),
+             unnoted: AtomicBool::new(false),
+             raws_ended: AtomicU64::new(0),
+@@ -3320,10 +3333,65 @@
+     /// copied host buffers, where any lives, whose merges back compare those its writes reach
+     /// (`copied.rs`).
+     pub(super) fn note_dirty(&self, uses: &[Use<ResourceKey>]) {
++        if self.0.has_ds_scratch.load(Ordering::Relaxed) {
++            self.invalidate_ds_scratch(uses);
++        }
+         let shared = self.generation();
+         match shared.dirty.collects() || shared.copied.any() {
+             true => lock(&self.0.dirty).note(uses, &shared.dirty),
+             false => self.0.unnoted.store(true, Ordering::Relaxed),
++        }
++    }
++
++    pub(super) fn invalidate_ds_scratch(&self, uses: &[Use<ResourceKey>]) {
++        let mut slot = lock(&self.0.ds_scratch);
++        let Some(cached) = slot.as_mut() else {
++            self.0.has_ds_scratch.store(false, Ordering::Relaxed);
++            return;
++        };
++        for used in uses {
++            if used.write.is_empty() {
++                continue;
++            }
++            if used.key == cached.depth {
++                cached.depth_valid = false;
++            }
++            if used.key == cached.stencil {
++                cached.stencil_valid = false;
++            }
++        }
++        if !cached.depth_valid && !cached.stencil_valid {
++            *slot = None;
++            self.0.has_ds_scratch.store(false, Ordering::Relaxed);
++        }
++    }
++
++    pub(super) fn reuse_ds_scratch(
++        &self,
++        depth: ResourceKey,
++        stencil: ResourceKey,
++        extent: [u32; 2],
++    ) -> Option<(super::render_pass::Target, [bool; 2])> {
++        if !self.0.has_ds_scratch.load(Ordering::Relaxed) {
++            return None;
++        }
++        let slot = lock(&self.0.ds_scratch);
++        let cached = slot.as_ref()?;
++        if cached.depth == depth && cached.stencil == stencil && cached.extent == extent {
++            Some((cached.target.clone(), [cached.depth_valid, cached.stencil_valid]))
++        } else {
++            None
++        }
++    }
++
++    pub(super) fn cache_ds_scratch(&self, cached: CachedDsScratch) {
++        *lock(&self.0.ds_scratch) = Some(cached);
++        self.0.has_ds_scratch.store(true, Ordering::Relaxed);
++    }
++
++    pub(super) fn clear_ds_scratch(&self) {
++        if self.0.has_ds_scratch.swap(false, Ordering::Relaxed) {
++            *lock(&self.0.ds_scratch) = None;
+         }
+     }
+ 
+@@ -3578,6 +3646,7 @@
+     fn settle_end_committing(&self) {
+         commit_times::phase(Phase::Lowering, || {
+             self.settle_ended();
++            self.clear_ds_scratch();
+             self.count_none_kept(NoneKeptNext::Last);
+             let carried = self.state().carried.take();
+             let earlier = carried.and_then(|carried| self.0.queue.hold_carried(carried.across()));
+--- a/translator/crates/metal2vulkan-runtime/src/render_pass.rs
++++ b/translator/crates/metal2vulkan-runtime/src/render_pass.rs
+@@ -915,6 +915,7 @@
+     /// The depth and stencil attachments are different textures: `target` is the scratch image
+     /// the pass renders them through (`depth_stencil_scratch.rs`).
+     pub(super) separate: Option<Separate>,
++    pub(super) skip_copy_in: [bool; 2],
+     /// What the attachment resolves into, when an aspect resolves (`resolve.rs`).
+     pub(super) resolve: Option<DepthStencilResolve>,
+     /// What `target` stands in for: a memoryless texture's backing in a split pass
+@@ -958,6 +959,7 @@
+             keep_depth: false,
+             keep_stencil: false,
+             separate: None,
++            skip_copy_in: [false, false],
+             resolve: None,
+             stand_in: None,
+             depth_resolve_target: None,
+@@ -2247,7 +2249,7 @@
+         }
+         None => None,
+     };
+-    let (target, separate) = match (&depth, &stencil) {
++    let (target, separate, skip_copy_in) = match (&depth, &stencil) {
+         (None, None) => return Ok(None),
+         // A stencil-only texture at custom sample positions: its image has no depth aspect, so
+         // no custom-location flag, and the pass renders its stencil through a combined scratch
+@@ -2265,14 +2267,14 @@
+                 [d.store_action, s.store_action],
+                 false,
+             )?;
+-            (scratch, Some(separate))
+-        }
+-        (Some(t), None) | (None, Some(t)) => (t.clone(), None),
++            (scratch, Some(separate), [false, false])
++        }
++        (Some(t), None) | (None, Some(t)) => (t.clone(), None, [false, false]),
+         (Some(a), Some(b))
+             if a.texture.same_storage(&b.texture)
+                 && (a.level, a.layer, a.format) == (b.level, b.layer, b.format) =>
+         {
+-            (a.clone(), None)
++            (a.clone(), None, [false, false])
+         }
+         (Some(a), Some(b)) => {
+             let problem = |p| invalid(call, Problem::RenderPass(p));
+@@ -2294,14 +2296,48 @@
+                 d.depth_resolve_filter,
+                 s.stencil_resolve_filter,
+             );
+-            let scratch = depth_stencil_scratch::scratch(
+-                maker,
+-                &separate,
+-                [depth_load, s.load_action],
+-                [d.store_action, s.store_action],
+-                drawn,
+-            )?;
+-            (scratch, Some(separate))
++            let reusable = !drawn
++                && a.samples == 1
++                && a.layers == 1
++                && b.layers == 1
++                && a.level == 0
++                && b.level == 0
++                && a.layer == 0
++                && b.layer == 0
++                && a.extent == b.extent
++                && a.format == metal2vulkan::vk::Format::D32_SFLOAT
++                && b.format == metal2vulkan::vk::Format::S8_UINT;
++            if reusable {
++                if let Some((cached, valid)) = maker.reuse_ds_scratch(
++                    a.texture.use_key(),
++                    b.texture.use_key(),
++                    a.extent,
++                ) {
++                    let skip = [
++                        depth_load == LoadAction::Load && valid[0],
++                        s.load_action == LoadAction::Load && valid[1],
++                    ];
++                    (cached, Some(separate), skip)
++                } else {
++                    let scratch = depth_stencil_scratch::scratch(
++                        maker,
++                        &separate,
++                        [depth_load, s.load_action],
++                        [d.store_action, s.store_action],
++                        drawn,
++                    )?;
++                    (scratch, Some(separate), [false, false])
++                }
++            } else {
++                let scratch = depth_stencil_scratch::scratch(
++                    maker,
++                    &separate,
++                    [depth_load, s.load_action],
++                    [d.store_action, s.store_action],
++                    drawn,
++                )?;
++                (scratch, Some(separate), [false, false])
++            }
+         }
+     };
+     // A texture whose image lacks depth/stencil attachment usage (a texture without
+@@ -2424,6 +2460,7 @@
+             && metal.contains(metal2vulkan::vk::ImageAspectFlags::STENCIL)
+             && kept,
+         separate,
++        skip_copy_in,
+         resolve,
+         stand_in,
+         depth_resolve_target: ResolveTarget::named(
+--- a/translator/crates/metal2vulkan-runtime/src/render/color_groups.rs
++++ b/translator/crates/metal2vulkan-runtime/src/render/color_groups.rs
+@@ -405,6 +405,7 @@
+         keep_depth: false,
+         keep_stencil: false,
+         separate: None,
++        skip_copy_in: [false, false],
+         resolve: None,
+         stand_in: None,
+         depth_resolve_target: None,
+--- a/translator/crates/metal2vulkan-runtime/src/depth_stencil_scratch.rs
++++ b/translator/crates/metal2vulkan-runtime/src/depth_stencil_scratch.rs
+@@ -672,11 +672,13 @@
+         actions: [Option<&AspectTarget>; 2],
+         extent: [u32; 2],
+         into_scratch: bool,
++        skip_in: [bool; 2],
+     ) -> Result<Option<ScratchCopy>, Error> {
+         let device = maker.device();
+         let aspects = [
+-            (separate.depth.as_ref(), actions[0], ImageAspectFlags::DEPTH),
++            (0usize, separate.depth.as_ref(), actions[0], ImageAspectFlags::DEPTH),
+             (
++                1usize,
+                 Some(&separate.stencil),
+                 actions[1],
+                 ImageAspectFlags::STENCIL,
+@@ -684,12 +686,12 @@
+         ];
+         let actions: Vec<_> = aspects
+             .into_iter()
+-            .filter_map(|(texture, action, aspect)| Some((texture?, action?, aspect)))
+-            .filter(|(_, action, _)| {
++            .filter_map(|(idx, texture, action, aspect)| Some((idx, texture?, action?, aspect)))
++            .filter(|&(idx, _, action, _)| {
+                 // `StoreAndMultisampleResolve` keeps the samples too, and
+                 // `CustomSampleDepthStore` stores a depth as `Store` does.
+                 if into_scratch {
+-                    action.load == LoadAction::Load
++                    action.load == LoadAction::Load && !skip_in[idx]
+                 } else {
+                     matches!(
+                         action.store,
+@@ -699,6 +701,7 @@
+                     )
+                 }
+             })
++            .map(|(_, texture, action, aspect)| (texture, action, aspect))
+             .collect();
+         let wanted: Vec<_> = actions
+             .iter()
+--- a/translator/crates/metal2vulkan-runtime/src/render_state.rs
++++ b/translator/crates/metal2vulkan-runtime/src/render_state.rs
+@@ -446,6 +446,20 @@
+         self.depth_stencil
+             .as_ref()
+             .is_some_and(|s| s.descriptor().depth_write_enabled)
++    }
++
++    pub(super) fn stencil_writes(&self) -> bool {
++        let writes = |f: &metal2vulkan::metal::state::StencilDescriptor| {
++            use metal2vulkan::metal::StencilOperation::Keep;
++            f.write_mask != 0
++                && (f.stencil_failure_operation != Keep
++                    || f.depth_failure_operation != Keep
++                    || f.depth_stencil_pass_operation != Keep)
++        };
++        self.depth_stencil.as_ref().is_some_and(|s| {
++            let d = s.descriptor();
++            writes(&d.front_face_stencil) || writes(&d.back_face_stencil)
++        })
+     }
+ 
+     /// The front and back references, saturated at 255 (the module docs).
+--- a/translator/crates/metal2vulkan-runtime/src/render.rs
++++ b/translator/crates/metal2vulkan-runtime/src/render.rs
+@@ -1902,6 +1902,7 @@
+     /// `depth_writes` holds, a depth whose device's pass is Metal's own keeps its signs, where
+     /// Metal's pass stores its words without them (`Texture::degrade_kept_signs`).
+     drew_depth_writes: bool,
++    drew_stencil_writes: bool,
+     /// The pass draws: a draw call drew vertices, indices, patches or meshes through a pipeline
+     /// that rasterizes, an execution of render commands or a tile dispatch ran: its draws reach
+     /// tiles (`clear_reach.rs`'s `PassReach`).
+@@ -2668,6 +2669,7 @@
+                 called: false,
+                 depth_writes: false,
+                 drew_depth_writes: false,
++            drew_stencil_writes: false,
+                 drew: false,
+                 drawn: room.drawn,
+                 coverage: linear_attachment::Coverage::default(),
+@@ -4742,6 +4744,7 @@
+             log,
+             depth_writes,
+             drew_depth_writes,
++            drew_stencil_writes,
+             inline,
+             grouped,
+             bind_memo,
+@@ -5820,12 +5823,14 @@
+         // renders, and back (`depth_stencil_scratch.rs`). After the reach clears' loads: an
+         // aspect whose `DontCare` load the draws' tiles bound is loaded, copied in, and its
+         // tiles cleared after the copy.
++        let no_reach_clears = reach_clears.is_none();
+         let (copy_in, copy_out) = match &layout.depth_stencil {
+             Some(DepthStencilTarget {
+                 target,
+                 depth,
+                 stencil: Some(stencil),
+                 separate: Some(separate),
++                skip_copy_in,
+                 ..
+             }) => {
+                 let plan = |into_scratch| {
+@@ -5836,6 +5841,7 @@
+                         [depth.as_ref(), Some(stencil)],
+                         layout.extent,
+                         into_scratch,
++                        *skip_copy_in,
+                     )
+                 };
+                 (plan(true)?, plan(false)?)
+@@ -6750,6 +6756,53 @@
+         if let Some(copy) = copy_out {
+             copy.record(&mut core);
+         }
++        if deferred.is_none() {
++            if let Some(DepthStencilTarget {
++                target,
++                depth,
++                stencil: Some(stencil),
++                separate: Some(depth_stencil_scratch::Separate { depth: Some(d_t), stencil: s_t }),
++                skip_copy_in,
++                ..
++            }) = &layout.depth_stencil
++            {
++                let entire_1x = target.samples == 1
++                    && target.layers == 1
++                    && target.format == metal2vulkan::vk::Format::D32_SFLOAT_S8_UINT
++                    && d_t.level == 0
++                    && s_t.level == 0
++                    && d_t.layer == 0
++                    && s_t.layer == 0
++                    && d_t.extent == s_t.extent
++                    && d_t.extent == layout.extent;
++                if entire_1x {
++                    let d_stored = depth.as_ref().is_some_and(|a| a.store == StoreAction::Store);
++                    let s_stored = stencil.store == StoreAction::Store;
++                    let d_kept = depth.as_ref().is_some_and(|a| {
++                        a.load == LoadAction::Load && a.store == StoreAction::DontCare
++                    }) && !drew_depth_writes && skip_copy_in[0] && no_reach_clears;
++                    let s_kept = stencil.load == LoadAction::Load
++                        && stencil.store == StoreAction::DontCare
++                        && !drew_stencil_writes
++                        && skip_copy_in[1]
++                        && no_reach_clears;
++                    let dv = d_stored || d_kept;
++                    let sv = s_stored || s_kept;
++                    if dv || sv {
++                        core.command_buffer().cache_ds_scratch(super::command_buffer::CachedDsScratch {
++                            depth: d_t.texture.use_key(),
++                            stencil: s_t.texture.use_key(),
++                            extent: layout.extent,
++                            target: target.clone(),
++                            depth_valid: dv,
++                            stencil_valid: sv,
++                        });
++                    } else {
++                        core.command_buffer().clear_ds_scratch();
++                    }
++                }
++            }
++        }
+         if let Some(copies) = stand_ins_out {
+             copies.record(&mut core);
+         }
+@@ -8697,6 +8750,7 @@
+         // A draw that records a command hands the device's pass its depth/stencil state.
+         let depth_writes = !empty && self.state.depth_writes();
+         self.drew_depth_writes |= depth_writes;
++        self.drew_stencil_writes |= !empty && self.state.stencil_writes();
+         if !empty && rasterizes {
+             self.add_drawn(selects)?;
+         }
+--- a/translator/crates/metal2vulkan-runtime/src/render/executions.rs
++++ b/translator/crates/metal2vulkan-runtime/src/render/executions.rs
+@@ -3346,6 +3346,7 @@
+             called: true,
+             depth_writes: false,
+             drew_depth_writes: false,
++            drew_stencil_writes: false,
+             drew: true,
+             drawn: crate::clear_reach::DrawnArea::unbounded(),
+             coverage: crate::linear_attachment::Coverage::unbounded(),
