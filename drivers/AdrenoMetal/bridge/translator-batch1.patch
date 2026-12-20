@@ -1,0 +1,64 @@
+--- a/drivers/AdrenoMetal/bridge/NativeMetalBridge.rs
++++ b/drivers/AdrenoMetal/bridge/NativeMetalBridge.rs
+@@ -26,6 +26,7 @@
+         fn mi_zalloc_aligned(size:usize,align:usize)->*mut u8;
+         fn mi_realloc_aligned(p:*mut u8,size:usize,align:usize)->*mut u8;
+         fn mi_collect(force:bool);
++        fn mi_option_set(option:i32,value:isize);
+     }
+ 
+     // 同一进程内所有线程在首次分配时确定归属，跨线程释放保持一致。
+@@ -34,7 +35,9 @@
+         static GAME:OnceLock<bool>=OnceLock::new();
+         *GAME.get_or_init(||unsafe {
+             let name=getprogname();
+-            !name.is_null() && CStr::from_ptr(name)==c"Yuanshen"
++            let game=!name.is_null() && CStr::from_ptr(name)==c"Yuanshen";
++            if game { mi_option_set(15,-1); }
++            game
+         })
+     }
+ 
+@@ -140,7 +143,7 @@
+ 
+         fn trim(&mut self) {
+             self.batches=self.batches.wrapping_add(1);
+-            if self.batches&127!=0 { return; }
++            if self.batches<u32::MAX { return; }
+             for slot in self.groups.iter_mut().flatten() {
+                 if let Some(layout)=slot.layout {
+                     // 两次检查之间从未取出的块位于数组底部。
+--- a/translator/crates/metal2vulkan-runtime/src/queue.rs
++++ b/translator/crates/metal2vulkan-runtime/src/queue.rs
+@@ -317,7 +317,7 @@
+ /// (measured: 333 a second of 883), each one's first draws taking every step. Sixteen hold a
+ /// frame's with room; each is a bind state and its kept draws' records, which name the program's
+ /// objects by key and handle alone.
+-pub(crate) const CARRIES: usize = 16;
++pub(crate) const CARRIES: usize = 64;
+ 
+ /// A queue's slots: one per uncompleted command buffer, at most `max`.
+ pub(crate) struct Slots {
+--- a/translator/crates/metal2vulkan-runtime/src/live_bind.rs
++++ b/translator/crates/metal2vulkan-runtime/src/live_bind.rs
+@@ -131,7 +131,7 @@
+ /// beside it, sixteen at most, each holding its settles' variants, its `VkPipeline` and settings
+ /// alive, in the one carry a command buffer holds for its next render encoder or a queue holds
+ /// past a commit. A compute encoder's bind state sets aside as many (`compute/live.rs`).
+-pub(crate) const SET_ASIDE: usize = 15;
++pub(crate) const SET_ASIDE: usize = 31;
+ 
+ /// A bind state a command may start from, as [`start_from`] weighs it: the one in place or one
+ /// set aside, of a render encoder's draws ([`LiveBind::select`]) or a compute encoder's
+--- a/translator/crates/metal2vulkan-runtime/src/texture.rs
++++ b/translator/crates/metal2vulkan-runtime/src/texture.rs
+@@ -2768,6 +2768,9 @@
+         if tiled_target(descriptor) && matches!(plan.format, Format::B8G8R8A8_UNORM | Format::B8G8R8A8_SRGB) {
+             // A650 的 BGRA 与 RGBA 色序使用不同的 UBWC 类别，同色序的 sRGB 视图可以直接共享。
+             plan.view_formats.retain(|f| matches!(*f, Format::B8G8R8A8_UNORM | Format::B8G8R8A8_SRGB));
++        } else if tiled_target(descriptor) && plan.format == Format::A2B10G10R10_UNORM_PACK32 {
++            // A2B10G10R10 与 BGRA8 色序互换会使 Turnip 禁用 UBWC 并退化为 LINEAR/SYSMEM。
++            plan.view_formats.retain(|f| *f == Format::A2B10G10R10_UNORM_PACK32);
+         }
+         let plan = if memoryless || tiled_target(descriptor) {
+             plan

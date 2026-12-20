@@ -1,0 +1,131 @@
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -3130,6 +3130,8 @@
+  std::deque<EncodeBatch *> batches;
+  std::vector<EncodeBatch *> spare;
+  uint64_t queued=0,done=0;
++ uint32_t drainWaiters=0;
++ bool sleeping=false;
+ };
+ static thread_local bool tOnEncodeThread;
+ static thread_local EncodeBatch *tBatch;
+@@ -3161,34 +3163,51 @@
+     LaunchProfile::worker.store(pthread_mach_thread_np(pthread_self()));
+    }
+    pthread_setname_np("native-metal-encode");traceThread(2);
++   std::deque<EncodeBatch *> local;
++   std::vector<EncodeBatch *> doneLocal;
++   doneLocal.reserve(16);
+    std::unique_lock<std::mutex> lock(t.lock);
+    for(;;) {
+-    t.work.wait(lock,[&]{return !t.batches.empty();});
+-    EncodeBatch *batch=t.batches.front();t.batches.pop_front();
+-    const uint32_t depth=(uint32_t)t.batches.size(),tasks=(uint32_t)batch->count;
+-    lock.unlock();tEncodeBatchId=batch->serial;
+-    encodeAdoptReference();
+-    batchStage(batch->serial,2,batch->enqueuedUs,tasks,depth);
+-    const uint64_t cpuBefore=diagOn() && traceWanted()?threadCpuUs():0;
+-    if(LaunchProfile::enabled) {
+-     nmb_encode_batch();
+-     LaunchProfile::currentBatch.store(batch->serial,std::memory_order_relaxed);
++    if(t.batches.empty()) {
++     t.sleeping=true;
++     t.work.wait(lock,[&]{return !t.batches.empty();});
++     t.sleeping=false;
+     }
++    local.swap(t.batches);
++    lock.unlock();
++    encodeAdoptReference();
+     @autoreleasepool {
+-     if(LaunchProfile::enabled && (batch->serial*11400714819323198485ull>>59)==0) {
+-      LaunchProfile::HostSample sample;
+-      nmb_sample_allocations(sample.heap);
+-      const uint64_t start=mach_absolute_time();
+-      batch->run(&sample);
+-      sample.ticks=mach_absolute_time()-start;
+-      nmb_sample_allocations(nullptr);
+-      LaunchProfile::publish(sample);
+-     } else batch->run(nullptr);
+-     if(LaunchProfile::enabled)LaunchProfile::currentCall.store(0,std::memory_order_relaxed);
++     if(LaunchProfile::enabled)nmb_encode_batch();
++     while(!local.empty()) {
++      EncodeBatch *batch=local.front();local.pop_front();
++      const uint32_t depth=(uint32_t)local.size(),tasks=(uint32_t)batch->count;
++      tEncodeBatchId=batch->serial;
++      batchStage(batch->serial,2,batch->enqueuedUs,tasks,depth);
++      const uint64_t cpuBefore=diagOn() && traceWanted()?threadCpuUs():0;
++      if(LaunchProfile::enabled)LaunchProfile::currentBatch.store(batch->serial,std::memory_order_relaxed);
++      if(LaunchProfile::enabled && (batch->serial*11400714819323198485ull>>59)==0) {
++       LaunchProfile::HostSample sample;
++       nmb_sample_allocations(sample.heap);
++       const uint64_t start=mach_absolute_time();
++       batch->run(&sample);
++       sample.ticks=mach_absolute_time()-start;
++       nmb_sample_allocations(nullptr);
++       LaunchProfile::publish(sample);
++      } else batch->run(nullptr);
++      if(LaunchProfile::enabled) {
++       LaunchProfile::currentCall.store(0,std::memory_order_relaxed);
++       LaunchProfile::currentBatch.store(0,std::memory_order_relaxed);
++      }
++      batchStage(batch->serial,3,batch->enqueuedUs,tasks,depth,cpuBefore?(uint32_t)(threadCpuUs()-cpuBefore):0);
++      tEncodeBatchId=0;
++      doneLocal.push_back(batch);
++     }
+     }
+-    if(LaunchProfile::enabled)LaunchProfile::currentBatch.store(0,std::memory_order_relaxed);
+-    batchStage(batch->serial,3,batch->enqueuedUs,tasks,depth,cpuBefore?(uint32_t)(threadCpuUs()-cpuBefore):0);tEncodeBatchId=0;
+-    lock.lock();t.spare.push_back(batch);t.done++;t.idle.notify_all();
++    lock.lock();
++    for(EncodeBatch *doneBatch:doneLocal)t.spare.push_back(doneBatch);
++    t.done+=doneLocal.size();
++    doneLocal.clear();
++    if(t.drainWaiters)t.idle.notify_all();
+    }
+    return nullptr;
+   },t))abort();
+@@ -3201,14 +3220,15 @@
+ static void encodeFlush() {
+  if(!tBatch || !tBatch->count)return;
+  EncodeThread &t=encodeThread();
+- uint64_t serial,queuedUs;uint32_t tasks,depth;
++ uint64_t serial,queuedUs;uint32_t tasks,depth;bool wake=false;
+  {std::lock_guard<std::mutex> lock(t.lock);
+   tBatch->serial=serial=++t.queued;tBatch->enqueuedUs=queuedUs=nowUs();
+   tasks=(uint32_t)tBatch->count;depth=(uint32_t)t.batches.size();
+   t.batches.push_back(tBatch);tBatch=nullptr;
++  wake=t.sleeping;
+  }
+  batchStage(serial,1,queuedUs,tasks,depth);
+- t.work.notify_one();
++ if(wake)t.work.notify_one();
+ }
+ // A closure takes what it uses by value (C arrays as std::array) or strongly (the objects whose handles it passes), as the call made it.
+ template<class F> static void encodeLaterRaw(F &&work,uint32_t kind=LaunchProfile::State) {
+@@ -3219,7 +3239,7 @@
+   if(!tBatch)tBatch=new EncodeBatch;
+  }
+  tBatch->add(std::forward<F>(work),kind);
+- if(tBatch->count>=64)encodeFlush();
++ if(tBatch->count>=256)encodeFlush();
+ }
+ static void encodeDrain() {
+  if(!gEncodeThread || onEncodeQueue())return;
+@@ -3229,7 +3249,9 @@
+  const uint64_t target=t.queued;
+  if(t.done>=target)return;
+  LaunchProfile::Activity draining(LaunchProfile::Drain,uint32_t(target));
++ ++t.drainWaiters;
+  t.idle.wait(lock,[&]{return t.done>=target;});
++ --t.drainWaiters;
+ }
+ template<class F> struct TracedEncodeCall {
+  std::optional<F> work;const char *label;uint32_t line;uint64_t id,command,parent,queued;
+@@ -3393,7 +3415,6 @@
+          [self check:nmb_encoder_end(blit) what:"single-sample resolve end"];
+          self->_resolveCopies.clear();
+         });
+- encodeFlush();
+ }
+ - (void)insertDebugSignpost:(NSString *)s {(void)s;}
+ - (void)pushDebugGroup:(NSString *)s {(void)s;}
