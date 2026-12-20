@@ -24,6 +24,7 @@ import door_batch1
 import door_gpu_v1
 import door_cpuv2
 import door_gpuv2
+import door_gpuv3
 
 
 TOOLS = runpy.run_path(str(SCRIPTS / 'wsl/pack-appsync.py'))

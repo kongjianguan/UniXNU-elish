@@ -1,0 +1,705 @@
+--- a/translator/crates/metal2vulkan/src/spirv/mod.rs
++++ b/translator/crates/metal2vulkan/src/spirv/mod.rs
+@@ -15,6 +15,7 @@
+ #[cfg(test)]
+ pub mod interp;
+ pub mod ir;
++pub mod relax_frag;
+ pub mod requirements;
+ pub mod roll;
+ pub mod serialize;
+diff --git a/translator/crates/metal2vulkan/src/spirv/relax_frag.rs b/translator/crates/metal2vulkan/src/spirv/relax_frag.rs
+new file mode 100644
+--- /dev/null
++++ b/translator/crates/metal2vulkan/src/spirv/relax_frag.rs
+@@ -0,0 +1,661 @@
++//! Safe fragment-shader `RelaxedPrecision` pass v3 for Adreno 650 (`allow_a650_fast_half`).
++//!
++//! Runs after `promote_single_store` and `remove_dead_keeping` on `ExecModel::Fragment` modules
++//! only. Keeps address/UV/depth/world-position/scalar-loop/bitcast/derivative/storage math at
++//! FP32, and decorates remaining unpinned `f32`/`vecN<f32>` fragment shading ALU, phis, and color
++//! texture samples with `RelaxedPrecision` (including shaders targeting `half4` outputs via
++//! `OpFConvert` and `vec3/vec4` color-accumulation loops).
++
++use crate::spirv::ids::{GlobalId, TypeId, Value};
++use crate::spirv::ir::{
++    BinOp, ConvOp, ExecModel, GlobalKind, GlslOp, ImageOperands, Inst, IoDir, Merge, Terminator,
++    Type, TypedModule, UnOp,
++};
++
++fn flag(v: &[bool], x: Value) -> bool {
++    v.get(x.index()).copied().unwrap_or(false)
++}
++
++fn raise(v: &mut [bool], x: Value) -> bool {
++    if let Some(slot) = v.get_mut(x.index()) {
++        if !*slot {
++            *slot = true;
++            return true;
++        }
++    }
++    false
++}
++
++fn float_shape(m: &TypedModule, ty: TypeId) -> Option<(u8, u8)> {
++    match m.types.get(ty).ok()? {
++        Type::Float { width } => Some((*width, 1)),
++        Type::Vector { elem, len } => match m.types.get(*elem).ok()? {
++            Type::Float { width } => Some((*width, *len)),
++            _ => None,
++        },
++        _ => None,
++    }
++}
++
++fn is_f32(m: &TypedModule, v: Value) -> bool {
++    m.values
++        .get(v.index())
++        .and_then(|d| float_shape(m, d.ty))
++        .is_some_and(|(w, _)| w == 32)
++}
++
++fn is_f32_vec(m: &TypedModule, v: Value) -> bool {
++    m.values
++        .get(v.index())
++        .and_then(|d| float_shape(m, d.ty))
++        .is_some_and(|(w, len)| w == 32 && len >= 2)
++}
++
++fn is_float_vec_ty(m: &TypedModule, ty: TypeId) -> bool {
++    float_shape(m, ty).is_some_and(|(w, len)| (w == 16 || w == 32) && len >= 2)
++}
++
++fn is_depth_image_val(m: &TypedModule, v: Value) -> bool {
++    let Some(def) = m.values.get(v.index()) else {
++        return false;
++    };
++    let Ok(ty) = m.types.get(def.ty) else {
++        return false;
++    };
++    match ty {
++        Type::Image(it) => it.depth,
++        Type::SampledImage { image } => matches!(
++            m.types.get(*image),
++            Ok(Type::Image(it)) if it.depth
++        ),
++        _ => false,
++    }
++}
++
++fn pin_image_ops(pinned: &mut [bool], ops: &ImageOperands) {
++    for v in [
++        ops.bias,
++        ops.lod,
++        ops.const_offset,
++        ops.offset,
++        ops.sample,
++        ops.min_lod,
++    ]
++    .into_iter()
++    .flatten()
++    {
++        raise(pinned, v);
++    }
++    if let Some((dx, dy)) = ops.grad {
++        raise(pinned, dx);
++        raise(pinned, dy);
++    }
++}
++
++fn is_safe_glsl(op: GlslOp) -> bool {
++    matches!(
++        op,
++        GlslOp::Round
++            | GlslOp::RoundEven
++            | GlslOp::Trunc
++            | GlslOp::FAbs
++            | GlslOp::FSign
++            | GlslOp::Floor
++            | GlslOp::Ceil
++            | GlslOp::Fract
++            | GlslOp::Radians
++            | GlslOp::Degrees
++            | GlslOp::Sin
++            | GlslOp::Cos
++            | GlslOp::Pow
++            | GlslOp::Exp
++            | GlslOp::Log
++            | GlslOp::Exp2
++            | GlslOp::Log2
++            | GlslOp::Sqrt
++            | GlslOp::InverseSqrt
++            | GlslOp::FMin
++            | GlslOp::FMax
++            | GlslOp::FClamp
++            | GlslOp::FMix
++            | GlslOp::Step
++            | GlslOp::SmoothStep
++            | GlslOp::Fma
++            | GlslOp::Length
++            | GlslOp::Distance
++            | GlslOp::Cross
++            | GlslOp::Normalize
++            | GlslOp::FaceForward
++            | GlslOp::Reflect
++            | GlslOp::Refract
++            | GlslOp::NMin
++            | GlslOp::NMax
++            | GlslOp::NClamp
++    )
++}
++
++fn is_relaxable_inst(m: &TypedModule, inst: &Inst) -> bool {
++    match inst {
++        Inst::Unary {
++            op: UnOp::FNegate, ..
++        } => true,
++        Inst::Binary {
++            op:
++                BinOp::FAdd
++                | BinOp::FSub
++                | BinOp::FMul
++                | BinOp::FDiv
++                | BinOp::VectorTimesScalar
++                | BinOp::Dot,
++            ..
++        } => true,
++        Inst::Fma { .. }
++        | Inst::Select { .. }
++        | Inst::CompositeConstruct { .. }
++        | Inst::CompositeExtract { .. }
++        | Inst::CompositeInsert { .. }
++        | Inst::VectorExtractDynamic { .. }
++        | Inst::VectorInsertDynamic { .. }
++        | Inst::VectorShuffle { .. } => true,
++        Inst::Glsl { op, .. } => is_safe_glsl(*op),
++        Inst::ImageSample {
++            form,
++            sampled_image,
++            dref,
++            ..
++        } => {
++            !form.sparse
++                && !form.proj
++                && !form.dref
++                && dref.is_none()
++                && !is_depth_image_val(m, *sampled_image)
++        }
++        _ => false,
++    }
++}
++
++/// Decorate safe unpinned fragment-shader shading operations with `RelaxedPrecision`.
++pub fn relax(m: &mut TypedModule) {
++    if m.entry.model != ExecModel::Fragment {
++        return;
++    }
++    let nvals = m.values.len();
++    if nvals == 0 {
++        return;
++    }
++
++    // 1. Resolve pointer roots to module globals (through AccessChains).
++    let mut ptr_global: Vec<Option<GlobalId>> = vec![None; nvals];
++    for (gi, gv) in m.globals.iter().enumerate() {
++        if let Ok(id) = u32::try_from(gi) {
++            if let Some(slot) = ptr_global.get_mut(gv.value.index()) {
++                *slot = Some(GlobalId::new(id));
++            }
++        }
++    }
++    for _ in 0..8 {
++        let mut changed = false;
++        for blk in &m.blocks {
++            for node in &blk.insts {
++                let Some(r) = node.result else { continue };
++                if let Inst::AccessChain { base, .. } = &node.inst {
++                    let g = ptr_global.get(base.index()).copied().flatten();
++                    if g.is_some() {
++                        if let Some(slot) = ptr_global.get_mut(r.index()) {
++                            if *slot != g {
++                                *slot = g;
++                                changed = true;
++                            }
++                        }
++                    }
++                }
++            }
++        }
++        if !changed {
++            break;
++        }
++    }
++
++    // 2. Tag `InverseSqrt`/`Normalize` results (used to detect normalization barriers).
++    let mut is_rsq = vec![false; nvals];
++    for blk in &m.blocks {
++        for node in &blk.insts {
++            let Some(r) = node.result else { continue };
++            if matches!(
++                node.inst,
++                Inst::Glsl {
++                    op: GlslOp::InverseSqrt | GlslOp::Normalize,
++                    ..
++                }
++            ) {
++                raise(&mut is_rsq, r);
++            }
++        }
++    }
++    for _ in 0..3 {
++        let mut changed = false;
++        for blk in &m.blocks {
++            for node in &blk.insts {
++                let Some(r) = node.result else { continue };
++                match &node.inst {
++                    Inst::CompositeExtract { composite, .. } => {
++                        if flag(&is_rsq, *composite) {
++                            changed |= raise(&mut is_rsq, r);
++                        }
++                    }
++                    Inst::VectorShuffle { a, b, .. } => {
++                        if flag(&is_rsq, *a) && flag(&is_rsq, *b) {
++                            changed |= raise(&mut is_rsq, r);
++                        }
++                    }
++                    Inst::CompositeConstruct { parts } => {
++                        if !parts.is_empty() && parts.iter().all(|p| flag(&is_rsq, *p)) {
++                            changed |= raise(&mut is_rsq, r);
++                        }
++                    }
++                    Inst::Unary {
++                        op: UnOp::CopyObject,
++                        a,
++                    } => {
++                        if flag(&is_rsq, *a) {
++                            changed |= raise(&mut is_rsq, r);
++                        }
++                    }
++                    _ => {}
++                }
++            }
++        }
++        if !changed {
++            break;
++        }
++    }
++
++    // 3. Forward spatial taint: keep FragCoord/depth position reconstruction FP32
++    //    until normalization or clamping brings values into bounded shading range.
++    let mut spatial = vec![false; nvals];
++    let mut pinned = vec![false; nvals];
++
++    for blk in &m.blocks {
++        for node in &blk.insts {
++            let Some(r) = node.result else { continue };
++            match &node.inst {
++                Inst::Load { ptr, .. } => {
++                    if let Some(gid) = ptr_global.get(ptr.index()).copied().flatten() {
++                        if let Some(gv) = m.globals.get(gid.index()) {
++                            if let GlobalKind::BuiltIn { builtin, .. } = gv.kind {
++                                use crate::spv::BuiltIn as B;
++                                if matches!(
++                                    builtin,
++                                    B::FragCoord
++                                        | B::SamplePosition
++                                        | B::PointCoord
++                                        | B::BaryCoordKHR
++                                        | B::BaryCoordNoPerspKHR
++                                ) {
++                                    raise(&mut spatial, r);
++                                }
++                            }
++                        }
++                    }
++                }
++                Inst::ImageSample { sampled_image, .. } if is_depth_image_val(m, *sampled_image) => {
++                    raise(&mut spatial, r);
++                }
++                Inst::ImageFetch { image, .. } if is_depth_image_val(m, *image) => {
++                    raise(&mut spatial, r);
++                }
++                _ => {}
++            }
++        }
++    }
++
++    loop {
++        let mut changed = false;
++        for blk in &m.blocks {
++            for phi in &blk.phis {
++                if !flag(&spatial, phi.result)
++                    && phi.incoming.iter().any(|&(v, _)| flag(&spatial, v))
++                {
++                    changed |= raise(&mut spatial, phi.result);
++                }
++            }
++            for node in &blk.insts {
++                let Some(r) = node.result else { continue };
++                if flag(&spatial, r) {
++                    continue;
++                }
++                match &node.inst {
++                    Inst::Unary {
++                        op: UnOp::FNegate | UnOp::CopyObject,
++                        a,
++                    } => {
++                        if flag(&spatial, *a) {
++                            changed |= raise(&mut spatial, r);
++                        }
++                    }
++                    Inst::CompositeExtract { composite, .. } => {
++                        if flag(&spatial, *composite) {
++                            changed |= raise(&mut spatial, r);
++                        }
++                    }
++                    Inst::CompositeInsert {
++                        object, composite, ..
++                    } => {
++                        if flag(&spatial, *object) || flag(&spatial, *composite) {
++                            changed |= raise(&mut spatial, r);
++                        }
++                    }
++                    Inst::CompositeConstruct { parts } => {
++                        if parts.iter().any(|&v| flag(&spatial, v)) {
++                            changed |= raise(&mut spatial, r);
++                        }
++                    }
++                    Inst::VectorExtractDynamic { vector, .. } => {
++                        if flag(&spatial, *vector) {
++                            changed |= raise(&mut spatial, r);
++                        }
++                    }
++                    Inst::VectorInsertDynamic {
++                        vector, component, ..
++                    } => {
++                        if flag(&spatial, *vector) || flag(&spatial, *component) {
++                            changed |= raise(&mut spatial, r);
++                        }
++                    }
++                    Inst::VectorShuffle { a, b, .. } => {
++                        if flag(&spatial, *a) || flag(&spatial, *b) {
++                            changed |= raise(&mut spatial, r);
++                        }
++                    }
++                    Inst::Select { t, f, .. } => {
++                        if flag(&spatial, *t) || flag(&spatial, *f) {
++                            changed |= raise(&mut spatial, r);
++                        }
++                    }
++                    Inst::Binary { op, a, b, .. } => {
++                        let any_s = flag(&spatial, *a) || flag(&spatial, *b);
++                        if !any_s {
++                            continue;
++                        }
++                        match op {
++                            BinOp::FAdd | BinOp::FSub | BinOp::FDiv | BinOp::Dot => {
++                                changed |= raise(&mut spatial, r);
++                            }
++                            BinOp::FMul | BinOp::VectorTimesScalar => {
++                                if (flag(&spatial, *a) && flag(&is_rsq, *b))
++                                    || (flag(&spatial, *b) && flag(&is_rsq, *a))
++                                {
++                                    raise(&mut pinned, r);
++                                } else {
++                                    changed |= raise(&mut spatial, r);
++                                }
++                            }
++                            _ => {}
++                        }
++                    }
++                    Inst::Fma { a, b, c } => {
++                        if flag(&spatial, *a) || flag(&spatial, *b) || flag(&spatial, *c) {
++                            changed |= raise(&mut spatial, r);
++                        }
++                    }
++                    Inst::Glsl { op, args, .. } => {
++                        let any_s = args.iter().any(|&v| flag(&spatial, v));
++                        if !any_s {
++                            continue;
++                        }
++                        match op {
++                            GlslOp::Fma
++                            | GlslOp::Length
++                            | GlslOp::Distance
++                            | GlslOp::Cross
++                            | GlslOp::FAbs
++                            | GlslOp::Floor
++                            | GlslOp::Ceil
++                            | GlslOp::Fract
++                            | GlslOp::Trunc
++                            | GlslOp::Round
++                            | GlslOp::RoundEven => {
++                                changed |= raise(&mut spatial, r);
++                            }
++                            GlslOp::FMin | GlslOp::FMax | GlslOp::NMin | GlslOp::NMax => {
++                                if args.iter().all(|&v| flag(&spatial, v)) {
++                                    changed |= raise(&mut spatial, r);
++                                } else {
++                                    raise(&mut pinned, r);
++                                }
++                            }
++                            GlslOp::InverseSqrt
++                            | GlslOp::Normalize
++                            | GlslOp::Sqrt
++                            | GlslOp::FClamp
++                            | GlslOp::NClamp
++                            | GlslOp::SmoothStep
++                            | GlslOp::Step
++                            | GlslOp::Exp
++                            | GlslOp::Exp2 => {
++                                raise(&mut pinned, r);
++                            }
++                            _ => {}
++                        }
++                    }
++                    _ => {}
++                }
++            }
++        }
++        if !changed {
++            break;
++        }
++    }
++
++    for (i, &s) in spatial.iter().enumerate() {
++        if s {
++            if let Some(slot) = pinned.get_mut(i) {
++                *slot = true;
++            }
++        }
++    }
++
++    // 4. Seed pinned FP32 values from precision-critical sinks and ops.
++    for blk in &m.blocks {
++        // Pin scalar loop-header phis (raymarch t / distance / counters) while allowing
++        // vec3/vec4 color-accumulation loop phis to run in FP16 unless pinned by a sink.
++        if matches!(blk.merge, Some(Merge::Loop { .. })) {
++            for phi in &blk.phis {
++                if !is_f32_vec(m, phi.result) {
++                    raise(&mut pinned, phi.result);
++                    for &(v, _) in &phi.incoming {
++                        raise(&mut pinned, v);
++                    }
++                }
++            }
++        }
++        if let Terminator::ReturnValue(v) = blk.term {
++            raise(&mut pinned, v);
++        }
++        for node in &blk.insts {
++            let r = node.result;
++            match &node.inst {
++                Inst::Store { ptr, value, .. } => {
++                    // Any user color vector output (vec2/vec3/vec4 of f16 or f32, whether
++                    // stored whole or component-wise) is safe to relax; scalar f32 outputs
++                    // (e.g. R32F Hi-Z depth), FragDepth, SSBO/PSB/Workgroup/Private/Function
++                    // stores remain FP32.
++                    let color_vec_out = ptr_global
++                        .get(ptr.index())
++                        .copied()
++                        .flatten()
++                        .and_then(|gid| m.globals.get(gid.index()))
++                        .is_some_and(|gv| {
++                            matches!(
++                                gv.kind,
++                                GlobalKind::Io {
++                                    dir: IoDir::Output,
++                                    ..
++                                } | GlobalKind::FixedIo {
++                                    dir: IoDir::Output,
++                                    ..
++                                }
++                            ) && is_float_vec_ty(m, gv.pointee)
++                        });
++                    if !color_vec_out {
++                        raise(&mut pinned, *ptr);
++                        raise(&mut pinned, *value);
++                    }
++                }
++                Inst::ImageSample {
++                    form,
++                    coord,
++                    dref,
++                    ops,
++                    ..
++                } => {
++                    raise(&mut pinned, *coord);
++                    if let Some(d) = dref {
++                        raise(&mut pinned, *d);
++                    }
++                    pin_image_ops(&mut pinned, ops);
++                    if dref.is_some() || form.proj || form.sparse {
++                        if let Some(res) = r {
++                            raise(&mut pinned, res);
++                        }
++                    }
++                }
++                Inst::ImageFetch { coord, ops, .. } => {
++                    raise(&mut pinned, *coord);
++                    pin_image_ops(&mut pinned, ops);
++                }
++                Inst::ImageRead { coord, ops, .. } => {
++                    raise(&mut pinned, *coord);
++                    pin_image_ops(&mut pinned, ops);
++                    if let Some(res) = r {
++                        raise(&mut pinned, res);
++                    }
++                }
++                Inst::ImageGather { coord, ops, .. } => {
++                    raise(&mut pinned, *coord);
++                    pin_image_ops(&mut pinned, ops);
++                    if let Some(res) = r {
++                        raise(&mut pinned, res);
++                    }
++                }
++                Inst::ImageDrefGather {
++                    coord, dref, ops, ..
++                } => {
++                    raise(&mut pinned, *coord);
++                    raise(&mut pinned, *dref);
++                    pin_image_ops(&mut pinned, ops);
++                    if let Some(res) = r {
++                        raise(&mut pinned, res);
++                    }
++                }
++                Inst::ImageWrite {
++                    coord, texel, ops, ..
++                } => {
++                    raise(&mut pinned, *coord);
++                    raise(&mut pinned, *texel);
++                    pin_image_ops(&mut pinned, ops);
++                }
++                Inst::ImageQuery { .. }
++                | Inst::ImageQueryLod { .. }
++                | Inst::ImageTexelPointer { .. }
++                | Inst::AtomicLoad { .. }
++                | Inst::AtomicStore { .. }
++                | Inst::Atomic { .. }
++                | Inst::AtomicCompareExchange { .. }
++                | Inst::Derivative { .. }
++                | Inst::Group { .. }
++                | Inst::Call { .. }
++                | Inst::RayQuery(..) => {
++                    node.inst.for_each_value(|v| {
++                        raise(&mut pinned, v);
++                    });
++                    if let Some(res) = r {
++                        raise(&mut pinned, res);
++                    }
++                }
++                // Only pin bitcasts and float->int/ptr conversions. Do NOT pin `FConvert`
++                // (`f32 <-> f16`): `stage_io::store` emits `FConvert(f32 -> f16)` for every
++                // `half4` color output, and pinning it would force the entire shader back to FP32!
++                Inst::Convert { op, a, .. } => match op {
++                    ConvOp::FConvert | ConvOp::ConvertSToF | ConvOp::ConvertUToF => {}
++                    _ => {
++                        raise(&mut pinned, *a);
++                        if let Some(res) = r {
++                            raise(&mut pinned, res);
++                        }
++                    }
++                },
++                Inst::Unary {
++                    op: UnOp::IsNan | UnOp::IsInf | UnOp::QuantizeToF16,
++                    a,
++                } => {
++                    raise(&mut pinned, *a);
++                    if let Some(res) = r {
++                        raise(&mut pinned, res);
++                    }
++                }
++                Inst::Binary {
++                    op: BinOp::FRem,
++                    a,
++                    b,
++                    ..
++                } => {
++                    raise(&mut pinned, *a);
++                    raise(&mut pinned, *b);
++                    if let Some(res) = r {
++                        raise(&mut pinned, res);
++                    }
++                }
++                Inst::Glsl { op, args, .. } if !is_safe_glsl(*op) => {
++                    for &v in args {
++                        raise(&mut pinned, v);
++                    }
++                    if let Some(res) = r {
++                        raise(&mut pinned, res);
++                    }
++                }
++                _ => {}
++            }
++        }
++    }
++
++    // 5. Propagate pinned FP32 backward along SSA edges to fixed point.
++    loop {
++        let mut changed = false;
++        for blk in &m.blocks {
++            for phi in &blk.phis {
++                if flag(&pinned, phi.result) {
++                    for &(v, _) in &phi.incoming {
++                        changed |= raise(&mut pinned, v);
++                    }
++                }
++            }
++            for node in &blk.insts {
++                let Some(r) = node.result else { continue };
++                if flag(&pinned, r) {
++                    node.inst.for_each_value(|v| {
++                        changed |= raise(&mut pinned, v);
++                    });
++                }
++            }
++        }
++        if !changed {
++            break;
++        }
++    }
++
++    // 6. Decorate every remaining unpinned f32/vecN<f32> fragment shading op & phi.
++    for blk in &m.blocks {
++        for phi in &blk.phis {
++            if is_f32(m, phi.result) && !flag(&pinned, phi.result) {
++                m.relaxed.insert(phi.result);
++            }
++        }
++        for node in &blk.insts {
++            let Some(r) = node.result else { continue };
++            if is_f32(m, r) && !flag(&pinned, r) && is_relaxable_inst(m, &node.inst) {
++                m.relaxed.insert(r);
++            }
++        }
++    }
++}
+--- a/translator/crates/metal2vulkan/src/spirv/serialize/mod.rs
++++ b/translator/crates/metal2vulkan/src/spirv/serialize/mod.rs
+@@ -1709,6 +1709,11 @@
+                     .blocks
+                     .get(b.index())
+                     .ok_or(BuildError::Dangling(Dangling::Block(*b)))?;
++                for p in &bd.phis {
++                    if m.relaxed.contains(&p.result) && relaxed.insert(self.val(p.result)?) {
++                        self.decorate(w, self.val(p.result)?, Decoration::RelaxedPrecision, &[])?;
++                    }
++                }
+                 for n in &bd.insts {
+                     let Some(r) = n.result else { continue };
+                     if let Inst::Binary {
+--- a/translator/crates/metal2vulkan/src/lower/emit.rs
++++ b/translator/crates/metal2vulkan/src/lower/emit.rs
+@@ -1475,6 +1475,12 @@
+     if plan.families.arith.controls {
+         crate::spirv::half_hold::hold(&mut module, m)?;
+     }
++    if plan.stage == Stage::Fragment
++        && plan.families.arith.fast_half
++        && plan.families.arith.relaxed_half
++    {
++        crate::spirv::relax_frag::relax(&mut module);
++    }
+     Ok(Emitted { module, merged })
+ }
+ 
