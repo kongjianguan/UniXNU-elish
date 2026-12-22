@@ -755,7 +755,7 @@
  
  class ElishBattery : public IOPMPowerSource {
      OSDeclareDefaultStructors(ElishBattery)
-@@ -129,14 +615,20 @@
+@@ -129,16 +615,27 @@
          const unsigned totalRemaining = master.remaining + slave.remaining;
          const unsigned totalFull = master.full + slave.full;
          const unsigned totalDesign = master.design + slave.design;
@@ -763,23 +763,43 @@
 +        const unsigned rawCapacity = totalFull ? (totalRemaining * 100u / totalFull) :
              ((master.soc + slave.soc) / 2u);
 +        const int maxVoltage = master.voltage > slave.voltage ? master.voltage : slave.voltage;
++        const int netCurrent = master.current + slave.current;
++        const bool safeCharging = charger.online && charger.charging && maxVoltage >= 3300;
 +        unsigned capacity = rawCapacity > 100 ? 100 : rawCapacity;
 +        // Avoid iPadOS 0% low-battery shutdown loop while actively charging a depleted pack at healthy voltage.
-+        if (capacity == 0 && charger.online && charger.charging && maxVoltage >= 3300) {
++        if (capacity == 0 && safeCharging) {
 +            capacity = 1;
 +        }
++        // On iPadOS, AtCriticalLevel=true instructs powerd/SpringBoard to initiate immediate shutdown.
++        // Never assert it while actively charging at safe voltage, nor at 1..5% usable charge.
++        const bool critical = !safeCharging && (capacity == 0 || maxVoltage < 3200);
          setBatteryInstalled(true);
 -        setCurrentCapacity(capacity > 100 ? 100 : capacity);
 +        setCurrentCapacity(capacity);
          setMaxCapacity(100);
-         setAtWarnLevel(capacity <= 15);
-         setAtCriticalLevel(capacity <= 5);
+-        setAtWarnLevel(capacity <= 15);
+-        setAtCriticalLevel(capacity <= 5);
 -        setVoltage(master.voltage > slave.voltage ? master.voltage : slave.voltage);
+-        setAmperage(master.current + slave.current);
+-        setNumber("InstantAmperage", master.current + slave.current);
++        setAtWarnLevel(!safeCharging && capacity <= 15);
++        setAtCriticalLevel(critical);
 +        setVoltage(maxVoltage);
-         setAmperage(master.current + slave.current);
-         setNumber("InstantAmperage", master.current + slave.current);
++        setAmperage(netCurrent);
++        setNumber("InstantAmperage", netCurrent);
          setNumber("DesignCapacity", totalDesign);
-@@ -184,7 +676,10 @@
+         setNumber("AppleRawMaxCapacity", totalFull);
+         setCycleCount(master.cycles > slave.cycles ? master.cycles : slave.cycles);
+@@ -148,7 +645,7 @@
+         setBoolean("AppleRawExternalConnected", charger.external);
+         setIsCharging(charger.charging);
+         setBoolean("FullyCharged", charger.full);
+-        setNumber("AppleRawCurrentCapacity", totalRemaining);
++        setNumber("AppleRawCurrentCapacity", (safeCharging && totalRemaining == 0) ? 1 : totalRemaining);
+         clock_sec_t seconds = 0;
+         clock_usec_t microseconds = 0;
+         clock_get_calendar_microtime(&seconds, &microseconds);
+@@ -184,7 +681,10 @@
          return;
      }
      provider->release();
@@ -790,7 +810,7 @@
          GaugeSample master = {}, slave = {};
          ChargerSample charger = {};
          const bool masterRead = readGauge(kMasterBus, &master);
-@@ -199,10 +694,11 @@
+@@ -199,10 +699,11 @@
          }
          if (masterRead && slaveRead && chargerRead) battery->accept(master, slave, charger);
          else elish_power_log("[c3-battery] sample incomplete master=%u slave=%u charger=%u", masterRead, slaveRead, chargerRead);
