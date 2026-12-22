@@ -1,9 +1,13 @@
 --- a/package/ButtonProbe.cpp
 +++ b/package/ButtonProbe.cpp
-@@ -33,6 +33,16 @@
+@@ -33,6 +33,20 @@
  constexpr uint32_t kHallDebounceMs = 15;
  constexpr uint32_t kHallSampleMs = 5;
  constexpr uint32_t kNorthTile = 0x900000;
++constexpr uint16_t kChgrPpid = 0x0210;
++constexpr uint8_t kChgrFccCfg = 0x61;
++constexpr uint8_t kChgrFcc1500mA = 30;
++constexpr uint8_t kChgrFcc3000mA = 60;
 +constexpr uint16_t kUsbInPpid = 0x0213;
 +constexpr uint8_t kUsbInCmdApsd = 0x41;
 +constexpr uint8_t kUsbInAdapterAllowCfg = 0x60;
@@ -17,7 +21,7 @@
  
  struct Window {
      IOMemoryMap *map;
-@@ -45,6 +55,14 @@
+@@ -45,6 +59,15 @@
  uint32_t gVersion;
  int gPonApid = -1;
  int gGpioApid = -1;
@@ -29,10 +33,11 @@
 +    {0x0210, -1}, {0x0211, -1}, {kUsbInPpid, -1}, {0x0215, -1}, {0x0216, -1},
 +};
 +int gUsbInWriteApid = -1;
++int gChgrWriteApid = -1;
  volatile uint32_t gEvents;
  IOLock *gObserverLock;
  uint8_t gSenderLock;
-@@ -145,6 +163,10 @@
+@@ -145,6 +168,11 @@
      if (!gObserverLock) return false;
      gPonApid = findApid(BT_PON_PPID);
      gGpioApid = findApid(BT_GPIO_PPID);
@@ -40,10 +45,11 @@
 +        peripheral.observerApid = findApid(peripheral.ppid, true);
 +    }
 +    gUsbInWriteApid = findApid(kUsbInPpid);
++    gChgrWriteApid = findApid(kChgrPpid);
      native_buttons_stats[4] = gPonApid;
      native_buttons_stats[5] = gGpioApid;
      elish_power_log("[c3-buttons] spmi-v=0x%x apids=%u pon-ppid=0x%03x pon-apid=%d gpio-ppid=0x%03x gpio-apid=%d spi=%u",
-@@ -366,10 +388,47 @@
+@@ -366,10 +394,58 @@
  }
  } // namespace
  
@@ -91,17 +97,29 @@
 +    uint8_t rb = 0;
 +    return write8(gUsbInWriteApid, reg, next) == 0 &&
 +        elish_power_spmi_read(kUsbInPpid, reg, &rb) && rb == next;
++}
++
++extern "C" bool elish_power_spmi_set_chgr_fcc_steps(uint8_t steps) {
++    if (!gArbiterReady || gChgrWriteApid < 0) return false;
++    if (steps != kChgrFcc1500mA && steps != kChgrFcc3000mA) return false;
++    uint8_t cur = 0;
++    if (!elish_power_spmi_read(kChgrPpid, kChgrFccCfg, &cur)) return false;
++    if (cur == steps) return true;
++    uint8_t rb = 0;
++    return write8(gChgrWriteApid, kChgrFccCfg, steps) == 0 &&
++        elish_power_spmi_read(kChgrPpid, kChgrFccCfg, &rb) && rb == steps;
  }
  
  extern "C" void native_buttons_set_sink(void (*sender)(void *, uint32_t), void *context) {
 --- a/package/ButtonsCore.h
 +++ b/package/ButtonsCore.h
-@@ -9,6 +9,8 @@
+@@ -9,6 +9,9 @@
  extern "C" {
  #endif
  bool elish_power_spmi_read(uint16_t ppid, uint8_t reg, uint8_t *value);
 +bool elish_power_spmi_set_usb_icl_steps(uint8_t targetSteps, uint8_t expectedSteps, bool *attempted);
 +bool elish_power_spmi_write_usbin_cfg(uint8_t reg, uint8_t mask, uint8_t value);
++bool elish_power_spmi_set_chgr_fcc_steps(uint8_t steps);
  void elish_buttons_probe(void);
  void elish_hall_probe(void);
  void elish_hall_set_sink(void (*sender)(void *, uint32_t, uint32_t), void *context);
@@ -145,7 +163,7 @@
  constexpr uint8_t kTemperature = 0x06;
  constexpr uint8_t kVoltage = 0x08;
  constexpr uint8_t kCurrent = 0x0c;
-@@ -29,73 +39,533 @@
+@@ -29,73 +39,549 @@
  constexpr uint8_t kCycleCount = 0x2a;
  constexpr uint8_t kDesignCapacity = 0x3c;
  
@@ -287,9 +305,9 @@
 +    sample->charging = sample->online && (sample->enabled & (1u << 7)) != 0 &&
 +        status >= 1u && status <= 4u;
 +    sample->full = sample->online && status == 5u;
-     return true;
- }
- 
++    return true;
++}
++
 +void sampleSmb5Group(const Smb5RegisterGroup &group, uint64_t sample) {
 +    constexpr unsigned kWordBytes = sizeof(uint64_t);
 +    const unsigned firstCount = group.count < kWordBytes ? group.count : kWordBytes;
@@ -364,6 +382,8 @@
 +constexpr uint8_t kIcl2000mASteps = 40;
 +constexpr uint8_t kIcl2500mASteps = 50; // 2.5A @ 9V = 22.5W max (hardware AICL throttles safely)
 +constexpr uint8_t kIcl2800mASteps = 56; // 2.8A @ 5V = 14.0W (elish-active.dts thermal-mitigation-icl[0])
++constexpr uint8_t kFcc1500mASteps = 30; // 1.5A baseline FCC
++constexpr uint8_t kFcc3000mASteps = 60; // 3.0A dual-cell (8600 mAh) fast-charge FCC (0.35C/cell)
 +
 +struct IclRegisterCheck {
 +    uint16_t ppid;
@@ -381,7 +401,8 @@
 +    {kUsbPpid,     0x66, 0x01, 0x01}, // USBIN_MODE_CHG.
 +    {kUsbPpid,     0x80, 0x94, 0x94}, // AICL, periodic rerun, suspend on collapse.
 +    {kTypeCPpid,   0x09, 0x20, 0x20}, // Type-C state machine attached.
-+    {kTypeCPpid,   0x0d, 0x02, 0x00}, // Reject only NONCOMP_LEGACY_CABLE (allow compliant USB-A->C cables!).
++    // Note: Type-C 0x0d reads 0x06 (BIT1|BIT2) on Xiaomi/standard USB-A->C cables; do not reject it here.
++    // Safety is enforced by computeTargetSteps(apsd, rp) (strict Rp on PC SDP) + hardware AICL (0x1380=0xd4).
 +    {kChargerPpid, 0x07, 0x02, 0x00}, // No battery OV.
 +    {kChargerPpid, 0x0d, 0x3f, 0x00}, // No battery temperature limit.
 +    {kMiscPpid,    0x07, 0x0a, 0x00}, // Die: below upper bound, no shutdown.
@@ -400,6 +421,7 @@
 +    uint8_t activeSteps;
 +    bool hvdcpEnabled;
 +    bool apsdRerunIssued;
++    bool fccRaised;
 +    bool raised;
 +    bool restorePending;
 +    bool waitForDetach;
@@ -417,9 +439,9 @@
 +        if (!elish_power_spmi_read(check.ppid, check.reg, &value) ||
 +            (value & check.mask) != check.expected) return false;
 +    }
-+    return true;
-+}
-+
+     return true;
+ }
+ 
 +bool readIclLink(uint8_t &usb, uint8_t &typec) {
 +    return elish_power_spmi_read(kUsbPpid, 0x10, &usb) &&
 +        elish_power_spmi_read(kTypeCPpid, 0x0b, &typec);
@@ -492,6 +514,11 @@
 +    gIcl.stableSamples = 0;
 +    gIcl.raised = false;
 +    gIcl.activeSteps = 0;
++    if (gIcl.fccRaised) {
++        if (elish_power_spmi_set_chgr_fcc_steps(kFcc1500mASteps)) {
++            gIcl.fccRaised = false;
++        }
++    }
 +    if (!gIcl.restorePending) return;
 +    const uint8_t restoreTo = (gIcl.baselineSteps == kIcl1500mASteps) ? kIcl1500mASteps : kIcl500mASteps;
 +    if (elish_power_spmi_set_usb_icl_steps(restoreTo, 0, nullptr)) {
@@ -587,8 +614,8 @@
 +        return kIclIdlePollMs;
 +    }
 +
-+    // Only step up from known safe baselines (500 mA, 1500 mA, or 2000 mA)
-+    if (limit != kIcl500mASteps && limit != kIcl1500mASteps && limit != kIcl2000mASteps) {
++    // Step up from any lower baseline limit (e.g. 500mA, 900mA, 1500mA, 2000mA)
++    if (limit > kIcl2800mASteps) {
 +        gIcl.stableSamples = 0;
 +        return kIclIdlePollMs;
 +    }
@@ -608,12 +635,19 @@
 +        gIcl.raised = true;
 +        gIcl.restorePending = true;
 +        gIcl.activeSteps = desired;
-+        uint8_t settled = 0, hvdcpSts = 0;
++        bool fccOk = false;
++        if (desired >= kIcl2000mASteps) {
++            fccOk = elish_power_spmi_set_chgr_fcc_steps(kFcc3000mASteps);
++            if (fccOk) gIcl.fccRaised = true;
++        }
++        uint8_t settled = 0, hvdcpSts = 0, fccNow = 0;
 +        const bool settledOk = elish_power_spmi_read(kDcdcPpid, 0x07, &settled);
 +        elish_power_spmi_read(kUsbPpid, 0x0c, &hvdcpSts);
-+        elish_power_log("[c3-battery] smb5-icl raised from=%umA to=%umA settled=%umA ok=%u rp=0x%02x apsd=0x%02x hvdcp=0x%02x wall=%u qc=%u",
++        elish_power_spmi_read(kChargerPpid, 0x61, &fccNow);
++        elish_power_log("[c3-battery] smb5-icl raised from=%umA to=%umA settled=%umA ok=%u fcc=%umA(ok=%u) rp=0x%02x apsd=0x%02x hvdcp=0x%02x wall=%u qc=%u",
 +                        unsigned(limit) * 50u, unsigned(desired) * 50u,
 +                        settledOk ? unsigned(settled) * 50u : 0u, settledOk ? 1u : 0u,
++                        unsigned(fccNow) * 50u, fccOk ? 1u : 0u,
 +                        rp, apsd, hvdcpSts, isWallCharger(apsd) ? 1u : 0u, isHvdcp(apsd) ? 1u : 0u);
 +        return kIclPollMs;
 +    }
@@ -720,7 +754,7 @@
  
  class ElishBattery : public IOPMPowerSource {
      OSDeclareDefaultStructors(ElishBattery)
-@@ -184,7 +654,10 @@
+@@ -184,7 +670,10 @@
          return;
      }
      provider->release();
@@ -731,7 +765,7 @@
          GaugeSample master = {}, slave = {};
          ChargerSample charger = {};
          const bool masterRead = readGauge(kMasterBus, &master);
-@@ -199,10 +672,11 @@
+@@ -199,10 +688,11 @@
          }
          if (masterRead && slaveRead && chargerRead) battery->accept(master, slave, charger);
          else elish_power_log("[c3-battery] sample incomplete master=%u slave=%u charger=%u", masterRead, slaveRead, chargerRead);
