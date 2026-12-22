@@ -37,7 +37,7 @@
  volatile uint32_t gEvents;
  IOLock *gObserverLock;
  uint8_t gSenderLock;
-@@ -145,6 +168,11 @@
+@@ -145,6 +168,12 @@
      if (!gObserverLock) return false;
      gPonApid = findApid(BT_PON_PPID);
      gGpioApid = findApid(BT_GPIO_PPID);
@@ -46,10 +46,11 @@
 +    }
 +    gUsbInWriteApid = findApid(kUsbInPpid);
 +    gChgrWriteApid = findApid(kChgrPpid);
++    elish_power_log("[c3-battery] spmi write-apids usbin=%d chgr=%d", gUsbInWriteApid, gChgrWriteApid);
      native_buttons_stats[4] = gPonApid;
      native_buttons_stats[5] = gGpioApid;
      elish_power_log("[c3-buttons] spmi-v=0x%x apids=%u pon-ppid=0x%03x pon-apid=%d gpio-ppid=0x%03x gpio-apid=%d spi=%u",
-@@ -366,10 +394,58 @@
+@@ -366,10 +395,58 @@
  }
  } // namespace
  
@@ -754,7 +755,31 @@
  
  class ElishBattery : public IOPMPowerSource {
      OSDeclareDefaultStructors(ElishBattery)
-@@ -184,7 +670,10 @@
+@@ -129,14 +615,20 @@
+         const unsigned totalRemaining = master.remaining + slave.remaining;
+         const unsigned totalFull = master.full + slave.full;
+         const unsigned totalDesign = master.design + slave.design;
+-        const unsigned capacity = totalFull ? (totalRemaining * 100u / totalFull) :
++        const unsigned rawCapacity = totalFull ? (totalRemaining * 100u / totalFull) :
+             ((master.soc + slave.soc) / 2u);
++        const int maxVoltage = master.voltage > slave.voltage ? master.voltage : slave.voltage;
++        unsigned capacity = rawCapacity > 100 ? 100 : rawCapacity;
++        // Avoid iPadOS 0% low-battery shutdown loop while actively charging a depleted pack at healthy voltage.
++        if (capacity == 0 && charger.online && charger.charging && maxVoltage >= 3300) {
++            capacity = 1;
++        }
+         setBatteryInstalled(true);
+-        setCurrentCapacity(capacity > 100 ? 100 : capacity);
++        setCurrentCapacity(capacity);
+         setMaxCapacity(100);
+         setAtWarnLevel(capacity <= 15);
+         setAtCriticalLevel(capacity <= 5);
+-        setVoltage(master.voltage > slave.voltage ? master.voltage : slave.voltage);
++        setVoltage(maxVoltage);
+         setAmperage(master.current + slave.current);
+         setNumber("InstantAmperage", master.current + slave.current);
+         setNumber("DesignCapacity", totalDesign);
+@@ -184,7 +676,10 @@
          return;
      }
      provider->release();
@@ -765,7 +790,7 @@
          GaugeSample master = {}, slave = {};
          ChargerSample charger = {};
          const bool masterRead = readGauge(kMasterBus, &master);
-@@ -199,10 +688,11 @@
+@@ -199,10 +694,11 @@
          }
          if (masterRead && slaveRead && chargerRead) battery->accept(master, slave, charger);
          else elish_power_log("[c3-battery] sample incomplete master=%u slave=%u charger=%u", masterRead, slaveRead, chargerRead);
