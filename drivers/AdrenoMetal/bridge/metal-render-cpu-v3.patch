@@ -1,0 +1,335 @@
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -804,6 +804,7 @@
+ extern "C" void nmb_encode_batch();
+ extern "C" void nmb_encode_totals(uint64_t *);
+ extern "C" bool nmb_render_costs(const NmbDevice *,uint64_t *,size_t);
++extern "C" bool nmb_render_rebind_stops(const NmbDevice *,uint64_t *,size_t);
+ namespace LaunchProfile {
+ enum CallKind:uint32_t {State,Make,End,Indexed,Draw,Submit,KindCount};
+ struct HostSample {
+@@ -857,6 +858,15 @@
+  snprintf(counter,sizeof counter,"detail graphics lookups=%llu made=%llu found=%llu reused=%llu carried=%llu barriers=%llu begun=%llu submitted=%llu",
+   U(counts[64]),U(counts[65]),U(counts[66]),U(counts[67]),U(counts[68]),U(counts[69]),U(counts[70]),U(counts[71]));
+  write(counter);
++ uint64_t rs[24]={};
++ if(nmb_render_rebind_stops(gDevice,rs,24)) {
++  snprintf(counter,sizeof counter,"detail rebindStop stopped=%llu args=%llu carry=%llu cStale=%llu cAtt=%llu cOther=%llu cSnap=%llu aRest=%llu aStale=%llu aUnread=%llu aUnlist=%llu aSlots=%llu",
++   U(rs[0]),U(rs[1]),U(rs[2]),U(rs[3]),U(rs[4]),U(rs[5]),U(rs[6]),U(rs[7]),U(rs[8]),U(rs[9]),U(rs[10]),U(rs[11]));
++  write(counter);
++  snprintf(counter,sizeof counter,"detail rebindStop2 aImg=%llu aReshape=%llu aTbl=%llu aFetch=%llu aChk=%llu aWork=%llu aShad=%llu aOther=%llu rBufB=%llu rBufU=%llu rBufS=%llu rBufO=%llu",
++   U(rs[12]),U(rs[13]),U(rs[14]),U(rs[15]),U(rs[16]),U(rs[17]),U(rs[18]),U(rs[19]),U(rs[20]),U(rs[21]),U(rs[22]),U(rs[23]));
++  write(counter);
++ }
+ }
+ static void hostCosts() {
+  renderCosts();
+@@ -3082,13 +3092,24 @@
+ class EncodeBatch {
+  struct Chunk {std::unique_ptr<uint8_t[]> bytes;size_t capacity=0,used=0;};
+  struct Header {void (*run)(void *closure);uint32_t size,kind;};
+- static constexpr size_t kAlign=16,kChunk=16384;
++ static constexpr size_t kAlign=16,kChunk=65536;
+  static constexpr size_t rounded(size_t n) {return (n+kAlign-1)&~(kAlign-1);}
+- std::vector<Chunk> chunks;
+- size_t at=0;
++ std::vector<Chunk> chunks,dataChunks;
++ size_t at=0,dataAt=0;
+ public:
+  uint64_t serial=0,enqueuedUs=0;
+  size_t count=0;
++ void *allocData(size_t bytes) {
++  const size_t need=rounded(bytes?bytes:1);
++  while(dataAt<dataChunks.size() && dataChunks[dataAt].used+need>dataChunks[dataAt].capacity)dataAt++;
++  if(dataAt==dataChunks.size()) {
++   Chunk chunk;chunk.capacity=std::max(kChunk,need);chunk.bytes.reset(new uint8_t[chunk.capacity]);
++   dataChunks.push_back(std::move(chunk));
++  }
++  Chunk &chunk=dataChunks[dataAt];
++  uint8_t *slot=chunk.bytes.get()+chunk.used;chunk.used+=need;
++  return slot;
++ }
+  template<class F> void add(F &&work,uint32_t kind) {
+   using Closure=std::decay_t<F>;
+   static_assert(alignof(Closure)<=kAlign,"an encoder call's closure is aligned beyond its batch's slots");
+@@ -3121,7 +3142,8 @@
+    }
+    chunk.used=0;
+   }
+-  at=0;count=0;
++  for(Chunk &chunk:dataChunks)chunk.used=0;
++  at=0;dataAt=0;count=0;
+  }
+ };
+ struct EncodeThread {
+@@ -3130,6 +3152,8 @@
+  std::deque<EncodeBatch *> batches;
+  std::vector<EncodeBatch *> spare;
+  uint64_t queued=0,done=0;
++ uint32_t drainWaiters=0;
++ bool sleeping=false;
+ };
+ static thread_local bool tOnEncodeThread;
+ static thread_local EncodeBatch *tBatch;
+@@ -3161,34 +3185,51 @@
+     LaunchProfile::worker.store(pthread_mach_thread_np(pthread_self()));
+    }
+    pthread_setname_np("native-metal-encode");traceThread(2);
++   std::deque<EncodeBatch *> local;
++   std::vector<EncodeBatch *> doneLocal;
++   doneLocal.reserve(16);
+    std::unique_lock<std::mutex> lock(t.lock);
+    for(;;) {
+-    t.work.wait(lock,[&]{return !t.batches.empty();});
+-    EncodeBatch *batch=t.batches.front();t.batches.pop_front();
+-    const uint32_t depth=(uint32_t)t.batches.size(),tasks=(uint32_t)batch->count;
+-    lock.unlock();tEncodeBatchId=batch->serial;
++    if(t.batches.empty()) {
++     t.sleeping=true;
++     t.work.wait(lock,[&]{return !t.batches.empty();});
++     t.sleeping=false;
++    }
++    local.swap(t.batches);
++    lock.unlock();
+     encodeAdoptReference();
+-    batchStage(batch->serial,2,batch->enqueuedUs,tasks,depth);
+-    const uint64_t cpuBefore=diagOn() && traceWanted()?threadCpuUs():0;
+-    if(LaunchProfile::enabled) {
+-     nmb_encode_batch();
+-     LaunchProfile::currentBatch.store(batch->serial,std::memory_order_relaxed);
++    @autoreleasepool {
++     if(LaunchProfile::enabled)nmb_encode_batch();
++     while(!local.empty()) {
++      EncodeBatch *batch=local.front();local.pop_front();
++      const uint32_t depth=(uint32_t)local.size(),tasks=(uint32_t)batch->count;
++      tEncodeBatchId=batch->serial;
++      batchStage(batch->serial,2,batch->enqueuedUs,tasks,depth);
++      const uint64_t cpuBefore=diagOn() && traceWanted()?threadCpuUs():0;
++      if(LaunchProfile::enabled)LaunchProfile::currentBatch.store(batch->serial,std::memory_order_relaxed);
++      if(LaunchProfile::enabled && (batch->serial*11400714819323198485ull>>59)==0) {
++       LaunchProfile::HostSample sample;
++       nmb_sample_allocations(sample.heap);
++       const uint64_t start=mach_absolute_time();
++       batch->run(&sample);
++       sample.ticks=mach_absolute_time()-start;
++       nmb_sample_allocations(nullptr);
++       LaunchProfile::publish(sample);
++      } else batch->run(nullptr);
++      if(LaunchProfile::enabled) {
++       LaunchProfile::currentCall.store(0,std::memory_order_relaxed);
++       LaunchProfile::currentBatch.store(0,std::memory_order_relaxed);
++      }
++      batchStage(batch->serial,3,batch->enqueuedUs,tasks,depth,cpuBefore?(uint32_t)(threadCpuUs()-cpuBefore):0);
++      tEncodeBatchId=0;
++      doneLocal.push_back(batch);
++     }
+     }
+-    @autoreleasepool {
+-     if(LaunchProfile::enabled && (batch->serial*11400714819323198485ull>>59)==0) {
+-      LaunchProfile::HostSample sample;
+-      nmb_sample_allocations(sample.heap);
+-      const uint64_t start=mach_absolute_time();
+-      batch->run(&sample);
+-      sample.ticks=mach_absolute_time()-start;
+-      nmb_sample_allocations(nullptr);
+-      LaunchProfile::publish(sample);
+-     } else batch->run(nullptr);
+-     if(LaunchProfile::enabled)LaunchProfile::currentCall.store(0,std::memory_order_relaxed);
+-    }
+-    if(LaunchProfile::enabled)LaunchProfile::currentBatch.store(0,std::memory_order_relaxed);
+-    batchStage(batch->serial,3,batch->enqueuedUs,tasks,depth,cpuBefore?(uint32_t)(threadCpuUs()-cpuBefore):0);tEncodeBatchId=0;
+-    lock.lock();t.spare.push_back(batch);t.done++;t.idle.notify_all();
++    lock.lock();
++    for(EncodeBatch *doneBatch:doneLocal)t.spare.push_back(doneBatch);
++    t.done+=doneLocal.size();
++    doneLocal.clear();
++    if(t.drainWaiters)t.idle.notify_all();
+    }
+    return nullptr;
+   },t))abort();
+@@ -3201,25 +3242,34 @@
+ static void encodeFlush() {
+  if(!tBatch || !tBatch->count)return;
+  EncodeThread &t=encodeThread();
+- uint64_t serial,queuedUs;uint32_t tasks,depth;
++ uint64_t serial,queuedUs;uint32_t tasks,depth;bool wake=false;
+  {std::lock_guard<std::mutex> lock(t.lock);
+   tBatch->serial=serial=++t.queued;tBatch->enqueuedUs=queuedUs=nowUs();
+   tasks=(uint32_t)tBatch->count;depth=(uint32_t)t.batches.size();
+   t.batches.push_back(tBatch);tBatch=nullptr;
++  wake=t.sleeping;
+  }
+  batchStage(serial,1,queuedUs,tasks,depth);
+- t.work.notify_one();
+-}
+-// A closure takes what it uses by value (C arrays as std::array) or strongly (the objects whose handles it passes), as the call made it.
+-template<class F> static void encodeLaterRaw(F &&work,uint32_t kind=LaunchProfile::State) {
+- if(!gEncodeThread || onEncodeQueue()){work();return;}
++ if(wake)t.work.notify_one();
++}
++static EncodeBatch *encodeEnsureBatch() {
+  if(!tBatch) {
+   EncodeThread &t=encodeThread();
+   {std::lock_guard<std::mutex> lock(t.lock);if(!t.spare.empty()){tBatch=t.spare.back();t.spare.pop_back();}}
+   if(!tBatch)tBatch=new EncodeBatch;
+  }
+- tBatch->add(std::forward<F>(work),kind);
+- if(tBatch->count>=64)encodeFlush();
++ return tBatch;
++}
++static void *encodeAllocData(const void *src,size_t len) {
++ void *dst=encodeEnsureBatch()->allocData(len);
++ if(src && len)memcpy(dst,src,len);
++ return dst;
++}
++// A closure takes what it uses by value (C arrays as std::array) or strongly (the objects whose handles it passes), as the call made it.
++template<class F> static void encodeLaterRaw(F &&work,uint32_t kind=LaunchProfile::State) {
++ if(!gEncodeThread || onEncodeQueue()){work();return;}
++ encodeEnsureBatch()->add(std::forward<F>(work),kind);
++ if(tBatch->count>=256)encodeFlush();
+ }
+ static void encodeDrain() {
+  if(!gEncodeThread || onEncodeQueue())return;
+@@ -3229,7 +3279,9 @@
+  const uint64_t target=t.queued;
+  if(t.done>=target)return;
+  LaunchProfile::Activity draining(LaunchProfile::Drain,uint32_t(target));
++ ++t.drainWaiters;
+  t.idle.wait(lock,[&]{return t.done>=target;});
++ --t.drainWaiters;
+ }
+ template<class F> struct TracedEncodeCall {
+  std::optional<F> work;const char *label;uint32_t line;uint64_t id,command,parent,queued;
+@@ -3349,7 +3401,34 @@
+   for(unsigned i=0;i<LaunchProfile::BindingKinds;++i)
+    if(counts[i])LaunchProfile::bindingCounts[i].fetch_add(counts[i],std::memory_order_relaxed);
+  }
++ void clear() {
++  for(auto &st:stages) {
++   for(auto &s:st.buffers){s.object=nil;s.set=false;}
++   for(auto &s:st.textures){s.object=nil;s.set=false;}
++   for(auto &s:st.samplers){s.object=nil;s.set=false;}
++  }
++  pipeline.object=nil;pipeline.set=false;
++  depth.object=nil;depth.set=false;
++  hasViewport=hasScissor=hasBias=hasRaster=false;
++  memset(counts,0,sizeof counts);
++ }
+ };
++static std::mutex gBindingsPoolLock;
++static std::vector<std::unique_ptr<NBRenderBindings>> gBindingsPool;
++static std::unique_ptr<NBRenderBindings> acquireBindings() {
++ std::lock_guard<std::mutex> lock(gBindingsPoolLock);
++ if(!gBindingsPool.empty()) {
++  auto p=std::move(gBindingsPool.back());gBindingsPool.pop_back();
++  return p;
++ }
++ return std::make_unique<NBRenderBindings>();
++}
++static void releaseBindings(std::unique_ptr<NBRenderBindings> p) {
++ if(!p)return;
++ p->clear();
++ std::lock_guard<std::mutex> lock(gBindingsPoolLock);
++ if(gBindingsPool.size()<16)gBindingsPool.push_back(std::move(p));
++}
+ @implementation NBEncoder {
+  std::unique_ptr<DrawStateNote> _drawNote;
+  @protected
+@@ -3393,7 +3472,6 @@
+          [self check:nmb_encoder_end(blit) what:"single-sample resolve end"];
+          self->_resolveCopies.clear();
+         });
+- encodeFlush();
+ }
+ - (void)insertDebugSignpost:(NSString *)s {(void)s;}
+ - (void)pushDebugGroup:(NSString *)s {(void)s;}
+@@ -3470,7 +3548,8 @@
+  if(buffer)[_commandBuffer own:buffer];
+  if(gDrawStats)[self noteState:kDSBuffer key:stage<<8|(uint32_t)index object:(__bridge const void *)buffer value:offset];
+  if(dumpMaybe(_commandBuffer))[self dumpBind:buffer?@[buffer,@(offset)]:nil index:index stage:stage];
+- ENCODE([self check:nmb_encoder_set_buffer(self->_handle,stage,buffer?[(NBBuffer *)buffer handle]:nullptr,offset,(uint32_t)index) what:"setBuffer"]);
++ NmbBuffer *rawBuf=buffer?[(NBBuffer *)buffer handle]:nullptr;
++ ENCODE([self check:nmb_encoder_set_buffer(self->_handle,stage,rawBuf,offset,(uint32_t)index) what:"setBuffer"]);
+ }
+ - (void)texture:(id<MTLTexture>)texture index:(NSUInteger)index stage:(uint32_t)stage {
+  if(texture && ![(id)texture isKindOfClass:[NBTexture class]]){[_commandBuffer refuse:@"foreign texture"];return;}
+@@ -3510,7 +3589,8 @@
+  }
+  if(stage==2 && texture && traceWanted() && nativeIsRenderServer())
+   planeLight((NBTexture *)texture,1,_commandBuffer->createdUs);
+- ENCODE([self check:nmb_encoder_set_texture(self->_handle,stage,texture?[(NBTexture *)texture handle]:nullptr,(uint32_t)index) what:"setTexture"]);
++ NmbTexture *rawTex=texture?[(NBTexture *)texture handle]:nullptr;
++ ENCODE([self check:nmb_encoder_set_texture(self->_handle,stage,rawTex,(uint32_t)index) what:"setTexture"]);
+ }
+ - (void)sampler:(id<MTLSamplerState>)sampler index:(NSUInteger)index stage:(uint32_t)stage {
+  if(sampler && ![(id)sampler isKindOfClass:[NBSampler class]]){[_commandBuffer refuse:@"foreign sampler"];return;}
+@@ -3530,14 +3610,10 @@
+  if(_bindings && (stage==1 || stage==2) && index<31)_bindings->stages[stage-1].buffers[index].set=false;
+  if(dumpMaybe(_commandBuffer))[self dumpBind:[NSData dataWithBytes:bytes length:length] index:index stage:stage];
+  if(gDrawStats)[self noteState:kDSBytes key:stage<<8|(uint32_t)index object:nullptr value:hashBytes(bytes,length)];
+- if(!gEncodeThread){[self check:nmb_encoder_set_bytes(_handle,stage,bytes,length,(uint32_t)index) what:"setBytes"];return;}
+- std::vector<uint8_t> copy;
+- if(bytes && length) {
+-  const auto *first=static_cast<const uint8_t *>(bytes);
+-  copy.assign(first,first+length);
+- }
+- encodeLater([=,copy=std::move(copy)]{
+-  [self check:nmb_encoder_set_bytes(self->_handle,stage,copy.empty()?nullptr:copy.data(),length,(uint32_t)index) what:"setBytes"];
++ if(!gEncodeThread || onEncodeQueue()){[self check:nmb_encoder_set_bytes(_handle,stage,bytes,length,(uint32_t)index) what:"setBytes"];return;}
++ const void *inlined=(bytes && length)?encodeAllocData(bytes,length):nullptr;
++ encodeLater([=]{
++  [self check:nmb_encoder_set_bytes(self->_handle,stage,inlined,length,(uint32_t)index) what:"setBytes"];
+  },__func__,__LINE__,diagOn() && !LaunchProfile::enabled?encodeCommandOf(self):0);
+ }
+ - (void)fence:(id<MTLFence>)fence stages:(uint64_t)stages update:(bool)update {
+@@ -3636,7 +3712,7 @@
+ - (instancetype)init {
+  self=[super init];
+  if(self && LaunchProfile::enabled && !gDrawStats && !dumpRange().first && !gWatchSources)
+-  _bindings.reset(new NBRenderBindings);
++  _bindings=acquireBindings();
+  return self;
+ }
+ - (void)noteDrawArea {
+@@ -3656,7 +3732,7 @@
+  memcpy(_scissor,box,sizeof _scissor);
+ }
+ - (void)endEncoding {
+- if(_bindings){_bindings->report();_bindings.reset();}
++ if(_bindings){_bindings->report();releaseBindings(std::move(_bindings));}
+  if(LaunchProfile::enabled && !_calledVisibility)_unusedVisibility.store(true,std::memory_order_release);
+  if(_targetW) {
+   const uint64_t target=(uint64_t)_targetW*_targetH;
+@@ -3727,20 +3803,24 @@
+ - (void)setViewports:(const MTLViewport *)v count:(NSUInteger)count {
+  if(!v || !count || count>16){[self.commandBuffer refuse:@"invalid viewport array"];return;}
+  if(_bindings)_bindings->hasViewport=false;
+- std::vector<double> values;values.reserve(count*6);
+- for(NSUInteger i=0;i<count;i++)values.insert(values.end(),{v[i].originX,v[i].originY,v[i].width,v[i].height,v[i].znear,v[i].zfar});
+- encodeLater([=,values=std::move(values)]{
+-  [self check:nmb_render_set_viewports(self.handle,values.data(),count) what:"setViewports"];
++ double buf[16*6];
++ for(NSUInteger i=0;i<count;i++){double *d=buf+i*6;d[0]=v[i].originX;d[1]=v[i].originY;d[2]=v[i].width;d[3]=v[i].height;d[4]=v[i].znear;d[5]=v[i].zfar;}
++ if(!gEncodeThread || onEncodeQueue()){[self check:nmb_render_set_viewports(self.handle,buf,count) what:"setViewports"];return;}
++ const double *inlined=static_cast<const double *>(encodeAllocData(buf,count*6*sizeof(double)));
++ encodeLater([=]{
++  [self check:nmb_render_set_viewports(self.handle,inlined,count) what:"setViewports"];
+  },__func__,__LINE__,diagOn() && !LaunchProfile::enabled?encodeCommandOf(self):0);
+ }
+ - (void)setScissorRects:(const MTLScissorRect *)r count:(NSUInteger)count {
+  if(!r || !count || count>16){[self.commandBuffer refuse:@"invalid scissor array"];return;}
+  if(_bindings)_bindings->hasScissor=false;
+  [self noteScissor:r count:count];
+- std::vector<uint64_t> values;values.reserve(count*4);
+- for(NSUInteger i=0;i<count;i++)values.insert(values.end(),{r[i].x,r[i].y,r[i].width,r[i].height});
+- encodeLater([=,values=std::move(values)]{
+-  [self check:nmb_render_set_scissors(self.handle,values.data(),count) what:"setScissorRects"];
++ uint64_t buf[16*4];
++ for(NSUInteger i=0;i<count;i++){uint64_t *d=buf+i*4;d[0]=r[i].x;d[1]=r[i].y;d[2]=r[i].width;d[3]=r[i].height;}
++ if(!gEncodeThread || onEncodeQueue()){[self check:nmb_render_set_scissors(self.handle,buf,count) what:"setScissorRects"];return;}
++ const uint64_t *inlined=static_cast<const uint64_t *>(encodeAllocData(buf,count*4*sizeof(uint64_t)));
++ encodeLater([=]{
++  [self check:nmb_render_set_scissors(self.handle,inlined,count) what:"setScissorRects"];
+  },__func__,__LINE__,diagOn() && !LaunchProfile::enabled?encodeCommandOf(self):0);
+ }
+ - (void)setScissorRect:(MTLScissorRect)r {

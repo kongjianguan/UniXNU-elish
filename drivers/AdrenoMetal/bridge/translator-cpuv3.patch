@@ -1,0 +1,260 @@
+--- a/translator/crates/metal2vulkan-runtime/src/argument_table.rs
++++ b/translator/crates/metal2vulkan-runtime/src/argument_table.rs
+@@ -432,7 +432,7 @@
+ /// where draws of a few others come between, each binding a few slots: the state's bind state,
+ /// set aside meanwhile (`live_bind.rs`), and its kept draw, rebound (`render/draw_again.rs`),
+ /// bring in only what changed, found by a scan back from the newest change to their stamp.
+-const CHANGES_KEPT: usize = 64;
++const CHANGES_KEPT: usize = 512;
+ 
+ /// The slots a table's last calls changed (or may have: a refused call's too), each with the
+ /// stamp the table took at that call, oldest first, and the stamp before the oldest: a reader that
+--- a/translator/crates/metal2vulkan-runtime/src/render/draw_again/rebound.rs
++++ b/translator/crates/metal2vulkan-runtime/src/render/draw_again/rebound.rs
+@@ -201,7 +201,7 @@
+ //!   recorded into the instance they began.
+ 
+ use ash::vk;
+-use metal2vulkan::bind::{BindShape, DescriptorRange, DrawCall};
++use metal2vulkan::bind::{BindShape, BufferExtent, DescriptorRange, DrawCall};
+ use metal2vulkan::pipeline::{SlotClass, SlotRef, Stage};
+ use std::sync::Arc;
+ 
+@@ -227,7 +227,7 @@
+ /// table's change log keeps of one call (`argument_table`'s `CHANGES_KEPT`), so a draw after a
+ /// material's textures and samplers bound anew is rebound with them. A draw after more takes
+ /// every step.
+-const SLOTS: usize = 64;
++const SLOTS: usize = 128;
+ 
+ /// What a draw rebound takes of the kept draw (the module docs) but its variant and plan, which
+ /// its bind state's kept settle holds (`LiveBind::settled`): in the storage the bind state keeps
+@@ -251,6 +251,7 @@
+     /// A draw moved's storage, kept likewise: its commands' descriptor ranges before it worked
+     /// them out, and the positions and uses of the moved slots' uses (the module docs).
+     ranges: Vec<DescriptorRange>,
++    extents: Vec<BufferExtent>,
+     moved_at: Vec<usize>,
+     moved: Vec<Use<ResourceKey>>,
+ }
+@@ -508,9 +509,10 @@
+                 return stopped(self, (ArgumentsStop::Restated, CarryStop::Other));
+             }
+         }
+-        // A carried draw: every slot its bind state holds bound, the encoder's calls bound
+-        // (`render/carried.rs`).
+-        if carried && self.carried_stale(live) {
++        // A carried draw: special slots (threadgroup lengths / acceleration structures) still
++        // stop stale; unused buffer/texture/sampler slots from the previous encoder are pruned
++        // in `bring_in` so leftover bindings do not abort the carry.
++        if carried && self.carried_stale_special(live) {
+             return stopped(self, (ArgumentsStop::Stale, CarryStop::Stale));
+         }
+         let changed = match self.bring_in(live, stamps, carried) {
+@@ -652,52 +654,17 @@
+     /// is stale; and a threadgroup memory length or an acceleration structure, which no stage
+     /// table's change lists, is told stale too. A table whose changes since its opening it no
+     /// longer lists is not told here: [`bring_in`](Self::bring_in) stops at it.
+-    fn carried_stale(&self, live: &LiveBind) -> bool {
+-        let Some(kept) = self.again.kept.as_ref() else {
++    fn carried_stale_special(&self, live: &LiveBind) -> bool {
++        if self.again.kept.is_none() {
+             return true;
+-        };
+-        let tables = [&self.vertex, &self.fragment, &self.object, &self.mesh];
+-        let stages = [Stage::Vertex, Stage::Fragment, Stage::Object, Stage::Mesh];
+-        for (at, (stage, table)) in stages.into_iter().zip(tables).enumerate() {
+-            let Some(state) = live.state.stages.get(&stage) else {
+-                continue;
+-            };
+-            if !state.threadgroup_lengths.is_empty() || !state.acceleration_structures.is_empty() {
+-                return true;
+-            }
+-            let mut bound = (state
+-                .buffers
+-                .keys()
+-                .map(|&index| (SlotClass::Buffer, index)))
+-            .chain(
+-                state
+-                    .textures
+-                    .keys()
+-                    .map(|&index| (SlotClass::Texture, index)),
+-            )
+-            .chain(
+-                state
+-                    .samplers
+-                    .keys()
+-                    .map(|&index| (SlotClass::Sampler, index)),
+-            );
+-            // A table no call changed binds nothing.
+-            let opened = kept.stamps[at];
+-            if table.stamp() == opened {
+-                if bound.next().is_some() {
++        }
++        for stage in [Stage::Vertex, Stage::Fragment, Stage::Object, Stage::Mesh] {
++            if let Some(state) = live.state.stages.get(&stage) {
++                if !state.threadgroup_lengths.is_empty()
++                    || !state.acceleration_structures.is_empty()
++                {
+                     return true;
+                 }
+-                continue;
+-            }
+-            let Some(since) = table.changed_since(opened) else {
+-                continue;
+-            };
+-            let stale = bound.any(|slot| {
+-                let mut changed = since.clone();
+-                !changed.any(|(class, index, _)| (class, index) == slot)
+-            });
+-            if stale {
+-                return true;
+             }
+         }
+         false
+@@ -815,9 +782,20 @@
+         // base alignment apart as the state holds them, its changes since listed, all of buffer,
+         // texture and sampler slots.
+         let mut changed = Changed::new();
++        // Per-stage masks of slots bound since encoder opening (only used when `carried`).
++        let mut carried_bufs = [0u64; 4];
++        let mut carried_texs = [0u128; 4];
++        let mut carried_smps = [0u16; 4];
+         for (at, (stage, table)) in stages.into_iter().zip(tables).enumerate() {
+             let under = kept.stamps[at];
+             if stamps[at] == under {
++                if carried {
++                    if let Some(state) = live.state.stages.get(&stage) {
++                        if !views.holds(stage, state) {
++                            return Err(ArgumentsStop::Unread);
++                        }
++                    }
++                }
+                 continue;
+             }
+             let state = live.state.stages.get(&stage);
+@@ -840,6 +818,14 @@
+                     return Err(ArgumentsStop::Slots);
+                 }
+                 changed.note(slot, offset);
++                if carried {
++                    match class {
++                        SlotClass::Buffer if index < 64 => carried_bufs[at] |= 1u64 << index,
++                        SlotClass::Texture if index < 128 => carried_texs[at] |= 1u128 << index,
++                        SlotClass::Sampler if index < 16 => carried_smps[at] |= 1u16 << index,
++                        _ => {}
++                    }
++                }
+             }
+         }
+         // A texture or sampler changed: no texture its functions use memoryless (a draw of one
+@@ -869,6 +855,34 @@
+         let counts = self.core.counts();
+         for (at, (stage, table)) in stages.into_iter().zip(tables).enumerate() {
+             let under = kept.stamps[at];
++            if carried {
++                if let Some(state) = live.state.stages.get_mut(&stage) {
++                    let bmask = carried_bufs[at];
++                    let tmask = carried_texs[at];
++                    let smask = carried_smps[at];
++                    state.buffers.retain(|&index, _| {
++                        let keep = index < 64 && (bmask >> index) & 1 != 0;
++                        if !keep {
++                            reshape.unbound(SlotClass::Buffer);
++                        }
++                        keep
++                    });
++                    state.textures.retain(|&index, _| {
++                        let keep = index < 128 && (tmask >> index) & 1 != 0;
++                        if !keep {
++                            reshape.unbound(SlotClass::Texture);
++                        }
++                        keep
++                    });
++                    state.samplers.retain(|&index, _| {
++                        let keep = index < 16 && (smask >> index) & 1 != 0;
++                        if !keep {
++                            reshape.unbound(SlotClass::Sampler);
++                        }
++                        keep
++                    });
++                }
++            }
+             if stamps[at] == under {
+                 continue;
+             }
+@@ -997,10 +1011,15 @@
+         // plan reads them no other way where a rebind of its slots goes on (above), and it is no
+         // de-indexed, mesh or patch draw's (a kept draw's): where it answers `Ok(false)`, a
+         // fixed-function vertex buffer's fetch window moves.
++        let mut extents_changed = false;
+         if reargued {
+             let from = (self.again.kept.as_ref()).map(|kept| kept.draw)?;
++            live.kept.extents.clear();
++            live.kept.extents.extend_from_slice(&live.commands.extents);
+             match plan.redraw_apart_into(&live.state, (&from, draw), &mut live.commands) {
+-                Ok(true) => {}
++                Ok(true) => {
++                    extents_changed = live.commands.extents != live.kept.extents;
++                }
+                 Ok(false) => {
+                     if !plan.vertex_buffers.is_empty() {
+                         stop.0 = ArgumentsStop::FetchWindow;
+@@ -1113,7 +1132,7 @@
+         // A draw of other arguments patches its index buffer's use too, as a moved slot's.
+         let rehomed = (self.again.kept.as_ref()).is_some_and(|kept| kept.rehomed);
+         let patch = (&**plan, &command, &stages[..]);
+-        let inside = match images || carried || rehomed || reads {
++        let inside = match images || carried || rehomed || reads || extents_changed {
+             true => None,
+             false => {
+                 let moved_uses = (&mut live.kept.moved_at, &mut live.kept.moved);
+--- a/translator/crates/metal2vulkan/src/bind/graphics.rs
++++ b/translator/crates/metal2vulkan/src/bind/graphics.rs
+@@ -5406,8 +5406,17 @@
+             (_, Some(BoundBuffer::Bytes { .. })) => continue,
+             (_, None) => return Err(BindError::UnboundVertexBuffer { slot: vb.slot }),
+         };
+-        if fetch_window(vb, stride, from) != fetch_window(vb, stride, draw) {
+-            return Ok(false);
++        let new_window = fetch_window(vb, stride, draw);
++        if fetch_window(vb, stride, from) != new_window {
++            let unique_slot = !t.buffers.iter().any(|b| b.slot == vb.slot)
++                && t.vertex_buffers.iter().filter(|v| v.slot == vb.slot).count() == 1;
++            if !unique_slot {
++                return Ok(false);
++            }
++            let Some(extent) = out.extents.iter_mut().find(|e| e.slot == vb.slot) else {
++                return Ok(false);
++            };
++            extent.window = new_window;
+         }
+     }
+     multiview_instances(t.multiview_instance_limit, draw)?;
+--- a/drivers/AdrenoMetal/bridge/NativeMetalObjects.rs
++++ b/drivers/AdrenoMetal/bridge/NativeMetalObjects.rs
+@@ -559,6 +559,24 @@
+             w.draws_unlike_kept, w.draws_unlike_kept_pipeline, w.draws_unlike_kept_call, w.draws_unlike_kept_counts, w.draws_unlike_kept_index_buffer, w.draws_unlike_kept_index_offset, w.draws_unlike_kept_arguments_alone,
+             w.draws_pushing_set_zero, w.set_zero_writes_pushed, w.set_zero_equal_shape_switches, w.set_zero_writes_on_equal_shape_switches, w.set_zero_sets_reused, w.set_zero_sets_found,
+             w.graphics_pipelines_looked_up, w.draw_shapes_made, w.draw_shapes_found, w.draw_shapes_reused, w.draw_shapes_carried, w.command_barriers, w.command_buffers_begun, w.command_buffers_submitted,
++        ];
++        unsafe {out.copy_from_nonoverlapping(values.as_ptr(),values.len())};
++        Ok(true)
++    })
++}
++
++#[unsafe(no_mangle)]
++pub extern "C" fn nmb_render_rebind_stops(device:*const NmbDevice,out:*mut u64,len:usize)->bool {
++    guard(false,|| {
++        if out.is_null() || len!=24 {return Err("rebind stop counters".into())}
++        let w=get(device)?.0.work_counts();
++        let values:[u64;24]=[
++            w.draws_rebind_stopped, w.draws_rebind_stopped_arguments, w.draws_carry_stopped, w.draws_carry_stopped_stale,
++            w.draws_carry_stopped_attached, w.draws_carry_stopped_other, w.draws_carry_stopped_snapshot, w.draws_rebind_stopped_arguments_restated,
++            w.draws_rebind_stopped_arguments_stale, w.draws_rebind_stopped_arguments_unread, w.draws_rebind_stopped_arguments_unlisted, w.draws_rebind_stopped_arguments_slots,
++            w.draws_rebind_stopped_arguments_images, w.draws_rebind_stopped_arguments_reshaped, w.draws_rebind_stopped_arguments_tables, w.draws_rebind_stopped_arguments_fetch_window,
++            w.draws_rebind_stopped_arguments_checks, w.draws_rebind_stopped_arguments_worked, w.draws_rebind_stopped_arguments_shadows, w.draws_rebind_stopped_arguments_other,
++            w.draws_rebind_reshaped_buffer_bound, w.draws_rebind_reshaped_buffer_unbound, w.draws_rebind_reshaped_buffer_shape, w.draws_rebind_reshaped_buffer_offset,
+         ];
+         unsafe {out.copy_from_nonoverlapping(values.as_ptr(),values.len())};
+         Ok(true)

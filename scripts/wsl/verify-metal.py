@@ -162,8 +162,8 @@ def render_layout(binary, ordered, crate=None):
     return layout
 
 
-def compile_metal(work, mode, output, slotmask_pair=False, trusted_pair=False, fp16_pair=False, batch1_pair=False, gpuv1_pair=False, cpuv2_pair=False, gpuv2_pair=False, gpuv3_pair=False, gpuv4_pair=False):
-    require(sum(bool(flag) for flag in (slotmask_pair, trusted_pair, fp16_pair, batch1_pair, gpuv1_pair, cpuv2_pair, gpuv2_pair, gpuv3_pair, gpuv4_pair)) <= 1, 'only one native Rust pair')
+def compile_metal(work, mode, output, slotmask_pair=False, trusted_pair=False, fp16_pair=False, batch1_pair=False, gpuv1_pair=False, cpuv2_pair=False, gpuv2_pair=False, gpuv3_pair=False, gpuv4_pair=False, cpuv3_pair=False):
+    require(sum(bool(flag) for flag in (slotmask_pair, trusted_pair, fp16_pair, batch1_pair, gpuv1_pair, cpuv2_pair, gpuv2_pair, gpuv3_pair, gpuv4_pair, cpuv3_pair)) <= 1, 'only one native Rust pair')
     require(mode != 'slotmask' or slotmask_pair, 'slotmask requires native Rust pair')
     require(mode != 'unsafeoff' or trusted_pair, 'unsafeoff requires native Rust pair')
     require(mode != 'fp16' or fp16_pair, 'fp16 requires native Rust pair')
@@ -173,6 +173,7 @@ def compile_metal(work, mode, output, slotmask_pair=False, trusted_pair=False, f
     require(mode != 'gpuv2' or gpuv2_pair, 'gpuv2 requires native Rust pair')
     require(mode != 'gpuv3' or gpuv3_pair, 'gpuv3 requires native Rust pair')
     require(mode != 'gpuv4' or gpuv4_pair, 'gpuv4 requires native Rust pair')
+    require(mode != 'cpuv3' or cpuv3_pair, 'cpuv3 requires native Rust pair')
     reference, base = restore(work)
     changes = prepare_sources(work, mode, reference)
     source = metal.base / 'drivers/AdrenoMetal'
@@ -213,6 +214,9 @@ def compile_metal(work, mode, output, slotmask_pair=False, trusted_pair=False, f
     elif gpuv4_pair:
         from door_gpuv4 import CRATES, bind_rust
         native, result = bind_rust(inputs, mode, door_profile.rust_bridge.patches)
+    elif cpuv3_pair:
+        from door_cpuv3 import CRATES, bind_rust
+        native, result = bind_rust(inputs, mode, door_profile.rust_bridge.patches)
     link_options = []
     if mode == 'hotorder':
         inputs[str(ORDER.relative_to(ROOT))] = metal.digest(ORDER)
@@ -241,7 +245,7 @@ def compile_metal(work, mode, output, slotmask_pair=False, trusted_pair=False, f
     metadata = json.loads((base / 'gpu-build.json').read_bytes())
     require(metadata['metal_patch_sha256'] == metal.digest(metal.drawable_patch), 'drawable patch')
     archive = work / 'libadreno_metal_bridge.a'
-    if slotmask_pair or trusted_pair or fp16_pair or batch1_pair or gpuv1_pair or cpuv2_pair or gpuv2_pair or gpuv3_pair or gpuv4_pair:
+    if slotmask_pair or trusted_pair or fp16_pair or batch1_pair or gpuv1_pair or cpuv2_pair or gpuv2_pair or gpuv3_pair or gpuv4_pair or cpuv3_pair:
         archive = native
         key = result['key']
         metadata.update(runtime=key[:32], component=key[:40], bridge_component=key[:40],
@@ -263,7 +267,7 @@ def compile_metal(work, mode, output, slotmask_pair=False, trusted_pair=False, f
     run('ld64.lld-20', '-arch', 'arm64', '-platform_version', 'ios', '17.0', '17.5', '-syslibroot', metal.sdk,
         '-bundle', '-no_adhoc_codesign', '-dead_strip', *link_options, '-o', binary, *objects, archive,
         *[arg for name in frameworks for arg in ('-framework', name)], '-lc++', '-lSystem', '-lobjc')
-    if slotmask_pair or trusted_pair or fp16_pair or batch1_pair or gpuv1_pair or cpuv2_pair or gpuv2_pair or gpuv3_pair or gpuv4_pair:
+    if slotmask_pair or trusted_pair or fp16_pair or batch1_pair or gpuv1_pair or cpuv2_pair or gpuv2_pair or gpuv3_pair or gpuv4_pair or cpuv3_pair:
         layout = render_layout(binary, False, CRATES[mode])
     else:
         layout = render_layout(binary, mode == 'hotorder') if mode in ('offset', 'hotorder', 'noubo') else None
@@ -317,7 +321,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('mode', choices=('reuse', 'offset', 'nohoist', 'indexfast', 'noubo', 'hotorder',
                                          'passpack', 'sparse', 'emplace', 'mrt', 'blankcache', 'tablecell', 'slotmask',
-                                         'unsafeoff', 'fp16', 'batch1', 'gpuv1', 'cpuv2', 'gpuv2', 'gpuv3', 'gpuv4'))
+                                         'unsafeoff', 'fp16', 'batch1', 'gpuv1', 'cpuv2', 'gpuv2', 'gpuv3', 'gpuv4', 'cpuv3'))
     parser.add_argument('label')
     parser.add_argument('--slotmask-pair', action='store_true')
     parser.add_argument('--trusted-pair', action='store_true')
@@ -328,9 +332,10 @@ if __name__ == '__main__':
     parser.add_argument('--gpuv2-pair', action='store_true')
     parser.add_argument('--gpuv3-pair', action='store_true')
     parser.add_argument('--gpuv4-pair', action='store_true')
+    parser.add_argument('--cpuv3-pair', action='store_true')
     args = parser.parse_args()
     folder = ROOT / '.local/gfx-work/yuanshen'
     target = folder / args.label
     require(target.resolve() == target and target.parent == folder and not target.exists(), 'fresh output')
     with door_profile.reserve(512), tempfile.TemporaryDirectory(dir=folder) as temp:
-        compile_metal(Path(temp), args.mode, target, args.slotmask_pair, args.trusted_pair, args.fp16_pair, args.batch1_pair, args.gpuv1_pair, args.cpuv2_pair, args.gpuv2_pair, args.gpuv3_pair, args.gpuv4_pair)
+        compile_metal(Path(temp), args.mode, target, args.slotmask_pair, args.trusted_pair, args.fp16_pair, args.batch1_pair, args.gpuv1_pair, args.cpuv2_pair, args.gpuv2_pair, args.gpuv3_pair, args.gpuv4_pair, args.cpuv3_pair)
