@@ -1,0 +1,26 @@
+{
+  "name": "elish-bluetoothd-h4-prestop",
+  "target": "bt-bin/bluetoothd",
+  "os_build": "21H461",
+  "identifier": "com.apple.bluetoothd",
+  "root_cause": "When turning Bluetooth off in Settings, bluetoothd calls H4 pre-stop at 0x10015f238 (via 0x10016c2d8 -> Terminating stack -> Beginning asynchronous power off). For H4/UART.SK (ops->type == 1), ops[+0x60] is NULL, and the stock function executes 'br x0' without a NULL check, causing EXC_BAD_ACCESS SIGSEGV at pc=0x0 and leaving Bluetooth showing Unavailable in Settings.",
+  "reference": "UniXNU/QcaBluetooth tools/native_ios27.py h4_shutdown()",
+  "patches": [
+    {
+      "file_offset": "0x15f240",
+      "vm_address": "0x10015f240",
+      "original_words": ["0xb9400109", "0x34000069", "0xf9403100"],
+      "patched_words": ["0xb4000088", "0xf9403100", "0xb4000040"],
+      "original_asm": [
+        "ldr w9, [x8]",
+        "cbz w9, 0x10015f250",
+        "ldr x0, [x8, #0x60]"
+      ],
+      "patched_asm": [
+        "cbz x8, 0x10015f250",
+        "ldr x0, [x8, #0x60]",
+        "cbz x0, 0x10015f250"
+      ]
+    }
+  ]
+}

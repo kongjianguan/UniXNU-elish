@@ -1,0 +1,130 @@
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -7598,9 +7598,127 @@
+  * Status for the boot log: files removed, or -2 done before, or -errno. */
+ #include <sys/dirent.h>
+ volatile int native_ls_store_status = -1;
++static int
++elish_ls_drop_internal_daemon_csstore(proc_t p, user_addr_t scratch)
++{
++	static const char base[] = "/private/var/mobile/Containers/Data/InternalDaemon";
++	static const char prefix[] = "com.apple.LaunchServices-";
++	vfs_context_t ctx = vfs_context_current();
++	vnode_t bvp = NULLVP;
++	int err = vnode_lookup(base, 0, &bvp, ctx);
++	if (err) {
++		return -err;
++	}
++	char (*uuids)[64] = kalloc_data(48 * 64, Z_WAITOK);
++	unsigned nuuids = 0;
++	char *buf = kalloc_data(4096, Z_WAITOK);
++	uio_t uio = (buf && uuids) ? uio_create(1, 0, UIO_SYSSPACE, UIO_READ) : NULL;
++	int eof = 0;
++	while (uio && !eof && nuuids < 48) {
++		uio_reset(uio, uio_offset(uio), UIO_SYSSPACE, UIO_READ);
++		uio_addiov(uio, CAST_USER_ADDR_T(buf), 4096);
++		int ents = 0;
++		if ((err = VNOP_READDIR(bvp, uio, 0, &eof, &ents, ctx))) {
++			break;
++		}
++		const size_t used = 4096 - (size_t)uio_resid(uio);
++		if (!used) {
++			break;
++		}
++		for (size_t at = 0; at + sizeof(struct dirent) - sizeof(((struct dirent *)0)->d_name) <= used && nuuids < 48;) {
++			const struct dirent *e = (const struct dirent *)(buf + at);
++			if (!e->d_reclen) {
++				break;
++			}
++			if (e->d_namlen > 8 && e->d_namlen < sizeof(uuids[0]) && e->d_name[0] != '.') {
++				memcpy(uuids[nuuids], e->d_name, e->d_namlen);
++				uuids[nuuids++][e->d_namlen] = 0;
++			}
++			at += e->d_reclen;
++		}
++	}
++	vnode_put(bvp);
++	int unlinked = 0;
++	for (unsigned u = 0; u < nuuids; ++u) {
++		char cpath[256];
++		snprintf(cpath, sizeof(cpath), "%s/%s/Library/Caches", base, uuids[u]);
++		vnode_t cvp = NULLVP;
++		if (vnode_lookup(cpath, 0, &cvp, ctx)) {
++			continue;
++		}
++		char names[16][96];
++		unsigned found = 0;
++		eof = 0;
++		if (uio) {
++			uio_setoffset(uio, 0);
++		}
++		while (uio && !eof && found < 16) {
++			uio_reset(uio, uio_offset(uio), UIO_SYSSPACE, UIO_READ);
++			uio_addiov(uio, CAST_USER_ADDR_T(buf), 4096);
++			int ents = 0;
++			if (VNOP_READDIR(cvp, uio, 0, &eof, &ents, ctx)) {
++				break;
++			}
++			const size_t used = 4096 - (size_t)uio_resid(uio);
++			if (!used) {
++				break;
++			}
++			for (size_t at = 0; at + sizeof(struct dirent) - sizeof(((struct dirent *)0)->d_name) <= used && found < 16;) {
++				const struct dirent *e = (const struct dirent *)(buf + at);
++				if (!e->d_reclen) {
++					break;
++				}
++				if (e->d_namlen < sizeof(names[0]) && !strncmp(e->d_name, prefix, sizeof(prefix) - 1)) {
++					memcpy(names[found], e->d_name, e->d_namlen);
++					names[found++][e->d_namlen] = 0;
++				}
++				at += e->d_reclen;
++			}
++		}
++		vnode_put(cvp);
++		for (unsigned i = 0; i < found; ++i) {
++			if (!strnstr(names[i], ".csstore", sizeof(names[i]))) {
++				continue;
++			}
++			char fpath[320];
++			snprintf(fpath, sizeof(fpath), "%s/%s", cpath, names[i]);
++			struct unlink_args req = {.path = scratch + 0xc00};
++			int32_t res = 0;
++			if (!copyout(fpath, req.path, strlen(fpath) + 1) && !unlink(p, &req, &res)) {
++				unlinked++;
++			}
++		}
++	}
++	if (uio) {
++		uio_free(uio);
++	}
++	if (buf) {
++		kfree_data(buf, 4096);
++	}
++	if (uuids) {
++		kfree_data(uuids, 48 * 64);
++	}
++	printf("[c3-ls] appsync cold-boot csstore refresh: unlinked=%d\n", unlinked);
++	return unlinked;
++}
++
+ static void
+ native_ls_store_drop(proc_t p, user_addr_t scratch)
+ {
++	/* AppSync union-mounts /System/Library/CoreServices (SpringBoard.app) with a fresh
++	 * synthetic unionfs mount fsid on each boot, causing lsd to reject persisted
++	 * com.apple.springboard records from the previous boot .csstore. Refresh the
++	 * reconstructible mobile InternalDaemon .csstore before launchd starts lsd so
++	 * SpringBoard cold-boots natively without requiring ls-rebuild-uid 501. */
++	uint32_t appsync_enabled = 0;
++	uint32_t refresh_override = 1;
++	if (PE_parse_boot_argn("appsync", &appsync_enabled, sizeof(appsync_enabled)) && appsync_enabled == 1) {
++		(void)PE_parse_boot_argn("elish-ls-appsync-refresh", &refresh_override, sizeof(refresh_override));
++		if (refresh_override != 0) {
++			native_ls_store_status = elish_ls_drop_internal_daemon_csstore(p, scratch);
++			return;
++		}
++	}
+ 	static const char marker[] = "/private/var/ngpu/ls-store-rebuilt-1";
+ 	static const char caches[] = "/private/var/mobile/Containers/Data/InternalDaemon/5C583048-0C53-456F-B110-BB12068B787F/Library/Caches";
+ 	static const char prefix[] = "com.apple.LaunchServices-";
