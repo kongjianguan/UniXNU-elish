@@ -28,13 +28,15 @@
  
 --- a/src/freedreno/ir3/ir3_legalize.c
 +++ b/src/freedreno/ir3/ir3_legalize.c
-@@ -2544,10 +2544,13 @@
+@@ -2544,10 +2544,15 @@
        }
     }
  
 +   bool allow_early_preamble = !(ir3_shader_debug & IR3_DBG_NOEARLYPREAMBLE) ||
-+      (so->type == MESA_SHADER_FRAGMENT && !so->key.msaa && !so->key.has_per_samp &&
-+       !so->sample_shading && !(ir3_shader_debug & IR3_DBG_NOPREAMBLE));
++      (((so->type == MESA_SHADER_FRAGMENT && !so->key.msaa && !so->key.has_per_samp &&
++         !so->sample_shading) ||
++        so->type == MESA_SHADER_VERTEX) &&
++       !(ir3_shader_debug & IR3_DBG_NOPREAMBLE));
     so->early_preamble = can_speculate_preamble && has_preamble && !gpr_in_preamble &&
        !pred_in_preamble && !relative_in_preamble &&
        ir->compiler->info->props.has_early_preamble &&
@@ -50,9 +52,9 @@
  avoid_instr(const nir_instr *instr, const void *data)
  {
 +   const struct ir3_shader_variant *v = data;
-+   bool want_early = v && v->type == MESA_SHADER_FRAGMENT &&
-+      v->compiler->info->props.has_early_preamble &&
-+      !v->key.msaa && !v->key.has_per_samp && !v->sample_shading;
++   bool want_early = v && v->compiler->info->props.has_early_preamble &&
++      ((v->type == MESA_SHADER_FRAGMENT && !v->key.msaa && !v->key.has_per_samp && !v->sample_shading) ||
++       v->type == MESA_SHADER_VERTEX);
 +
 +   if (want_early && instr->type == nir_instr_type_tex)
 +      return true;

@@ -196,6 +196,94 @@ elish_loopback_post(const char *path, const void *body, size_t len, long *status
 	return [NSData dataWithBytes:(bytes + hdr_end) length:(total - hdr_end)];
 }
 
+static NSData *
+elish_loopback_get(const char *path, long *status_out, int timeout_ms)
+{
+	if (status_out) *status_out = 0;
+	g_last_lb_errno = 0; g_last_lb_stage = 11;
+	int fd = socket(AF_INET, SOCK_STREAM, 0);
+	if (fd < 0) { g_last_lb_errno = errno; return nil; }
+	int fl = fcntl(fd, F_GETFL, 0);
+	if (fl >= 0) (void)fcntl(fd, F_SETFL, fl | O_NONBLOCK);
+	struct sockaddr_in sa;
+	memset(&sa, 0, sizeof(sa));
+	sa.sin_family = AF_INET;
+	sa.sin_port = htons(6969);
+	sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	g_last_lb_stage = 12;
+	int rc = connect(fd, (struct sockaddr *)&sa, sizeof(sa));
+	if (rc < 0 && errno != EINPROGRESS) {
+		g_last_lb_errno = errno;
+		close(fd);
+		return nil;
+	}
+	struct pollfd pfd = { fd, POLLOUT, 0 };
+	if (rc < 0) {
+		g_last_lb_stage = 13;
+		if (poll(&pfd, 1, timeout_ms) <= 0) {
+			g_last_lb_errno = ETIMEDOUT;
+			close(fd);
+			return nil;
+		}
+		int soerr = 0;
+		socklen_t slen = sizeof(soerr);
+		if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &soerr, &slen) != 0 || soerr != 0) {
+			g_last_lb_errno = soerr ? soerr : errno;
+			close(fd);
+			return nil;
+		}
+	}
+	g_last_lb_stage = 14;
+	char hdr[256];
+	int hn = snprintf(hdr, sizeof(hdr),
+	    "GET %s HTTP/1.1\r\nHost: 127.0.0.1:6969\r\nUser-Agent: RedwoodAnisette/1.0\r\nAccept: application/json\r\nConnection: close\r\n\r\n",
+	    path);
+	if (hn <= 0) { close(fd); return nil; }
+	size_t off = 0;
+	while (off < (size_t)hn) {
+		pfd.events = POLLOUT;
+		if (poll(&pfd, 1, timeout_ms) <= 0) { g_last_lb_errno = ETIMEDOUT; close(fd); return nil; }
+		ssize_t nw = send(fd, hdr + off, (size_t)hn - off, 0);
+		if (nw < 0 && errno == EINTR) continue;
+		if (nw <= 0) { g_last_lb_errno = errno; close(fd); return nil; }
+		off += (size_t)nw;
+	}
+	g_last_lb_stage = 15;
+	NSMutableData *raw = [NSMutableData dataWithCapacity:2048];
+	uint8_t buf[2048];
+	int64_t deadline = elish_now_ms() + (int64_t)timeout_ms;
+	while (raw.length < 65536u) {
+		int64_t rem = deadline - elish_now_ms();
+		if (rem <= 0) break;
+		pfd.events = POLLIN;
+		int pr = poll(&pfd, 1, (int)rem);
+		if (pr <= 0) break;
+		ssize_t nr = recv(fd, buf, sizeof(buf), 0);
+		if (nr < 0 && errno == EINTR) continue;
+		if (nr <= 0) break;
+		[raw appendBytes:buf length:(NSUInteger)nr];
+	}
+	close(fd);
+	if (raw.length < 12) return nil;
+	const uint8_t *bytes = (const uint8_t *)raw.bytes;
+	NSUInteger total = raw.length;
+	NSUInteger hdr_end = 0;
+	for (NSUInteger i = 0; i + 3 < total; i++) {
+		if (bytes[i] == '\r' && bytes[i+1] == '\n' && bytes[i+2] == '\r' && bytes[i+3] == '\n') {
+			hdr_end = i + 4;
+			break;
+		}
+	}
+	if (hdr_end == 0) return nil;
+	long st = 0;
+	if (hdr_end >= 12 && memcmp(bytes, "HTTP/1.", 7) == 0) {
+		st = strtol((const char *)bytes + 9, NULL, 10);
+	}
+	if (status_out) *status_out = st;
+	if (total <= hdr_end) return nil;
+	return [NSData dataWithBytes:(bytes + hdr_end) length:(total - hdr_end)];
+}
+
 static void
 elish_log(const char *fmt, ...)
 {
@@ -432,15 +520,20 @@ elish_fetch_anisette(bool include_gsa_meta)
 		return nil;
 	}
 	t_in_fetch++;
-	NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url];
-	req.HTTPMethod = @"GET";
-	[req setValue:@"RedwoodAnisette/1.0" forHTTPHeaderField:@"User-Agent"];
-	[req setValue:@"application/json" forHTTPHeaderField:@"Accept"];
-
+	const bool isLocal6969 = [base isEqualToString:@"http://127.0.0.1:6969"] ||
+	                         [base isEqualToString:@"http://127.0.0.1:6969/"];
 	long st = 0;
 	NSData *body = nil;
 	for (int attempt = 0; attempt < 3; attempt++) {
-		body = elish_sync_http(req, &st);
+		if (isLocal6969) {
+			body = elish_loopback_get("/", &st, 6000);
+		} else {
+			NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url];
+			req.HTTPMethod = @"GET";
+			[req setValue:@"RedwoodAnisette/1.0" forHTTPHeaderField:@"User-Agent"];
+			[req setValue:@"application/json" forHTTPHeaderField:@"Accept"];
+			body = elish_sync_http(req, &st);
+		}
 		if (st == 200 && body.length > 0) {
 			break;
 		}
@@ -455,7 +548,8 @@ elish_fetch_anisette(bool include_gsa_meta)
 		pthread_mutex_lock(&g_cb_mu);
 		g_cb_until_ms = elish_now_ms() + 3000LL;
 		pthread_mutex_unlock(&g_cb_mu);
-		elish_log("[elish-appleid][%s] anisette HTTP failed status=%ld\n", g_proc, st);
+		elish_log("[elish-appleid][%s] anisette HTTP failed status=%ld stage=%d errno=%d\n",
+		    g_proc, st, g_last_lb_stage, g_last_lb_errno);
 		return nil;
 	}
 	if (st != 200 || body == nil) {
@@ -508,14 +602,22 @@ elish_reprovision_anisette(void)
 	__atomic_store_n(&g_reprov_last_ms, now, __ATOMIC_RELEASE);
 	NSString *base = elish_anisette_url();
 	if (base == nil) return false;
-	NSString *trimmed = [base hasSuffix:@"/"] ? [base substringToIndex:base.length - 1] : base;
-	NSURL *u = [NSURL URLWithString:[trimmed stringByAppendingString:@"/reprovision"]];
-	if (u == nil) return false;
-	NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:u];
-	req.HTTPMethod = @"GET";
+	const bool isLocal6969 = [base isEqualToString:@"http://127.0.0.1:6969"] ||
+	                         [base isEqualToString:@"http://127.0.0.1:6969/"];
 	long st = 0;
 	t_in_fetch++;
-	NSData *d = elish_sync_http(req, &st);
+	NSData *d = nil;
+	if (isLocal6969) {
+		d = elish_loopback_get("/reprovision", &st, 10000);
+	} else {
+		NSString *trimmed = [base hasSuffix:@"/"] ? [base substringToIndex:base.length - 1] : base;
+		NSURL *u = [NSURL URLWithString:[trimmed stringByAppendingString:@"/reprovision"]];
+		if (u != nil) {
+			NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:u];
+			req.HTTPMethod = @"GET";
+			d = elish_sync_http(req, &st);
+		}
+	}
 	t_in_fetch--;
 	__atomic_store_n(&g_gsa_ts_ms, 0LL, __ATOMIC_RELEASE);
 	elish_log("[elish-appleid][%s] /reprovision status=%ld len=%lu\n", g_proc, st, (unsigned long)d.length);
@@ -1962,7 +2064,10 @@ elish_appleid_init(void)
 		"AuthKitUIService", "cdpd", "cloudd", "bird", "apsd",
 		"ind", "familycircled", "AppStore", "appstored",
 		"amsaccountsd", "amsengagementd", "AMSUIAuthenticationViewService",
+		"AMSEngagementViewService", "StoreKitUIService", "StoreKitUISceneService",
 		"itunesstored", "storekitd", "jetpackassetd",
+		"com.apple.sbd", "ProtectedCloudKeySyncing", "absd",
+		"followupd", "appleidsetupd",
 		"Weather", "weatherd", "WeatherWidget", "WeatherPoster",
 	};
 	for (size_t i = 0; i < sizeof(kAllowed) / sizeof(kAllowed[0]); i++) {
@@ -1987,16 +2092,27 @@ elish_appleid_init(void)
 	                  strcmp(g_proc, "amsaccountsd") == 0 ||
 	                  strcmp(g_proc, "amsengagementd") == 0 ||
 	                  strcmp(g_proc, "AMSUIAuthenticationViewService") == 0 ||
+	                  strcmp(g_proc, "AMSEngagementViewService") == 0 ||
+	                  strcmp(g_proc, "StoreKitUIService") == 0 ||
+	                  strcmp(g_proc, "StoreKitUISceneService") == 0 ||
 	                  strcmp(g_proc, "itunesstored") == 0 ||
 	                  strcmp(g_proc, "storekitd") == 0 ||
-	                  strcmp(g_proc, "jetpackassetd") == 0;
+	                  strcmp(g_proc, "jetpackassetd") == 0 ||
+	                  strcmp(g_proc, "absd") == 0;
 	g_is_kc_proc = g_is_akd || g_is_accountsd || g_is_appleaccountd || g_is_cdpd || g_is_cloudd ||
-	               strcmp(g_proc, "bird") == 0;
+	               strcmp(g_proc, "bird") == 0 || strcmp(g_proc, "com.apple.sbd") == 0 ||
+	               strcmp(g_proc, "ProtectedCloudKeySyncing") == 0 ||
+	               strcmp(g_proc, "followupd") == 0 || strcmp(g_proc, "appleidsetupd") == 0;
 	g_is_baa_proc = g_is_akd || g_is_preferences || g_is_appleaccountd || g_is_accountsd ||
-	                strcmp(g_proc, "AuthKitUIService") == 0;
+	                strcmp(g_proc, "AuthKitUIService") == 0 ||
+	                strcmp(g_proc, "AMSUIAuthenticationViewService") == 0 ||
+	                strcmp(g_proc, "AMSEngagementViewService") == 0 ||
+	                strcmp(g_proc, "followupd") == 0 || strcmp(g_proc, "appleidsetupd") == 0;
 	g_is_aa_proc = g_is_appleaccountd || g_is_preferences || g_is_accountsd || g_is_akd ||
-	               strcmp(g_proc, "ind") == 0 || strcmp(g_proc, "familycircled") == 0;
-	g_is_icloud_align_proc = g_is_akd || g_is_appleaccountd || g_is_preferences || g_is_accountsd || g_is_cdpd;
+	               strcmp(g_proc, "ind") == 0 || strcmp(g_proc, "familycircled") == 0 ||
+	               strcmp(g_proc, "followupd") == 0 || strcmp(g_proc, "appleidsetupd") == 0;
+	g_is_icloud_align_proc = g_is_akd || g_is_appleaccountd || g_is_preferences || g_is_accountsd || g_is_cdpd ||
+	                         strcmp(g_proc, "followupd") == 0 || strcmp(g_proc, "appleidsetupd") == 0;
 
 	install_kc_fishhook();
 	install_objc_hooks();
