@@ -1,0 +1,146 @@
+--- a/translator/crates/metal2vulkan-runtime/src/texture.rs
++++ b/translator/crates/metal2vulkan-runtime/src/texture.rs
+@@ -2072,7 +2072,10 @@
+ 
+ // Adreno 650 的 UBWC 与 STORAGE、HOST_TRANSFER 互斥。共享纹理的 CPU 读写使用队列复制。
+ fn tiled_target(descriptor: &TextureDescriptor) -> bool {
+-    if !matches!(descriptor.resource_options.storage_mode(), Ok(StorageMode::Shared)) {
++    if !matches!(
++        descriptor.resource_options.storage_mode(),
++        Ok(StorageMode::Shared | StorageMode::Private)
++    ) {
+         return false;
+     }
+     let usage = descriptor.own_image_usage();
+@@ -2083,11 +2086,26 @@
+         return true;
+     }
+     static OPTIMIZED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+-    matches!(descriptor.pixel_format, PixelFormat::RG11B10Float | PixelFormat::RGBA16Float
+-        | PixelFormat::BGRA8Unorm | PixelFormat::BGRA8UnormSRGB | PixelFormat::RGB10A2Unorm)
+-        && descriptor.allow_gpu_optimized_contents
+-        && usage == (sampled | TextureUsage::PIXEL_FORMAT_VIEW)
+-        && *OPTIMIZED.get_or_init(|| std::env::var_os("ELISH_OPTIMIZED_HDR").is_some())
++    if !*OPTIMIZED.get_or_init(|| std::env::var_os("ELISH_OPTIMIZED_HDR").is_some()) {
++        return false;
++    }
++    let rt_usage = usage == sampled || usage == (sampled | TextureUsage::PIXEL_FORMAT_VIEW);
++    if !rt_usage {
++        return false;
++    }
++    if descriptor.sample_count == 1
++        && matches!(
++            descriptor.pixel_format,
++            PixelFormat::RGB10A2Unorm | PixelFormat::R32Float | PixelFormat::R8Unorm | PixelFormat::R8UnormSRGB
++        )
++    {
++        return true;
++    }
++    matches!(
++        descriptor.pixel_format,
++        PixelFormat::RG11B10Float | PixelFormat::RGBA16Float | PixelFormat::BGRA8Unorm
++            | PixelFormat::BGRA8UnormSRGB | PixelFormat::RGB10A2Unorm
++    ) && descriptor.allow_gpu_optimized_contents
+ }
+ 
+ /// `plan`, the image of a texture of `layout` and Metal `usage`, with the storage usage a texture
+@@ -2765,23 +2783,32 @@
+             plan = plan_image(&layout, usage, memoryless, &facts)
+                 .map_err(|refusal| image_error(call, refusal))?;
+         }
+-        if tiled_target(descriptor) {
++        let is_tiled = tiled_target(descriptor);
++        if is_tiled {
+             if matches!(plan.format, Format::B8G8R8A8_UNORM | Format::B8G8R8A8_SRGB) {
+                 // A650 的 BGRA 与 RGBA 色序使用不同的 UBWC 类别，同色序的 sRGB 视图可以直接共享。
+                 plan.view_formats.retain(|f| matches!(*f, Format::B8G8R8A8_UNORM | Format::B8G8R8A8_SRGB));
+-            } else if plan.format == Format::A2B10G10R10_UNORM_PACK32 {
++            } else if matches!(plan.format, Format::R8_UNORM | Format::R8_SRGB) {
++                plan.view_formats.retain(|f| matches!(*f, Format::R8_UNORM | Format::R8_SRGB));
++            } else if matches!(plan.format, Format::A2B10G10R10_UNORM_PACK32 | Format::R32_SFLOAT) {
+                 plan.view_formats.clear();
+                 plan.flags = metal2vulkan::vk::ImageCreateFlags::from_raw(
+                     plan.flags.as_raw() & !metal2vulkan::vk::ImageCreateFlags::MUTABLE_FORMAT.as_raw(),
+                 );
+             }
+         }
+-        let plan = if memoryless || tiled_target(descriptor) {
++        let plan = if memoryless || is_tiled {
+             plan
+         } else {
+             self.with_undeclared_usage(plan, &layout, usage, &facts)?
+         };
+-        let plan = self.with_free_usage(plan, layout.texture_type)?;
++        // Skip with_free_usage on 1x tiled_target so storage_candidate / nan_clear cannot
++        // re-add STORAGE or MUTABLE_FORMAT and strip A650 UBWC.
++        let plan = if is_tiled && descriptor.sample_count == 1 {
++            plan
++        } else {
++            self.with_free_usage(plan, layout.texture_type)?
++        };
+         let image = self.new_texture_image(plan, &layout, descriptor, (hazard, initial))?;
+         // A multisampled depth the device renders faster out of `GENERAL` rests in the attachment
+         // layout between the passes that hold it (`texture/held_depth.rs`).
+--- a/translator/crates/metal2vulkan-runtime/src/texture/heap.rs
++++ b/translator/crates/metal2vulkan-runtime/src/texture/heap.rs
+@@ -3481,9 +3481,58 @@
+             .shared()
+             .textures
+             .facts(self.compile_device().profile());
+-        let plan = plan_image(&p.layout, descriptor.image_usage(), false, &facts)
++        let mut plan = plan_image(&p.layout, descriptor.image_usage(), false, &facts)
+             .map_err(|refusal| image_error(call, refusal))?;
+-        let optimal = self.with_free_usage(plan, p.layout.texture_type)?;
++        let heap_ubwc = descriptor.sample_count == 1
++            && !descriptor.own_image_usage().contains(TextureUsage::SHADER_WRITE)
++            && matches!(
++                plan.format,
++                metal2vulkan::vk::Format::A2B10G10R10_UNORM_PACK32
++                    | metal2vulkan::vk::Format::R32_SFLOAT
++                    | metal2vulkan::vk::Format::R8_UNORM
++                    | metal2vulkan::vk::Format::R8_SRGB
++                    | metal2vulkan::vk::Format::B8G8R8A8_UNORM
++                    | metal2vulkan::vk::Format::B8G8R8A8_SRGB
++            );
++        if heap_ubwc {
++            if matches!(
++                plan.format,
++                metal2vulkan::vk::Format::B8G8R8A8_UNORM | metal2vulkan::vk::Format::B8G8R8A8_SRGB
++            ) {
++                plan.view_formats.retain(|f| {
++                    matches!(
++                        *f,
++                        metal2vulkan::vk::Format::B8G8R8A8_UNORM
++                            | metal2vulkan::vk::Format::B8G8R8A8_SRGB
++                    )
++                });
++            } else if matches!(
++                plan.format,
++                metal2vulkan::vk::Format::R8_UNORM | metal2vulkan::vk::Format::R8_SRGB
++            ) {
++                plan.view_formats.retain(|f| {
++                    matches!(
++                        *f,
++                        metal2vulkan::vk::Format::R8_UNORM | metal2vulkan::vk::Format::R8_SRGB
++                    )
++                });
++            } else if matches!(
++                plan.format,
++                metal2vulkan::vk::Format::A2B10G10R10_UNORM_PACK32
++                    | metal2vulkan::vk::Format::R32_SFLOAT
++            ) {
++                plan.view_formats.clear();
++                plan.flags = metal2vulkan::vk::ImageCreateFlags::from_raw(
++                    plan.flags.as_raw()
++                        & !metal2vulkan::vk::ImageCreateFlags::MUTABLE_FORMAT.as_raw(),
++                );
++            }
++        }
++        let optimal = if heap_ubwc {
++            plan
++        } else {
++            self.with_free_usage(plan, p.layout.texture_type)?
++        };
+         let moves = self.tiles_serve(&optimal, tiled, p.size_and_align.size);
+         Ok(moves.map(|moves| HeapImage {
+             plan: optimal,

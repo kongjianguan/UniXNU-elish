@@ -15,6 +15,10 @@ current = measure.RUNS / 'win73trace01'
 
 
 def throttle_five(lines, events, frames, meters, excluded, start, end):
+    return throttle_cost(lines, events, frames, meters, excluded, start, end, level=5)
+
+
+def throttle_cost(lines, events, frames, meters, excluded, start, end, *, level):
     completions = []
     sensors = []
     pending = []
@@ -26,7 +30,7 @@ def throttle_five(lines, events, frames, meters, excluded, start, end):
             pending.clear()
             completions.append(time)
         if sensor := measure.thermal.match(line):
-            pending.append(sensor[3] == '1' and sensor[4] == '5')
+            pending.append(sensor[3] == '1' and sensor[4] == str(level))
     spans = []
     for left, right in zip(sensors, sensors[1:]):
         if not (left[2] and right[2] and right[1] - left[0] <= 4000000):
@@ -54,7 +58,7 @@ def throttle_five(lines, events, frames, meters, excluded, start, end):
             measure.require((row['sample']['num'], row['sample']['den']) == (625, 12), 'sample clock')
         for index, name in enumerate(host['methods']):
             elapsed[name] += host['delta'](left['method'][index], right['method'][index])['ticks']
-    measure.require(covered > 0, 'no host intervals in throttle 5')
+    measure.require(covered > 0, f'no host intervals in throttle {level}')
     cpu = []
     for row in events:
         if row['detail'].startswith('detail threads '):

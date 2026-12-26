@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+SCRATCH="/mnt/c/Users/he/.gemini/antigravity-cli/brain/64877d48-a6ac-4afa-bae0-a7f5d08b750f/scratch"
+ROOT="/mnt/c/Users/he/.config/alma/scratch/UniXNU-elish"
+
+echo "=== [1/2] Build gpuopt-v14-bundle (NB_IS_CLASS + zero-ARC drawIndexed/pipeline/ds + guard dead dump/skip) ==="
+/usr/bin/python3.12 -B "$SCRATCH/pack_gpu_opt_v14.py"
+
+echo "=== [2/2] Pack elish-clpc-v78-rc (v76 kernel + gpuopt-v14 + Tier-8 85 pruned daemons) ==="
+/usr/bin/python3.12 -B "$SCRATCH/pack_appleid_v35.py" \
+  --src "$ROOT/.local/images/elish-clpc-v76-cand/elish-clpc-v76-cand-debug-hil.img" \
+  --gpu-bundle "$ROOT/.local/win-draw-work/gpuopt-v14-bundle/NativeAdrenoMetal.bundle" \
+  --out-dir "$ROOT/.local/images/elish-clpc-v78-rc" \
+  --tag elish-clpc-v78-rc \
+  --prune-dead-daemons
+echo "=== V78_BUILD_DONE ==="

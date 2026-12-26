@@ -1,0 +1,74 @@
+--- a/src/freedreno/ir3/ir3.c
++++ b/src/freedreno/ir3/ir3.c
+@@ -231,8 +231,11 @@
+        * rate made it worth it regardless.
+        */
+       if (!v->ir || uses_significant_16bit_alu(v)) {
+-         /* Check that doubling the threadsize wouldn't exceed the regfile size */
+-         return regs_count * 2 <= compiler->reg_size_vec4;
++         /* Require at least 4 waves (2*wave_granularity) when doubling threadsize
++          * on A650 (reg_size_vec4=64): dropping to 2 waves on 17..32-reg shaders
++          * halves latency hiding and slows FP32 ALU by 2x (e.g. Genshin P12).
++          */
++         return regs_count * 2 <= compiler->reg_size_vec4 / 2;
+       } else {
+          return regs_count * 2 <= compiler->reg_size_vec4 / 4;
+       }
+--- a/src/freedreno/ir3/ir3_nir.c
++++ b/src/freedreno/ir3/ir3_nir.c
+@@ -2102,6 +2102,9 @@
+    bool in_preamble = false;
+    nir_foreach_block (block, entrypoint) {
+       nir_foreach_instr (instr, block) {
++         if (in_preamble && instr->type == nir_instr_type_tex)
++            return false;
++
+          if (instr->type != nir_instr_type_intrinsic)
+             continue;
+ 
+--- a/src/freedreno/ir3/ir3_legalize.c
++++ b/src/freedreno/ir3/ir3_legalize.c
+@@ -2544,10 +2544,13 @@
+       }
+    }
+ 
++   bool allow_early_preamble = !(ir3_shader_debug & IR3_DBG_NOEARLYPREAMBLE) ||
++      (so->type == MESA_SHADER_FRAGMENT && !so->key.msaa && !so->key.has_per_samp &&
++       !so->sample_shading && !(ir3_shader_debug & IR3_DBG_NOPREAMBLE));
+    so->early_preamble = can_speculate_preamble && has_preamble && !gpr_in_preamble &&
+       !pred_in_preamble && !relative_in_preamble &&
+       ir->compiler->info->props.has_early_preamble &&
+-      !(ir3_shader_debug & IR3_DBG_NOEARLYPREAMBLE);
++      allow_early_preamble;
+ 
+    /* On a7xx, sync behavior for a1.x is different in the early preamble. RaW
+     * dependencies must be synchronized with (ss) there must be an extra
+--- a/src/freedreno/ir3/ir3_nir_opt_preamble.c
++++ b/src/freedreno/ir3/ir3_nir_opt_preamble.c
+@@ -261,11 +261,25 @@
+ static bool
+ avoid_instr(const nir_instr *instr, const void *data)
+ {
++   const struct ir3_shader_variant *v = data;
++   bool want_early = v && v->type == MESA_SHADER_FRAGMENT &&
++      v->compiler->info->props.has_early_preamble &&
++      !v->key.msaa && !v->key.has_per_samp && !v->sample_shading;
++
++   if (want_early && instr->type == nir_instr_type_tex)
++      return true;
++
+    if (instr->type != nir_instr_type_intrinsic)
+       return false;
+ 
+    nir_intrinsic_instr *intrin = nir_instr_as_intrinsic(instr);
+-   
++   if (want_early &&
++       intrin->intrinsic != nir_intrinsic_copy_push_const_to_uniform_ir3 &&
++       intrin->intrinsic != nir_intrinsic_elect_any_ir3 &&
++       nir_intrinsic_has_access(intrin) &&
++       !(nir_intrinsic_access(intrin) & ACCESS_CAN_SPECULATE))
++      return true;
++
+    return intrin->intrinsic == nir_intrinsic_bindless_resource_ir3;
+ }
+ 

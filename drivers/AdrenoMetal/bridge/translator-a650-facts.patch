@@ -1,0 +1,29 @@
+--- a/translator/crates/metal2vulkan/src/device/driver_facts.rs
++++ b/translator/crates/metal2vulkan/src/device/driver_facts.rs
+@@ -787,6 +787,9 @@
+ /// The `deviceID` Turnip reports for the Adreno 740: its chip id (Mesa's `tu_device.cc`,
+ /// `props->deviceID = pdevice->dev_id.chip_id`; `freedreno_devices.py`, `FD740`).
+ pub(crate) const ADRENO_740: u32 = 0x4305_0a01;
++
++/// The `deviceID` Turnip reports for the Adreno 650 (SM8250 / elish): chip id 0x06050002.
++pub(crate) const ADRENO_650: u32 = 0x0605_0002;
+ 
+ /// The row of `fact` measured on Mesa's `driver` on the GPU `(vendor, device)`.
+ const fn mesa_on<F>(fact: F, driver: DriverId, (vendor, device): (u32, u32)) -> Measured<F> {
+@@ -2405,6 +2408,16 @@
+         (QUALCOMM_VENDOR_ID, ADRENO_740),
+     ),
+     mesa_on(
++        DriverFact::DontCareStoreIsOneOfMetals,
++        DriverId::MESA_TURNIP,
++        (QUALCOMM_VENDOR_ID, ADRENO_650),
++    ),
++    mesa_on(
++        DriverFact::ConstantOffsetUniformReadsPreloaded,
++        DriverId::MESA_TURNIP,
++        (QUALCOMM_VENDOR_ID, ADRENO_650),
++    ),
++    mesa_on(
+         DriverFact::ColorBlockDecodeIsMetals,
+         DriverId::MESA_RADV,
+         (AMD_VENDOR_ID, AMD_RADEON_780M),
