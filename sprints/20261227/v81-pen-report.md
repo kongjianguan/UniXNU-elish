@@ -25,3 +25,25 @@
 
 - **Live Pen Hardware Test (`C:\hil-runs\v81-pen-live3\probe\02_pen_strokes.png`)**: Full-screen accurate Apple Notes handwriting & drawing, 240 Hz IRQ stream (`gaps=0`), variable-width pressure, palm rejection (`n=38` finger events across 24,225 IRQs).
 - **Full Regression Certification (`C:\hil-runs\v81-pen48-cert-run1`)**: `ALL_PASS=True`, `0` panics, `0` GPU faults, `0` new crashes, `8/8 CS35L41`, SplashBoard `296 KB / 49 KB`, Apple ID armed, Weather/Maps/AppStore/Safari/BanGDream/Genshin all PASS, cold idle **`34.6°C CPU / 32.9°C GPU`**, `gx=c0`, `mask=0f`, `fastboot_back=True`.
+
+
+## v81-pen3 Fast-Swipe Zero-Break Update (2/2 Certified & Flashed)
+
+### Root Cause Caught on Live Hardware (`C:\hil-runs\v81-pen-diag\com12-live4.log`)
+- Every mid-stroke fast-swipe break on `v81-pen` was a `24–34 ms` (3–8 frames) WGP `p==0` dropout with displacement `jmp=436..980` raw units (`55–123 px`), which exceeded `v81-pen`'s fixed `kPenLiftJumpRaw = 320` (`40 px / 3.3 mm`) and was prematurely cut by our own guard (`4–8 ms` before real pressure recovered).
+- Shortest real human lift-to-re-touch gap across the session was `245 ms`.
+- Intermediate experiment `v81-pen2` also revealed an Apple `IOHIDEventDriver` / PencilKit state-machine rule: jumping directly from `(tip=1, range=1)` to `(tip=0, range=0)` in a single HID report leaves the PencilKit stroke unclosed.
+
+### Surgical Fix (`v81-pen3`, `scripts/wsl/elish-v81-pen-recipes/build_v81_pen3.py`)
+1. Preserved proven 1-packet-per-IRQ 240 Hz streaming in `NovatekNT36523.cpp`.
+2. Raised `kPenLiftJumpRaw` from `320u` to `4800u` (`600 px`) and `kPenGlitchGraceMs` from `48 ms` to `52 ms`.
+3. Enforced 2-step clean lift in `sendPenReleaseLocked()`: when `gPenTipDown` was true, ALWAYS emit `(tip=0, range=1, press=0)` first, then `(tip=0, range=0, press=0)`.
+
+### Hardware Evidence
+- **Live Fast-Swipe Torture Test (`C:\hil-runs\v81-pen3-live`)**:
+  - `com12-after.log`: **34 / 34** WGP `33–34 ms` pressure dropouts bridged (`bridged p0=34 ff=0 lifts p0=6 ff=0 max_ms=34`), `irq=7613 gaps=0 hid_err=0 overflow=0`.
+  - Visual screenshot `v81_pen3_perfect.png` + user confirmation: *"貌似确实没有断触了，我使劲划都划不出来"*.
+- **2/2 Independent Consecutive Full Daily-Driver Certification (`ALL_PASS=True`)**:
+  - Run 1 (`C:\hil-runs\v81-pen3-cert-run1`): `ALL_PASS=True`, `0` panics, `0` GPU faults, `0` new crashes, `8/8 CS35L41`, `G1_HOME_WIDGET=278317`, `G2_SETTINGS=2.18s`, `G1b_SPLASHBOARD=246581/39046`, `G6_bang=518999`, `G7_ys=473827`, orderly return to `fastboot`.
+  - Run 2 (`C:\hil-runs\v81-pen3-cert-run2`): `ALL_PASS=True`, `0` panics, `0` GPU faults, `0` new crashes, `8/8 CS35L41`, cold idle `34.2°C CPU / 32.9°C GPU`, `gx=c0`, `mask=0f`, `ifpc=118/117`, `fastboot_back=True`.
+- **Flashed Permanent Image**: `elish-clpc-v81-pen3-nodog.img` (`sha256=78a33743f03b408af991317c140b5f64292fb06fe28f19498639116166e83b57`) -> `boot_a`.
