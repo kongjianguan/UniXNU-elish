@@ -1,0 +1,39 @@
+# UniXNU Elish 本地构建配置示例
+# 复制为 elish-build.toml（已加入 .gitignore，或放在仓库外），填入你本机的真实路径。
+# 生成模板也可以运行：python3 scripts/build-elish.py init-config --out elish-build.toml
+
+[paths]
+# 输出目录（内核、构建日志、清单与 -debug-hil.img 镜像）
+out_dir = "./.local/build-out"
+
+# 经 prepare-source 准备好的 elish 源码树（含已应用的最新补丁集）
+device_tree = "/path/to/elish-prepared"
+
+# 上游 UniXNU 框架的 unixnu 可执行文件（留空则默认使用 <device_tree>/build/uniXNU-core/unixnu）
+unixnu_core = ""
+
+# BootShim + UEFI 基线启动镜像（用于提取引导程序并重新打包 FAT32 ESP）
+base_boot_img = "/path/to/baseline-watchdog-debug-hil.img"
+
+# 从 iPadOS 17.7.11 (21H461) IPSW 解压得到的 kernelcache.decompressed
+kernelcache = "/path/to/21H461/kernelcache.decompressed"
+
+# data ramdisk 镜像
+data_ramdisk = "/path/to/skip-setup-21H461-85GiB.dbr"
+
+[modules]
+# 本地驱动模块目录（gop_framebuffer 留空则默认使用 <device_tree>/build/gop/b14/GopFramebuffer）
+gop_framebuffer = ""
+usb_cdc_acm = "/path/to/drivers/UsbCdcAcm"
+elish_ufs = ""
+qcom_dwc3_archive = "/path/to/libQcomDwc3.a"
+
+[tools]
+# android bootimg 解包/打包脚本（若已在 PATH 中可用也可直接填写路径）
+unpack_bootimg = "/path/to/unpack_bootimg.py"
+mkbootimg = "/path/to/mkbootimg.py"
+
+[build]
+jobs = 8
+encode_prime = false
+extra_args = ""

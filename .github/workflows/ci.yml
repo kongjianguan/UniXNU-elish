@@ -1,0 +1,39 @@
+name: Repository Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify build lock and patch SHA-256 digests
+        run: python3 -B scripts/build-elish.py verify-patches
+
+      - name: Validate engineering DAG plan
+        run: python3 -B scripts/validate-dag.py
+
+      - name: Syntax check public build script
+        run: python3 -B -m py_compile scripts/build-elish.py
+
+      - name: Check git whitespace
+        run: git diff --check
+
+      - name: Reject tracked local configs, secrets, or proprietary binaries
+        run: |
+          bad=$(git ls-files | grep -E '(^|/)(\.env(\.|$)|elish-build\.toml$)|(\.(pem|key|p12|pfx|mobileprovision|jks|ipsw)$)' || true)
+          if [ -n "$bad" ]; then
+            echo "ERROR: forbidden sensitive or proprietary files tracked in git:"
+            echo "$bad"
+            exit 1
+          fi

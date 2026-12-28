@@ -1,30 +1,53 @@
-# UniXNU elish 架构
+# UniXNU Elish 系统架构
 
-移植目标是 Xiaomi Pad 5 Pro `elish` 上的 iPadOS 17.7.11（21H461）Darwin，处理器为 Snapdragon 870（SM8250）。早期调查的 UniXNU 版本为 `8542980d02b4d2cc5c32ee3542de1760b2562aac`，包含本地修改。历史外部任务产物: `unixnu_hw_probe_execve_launchd/DISPLAY_USB_TOUCH_ARCHITECTURE_REPORT.md`。
+目标设备为 Xiaomi Pad 5 Pro `elish`（SM8250-AC / Snapdragon 870，Wi-Fi 版），目标系统为 iPadOS 17.7.11（`21H461`）。
 
-早期 RAMDisk 实验路径依次经过 UEFI `uefi-elish` 与 DarwinBoot、`boot_args`、XNU Mach-O 的 `arm_init`、`md0` 的 APFS RAMDisk，以及位于 `/sbin/launchd` 的 EL0 PID 1。该次实验缺少 RAMDisk 根挂载、信任接受和程序执行的真机证据。历史外部任务产物: `unixnu_hw_probe_execve_launchd/RAMDISK_HARDWARE_BOOT_REPORT.md`。
+> 本文档已更新至 **2026 年 12 月**的源码与补丁状态。2026 年 11 月的早期 RAMDisk 探针记录已归档至 [sprints/](../sprints/) 与 [复盘记录](postmortem/2026-11-24-console-stub-investigation.md)。
 
-## 应用安装
+## 整体分层
 
-帧率监测的“安装 IPA”从系统文件选择器取得文件访问权限。安装页面通过 libarchive 与 Foundation 读取主应用信息，向系统安装服务提交文件。提交需要宿主具有安装权限。成功后再检查系统登记的应用标识、版本和构建号。用户点击“在 App Store 中查看”时，客户端才向 Apple 查询应用标识。[安装页](../scripts/elish-performance-app/EPApplicationInstall.m) · [安装包信息](../scripts/elish-performance-app/EPInstallCatalog.m)
+```text
+BootShim + UEFI (基线 boot.img)
+        │
+        ▼  FAT32 ESP (/EFI/UniXNU/Payloads/kernel.macho + unixnu.toml)
+XNU 内核 (iPadOS 17.7.11 / 21H461) + UniXNU elish-v2 补丁集
+        ├── 早期看门狗 (early-watchdog.patch / elish-ufs-r45-watchdog.patch)
+        ├── 显示与帧节奏 (GopFramebuffer + fence-tri-state + elish-display-pace/sync)
+        ├── GPU 与图形桥接 (Adreno650 + elish-gpu-budget/application + AdrenoMetal/Turnip)
+        ├── 存储与内存 (ElishUfs + elish-managed-ram + t970-memory-outside-pages)
+        ├── 输入与外设 (NovatekNT36523 120Hz 触控 + UsbCdcAcm / libQcomDwc3.a)
+        ├── 多媒体 (elish-venus + elish-audio-hal)
+        └── 应用与签名 (ElishFairPlay + elish-appsync + 帧率监测应用)
+        │
+        ▼
+iPadOS 用户态 (launchd / SpringBoard / 应用)
+```
 
-项目自有组件使用[更新策略](../tools/adrenoprobed/hotupdate-policy.json)定义文件清单和依赖。[更新工具](../scripts/elish-hotupdate/transfer.py)通过 USB 或加密 TCP 传输已验签的更新包，由设备核查当前组件身份、候选文件签名和依赖。每次验证同时记录启动提交、镜像摘要和系统返回值。[安装与更新验证](../sprints/20261216/system-install-reload/REPORT.md)
+## 核心补丁与模块职责
 
-目标设备为 Wi-Fi 版 `elish`。2026 年 12 月 14 日的调研报告收录了各机型的公开资料、应用签名与安装流程、更新和重启验证方法。报告中的 `sheng` 案例使用 iPadOS 27.0.1，本机使用 17.7.11。[小米平板 5 Pro 的 IPA 安装调研](research/UniXNU_iPadOS_IPA_Research_Pad5Pro.md)
+完整路径、应用顺序与 SHA-256 锁定在 [scripts/elish-build-lock.json](../scripts/elish-build-lock.json) 中，由 [scripts/build-elish.py](../scripts/build-elish.py) 统一校验与组装。
 
-## 补丁清单
+| 类别 | 组件 / 补丁 | 职责 |
+|---|---|---|
+| 板级基线 | `c581af28` + `elish-c581af2.patch` + `wifi-ajfix-p1-all-v3.patch` | 设备树、P1 显示与 Wi-Fi 基础支持 |
+| 稳定性与恢复 | `early-watchdog.patch`、`elish-ufs-r45-watchdog.patch` | 异常或早期挂死时自动复位回 `fastboot` |
+| 显示链路 | `fence-tri-state.patch`、`elish-display-pace.patch`、`elish-display-sync.patch` | 三态 Fence 消除冷启动黑屏，控制帧节奏与同步 |
+| 性能与内存 | `elish-performance.patch`、`elish-managed-ram.patch`、`elish-encode-prime.patch` | CPU/GPU 性能调优、受管内存与可选三簇编码软绑定 |
+| 图形栈 | `elish-gpu-budget.patch`、`elish-gpu-application.patch`、`drivers/AdrenoMetal/bridge/` | GPU 预算管理、Metal-to-Vulkan/Turnip 桥接（含最新 A650 FP16 实验补丁） |
+| 多媒体 | `elish-venus.patch`、`elish-audio-hal.patch` | 视频编解码与音频 HAL |
+| 应用与签名 | `drivers/ElishFairPlay/`、`elish-appsync.patch` | FairPlay 设备驱动注册、AppSync 运行时与 trust cache |
 
-| 产物或更改 | 已记录的证据及边界 |
-|---|---|
-| 六条 DIT 指令 | `kernel_dit_fixed.macho` 修改 `__TEXT_EXEC` 中的六条指令，其 SHA-256 为 `51d29b1180e7bd584eb4ca46a767e28e2c3bae7bf21fa2b3f305c3bbee390e01`。历史外部任务产物: `unixnu_hw_probe_execve_launchd/CONSOLE_RESTORE_AND_FULL_AUDIT_REPORT.md`。 |
-| 控制台入口 | 该 DIT 修正内核的 `0xfffffff00bf91ea8` 为 `mov w0, #0; ret`。恢复时需要核对原始字节和内核哈希；参见[事件记录](postmortem/2026-11-24-console-stub-investigation.md)。 |
-| 图形接入 | 图形构建在 `_initialize_screen` 的 `0xfffffff00b9cdd44` 放置跳转，代码位于 `0xfffffff00bfd6000`。其 DIT 修正输入仍包含控制台替换。历史外部任务产物: `unixnu_hw_probe_execve_launchd/GUI_BOOT_IMAGE_BUILD_REPORT.md`。 |
-| BCM 死锁旁路与图形点亮 | 镜像 `uefi-elish-bcm-fixed-gui.img`（SHA-256 `884fbbb81c4aebd8a938ada8d3d22bf1d1dc84ed0adf858e9617eccfa852b642`）在 `_PE_create_console` 处通过 `b 0xfffffff00bf91f3c` 旁路引发总线死锁的 BCM2837 `0x3c0fc000` 物理地址访问。2026-11-24 在 `551038f4` 上临时引导，屏幕消除绿条并呈现诊断界面。历史外部任务产物: `unixnu_hw_probe_execve_launchd/DIRECT_HIL_BOOT_REPORT.md`。 |
-| 触控驱动实现 | `drivers/NovatekNT36523/`（`libNovatekNT36523.a`）实现 QUPv3 SE4 SPI（`0x00990000`）Mode 0 传输与 65 字节多点触控解码，导出坐标快照接口。验证内核以 0 错误、0 警告链接通过。 [触控子系统](subsystems/touch.md) |
-| USB 驱动实现 | `drivers/UsbCdcAcm/`（`libQcomDwc3.a`）实现 Synopsys DWC3（`0x0a600000`）与 Femto PHY（`0x088e3000`）的高速外设模式软复位与 CDC-ACM，导出双向数据接口。验证内核以 0 错误、0 警告链接通过。 [USB 子系统](subsystems/usb.md) |
-| 统一内核与原版信任链 | `scripts/build-unified-kernel.py` 将触控和 USB 静态库合入主内核，生成 `kernel_unified.macho`（SHA-256 `0266414ac0e56594a5fcf0bec090e9e2d1da325cb71d45f5bc09aa0b1dd9d58a`），未定义符号为 0。iPadOS 17.7.11（21H461）IPSW 完成解密校验并生成原版 `launchd` 与 `dyld` 的 `21H461-official-v2.bundle`。历史外部任务产物: `unixnu_hw_probe_execve_launchd/UNIFIED_KERNEL_AND_IPSW_AUDIT_REPORT.md`。 |
-| 根卷与信任 | 候选产物包含 APFS 映像、签名页面为 4096 字节的 ad hoc 签名程序和版本 2 TrustCache 模块。包含这些文件不能证明根挂载或信任接受成功。参见[操作步骤](cookbook/reproducible_build_and_boot.md)。 |
+## 应用安装与热更新
 
-已验证点亮的图形镜像 SHA-256 为 `884fbbb81c4aebd8a938ada8d3d22bf1d1dc84ed0adf858e9617eccfa852b642`；触控与 USB 驱动均已完成交叉编译与独立验证内核链接。三项核心交付物均已完成工程实现。
+- **IPA 安装**：帧率监测应用（[scripts/elish-performance-app/](../scripts/elish-performance-app/)）通过系统文件选择器读取 IPA，校验信息并提交至系统安装服务。
+- **自有组件热更新**：使用 [tools/adrenoprobed/hotupdate-policy.json](../tools/adrenoprobed/hotupdate-policy.json) 定义清单与依赖，经 [scripts/elish-hotupdate/transfer.py](../scripts/elish-hotupdate/transfer.py) 传输已验签更新包。
+- **机型调研**：[小米平板 5 Pro 的 IPA 安装调研](research/UniXNU_iPadOS_IPA_Research_Pad5Pro.md)。
 
-[显示](subsystems/display.md)、[触摸](subsystems/touch.md)和 [USB](subsystems/usb.md) 文档分别记录各自的硬件边界。[决策记录](../.agents/notes/implemented/architecture/2026-11-24-unixnu-elish-port-reproducibility.md)说明证据的保留方式。
+## 子系统参考
+
+- [显示](subsystems/display.md)
+- [触摸](subsystems/touch.md)
+- [USB](subsystems/usb.md)
+- [子系统文档索引](subsystems/README.md)
+
+实际构建步骤见 [用户构建指南](user/guide/building.md) 与 [可复现构建与启动手册](cookbook/reproducible_build_and_boot.md)。

@@ -1,0 +1,263 @@
+{
+  "schema_version": 1,
+  "target": {
+    "device": "elish",
+    "model": "Xiaomi Pad 5 Pro (Wi-Fi)",
+    "soc": "SM8250-AC (Snapdragon 870)",
+    "os": "iPadOS 17.7.11",
+    "build": "21H461"
+  },
+  "upstream": {
+    "unixnu_framework": {
+      "url": "https://github.com/UniXNU/UniXNU",
+      "description": "UniXNU 主框架、OS profile、构建工具链与设备配置索引"
+    },
+    "elish_board_base": {
+      "url": "https://github.com/hpadmx/UniXNU-elish",
+      "commit": "c581af28b1be8bb5b2e68ddf3bfb6106c57c1058",
+      "description": "elish 板级基线源码树（原维护者工作区中的 wt-b2-persist）",
+      "tracked_paths": [
+        "board.toml",
+        "configs/elish-v2_defconfig",
+        "release-recipe.toml",
+        "drivers",
+        "hal",
+        "package",
+        "scripts",
+        "patches"
+      ],
+      "extra_paths": [
+        "build/elish_debug_device.inc",
+        "build/prepare-kernel-offline.py",
+        "build/gop/b14/GopFramebuffer/NativeLegacyDisplay.cpp"
+      ]
+    }
+  },
+  "required_tools": {
+    "common": ["git", "python3", "patch"],
+    "build": ["clang", "ld.lld", "llvm-nm", "mcopy", "fsck.fat"],
+    "optional": ["fastboot", "rcodesign", "zstd"]
+  },
+  "user_supplied_inputs": [
+    {
+      "key": "kernelcache",
+      "description": "从 iPadOS 17.7.11 (21H461) IPSW 解压得到的 kernelcache.decompressed（禁止提交到 Git）"
+    },
+    {
+      "key": "data_ramdisk",
+      "description": "data ramdisk 镜像（例如 skip-setup-21H461-85GiB.dbr）"
+    },
+    {
+      "key": "base_boot_img",
+      "description": "带 BootShim+UEFI 的基线启动镜像（用于提取 --kernel 并重打包 FAT32 ESP）"
+    },
+    {
+      "key": "gop_framebuffer",
+      "description": "GopFramebuffer 本地驱动目录（通常位于 base_tree/build/gop/b14/GopFramebuffer）"
+    },
+    {
+      "key": "usb_cdc_acm",
+      "description": "UsbCdcAcm 本地驱动目录（driver:UsbCdcAcm）"
+    },
+    {
+      "key": "qcom_dwc3_archive",
+      "description": "libQcomDwc3.a 静态库（用于 XNU_EXTRA_LD_ARCHIVES force_load）"
+    }
+  ],
+  "kernel_patch_series": [
+    {
+      "path": "scripts/wsl/patches/elish-c581af2.patch",
+      "sha256": "54dadcf2f8f4600ace7e19ef6c03d7679a6ddcdde1f3c1771b433ca3a34f5383",
+      "mode": "git_apply",
+      "whitespace": "nowarn",
+      "description": "基于 c581af28 的 elish 板级补丁"
+    },
+    {
+      "path": "sprints/20261212/p1-v3-probe/wifi-ajfix-p1-all-v3.patch",
+      "sha256": "12829720eb29766c56fb0b7e93da4295f1efdd778a50d2a4be0b98d0b66c84a3",
+      "mode": "patch_skip_lines",
+      "skip_lines": 5,
+      "description": "P1 显示与 Wi-Fi 综合补丁（跳过前 5 行删除 .git 的元数据）"
+    },
+    {
+      "path": "scripts/wsl/patches/elish-venus.patch",
+      "sha256": "17a21f38fc38fea4da52e9f78113c7a17187624762c5622157145b9aec212a25",
+      "mode": "git_apply",
+      "whitespace": "nowarn",
+      "description": "Venus 视频编解码补丁"
+    },
+    {
+      "path": "scripts/wsl/patches/elish-p1-inputs.patch",
+      "sha256": "755951dace527d9fd1240568a3b57ccedd7af3f7ec33ee02a7b90812fe87d613",
+      "mode": "git_apply",
+      "description": "P1 输入子系统补丁"
+    },
+    {
+      "path": "scripts/wsl/patches/elish-audio-hal.patch",
+      "sha256": "052cfcc252f6f72500776c03a4eeaa4bfe282b18c2e4ca52d9f1dbb07a45b650",
+      "mode": "git_apply",
+      "description": "音频 HAL 补丁"
+    },
+    {
+      "path": "scripts/wsl/patches/elish-ufs-input.patch",
+      "sha256": "10fb501870dcec12358a4dd01d147cb6f42dae733bb0835af9785cd636e4db52",
+      "mode": "verify_applied",
+      "description": "UFS 存储输入补丁（前置补丁已包含，校验反向可应用）"
+    },
+    {
+      "path": "scripts/wsl/patches/elish-sensor-policy.patch",
+      "sha256": "a88827f68b4101e7094bf03f50eb38b14fe228e4616aa86be55c6713333700ba",
+      "mode": "verify_applied",
+      "description": "传感器策略补丁（前置补丁已包含，校验反向可应用）"
+    },
+    {
+      "path": "scripts/wsl/patches/t970-memory-outside-pages.patch",
+      "sha256": "c05315ff2b9a78b7f03b06c04f83fc46c75c8c42fa732e921f212e747c5ce079",
+      "mode": "verify_applied",
+      "description": "T970 越界页内存补丁（前置补丁已包含，校验反向可应用）"
+    },
+    {
+      "path": "scripts/wsl/patches/elish-display-pace.patch",
+      "sha256": "ecd6868e2547b89cd0aa5b1747764575cb341ad97261369470a516a4b1f0317c",
+      "mode": "git_apply",
+      "description": "显示帧节奏控制补丁"
+    },
+    {
+      "path": "scripts/wsl/patches/elish-display-sync.patch",
+      "sha256": "b3fbcd4885d54be9e75a38da9db5c1038fa620bf0ecaa21bc22ec5f1b671380e",
+      "mode": "git_apply",
+      "description": "显示同步补丁"
+    },
+    {
+      "path": "sprints/20261212/p0-watchdog-amfi/early-watchdog.patch",
+      "sha256": "9b06262d4e1852483bd35bc168311769b6d072ff1c2dd08e6a4002355d283ebc",
+      "mode": "xnu_series",
+      "dest": "patches/xnu/early-watchdog.patch",
+      "description": "早期看门狗补丁（保障异常时自动回到 fastboot）"
+    },
+    {
+      "path": "scripts/wsl/patches/elish-performance.patch",
+      "sha256": "0739223df5fc123ccaf754fa6de98c3adc8295479b1d7559675c06f7b315fd91",
+      "mode": "git_apply",
+      "description": "CPU/GPU 性能调优补丁"
+    },
+    {
+      "path": "scripts/wsl/patches/elish-gpu-budget.patch",
+      "sha256": "3645d088bf1d3abd5bc0d386f4fb825d51d044d96bc998e777041195a5cb93bf",
+      "mode": "git_apply",
+      "description": "GPU 内存预算补丁"
+    },
+    {
+      "path": "scripts/wsl/patches/elish-gpu-application.patch",
+      "sha256": "21274a1d66365e4ac926c4f1b49949ec3bb3a7462edb05efa88e99b0ffcddaf6",
+      "mode": "git_apply",
+      "description": "GPU 应用调度补丁"
+    },
+    {
+      "path": "sprints/20261208/hil-run45-metrics/build/watchdog-900/elish-ufs-r45-watchdog.patch",
+      "sha256": "6bb831b742c8404fb279633b3085efe18c5ea909929041fb43215f937f303401",
+      "mode": "git_apply",
+      "whitespace": "error",
+      "description": "R45 900s UFS 看门狗补丁"
+    },
+    {
+      "path": "scripts/wsl/patches/elish-managed-ram.patch",
+      "sha256": "f3bd06dca683133f476750634f99d6faae9e1650b5031eabe2dcd08fda1a7df7",
+      "mode": "xnu_series",
+      "dest": "patches/xnu/elish-managed-ram.patch",
+      "description": "受管 RAM 补丁"
+    },
+    {
+      "path": "scripts/wsl/patches/elish-appsync.patch",
+      "sha256": "d3b547b9b6bb18a4e88fd580d57c2fecd2d7beab052c400f9a14de5933f14dd7",
+      "mode": "xnu_series",
+      "dest": "patches/xnu/elish-appsync.patch",
+      "description": "AppSync 运行时与 trust cache 补丁"
+    },
+    {
+      "path": "scripts/wsl/patches/elish-encode-prime.patch",
+      "sha256": "c43ca054cda120f1d7a3a173b20c0cc130e3d5f4c273cbfac7c5c8b5d10f85f8",
+      "mode": "xnu_series",
+      "dest": "patches/xnu/elish-encode-prime.patch",
+      "description": "三簇编码线程软绑定补丁（默认关闭，启动参数 elish-encode-prime=1 开启）"
+    },
+    {
+      "path": "sprints/20261211/fence-tri-state/fence-tri-state.patch",
+      "sha256": "8f99595ee1482b7125ab0d73a8e59e1cb20048bf917f4aeff20b62fdf4f2b5a4",
+      "mode": "patch_p1",
+      "description": "三态显示 Fence 补丁（消除冷启动黑屏）"
+    }
+  ],
+  "installed_sources": [
+    {
+      "src": "scripts/wsl/performance/ElishPerformance.h",
+      "sha256": "f445d8f7c9b9de67efb28ac1456380edf2312a496b18e019fadc2643fd866b32",
+      "dests": [
+        "package/ElishPerformance.h",
+        "drivers/Adreno650/ElishPerformance.h",
+        "build/gop/b14/GopFramebuffer/ElishPerformance.h"
+      ]
+    },
+    {
+      "src": "scripts/wsl/performance/PerformanceCPU.inc",
+      "sha256": "fe83e8c8f6a5331f4c02326e6fe30882d4fd2a434e431afa8d650cf3ef13ed15",
+      "dests": ["package/PerformanceCPU.inc"]
+    },
+    {
+      "src": "scripts/wsl/performance/PerformanceGPU.inc",
+      "sha256": "b444cdd6dfeb5d1a7f3e1f25bd73e3997ff1ac76a888f2a7c26e28039c028c54",
+      "dests": ["package/PerformanceGPU.inc"]
+    },
+    {
+      "src": "scripts/wsl/performance/PerformanceDriver.inc",
+      "sha256": "7c3d6c173b8ab87f4b9c020898977bddd66d103b4870f6ef0fab9fcfb711cdba",
+      "dests": ["drivers/Adreno650/PerformanceDriver.inc"]
+    },
+    {
+      "src": "scripts/wsl/performance/PerformanceDisplay.inc",
+      "sha256": "61da0f42fc10b76b7375abd851ba7a3b16219c6992ecdfcf7d0e50f88851b183",
+      "dests": ["build/gop/b14/GopFramebuffer/PerformanceDisplay.inc"]
+    }
+  ],
+  "fairplay_driver": {
+    "xnu_patch": {
+      "path": "scripts/wsl/patches/elish-fairplay.patch",
+      "sha256": "cc72a410cf29509bdf3e488e1931f9474aa617e9b8792ef14820d9af82759133"
+    },
+    "client_patch": {
+      "path": "scripts/wsl/patches/elish-fairplay-client.patch",
+      "sha256": "bf1ab704c1578c4cdb0c9a79990e3ae77035047ed0f5d49c8360260be718737c"
+    },
+    "sources": [
+      {
+        "path": "drivers/ElishFairPlay/ElishFairPlay.cpp",
+        "sha256": "ef64f0249b7b57a43b54382474f3ecd441871e69ffd2b50b58bbfb94582cdb4e"
+      },
+      {
+        "path": "drivers/ElishFairPlay/ElishFairPlayProtocol.cpp",
+        "sha256": "c3cef8df4ed8691c2a402ae66e87bfba99082db62cc90c33221b41e7fdfb329d"
+      },
+      {
+        "path": "drivers/ElishFairPlay/ElishFairPlayProtocol.h",
+        "sha256": "a8b29210c0558056f8f7c723be07427b805b6b5e0408b9ec57ea8a55f9478414"
+      }
+    ]
+  },
+  "metal_experimental_patches": [
+    {
+      "path": "drivers/AdrenoMetal/bridge/translator-a650-fp16.patch",
+      "sha256": "3a85afb0c893ef4ea01ccbd8b9dc13a819b743c393619d733f6d772d35e45bf9",
+      "description": "A650 原生半精度（FP16）整库静态库补丁（2026-12-19 最新进度）"
+    },
+    {
+      "path": "drivers/AdrenoMetal/bridge/translator-a650-fp16-runtime.patch",
+      "sha256": "c76f079acf918fadc7ab238533fe0f663c482d13dc54deb906738cf2fbcb9ad8",
+      "description": "A650 FP16 运行时开关补丁"
+    },
+    {
+      "path": "drivers/AdrenoMetal/bridge/translator-unsafeoff.patch",
+      "sha256": "bb2fa3c6a94d64c3d94be6dd260ae6de34907285b798ddc1421dd17be0bc0e84",
+      "description": "沙箱对照实验补丁（仅用于对照验证，默认不启用）"
+    }
+  ]
+}

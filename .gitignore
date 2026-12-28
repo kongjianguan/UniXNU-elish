@@ -20,6 +20,22 @@ review-input/
 .DS_Store
 __pycache__/
 *.pyc
+elish-build.toml
+
+# 敏感凭证、私钥与本机环境变量（严禁提交）
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.mobileprovision
+*.jks
+id_rsa*
+id_ed25519*
+*credentials*.json
+*secrets*.json
+*token*.json
 
 # autonomous-loop 巡检推流冷却状态（本机运行时产物）
 .alma/auto-nudges.json

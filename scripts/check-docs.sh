@@ -68,8 +68,10 @@ if grep -rnE "codex exec|fast_iteration|strict_dual_gate" AGENTS.md README.md NE
     exit 1
 fi
 
-DEVELOPER_DIR=/Library/Developer/CommandLineTools git diff --check
-DEVELOPER_DIR=/Library/Developer/CommandLineTools git diff --cached --check
-base=$(DEVELOPER_DIR=/Library/Developer/CommandLineTools git merge-base main HEAD)
-DEVELOPER_DIR=/Library/Developer/CommandLineTools git diff --check "$base..HEAD"
+git diff --check
+git diff --cached --check
+if git rev-parse --verify main >/dev/null 2>&1; then
+    base=$(git merge-base main HEAD)
+    git diff --check "$base..HEAD"
+fi
 printf '%s\n' 'DOCS PASS (links, prose, headings, legacy paths and Git whitespace through branch history)'

@@ -1,57 +1,72 @@
-# 构建并启动 elish RAMDisk 候选镜像
+# 可复现构建与临时引导手册
 
-此流程复现已记录的诊断候选产物。需要原始输入和一台提供 Apple clang、`ld`、`vtool`、`codesign`、`hdiutil` 和 `diskutil` 的 macOS 电脑。Laptop-Misaka 提供 WSL Ubuntu 24.04、Python 3.12、AArch64 clang、`ld.lld`、`abootimg`、mtools、`fsck.fat` 和 Windows `fastboot.exe`。源码目录为 `/home/misaka/workspace/unixnu-elish-build/UniXNU`；板级文件位于 `/mnt/d/devv/UniXNU-elish`。构建前记录版本、本地修改和输入哈希。
+本手册说明如何从本仓库与固定基线源码树复现最新的 `elish` 调试镜像（`-debug-hil.img`）。面向普通开发者的精简版说明见 [docs/user/guide/building.md](../user/guide/building.md)。
 
-1. 在 macOS 的任务目录中，使用此前复制的源码构建诊断程序：
+## 前提条件
 
-   ```sh
-   clang -target arm64-apple-darwin -c .scratch/apfs-sdk/native-user.S -o .scratch/apfs-sdk/native-darwin.o
-   ld -arch arm64 -static -e _start -platform_version ios 17.0 17.0 .scratch/apfs-sdk/native-darwin.o -o .scratch/apfs-sdk/native-darwin-linked
-   vtool -set-build-version ios 17.0 17.0 -replace -output .scratch/apfs-sdk/launchd.macho .scratch/apfs-sdk/native-darwin-linked
-   codesign --force --sign - --pagesize 4096 --identifier org.blu-sharky.native4k-fixture .scratch/apfs-sdk/launchd.macho
-   codesign --verify --strict --verbose=4 .scratch/apfs-sdk/launchd.macho
-   codesign -dvvv .scratch/apfs-sdk/launchd.macho
-   ```
+- 操作系统：Linux / WSL2（Ubuntu 24.04 推荐）或 macOS
+- 工具：`git`、`python3`（3.11+）、`patch`、`clang`、`ld.lld`、`llvm-nm`、`mcopy`（`mtools`）、`fsck.fat`（`dosfstools`）
+- 可选：`fastboot`（用于临时引导）、`rcodesign`、`zstd`
+- 外部输入：见 [scripts/elish-build-lock.json](../../scripts/elish-build-lock.json) 中的 `upstream` 与 `user_supplied_inputs`
 
-   记录 CDHash。已记录输入生成 `2acb520dcd53095dbbd11cfd7ebe09c717d6f69e`，程序更改后使用新的 CDHash。该源码生成可执行探针，完整系统 launchd 需要其他组件。历史外部任务产物: `unixnu_hw_probe_execve_launchd/APFS_MOUNTROOT_AND_STANDALONE_LAUNCHD_REPORT.md`。
+## 步骤
 
-2. 在 macOS 的任务目录中新建工作目录，创建并填充 APFS 映像。将 `PROBE` 替换为已签名程序的绝对路径，将 `MOUNT` 替换为已存在的空目录：
+### 1. 检查本机环境与补丁完整性
 
-   ```sh
-   hdiutil create -size 32m -layout NONE -fs APFS -volname UniXNU-Root -type UDTO ramdisk.cdr
-   hdiutil attach -readwrite -nobrowse -owners off -mountpoint MOUNT ramdisk.cdr
-   mkdir -p MOUNT/sbin
-   cp PROBE MOUNT/sbin/launchd
-   chmod 0755 MOUNT/sbin/launchd
-   codesign --verify --strict --verbose=4 MOUNT/sbin/launchd
-   hdiutil detach MOUNT
-   cp ramdisk.cdr scratch-data.img
-   shasum -a 256 scratch-data.img
-   ```
+```bash
+python3 -B scripts/build-elish.py doctor
+python3 -B scripts/build-elish.py verify-patches
+```
 
-   重新以只读方式挂载并核对文件、权限和 APFS 卷。传输 `scratch-data.img` 时使用获准的构建工作树。历史外部任务产物: `unixnu_hw_probe_execve_launchd/RAMDISK_PREPARATION_AND_USERLAND_VERIFY_REPORT.md`。
+预期输出：工具均显示 `OK`，且 `PATCH VERIFY OK (32 files verified against elish-build-lock.json)`。
 
-3. 在 WSL 中向输入 bundle 追加已记录的 CDHash。程序更改时，替换为新的 CDHash：
+### 2. 导出并应用最新补丁集
 
-   ```sh
-   cd /home/misaka/workspace/unixnu-elish-build/UniXNU
-   python3 scripts/trust-append-module.py out/elish/experiments/node22-userland-launchd-v1/runtime-node22-zlib-exec-v2/esp/EFI/UniXNU/Payloads/kernel.macho.trustcache /mnt/d/devv/UniXNU-elish/kernel.macho.launchd-2acb.trustcache 2acb520dcd53095dbbd11cfd7ebe09c717d6f69e
-   ```
+将基线板级仓库（commit `c581af28b1be8bb5b2e68ddf3bfb6106c57c1058`）导出到一个全新目录，按锁定顺序应用全部 19 项内核/板级补丁、5 项性能源码片段以及 `ElishFairPlay` 驱动：
 
-   命令追加版本 2 模块。核对输入 bundle 的来源和输出条目；已记录的输入属于候选文件，其与硬件镜像的对应关系尚未确认。
+```bash
+python3 -B scripts/build-elish.py prepare-source \
+  --base /path/to/elish-base-c581af28 \
+  --out  /path/to/elish-prepared
+```
 
-4. 已记录的构建器检查固定输入哈希，并在输出已经存在时停止。保留现有输出，并在执行前检查其路径：
+预期结果：输出 `SOURCE READY` 并生成 `<out>/elish-source-manifest.json`。
 
-   ```sh
-   python3.12 /mnt/d/devv/UniXNU-elish/build_ramdisk_userland.py
-   ```
+### 3. 编写本地配置并执行构建预检
 
-   检查 `out/elish/experiments/hw-ramdisk-userland-v1` 下生成的 `sha256.txt`、`fat-check.txt`、`esp-directory.txt` 和 `boot-verification.txt`。镜像包含 `rd=md0`，ADT 身份使用随机值，输出哈希可能不同。历史外部任务产物: `unixnu_hw_probe_execve_launchd/RAMDISK_BOOT_IMAGE_BUILD_REPORT.md`、`unixnu_hw_probe_execve_launchd/GUI_BOOT_IMAGE_BUILD_REPORT.md`。 [控制台事件](../postmortem/2026-11-24-console-stub-investigation.md)
+```bash
+python3 -B scripts/build-elish.py init-config --out elish-build.toml
+# 编辑 elish-build.toml 填入真实路径
+python3 -B scripts/build-elish.py doctor --config elish-build.toml --strict
+python3 -B scripts/build-elish.py build  --config elish-build.toml --dry-run
+```
 
-5. 设备处于 Fastboot 状态时，在 WSL 执行已记录的内存启动命令：
+预期结果：`DRY-RUN OK`，且 `elish-build.toml` 被 `.gitignore` 忽略不会被误提交。
 
-   ```sh
-   python3.12 -u /mnt/d/devv/UniXNU-elish/hil_runner.py /mnt/d/devv/UniXNU-elish/uefi-elish-ramdisk-userland.img --timeout 90
-   ```
+### 4. 构建内核并打包镜像
 
-   运行器使用序列号 `551038f4`。记录 Fastboot 重新连接、运行器输出与镜像哈希，分别为根挂载和 PID 1 执行采集运行证据。历史外部任务产物: `unixnu_hw_probe_execve_launchd/RAMDISK_HARDWARE_BOOT_REPORT.md`。
+```bash
+python3 -B scripts/build-elish.py build \
+  --config elish-build.toml \
+  --tag elish-latest \
+  --jobs 8
+```
+
+如需验证三簇编码线程软绑定（默认关闭），追加 `--encode-prime`。构建完成后输出目录将包含：
+
+- `<tag>-debug-hil.img`（体积校验 ≤ 195 MiB）
+- `<tag>.manifest.json`（含镜像与内核 SHA-256、体积、启动参数）
+
+### 5. 临时引导验证
+
+设备进入 Fastboot（`18d1:d00d`）后，使用内存引导：
+
+```bash
+fastboot boot ./.local/build-out/elish-latest-debug-hil.img
+```
+
+> 请勿在未获明确批准的情况下使用 `fastboot flash` 写入设备分区。验证完成后确认设备可通过看门狗或重启回到 Fastboot。
+
+## 历史说明
+
+早期（2026-11-24）的 macOS + `build_ramdisk_userland.py` 诊断 RAMDisk 探针流程已由上述流程取代，相关历史证据保存在 `sprints/` 与 [控制台复盘记录](../postmortem/2026-11-24-console-stub-investigation.md) 中。
