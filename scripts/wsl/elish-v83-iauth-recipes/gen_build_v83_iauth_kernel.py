@@ -9,8 +9,8 @@ Keeps ALL v81-pen3 stylus, CLPC/DCVS, GPU, Audio, and Anti-Cheat invariants 100%
 """
 from pathlib import Path
 
-SRC = Path('/mnt/c/Users/he/.config/alma/scratch/UniXNU-elish/scripts/wsl/elish-v81-pen-recipes/build_v81_pen3.py')
-DST = Path('/mnt/c/Users/he/.gemini/antigravity-cli/brain/64877d48-a6ac-4afa-bae0-a7f5d08b750f/scratch/build_v83_iauth_kernel.py')
+SRC = Path(__file__).resolve().parents[1] / 'elish-v81-pen-recipes' / 'build_v81_pen3.py'
+DST = Path(__file__).resolve().parent / 'build_v83_iauth_kernel.py'
 
 txt = SRC.read_text(encoding='utf-8').replace('\r\n', '\n')
 

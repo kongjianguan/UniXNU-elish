@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build gpuopt-v13-bundle (gpuopt-v4 + universal MTLStoreActionUnknown fix for ALL Metal apps)."""
 import hashlib
+import os
 import tarfile
 if not hasattr(hashlib, 'file_digest'):
     def _file_digest(f, alg):
@@ -25,8 +26,8 @@ import subprocess
 import sys
 import uuid as uuid_mod
 
-ROOT = Path('/mnt/c/Users/he/.config/alma/scratch/UniXNU-elish')
-DONOR = Path('/mnt/d/workspace/git_repo/UniXNU-elish')
+ROOT = Path(os.environ.get('UNIXNU_ELISH_REPO', str(Path(__file__).resolve().parents[3])))
+DONOR = Path(os.environ.get('UNIXNU_ELISH_DONOR', str(Path(__file__).resolve().parents[3])))
 for extra in (ROOT / '.local/python-wsl', DONOR / '.local/python-wsl'):
     if extra.is_dir():
         sys.path.append(str(extra))

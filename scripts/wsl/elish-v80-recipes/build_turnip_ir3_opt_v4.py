@@ -16,7 +16,7 @@ import shutil
 import subprocess
 import sys
 
-REPO = pathlib.Path('/mnt/c/Users/he/.config/alma/scratch/UniXNU-elish')
+REPO = pathlib.Path(os.environ.get('UNIXNU_ELISH_REPO', str(pathlib.Path(__file__).resolve().parents[3])))
 TB = REPO / '.local/dag-bangdream/turnip-build'
 BRIDGE = REPO / 'drivers/AdrenoMetal/bridge'
 SDK = REPO / '.local/elish-display/mac-gpu-addon/sdks/iPhoneOS17.5.sdk'

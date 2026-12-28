@@ -136,6 +136,11 @@ def iter_lock_files(lock: dict[str, Any]) -> list[tuple[str, str]]:
         items.append((src["path"], src["sha256"]))
     for entry in lock.get("metal_experimental_patches", []):
         items.append((entry["path"], entry["sha256"]))
+    latest = lock.get("latest_release_recipes", {})
+    for entry in latest.get("patches", []):
+        items.append((entry["path"], entry["sha256"]))
+    for entry in latest.get("scripts", []):
+        items.append((entry["path"], entry["sha256"]))
     return items
 
 

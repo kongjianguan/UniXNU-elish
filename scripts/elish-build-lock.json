@@ -31,6 +31,36 @@
         "build/prepare-kernel-offline.py",
         "build/gop/b14/GopFramebuffer/NativeLegacyDisplay.cpp"
       ]
+    },
+    "sm8250_common": {
+      "url": "https://github.com/UniXNU/UniXNU-sm8250-common",
+      "description": "SM8250 通用平台套件（Sm8250Platform），不随本仓库重复分发"
+    },
+    "external_driver_modules": {
+      "description": "以下驱动源码保留在各自上游或板级基线仓库，通过配置路径引用而不重复合入本仓库",
+      "modules": [
+        {
+          "name": "ElishUfs",
+          "source": "hpadmx/UniXNU-elish (drivers/ElishUfs)"
+        },
+        {
+          "name": "GopFramebuffer",
+          "source": "elish_board_base/build/gop/b14/GopFramebuffer"
+        },
+        {
+          "name": "UsbCdcAcm",
+          "source": "UniXNU/UniXNU-elish-v2 (drivers/UsbCdcAcm)"
+        },
+        {
+          "name": "libQcomDwc3.a",
+          "source": "由 QcomDwc3 驱动源码编译生成"
+        },
+        {
+          "name": "tiann/iauth",
+          "url": "https://github.com/tiann/iauth",
+          "description": "iAuth 上游源码（通过 IAUTH_SRC_DIR 指定，默认 .local/tiann-iauth）"
+        }
+      ]
     }
   },
   "required_tools": {
@@ -259,5 +289,69 @@
       "sha256": "bb2fa3c6a94d64c3d94be6dd260ae6de34907285b798ddc1421dd17be0bc0e84",
       "description": "沙箱对照实验补丁（仅用于对照验证，默认不启用）"
     }
-  ]
+  ],
+  "latest_release_recipes": {
+    "version": "v93",
+    "env_vars": {
+      "UNIXNU_BUILD_ROOT": "外部构建工作区根目录（默认 ~/workspace/unixnu-elish-build）",
+      "UNIXNU_ELISH_REPO": "本仓库路径（默认自动从脚本位置推导）",
+      "UNIXNU_ELISH_DONOR": "可选参考仓库路径（默认同 UNIXNU_ELISH_REPO）",
+      "IAUTH_WORK_DIR": "iAuth 编译临时目录（默认 ~/iauth-work）",
+      "IAUTH_SRC_DIR": "iAuth 上游源码目录（默认 <repo>/.local/tiann-iauth）"
+    },
+    "patches": [
+      {
+        "path": "scripts/wsl/patches/elish-clpc-sched-power-v76.patch",
+        "sha256": "bdda041dff47802142a3ceea9afa529cc34ba110bf31da40f4d49de727fc868b",
+        "description": "v76 CLPC 调度与功耗调优补丁"
+      },
+      {
+        "path": "scripts/wsl/patches/elish-clpc-sched-power-v80.patch",
+        "sha256": "90d49748880e2d70bb606927ac0992b45d6bbd249031de2ed82a242583acd8ef",
+        "description": "v80 CLPC / GPU DCVS 调优补丁"
+      },
+      {
+        "path": "scripts/wsl/patches/elish-smb5-fastcharge-v2.patch",
+        "sha256": "9c2bd49e649f29d690d4ff896e98efe2d723f75706fd077b90c99322f41cd4c4",
+        "description": "SMB5 快充 v2 补丁"
+      },
+      {
+        "path": "scripts/wsl/patches/elish-smb5-icl-3a.patch",
+        "sha256": "59df7dec6e891848f5948a16f4dc5adb34108a70a806231ebf763a251e8c337e",
+        "description": "SMB5 输入限流 3A 补丁"
+      },
+      {
+        "path": "scripts/wsl/patches/elish-ls-store-appsync-refresh.patch",
+        "sha256": "4ae04fcb746faffbf0da76423ba0323249fd736ab9f59e37d993d98d631d52ea",
+        "description": "AppSync 冷启动 LaunchServices 刷新补丁"
+      }
+    ],
+    "scripts": [
+      {
+        "path": "scripts/wsl/elish-v91-recipes/build_v91_kernel.py",
+        "sha256": "983e4c3f96f810afacc7a30313593816f8e41ca1c63d51dfd01d0922c8654e0b",
+        "description": "v91 内核配方（KTZ8866 指数背光、ALS 持续刷新、60Hz 触控心跳、霍尔皮套）"
+      },
+      {
+        "path": "scripts/wsl/elish-v92-recipes/build_v92_iauth_app.py",
+        "sha256": "e01701787455e112dc7b4bea90d93e08ae20ce2a63401b0807b4beafb815ae1e",
+        "description": "v92 AppleAuthImporter.app 与 iAuth 构建配方"
+      },
+      {
+        "path": "scripts/wsl/elish-v93-recipes/build_v93_iauth.py",
+        "sha256": "ee7910f12f2784efe06c7cc36191156ac17e580f99672ccc052f30db72ecf25b",
+        "description": "v93 iAuth 构建配方"
+      },
+      {
+        "path": "scripts/wsl/elish-v93-recipes/pack_iauth_v93.py",
+        "sha256": "01da34efdbfe46f326a030c50d6eafac85fa8646d080264da3458164edb67351",
+        "description": "v93 打包配方（含 idroid-fairplayd Jetsam 修复）"
+      },
+      {
+        "path": "scripts/wsl/elish-v93-recipes/verify_v93_cert.py",
+        "sha256": "f963121a953277809d0aac4e625f1d7dea0d45b4177793a1f11d0b0a559d8d9b",
+        "description": "v93 校验脚本"
+      }
+    ]
+  }
 }

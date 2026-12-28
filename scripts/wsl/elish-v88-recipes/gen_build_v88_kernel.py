@@ -23,8 +23,8 @@ v88 fixes 3 daily-driver issues cleanly out-of-tree:
 """
 from pathlib import Path
 
-SRC = Path('/mnt/c/Users/he/.gemini/antigravity-cli/brain/64877d48-a6ac-4afa-bae0-a7f5d08b750f/scratch/build_v87_kernel.py')
-DST = Path('/mnt/c/Users/he/.gemini/antigravity-cli/brain/64877d48-a6ac-4afa-bae0-a7f5d08b750f/scratch/build_v88_kernel.py')
+SRC = Path(__file__).resolve().parents[1] / 'elish-v87-iauth-icloud-recipes' / 'build_v87_kernel.py'
+DST = Path(__file__).resolve().parent / 'build_v88_kernel.py'
 
 txt = SRC.read_text(encoding='utf-8').replace('\r\n', '\n')
 

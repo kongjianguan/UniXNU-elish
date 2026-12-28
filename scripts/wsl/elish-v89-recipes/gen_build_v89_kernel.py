@@ -18,8 +18,8 @@
 """
 from pathlib import Path
 
-SRC = Path('/mnt/c/Users/he/.gemini/antigravity-cli/brain/64877d48-a6ac-4afa-bae0-a7f5d08b750f/scratch/build_v88_kernel.py')
-DST = Path('/mnt/c/Users/he/.gemini/antigravity-cli/brain/64877d48-a6ac-4afa-bae0-a7f5d08b750f/scratch/build_v89_kernel.py')
+SRC = Path(__file__).resolve().parents[1] / 'elish-v88-recipes' / 'build_v88_kernel.py'
+DST = Path(__file__).resolve().parent / 'build_v89_kernel.py'
 
 
 def replace_once(text: str, old: str, new: str, label: str) -> str:

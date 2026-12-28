@@ -12,11 +12,11 @@ import stat
 import subprocess
 import sys
 
-REPO = Path('/mnt/c/Users/he/.config/alma/scratch/UniXNU-elish')
+REPO = Path(os.environ.get('UNIXNU_ELISH_REPO', str(Path(__file__).resolve().parents[3])))
 SDK = REPO / '.local/elish-display/mac-gpu-addon/sdks/iPhoneOS17.5.sdk'
-IAUTH = Path('/mnt/c/Users/he/.gemini/antigravity-cli/brain/64877d48-a6ac-4afa-bae0-a7f5d08b750f/scratch/tiann-iauth')
+IAUTH = Path(os.environ.get('IAUTH_SRC_DIR', str(REPO / '.local' / 'tiann-iauth')))
 OLD_SRC = REPO / '.local/win-draw-work/appleid-src'
-WORK = Path('/home/misaka/iauth-work')
+WORK = Path(os.environ.get('IAUTH_WORK_DIR', str(Path.home() / 'iauth-work')))
 DEPS = WORK / 'deps'
 BUILD = WORK / 'build'
 OUT = REPO / '.local/win-draw-work/iauth-01'

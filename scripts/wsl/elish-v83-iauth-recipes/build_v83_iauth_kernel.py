@@ -7,15 +7,15 @@ import shutil
 import subprocess
 import sys
 
-WT = Path('/home/misaka/workspace/unixnu-elish-build/wifi-ajfix/wt')
+WT = Path(os.environ.get('UNIXNU_BUILD_ROOT', str(Path.home() / 'workspace' / 'unixnu-elish-build'))) / 'wifi-ajfix' / 'wt'
 TREE = WT / 'build/elish-v2/ipados-17.7.11-21H461/elish-v2/tree'
 XNU = TREE / '.cache/xnu-work'
 OBJ = TREE / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837'
 LINK_DIR = OBJ / 'mach.development.bcm2837.link'
 CORE = (TREE / 'kits/XnuPrelink').resolve().parents[1]
-PLAT = Path('/home/misaka/workspace/unixnu-elish-build/refs/UniXNU-sm8250-common/kits/Sm8250Platform')
-REPO = Path('/mnt/c/Users/he/.config/alma/scratch/UniXNU-elish')
-DONOR = Path('/mnt/d/workspace/git_repo/UniXNU-elish')
+PLAT = Path(os.environ.get('UNIXNU_BUILD_ROOT', str(Path.home() / 'workspace' / 'unixnu-elish-build'))) / 'refs' / 'UniXNU-sm8250-common' / 'kits' / 'Sm8250Platform'
+REPO = Path(os.environ.get('UNIXNU_ELISH_REPO', str(Path(__file__).resolve().parents[3])))
+DONOR = Path(os.environ.get('UNIXNU_ELISH_DONOR', str(Path(__file__).resolve().parents[3])))
 
 for extra in (REPO / '.local/python-wsl', DONOR / '.local/python-wsl'):
     if extra.is_dir():
@@ -3037,7 +3037,7 @@ kernel_macho = OUT / 'kernel.macho'
 prelink_cmd = [
     'python3', str(TREE / 'kits/XnuPrelink/emit_prelink.py'),
     '--kernel', str(unstripped),
-    '--prelinked', '/home/misaka/workspace/unixnu-elish-build/UniXNU/out/ipsw/21H461/kernelcache.decompressed',
+    '--prelinked', str(Path(os.environ.get('UNIXNU_BUILD_ROOT', str(Path.home() / 'workspace' / 'unixnu-elish-build'))) / 'UniXNU' / 'out' / 'ipsw' / '21H461' / 'kernelcache.decompressed'),
     '--slide=-0x1000000',
     '--root', 'com.apple.AppleFSCompression.AppleFSCompressionTypeZlib',
     '--root', 'com.apple.driver.AppleARMPlatform',

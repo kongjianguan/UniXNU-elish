@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-SCRATCH="/mnt/c/Users/he/.gemini/antigravity-cli/brain/64877d48-a6ac-4afa-bae0-a7f5d08b750f/scratch"
-ROOT="/mnt/c/Users/he/.config/alma/scratch/UniXNU-elish"
+SCRATCH="${ELISH_SCRATCH_DIR:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)}"
+ROOT="${UNIXNU_ELISH_REPO:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd -P)}"
 
 echo "=== [1/2] Build gpuopt-v14-bundle (NB_IS_CLASS + zero-ARC drawIndexed/pipeline/ds + guard dead dump/skip) ==="
 /usr/bin/python3.12 -B "$SCRATCH/pack_gpu_opt_v14.py"

@@ -22,9 +22,9 @@ import struct
 import subprocess
 import sys
 
-ROOT = Path('/mnt/c/Users/he/.config/alma/scratch/UniXNU-elish')
-DONOR = Path('/mnt/d/workspace/git_repo/UniXNU-elish')
-WT = Path('/home/misaka/workspace/unixnu-elish-build/wifi-ajfix/wt')
+ROOT = Path(os.environ.get('UNIXNU_ELISH_REPO', str(Path(__file__).resolve().parents[3])))
+DONOR = Path(os.environ.get('UNIXNU_ELISH_DONOR', str(Path(__file__).resolve().parents[3])))
+WT = Path(os.environ.get('UNIXNU_BUILD_ROOT', str(Path.home() / 'workspace' / 'unixnu-elish-build'))) / 'wifi-ajfix' / 'wt'
 for extra in (ROOT / '.local/python-wsl', DONOR / '.local/python-wsl'):
     if extra.is_dir():
         sys.path.append(str(extra))
