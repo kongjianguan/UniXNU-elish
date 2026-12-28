@@ -2,6 +2,7 @@ import base64
 import hashlib
 import itertools
 import json
+import os
 from pathlib import Path
 import re
 import sys
@@ -19,7 +20,7 @@ container = '/private/var/containers/Bundle/Application/FE2A8098-4129-57FD-A19C-
 app = container + '/BanGDream.app'
 remote = '/private/var/ngpu/bd-0b22cb0dc5e8419a.tar.gz'
 ids = itertools.count(1)
-client = edb.EncryptedTcpClient('192.168.1.92:4822', root / '.local/elish-display/debug-token.txt')
+client = edb.EncryptedTcpClient(os.environ['ELISH_EDB_ADDR'], root / '.local/elish-display/debug-token.txt')
 
 
 def log(*values):

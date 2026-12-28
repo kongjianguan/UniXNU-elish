@@ -29,9 +29,9 @@ elish_ufs = ""
 qcom_dwc3_archive = "/path/to/libQcomDwc3.a"
 
 [tools]
-# android bootimg 解包/打包脚本（若已在 PATH 中可用也可直接填写路径）
-unpack_bootimg = "/path/to/unpack_bootimg.py"
-mkbootimg = "/path/to/mkbootimg.py"
+# android bootimg 解包/打包脚本（已随仓库收录于 scripts/bootimg/）
+unpack_bootimg = "./scripts/bootimg/unpack_bootimg.py"
+mkbootimg = "./scripts/bootimg/mkbootimg.py"
 
 [build]
 jobs = 8

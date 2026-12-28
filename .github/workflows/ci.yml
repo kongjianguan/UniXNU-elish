@@ -31,9 +31,9 @@ jobs:
 
       - name: Reject tracked local configs, secrets, or proprietary binaries
         run: |
-          bad=$(git ls-files | grep -E '(^|/)(\.env(\.|$)|elish-build\.toml$)|(\.(pem|key|p12|pfx|mobileprovision|jks|ipsw)$)' || true)
+          bad=$(git ls-files | grep -E '(^|/)(\.local/|\.env(\.|$)|elish-build\.toml$)|(\.(pem|key|p12|pfx|mobileprovision|jks|ipsw)$)' || true)
           if [ -n "$bad" ]; then
-            echo "ERROR: forbidden sensitive or proprietary files tracked in git:"
+            echo "ERROR: forbidden sensitive, local, or proprietary files tracked in git:"
             echo "$bad"
             exit 1
           fi

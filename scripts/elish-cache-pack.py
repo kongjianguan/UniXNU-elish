@@ -85,7 +85,7 @@ def manifest(tag):
 
 
 def parser(name):
-    path = LOCAL / 'dag-bangdream/passlog-pack' / name
+    path = ROOT / 'scripts/bootimg' / name
     require(digest(path) == TOOLS[name], name)
     if name == 'mkbootimg.py':
         certificate = 'gki/generate_gki_certificate.py'
